@@ -50,6 +50,8 @@ USER = 'C:\\Users\\tester'
 GAME_DIR = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rise of Nations'
 WORKSPACE = USER + '\\Documents\\RoN-RV-Debugger'
 CLAUDE = {'path': USER + '\\.local\\bin\\claude.exe', 'version': '2.1.333', 'foundBy': 'local-bin'}
+PICKED_GAME = 'D:\\Spiele\\Rise of Nations'           # what the folder window "chooses" (POST /host/pick-folder)
+PICKED_WORKSPACE = 'D:\\Agent\\RoN-RV-Debugger'
 
 
 # ---- the picture: a test card as DC-only baseline JPEG -------------------------------------------------
@@ -1100,6 +1102,13 @@ def host_write(w, method, path, b):
         if b.get('what') not in ('workspace', 'reports', 'logs', 'shots', 'notices'):
             return 400, {'error': 'what must be workspace, reports, logs, shots or notices'}
         return 204, None
+    if path == '/host/pick-folder':
+        if w.mode != 'window':
+            return 409, {'error': 'no window'}
+        if 'title' in b and not isinstance(b['title'], str):
+            return 400, {'error': 'title must be a string or null.'}
+        title = (b.get('title') or '').lower()
+        return 200, {'path': PICKED_WORKSPACE if 'workspace' in title else PICKED_GAME}
     if path == '/host/engine/restart':
         w.set_engine('starting')
         w.later(1.2, w.set_engine, 'running')

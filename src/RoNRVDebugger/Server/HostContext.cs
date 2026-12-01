@@ -56,6 +56,21 @@ internal sealed class HostContext
     /// <summary>Shows a folder in Explorer.</summary>
     public Action<string> OpenFolder { get; init; } = ShowInExplorer;
 
+    /// <summary>The workspace setup offers first: &lt;Documents&gt;\RoN-RV-Debugger.</summary>
+    public string DefaultWorkspaceDir { get; init; } = SetupService.DefaultWorkspace();
+
+    /// <summary>Finds Claude Code for setup; gets the claudePath setting.</summary>
+    public Func<string?, ClaudeInfo?> DetectClaude { get; init; } = setting => ClaudeCode.Detect(DetectEnv.FromSystem(setting));
+
+    /// <summary>The Claude Code installer setup runs in the terminal pane.</summary>
+    public Func<LaunchSpec> ClaudeInstaller { get; init; } = ClaudeCode.InstallCommand;
+
+    /// <summary>
+    /// The window's folder dialog (title, start folder or null) → the chosen folder, or null when cancelled; set by the
+    /// window while it is open. Null: no window (--browser).
+    /// </summary>
+    public Func<string, string?, Task<string?>>? PickFolder { get; set; }
+
     /// <summary>The engine's state; set by the engine process.</summary>
     public Func<EngineState> EngineStatus { get; set; } = () => EngineState.Stopped;
 

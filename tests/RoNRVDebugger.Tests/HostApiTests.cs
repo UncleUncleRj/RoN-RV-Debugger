@@ -227,20 +227,4 @@ public sealed class HostApiTests : IDisposable
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.False(string.IsNullOrEmpty(TestJson.Parse(await response.Content.ReadAsStringAsync()).GetProperty("error").GetString()));
     }
-
-    [Fact]
-    public async Task Unbuilt_routes_answer_501()
-    {
-        (HttpMethod Method, string Path)[] routes =
-        [
-            (HttpMethod.Get, "/host/setup"), (HttpMethod.Post, "/host/setup/game"), (HttpMethod.Post, "/host/setup/warm"),
-            (HttpMethod.Post, "/host/setup/claude"), (HttpMethod.Post, "/host/setup/workspace"), (HttpMethod.Post, "/host/setup/finish")
-        ];
-        foreach (var (method, path) in routes)
-        {
-            using var response = await host.SendAsync(method, path, method == HttpMethod.Post ? "{}" : null);
-            Assert.True(response.StatusCode == HttpStatusCode.NotImplemented, $"{method} {path} gave {(int)response.StatusCode}");
-            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        }
-    }
 }

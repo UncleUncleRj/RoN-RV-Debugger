@@ -40,6 +40,7 @@ internal static class Program
                 AppSettings settings = AppSettings.Load(options.Home);
                 RuntimePaths runtime = Runtime.Resolve(options);
                 var context = new HostContext(options.Home, settings, new HostEvents(), runtime);
+                SetupService.RefreshWorkspace(context); // a new version's template reaches the saved workspace
                 using JobObject? job = CreateJob();
                 HostServer server = HostServer.Start(options, context, job is null ? null : process => AssignToJob(job, process));
                 HostLog.Write($"Serving {server.Url} (build {runtime.Build}; page {runtime.Ui}).");

@@ -170,7 +170,7 @@ internal sealed partial class HostServer : IAsyncDisposable
 
         app.MapEngineProxy(ctx);
         app.MapAgentEndpoints(ctx, terminal);
-        app.MapSetupEndpoints(ctx);
+        app.MapSetupEndpoints(ctx, terminal);
 
         // Paths that do not look like files: a JSON 404. File-like paths fall through to the page's files.
         app.MapFallback(() => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));

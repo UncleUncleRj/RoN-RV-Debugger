@@ -102,6 +102,7 @@ internal sealed class DesktopWindow
         {
             CreateWindow();
             SynchronizationContext.SetSynchronizationContext(new WindowContext(this));
+            context.PickFolder = PickFolderAsync;
             Show();
             InitializeWebView();
             if (verify) VerifyWithinDeadline();
@@ -115,6 +116,7 @@ internal sealed class DesktopWindow
         }
         finally
         {
+            context.PickFolder = null;
             SynchronizationContext.SetSynchronizationContext(null);
             if (verify) DeleteProfile();
         }
@@ -411,6 +413,31 @@ internal sealed class DesktopWindow
         if (ConfirmClose is { } confirm && !confirm(handle)) return;
         SavePlacement();
         DestroyWindow(handle);
+    }
+
+    /// <summary>
+    /// POST /host/pick-folder: the folder dialog, owned by this window, run on its thread (from any thread). Null when
+    /// cancelled or when the window is gone.
+    /// </summary>
+    private Task<string?> PickFolderAsync(string title, string? start)
+    {
+        var chosen = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (closed)
+        {
+            chosen.SetResult(null);
+            return chosen.Task;
+        }
+        callbacks.Enqueue((_ =>
+        {
+            try { chosen.TrySetResult(closed ? null : FolderPicker.Show(handle, title, start)); }
+            catch (Exception e) when (e is COMException or InvalidCastException)
+            {
+                HostLog.Write($"The folder window failed: {e.Message}");
+                chosen.TrySetException(new IOException($"The folder window did not open: {e.Message}", e));
+            }
+        }, null));
+        if (!PostMessageW(handle, DispatchMessageId, 0, 0)) chosen.TrySetResult(null);
+        return chosen.Task;
     }
 
     private void ResizeWebView()

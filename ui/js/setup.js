@@ -26,7 +26,7 @@ export function startSetup({onFinished, onCancel}) {
   const S = {
     data: {game: null, warm: {state: 'idle', step: null}, claude: null, workspace: {dir: null, state: 'missing'},
       done: false},
-    busy: null, rerun: false, msg: {}, installing: false, gameDir: '', wsDir: '',
+    busy: null, rerun: false, msg: {}, installing: false, picking: false, gameDir: '', wsDir: '',
   };
   let markReady;
   const ready = new Promise((ok) => { markReady = ok; });
@@ -66,7 +66,7 @@ export function startSetup({onFinished, onCancel}) {
     if (m.kind) p.dataset.kind = m.kind;
     return p;
   }
-  function folderRow(inputId, value, placeholder, label, onUse, disabled) {
+  function folderRow(inputId, value, placeholder, label, onUse, disabled, browse) {
     const row = h('div', 'folder-row');
     const inp = h('input', 'rule-v');
     inp.id = inputId;
@@ -77,8 +77,32 @@ export function startSetup({onFinished, onCancel}) {
     inp.setAttribute('aria-label', placeholder);
     inp.addEventListener('input', () => { if (inputId === 'setupGameDir') S.gameDir = inp.value; else S.wsDir = inp.value; });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onUse(); } });
-    row.append(inp, button(null, label, 'btn-quiet btn-small', onUse, disabled));
+    row.append(inp);
+    // The Windows folder window exists only in the program's own window, not in a browser (--browser).
+    if (browse && document.documentElement.dataset.mode !== 'browser') {
+      row.append(button(browse.id, 'Browse…', 'btn-quiet btn-small', () => pickFolder(browse), disabled || S.picking));
+    }
+    row.append(button(null, label, 'btn-quiet btn-small', onUse, disabled));
     return row;
+  }
+  // Opens the folder window (POST /host/pick-folder) at the typed folder or the current one; the choice fills the field.
+  async function pickFolder({key, title, current}) {
+    S.picking = true;
+    S.msg[key] = null;
+    render();
+    try {
+      const r = await request('POST', '/host/pick-folder', {title, start: current() || null}, 30 * 60000);
+      if (!r.ok) throw new Error(why(r));
+      const picked = r.data && r.data.path;
+      if (picked) {
+        if (key === 'game') S.gameDir = picked; else S.wsDir = picked;
+      }
+    } catch (e) {
+      S.msg[key] = {text: 'The folder window did not open: ' + e.message, kind: 'err'};
+    } finally {
+      S.picking = false;
+      render();
+    }
   }
 
   // ---- the steps -------------------------------------------------------------------------------------------
@@ -132,7 +156,9 @@ export function startSetup({onFinished, onCancel}) {
     actions.append(button('setupRecheck', 'Check again', 'btn-quiet btn-small', () => checkGame(null), S.busy === 'game'));
     body.push(actions);
     body.push(folderRow('setupGameDir', S.gameDir, 'Another game folder, for example D:\\Games\\Rise of Nations',
-      'Check this folder', () => { if (S.gameDir.trim()) checkGame(S.gameDir.trim()); }, S.busy === 'game'));
+      'Check this folder', () => { if (S.gameDir.trim()) checkGame(S.gameDir.trim()); }, S.busy === 'game',
+      {id: 'setupGameBrowse', key: 'game', title: 'Choose the Rise of Nations folder',
+        current: () => S.gameDir.trim() || (g && g.game_dir) || ''}));
     const m = msgLine('game');
     if (m) body.push(m);
     return {state, body};
@@ -219,7 +245,9 @@ export function startSetup({onFinished, onCancel}) {
     body.push(facts(rows));
     if (actions.childElementCount) body.push(actions);
     body.push(folderRow('setupWsDir', S.wsDir, 'Another folder for the workspace', 'Use this folder',
-      () => { if (S.wsDir.trim()) writeWorkspace(S.wsDir.trim()); }, S.busy === 'workspace'));
+      () => { if (S.wsDir.trim()) writeWorkspace(S.wsDir.trim()); }, S.busy === 'workspace',
+      {id: 'setupWsBrowse', key: 'workspace', title: 'Choose a folder for the agent’s workspace',
+        current: () => S.wsDir.trim() || w.dir || ''}));
     const m = msgLine('workspace');
     if (m) body.push(m);
     return {state, body};
