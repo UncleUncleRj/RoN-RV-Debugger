@@ -1,6 +1,7 @@
 """rondbg daemon: holds the game session, answers JSON-line requests on 127.0.0.1.
 
-Run by rondbg.py (detached). One daemon at a time: the port file in %TEMP%\\rondbg names it.
+Run by rondbg.py (detached), or by the RoN-RV-Debugger host. One daemon at a time (the mutex
+Local\\rvdbg-daemon); the port file <state>\\port.json names it.
 It exits after IDLE_S seconds without a request, stopping a game it started and restoring settings.
 """
 import json
@@ -15,8 +16,9 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
-from common import MAP, MARKER, PDB, PORT_FILE, TMP  # noqa: E402
+from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
 from rules import PLAY_MODES, console_allowed, decode_arg, lmh_allowed, trace_spec  # noqa: E402
@@ -718,8 +720,8 @@ class Daemon(PlayOps):
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'ctw',
                                                        'text': 'Pressed Start a New CtW Game: a new Conquer the '
                                                                'World campaign as %s is starting (any running '
-                                                               'game is closed). Wait for it (rondbg status, then '
-                                                               'state), then play the campaign.' % (
+                                                               'game is closed). Wait for it (rvdbg status, then '
+                                                               'state), then play the campaign.' % (   # app mode
                                                                    'a random nation' if nation == 'Random'
                                                                    else 'the ' + nation)}})
                     rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation}})
@@ -727,14 +729,14 @@ class Daemon(PlayOps):
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'battle',
                                                        'text': 'Pressed Start a New Battle: a new match is starting '
                                                                '(any running game is closed): %s. Wait for it '
-                                                               '(rondbg status, then state), then play the match.'
-                                                               % summary['text']}})
+                                                               '(rvdbg status, then state), then play the match.'
+                                                               % summary['text']}})     # app mode
                     rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
                 else:
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'restart',
                                                        'text': 'Pressed Restart game: the same match is starting '
-                                                               'again from the beginning. Wait for it (rondbg '
-                                                               'status), then carry on from the start.'}})
+                                                               'again from the beginning. Wait for it (rvdbg '
+                                                               'status), then carry on from the start.'}})  # app mode
                     rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
                 if not rep.get('ok'):
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': which,
@@ -1049,18 +1051,28 @@ def _single_instance():
     import ctypes
     k32 = ctypes.WinDLL('kernel32', use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
-    h = k32.CreateMutexW(None, False, 'Local\\rondbg-daemon')
+    h = k32.CreateMutexW(None, False, appmode.MUTEX)    # app mode: Local\rvdbg-daemon
     if not h or ctypes.get_last_error() == 183:          # ERROR_ALREADY_EXISTS
         return None
     return h
+
+
+def _write_port_file(path, port, http_port):     # app mode
+    """The port file: port, http_port (the viewer's; 0 without one), pid and version. Written whole, so a
+    reader (the host, a client) never sees half of it."""
+    part = path.with_name(path.name + '.part')
+    part.write_text(json.dumps({'port': port, 'http_port': http_port, 'pid': os.getpid(), 'version': VERSION}),
+                    encoding='utf-8')
+    os.replace(part, path)
 
 
 def serve():
     TMP.mkdir(parents=True, exist_ok=True)
     mutex = _single_instance()
     if mutex is None:
-        print('another rondbg daemon is running; exiting', file=sys.stderr)
+        print('another rvdbg engine is running; exiting', file=sys.stderr)    # app mode
         return
+    appmode.use_state_tmp()     # app mode: Frida's temporary files in <state>\tmp, old ones deleted
     d = Daemon()
     try:
         from viewer import ViewerServer
@@ -1072,7 +1084,7 @@ def serve():
     srv = _Server(('127.0.0.1', 0), _Handler)
     srv.daemon_obj = d
     d.server = srv
-    PORT_FILE.write_text(json.dumps({'port': srv.server_address[1], 'pid': os.getpid()}), encoding='utf-8')
+    _write_port_file(PORT_FILE, srv.server_address[1], d.viewer.port if d.viewer else 0)    # app mode
     threading.Thread(target=_idle_watch, args=(d,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)

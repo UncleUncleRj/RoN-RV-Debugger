@@ -1,4 +1,4 @@
-"""Class layouts and member types from rise.pdb, on top of decomp/.../scripts/pdb_types.py.
+"""Class layouts and member types from rise.pdb, on top of vendor/pdb_types.py.
 
 TypeInfo.kind is one of: int uint float bool char wchar ptr ref array class enum bitfield void func
 unknown. For ptr/ref/array, .target is the pointee/element; for class/enum, .cls is the name.
@@ -13,7 +13,7 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
-from common import TMP, pdb_types_script
+from common import CACHE_DIR, pdb_types_script  # app mode
 
 _spec = importlib.util.spec_from_file_location('pdb_types', pdb_types_script())
 pdb_types = importlib.util.module_from_spec(_spec)
@@ -60,7 +60,7 @@ class PdbTypes:
         self._cache = {}
 
     @classmethod
-    def load(cls, pdb_path, cache_dir=TMP):
+    def load(cls, pdb_path, cache_dir=CACHE_DIR):     # app mode
         """Parse rise.pdb's type stream once; later loads read a pickle keyed on the pdb's size and mtime."""
         st = os.stat(pdb_path)
         cache = Path(cache_dir) / ('pdbtypes-%d-%d.pickle' % (st.st_size, st.st_mtime_ns))

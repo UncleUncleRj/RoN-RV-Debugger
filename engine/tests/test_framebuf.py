@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from framebuf import (AUDIO_FIELDS, AUDIO_RING_FRAMES, AudioReader, AudioWriter, FrameReader, FrameWriter,  # noqa: E402
                       audio_error_text, error_text, HEADER_FIELDS)
 

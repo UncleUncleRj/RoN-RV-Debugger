@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from settings import Backup, autostart, diff, get_ini, listing, new_run_dir, set_ini  # noqa: E402
 
 RISE2 = b'[RISE OF NATIONS]\r\nWindowed Width=3840\r\nFullscreen=2\r\nSound Enabled=1\r\n'

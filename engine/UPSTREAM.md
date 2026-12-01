@@ -9,8 +9,8 @@ ported here one upstream commit at a time (below).
 | Upstream | the RoN workspace's root repository, folder `devtools/rondbg` |
 | Base | `3308b26` (rondbg 2.5.0 plus the numbered Talk messages and `reply --to`) |
 | Synced to | `3308b26` |
-| Files copied | 50 of the 56 tracked files |
-| Tests | 195, all passing (at the copy) |
+| Files copied | 50 of the 56 tracked files, plus `vendor/pdb_types.py` (below) |
+| Tests | 195 at the copy; 206 with app mode (11 in `tests/test_appmode.py`), all passing |
 
 `<RoN>` below is the RoN workspace folder, the checkout of that root repository.
 
@@ -94,12 +94,50 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
 - `tests/test_viewer.py`: the tests that read the page's files are gone (`PageUrlTest`, and the page half
   of `test_page_and_refusals`, which is now `test_refusals`). `test_old_page_routes_answer_404` checks
   the 404.
-- App mode: `appmode.py`, which has no upstream counterpart, and the lines marked `# app mode`.
+- App mode: `appmode.py`, which has no upstream counterpart, and the lines marked `# app mode`. Below.
+
+### App mode
+
+`appmode.py` holds the program's folders, names and version. It reads the host's environment
+(`RVDBG_APP`, `RVDBG_STATE`, `RVDBG_VERSION`, `RVDBG_USER_SHOTS`) and imports nothing from the engine.
+
+- **One state folder.** Everything the engine writes goes under `<state>`: `RVDBG_STATE`, required in
+  app mode, else `%LOCALAPPDATA%\RoN-RV-Debugger\state`. Nothing goes to `%TEMP%\rondbg` or
+  `%LOCALAPPDATA%\rondbg`.
+  - `common.TMP` is `<state>`: the port file, `daemon.log`, `viewer.json`, the restore marker, `backup\`
+    and the `look` pictures are there.
+  - `common.CACHE_DIR` is `<state>\cache`: the symbol, type, hash and Atlas caches.
+  - Runs go to `<state>\runs`, and `config.json` is read from `<state>`.
+  - The port file is `<state>\port.json`: `port`, `http_port`, `pid` and `version`, written whole.
+- **No walks up the folder tree.** `common.project_root()`, `common.in_project()` and
+  `atlas.atlas_pages_dir()` are gone, so a copy inside the RoN workspace never writes into its `decomp`
+  runs or reads its Atlas checkout.
+  - The Atlas comes from the public site, else the bundled index.
+  - `vendor/pdb_types.py` is the RoN root repository's `decomp/ron-ee-6674863f/scripts/pdb_types.py` at
+    `3308b26`, byte for byte, converted to CRLF. Upstream found it by the walk.
+- **Names.** What the engine shows says `rvdbg`: the messages, the CLI's `prog`, the MCP server's name,
+  instructions and log prefix, the Atlas User-Agent `rvdbg/<version>`, the viewer's `Server` header and
+  the mutex `Local\rvdbg-daemon`. Internal names keep `rondbg`: the module files (`rondbg.py`),
+  `capture/rondbg_cap.dll`, and the shared memory `Local\rondbg-frame-<pid>` and
+  `Local\rondbg-audio-<pid>` (fixed in `capture/rondbg_cap.c`). `test_no_rondbg_strings_left` fails on
+  any other string literal that says `rondbg`.
+- **Environment.** `RONDBG_ATLAS` is now `RVDBG_ATLAS`, and `RONDBG_USER_SHOTS` is `RVDBG_USER_SHOTS`
+  (default `<Pictures>\RoN-RV-Debugger`). `RONDBG_RUNS` is gone.
+- **Frida's temporary files.** At start the daemon points `TEMP` and `TMP` at `<state>\tmp` and deletes
+  its subfolders older than an hour (`appmode.use_state_tmp`). A folder with an open file is kept whole.
+- **Tests.** `tests/_test_state.py` gives each test run its own temporary state and Pictures folders.
+  Every test module imports it on the line after its `sys.path.insert` (marked `# app mode`), before any
+  engine module. Changed upstream tests: the MCP server name in `test_mcp.py`, `RVDBG_USER_SHOTS` in
+  `test_talk.py` and `RVDBG_ATLAS` in `test_atlas.py`.
 
 ## Tests
 
-`cd engine; python -P -E -m unittest discover -s tests`. At the copy there are 195: upstream's 195, minus
-`PageUrlTest` (it read `viewer/view.js`), plus `test_old_page_routes_answer_404`.
+`cd engine; python -P -E -m unittest discover -s tests`. At the copy there were 195: upstream's 195, minus
+`PageUrlTest` (it read `viewer/view.js`), plus `test_old_page_routes_answer_404`. App mode adds 11, in
+`tests/test_appmode.py`.
+
+One module: `python -P -E -m unittest discover -s tests -p test_appmode.py -v`. The dotted form
+(`-m unittest tests.test_appmode`) cannot work here, because `-P` keeps the current folder off `sys.path`.
 
 ## Porting upstream fixes
 
@@ -121,5 +159,10 @@ Run these from this repository's root. `<tmp>` is an absolute path to a folder o
      page should reach the window too, make it in `ui/` by hand.
 3. Keep the app-mode lines: `appmode.py` and every line marked `# app mode`. Where an upstream hunk
    touches one of them, apply what the hunk means and keep our line.
-4. Run the tests (above). All must pass.
-5. Update "Synced to" (and "Tests") in the table at the top, and commit.
+   - A new upstream test module gets the `import _test_state` line after its `sys.path.insert`.
+   - A new message that says `rondbg` says `rvdbg` here. `test_no_rondbg_strings_left` names each one.
+   - New paths go under `<state>` (`appmode.state_path`), never `%TEMP%` or a walk up the folder tree.
+4. Port `pdb_types.py` too. `git -C <RoN> log --oneline 3308b26..main -- decomp/ron-ee-6674863f/scripts/pdb_types.py`
+   lists its changes. Copy the newest version to `vendor/pdb_types.py` byte for byte, then convert it to CRLF.
+5. Run the tests (above). All must pass.
+6. Update "Synced to" (and "Tests") in the table at the top, and commit.

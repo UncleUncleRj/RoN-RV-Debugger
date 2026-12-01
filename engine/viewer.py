@@ -212,7 +212,7 @@ class _Server(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = 'rondbg'
+    server_version = 'rvdbg'        # app mode
     sys_version = ''
 
     def log_message(self, fmt, *args):     # quiet: the daemon has no console
@@ -302,7 +302,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == '/api/screenshot':
             try:
                 d.source = 'viewer'
-                r = d.op_screenshot(name='viewer', user=True)     # the user's own: Pictures/rondbg
+                r = d.op_screenshot(name='viewer', user=True)     # the user's own: Pictures/RoN-RV-Debugger
                 return self._json(200, {k: r[k] for k in ('path', 'width', 'height', 'game_frame')})
             except Exception as e:
                 return self._json(200, {'error': str(e)})

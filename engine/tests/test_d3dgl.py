@@ -5,6 +5,7 @@ from pathlib import Path
 import pefile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from common import D3DGL_DLL, D3DGL_IMAGE, D3DGL_ORIGINAL, bytes_match  # noqa: E402
 from game import d3dgl_cfg, d3dgl_offsets  # noqa: E402
 

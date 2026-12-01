@@ -2,7 +2,7 @@
 
 Symbols.load(map) parses "Publics by Value" and "Static symbols" (both have the same columns:
 section:offset, mangled name, VA, optional 'f' for functions, object file) and caches the index
-in %TEMP%\\rondbg keyed on the map's size and mtime. Short names are dbghelp's NAME_ONLY form
+in <state>\\cache keyed on the map's size and mtime. Short names are dbghelp's NAME_ONLY form
 (Class::method, game, Unit::`vftable').
 """
 import bisect
@@ -12,7 +12,7 @@ import re
 from collections import namedtuple
 from pathlib import Path
 
-from common import TMP
+from common import CACHE_DIR  # app mode
 
 Sig = namedtuple('Sig', 'conv ret params static text')
 
@@ -92,7 +92,7 @@ class Symbols:
             self.by_short.setdefault(sh, []).append((va, f, mg))
 
     @classmethod
-    def load(cls, map_path, cache_dir=TMP):
+    def load(cls, map_path, cache_dir=CACHE_DIR):     # app mode
         map_path = Path(map_path)
         st = map_path.stat()
         cache = Path(cache_dir) / ('symbols-%d-%d.tsv' % (st.st_size, st.st_mtime_ns))

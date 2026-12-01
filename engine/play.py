@@ -210,7 +210,7 @@ class PlayOps:
     def _need_capture(self, r):
         if not r.ready():
             raise RuntimeError('capture is not running in this game yet (it starts with the renderer; '
-                               'is the capture DLL built? powershell -File devtools/rondbg/capture/build.ps1)')
+                               'is the capture DLL built? powershell -File engine/capture/build.ps1)')   # app mode
         err = r.error()
         if err:
             raise RuntimeError('capture stopped: ' + err)
@@ -345,18 +345,18 @@ class PlayOps:
                 rect[0], scale, rect[1], rect[3] / float(f.height) if f.height else 1.0))
         full_w = size[0]
         if width and f.width != width and abs(f.width - rect[2]) <= 1:
-            lines.append('the capture DLL is older than this rondbg and did not resize: rebuild it '
-                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+            lines.append('the capture DLL is older than this engine and did not resize: rebuild it '
+                         '(powershell -File engine/capture/build.ps1)')                     # app mode
         elif rect[2] < full_w and f.width == full_w:
-            lines.append('the capture DLL is older than this rondbg and sent the whole picture: rebuild it '
-                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+            lines.append('the capture DLL is older than this engine and sent the whole picture: rebuild it '
+                         '(powershell -File engine/capture/build.ps1)')                     # app mode
         if isinstance(now, int) and now - f.game_frame > STALE_FRAMES:
             lines.insert(0, 'OLD PICTURE: frame %d, the game is at frame %d' % (f.game_frame, now))
         return {'path': str(path), 'x': rect[0], 'y': rect[1], 'width': f.width, 'height': f.height,
                 'scale': scale, 'jpeg': bool(q), 'game_frame': f.game_frame, 'lines': lines}
 
     def op_look(self, zoom=None, width=None, quality=None):
-        """The current picture as one throwaway JPEG (%TEMP%\\rondbg\\look.jpg, overwritten each time): for an
+        """The current picture as one throwaway JPEG (<state>\\look.jpg, overwritten each time): for an
         agent to see the game. Nothing is saved in the run folder or shown as an action; `screenshot` is for
         pictures worth keeping. zoom: a part instead (minimap, commands, selection, resources, top, play,
         or "x,y,w,h"); width: that many pixels wide (fewer pixels, fewer tokens; the reply says how to turn
@@ -376,7 +376,7 @@ class PlayOps:
 
     def op_screenshot(self, name=None, user=False):
         """Save the next drawn frame as a lossless PNG in the run folder, with a JSON sidecar. user: a screenshot
-        the user took (the viewer's button): it goes to their own folder (common.user_shots_dir), named by
+        the user took (the window's button): it goes to their own folder (common.user_shots_dir), named by
         date, time, run and frame, with no sidecar (actions.jsonl records it)."""
         g = self._game()
         r = self.frames()

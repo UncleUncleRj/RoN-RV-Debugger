@@ -1,7 +1,7 @@
-"""Write ronkeys.md: every hotkey of the running game (rondbg keys), with the game's defaults beside the
+"""Write ronkeys.md: every hotkey of the running game (rvdbg keys), with the game's defaults beside the
 ones this player's profile changed.
 
-    python -P -E devtools/rondbg/make_ronkeys.py      (a game must be running: rondbg start)
+    python -P -E engine/make_ronkeys.py      (a game must be running: rvdbg start)
 """
 import json, re, struct, subprocess, sys
 from pathlib import Path
@@ -58,7 +58,7 @@ order = sorted(groups, key=lambda g: (rank.get(g[0], 2), g[0], g[1] != '', g[1].
 L = ['# ronkeys: every RoN hotkey (EE, stock game, this profile)',
      'Line: `KEY | ROW | what the hotkey screen calls it`. A key works only in its section\'s menu and with its',
      'section\'s selection (a Temple, units, a Citizen): the same key means other things elsewhere.',
-     'Press with `rondbg key <KEY>` (modifiers: `--ctrl --shift --alt`); `key --command ROW` when its table works.',
+     'Press with `rvdbg key <KEY>` (modifiers: `--ctrl --shift --alt`); `key --command ROW` when its table works.',  # app mode
      'Build-menu keys need the build menu open (Citizen selected, then B). "(default X)" = this PC\'s profile changed it.',
      '%d rows with a key; %d rows have none (not listed); %d differ from the game\'s defaults.' % (
          461 - nokey, nokey, changed), 'Unbound by this profile: ' + ('; '.join(unbound) or 'none') + '.', '']

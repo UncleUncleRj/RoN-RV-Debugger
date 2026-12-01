@@ -1,8 +1,8 @@
-"""rondbg - runtime debug interface for Rise of Nations (stock EE exe 0x6674863F).
+"""rvdbg - RoN-RV-Debugger's command line for Rise of Nations (stock EE exe 0x6674863F); rondbg's CLI.
 
-  python -P -E devtools/rondbg/rondbg.py <command> [args]      (README.md has the full list)
+  python -P -E engine/rondbg.py <command> [args]      (rvdbg.cmd in the agent's workspace runs this)
 
-Starts a background daemon on first use (port file in %TEMP%\\rondbg). Prints at most --max lines
+Starts a background daemon on first use (port file <state>\\port.json). Prints at most --max lines
 (default 20); --json prints the raw reply.
 """
 import argparse
@@ -89,7 +89,7 @@ def format_reply(rep, max_lines=20):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog='rondbg', description='Rise of Nations runtime debug interface')
+    p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
     p.add_argument('--max', type=int, default=20, help='lines to print (default 20)')
     sub = p.add_subparsers(dest='cmd', required=True)

@@ -1,8 +1,8 @@
-"""rondbg MCP server: stdio, newline-delimited JSON-RPC 2.0, standard library only.
+"""The rvdbg MCP server (rondbg's): stdio, newline-delimited JSON-RPC 2.0, standard library only.
 
-  python -P -E devtools/rondbg/mcp_server.py
+  python -P -E engine/mcp_server.py
 
-Exposes the tools in mcp_tools.py; each call goes to the rondbg daemon (started on first use) through
+Exposes the tools in mcp_tools.py; each call goes to the engine's daemon (started on first use) through
 rondbg.request, so the CLI and the MCP client drive the same game. stdout carries only JSON-RPC; logs go
 to stderr.
 """
@@ -13,14 +13,17 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mcp_tools  # noqa: E402
 import rondbg  # noqa: E402
+from common import VERSION  # noqa: E402  app mode
 
 DEFAULT_PROTOCOL = '2025-06-18'
-SERVER_INFO = {'name': 'rondbg', 'version': '2'}
-INSTRUCTIONS = ('Drives Rise of Nations for debugging. The game runs headless: its window is hidden, so you '
-                'see it only through look. Start with start (autostart=true for a match), then look. '
+SERVER_INFO = {'name': 'rvdbg', 'version': VERSION}     # app mode
+INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '   # app mode
+                'headless: its own window is hidden, so you see it only through look, while the user watches '
+                'it in the RoN-RV-Debugger window. Start with start (autostart=true for a match), then look. '
                 'Coordinates are the game\'s client pixels as in the picture. Input is refused in multiplayer; '
                 'set and call need allow_write=true. stop ends the game. Lines starting "MESSAGE FROM THE USER" '
-                '(or "THE USER ENDED/RESTARTED") are what the user did in the viewer: act on them, answer with reply.')
+                '(or "THE USER ENDED/RESTARTED") are what the user did in the RoN-RV-Debugger window: act on '
+                'them, answer with reply.')
 FRAME_WIDTH = 1280
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
@@ -29,7 +32,7 @@ _daemon_checked = False
 
 
 def log(*a):
-    print('rondbg-mcp:', *a, file=sys.stderr, flush=True)
+    print('rvdbg-mcp:', *a, file=sys.stderr, flush=True)    # app mode
 
 
 # -- daemon calls ----------------------------------------------------------------------------------

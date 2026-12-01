@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from framebuf import FrameReader  # noqa: E402
@@ -248,7 +249,7 @@ class UserShotsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d, run = self.make(tmp)
             user = Path(tmp) / 'Pictures' / 'rondbg'
-            with mock.patch.dict(os.environ, {'RONDBG_USER_SHOTS': str(user)}):
+            with mock.patch.dict(os.environ, {'RVDBG_USER_SHOTS': str(user)}):     # app mode
                 r = d.op_screenshot(name='viewer', user=True)
             p = Path(r['path'])
             self.assertEqual(p.parent, user)
