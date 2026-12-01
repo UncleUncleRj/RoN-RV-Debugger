@@ -21,11 +21,32 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
+    <!-- The exe alone: no IIS web.config, no static web assets manifest (the page is served from the runtime folder),
+         no XML documentation of the packages. -->
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <InternalsVisibleTo Include="RoNRVDebugger.Tests" />
   </ItemGroup>
+  <!--
+    The runtime the exe unpacks (App/Runtime.cs): build.ps1 publishes with -p:PayloadZip=<build\payload.zip>, and the
+    build id that tools/payload.py writes beside it (payload.build) goes in as a second resource. Without PayloadZip
+    (dotnet build, tests) the exe carries no payload and runs only from a source folder (its dev option).
+  -->
+  <PropertyGroup Condition="'$(PayloadZip)' != ''">
+    <PayloadBuild>$([System.IO.Path]::ChangeExtension('$(PayloadZip)', '.build'))</PayloadBuild>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PayloadZip)' != ''">
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />
+    <EmbeddedResource Include="$(PayloadBuild)" LogicalName="payload.build" />
+  </ItemGroup>
+  <Target Name="CheckPayload" BeforeTargets="PrepareForBuild" Condition="'$(PayloadZip)' != ''">
+    <Error Condition="!Exists('$(PayloadZip)')" Text="PayloadZip: $(PayloadZip) does not exist (tools/payload.py --zip makes it)." />
+    <Error Condition="!Exists('$(PayloadBuild)')" Text="PayloadZip: its build id $(PayloadBuild) does not exist (tools/payload.py --zip writes it)." />
+  </Target>
   <!-- The NuGet package also references WPF and WinForms controls; this host uses only Core. -->
   <Target Name="RemoveUnusedWebViewControls" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

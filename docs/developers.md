@@ -3,9 +3,6 @@
 How to build RoN-RV-Debugger, run it from the repository, test it, and bring rondbg changes into the
 engine. The design is in `docs/design.md`; `README.md` is for the people who get the exe.
 
-Lines marked *(to confirm after the merge)* describe parts that are still being built in parallel and
-may change when they come together.
-
 ## The repository
 
 | Folder | What |
@@ -38,21 +35,42 @@ build writes it to `engine\version.txt`, and the host passes it to the engine as
 ## Build
 
 ```
-powershell -File build.ps1 [-Test] [-NoCapture]
+powershell -File build.ps1 [-Test] [-NoCapture] [-Python python]
 ```
 
-The steps, in order:
+Windows PowerShell 5.1 and PowerShell 7 both run it. Where the execution policy asks for signed scripts
+(`AllSigned`), add `-ExecutionPolicy Bypass` before `-File`; that applies to this one run only.
+
+The steps, in order; the script stops at the first failure:
 
 1. The capture DLL: `engine\capture\build.ps1` writes `engine\capture\build\rondbg_cap.dll`.
-   `-NoCapture` skips this step and uses the DLL already there *(to confirm after the merge)*.
-2. The payload: `python -P -E tools\payload.py --out build\payload --zip build\payload.zip`.
-3. The zip and its build id: `build\payload.zip` and `build\payload.build` (written by step 2).
-4. `dotnet publish -c Release -p:PayloadZip=...`: a self-contained single-file exe that carries the
-   zip as an embedded resource *(the property name: to confirm after the merge)*.
+   `-NoCapture` skips this step and uses the DLL already there (it stops if there is none).
+2. With `-Test`: the test suites, in the order of the table under Tests (engine, agent, build, host,
+   UI). Each writes its output to `build\logs\<suite>.log`; a failure prints the end of that log.
+3. The payload: `python -P -E tools\payload.py --out build\payload --zip build\payload.zip` also writes
+   the build id, `build\payload.build`. With `-Test`, `tests\build\check_payload.py` then checks the
+   real payload (below).
+4. `dotnet publish src\RoNRVDebugger -c Release -p:PayloadZip=build\payload.zip` into `build\publish\`
+   (output in `build\logs\publish.log`): a self-contained single-file exe that carries the zip and its
+   build id as the embedded resources `payload.zip` and `payload.build`. The script stops if the
+   publish leaves any file besides the exe.
 5. The exe is copied to `dist\RoN-RV-Debugger-<version>.exe`.
-6. The size is printed (about 120 MB).
+6. The exe's size, the payload's size and the build id are printed.
 
-`-Test` also runs the test suites below *(where in the order: to confirm after the merge)*.
+`-Python` names the Python that runs the scripts and the engine tests (default `python` from PATH).
+
+Without `PayloadZip` (`dotnet build`, `dotnet run`, the tests) the exe carries no payload and starts
+only with `--dev`.
+
+After a build, check the exe itself (it opens its window for a moment and starts no game):
+
+```
+dist\RoN-RV-Debugger-<version>.exe --verify-host --home <an empty scratch folder>
+```
+
+It unpacks the payload into that home, opens the window, and exits 0 once the page has reached the
+host (1 on a failure, 2 when the WebView2 Runtime is missing). Use a scratch home, so your own
+`%LOCALAPPDATA%\RoN-RV-Debugger` stays as it is.
 
 Outputs (all git-ignored):
 
@@ -61,11 +79,25 @@ Outputs (all git-ignored):
 | `build\payload\` | the payload as a folder: `python\`, `engine\`, `ui\`, `agent\`, `notices\` |
 | `build\payload.zip` | the same, zipped; the exe embeds it |
 | `build\payload.build` | the build id: the first 12 hex characters of the zip's SHA-256 |
+| `build\publish\` | `dotnet publish`'s output, the exe alone |
+| `build\logs\` | the test suites' and the publish's output |
+| `build\ui-check\` | the UI check's screenshots |
 | `dist\RoN-RV-Debugger-<version>.exe` | the program |
 | `.cache\` | the downloaded Python zip and frida wheel |
 
-At start, the exe unpacks the payload once per build id into
-`%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\` and keeps the newest two builds.
+### Unpacking
+
+At start, the exe (without `--dev`) unpacks its payload into `<home>\runtime\<build>\`, `<home>` being
+`%LOCALAPPDATA%\RoN-RV-Debugger` or `--home`:
+
+- once per build id: a folder that holds `.complete` is used as it is;
+- `.complete` is written last, so a folder without it (an unpack that was cut off) is deleted and
+  unpacked again;
+- then the other builds are removed, except the newest other complete one (by the time of its
+  `.complete`), so the previous version stays to go back to. Folders whose names are not build ids are
+  left alone, and a folder that cannot be deleted yet (a file in use) waits for the next start.
+
+The host log (`<home>\logs\`) records how long an unpack took.
 
 ### The payload script
 
@@ -115,27 +147,36 @@ dotnet run --project src\RoNRVDebugger -- --dev <repo> [--browser] [--home <dir>
 - `--browser` serves the page without the window: the host prints the URL, and Ctrl+C stops it.
 - `--home <dir>` uses another home folder instead of `%LOCALAPPDATA%\RoN-RV-Debugger`. Tests always set
   it; use a scratch folder while developing, so your own settings stay as they are.
-- `--verify-host` opens the window, checks that the page reaches the host and the engine, and exits 0 or
-  1. Run it on a built exe: `dist\RoN-RV-Debugger-<version>.exe --verify-host --home <dir>`.
-- `--engine-http <url>` points the host at an engine that is already running *(to confirm after the
-  merge)*.
+- `--verify-host` opens the window, checks that its page reaches the host, and exits 0 (1 on a failure,
+  2 when the WebView2 Runtime is missing). It starts no engine unless setup is done in that home, so
+  give it a fresh `--home`. Run it on a built exe: see Build.
+- `--engine-http <url>` uses an engine that already runs at that loopback URL instead of starting one;
+  `--engine-secret <hex>` gives its `RVDBG_HTTP_SECRET` and `--engine-state <dir>` its state folder
+  (whose `port.json` holds its TCP port and token).
 
 For UI work without a game, `python -P -E tests\ui\fake_backend.py --port 5290` serves the host API and
 the engine routes with canned data.
 
 ## Tests
 
-| Folder | Command | What |
-|---|---|---|
-| `engine` | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes |
-| `agent` | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
-| host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime, engine process, Claude Code launch, workspace writer |
-| `ui` | `node tests\ui\ui-check.mjs http://127.0.0.1:5290 tests\ui\out` (with the fake backend running) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px |
-| `build` | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
+`build.ps1 -Test` runs these, in this order, before it builds the payload:
 
-The exact commands `build.ps1 -Test` runs are *to confirm after the merge*. None of the suites starts the
-game. Live checks with the game (setup against a real install, New battle, Restart, End, CtW, picture
-and sound, the agent pane) are done by hand on a PC with the game.
+| Suite | Command | What |
+|---|---|---|
+| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes |
+| agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
+| build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
+| host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
+| UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px |
+
+After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
+payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
+`engine\version.txt` against the csproj, the notices, the payload's own `python.exe` (its version, frida's
+version and that frida comes from the payload, and that every engine `.py` compiles), and that the zip
+holds exactly the folder's files with `payload.build` as the start of its SHA-256.
+
+None of the suites starts the game. Live checks with the game (setup against a real install, New battle,
+Restart, End, CtW, picture and sound, the agent pane) are done by hand on a PC with the game.
 
 ## Bringing rondbg changes into the engine
 
