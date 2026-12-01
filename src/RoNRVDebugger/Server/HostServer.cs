@@ -28,15 +28,19 @@ internal sealed partial class HostServer : IAsyncDisposable
     private readonly PhysicalFileProvider files;
     private int stopped;
 
-    private HostServer(WebApplication app, PhysicalFileProvider files, int port, string token)
+    private HostServer(WebApplication app, PhysicalFileProvider files, int port, string token, TerminalHub terminal)
     {
         this.app = app;
         this.files = files;
         Port = port;
         Token = token;
+        Terminal = terminal;
     }
 
     public int Port { get; }
+
+    /// <summary>The terminal session (the agent or the installer); stop it when the program closes.</summary>
+    public TerminalHub Terminal { get; }
 
     /// <summary>This start's secret: the page gets it as the rvdbg_host cookie, and every other request must bring it.</summary>
     public string Token { get; }
@@ -44,11 +48,12 @@ internal sealed partial class HostServer : IAsyncDisposable
     public string Url => $"http://127.0.0.1:{Port}/";
 
     /// <summary>Starts the server on the port --port names (0 = any free one), otherwise on the first free one of 5280 to 5299.</summary>
-    public static HostServer Start(Options o, HostContext ctx) =>
-        Start(o, ctx, o.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)]);
+    /// <param name="onTerminalProcess">Gets each terminal session's process handle before it runs (the job object); null skips it.</param>
+    public static HostServer Start(Options o, HostContext ctx, Action<IntPtr>? onTerminalProcess = null) =>
+        Start(o, ctx, o.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)], onTerminalProcess);
 
     /// <summary>Starts the server on the first of <paramref name="ports"/> that is free (IOException when none is).</summary>
-    internal static HostServer Start(Options o, HostContext ctx, IReadOnlyList<int> ports)
+    internal static HostServer Start(Options o, HostContext ctx, IReadOnlyList<int> ports, Action<IntPtr>? onTerminalProcess = null)
     {
         string mode = o.Browser ? "browser" : "window";
         // Off the caller's thread: the window's thread (and a test runner) has a synchronization context of its own.
@@ -57,7 +62,7 @@ internal sealed partial class HostServer : IAsyncDisposable
             var refused = new List<string>();
             foreach (int port in ports)
             {
-                HostServer? server = await TryStartAsync(port, mode, ctx, refused);
+                HostServer? server = await TryStartAsync(port, mode, ctx, refused, onTerminalProcess);
                 if (server is not null) return server;
             }
             throw new IOException($"No free local port to listen on (tried {string.Join(", ", ports)}): {string.Join("; ", refused)}. " +
@@ -79,7 +84,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         }
     }
 
-    private static async Task<HostServer?> TryStartAsync(int port, string mode, HostContext ctx, List<string> refused)
+    private static async Task<HostServer?> TryStartAsync(int port, string mode, HostContext ctx, List<string> refused, Action<IntPtr>? onTerminalProcess)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -98,7 +103,8 @@ internal sealed partial class HostServer : IAsyncDisposable
         WebApplication app = builder.Build();
         var files = new PhysicalFileProvider(ctx.Runtime.Ui);
         string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        Configure(app, ctx, files, token, mode);
+        var terminal = new TerminalHub(ctx.Events, () => ctx.Settings.UseOwnClaudeSetup ? "own" : "isolated", onTerminalProcess);
+        Configure(app, ctx, files, token, mode, terminal);
         try
         {
             await app.StartAsync();
@@ -111,10 +117,11 @@ internal sealed partial class HostServer : IAsyncDisposable
             return null;
         }
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        return new HostServer(app, files, new Uri(address).Port, token);
+        return new HostServer(app, files, new Uri(address).Port, token, terminal);
     }
 
-    private static void Configure(WebApplication app, HostContext ctx, PhysicalFileProvider files, string token, string mode)
+    private static void Configure(WebApplication app, HostContext ctx, PhysicalFileProvider files, string token, string mode,
+        TerminalHub terminal)
     {
         var guard = new Guard(token);
         app.Use(async (http, next) =>
@@ -162,7 +169,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         app.MapPost("/host/open", (HttpContext http) => OpenAsync(http, ctx));
 
         app.MapEngineProxy(ctx);
-        app.MapAgentEndpoints(ctx);
+        app.MapAgentEndpoints(ctx, terminal);
         app.MapSetupEndpoints(ctx);
 
         // Paths that do not look like files: a JSON 404. File-like paths fall through to the page's files.

@@ -215,3 +215,145 @@ internal static class FakeEngine
         return Runtime.Resolve(new Options { Home = dir.PathOf("home"), Dev = repo }).Python;
     }
 }
+
+/// <summary>Splits a command line the way CommandLineToArgvW does (the program's own parser, independent of the code under test).</summary>
+internal static class Argv
+{
+    public static string[] Split(string commandLine)
+    {
+        IntPtr argv = CommandLineToArgvW(commandLine, out int count);
+        if (argv == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            var args = new string[count];
+            for (int i = 0; i < count; i++)
+                args[i] = System.Runtime.InteropServices.Marshal.PtrToStringUni(System.Runtime.InteropServices.Marshal.ReadIntPtr(argv, i * IntPtr.Size))!;
+            return args;
+        }
+        finally
+        {
+            LocalFree(argv);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+}
+
+/// <summary>A minimal agent template folder with the four session templates (C9), made by the test.</summary>
+internal static class SessionTemplates
+{
+    /// <summary>The first prompt: one line, full of the characters cmd.exe treats specially.</summary>
+    public const string KickstartText = "Read CLAUDE.md in {{WORKSPACE}}, say \"hi & bye (100%) ^ <ok>|!\" %OS% then begin.";
+
+    public const string ResumeText = "Welcome back: check status, then carry on.";
+
+    /// <summary>Writes &lt;agent&gt;\templates\{mcp.json.tmpl,session-settings.json.tmpl,kickstart.txt,resume.txt}; returns <paramref name="agent"/>.</summary>
+    public static string Make(string agent)
+    {
+        string templates = Directory.CreateDirectory(Path.Combine(agent, "templates")).FullName;
+        File.WriteAllText(Path.Combine(templates, "mcp.json.tmpl"), """
+            {
+              "mcpServers": {
+                "rvdbg": {
+                  "command": "{{PYTHON}}",
+                  "args": ["-P", "-E", "{{ENGINE}}\\mcp_server.py"],
+                  "env": {"RVDBG_APP": "1", "RVDBG_STATE": "{{STATE}}", "RVDBG_VERSION": "{{VERSION}}"}
+                }
+              }
+            }
+            """);
+        File.WriteAllText(Path.Combine(templates, "session-settings.json.tmpl"), """
+            {
+              "permissions": {"allow": ["mcp__rvdbg__*"], "disableAutoMode": "disable"},
+              "hooks": {
+                "Notification": [
+                  {"hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["-P", "-E", "{{ENGINE}}\\rondbg.py", "agent-event", "--stdin"]}]}
+                ]
+              }
+            }
+            """);
+        File.WriteAllText(Path.Combine(templates, "kickstart.txt"), KickstartText);
+        File.WriteAllText(Path.Combine(templates, "resume.txt"), ResumeText);
+        return agent;
+    }
+}
+
+internal static class TestSpecs
+{
+    /// <summary>cmd.exe with these arguments, in the temporary folder, with no extra environment.</summary>
+    public static LaunchSpec Cmd(params string[] args) =>
+        new(Path.Combine(Environment.SystemDirectory, "cmd.exe"), args, new Dictionary<string, string>(), Path.GetTempPath());
+}
+
+/// <summary>Collects a terminal session's output.</summary>
+internal sealed class OutputCollector
+{
+    private readonly System.Text.StringBuilder text = new();
+
+    public string Text
+    {
+        get { lock (text) return text.ToString(); }
+    }
+
+    public void Add(string chunk)
+    {
+        lock (text) text.Append(chunk);
+    }
+
+    public async Task WaitForAsync(string expected, TimeSpan timeout)
+    {
+        DateTime end = DateTime.UtcNow + timeout;
+        while (!Text.Contains(expected))
+        {
+            if (DateTime.UtcNow > end) throw new TimeoutException($"No \"{expected}\" in the output: {Text}");
+            await Task.Delay(20);
+        }
+    }
+}
+
+/// <summary>Reads terminal and host-event frames (JSON text) in tests.</summary>
+internal static class Frames
+{
+    /// <summary>Reads frames until one matches (it is the last in the list); TimeoutException with what came when none does.</summary>
+    public static async Task<List<JsonElement>> ReadUntilAsync(System.Threading.Channels.ChannelReader<string> reader,
+        Func<JsonElement, bool> match, TimeSpan timeout)
+    {
+        var frames = new List<JsonElement>();
+        using var cancel = new CancellationTokenSource(timeout);
+        try
+        {
+            while (true)
+            {
+                JsonElement frame = TestJson.Parse(await reader.ReadAsync(cancel.Token));
+                frames.Add(frame);
+                if (match(frame)) return frames;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException($"No matching frame within {timeout}; got: {string.Join(" ", frames)}");
+        }
+    }
+
+    /// <summary>The text of the "output" frames, in order.</summary>
+    public static string Output(IEnumerable<JsonElement> frames) =>
+        string.Concat(frames.Where(f => f.GetProperty("type").GetString() == "output").Select(f => f.GetProperty("data").GetString()));
+
+    /// <summary>The text without VT escape sequences.</summary>
+    public static string Plain(string terminal) =>
+        System.Text.RegularExpressions.Regex.Replace(terminal, @"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])", "");
+
+    /// <summary>The rest of the first line that contains <paramref name="marker"/>, after it.</summary>
+    public static string LineAfter(string text, string marker)
+    {
+        int at = text.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(at >= 0, $"No {marker} in: {text}");
+        int start = at + marker.Length;
+        int end = text.IndexOfAny(['\r', '\n'], start);
+        return (end < 0 ? text[start..] : text[start..end]).TrimEnd();
+    }
+}

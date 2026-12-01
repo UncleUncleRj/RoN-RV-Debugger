@@ -41,7 +41,7 @@ internal static class Program
                 RuntimePaths runtime = Runtime.Resolve(options);
                 var context = new HostContext(options.Home, settings, new HostEvents(), runtime);
                 using JobObject? job = CreateJob();
-                HostServer server = HostServer.Start(options, context);
+                HostServer server = HostServer.Start(options, context, job is null ? null : process => AssignToJob(job, process));
                 HostLog.Write($"Serving {server.Url} (build {runtime.Build}; page {runtime.Ui}).");
                 EngineHost engine = EngineHost.ForProgram(context, options, job);
                 nint owner = 0; // the window that owns the question box (none with --browser)
@@ -49,7 +49,7 @@ internal static class Program
                     gameRunning: () => engine.GameRunningAsync(TimeSpan.FromSeconds(3)),
                     ask: question => MessageBoxW(owner, question, "RoN-RV-Debugger",
                         MbYesNo | MbIconWarning | MbDefButton2 | (owner == 0 ? MbTopMost | MbSetForeground : 0)) == IdYes,
-                    stopTerminal: StopTerminal,
+                    stopTerminal: () => server.Terminal.StopAsync(),
                     stopEngine: engine.StopAsync);
                 try
                 {
@@ -75,11 +75,12 @@ internal static class Program
         }
     }
 
-    /// <summary>
-    /// Stops the terminal session, the second step of the shutdown order (before the engine stops). The terminal hub
-    /// plugs its stop in here; until then there is no session to stop.
-    /// </summary>
-    private static Func<Task> StopTerminal { get; set; } = () => Task.CompletedTask;
+    /// <summary>Puts a terminal session's process (Claude Code or its installer) in the job, so it ends with the program.</summary>
+    private static void AssignToJob(JobObject job, IntPtr process)
+    {
+        try { job.Assign(process); }
+        catch (System.ComponentModel.Win32Exception e) { HostLog.Write($"Terminal process not in the job object: {e.Message}"); }
+    }
 
     /// <summary>The job object for the children; without one (Windows refused) they are only stopped in order.</summary>
     private static JobObject? CreateJob()

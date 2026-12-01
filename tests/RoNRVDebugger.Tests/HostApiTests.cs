@@ -234,9 +234,7 @@ public sealed class HostApiTests : IDisposable
         (HttpMethod Method, string Path)[] routes =
         [
             (HttpMethod.Get, "/host/setup"), (HttpMethod.Post, "/host/setup/game"), (HttpMethod.Post, "/host/setup/warm"),
-            (HttpMethod.Post, "/host/setup/claude"), (HttpMethod.Post, "/host/setup/workspace"), (HttpMethod.Post, "/host/setup/finish"),
-            (HttpMethod.Get, "/host/agent"), (HttpMethod.Post, "/host/agent/start"), (HttpMethod.Post, "/host/agent/stop"),
-            (HttpMethod.Get, "/host/term")
+            (HttpMethod.Post, "/host/setup/claude"), (HttpMethod.Post, "/host/setup/workspace"), (HttpMethod.Post, "/host/setup/finish")
         ];
         foreach (var (method, path) in routes)
         {
