@@ -1,0 +1,192 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import battle  # noqa: E402
+from common import MAP, PDB  # noqa: E402
+from daemon import Daemon  # noqa: E402
+from pdbtypes import PdbTypes  # noqa: E402
+from symbols import Symbols  # noqa: E402
+
+S = Symbols.load(MAP)
+P = PdbTypes.load(PDB)
+
+INI = (b'[CONTROL]\r\nUSEAUTOSTART=0\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\nmapsizes=Tiny\r\nnumberofplayers=2\r\n'
+       b'gamerules=Custom\r\nPLAYER1_TRIBE=romans\r\nPLAYER1_WHO=0\r\nPLAYER2_HANDICAP=Skill +3\r\n'
+       b'[OPTIONS]\r\nmapsizes=Tiny,Arena,Small (2/3-player)\r\ngamerules=Standard,Custom,Scenario\r\n'
+       b'gamespeeds=Very Slow,Slow,Normal,Fast,Hyper Fast\r\n'
+       b'PLAYER#_TRIBE=Aztecs,Maya,Romans,Romania,Random,\r\nPLAYER#_HANDICAP=Standard,Skill +1,Skill +3\r\n')
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self):
+        self.cat = battle.catalog(INI)
+
+    def test_lists_from_the_file(self):
+        c = self.cat
+        self.assertEqual(c['lists']['mapsizes'], ['Tiny', 'Arena', 'Small (2/3-player)'])
+        self.assertNotIn('Scenario', c['lists']['gamerules'])          # not offered in a single-player setup
+        self.assertNotIn('Hyper Fast', c['lists']['gamespeeds'])       # replays only
+        self.assertEqual(c['nations'], ['Random', 'Aztecs', 'Maya', 'Romania', 'Romans'])   # a mod's 25th included
+        self.assertIn('victories', c['lists'])                         # missing in the file: the stock list
+
+    def test_defaults_from_the_file(self):
+        c = self.cat
+        self.assertEqual(c['defaults']['mapsizes'], 'Tiny')
+        self.assertEqual(c['defaults']['gamerules'], 'Custom')
+        self.assertEqual(len(c['players']), 3)
+        self.assertEqual(c['players'][0]['name'], battle.AGENT_NAME)
+        self.assertEqual(c['players'][1]['tribe'], 'Romans')           # the list's own spelling
+        self.assertEqual(c['players'][2]['handicap'], 'Skill +3')
+        self.assertEqual(len({p['who'] for p in c['players']}), 3)     # one colour each (player 2 asked for 0)
+
+    def test_without_a_file(self):
+        c = battle.catalog(b'', nations=['Greeks', 'Romans'])
+        self.assertEqual(c['defaults']['gamerules'], 'Standard')
+        self.assertEqual(c['nations'], ['Random', 'Greeks', 'Romans'])
+        self.assertEqual(len(c['players']), 2)
+
+
+class OverridesTest(unittest.TestCase):
+    def setUp(self):
+        self.cat = battle.catalog(INI)
+
+    def test_keys(self):
+        sets, s = battle.overrides({'options': {'mapsizes': 'arena'}, 'seed': '42', 'players': [
+            {'tribe': 'romans', 'who': 3, 'handicap': 'Skill +1', 'name': '  Rj   Simas '},
+            {'tribe': 'Random', 'who': 0, 'name': 'ignored'}]}, self.cat)
+        self.assertIn('mapsizes=Arena', sets)
+        self.assertIn('numberofplayers=1', sets)
+        self.assertIn('SEED=42', sets)
+        for kv in ('PLAYER0_IS_HUMAN=1', 'PLAYER0_TRIBE=Romans', 'PLAYER0_WHO=3', 'PLAYER0_HANDICAP=Skill +1',
+                   'PLAYER0_NAME=Rj Simas', 'PLAYER1_IS_HUMAN=0', 'PLAYER1_WHO=0'):
+            self.assertIn(kv, sets)
+        self.assertFalse(any(kv.startswith('PLAYER1_NAME') for kv in sets))   # the game names its computers
+        self.assertFalse(s['solo'])
+        self.assertIn('Rj Simas (Romans)', s['text'])
+
+    def test_solo_and_random_seed(self):
+        sets, s = battle.overrides({'players': [{}]}, self.cat)
+        self.assertTrue(s['solo'])
+        self.assertIn('numberofplayers=0', sets)
+        self.assertTrue(1 <= s['seed'] <= battle.SEED_MAX)
+        self.assertIn('PLAYER0_NAME=' + battle.AGENT_NAME, sets)
+
+    def test_refusals(self):
+        for setup, word in (({'options': {'mapsizes': 'Giant'}, 'players': [{}]}, 'Map size'),
+                            ({'options': {'maxobservers': '2'}, 'players': [{}]}, 'unknown setup option'),
+                            ({'players': []}, '1 to 8 players'),
+                            ({'players': [{}] * 9}, '1 to 8 players'),
+                            ({'players': [{'who': 1}, {'who': 1}]}, 'same colour'),
+                            ({'players': [{'who': 8}]}, 'colour must be 1 to 8'),
+                            ({'players': [{'tribe': 'Atlanteans'}]}, 'no nation'),
+                            ({'players': [{'handicap': 'Skill +99'}]}, 'no handicap'),
+                            ({'players': [{'name': 'x' * 31}]}, 'longer than'),
+                            ({'players': [{'name': 'Ægir ok'}, {'who': 1}], 'seed': '-1'}, 'map seed'),
+                            ({'players': [{'name': '名前'}]}, 'Western European'),
+                            ({'players': [{'name': 'a[b]'}]}, 'cannot hold'),
+                            ('nope', 'must be an object')):
+            with self.assertRaises(ValueError, msg=word) as cm:
+                battle.overrides(setup, self.cat)
+            self.assertIn(word, str(cm.exception))
+
+    def test_standard_fixed_matches_the_engine_loop(self):
+        # Game::init_rules_and_teams resets option bytes 9..26 but 15 (cannon times) under Standard rules
+        from daemon import AUTOSTART_KEYS
+        want = {k for i, k in enumerate(AUTOSTART_KEYS) if 9 <= i < len(AUTOSTART_KEYS) and i != 15}
+        self.assertEqual(set(battle.STANDARD_FIXED), want)
+
+
+class FakeRpc:
+    def __init__(self, st):
+        self.st = st
+
+    def status(self):
+        return dict(self.st)
+
+
+class FakeGame:
+    def __init__(self, **st):
+        self.rpc = FakeRpc(dict({'playing': True, 'paused': False, 'mp': False, 'frame': 30, 'speed': 2}, **st))
+        self.pid, self.run, self.owned = 1, None, True
+
+    def alive(self):
+        return True
+
+    def needs_stop(self):
+        return True
+
+
+class ControlTest(unittest.TestCase):
+    def daemon(self, **st):
+        d = Daemon(sym=S, types=P)
+        d.game = FakeGame(**st)
+        return d
+
+    def test_refused_in_multiplayer_and_online(self):
+        d = self.daemon(mp=True)
+        with self.assertRaises(RuntimeError) as cm:
+            d.viewer_control('toggle')
+        self.assertIn('multiplayer', str(cm.exception))
+        d = self.daemon()
+        d.online = True
+        with self.assertRaises(RuntimeError) as cm:
+            d.viewer_control('faster')
+        self.assertIn('online', str(cm.exception))
+
+    def test_refused_outside_a_match(self):
+        with self.assertRaises(RuntimeError) as cm:
+            self.daemon(playing=False).viewer_control('pause')
+        self.assertIn('no match', str(cm.exception))
+        with self.assertRaises(ValueError):
+            self.daemon().viewer_control('rewind')
+
+    def test_pause_is_told_and_exempt_from_lmh(self):
+        d = self.daemon()
+        d.play_mode = 'lmh'                              # limits the agent, not the user's own buttons
+        calls = []
+
+        def op_pause():
+            calls.append('pause')
+            d.game.rpc.st['paused'] = True
+            return {'lines': ['paused']}
+        d.op_pause = op_pause
+        r = d.viewer_control('toggle')
+        self.assertEqual((r['done'], r['paused'], r['speed']), ('pause', True, 2))
+        self.assertEqual(calls, ['pause'])
+        msgs = d.handle({'op': 'inbox'})['data']['lines']
+        self.assertTrue(any(m.startswith('THE USER PAUSED THE MATCH') and 'long time with no word' in m
+                            for m in msgs), msgs)
+
+    def test_speed_presses_the_game_key(self):
+        d = self.daemon()
+        got = []
+
+        def op_key(**k):
+            got.append(k)
+            d.game.rpc.st['speed'] = 3
+            return {'lines': ['key done']}
+        d.op_key = op_key
+        self.assertEqual(d.viewer_control('faster')['speed'], 3)
+        self.assertEqual(got, [{'command': 'FASTER'}])
+        # the agent is told, with the user's rule: keep the speed they set
+        msgs = d.handle({'op': 'inbox'})['data']['lines']
+        self.assertEqual(len(msgs), 1)
+        self.assertTrue(msgs[0].startswith('THE USER CHANGED THE GAME SPEED'), msgs)
+        self.assertIn('to Fast', msgs[0])
+        self.assertIn('do not change it', msgs[0])
+
+    def test_battle_button(self):
+        d = Daemon(sym=S, types=P)
+        with self.assertRaises(ValueError):
+            d.viewer_button('battle', setup={'players': []})    # checked before any work starts
+        self.assertIsNone(d.busy)
+        d.online = True
+        with self.assertRaises(RuntimeError) as cm:
+            d.viewer_button('battle', setup={'players': [{}]})
+        self.assertIn('online mode', str(cm.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()

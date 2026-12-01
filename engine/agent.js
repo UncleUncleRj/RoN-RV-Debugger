@@ -1,0 +1,1000 @@
+// rondbg agent (Frida 17), loaded into riseofnations.exe by game.py.
+// It knows addresses and byte layouts only; names, formatting and safety rules live in Python.
+// Addresses from Python are stock VAs (image base 0x400000); va() rebases them on the live exe.
+'use strict';
+
+const IMG = 0x400000;
+let BASE = null;
+let SIZE = 0;
+const keep = [];                       // NativeCallbacks and listeners that must stay alive
+const F = {};                          // engine functions
+const st = {
+  queue: [], waits: [], draining: false, budgetMs: 2,
+  lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
+  hooks: {}, capture: null, odsInW: {},
+  frameAddr: null, playingAddr: null, mpAddr: null, mpMask: 0, autoAddr: null, consoleWinPtr: null,
+};
+
+function va(x) { return BASE.add(x - IMG); }
+function toVa(p) {
+  const off = ptr(p).sub(BASE);
+  if (off.compare(ptr(SIZE)) >= 0) return null;
+  return off.toUInt32() + IMG;
+}
+function hex(ab) {
+  const u = new Uint8Array(ab);
+  let s = '';
+  for (let i = 0; i < u.length; i++) s += (u[i] < 16 ? '0' : '') + u[i].toString(16);
+  return s;
+}
+function findExport(mods, name) {
+  for (const m of mods) {
+    const mod = Process.findModuleByName(m);
+    if (mod) {
+      const a = mod.findExportByName(name);
+      if (a) return a;
+    }
+  }
+  return null;
+}
+function frame() { return st.frameAddr ? st.frameAddr.readS32() : -1; }
+function playing() { return st.playingAddr ? st.playingAddr.readS32() : 0; }
+function isMp() { return st.mpAddr ? (st.mpAddr.readU8() & st.mpMask) !== 0 : false; }
+// ScenarioFuncSet::is_paused: turn_control+0x10 & 1 (semaphore bit 0)
+function isPaused() { return st.pauseAddr ? (st.pauseAddr.readU8() & 1) !== 0 : false; }
+
+function stringText(p) {
+  // engine String: text pointer from String::str(), length curr_len (+0x8, ushort)
+  const w = F.str(p);
+  if (w.isNull()) return '';
+  const n = p.add(8).readU16();
+  return n ? w.readUtf16String(Math.min(n, 4000)) : '';
+}
+
+function listNodes(list) {
+  // LinkListBase: length (+L.length), head_node (+L.head); LLNode: next at +L.node_next
+  const L = st.cons;
+  const n = Math.min(list.add(L.length).readS32(), 100000);
+  const out = [];
+  let p = list.add(L.head).readPointer();
+  const first = p;
+  for (let i = 0; i < n && !p.isNull(); i++) {
+    out.push(p);
+    p = p.add(L.node_next).readPointer();
+    if (p.equals(first)) break;
+  }
+  return out;
+}
+
+// -- jobs on the main thread ---------------------------------------------------------------
+function finish(j, val, err) {
+  if (j.done) return;
+  j.done = true;
+  clearTimeout(j.timer);
+  if (err) j.reject(err instanceof Error ? err : new Error('' + err)); else j.resolve(val);
+}
+
+function waitReached(j) {
+  const a = j.args;
+  if (a.frame !== undefined) return frame() >= a.frame;
+  if (a.playing) return playing() !== 0;
+  if (a.menu) return playing() === 0 && st.pumpCalls > 0;
+  if (a.pump) return st.pumpCalls > 0;
+  return true;
+}
+
+function checkWaits() {
+  if (!st.waits.length) return;
+  const left = [];
+  for (const j of st.waits) {
+    if (j.done) continue;
+    let ok = false;
+    try { ok = waitReached(j); } catch (e) { finish(j, null, e); continue; }
+    if (ok) finish(j, {frame: frame(), playing: playing()}); else left.push(j);
+  }
+  st.waits = left;
+}
+
+function runJob(j) {
+  const a = j.args;
+  try {
+    if (j.kind === 'console') {
+      if (isMp()) throw new Error('refused: this is a multiplayer game');
+      const cw = st.consoleWinPtr.readPointer();
+      if (cw.isNull()) throw new Error('the console object does not exist yet (MiscAccess::console_win is null)');
+      // Replies are lines added to ConsoleWin::text (a ConsLinkList). Hooks don't fire on this thread
+      // while it runs inside our modal_idle callback, so read the list: nodes that weren't there before.
+      const L = st.cons;
+      const list = cw.add(L.text);
+      const maxp = list.add(L.max_lines);
+      const oldMax = maxp.readS32();
+      const before = new Set(listNodes(list).map(String));
+      maxp.writeS32(100000);
+      const s = Memory.alloc(0x40);
+      F.ctor(s, Memory.allocAnsiString(a.line));
+      let r;
+      let lines = [];
+      try {
+        r = F.parse(cw, s, 0, 0);
+      } finally {
+        F.dtor(s);
+        lines = listNodes(list).filter((n) => !before.has(n.toString())).map((n) => {
+          try { return stringText(n.add(L.node_data)); } catch (e) { return '<unreadable>'; }
+        }).reverse();                     // the list keeps the newest line at its head
+        maxp.writeS32(oldMax);
+      }
+      finish(j, {ret: r, lines: lines, frame: frame()});
+    } else if (j.kind === 'call') {
+      const fn = new NativeFunction(a.va ? va(a.va) : ptr(a.addr), a.ret || 'int', a.types, a.conv || 'mscdecl');
+      const argv = a.values.map((v, i) => {
+        const t = a.types[i];
+        if (t === 'pointer') return typeof v === 'string' && v.startsWith('str:') ? Memory.allocAnsiString(v.slice(4)) : ptr(v);
+        return v;
+      });
+      const r = fn.apply(null, argv);
+      finish(j, {ret: r === undefined ? null : r.toString()});
+    } else if (j.kind === 'input') {
+      if (!vi.on) throw new Error('virtual input needs a headless run');
+      if (vi.job) throw new Error('another input action is still running');
+      vi.job = j; vi.steps = a.steps; vi.i = 0; vi.wait = 0; vi.waitUntil = 0; vi.startPass = st.pumpCalls;
+      vi.modalBefore = isModal();
+      return;                                        // inputTick finishes it over the next passes
+    } else if (j.kind === 'read') {
+      finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
+    } else if (j.kind === 'write') {
+      const p = ptr(a.addr);
+      const bytes = [];
+      for (let i = 0; i < a.hex.length; i += 2) bytes.push(parseInt(a.hex.substr(i, 2), 16));
+      p.writeByteArray(bytes);
+      finish(j, {written: bytes.length});
+    } else {
+      throw new Error('unknown job ' + j.kind);
+    }
+  } catch (e) {
+    if (('' + e.message).indexOf('system error') >= 0) {
+      // a C++ exception (or SEH) left the game function; the game's own outer handlers never saw it
+      e = new Error('the game raised an exception inside ' + j.kind + ' (for example a bad eval or script); ' +
+                    'the call was abandoned and the game carried on, but check its state');
+    }
+    finish(j, null, e);
+  }
+}
+
+function pump() {
+  st.pumpCalls++;
+  st.lastPump = Date.now();
+  if (st.mainTid === null) st.mainTid = Process.getCurrentThreadId();
+  holdActive();
+  sendActivateOnce();
+  loadCap();
+  inputTick();
+  if (!st.draining && st.queue.length) {
+    st.draining = true;
+    const t0 = Date.now();
+    try {
+      while (st.queue.length && Date.now() - t0 < st.budgetMs) {
+        const j = st.queue.shift();
+        if (!j.done) runJob(j);
+      }
+    } finally {
+      st.draining = false;
+    }
+  }
+  checkWaits();
+}
+
+function timeoutText(j, ms) {
+  const age = st.lastPump ? Date.now() - st.lastPump : -1;
+  if (j.kind === 'wait') {
+    return 'wait ' + JSON.stringify(j.args) + ' not reached within ' + ms + ' ms (frame ' + frame() +
+      ', playing ' + playing() + ', last pump ' + age + ' ms ago)';
+  }
+  if (age < 0) return 'pump never ran: System::modal_idle has not been called yet (deadline ' + ms + ' ms)';
+  if (age > 500) return 'pump stalled for ' + age + ' ms: System::modal_idle is not being called (deadline ' + ms + ' ms)';
+  return 'deadline of ' + ms + ' ms passed with the pump running';
+}
+
+// -- headless (notes/headless-play.md section 1) ---------------------------------------------
+// The renderer draws and presents only while d3dgl's MessageHandler::is_active is set, and only
+// MessageHandler::OnActivate writes it. Headless runs hold it at 1 through a pointer (the default)
+// or patch its two readers (the fallback), and keep the window off-screen and off the taskbar.
+const hl = {
+  on: false, draw: false, activation: null, cfg: null, d3: null, hwnd: null, offX: 0, offY: 0,
+  drawn: 0, flips: 0, presented: 0, activeCleared: 0, held: false, activateSent: false, blocked: {},
+  error: null, cloaked: false, popups: [],
+};
+const U = {};
+
+function u32fn(name, ret, args) {
+  const a = findExport(['user32.dll'], name);
+  return a ? new NativeFunction(a, ret, args, 'stdcall') : null;
+}
+
+function matchHex(p, pat) {
+  const n = pat.length / 2;
+  const d = new Uint8Array(p.readByteArray(n));
+  for (let i = 0; i < n; i++) {
+    const h = pat.substr(i * 2, 2);
+    if (h !== '??' && parseInt(h, 16) !== d[i]) return false;
+  }
+  return true;
+}
+
+function holdActive() {
+  if (!hl.d3 || hl.activation !== 'pointer') return;
+  try {
+    if (hl.held && hl.d3.isActive.readS32() === 0) hl.activeCleared++;
+    hl.d3.isActive.writeS32(1);
+    hl.d3.dmt.writeS32(1);
+    hl.held = true;
+  } catch (e) { hl.error = 'holding is_active: ' + e.message; }
+}
+
+function sendActivateOnce() {
+  // one WM_ACTIVATE (WA_ACTIVE) through the game's own window procedure: its activation path runs,
+  // the real foreground does not change. Runs on the main thread from the pump.
+  if (!hl.draw || hl.activateSent || !hl.hwnd || !hl.d3 || !U.SendMessageW) return;
+  hl.activateSent = true;
+  try { U.SendMessageW(hl.hwnd, 0x0006, ptr(1), ptr(0)); } catch (e) { hl.error = 'WM_ACTIVATE: ' + e.message; }
+}
+
+function applyPatch() {
+  const o = hl.cfg.off;
+  const orig = hl.cfg.orig;
+  const b = hl.d3.base;
+  const iwa = b.add(o.is_window_active + orig.is_window_active[0]);
+  const je = b.add(o.flip + orig.flip[0]);
+  if (!matchHex(iwa, orig.is_window_active[1]) || !matchHex(je, orig.flip[1])) {
+    hl.error = 'patch refused: d3dgl.dll bytes differ from the expected ones';
+    return false;
+  }
+  Memory.patchCode(iwa, 6, (code) => { code.writeByteArray([0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3]); });  // mov eax,1; ret
+  Memory.patchCode(je, 2, (code) => { code.writeByteArray([0x90, 0x90]); });                         // present always
+  hl.activation = 'patch';
+  return true;
+}
+
+function onD3dgl(mod) {
+  if (hl.d3 || !hl.cfg) return;
+  const o = hl.cfg.off;
+  const b = mod.base;
+  hl.d3 = {base: b, isActive: b.add(o.is_active), dmt: b.add(o.dont_minimize_on_tab)};
+  if (!matchHex(b.add(o.is_window_active), hl.cfg.orig.is_window_active[1])) {
+    hl.error = 'd3dgl.dll is not the expected build: headless drawing off';
+    hl.draw = false;
+  }
+  if (hl.draw) {
+    if (hl.activation === 'patch') {
+      if (!applyPatch()) hl.activation = null;
+    } else {
+      hl.activation = 'pointer';
+      // the game's own deactivation (ClipCursor, minimise) never runs: every call sees "active"
+      keep.push(Interceptor.attach(b.add(o.on_activate), { onEnter() { this.context.edx = ptr(1); } }));
+      holdActive();
+    }
+  }
+  keep.push(Interceptor.attach(b.add(o.flip), {
+    onEnter() {
+      hl.flips++;
+      if (hl.activation === 'patch' || hl.d3.isActive.readS32() !== 0) hl.presented++;
+      if (cap.ready) capOnFlip(this.context.ecx);
+    },
+  }));
+  send({type: 'log', src: 'H', frame: frame(), text: 'd3dgl.dll at ' + b + ', activation ' + (hl.activation || 'off')});
+}
+
+function watchD3dgl() {
+  const m = Process.findModuleByName('d3dgl.dll');
+  if (m) { onD3dgl(m); return; }
+  if (typeof Process.attachModuleObserver === 'function') {
+    keep.push(Process.attachModuleObserver({
+      onAdded(mod) { if (mod.name.toLowerCase() === 'd3dgl.dll') onD3dgl(mod); },
+    }));
+    return;
+  }
+  const ldr = findExport(['ntdll.dll'], 'LdrLoadDll');
+  keep.push(Interceptor.attach(ldr, {
+    onLeave() { if (!hl.d3) { const d = Process.findModuleByName('d3dgl.dll'); if (d) onD3dgl(d); } },
+  }));
+}
+
+function isOurs(h) { return hl.hwnd !== null && h.equals(hl.hwnd); }
+
+function blockCall(name, ret, args, value) {
+  const a = findExport(['user32.dll'], name);
+  if (!a) return;
+  hl.blocked[name] = 0;
+  const cb = new NativeCallback(function () {
+    hl.blocked[name]++;
+    return typeof value === 'function' ? value.apply(null, arguments) : value;
+  }, ret, args, 'stdcall');
+  Interceptor.replace(a, cb);
+  keep.push(cb);
+}
+
+function cloakWindow(h) {
+  // DWMWA_CLOAK: composed by DWM but never shown. The renderer needs its window on a monitor
+  // ("Could not fetch active DXGI output!" off every monitor, run 2026-11-29-072), so headless means
+  // cloaked in place, at the bottom of the z-order, off the taskbar, never activated.
+  const dwm = Process.findModuleByName('dwmapi.dll') || Module.load('dwmapi.dll');
+  const set = new NativeFunction(dwm.getExportByName('DwmSetWindowAttribute'), 'int',
+                                 ['pointer', 'uint', 'pointer', 'uint'], 'stdcall');
+  const one = Memory.alloc(4);
+  one.writeU32(1);
+  return set(h, 13, one, 4);
+}
+
+const POPUP_ANSWER = {0: 1, 1: 1, 2: 5, 3: 7, 4: 7, 5: 2, 6: 11};   // OK, OK, IGNORE, NO, NO, CANCEL, CONTINUE
+
+function popup(caption, text, type) {
+  const answer = POPUP_ANSWER[type & 0xF] || 1;
+  hl.popups.push({frame: frame(), caption: caption, text: text, answer: answer});
+  if (hl.popups.length > 50) hl.popups.shift();
+  send({type: 'popup', frame: frame(), caption: caption, text: text, answer: answer});
+  send({type: 'log', src: 'P', frame: frame(), text: 'pop-up "' + caption + '": ' + text.replace(/\s+/g, ' ').slice(0, 300) +
+        ' -> answered ' + answer});
+  return answer;
+}
+
+function headlessWindowHooks(opts) {
+  hl.popups = [];
+  U.SendMessageW = u32fn('SendMessageW', 'pointer', ['pointer', 'uint', 'pointer', 'pointer']);
+  U.ShowWindow = u32fn('ShowWindow', 'int', ['pointer', 'int']);
+  U.SetWindowPos = u32fn('SetWindowPos', 'int', ['pointer', 'pointer', 'int', 'int', 'int', 'int', 'uint']);
+  const fixEx = (ex) => ((ex | 0x80 | 0x08000000) & ~0x40000) >>> 0;   // +TOOLWINDOW +NOACTIVATE -APPWINDOW
+  for (const [name, wide] of [['CreateWindowExW', true], ['CreateWindowExA', false]]) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    keep.push(Interceptor.attach(a, {
+      onEnter(args) {
+        const c = args[1];
+        if (c.compare(ptr(0x10000)) < 0) return;          // a class atom, not ours
+        let cls = '';
+        try { cls = wide ? c.readUtf16String(64) : c.readAnsiString(64); } catch (e) { return; }
+        if (cls !== 'BigHugeClass') return;
+        args[0] = ptr(fixEx(args[0].toUInt32()));
+        const style = args[3].toUInt32();
+        this.visible = (style & 0x10000000) !== 0;
+        args[3] = ptr((style & ~0x10000000) >>> 0);       // created hidden; shown once cloaked
+        this.ours = true;
+      },
+      onLeave(rv) {
+        if (!this.ours || rv.isNull()) return;
+        hl.hwnd = ptr(rv.toString());   // a copy: the return-value object reads 0 once the callback ends
+        let hr = -1;
+        try { hr = cloakWindow(rv); } catch (e) { hl.error = 'cloak: ' + e.message; }
+        hl.cloaked = hr === 0;
+        if (!hl.cloaked) hl.error = hl.error || 'DwmSetWindowAttribute(DWMWA_CLOAK) failed: ' + hr;
+        U.SetWindowPos(rv, ptr(1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);         // HWND_BOTTOM, NOSIZE|NOMOVE|NOACTIVATE
+        if (this.visible) U.ShowWindow(rv, 4);                            // SW_SHOWNOACTIVATE
+        send({type: 'log', src: 'H', frame: frame(), text: 'headless window ' + rv + (hl.cloaked ? ' cloaked' : ' NOT cloaked')});
+      },
+    }));
+  }
+  for (const name of ['SetWindowLongW', 'SetWindowLongA']) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    keep.push(Interceptor.attach(a, {
+      onEnter(args) { if (isOurs(args[0]) && args[1].toInt32() === -20) args[2] = ptr(fixEx(args[2].toUInt32())); },
+    }));
+  }
+  // message boxes can't be seen in a headless run: log them, answer them, never show them
+  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
+  if (mbt) {
+    const cb = new NativeCallback((h, text, caption, type, lang, ms) => {
+      const t = text.isNull() ? '' : text.readUtf16String();
+      const c = caption.isNull() ? '' : caption.readUtf16String();
+      return popup(c, t, type);
+    }, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
+    Interceptor.replace(mbt, cb);
+    keep.push(cb);
+  }
+  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    const cb = new NativeCallback((pp) => {
+      const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
+      return popup(rd(pp.add(12).readPointer()), rd(pp.add(8).readPointer()), pp.add(16).readU32());
+    }, 'int', ['pointer'], 'stdcall');
+    Interceptor.replace(a, cb);
+    keep.push(cb);
+  }
+  // hands off the user's devices: nothing in the game may move, confine or synthesise them
+  blockCall('ClipCursor', 'int', ['pointer'], 1);
+  blockCall('SetCursorPos', 'int', ['int', 'int'], 1);
+  blockCall('SendInput', 'uint', ['uint', 'pointer', 'int'], (n) => n);
+  blockCall('mouse_event', 'void', ['uint', 'uint', 'uint', 'uint', 'pointer'], undefined);
+  blockCall('keybd_event', 'void', ['uint8', 'uint8', 'uint', 'pointer'], undefined);
+  headlessInputHooks();
+  hl.on = true;
+}
+
+// -- virtual input (notes/headless-play.md section 3) ------------------------------------------
+// In a headless run the game's cursor and key queries answer from this state only, so the user's
+// real mouse and keyboard never reach the game; actions post window messages to the game window.
+const vi = {on: false, x: 0, y: 0, keys: new Uint8Array(256), job: null, steps: null, i: 0, wait: 0,
+            waitUntil: 0, startPass: 0, posted: 0};
+const PAIRS = {0x10: [0xA0], 0x11: [0xA2], 0x12: [0xA4]};    // generic modifier -> left-hand key
+
+function setKey(code, down) {
+  vi.keys[code] = down ? 0x80 : 0;
+  for (const c of PAIRS[code] || []) vi.keys[c] = down ? 0x80 : 0;
+}
+
+function mk() {
+  let w = 0;
+  if (vi.keys[1]) w |= 0x1;
+  if (vi.keys[2]) w |= 0x2;
+  if (vi.keys[0x10]) w |= 0x4;
+  if (vi.keys[0x11]) w |= 0x8;
+  if (vi.keys[4]) w |= 0x10;
+  return w;
+}
+
+function lp(x, y) { return ((y & 0xFFFF) << 16 | (x & 0xFFFF)) >>> 0; }
+
+function post(msg, w, l) {
+  if (!hl.hwnd || hl.hwnd.isNull()) throw new Error('no game window yet');
+  U.PostMessageW(hl.hwnd, msg, ptr(w >>> 0), ptr(l >>> 0));
+  vi.posted++;
+}
+
+function doStep(s) {
+  if (s.op === 'cursor') {
+    vi.x = s.x; vi.y = s.y; vi.placed = true;
+    post(0x200, mk(), lp(s.x, s.y));
+  } else if (s.op === 'mouse') {
+    const m = s.msg;
+    if (m === 0x201 || m === 0x203) setKey(1, true);
+    else if (m === 0x202) setKey(1, false);
+    else if (m === 0x204 || m === 0x206) setKey(2, true);
+    else if (m === 0x205) setKey(2, false);
+    else if (m === 0x207) setKey(4, true);
+    else if (m === 0x208) setKey(4, false);
+    vi.x = s.x; vi.y = s.y; vi.placed = true;
+    post(m, mk(), lp(s.x, s.y));
+  } else if (s.op === 'wheel') {
+    const pt = Memory.alloc(8);
+    pt.writeS32(s.x); pt.add(4).writeS32(s.y);
+    U.ClientToScreen(hl.hwnd, pt);
+    post(0x20A, ((s.delta & 0xFFFF) << 16 | mk()) >>> 0, lp(pt.readS32(), pt.add(4).readS32()));
+  } else if (s.op === 'key') {
+    setKey(s.vk, s.down);
+    post(s.sys ? (s.down ? 0x104 : 0x105) : (s.down ? 0x100 : 0x101), s.vk, s.lparam);
+  } else if (s.op === 'char') {
+    post(0x102, s.code, 1);
+  }
+}
+
+function inputTick() {
+  const j = vi.job;
+  if (!j) return;
+  if (j.done) { vi.job = null; return; }          // timed out on the Python side
+  if (vi.wait > 0) { vi.wait--; return; }
+  if (vi.waitUntil) { if (Date.now() < vi.waitUntil) return; vi.waitUntil = 0; }
+  try {
+    while (vi.i < vi.steps.length) {
+      const s = vi.steps[vi.i++];
+      if (s.op === 'gap') {
+        vi.wait = s.passes || 0;
+        if (s.ms) vi.waitUntil = Date.now() + s.ms;
+        return;
+      }
+      doStep(s);
+    }
+  } catch (e) {
+    vi.job = null;
+    finish(j, null, e);
+    return;
+  }
+  vi.job = null;
+  finish(j, {frame: frame(), passes: st.pumpCalls - vi.startPass, modal: isModal(), modalBefore: vi.modalBefore,
+             paused: isPaused(),
+             x: vi.x, y: vi.y});
+}
+
+function isModal() { return st.modalPtr ? !st.modalPtr.readPointer().isNull() : false; }
+
+function headlessInputHooks() {
+  U.PostMessageW = u32fn('PostMessageW', 'int', ['pointer', 'uint', 'pointer', 'pointer']);
+  U.ClientToScreen = u32fn('ClientToScreen', 'int', ['pointer', 'pointer']);
+  U.GetClientRect = u32fn('GetClientRect', 'int', ['pointer', 'pointer']);
+  const rep = (name, ret, args, fn) => {
+    const a = findExport(['user32.dll'], name);
+    if (!a) return false;
+    const cb = new NativeCallback(fn, ret, args, 'stdcall');
+    Interceptor.replace(a, cb);
+    keep.push(cb);
+    return true;
+  };
+  rep('GetCursorPos', 'int', ['pointer'], (pt) => {
+    if (pt.isNull()) return 0;
+    if (!vi.placed && hl.hwnd && !hl.hwnd.isNull()) {
+      // start in the middle of the picture: at (0, 0) the game edge-scrolls the camera to the map corner
+      const r = Memory.alloc(16);
+      if (U.GetClientRect(hl.hwnd, r) && r.add(8).readS32() > 0) {
+        vi.x = r.add(8).readS32() >> 1; vi.y = r.add(12).readS32() >> 1;
+        vi.placed = true;
+      }
+    }
+    pt.writeS32(vi.x); pt.add(4).writeS32(vi.y);
+    if (hl.hwnd) U.ClientToScreen(hl.hwnd, pt);
+    return 1;
+  });
+  rep('GetKeyState', 'int16', ['int'], (code) => (vi.keys[code & 0xFF] & 0x80 ? -128 : 0));
+  rep('GetAsyncKeyState', 'int16', ['int'], (code) => (vi.keys[code & 0xFF] & 0x80 ? -32768 : 0));
+  rep('GetKeyboardState', 'int', ['pointer'], (buf) => {
+    if (buf.isNull()) return 0;
+    buf.writeByteArray(vi.keys);
+    return 1;
+  });
+  vi.on = true;
+}
+
+// -- capture DLL (notes/headless-play.md section 2) ---------------------------------------------
+const cap = {ready: false, path: null, failed: null, fn: null, hdr: null, audHdr: null, muteHost: true, audioHooks: false};
+
+function loadCap() {
+  // from System::init (before d3dgl and dssl load) or from the pump (attach), on the main thread
+  if (cap.ready || cap.failed || !cap.path) return;
+  try {
+    const m = Module.load(cap.path);
+    const initEx = m.findExportByName('cap_init_ex');
+    const r = initEx
+      ? new NativeFunction(initEx, 'int', ['int', 'int', 'int'])(Process.id, cap.muteHost ? 1 : 0, cap.audioHooks ? 1 : 0)
+      : new NativeFunction(m.getExportByName('cap_init'), 'int', ['int'])(Process.id);
+    if (r !== 0) throw new Error('cap_init returned ' + r);
+    cap.hdr = new NativeFunction(m.getExportByName('cap_header'), 'pointer', [])();
+    const ah = m.findExportByName('cap_audio_header');
+    cap.audHdr = ah ? new NativeFunction(ah, 'pointer', [])() : null;
+    cap.fn = new NativeFunction(m.getExportByName('cap_on_flip'), 'void', ['pointer', 'int']);
+    cap.ready = true;
+    send({type: 'log', src: 'C', frame: frame(), text: 'capture DLL loaded'});
+  } catch (e) {
+    cap.failed = e.message;
+    send({type: 'log', src: 'C', frame: frame(), text: 'capture DLL failed: ' + e.message});
+  }
+}
+
+function capOnFlip(sys) {
+  const h = cap.hdr;
+  if (!h.add(40).readU32() && h.add(52).readU32() === h.add(56).readU32()) return;   // nobody wants a frame
+  const sc = sys.add(0x508).readPointer();
+  if (!sc.isNull()) cap.fn(sc, frame());
+}
+
+
+// -- watch: hardware watchpoints on the main thread ------------------------------------------------
+const wt = {slots: [null, null, null, null], handler: false};
+
+function watchHandler(details) {
+  if (details.type !== 'single-step') return false;
+  const pc = details.address;
+  for (let i = 0; i < 4; i++) {
+    const w = wt.slots[i];
+    if (!w || w.done) continue;
+    w.hits++;
+    if (w.sent < w.n) {
+      let stack = [];
+      try {
+        stack = Thread.backtrace(details.context, Backtracer.FUZZY).slice(0, 8).map((a) => {
+          const v = toVa(a);
+          return v !== null ? v : a.toString();
+        });
+      } catch (e) { /* no stack */ }
+      const v = toVa(pc);
+      send({type: 'watch', id: w.id, pc: v !== null ? v : pc.toString(), frame: frame(), stack: stack});
+      w.sent++;
+    }
+    if (w.sent >= w.n) { w.done = true; setTimeout(() => unwatchSlot(i), 0); }
+    return true;            // one slot fired; a data watchpoint traps after the access, so carry on
+  }
+  return false;
+}
+
+function mainThread() {
+  if (st.mainTid === null) throw new Error('the main thread is not known yet (the pump has not run)');
+  const t = Process.enumerateThreads().find((x) => x.id === st.mainTid);
+  if (!t) throw new Error('main thread ' + st.mainTid + ' not found');
+  return t;
+}
+
+function unwatchSlot(i) {
+  const w = wt.slots[i];
+  if (!w) return;
+  try { mainThread().unsetHardwareWatchpoint(i); } catch (e) { /* thread gone */ }
+  wt.slots[i] = null;
+  send({type: 'watch-done', id: w.id, hits: w.hits, sent: w.sent});
+}
+
+// -- hooks -----------------------------------------------------------------------------------
+function finishHook(h, why) {
+  if (h.done) return;
+  h.done = true;
+  if (h.timer) clearTimeout(h.timer);
+  setTimeout(() => { try { h.listener.detach(); } catch (e) { /* already gone */ } }, 0);
+  send({type: 'hook-done', id: h.id, why: why, calls: h.calls, sent: h.sent});
+}
+
+function readArgStr(ctx, args, k, kind) {
+  const idx = +k;
+  const p = idx === -1 ? ctx.ecx : args[idx];
+  if (p.isNull()) return null;
+  if (kind === 'String') return stringText(p);
+  if (kind === 'w') return p.readUtf16String(200);
+  return p.readAnsiString(200);
+}
+
+rpc.exports = {
+  early(opts) {
+    const exe = Process.enumerateModules()[0];
+    BASE = exe.base;
+    SIZE = exe.size;
+    const out = {base: BASE.toString(), size: SIZE, modules: Process.enumerateModules().length,
+                 warmed: false, steamHooked: false, quiet: false};
+    if (opts.warmup) {
+      const b = Process.findModuleByName('bcrypt.dll') || Module.load('bcrypt.dll');
+      const gen = new NativeFunction(b.getExportByName('BCryptGenRandom'), 'int',
+                                     ['pointer', 'pointer', 'uint', 'uint'], 'stdcall');
+      out.warmed = gen(NULL, Memory.alloc(16), 16, 2) === 0;   // BCRYPT_USE_SYSTEM_PREFERRED_RNG
+    }
+    if (opts.nosteam) {
+      const a = findExport(['steam_api.dll'], 'SteamAPI_Init');
+      if (a) {
+        const cb = new NativeCallback(() => 0, 'int', [], 'mscdecl');
+        Interceptor.replace(a, cb);
+        keep.push(cb);
+        out.steamHooked = true;
+      }
+    }
+    if (opts.quiet) {
+      const sfw = findExport(['user32.dll'], 'SetForegroundWindow');
+      const sw = findExport(['user32.dll'], 'ShowWindow');
+      if (sfw) {
+        const cb = new NativeCallback(() => 1, 'int', ['pointer'], 'stdcall');
+        Interceptor.replace(sfw, cb);
+        keep.push(cb);
+      }
+      if (sw) {
+        keep.push(Interceptor.attach(sw, {
+          onEnter(args) {
+            const c = args[1].toInt32();
+            if (c === 1 || c === 3 || c === 5 || c === 9 || c === 10) args[1] = ptr(4);   // SW_SHOWNOACTIVATE
+            else if (isOurs(args[0]) && (c === 2 || c === 6 || c === 7 || c === 11)) args[1] = ptr(4);  // never minimised
+          },
+        }));
+      }
+      const swp = findExport(['user32.dll'], 'SetWindowPos');
+      if (swp) {
+        keep.push(Interceptor.attach(swp, {
+          onEnter(args) {
+            const f = args[6].toUInt32();
+            args[6] = ptr((f | 0x10) >>> 0);                                                 // SWP_NOACTIVATE
+            if (isOurs(args[0]) && !(f & 0x4)) args[1] = ptr(1);                             // HWND_BOTTOM
+          },
+        }));
+      }
+      const bwt = findExport(['user32.dll'], 'BringWindowToTop');
+      if (bwt) {
+        const cb2 = new NativeCallback(() => 1, 'int', ['pointer'], 'stdcall');
+        Interceptor.replace(bwt, cb2);
+        keep.push(cb2);
+      }
+      out.quiet = !!(sfw && sw && swp && bwt);
+    }
+    if (opts.d3dgl) {
+      hl.cfg = opts.d3dgl;
+      hl.draw = !!(opts.headless && opts.draw);
+      hl.activation = opts.activation === 'patch' ? 'patch' : null;
+      if (opts.headless) headlessWindowHooks(opts);
+      watchD3dgl();
+      out.headless = hl.on;
+    }
+    if (opts.nextGame) {
+      // Main::run_game_loop sets Game+0x9ec (the menu loop's "next game") to -1, then calls
+      // GameInfo::load_from_config; on each pass the loop runs TopMenu::exec only while that slot is -1 or 0,
+      // else it plays the game type in it. Writing a type there as load_from_config returns skips the main
+      // menu (9 = Conquer the World -> Game::run_solo(0,1,0), the campaign setup screen).
+      const ng = opts.nextGame;
+      let done = false;
+      keep.push(Interceptor.attach(va(ng.loadFromConfig), {
+        onLeave() {
+          if (done) return;
+          done = true;
+          try { va(ng.gameRef).readPointer().add(0x9ec).writeS32(ng.type); } catch (e) { /* menu as usual */ }
+        },
+      }));
+      out.nextGame = ng.type;
+    }
+    if (opts.loads) {
+      // every library load attempt, failed ones included: ntdll!LdrLoadDll(path, flags, UNICODE_STRING *name, handle *)
+      const ldr = findExport(['ntdll.dll'], 'LdrLoadDll');
+      const t0 = Date.now();
+      const skip = /^(ntdll|kernelbase|kernel32|apphelp|frida)/i;
+      if (ldr) {
+        keep.push(Interceptor.attach(ldr, {
+          onEnter(args) {
+            let name = '<unreadable>';
+            try { name = args[2].add(4).readPointer().readUtf16String(args[2].readU16() / 2); } catch (e) { /* keep */ }
+            let caller = '?';
+            try {
+              for (const a of Thread.backtrace(this.context, Backtracer.ACCURATE).slice(0, 12)) {
+                const m = Process.findModuleByAddress(a);
+                if (m && skip.test(m.name)) continue;
+                const v = toVa(a);
+                caller = v !== null ? '0x' + v.toString(16) : (m ? m.name + '+0x' + a.sub(m.base).toString(16) : a.toString());
+                break;
+              }
+            } catch (e) { /* keep '?' */ }
+            this.loadInfo = {name: name, caller: caller};
+          },
+          onLeave(ret) {
+            const i = this.loadInfo;
+            const status = ret.toUInt32();
+            send({type: 'log', src: 'L', frame: frame(), tid: this.threadId,
+                  text: 'load ' + i.name + ' -> ' + (status === 0 ? 'ok' : '0x' + status.toString(16)) +
+                        ' t+' + (Date.now() - t0) + 'ms from ' + i.caller});
+          },
+        }));
+        out.loads = true;
+      }
+    }
+    return out;
+  },
+
+  install(cfg) {
+    if (BASE === null) {
+      const exe = Process.enumerateModules()[0];
+      BASE = exe.base;
+      SIZE = exe.size;
+    }
+    const v = cfg.va;
+    st.frameAddr = va(v.game + cfg.off.frame);
+    st.playingAddr = va(v.game + cfg.off.playing);
+    st.mpAddr = va(v.game + cfg.mp[0]);
+    st.mpMask = cfg.mp[1];
+    st.autoAddr = va(cfg.automation);
+    st.consoleWinPtr = va(v.console_win);
+    st.pauseAddr = va(v.turn_control + cfg.off.pause);
+  st.speedAddr = va(v.turn_control + cfg.off.speed);
+    if (cfg.budgetMs) st.budgetMs = cfg.budgetMs;
+    F.ctor = new NativeFunction(va(v.string_ctor), 'pointer', ['pointer', 'pointer'], 'thiscall');
+    F.dtor = new NativeFunction(va(v.string_dtor), 'void', ['pointer'], 'thiscall');
+    F.str = new NativeFunction(va(v.string_str), 'pointer', ['pointer'], 'thiscall');
+    F.parse = new NativeFunction(va(v.parse_cmd), 'int', ['pointer', 'pointer', 'int', 'int'], 'thiscall',
+                                 {traps: 'all'});
+    // Two pump points: System::modal_idle (menus and modal loops) and Game::loop (called straight
+    // from Game::run during a match, where modal_idle is not called). Nested calls don't re-drain.
+    keep.push(Interceptor.attach(va(v.modal_idle), { onEnter() { pump(); } }));
+    keep.push(Interceptor.attach(va(v.game_loop), { onEnter() { st.loopCalls++; pump(); } }));
+    // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
+    // when neither pump point is being called
+    setInterval(() => { holdActive(); checkWaits(); }, 100);
+    if (v.scene_render) keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; } }));
+    st.modalPtr = v.window_modal ? va(v.window_modal) : null;
+    cap.path = cfg.capDll || null;
+    cap.muteHost = cfg.muteHost !== false;
+    cap.audioHooks = !!cfg.audioHooks;
+    if (v.system_init) keep.push(Interceptor.attach(va(v.system_init), { onEnter() { loadCap(); } }));
+    // WM_ACTIVATEAPP(0) tells SoundSys::on_focus(0) to pause static sounds and deactivate audio paths
+    if (v.on_activate_app && hl.draw) {
+      keep.push(Interceptor.attach(va(v.on_activate_app), { onEnter(args) { args[0] = ptr(1); } }));
+    }
+    if (!hl.cfg && cfg.d3dgl) { hl.cfg = cfg.d3dgl; watchD3dgl(); }     // attach: count flips, no headless
+    keep.push(Interceptor.attach(va(v.do_frame), { onLeave() { st.frames++; checkWaits(); } }));
+    st.cons = cfg.cons;
+    keep.push(Interceptor.attach(va(v.console_say), {
+      onEnter(args) {
+        let t;
+        try { t = stringText(args[0]); } catch (e) { t = '<unreadable>'; }
+        if (st.capture) st.capture.push(t); else send({type: 'console', text: t, frame: frame()});
+      },
+    }));
+    for (const [name, wide] of [['OutputDebugStringA', false], ['OutputDebugStringW', true]]) {
+      const a = findExport(['kernelbase.dll', 'kernel32.dll'], name);
+      if (!a) continue;
+      keep.push(Interceptor.attach(a, {
+        onEnter(args) {
+          const tid = this.threadId;
+          if (wide) st.odsInW[tid] = true; else if (st.odsInW[tid]) return;
+          let t = '';
+          try { t = wide ? args[0].readUtf16String() : args[0].readAnsiString(); } catch (e) { t = '<unreadable>'; }
+          send({type: 'log', src: wide ? 'W' : 'A', text: t, frame: frame(), tid: tid});
+        },
+        onLeave() { if (wide) delete st.odsInW[this.threadId]; },
+      }));
+    }
+    return {base: BASE.toString(), size: SIZE};
+  },
+
+  // A new Conquer the World campaign without its two pop-up windows, each answered once and then restored:
+  // ConquestSetupWin::exec_nation_select (int __thiscall(void)) returns at once with the nation chosen, as its
+  // "nation_start" button would leave the fields (tribe +0x9BC, -1 = Random; cancelled +0xAF4; the two option
+  // checkboxes +0xAF8/+0xAFC unticked, their default; +0xB00 cleared); ConquestIntroWin::exec
+  // (int __thiscall(int, int)), the nation's introduction, only shows text, a picture and a voice-over.
+  ctwskip(opts) {
+    const out = {};
+    const once = (target, ret, args, fill) => {
+      let used = false;
+      Interceptor.replace(target, new NativeCallback(function (self) {
+        if (!used) {
+          used = true;
+          try { fill(self); } catch (e) { /* the fields stay as they were */ }
+          setTimeout(() => { try { Interceptor.revert(target); } catch (e) { /* gone */ } }, 0);
+        }
+        return 0;
+      }, ret, args, 'thiscall'));
+    };
+    if (opts.nationSelect) {
+      once(va(opts.nationSelect), 'int', ['pointer'], (self) => {
+        self.add(0x9bc).writeS32(opts.tribe);
+        self.add(0xaf4).writeS32(0);
+        self.add(0xaf8).writeS32(0);
+        self.add(0xafc).writeS32(0);
+        self.add(0xb00).writeS32(0);
+      });
+      out.nation = opts.tribe;
+    }
+    if (opts.introExec) {
+      once(va(opts.introExec), 'int', ['pointer', 'int', 'int'], () => {});
+      out.intro = true;
+    }
+    return out;
+  },
+
+  base() { return {base: BASE.toString(), size: SIZE}; },
+
+  readabs(addr, n) {
+    try {
+      return hex(ptr(addr).readByteArray(n));
+    } catch (e) {
+      throw new Error('unreadable memory at ' + ptr(addr) + ' (' + n + ' bytes)');
+    }
+  },
+
+  job(kind, args, deadlineMs) {
+    return new Promise((resolve, reject) => {
+      const j = {kind: kind, args: args, resolve: resolve, reject: reject, done: false};
+      j.timer = setTimeout(() => {
+        if (j.done) return;
+        j.done = true;
+        st.waits = st.waits.filter((x) => x !== j);
+        reject(new Error(timeoutText(j, deadlineMs)));
+      }, deadlineMs);
+      if (kind === 'wait') { st.waits.push(j); checkWaits(); } else st.queue.push(j);
+    });
+  },
+
+  hook(id, vaddr, spec) {
+    const target = spec.addr ? ptr(spec.addr) : va(vaddr);
+    const h = {id: id, n: spec.n || 20, calls: 0, sent: 0, count: !!spec.count, done: false, timer: null};
+    const nargs = spec.nargs || 0;
+    const conv = spec.conv || 'cdecl';
+    const wantRet = !!spec.ret;
+    const strs = spec.strs || {};
+    h.listener = Interceptor.attach(target, {
+      onEnter(args) {
+        h.calls++;
+        if (h.count || h.done || h.sent >= h.n) return;
+        const rec = {type: 'hook', id: id, i: h.calls, frame: frame(), tid: this.threadId};
+        const ra = this.returnAddress;
+        rec.caller = toVa(ra);
+        if (rec.caller === null) rec.caller = ra.toString();
+        if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
+        if (conv === 'fastcall') rec.edx = this.context.edx.toString();
+        const a = [];
+        for (let i = 0; i < nargs; i++) a.push(args[i].toString());
+        rec.args = a;
+        const s = {};
+        for (const k in strs) {
+          try { s[k] = readArgStr(this.context, args, k, strs[k]); } catch (e) { s[k] = '<unreadable>'; }
+        }
+        rec.strs = s;
+        h.sent++;
+        if (wantRet) {
+          this.rec = rec;
+        } else {
+          send(rec);
+          if (h.sent >= h.n) finishHook(h, 'limit');
+        }
+      },
+      onLeave(rv) {
+        if (!this.rec) return;
+        this.rec.ret = rv.toString();
+        send(this.rec);
+        if (h.sent >= h.n) finishHook(h, 'limit');
+      },
+    });
+    if (spec.ms) h.timer = setTimeout(() => finishHook(h, 'time'), spec.ms);
+    st.hooks[id] = h;
+    return true;
+  },
+
+  unhook(id) {
+    const ids = id === 'all' ? Object.keys(st.hooks) : [id];
+    let n = 0;
+    for (const k of ids) {
+      const h = st.hooks[k];
+      if (!h) continue;
+      if (!h.done) { finishHook(h, 'unhook'); n++; }
+      delete st.hooks[k];
+    }
+    return n;
+  },
+
+  hookcounts() {
+    const out = {};
+    for (const k in st.hooks) out[k] = {calls: st.hooks[k].calls, sent: st.hooks[k].sent, done: st.hooks[k].done};
+    return out;
+  },
+
+  status() {
+    return {
+      frame: frame(), playing: playing(), mp: isMp(), paused: isPaused(),
+      speed: st.speedAddr ? st.speedAddr.readS32() : null,      // TurnControl::speed: 0 Very Slow .. 3 Fast
+      automation: st.autoAddr ? st.autoAddr.readU8() : null,
+      pumpAgeMs: st.lastPump ? Date.now() - st.lastPump : -1, pumpCalls: st.pumpCalls, loopCalls: st.loopCalls,
+      frames: st.frames,
+      mainTid: st.mainTid, queue: st.queue.length, waits: st.waits.length,
+      hooks: Object.keys(st.hooks).filter((k) => !st.hooks[k].done).length,
+      mode: hl.on ? (hl.draw ? 'headless' : 'headless-nodraw') : 'visible',
+      activation: hl.activation, drawn: hl.drawn, flips: hl.flips, presented: hl.presented,
+      activeCleared: hl.activeCleared, isActive: hl.d3 ? hl.d3.isActive.readS32() : null,
+      blocked: hl.blocked, hwnd: hl.hwnd ? hl.hwnd.toString() : null, headlessError: hl.error,
+      cloaked: hl.cloaked, popups: hl.popups.slice(-5),
+      modal: st.modalPtr ? !st.modalPtr.readPointer().isNull() : null,
+      captureDll: cap.ready ? 'loaded' : (cap.failed ? 'failed: ' + cap.failed : (cap.path ? 'waiting' : 'not built')),
+      input: vi.on ? {x: vi.x, y: vi.y, posted: vi.posted, busy: !!vi.job} : null,
+    };
+  },
+
+  watch(id, addr, len, kind, n) {
+    if ([1, 2, 4].indexOf(len) < 0) throw new Error('watch length must be 1, 2 or 4');
+    if (addr % len) throw new Error('a watchpoint of ' + len + ' bytes needs an address aligned to ' + len);
+    const i = wt.slots.indexOf(null);
+    if (i < 0) throw new Error('all four hardware watchpoints are in use ("unwatch" frees them)');
+    if (!wt.handler) { Process.setExceptionHandler(watchHandler); wt.handler = true; }
+    wt.slots[i] = {id: id, hits: 0, sent: 0, n: n || 20, done: false};
+    try {
+      mainThread().setHardwareWatchpoint(i, ptr(addr), len, kind === 'rw' ? 'rw' : 'w');
+    } catch (e) {
+      wt.slots[i] = null;
+      throw e;
+    }
+    return {slot: i};
+  },
+
+  unwatch(id) {
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (wt.slots[i] && (id === 'all' || wt.slots[i].id === id)) { unwatchSlot(i); n++; }
+    return n;
+  },
+
+  selftestinput() {
+    // what the game's own calls see: the hooked exports, called like any caller (a plugin included)
+    const f = (n, r, a) => new NativeFunction(findExport(['user32.dll'], n), r, a, 'stdcall');
+    const pt = Memory.alloc(8);
+    f('GetCursorPos', 'int', ['pointer'])(pt);
+    const kb = Memory.alloc(256);
+    f('GetKeyboardState', 'int', ['pointer'])(kb);
+    const bytes = new Uint8Array(kb.readByteArray(256));
+    let down = 0;
+    for (let i = 0; i < 256; i++) if (bytes[i] & 0x80) down++;
+    const sc = Memory.alloc(8);
+    sc.writeS32(vi.x); sc.add(4).writeS32(vi.y);
+    if (hl.hwnd) U.ClientToScreen(hl.hwnd, sc);
+    return {cursor: [pt.readS32(), pt.add(4).readS32()], expected: [sc.readS32(), sc.add(4).readS32()],
+            shift: f('GetKeyState', 'int16', ['int'])(0x10), lbutton: f('GetAsyncKeyState', 'int16', ['int'])(1),
+            keysDown: down, virtualDown: vi.keys.reduce((n, b) => n + (b & 0x80 ? 1 : 0), 0)};
+  },
+
+  setactivation(mode) {
+    // switch a running game to the patch fallback (or report why not)
+    if (!hl.d3) throw new Error('d3dgl.dll is not loaded yet');
+    if (mode !== 'patch') throw new Error('only "patch" can be switched to at run time');
+    if (hl.activation === 'patch') return {activation: 'patch', already: true};
+    hl.draw = true;
+    if (!applyPatch()) throw new Error(hl.error);
+    return {activation: hl.activation};
+  },
+};
