@@ -2,70 +2,37 @@
 import hashlib
 import json
 import os
-import struct
 from pathlib import Path
 
 import appmode  # app mode: RoN-RV-Debugger's folders, names and version
+import gamefind  # the game folder and the exe hashes (setup_check.py uses them too)
 
 VERSION = appmode.VERSION                           # app mode
-DEFAULT_GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Rise of Nations"
-STEAM_APP = '287450'
+DEFAULT_GAME = gamefind.DEFAULT_GAME
+STEAM_APP = gamefind.STEAM_APP
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = appmode.state_path('config.json')     # app mode: never %LOCALAPPDATA%\rondbg
 
 
-def _steam_libraries():
-    """Steam library folders, from the registry and steamapps\\libraryfolders.vdf."""
-    roots = []
-    try:
-        import winreg
-        for hive, key, name in ((winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam', 'SteamPath'),
-                                (winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath')):
-            try:
-                with winreg.OpenKey(hive, key) as k:
-                    roots.append(Path(winreg.QueryValueEx(k, name)[0]))
-            except OSError:
-                pass
-    except ImportError:
-        pass
-    libs = []
-    for r in roots:
-        libs.append(r)
-        vdf = r / 'steamapps' / 'libraryfolders.vdf'
-        try:
-            import re
-            for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding='utf-8', errors='replace')):
-                libs.append(Path(m.group(1).replace('\\\\', '\\')))
-        except OSError:
-            pass
-    return libs
-
-
 def find_game():
-    """The game folder: RON_DIR, else config.json's "game", else the default Steam path, else any
-    Steam library that has app 287450."""
-    if os.environ.get('RON_DIR'):
-        return Path(os.environ['RON_DIR'])
-    try:
-        cfg = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
-        if cfg.get('game') and (Path(cfg['game']) / 'riseofnations.exe').exists():
-            return Path(cfg['game'])
-    except (OSError, ValueError):
-        pass
-    if (Path(DEFAULT_GAME) / 'riseofnations.exe').exists():
-        return Path(DEFAULT_GAME)
-    for lib in _steam_libraries():
-        p = lib / 'steamapps' / 'common' / 'Rise of Nations'
-        if (p / 'riseofnations.exe').exists():
-            return p
-    return Path(DEFAULT_GAME)
+    """The game folder: RON_DIR, else config.json's "game" (only if it holds riseofnations.exe), else what
+    gamefind finds (the default Steam path, any Steam library that has app 287450), else the default path."""
+    arg = None
+    if not os.environ.get('RON_DIR'):
+        try:
+            cfg = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
+            if cfg.get('game') and (Path(cfg['game']) / 'riseofnations.exe').exists():
+                arg = cfg['game']
+        except (OSError, ValueError):
+            pass
+    return gamefind.find_game(arg)[0] or Path(DEFAULT_GAME)
 
 
 GAME = find_game()
 EXE = GAME / 'riseofnations.exe'
 MAP = GAME / 'sbl' / 'rise_z.map'
 PDB = GAME / 'sbl' / 'rise.pdb'
-STOCK_SHA256 = '30478a44b577cb11ebcbbbf53d3e93ba02fd2aacf3bdefa6552c9b6449625079'
+STOCK_SHA256 = gamefind.STOCK_SHA256
 IMAGE_BASE = 0x400000
 
 USER_DIR = Path(os.environ['APPDATA']) / 'Microsoft Games' / 'Rise of Nations'
@@ -150,26 +117,11 @@ def bytes_match(data, pattern):
     return all(p == '??' or int(p, 16) == data[i] for i, p in enumerate(pairs))
 
 
-LAA_FLAG = 0x20  # IMAGE_FILE_LARGE_ADDRESS_AWARE in the PE FileHeader's Characteristics
-
-
 def exe_variant(data):
     """'stock' for the stock exe; 'stock+4gb' for the stock exe with the 4 GB (LAA) flag set, whatever
-    the PE CheckSum (a tool that sets the flag may also write one; the stock exe has 0); None otherwise."""
-    if hashlib.sha256(data).hexdigest() == STOCK_SHA256:
-        return 'stock'
-    if len(data) < 0x40:
-        return None
-    pe = struct.unpack_from('<I', data, 0x3C)[0]
-    if pe + 92 > len(data) or data[pe:pe + 4] != b'PE\0\0':
-        return None
-    ch = struct.unpack_from('<H', data, pe + 22)[0]
-    if not ch & LAA_FLAG:
-        return None
-    b = bytearray(data)
-    struct.pack_into('<H', b, pe + 22, ch & ~LAA_FLAG)
-    struct.pack_into('<I', b, pe + 88, 0)
-    return 'stock+4gb' if hashlib.sha256(b).hexdigest() == STOCK_SHA256 else None
+    the PE CheckSum (a tool that sets the flag may also write one; the stock exe has 0); None otherwise.
+    gamefind.EXE_HASHES is the table; STOCK_SHA256 is read at each call."""
+    return gamefind.exe_variant(data, {**gamefind.EXE_HASHES, STOCK_SHA256: 'stock'})
 
 
 def sha256_file(path, cache=CACHE_DIR / 'hash-cache.json'):    # app mode: in <state>\cache
