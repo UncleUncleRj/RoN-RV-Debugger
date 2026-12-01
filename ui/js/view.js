@@ -1,11 +1,16 @@
-// rondbg viewer: the live picture of a headless game, the agent's pointer drawn over it, and the
-// feeds of what the agent did and what the game printed. View-only; no external requests.
-// demo.html sets window.RONDBG_STREAM_SRC and a fake EventSource/fetch.
-(function () {
-  'use strict';
+// RoN-RV-Debugger window: the game side and the engine's feeds. From rondbg's viewer page
+// (devtools/rondbg/viewer/view.js at RoN 3308b26: rondbg 2.5.0 plus the numbered messages), with the same
+// sections and function names so later viewer fixes can be ported. It shows the live picture of the headless
+// game with the agent's marks over it, the sound, the play controls, the players, the agent's actions, the
+// game's output, the match buttons and the New battle and CtW windows.
+// What changed for the window: the markup is in index.html; the requests go to the host, which proxies the
+// engine's routes unchanged; preferences go to the host (/host/prefs) instead of localStorage; the message
+// states follow the engine's talk-state event as well as message-read/-answered, and button messages never
+// read "Read, no answer yet"; agent events (C4) and new games are handed to app.js; the layout leaves room
+// for the agent's side; and the events stream opens only while the host says the engine runs.
+import {prefs} from './api.js';
 
-  // no access token (the user's choice); the server checks Host and Origin. q: a query string without its '?'
-  const api = (path, q) => (q ? path + '?' + q : path);
+export function startViewer(host) {
   const FPS = 15;               // game frames per second of game time
   const MAX_ACTIONS = 200;
   const MAX_LOG = 300;
@@ -14,207 +19,22 @@
   const ARM_MS = 4000;          // End game / Restart game wait this long for the second click
   const RETRY_MS = 2000;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-  // ---- markup ------------------------------------------------------------------------------
-  document.getElementById('app').outerHTML = `
-<header class="bar">
-  <div class="clock" title="Game time (frame / ${FPS})">
-    <span class="clock-time" id="clock">--:--</span>
-    <span class="clock-frame" id="frameno">no game</span>
-  </div>
-  <div class="who">
-    <span class="state" id="state" data-kind="idle">Connecting</span>
-    <span class="exe" id="exe" data-kind="unknown">exe unknown</span>
-    <span class="exe" id="online" data-kind="online" hidden
-      title="Online multiplayer: Steam is on and the agent joins games through the game's own lobby">Online</span>
-    <div class="playmode" id="playmode" role="group" aria-label="How the agent plays" data-mode="wire">
-      <button type="button" class="pm-label" data-mode="wire" aria-pressed="true"
-        title="Play-by-Wire: the agent may use every command, including reading the game's state and giving orders through the game's own functions">Play-by-Wire</button>
-      <button type="button" class="pm-switch" id="pmSwitch" role="switch" aria-checked="false"
-        aria-label="Play-by-LMH: look, mouse and hotkeys only"><span class="pm-knob"></span></button>
-      <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
-        title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent plays only by the picture, the command panel, the mouse and the keys. The menus and the lobby take any command">Play-by-LMH</button>
-    </div>
-  </div>
-  <dl class="facts" id="facts"></dl>
-  <div class="tools">
-    <span class="link" id="link" data-kind="connecting">Connecting</span>
-    <button type="button" class="btn btn-sound" id="mute" data-audio="standby"
-      title="Mute game sound (M)">
-      <svg class="snd-ico" viewBox="0 0 16 16" aria-hidden="true">
-        <path class="snd-cone" d="M2.4 6.1h2.5L8.7 3v10L4.9 9.9H2.4z"/>
-        <path class="snd-wave" d="M11 5.4a3.9 3.9 0 0 1 0 5.2M13 3.6a6.6 6.6 0 0 1 0 8.8"/>
-        <path class="snd-slash" d="M2.2 2.2l11.6 11.6"/>
-      </svg>
-      <span class="snd-meter" id="sndMeter" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span id="muteLabel">Mute</span>
-    </button>
-    <button type="button" class="btn" id="shot" disabled>Save screenshot</button>
-    <span class="tool-sep" aria-hidden="true"></span>
-    <button type="button" class="btn btn-quiet" id="restart" disabled
-      title="Start this same match again from the beginning: same settings, nations and map">Restart game</button>
-    <span class="newgame" id="newGame">
-      <button type="button" class="btn btn-new" id="newBtn" disabled aria-haspopup="menu" aria-expanded="false"
-        aria-controls="newMenu" title="Close any running game and start another: a battle or a Conquer the World campaign">
-        <span id="newLabel">Start new game</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
-      <div class="newgame-menu" id="newMenu" role="menu" aria-label="Start new game" hidden>
-        <button type="button" role="menuitem" class="ng-item" data-new="battle" tabindex="-1">
-          <span class="ng-title">New battle…</span>
-          <span class="ng-sub">A match on a map, set up as in the game's setup screen</span>
-        </button>
-        <button type="button" role="menuitem" class="ng-item" data-new="ctw" tabindex="-1">
-          <span class="ng-title">New Conquer the World campaign…</span>
-          <span class="ng-sub">The Entire World, as the nation you pick</span>
-        </button>
-      </div>
-    </span>
-    <button type="button" class="btn btn-danger" id="end" disabled
-      title="Stop the game and close it">End game</button>
-  </div>
-  <output class="shotmsg" id="shotmsg" aria-live="polite"></output>
-</header>
-<main class="layout" id="layout">
-  <section class="screen" id="screen" aria-label="Game picture">
-    <div class="stage" id="stage">
-      <img id="pic" alt="Live picture of the game" decoding="async" draggable="false">
-      <svg class="trails" id="trails" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div class="fx" id="fx" aria-hidden="true"></div>
-      <div class="pointer" id="pointer" hidden aria-hidden="true"><span class="pointer-tag">agent</span></div>
-      <div class="caption" id="caption" aria-live="polite"></div>
-    </div>
-    <div class="placeholder" id="placeholder">
-      <p class="ph-title" id="phTitle">Connecting to rondbg</p>
-      <p class="ph-sub" id="phSub"></p>
-    </div>
-    <div class="transport" id="transport" role="group" aria-label="Play controls" hidden>
-      <button type="button" class="tp-btn tp-step" id="slower" aria-label="Slower" title="Game speed slower (−)" disabled>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.5 5 5.5 10l5 5M15.5 5l-5 5 5 5"/></svg>
-      </button>
-      <button type="button" class="tp-btn tp-play" id="play" aria-label="Pause" title="Pause (Space)" disabled data-state="running">
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path class="ico-pause" d="M7 5v10M13 5v10"/>
-          <path class="ico-play" d="M7 4.6v10.8L15.6 10z"/>
-        </svg>
-      </button>
-      <button type="button" class="tp-btn tp-step" id="faster" aria-label="Faster" title="Game speed faster (=)" disabled>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9.5 5l5 5-5 5M4.5 5l5 5-5 5"/></svg>
-      </button>
-      <span class="tp-gauge" id="gauge">
-        <span class="tp-notches" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="tp-name" id="speedName" aria-live="polite">–</span>
-      </span>
-    </div>
-    <div class="corner" id="corner">
-      <button type="button" class="pic-btn" id="theater" aria-label="Theater mode" aria-pressed="false"
-        title="Theater mode (T)">
-        <svg class="pic-ico" viewBox="0 0 16 16" aria-hidden="true">
-          <rect class="th-wide" x="1.5" y="4" width="13" height="8" rx="1"/>
-          <path class="th-narrow" d="M1.5 4.5h8.5v7H1.5zM12 4.5h2.5M12 8h2.5M12 11.5h2.5"/>
-        </svg>
-      </button>
-      <button type="button" class="pic-btn fs-btn" id="fs" aria-label="Full screen" aria-pressed="false"
-        title="Full screen (F)">
-        <svg class="pic-ico" viewBox="0 0 16 16" aria-hidden="true">
-          <path class="fs-expand" d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
-          <path class="fs-exit" d="M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2"/>
-        </svg>
-      </button>
-    </div>
-  </section>
-  <details class="roster" id="roster" open>
-    <summary class="roster-head"><span class="roster-title">Players</span>
-      <span class="count" id="rosterCount">no match</span>
-      <span class="roster-toggle" aria-hidden="true"><span class="rt-hide">Hide</span><span class="rt-show">Show</span></span></summary>
-    <ol class="tiles" id="tiles"></ol>
-  </details>
-  <div class="feeds">
-    <form class="talk" id="talk" autocomplete="off">
-      <label class="talk-label" for="talkText">Talk to Agent</label>
-      <div class="talk-row">
-        <textarea id="talkText" rows="1" maxlength="2000"
-          placeholder="For example: build a church"></textarea>
-        <button type="submit" class="btn" id="talkSend" disabled>Send</button>
-      </div>
-      <p class="talk-hint" id="talkHint" aria-live="polite">Enter sends. The agent reads it with its next command.</p>
-    </form>
-    <section class="feed feed-actions" aria-labelledby="actHead">
-      <h2 class="feed-head" id="actHead">Agent actions <span class="count" id="actCount">0</span></h2>
-      <ol class="acts" id="acts"></ol>
-      <p class="empty" id="actEmpty">The agent hasn't done anything yet.</p>
-    </section>
-    <details class="feed feed-log" id="logBox" open>
-      <summary class="feed-head">Game output <span class="count" id="logCount">0</span>
-        <span class="popcount" id="popCount" hidden></span></summary>
-      <ol class="logs" id="logs"></ol>
-      <p class="empty" id="logEmpty">No debug output or pop-ups yet.</p>
-    </details>
-  </div>
-</main>
-<dialog class="setup" id="battleDlg" aria-labelledby="battleTitle">
-  <form class="setup-form" id="battleForm" method="dialog" novalidate>
-    <header class="setup-head">
-      <h2 class="setup-title" id="battleTitle">New battle</h2>
-      <p class="setup-sub">The game's own setup choices. The agent plays player 1, and the match starts unpaused.</p>
-    </header>
-    <div class="setup-body" id="battleBody">
-      <section class="setup-players" aria-labelledby="plHead">
-        <h3 class="setup-h" id="plHead">Players <span class="count" id="plCount"></span></h3>
-        <table class="pl-table">
-          <thead><tr><th scope="col" class="pl-n"><span class="vh">Player</span></th><th scope="col">Name</th>
-            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col">Handicap</th>
-            <th scope="col"><span class="vh">Remove</span></th></tr></thead>
-          <tbody id="plRows"></tbody>
-        </table>
-        <button type="button" class="btn btn-quiet btn-small" id="plAdd">Add a computer player</button>
-        <p class="setup-note">Teams follow Teams &amp; allies. Computer players take a leader's name in the game.</p>
-      </section>
-      <section class="setup-rules" id="ruleGroups" aria-label="Rules"></section>
-    </div>
-    <footer class="setup-foot">
-      <p class="setup-msg" id="battleMsg" aria-live="polite"></p>
-      <button type="button" class="btn btn-link" id="battleReset"
-        title="Back to the settings in the game's autostart.ini">Reset</button>
-      <button type="button" class="btn btn-quiet" id="battleCancel">Cancel</button>
-      <button type="submit" class="btn btn-go" id="battleStart">Start battle</button>
-    </footer>
-  </form>
-</dialog>
-<dialog class="setup setup-small" id="ctwDlg" aria-labelledby="ctwTitle">
-  <form class="setup-form" id="ctwForm" method="dialog" novalidate>
-    <header class="setup-head">
-      <h2 class="setup-title" id="ctwTitle">New Conquer the World campaign</h2>
-      <p class="setup-sub">The Entire World, from the first turn. The agent plays the nation you pick.</p>
-    </header>
-    <div class="setup-body">
-      <div class="rule-row">
-        <label class="rule-l" for="ctwNation">Nation</label>
-        <select class="rule-v" id="ctwNation"></select>
-      </div>
-    </div>
-    <footer class="setup-foot">
-      <p class="setup-msg" id="ctwMsg" aria-live="polite"></p>
-      <button type="button" class="btn btn-quiet" id="ctwCancel">Cancel</button>
-      <button type="submit" class="btn btn-go" id="ctwStart">Start campaign</button>
-    </footer>
-  </form>
-</dialog>`;
+  const api = (path, q) => '/' + path + (q ? '?' + q : '');
 
   const $ = (id) => document.getElementById(id);
   const el = {
     clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), online: $('online'), facts: $('facts'),
     playmode: $('playmode'), pmSwitch: $('pmSwitch'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
-    shot: $('shot'), shotmsg: $('shotmsg'), screen: $('screen'), stage: $('stage'), fs: $('fs'),
+    shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
-    placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'),
+    placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
     acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'),
     end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
     newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
     talkHint: $('talkHint'),
-    logs: $('logs'), logCount: $('logCount'), logEmpty: $('logEmpty'), popCount: $('popCount'),
-    tiles: $('tiles'), rosterCount: $('rosterCount'), roster: $('roster'), layout: $('layout'),
+    logs: $('logs'), logCount: $('logCount'), logEmpty: $('logEmpty'), popCount: $('popCount'), output: $('output'),
+    tiles: $('tiles'), rosterCount: $('rosterCount'), roster: $('players'), layout: $('desk'), game: $('game'),
     theater: $('theater'), corner: $('corner'),
     transport: $('transport'), play: $('play'), slower: $('slower'), faster: $('faster'), gauge: $('gauge'),
     speedName: $('speedName'),
@@ -225,33 +45,28 @@
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
   };
 
-  const MUTE_KEY = 'rondbg-muted';
-  function initialMuted() {
-    const qm = new URLSearchParams(location.search).get('muted');
-    if (qm === '1') return true;
-    if (qm === '0') return false;
-    try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (_) { return false; }
-  }
-
-  // ---- state -------------------------------------------------------------------------------
+  // ---- state -------------------------------------------------------------------------------------------
   const S = {
+    engine: 'stopped', engineError: null,   // the host's engine state (C7): the stream opens only while running
     connected: false, lastStatus: 0, status: null, game: null, runKey: null,
     capW: 1280, capH: 720,
     streamOn: false, streamSince: 0, hasFrame: false, retryTimer: 0, streamN: 0,
-    muted: initialMuted(), audioOn: false, audioRetry: 0, audioN: 0,
+    muted: !!prefs.get('muted', false), audioOn: false, audioRetry: 0, audioN: 0,
     pointer: null,            // {x, y} in game client pixels
-    lastSeen: {action: 0, log: 0, popup: 0},   // newest event time per type (skip replays after a reconnect)
+    lastSeen: {action: 0, log: 0, popup: 0, agent: 0},   // newest event time per type (skip replays)
     reconnecting: false, actions: 0, logs: 0, popups: 0,
   };
+  let gotFirstStatus;
+  const firstStatus = new Promise((ok) => { gotFirstStatus = ok; });
 
-  // ---- formatting --------------------------------------------------------------------------
+  // ---- formatting --------------------------------------------------------------------------------------
   const nf = new Intl.NumberFormat('en-US');
   const num = (n) => (typeof n === 'number' && isFinite(n)) ? nf.format(n) : '–';
   function gameTime(frame) {
     if (typeof frame !== 'number' || frame < 0) return '--:--';
-    const s = Math.floor(frame / FPS), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+    const s = Math.floor(frame / FPS), hh = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
     const mm = String(m).padStart(2, '0'), ss = String(sec).padStart(2, '0');
-    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    return hh ? `${hh}:${mm}:${ss}` : `${mm}:${ss}`;
   }
   function wall(t) {
     if (typeof t !== 'number') return '';
@@ -278,12 +93,13 @@
   const xy = (x, y) => `${Math.round(x)}, ${Math.round(y)}`;
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
-  // ---- picture: letterbox and stream -------------------------------------------------------
-  // The picture pane is always 16:9 (out of full screen). Its column is as wide as the height allows; the feeds
-  // take the rest of the width. In theater mode the pane spans the page, capped at the window's height.
+  // ---- picture: letterbox and stream ---------------------------------------------------------------------
+  // The picture is 16:9 and as tall as the game side allows once the players and a few lines of the game's
+  // output have their room (view.js sets --pic-h); the agent's side takes the rest of the width. In theater
+  // mode the picture spans the window, capped at its height (--theater-h).
   const PANE_AR = 16 / 9;
-  const FEED_MIN = 340;         // the feeds column never gets narrower than this
-  const PIC_MIN = 420;          // nor the picture, on a short window (the column scrolls instead)
+  const OUTPUT_MIN = 116;       // the game output keeps a few lines under the players while it is open
+  const PIC_MIN = 220;          // and the picture keeps at least this height when the width allows
   const NARROW = window.matchMedia('(max-width: 900px)');
   function layoutStage() {
     const box = el.screen.getBoundingClientRect();
@@ -294,29 +110,31 @@
     el.stage.style.height = Math.floor(hgt) + 'px';
   }
   function rosterNeed() {
-    // the player bar's own height, without the tiles' sideways scroll bar (so it cannot feed back into the width)
+    // the player bar's own height (its tiles scroll sideways, so this cannot feed back into the width)
     const head = el.roster.querySelector('summary');
-    const tiles = el.roster.open ? el.tiles.clientHeight : 0;
-    return (head ? head.offsetHeight : 0) + tiles + (el.roster.open ? 14 : 0) + 1;
+    return (head ? head.offsetHeight : 0) + (el.roster.open ? el.tiles.offsetHeight : 0) + 1;
+  }
+  function outputNeed() {
+    const head = el.output.querySelector('summary');
+    return el.output.open ? OUTPUT_MIN : (head ? head.offsetHeight : 0) + 1;
   }
   function layoutPage() {
     const L = el.layout;
     if (NARROW.matches || isFullscreen()) {
-      L.style.removeProperty('--pic-w');
+      el.game.style.removeProperty('--pic-h');
       L.style.removeProperty('--theater-h');
     } else if (theaterOn) {
-      const w = L.clientWidth, hAvail = L.clientHeight;
-      L.style.setProperty('--theater-h', Math.floor(Math.min(w / PANE_AR, hAvail)) + 'px');
-      L.style.removeProperty('--pic-w');
+      L.style.setProperty('--theater-h', Math.floor(Math.min(L.clientWidth / PANE_AR, L.clientHeight)) + 'px');
+      el.game.style.removeProperty('--pic-h');
     } else {
-      const box = L.getBoundingClientRect();
-      const byHeight = (box.height - rosterNeed()) * PANE_AR;
-      let w = Math.min(box.width - FEED_MIN, byHeight);
-      w = Math.max(w, Math.min(box.width - FEED_MIN, PIC_MIN));
-      L.style.setProperty('--pic-w', Math.max(0, Math.floor(w)) + 'px');
+      const w = el.game.clientWidth, hAvail = el.game.clientHeight;
+      let picH = Math.min(w / PANE_AR, hAvail - rosterNeed() - outputNeed());
+      picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));
+      el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
       L.style.removeProperty('--theater-h');
     }
     layoutStage();
+    if (host.onLayout) host.onLayout();
   }
   function setCaptureSize(w, hgt) {
     if (!isNum(w) || !isNum(hgt) || w <= 0 || hgt <= 0) return;
@@ -333,15 +151,14 @@
   }
   new ResizeObserver(layoutStage).observe(el.screen);
   new ResizeObserver(queueLayout).observe(el.layout);
+  new ResizeObserver(queueLayout).observe(el.game);
   new ResizeObserver(queueLayout).observe(el.tiles);
   NARROW.addEventListener('change', queueLayout);
+  el.output.addEventListener('toggle', queueLayout);
   el.trails.setAttribute('viewBox', `0 0 ${S.capW} ${S.capH}`);
 
-  // ---- theater mode and the player bar: the user's choice, kept between visits ---------------
-  const THEATER_KEY = 'rondbg-theater', ROSTER_KEY = 'rondbg-roster';
-  const stored = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
-  const store = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } };
-  let theaterOn = stored(THEATER_KEY) === '1' || new URLSearchParams(location.search).get('theater') === '1';
+  // ---- theater mode and the player bar: the person's choice, kept in the prefs ----------------------------
+  let theaterOn = !!prefs.get('theater', false);
   function syncTheater() {
     if (theaterOn) el.layout.dataset.theater = '1'; else delete el.layout.dataset.theater;
     el.theater.setAttribute('aria-pressed', theaterOn ? 'true' : 'false');
@@ -350,20 +167,25 @@
     el.theater.title = label + ' (T)';
     layoutPage();
   }
-  function toggleTheater() {
-    if (isFullscreen()) return;
-    theaterOn = !theaterOn;
-    store(THEATER_KEY, theaterOn ? '1' : '0');
+  function setTheater(on) {
+    if (isFullscreen() && on) return;
+    theaterOn = !!on;
+    prefs.set('theater', theaterOn);
     syncTheater();
     if (theaterOn) el.layout.scrollTop = 0;
   }
+  function toggleTheater() {
+    if (isFullscreen()) return;
+    setTheater(!theaterOn);
+  }
   el.theater.addEventListener('click', toggleTheater);
-  if (stored(ROSTER_KEY) === '0') el.roster.open = false;
-  el.roster.addEventListener('toggle', () => { store(ROSTER_KEY, el.roster.open ? '1' : '0'); queueLayout(); });
+  if (prefs.get('players', true) === false) el.roster.open = false;
+  el.roster.addEventListener('toggle', () => { prefs.set('players', el.roster.open); queueLayout(); });
 
-  // ---- fullscreen toggle on the picture pane -----------------------------------------------
+  // ---- full screen on the picture --------------------------------------------------------------------------
+  // In the window the host turns the WebView's full-screen request into a borderless full-monitor window.
   const FS_IDLE_MS = 2400;
-  let fsFallback = window.RONDBG_DEMO_FS === true;
+  let fsFallback = false;
   let fsIdleTimer = 0;
 
   function nativeFsElement() {
@@ -416,7 +238,7 @@
     }
     const req = el.screen.requestFullscreen || el.screen.webkitRequestFullscreen;
     const canNative = req && document.fullscreenEnabled !== false &&
-      (!navigator.userActivation || navigator.userActivation.isActive) && !window.RONDBG_FORCE_FS_FALLBACK;
+      (!navigator.userActivation || navigator.userActivation.isActive);
     if (canNative) {
       fsPending = true;
       try {
@@ -424,7 +246,7 @@
         syncFullscreenUI();
         return;
       } catch (_) {
-        /* fall back to viewport fill when Fullscreen API is blocked */
+        /* fall back to filling the page when the Fullscreen API is blocked */
       } finally {
         fsPending = false;
       }
@@ -446,7 +268,7 @@
     box.addEventListener('focusout', armFsIdle);
   }
 
-  const streamSrc = window.RONDBG_STREAM_SRC || ((n) => api('stream.mjpg', 'r=' + n));
+  const streamSrc = (n) => api('stream.mjpg', 'r=' + n);
   function startStream() {
     clearTimeout(S.retryTimer); S.retryTimer = 0;
     S.hasFrame = false; S.streamOn = true; S.streamSince = Date.now();
@@ -464,25 +286,26 @@
   }
   function scheduleRetry() {
     S.streamOn = false; S.hasFrame = false;
-    if (!S.retryTimer) S.retryTimer = setTimeout(() => { S.retryTimer = 0; if (S.game || !S.status) startStream(); }, RETRY_MS);
+    if (!S.retryTimer) {
+      S.retryTimer = setTimeout(() => { S.retryTimer = 0; if (S.game && S.engine === 'running') startStream(); }, RETRY_MS);
+    }
     renderPicState();
   }
-  // A browser keeps at most 6 connections to one site and every viewer tab holds 2-3 (picture, events, sound).
-  // A hidden tab gives its picture back, and yields sound if another tab is already playing it.
+  // a minimised window (the host hides its WebView) gives its picture and sound back
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (S.streamOn || S.retryTimer) stopStream();
-      if (S.audioOn && S.status && S.status.audio_streams > 1) stopAudioStream();
+      if (S.audioOn) stopAudioStream();
     } else {
       if (S.game && !S.streamOn) startStream();
       syncAudioStream();
     }
   });
 
-  // ---- live sound (Web Audio over /audio.pcm) ----------------------------------------------
+  // ---- live sound (Web Audio over /audio.pcm) ----------------------------------------------------------------
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   const meterBars = Array.from(el.sndMeter.children);
-  let audioCtx = null, gainNode = null, audioAbort = null, nextPlayAt = 0, meterDecay = 0, demoMeter = 0;
+  let audioCtx = null, gainNode = null, audioAbort = null, nextPlayAt = 0, meterDecay = 0;
 
   function setMeter(l, m, r) {
     const vals = [l, m, r];
@@ -493,7 +316,7 @@
   function clearMeter() { clearTimeout(meterDecay); meterDecay = 0; setMeter(0, 0, 0); }
 
   function ensureAudioCtx() {
-    if (audioCtx || !AudioCtx || window.RONDBG_DEMO_AUDIO) return audioCtx;
+    if (audioCtx || !AudioCtx) return audioCtx;
     try {
       audioCtx = new AudioCtx();
       gainNode = audioCtx.createGain();
@@ -508,7 +331,6 @@
 
   function audioBlocked() {
     if (S.muted || !S.game) return false;
-    if (window.RONDBG_DEMO_BLOCKED) return true;
     return !!(audioCtx && audioCtx.state === 'suspended');
   }
 
@@ -517,12 +339,13 @@
     if (S.muted) {
       mode = 'muted'; label = 'Unmute'; tip = 'Unmute game sound (M)';
     } else if (audioBlocked()) {
+      // the window plays sound without a click; a browser may still hold it until one
       mode = 'blocked'; label = 'Enable sound';
-      tip = 'Browser paused audio until you click: click to hear game sound (M)';
-    } else if (S.game && (S.audioOn || window.RONDBG_DEMO_AUDIO)) {
+      tip = 'The page holds the sound until you click: click to hear the game (M)';
+    } else if (S.game && S.audioOn) {
       mode = 'live'; label = 'Mute'; tip = 'Mute game sound (M)';
     } else {
-      mode = 'standby'; label = 'Mute'; tip = 'Sound plays when the game runs — click to mute (M)';
+      mode = 'standby'; label = 'Mute'; tip = 'Sound plays when the game runs. Click to mute (M)';
     }
     if (el.mute.dataset.audio !== mode) el.mute.dataset.audio = mode;
     if (el.muteLabel.textContent !== label) el.muteLabel.textContent = label;
@@ -531,7 +354,6 @@
 
   function stopAudioStream() {
     clearTimeout(S.audioRetry); S.audioRetry = 0;
-    clearInterval(demoMeter); demoMeter = 0;
     S.audioOn = false; S.audioN++;
     if (audioAbort) { try { audioAbort.abort(); } catch (_) {} audioAbort = null; }
     nextPlayAt = 0;
@@ -543,7 +365,7 @@
     S.audioOn = false;
     clearMeter();
     renderSoundBtn();
-    if (!S.audioRetry && !S.muted && S.game) {
+    if (!S.audioRetry && !S.muted && S.game && S.engine === 'running') {
       S.audioRetry = setTimeout(() => { S.audioRetry = 0; syncAudioStream(); }, RETRY_MS);
     }
   }
@@ -621,23 +443,9 @@
   }
 
   function syncAudioStream(restart) {
-    if (S.muted || !S.game) {
-      if (S.audioOn || S.audioRetry || demoMeter) stopAudioStream();
+    if (S.muted || !S.game || S.engine !== 'running' || document.hidden) {
+      if (S.audioOn || S.audioRetry) stopAudioStream();
       else renderSoundBtn();
-      return;
-    }
-    if (window.RONDBG_DEMO_AUDIO) {
-      if (!window.RONDBG_DEMO_BLOCKED && !demoMeter) {
-        S.audioOn = true;
-        let tick = 0;
-        demoMeter = setInterval(() => {
-          tick++;
-          setMeter(0.28 + 0.45 * Math.abs(Math.sin(tick * 0.7)),
-                   0.38 + 0.50 * Math.abs(Math.cos(tick * 0.5)),
-                   0.24 + 0.42 * Math.abs(Math.sin(tick * 0.9 + 1)));
-        }, 120);
-      }
-      renderSoundBtn();
       return;
     }
     const ctx = ensureAudioCtx();
@@ -662,12 +470,6 @@
 
   function tryResumeAudio() {
     if (S.muted) return;
-    if (window.RONDBG_DEMO_BLOCKED) {
-      window.RONDBG_DEMO_BLOCKED = false;
-      syncAudioStream();
-      renderStatus();
-      return;
-    }
     const ctx = ensureAudioCtx();
     if (ctx && ctx.state === 'suspended') ctx.resume().then(() => syncAudioStream()).catch(() => {});
     else syncAudioStream();
@@ -675,17 +477,12 @@
 
   function saveMuted(v) {
     S.muted = !!v;
-    try { localStorage.setItem(MUTE_KEY, S.muted ? '1' : '0'); } catch (_) {}
+    prefs.set('muted', S.muted);
   }
 
-  function toggleMute() {
-    if (!S.muted && audioBlocked()) {
-      tryResumeAudio();
-      renderSoundBtn();
-      renderStatus();
-      return;
-    }
-    saveMuted(!S.muted);
+  function setMuted(on) {
+    if (!!on === S.muted) return;
+    saveMuted(on);
     if (S.muted) {
       if (gainNode && audioCtx) {
         try { gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.008); } catch (_) {}
@@ -698,16 +495,28 @@
     renderStatus();
   }
 
+  function toggleMute() {
+    if (!S.muted && audioBlocked()) {
+      tryResumeAudio();
+      renderSoundBtn();
+      renderStatus();
+      return;
+    }
+    setMuted(!S.muted);
+  }
+
   el.mute.addEventListener('click', toggleMute);
   window.addEventListener('pointerdown', (e) => {
     if (!S.muted && !el.mute.contains(e.target)) tryResumeAudio();
   }, true);
   window.addEventListener('keydown', (e) => {
     if (!S.muted && audioBlocked() && e.key !== 'm' && e.key !== 'M') tryResumeAudio();
-    if (document.querySelector('dialog[open]')) return;          // the setup windows keep their own keys
+    if (document.querySelector('dialog[open]')) return;          // the windows over the page keep their keys
+    if (!host.isMainScreen()) return;                            // the setup screens have no shortcuts
     if (e.key === 'Escape' && fsFallback) { e.preventDefault(); fsFallback = false; syncFullscreenUI(); return; }
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     const tag = e.target && e.target.tagName;
+    // the terminal's own input is a textarea too, so typing to Claude Code never reaches these shortcuts
     if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
     if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleMute(); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); }
@@ -718,16 +527,14 @@
     } else if (e.key === '-' || e.key === '_') { e.preventDefault(); if (!el.slower.disabled) control('slower'); }
     else if (e.key === '=' || e.key === '+') { e.preventDefault(); if (!el.faster.disabled) control('faster'); }
   });
-  // POST with a time limit: a request the browser cannot send (no free connection) must not hang a button
+  // POST with a time limit, so a request that gets no answer cannot hang a button
   async function post(path, init, ms) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), ms);
     try {
       return await fetch(api(path), Object.assign({method: 'POST', cache: 'no-store', signal: ctl.signal}, init || {}));
     } catch (err) {
-      if (err && err.name === 'AbortError')
-        throw new Error('no answer in ' + Math.round(ms / 1000) + ' s. Is another viewer tab open? ' +
-                        'Close it and keep only this one');
+      if (err && err.name === 'AbortError') throw new Error('no answer in ' + Math.round(ms / 1000) + ' s');
       throw err;
     } finally {
       clearTimeout(timer);
@@ -739,12 +546,21 @@
   function renderPicState() {
     let title = '', sub = '';
     const g = S.game;
-    if (!S.connected && !S.status) {
-      title = 'Connecting to rondbg';
+    if (S.engine === 'starting') {
+      title = 'Starting the engine';
+      sub = 'It loads the game’s symbols first. This takes a few seconds.';
+    } else if (S.engine === 'failed') {
+      title = 'The engine stopped';
+      sub = (S.engineError ? S.engineError + '. ' : '') + 'Restart it with the button above.';
+    } else if (S.engine !== 'running') {
+      title = 'The engine is not running';
+      sub = 'It starts once the setup is done.';
+    } else if (!S.connected && !S.status) {
+      title = 'Connecting to the engine';
       sub = 'Retrying every 2 s.';
     } else if (S.status && !g) {
       title = 'No game running';
-      sub = 'The picture appears when rondbg starts the game. Checking every 2 s.';
+      sub = 'Start one with Start new game, or ask the agent to start one.';
     } else if (!S.hasFrame) {
       title = 'Waiting for the first frame';
       const c = S.status && S.status.capture;
@@ -762,7 +578,7 @@
     el.stage.classList.toggle('stale', !title && isStale());
   }
 
-  // ---- overlay: pointer and effects --------------------------------------------------------
+  // ---- overlay: pointer and effects ------------------------------------------------------------------------
   const pctX = (x) => (x / S.capW * 100) + '%';
   const pctY = (y) => (y / S.capH * 100) + '%';
   function placePointer(x, y) {
@@ -834,7 +650,7 @@
     }
   }
 
-  // ---- action feed -------------------------------------------------------------------------
+  // ---- action feed -------------------------------------------------------------------------------------------
   function describeArgs(op, a) {
     a = a || {};
     switch (op) {
@@ -860,21 +676,45 @@
   }
   const OP_NAMES = {click: 'Click', move: 'Move', drag: 'Drag', wheel: 'Scroll', key: 'Key', type: 'Type',
     look: 'Agent is looking at the game', screenshot: 'Agent kept a picture', console: 'Console',
-    restart: 'Restarted the match', ctw: 'Started a new Conquer the World campaign', stop: 'Stopped the game', start: 'Started the game', pause: 'Paused',
-    resume: 'Resumed', step: 'Ran a step'};
+    restart: 'Restarted the match', ctw: 'Started a new Conquer the World campaign', stop: 'Stopped the game',
+    start: 'Started the game', pause: 'Paused', resume: 'Resumed', step: 'Ran a step'};
   const QUIET_ARGS = {look: true, screenshot: true};   // a sentence of their own: no arguments, no file names
-  // ---- conversation: the user's messages and the agent's replies ---------------------------
-  const saidById = new Map();
+  // ---- conversation: the person's messages and the agent's replies -------------------------------------------
+  // A message's state comes from message-read / message-answered and, after a (re)connect, from the engine's
+  // talk-state event (C4), so an answered message stays answered across reconnects. Button messages (End game,
+  // Pause...) need no answer: they read "Not read yet", then "Read".
   const SAY_KIND = {end: 'You pressed End game', restart: 'You pressed Restart game',
     ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
     pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
     playmode: 'You switched the play mode'};
+  const msgs = new Map();       // message number -> {kind, state, read, answered, el}
+  function msgFor(id) {
+    let m = msgs.get(id);
+    if (!m) { m = {kind: null, state: null, read: null, answered: null, el: null}; msgs.set(id, m); }
+    return m;
+  }
+  function renderMsg(id) {
+    const m = msgs.get(id);
+    if (!m || !m.el) return;
+    const button = !!m.kind && m.kind !== 'say';
+    let text = 'Not read yet', state = 'unread', at = null;
+    if (!button && (m.answered || m.state === 'answered')) {
+      text = 'Answered'; state = 'answered'; at = isNum(m.answered) ? 'Answered at ' + wall(m.answered) : '';
+    } else if (m.read || m.state === 'read' || m.state === 'answered') {
+      text = button ? 'Read' : 'Read, no answer yet'; state = button ? 'seen' : 'read';
+      at = isNum(m.read) ? 'Read at ' + wall(m.read) : '';
+    }
+    if (m.el.textContent !== text) m.el.textContent = text;
+    m.el.dataset.state = state;
+    m.el.title = at || '';
+  }
   function addSaid(ev) {
     const a = ev.args || {};
     const mine = ev.op === 'say';
     const li = h('li', 'act said ' + (mine ? 'from-user' : 'from-agent'));
     li.dataset.op = ev.op;
     if (mine && a.kind && a.kind !== 'say') li.classList.add('button-msg');
+    if (mine && isNum(a.id)) li.dataset.msg = String(a.id);
     const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
     when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
     const body = h('span', 'act-body');
@@ -889,9 +729,10 @@
       const st = h('span', 'said-state', 'Not read yet');
       meta.append(st);
       if (isNum(a.id)) {
-        saidById.set(a.id, st);
-        if (readIds.has(a.id)) markRead(a.id, readIds.get(a.id));
-        if (answeredIds.has(a.id)) markAnswered(a.id, answeredIds.get(a.id));
+        const m = msgFor(a.id);
+        m.kind = a.kind || 'say';
+        m.el = st;
+        renderMsg(a.id);
       }
     }
     li.append(when, body, meta);
@@ -899,26 +740,28 @@
     while (el.acts.childElementCount > MAX_ACTIONS) el.acts.lastElementChild.remove();
     el.actEmpty.hidden = true;
   }
-  const readIds = new Map(), answeredIds = new Map();
   function markRead(id, t) {
-    readIds.set(id, t);
-    const st = saidById.get(id);
-    if (!st || st.dataset.answered) return;
-    st.textContent = 'Read, no answer yet';
-    st.dataset.read = '1';
-    if (isNum(t)) st.title = 'Read at ' + wall(t);
+    const m = msgFor(id);
+    m.read = isNum(t) ? t : (m.read || true);
+    renderMsg(id);
   }
-  // the agent replied after reading it (rondbg reminds it of a read message until it does)
+  // the agent replied after reading it (the engine reminds it of a read message until it does)
   function markAnswered(id, t) {
-    answeredIds.set(id, t);
-    const st = saidById.get(id);
-    if (!st) return;
-    st.textContent = 'Answered';
-    st.dataset.answered = '1';
-    if (isNum(t)) st.title = 'Answered at ' + wall(t);
+    const m = msgFor(id);
+    m.answered = isNum(t) ? t : (m.answered || true);
+    renderMsg(id);
+  }
+  function applyTalkState(list) {
+    for (const x of Array.isArray(list) ? list : []) {
+      if (!x || !isNum(x.n)) continue;
+      const m = msgFor(x.n);
+      if (x.kind) m.kind = x.kind;
+      m.state = x.state;
+      renderMsg(x.n);
+    }
   }
 
-  // the user's own play controls (pause, play, speed) are told by the message each one leaves for the agent
+  // the person's own play controls (pause, play, speed) are told by the message each one leaves for the agent
   const USER_SPEED = {SLOWER: 1, FASTER: 1};
   function addAction(ev) {
     const op = String(ev.op || '?');
@@ -965,7 +808,7 @@
     if (!err) animateAction(op, ev.args);   // a refused action never reached the game
   }
 
-  // ---- log feed ----------------------------------------------------------------------------
+  // ---- log feed ------------------------------------------------------------------------------------------------
   const SRC_NAMES = {A: 'debug', W: 'debug', H: 'headless', C: 'capture', P: 'pop-up', L: 'load'};
   const SRC_TITLES = {A: 'OutputDebugStringA', W: 'OutputDebugStringW', H: 'headless mode', C: 'capture DLL',
     P: 'pop-up', L: 'library load'};
@@ -1003,7 +846,7 @@
     trimLogs();
   }
 
-  // ---- status line -------------------------------------------------------------------------
+  // ---- status line -----------------------------------------------------------------------------------------
   function isStale() { return !S.lastStatus || Date.now() - S.lastStatus > STALE_MS; }
   function fact(label, value, kind, title) {
     const wrap = h('div', 'fact');
@@ -1017,8 +860,11 @@
     const c = st && st.capture;
     if (!g) {
       el.clock.textContent = '--:--';
-      el.frameno.textContent = st ? 'no game' : 'waiting for rondbg';
-      setState(st ? 'No game' : 'Connecting', 'idle');
+      el.frameno.textContent = S.engine !== 'running' ? 'no engine' : st ? 'no game' : 'waiting for the engine';
+      if (S.engine === 'failed') setState('Engine stopped', 'down');
+      else if (S.engine === 'starting') setState('Starting the engine', 'idle');
+      else if (S.engine !== 'running') setState('No engine', 'idle');
+      else setState(st ? 'No game' : 'Connecting', 'idle');
       setExe(null);
     } else {
       el.clock.textContent = gameTime(g.frame);
@@ -1030,6 +876,7 @@
     }
     el.online.hidden = !(st && st.online);
     const f = [];
+    let frozen = '';
     if (g) {
       const mode = g.mode === 'headless' ? 'Headless' : g.mode === 'headless-nodraw' ? 'Headless, no drawing'
         : g.mode === 'visible' ? 'Visible window' : (g.mode || '–');
@@ -1037,6 +884,9 @@
         g.headlessError ? 'err' : null, g.headlessError ? 'Headless error: ' + g.headlessError : null));
       if (g.headlessError) f.push(fact('Headless error', clip(g.headlessError, 80), 'err'));
       if (g.modal) f.push(fact('Window', 'A modal window is open', 'warn'));
+      if (g.playing && !g.mp && !(st && st.online) && isNum(g.speed)) {
+        f.push(fact('Speed', speedNames[g.speed] || 'Speed ' + g.speed));
+      }
     }
     if (c) {
       f.push(fact('Picture', isNum(c.width) ? c.width + ' × ' + c.height : '–'));
@@ -1047,6 +897,7 @@
       else cap = 'idle';
       f.push(fact('Capture', cap, kind, c.error ? c.error : (isNum(c.seq) ? 'frame ' + num(c.seq) + ' captured' : null)));
       if (isNum(c.lag) && c.lag > LAG_FRAMES && S.streamOn && S.hasFrame && !c.error) {
+        frozen = 'Picture frozen, ' + Math.round(c.lag / FPS) + ' s behind the game';
         f.push(fact('Picture', 'frozen, ' + Math.round(c.lag / FPS) + ' s behind the game', 'warn',
           'The newest picture is from frame ' + num(c.game_frame) + '; the game is at frame ' + num(g && g.frame)));
       }
@@ -1061,7 +912,7 @@
       } else if (a && a.state === 'hooked') {
         const khz = a.sample_rate ? (a.sample_rate / 1000).toFixed(a.sample_rate % 1000 ? 1 : 0) + ' kHz' : 'ready';
         const sText = S.muted ? khz + ', muted' : audioBlocked() ? khz + ', click to hear'
-          : (S.audioOn || window.RONDBG_DEMO_AUDIO) ? khz + ', live' : khz;
+          : S.audioOn ? khz + ', live' : khz;
         f.push(fact('Sound', sText, audioBlocked() ? 'warn' : null,
           num(a.callbacks) + ' callbacks, ' + num(a.active_cbs) + ' with sound'));
       } else if (g.mode === 'headless-nodraw' || (a && a.state === 'off')) {
@@ -1071,10 +922,12 @@
         num(g.flips) + ' flips'));
       const cleared = g.activeCleared || 0;
       f.push(fact('Activation cleared', cleared === 1 ? 'once' : num(cleared) + ' times', cleared > 0 ? 'warn' : null,
-        'How often the game cleared its activation flag and rondbg set it again'));
+        'How often the game cleared its activation flag and the engine set it again'));
     }
     if (st && isNum(st.streams)) f.push(fact('Viewers', num(st.streams)));
     el.facts.replaceChildren(...f);
+    el.frozen.hidden = !frozen;
+    if (frozen) el.frozen.textContent = frozen;
     el.shot.disabled = !g || shotBusy;
     renderSoundBtn();
     renderButtons();
@@ -1093,7 +946,8 @@
   }
   function renderLink() {
     let text, kind;
-    if (!S.lastStatus) { text = S.connected ? 'Connected' : 'Connecting'; kind = 'connecting'; }
+    if (S.engine !== 'running') { text = S.engine === 'starting' ? 'Engine starting' : 'Engine not running'; kind = 'connecting'; }
+    else if (!S.lastStatus) { text = S.connected ? 'Connected' : 'Connecting'; kind = 'connecting'; }
     else {
       const age = (Date.now() - S.lastStatus) / 1000;
       if (age > STALE_MS / 1000) { text = 'Disconnected, last update ' + Math.round(age) + ' s ago'; kind = 'down'; }
@@ -1104,11 +958,6 @@
   }
 
   function onStatus(st) {
-    // the page's files changed on the server (a rondbg update): load them, instead of running the old script
-    if (st && st.page) {
-      if (!S.pageVersion) S.pageVersion = st.page;
-      else if (st.page !== S.pageVersion) { location.reload(); return; }
-    }
     S.status = st;
     S.lastStatus = Date.now();
     const g = st && st.game ? st.game : null;
@@ -1121,11 +970,11 @@
     if (!g) {
       el.pointer.hidden = true; S.pointer = null;
       if (S.streamOn || S.hasFrame || S.retryTimer) stopStream();
-      if (S.audioOn || S.audioRetry || demoMeter) stopAudioStream();
+      if (S.audioOn || S.audioRetry) stopAudioStream();
     } else if (key !== S.runKey) {
-      startStream();          // a new game: fresh stream, no stale picture
+      if (!document.hidden) startStream();          // a new game: fresh stream, no stale picture
       syncAudioStream(true);
-    } else {
+    } else if (!document.hidden) {
       if (!S.streamOn && !S.retryTimer) startStream();
       else if (S.streamOn && S.hasFrame && st.streams === 0 && Date.now() - S.streamSince > STALE_MS) startStream();
       if (!S.muted && !S.audioOn && !S.audioRetry) syncAudioStream();
@@ -1134,9 +983,11 @@
     renderStatus();
     renderPicState();
     renderRoster(g && g.playing && Array.isArray(st.players) ? st.players : null, g);
+    if (!B.cat && !B.loading) battleCatalog().catch(() => { /* the speed names stay English until it loads */ });
+    gotFirstStatus();
   }
 
-  // ---- the players under the picture: one tile per player number, 8 in all -----------------
+  // ---- the players under the picture: one column per seat, 8 in all -------------------------------------------
   const SLOTS = 8;
   const RES = [['food', 'Food'], ['timber', 'Timber'], ['wealth', 'Wealth'], ['knowledge', 'Knowledge'],
     ['metal', 'Metal'], ['oil', 'Oil']];
@@ -1147,44 +998,55 @@
     const li = h('li', 'tile');
     li.dataset.empty = '1';
     const head = h('div', 'tile-head');
+    const seat = h('span', 'tile-seat', String(n + 1));
     const name = h('span', 'tile-name', 'N/A');
     const tag = h('span', 'tile-tag');
     tag.hidden = true;
-    head.append(name, tag);
+    head.append(seat, name, tag);
     const who = h('p', 'tile-who');
-    const age = h('p', 'tile-age');
-    const score = h('p', 'tile-score');
+    const line = h('p', 'tile-line');
+    const age = h('span', 'tile-age');
+    const score = h('span', 'tile-score');
+    line.append(age, score);
     // multiplayer: the game shows the others' age and score, not their resources, army or research
     const priv = h('p', 'tile-private', 'Resources, army and research are private');
     priv.hidden = true;
     const res = h('dl', 'tile-res');
     const resCells = {};
     for (const [k, label] of RES) {
+      // one cell per resource: its name over its stock and income, three cells to a row
       const v = h('dd', 'res-v'), r = h('dd', 'res-r');
-      res.append(h('dt', null, label), v, r);
+      const cell = h('div', 'res-cell');
+      cell.append(h('dt', null, label), v, r);
+      res.append(cell);
       resCells[k] = [v, r];
     }
+    const foot = h('div', 'tile-foot');
     const counts = h('p', 'tile-counts');
     const cities = h('span', 'cnt'), mil = h('span', 'cnt');
     counts.append(cities, mil);
     const techs = h('ul', 'tile-techs');
+    techs.setAttribute('aria-label', 'Library');
     const techCells = {};
     for (const [k, label] of LINES) {
       const row = h('li', 'tech');
       row.dataset.line = k;
       const pips = h('span', 'pips');
+      pips.setAttribute('aria-hidden', 'true');
       for (let i = 0; i < MAX_TECH; i++) pips.append(h('i'));
-      const val = h('span', 'tech-n');
-      row.append(h('span', 'tech-l', label), pips, val);
+      const val = h('span', 'vh');
+      row.append(pips, val);
       techs.append(row);
-      techCells[k] = {row, pips, val};
+      techCells[k] = {row, pips, val, label};
     }
+    foot.append(counts, techs);
     const body = h('div', 'tile-body');
-    body.append(who, age, score, priv, res, counts, techs);
+    body.append(who, line, priv, res, foot);
     li.append(head, body);
-    li.setAttribute('aria-label', 'Player ' + (n + 1) + ': no player');
+    li.setAttribute('aria-label', 'Seat ' + (n + 1) + ': no player');
+    li.title = 'Seat ' + (n + 1) + ': no player';
     el.tiles.append(li);
-    return {li, name, tag, who, age, score, priv, resCells, cities, mil, techCells, key: null};
+    return {n, li, name, tag, who, age, score, priv, resCells, cities, mil, techCells};
   }
   for (let i = 0; i < SLOTS; i++) tiles.push(buildTile(i));
 
@@ -1197,10 +1059,12 @@
       setText(t.name, 'N/A');
       t.name.title = '';
       t.tag.hidden = true;
-      t.li.setAttribute('aria-label', 'No player in this slot');
+      t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ': no player');
+      t.li.title = 'Seat ' + (t.n + 1) + ': no player';
       return;
     }
     delete t.li.dataset.empty;
+    t.li.removeAttribute('title');
     const name = p.name || 'Player ' + p.player;
     setText(t.name, name);
     t.name.title = name;
@@ -1221,19 +1085,21 @@
       const amount = p.treasury ? p.treasury[k] : null, rate = p.rate ? p.rate[k] : null;
       setText(v, num(amount));
       setText(r, isNum(rate) && rate ? (rate > 0 ? '+' : '−') + num(Math.abs(rate)) : '');
+      if (isNum(rate) && rate < 0) r.dataset.neg = '1'; else delete r.dataset.neg;
       r.title = isNum(rate) ? 'Income rate ' + num(rate) : '';
     }
     setText(t.cities, isNum(p.cities) ? num(p.cities) + (p.cities === 1 ? ' city' : ' cities') : '– cities');
     setText(t.mil, isNum(p.military) ? num(p.military) + ' military' : '– military');
     t.mil.title = 'Military units: everything but citizens and other civilians, counted as the game counts them';
-    for (const [k, label] of LINES) {
+    for (const [k] of LINES) {
       const c = t.techCells[k], n = p.techs && isNum(p.techs[k]) ? p.techs[k] : 0;
       const pips = c.pips.children;
       for (let i = 0; i < pips.length; i++) pips[i].className = i < n ? 'on' : '';
-      setText(c.val, String(n));
-      c.row.title = label + ': ' + n + ' of ' + MAX_TECH + ' technologies';
+      const say = c.label + ': ' + n + ' of ' + MAX_TECH + ' technologies';
+      setText(c.val, say);
+      c.row.title = say;
     }
-    t.li.setAttribute('aria-label', 'Player ' + p.player + ', ' + name + ', ' + (p.age || '') + ' Age' +
+    t.li.setAttribute('aria-label', 'Seat ' + p.player + ', ' + name + ', ' + (p.age || '') + ' Age' +
       (p.defeated ? ', defeated' : ''));
   }
   function renderRoster(players, g) {
@@ -1248,20 +1114,23 @@
       : (n === 1 ? '1 player' : num(n) + ' players') + (shared ? ', what every player sees' : ''));
   }
 
-  // ---- events ------------------------------------------------------------------------------
+  // ---- events ----------------------------------------------------------------------------------------------
   let es = null, esTimer = 0;
   function parse(e) { try { return JSON.parse(e.data); } catch (_) { return null; } }
   function fresh(type, ev) {
-    // after a reconnect the server replays its recent events: skip the ones already shown
+    // after a reconnect the engine replays its recent events: skip the ones already shown
     if (!ev || !isNum(ev.t)) return true;
     if (ev.t < S.lastSeen[type] || (S.reconnecting && ev.t === S.lastSeen[type])) return false;
     if (ev.t > S.lastSeen[type]) S.reconnecting = false;
     S.lastSeen[type] = ev.t;
     return true;
   }
+  const onAgent = (d) => { if (d && fresh('agent', d) && host.onAgentEvent) host.onAgentEvent(d); };
   function connect() {
     clearTimeout(esTimer);
+    if (S.engine !== 'running' || es) return;
     try { es = new EventSource(api('events')); } catch (_) { esTimer = setTimeout(connect, RETRY_MS); return; }
+    const mine = es;
     es.onopen = () => { S.connected = true; renderLink(); };
     es.addEventListener('status', (e) => { const d = parse(e); if (d) onStatus(d); });
     es.addEventListener('action', (e) => { const d = parse(e); if (d && fresh('action', d)) addAction(d); });
@@ -1272,17 +1141,51 @@
       const d = parse(e);
       if (d && Array.isArray(d.ids)) d.ids.forEach((id) => { if (isNum(id)) markAnswered(id, d.answered); });
     });
+    es.addEventListener('talk-state', (e) => { const d = parse(e); if (d) applyTalkState(d.messages); });
+    es.addEventListener('agent', (e) => onAgent(parse(e)));
+    // an event without a name carries its type in the data (the C4 shapes)
+    es.onmessage = (e) => {
+      const d = parse(e);
+      if (!d || !d.type) return;
+      if (d.type === 'talk-state') applyTalkState(d.messages);
+      else if (d.type === 'agent') onAgent(d);
+    };
     es.onerror = () => {
+      if (es !== mine) return;
       S.connected = false;
       try { es.close(); } catch (_) { /* closed already */ }
+      es = null;
       S.reconnecting = true;
       renderLink();
-      esTimer = setTimeout(connect, RETRY_MS);
+      if (S.engine === 'running') esTimer = setTimeout(connect, RETRY_MS);
     };
   }
+  function disconnect() {
+    clearTimeout(esTimer);
+    if (es) { try { es.close(); } catch (_) { /* closed already */ } es = null; }
+    S.connected = false;
+    S.reconnecting = true;
+    S.status = null; S.game = null; S.lastStatus = 0; S.runKey = null;
+    el.pointer.hidden = true; S.pointer = null;
+    stopStream();
+    stopAudioStream();
+    renderRoster(null, null);
+  }
+  // the host's engine state (C7): running opens the stream; anything else closes it
+  function setEngine(e) {
+    const state = (e && e.state) || 'stopped';
+    const was = S.engine;
+    S.engine = state;
+    S.engineError = e && e.error || null;
+    if (state === 'running' && was !== 'running') connect();
+    else if (state !== 'running' && was === 'running') disconnect();
+    if (state !== 'running') gotFirstStatus();
+    renderStatus();
+    renderPicState();
+  }
 
-  // ---- play mode: Play-by-Wire | Play-by-LMH ------------------------------------------------
-  // Only the user switches. Online games start on LMH; leaving it there takes a second click.
+  // ---- play mode: Play-by-Wire | Play-by-LMH -----------------------------------------------------------------
+  // Only the person switches. Online games start on LMH; leaving it there takes a second click.
   let pmArmed = 0, pmBusy = false;
   const PM_WARN = 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
     'Keep Play-by-LMH. Click again within 4 s to switch anyway.';
@@ -1298,7 +1201,7 @@
       b.disabled = pmBusy || !S.connected;
     }
   }
-  function pmSay(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
+  function pmSay(text, kind) { say(text, kind); }
   async function setPlayMode(want) {
     if (want === pmMode() || pmBusy) return;
     if (want === 'wire' && (S.status || {}).online && !pmArmed) {
@@ -1317,7 +1220,7 @@
       const r = await post('api/playmode', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({mode: want})}, 10000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) pmSay('Play mode not changed: ' + d.error, 'err');
       else {
         S.status = Object.assign({}, S.status, {play_mode: d.play_mode});
@@ -1326,7 +1229,7 @@
           : 'Switched to Play-by-Wire: the agent may use every command.', 'ok');
       }
     } catch (e) {
-      pmSay('Play mode not changed: rondbg did not answer (' + (e && e.message || e) + ')', 'err');
+      pmSay('Play mode not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
     } finally {
       pmBusy = false; renderPlayMode();
     }
@@ -1334,36 +1237,33 @@
   el.pmSwitch.addEventListener('click', () => setPlayMode(pmMode() === 'lmh' ? 'wire' : 'lmh'));
   for (const b of el.playmode.querySelectorAll('.pm-label')) b.addEventListener('click', () => setPlayMode(b.dataset.mode));
 
-  // ---- screenshot --------------------------------------------------------------------------
+  // ---- screenshot ------------------------------------------------------------------------------------------
   let shotBusy = false;
   el.shot.addEventListener('click', async () => {
     if (shotBusy) return;
     shotBusy = true; el.shot.disabled = true;
-    el.shotmsg.dataset.kind = 'busy';
-    el.shotmsg.textContent = 'Saving a screenshot…';
+    say('Saving a screenshot…', 'busy');
     try {
       const r = await post('api/screenshot', null, 30000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status + ' without JSON'}; }
-      if (!r.ok && !d.error) d.error = 'the server answered ' + r.status;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status + ' without JSON'}; }
+      if (!r.ok && !d.error) d.error = 'the engine answered ' + r.status;
       if (d.error) {
-        el.shotmsg.dataset.kind = 'err';
-        el.shotmsg.textContent = 'Screenshot not saved: ' + d.error;
+        say('Screenshot not saved: ' + d.error, 'err');
       } else {
         el.shotmsg.dataset.kind = 'ok';
         el.shotmsg.replaceChildren('Saved ', h('code', null, d.path || '(no path given)'),
           isNum(d.width) ? ` (${d.width} × ${d.height}${isNum(d.game_frame) ? ', frame ' + num(d.game_frame) : ''})` : '');
       }
     } catch (e) {
-      el.shotmsg.dataset.kind = 'err';
-      el.shotmsg.textContent = 'Screenshot not saved: rondbg did not answer (' + (e && e.message || e) + ')';
+      say('Screenshot not saved: the engine did not answer (' + (e && e.message || e) + ')', 'err');
     } finally {
       shotBusy = false;
       el.shot.disabled = !S.game;
     }
   });
 
-  // ---- End game / Restart game: the second click within 4 s does it ----------------------------
+  // ---- End game / Restart game: the second click within 4 s does it --------------------------------------------
   // (Start new game opens a setup window instead: the window is the confirmation)
   const BUTTONS = {
     end: {label: 'End game', armed: 'Click again to end', busy: 'Ending…', path: 'api/end',
@@ -1377,7 +1277,7 @@
   function renderButtons() {
     const st = S.status || {};
     const busy = st.busy || posting;
-    // online mode: no restart, no new game; End game stays as the user's stop button
+    // online mode: no restart, no new game; End game stays as the person's stop button
     el.newGame.hidden = el.restart.hidden = !!st.online;
     for (const k of Object.keys(BUTTONS)) {
       const b = el[k], spec = BUTTONS[k];
@@ -1396,7 +1296,10 @@
     if (el.newBtn.disabled) setNewMenu(false);
   }
   function disarm(k) { clearTimeout(armed[k]); armed[k] = 0; renderButtons(); }
-  function say(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
+  function say(text, kind) {
+    el.shotmsg.textContent = text || '';
+    if (kind) el.shotmsg.dataset.kind = kind; else delete el.shotmsg.dataset.kind;
+  }
   async function press(k) {
     if (!armed[k]) {
       for (const o of Object.keys(armed)) if (o !== k) disarm(o);
@@ -1411,11 +1314,11 @@
     try {
       const r = await post(BUTTONS[k].path, null, 90000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) say(BUTTONS[k].failed + d.error, 'err');
       else say(BUTTONS[k].done, 'ok');
     } catch (e) {
-      say('rondbg did not answer (' + (e && e.message || e) + ')', 'err');
+      say('The engine did not answer (' + (e && e.message || e) + ')', 'err');
     } finally {
       posting = null;
       renderButtons();
@@ -1424,7 +1327,7 @@
   el.end.addEventListener('click', () => press('end'));
   el.restart.addEventListener('click', () => press('restart'));
 
-  // ---- Start new game: a menu of two, each opening its setup window ----------------------------
+  // ---- Start new game: a menu of two, each opening its setup window ------------------------------------------
   const menuItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
   function setNewMenu(open) {
     if (!open) {
@@ -1469,7 +1372,7 @@
   }
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
 
-  // ---- the setup windows (shared) ----------------------------------------------------------
+  // ---- the setup windows (shared) -----------------------------------------------------------------------------
   function openDialog(dlg) {
     if (dlg.open) return;
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
@@ -1496,28 +1399,31 @@
     return o;
   };
 
-  // ---- New battle: the game's setup screen, as autostart keys ----------------------------------
-  const BATTLE_KEY = 'rondbg.battle';
+  // ---- New battle: the game's setup screen, as autostart keys ----------------------------------------------------
   const showName = (v) => String(v).replace(/^#ICON\d+/, '');          // map names carry their icon code
-  const B = {cat: null, setup: null, busy: false};
+  const B = {cat: null, setup: null, busy: false, loading: false};
   async function battleCatalog(force) {
     if (B.cat && !force) return B.cat;
-    const d = await getJson('api/battle-options');
-    if (!d || d.error || !d.lists) throw new Error(d && d.error || 'no setup lists');
-    B.cat = d;
-    speedNames = (d.lists.gamespeeds || speedNames).slice(0, 4);
-    renderTransport();
-    return d;
+    B.loading = true;
+    try {
+      const d = await getJson('api/battle-options');
+      if (!d || d.error || !d.lists) throw new Error(d && d.error || 'no setup lists');
+      B.cat = d;
+      speedNames = (d.lists.gamespeeds || speedNames).slice(0, 4);
+      renderTransport();
+      return d;
+    } finally {
+      B.loading = false;
+    }
   }
   function freshSetup(cat) {
     return {options: Object.assign({}, cat.defaults), players: cat.players.map((p) => Object.assign({}, p)),
       seed: ''};
   }
   function savedSetup(cat) {
-    // the last setup the user started, with any value the game no longer offers put back to its default
-    let s = null;
-    try { s = JSON.parse(stored(BATTLE_KEY) || 'null'); } catch (_) { s = null; }
-    if (!s || !Array.isArray(s.players) || !s.players.length) return freshSetup(cat);
+    // the last setup the person started, with any value the game no longer offers put back to its default
+    const s = prefs.get('battle', null);
+    if (!s || typeof s !== 'object' || !Array.isArray(s.players) || !s.players.length) return freshSetup(cat);
     const out = freshSetup(cat);
     for (const [k, v] of Object.entries(s.options || {})) if ((cat.lists[k] || []).includes(v)) out.options[k] = v;
     const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
@@ -1610,7 +1516,7 @@
     const groups = GROUPS.map(([g, title]) => {
       const fs = h('fieldset', 'rule-group');
       fs.dataset.group = g;
-      fs.append(h('legend', 'setup-h', title));
+      fs.append(h('legend', 'dlg-h', title));
       const rules = cat.rules.filter((r) => r.group === g);
       if (!noted && rules.some((r) => fixed.has(r.key))) {
         noted = true;             // once, above the first rule Standard fixes
@@ -1703,22 +1609,22 @@
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({setup})}, 15000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) { dlgMsg(el.battleMsg, 'Not started: ' + d.error, 'err'); return; }
-      store(BATTLE_KEY, JSON.stringify(st));
+      prefs.set('battle', JSON.parse(JSON.stringify(st)));
       closeDialog(el.battleDlg);
       say('Starting a new battle. It takes about 20 s; the agent has been told.', 'busy');
+      if (host.onGameStarting) host.onGameStarting('battle');
     } catch (err) {
-      dlgMsg(el.battleMsg, 'Not started: rondbg did not answer (' + (err && err.message || err) + ')', 'err');
+      dlgMsg(el.battleMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
       B.busy = false; el.battleStart.disabled = false;
     }
   });
 
-  // ---- New Conquer the World campaign: the nation, from the game's own list ----------------------
-  // (rondbg reads the names the game wrote, so a mod's nations appear; Random first, then A to Z)
-  const NATION_KEY = 'rondbg.ctwNation';
-  let ctwNation = stored(NATION_KEY) || 'Americans', nations = null, ctwBusy = false;
+  // ---- New Conquer the World campaign: the nation, from the game's own list --------------------------------------
+  // (the engine reads the names the game wrote, so a mod's nations appear; Random first, then A to Z)
+  let ctwNation = String(prefs.get('ctwNation', 'Americans') || 'Americans'), nations = null, ctwBusy = false;
   async function loadNations() {
     if (nations) return nations;
     try {
@@ -1746,14 +1652,15 @@
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({nation: ctwNation})}, 15000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) { dlgMsg(el.ctwMsg, 'Not started: ' + d.error, 'err'); return; }
-      store(NATION_KEY, ctwNation);
+      prefs.set('ctwNation', ctwNation);
       closeDialog(el.ctwDlg);
       say('Starting a new Conquer the World campaign as ' + (ctwNation === 'Random' ? 'a random nation'
         : 'the ' + ctwNation) + '. It takes about 12 s; the agent has been told.', 'busy');
+      if (host.onGameStarting) host.onGameStarting('ctw');
     } catch (err) {
-      dlgMsg(el.ctwMsg, 'Not started: rondbg did not answer (' + (err && err.message || err) + ')', 'err');
+      dlgMsg(el.ctwMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
       ctwBusy = false; el.ctwStart.disabled = false;
     }
@@ -1768,7 +1675,7 @@
     dlg.addEventListener('close', () => el.newBtn.focus());
   }
 
-  // ---- play controls on the picture: pause / play and the game speed (solo matches only) ---------
+  // ---- play controls on the picture: pause / play and the game speed (solo matches only) --------------------------
   let speedNames = ['Very Slow', 'Slow', 'Normal', 'Fast'];
   let ctlBusy = false;
   function renderTransport() {
@@ -1807,28 +1714,28 @@
       const r = await post('api/control', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({action})}, 15000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) say('Not done: ' + d.error, 'err');
       else if (S.game) {
         S.game = Object.assign({}, S.game, {paused: d.paused, speed: isNum(d.speed) ? d.speed : S.game.speed});
         if (el.shotmsg.dataset.kind === 'err') say('', '');
       }
     } catch (e) {
-      say('Not done: rondbg did not answer (' + (e && e.message || e) + ')', 'err');
+      say('Not done: the engine did not answer (' + (e && e.message || e) + ')', 'err');
     } finally {
-      ctlBusy = false; renderTransport();
+      ctlBusy = false; renderTransport(); renderStatus();
     }
   }
   el.play.addEventListener('click', () => control('toggle'));
   el.slower.addEventListener('click', () => control('slower'));
   el.faster.addEventListener('click', () => control('faster'));
 
-  // ---- Talk to Agent -------------------------------------------------------------------------
+  // ---- Talk to Agent: numbered messages through the engine's inbox; Shift+Enter keeps a new line --------------------
   let talkBusy = false;
   function fitTalk() {
     el.talkText.style.height = 'auto';
     el.talkText.style.height = Math.min(el.talkText.scrollHeight + 2, 120) + 'px';
-    el.talkSend.disabled = talkBusy || !el.talkText.value.trim();
+    el.talkSend.disabled = talkBusy || !el.talkText.value.trim() || S.engine !== 'running';
   }
   function talkHint(text, kind) {
     el.talkHint.textContent = text;
@@ -1840,13 +1747,14 @@
   });
   el.talk.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const text = el.talkText.value.trim();
+    const text = el.talkText.value.replace(/\r\n?/g, '\n').trim();
     if (!text || talkBusy) return;
+    if (S.engine !== 'running') { talkHint('Not sent: the engine is not running.', 'err'); return; }
     talkBusy = true; fitTalk();
     try {
       const r = await post('api/say', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})}, 8000);
       let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d && d.error) talkHint('Not sent: ' + d.error, 'err');
       else { el.talkText.value = ''; talkHint('Sent. The agent reads it with its next command.'); }
     } catch (err) {
@@ -1858,7 +1766,7 @@
   });
   fitTalk();
 
-  // ---- ticker: staleness and late first frames --------------------------------------------
+  // ---- ticker: staleness and late first frames --------------------------------------------------------------------
   setInterval(() => {
     if (!S.hasFrame && S.streamOn && el.pic.naturalWidth > 0) S.hasFrame = true;
     renderLink();
@@ -1869,6 +1777,20 @@
   syncFullscreenUI();
   renderStatus();
   renderPicState();
-  connect();
-  battleCatalog().catch(() => { /* the speed names stay English until the setup window loads them */ });
-})();
+
+  return {
+    setEngine,
+    firstStatus,
+    say,
+    relayout: queueLayout,
+    isTheater: () => theaterOn,
+    setTheater,
+    isMuted: () => S.muted,
+    setMuted,
+    isImmersive: () => theaterOn || isFullscreen(),
+    leaveImmersive: async () => {
+      if (isFullscreen()) await toggleFullscreen();
+      if (theaterOn) setTheater(false);
+    },
+  };
+}

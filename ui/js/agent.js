@@ -1,0 +1,419 @@
+// RoN-RV-Debugger window: the agent pane. The person's own Claude Code runs on the host in a ConPTY; this pane
+// is its terminal (xterm.js over the WebSocket /host/term, contract C8), the session's state, and the buttons
+// that start, resume, restart and stop it, or install Claude Code.
+// A running session is never fully hidden: the pane collapses to its head, which keeps the state (working,
+// waiting for you, idle), and it opens again by itself when Claude Code waits for the person. The session's
+// Notification hook reports those waits to the engine, which sends them on as agent events (C4). In theater
+// mode and full screen a chip on the picture shows the state, and a wait brings up a banner that opens the pane.
+import {prefs, request, why} from './api.js';
+
+// the Notification kinds that wait for the person, and how the pane names them
+const WAITS = {
+  permission_prompt: 'Asks your permission',
+  elicitation_dialog: 'Asks you a question',
+  agent_needs_input: 'Waiting for you',
+  idle_prompt: 'Waiting for your next message',
+};
+const FRESH_S = 60;           // an older agent event (replayed after a reconnect) opens nothing
+const WORK_MS = 2500;         // output this recent means Claude Code is working
+const ARM_MS = 4000;          // Restart and Stop wait this long for the second click
+const SIDE_MIN = 320;
+const GAME_MIN = 440;
+
+export function startAgent({initial, viewer, onClaude}) {
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    pane: $('agent-pane'), lamp: $('agentLamp'), state: $('agentState'), toggle: $('paneToggle'), body: $('paneBody'),
+    term: $('term'), empty: $('paneEmpty'), install: $('paneInstall'), setupNote: $('paneSetup'), msg: $('agentMsg'),
+    start: $('agentStart'), resume: $('agentResume'), installBtn: $('agentInstall'), detect: $('agentDetect'),
+    headStart: $('headStart'), headResume: $('headResume'), restart: $('agentRestart'), stop: $('agentStop'),
+    chip: $('agentChip'), chipLamp: $('chipLamp'), chipText: $('chipText'),
+    banner: $('agentBanner'), bannerMsg: $('agentBannerMsg'), bannerOpen: $('agentBannerOpen'),
+    splitter: $('splitter'), desk: $('desk'),
+  };
+  const A = {
+    s: normal(initial), wait: null, lastOut: 0, output: false, needInstall: false, busy: false, inSetup: false,
+    ws: null, wsTimer: 0, armed: {restart: 0, stop: 0},
+  };
+  let term = null, fit = null, gotHello;
+  const helloSeen = new Promise((ok) => { gotHello = ok; });
+
+  function normal(s) {
+    const out = Object.assign({state: 'none', pid: null, exitCode: null, kind: null, claude: null}, s || {});
+    delete out.type;
+    return out;
+  }
+  function setMsg(text, kind) {
+    el.msg.textContent = text || '';
+    if (kind) el.msg.dataset.kind = kind; else delete el.msg.dataset.kind;
+  }
+
+  // ---- the terminal --------------------------------------------------------------------------------------
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function theme() {
+    const t = {
+      background: cssVar('--term-bg'), foreground: cssVar('--term-fg'), cursor: cssVar('--term-cursor'),
+      cursorAccent: cssVar('--term-bg'), selectionBackground: cssVar('--term-selection'),
+      scrollbarSliderBackground: 'rgba(236, 227, 210, 0.16)',
+      scrollbarSliderHoverBackground: 'rgba(236, 227, 210, 0.28)',
+      scrollbarSliderActiveBackground: 'rgba(111, 179, 165, 0.5)',
+    };
+    for (const c of ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) {
+      t[c] = cssVar('--term-' + c);
+      t['bright' + c[0].toUpperCase() + c.slice(1)] = cssVar('--term-bright-' + c);
+    }
+    return t;
+  }
+  let fitQueued = 0;
+  function queueFit() {
+    if (fitQueued) return;
+    fitQueued = requestAnimationFrame(() => {
+      fitQueued = 0;
+      if (!term || !fit) return;
+      const r = el.term.getBoundingClientRect();
+      if (r.width < 60 || r.height < 40) return;           // collapsed or hidden: fit when it shows again
+      try { fit.fit(); } catch (_) { /* the renderer is not ready yet */ }
+    });
+  }
+  async function makeTerm() {
+    if (typeof window.Terminal !== 'function') {
+      setMsg('The terminal did not load. Close the window and open it again.', 'err');
+      return;
+    }
+    try { await document.fonts.load('13px "JetBrains Mono"'); } catch (_) { /* the fallback font measures too */ }
+    term = new window.Terminal({
+      fontFamily: '"JetBrains Mono", "Cascadia Mono", Consolas, "Segoe UI Symbol", monospace',
+      fontSize: 13, lineHeight: 1.15, cursorBlink: true, scrollback: 5000, theme: theme(),
+    });
+    if (window.FitAddon && window.FitAddon.FitAddon) {
+      fit = new window.FitAddon.FitAddon();
+      term.loadAddon(fit);
+    }
+    // Ctrl+C with text selected copies it, as Windows Terminal does; without a selection it reaches Claude Code
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && e.ctrlKey && !e.altKey && (e.key === 'c' || e.key === 'C') && term.hasSelection()) {
+        if (navigator.clipboard) navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        term.clearSelection();
+        return false;
+      }
+      return true;
+    });
+    term.open(el.term);
+    term.onData((data) => {
+      send({type: 'input', data});
+      if (A.wait) { A.wait = null; render(); }        // the person answered in the pane
+    });
+    term.onResize(({cols, rows}) => send({type: 'resize', cols, rows}));
+    new ResizeObserver(queueFit).observe(el.term);
+    queueFit();
+  }
+
+  // ---- the WebSocket (C8): hello, the scrollback as output, live output, exit; input and resize go back -------
+  function connect() {
+    clearTimeout(A.wsTimer);
+    let ws;
+    try {
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/host/term');
+    } catch (_) {
+      A.wsTimer = setTimeout(connect, 2000);
+      return;
+    }
+    A.ws = ws;
+    ws.onopen = () => { if (term) send({type: 'resize', cols: term.cols, rows: term.rows}); };
+    ws.onmessage = (e) => {
+      let m = null;
+      try { m = JSON.parse(e.data); } catch (_) { return; }
+      if (m && typeof m === 'object') onTermMessage(m);
+    };
+    ws.onclose = () => {
+      if (A.ws === ws) A.ws = null;
+      A.wsTimer = setTimeout(connect, 2000);
+    };
+  }
+  function send(m) {
+    if (A.ws && A.ws.readyState === WebSocket.OPEN) A.ws.send(JSON.stringify(m));
+  }
+  function onTermMessage(m) {
+    if (m.type === 'hello') {
+      if (term) term.reset();
+      A.output = false;
+      if (m.state) setState(m.state);
+      gotHello();
+    } else if (m.type === 'output') {
+      if (typeof m.data !== 'string' || !m.data) return;
+      if (term) term.write(m.data);
+      A.output = true;
+      A.lastOut = Date.now();
+      // Claude Code at its prompt printing again means it took the next turn by itself (a Talk message)
+      if (A.wait && A.wait.kind === 'idle_prompt' && Date.now() - A.wait.at > 1500) A.wait = null;
+      render();
+    } else if (m.type === 'exit') {
+      const who = A.s.kind === 'installer' ? 'The installer' : 'Claude Code';
+      if (term) term.write('\r\n\x1b[2m[' + who + ' ended with code ' + m.code + ']\x1b[0m\r\n');
+      setState(Object.assign({}, A.s, {state: 'exited', exitCode: m.code, pid: null}));
+    }
+  }
+
+  // ---- state ---------------------------------------------------------------------------------------------
+  function setState(s) {
+    const prev = A.s;
+    A.s = normal(s);
+    if (A.s.state !== 'running') A.wait = null;
+    if (A.s.claude) A.needInstall = false;
+    const installerEnded = prev.kind === 'installer' && (prev.state === 'running' || prev.state === 'starting') &&
+      A.s.state === 'exited';
+    render();
+    if (installerEnded) afterInstall();
+  }
+  function describe() {
+    const s = A.s.state;
+    const active = s === 'running' || s === 'starting';
+    if (active && A.s.kind === 'installer') return {lamp: 'work', text: 'Installing Claude Code'};
+    if (s === 'starting') return {lamp: 'work', text: 'Starting'};
+    if (s === 'running') {
+      if (A.wait) return {lamp: 'wait', text: WAITS[A.wait.kind] || 'Waiting for you', title: A.wait.message};
+      if (Date.now() - A.lastOut < WORK_MS) return {lamp: 'work', text: 'Working'};
+      return {lamp: 'idle', text: 'Idle'};
+    }
+    if (A.needInstall) return {lamp: 'off', text: 'Not installed'};
+    if (s === 'exited') return {lamp: 'off', text: A.s.exitCode != null ? 'Ended, code ' + A.s.exitCode : 'Ended'};
+    return {lamp: 'off', text: 'Not started'};
+  }
+  function render() {
+    const s = A.s.state;
+    const active = s === 'running' || s === 'starting';
+    const info = describe();
+    el.lamp.dataset.kind = info.lamp;
+    if (el.state.textContent !== info.text) el.state.textContent = info.text;
+    el.state.title = info.title || '';
+    el.pane.dataset.state = s;
+    if (info.lamp === 'wait') el.pane.dataset.attention = '1'; else delete el.pane.dataset.attention;
+    // during the setup the agent cannot start yet (no workspace, no engine): the pane waits for the installer
+    const showSetup = A.inSetup && !active && !A.output;
+    const showInstall = !showSetup && A.needInstall && !active;
+    const showEmpty = !showSetup && !showInstall && s === 'none' && !A.output;
+    el.setupNote.hidden = !showSetup;
+    el.install.hidden = !showInstall;
+    el.empty.hidden = !showEmpty;
+    if (showSetup || showInstall || showEmpty) el.term.dataset.blank = '1'; else delete el.term.dataset.blank;
+    el.headStart.hidden = el.headResume.hidden = !(s === 'exited' && !showInstall && !A.inSetup);
+    el.restart.hidden = !(active && A.s.kind !== 'installer');
+    el.stop.hidden = !active;
+    for (const b of [el.start, el.resume, el.headStart, el.headResume, el.installBtn, el.detect]) b.disabled = A.busy;
+    el.restart.disabled = el.stop.disabled = A.busy || s === 'starting';
+    for (const k of ['restart', 'stop']) {
+      const b = el[k], on = !!A.armed[k];
+      b.textContent = on ? 'Click again' : (k === 'restart' ? 'Restart' : 'Stop');
+      if (on) b.dataset.armed = '1'; else delete b.dataset.armed;
+    }
+    renderImmersive(info);
+  }
+  // the chip and the banner on the picture, in theater mode and full screen
+  function renderImmersive(info) {
+    info = info || describe();
+    const on = viewer.isImmersive();
+    el.chip.hidden = !on;
+    el.chipLamp.dataset.kind = info.lamp;
+    el.chipText.textContent = 'Claude Code: ' + info.text.charAt(0).toLowerCase() + info.text.slice(1);
+    el.chip.dataset.kind = info.lamp;
+    el.banner.hidden = !(on && A.wait);
+    el.bannerMsg.textContent = A.wait ? (A.wait.message || WAITS[A.wait.kind] || '') : '';
+  }
+  setInterval(() => { if (A.s.state === 'running' && !A.wait) render(); }, 1000);   // Working turns Idle
+
+  // ---- collapse and reopen ---------------------------------------------------------------------------------
+  function setCollapsed(on, save = true) {
+    if (on) el.pane.dataset.collapsed = '1'; else delete el.pane.dataset.collapsed;
+    el.toggle.setAttribute('aria-expanded', on ? 'false' : 'true');
+    el.toggle.title = on ? 'Open the agent pane' : 'Collapse the agent pane';
+    el.toggle.setAttribute('aria-label', el.toggle.title);
+    if (save) prefs.set('agentCollapsed', on);
+    queueFit();
+    viewer.relayout();
+  }
+  el.toggle.addEventListener('click', () => setCollapsed(!el.pane.dataset.collapsed));
+  async function openPane() {
+    await viewer.leaveImmersive();
+    setCollapsed(false);
+    if (term) term.focus();
+  }
+  el.chip.addEventListener('click', openPane);
+  el.bannerOpen.addEventListener('click', openPane);
+  // a wait for the person (C4 agent event): open the pane, or bring up the banner over the picture
+  function onAgentEvent(ev) {
+    if (!ev || !WAITS[ev.kind]) return;
+    if (typeof ev.t === 'number' && Date.now() / 1000 - ev.t > FRESH_S) return;
+    A.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
+    if (el.pane.dataset.collapsed) setCollapsed(false);
+    render();
+  }
+
+  // ---- the agent's side: its width, from the splitter, kept in the prefs ------------------------------------------
+  const defaultWidth = () => Math.round(Math.min(640, Math.max(380, window.innerWidth * 0.38)));
+  const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
+  let width = Number(prefs.get('agentWidth', 0)) || defaultWidth();
+  function applyWidth(w, save) {
+    width = Math.round(w);
+    const shown = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), width)));
+    el.desk.style.setProperty('--side-w', shown + 'px');
+    el.splitter.setAttribute('aria-valuemin', String(SIDE_MIN));
+    el.splitter.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
+    el.splitter.setAttribute('aria-valuenow', String(shown));
+    if (save) prefs.set('agentWidth', shown);
+  }
+  el.splitter.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.splitter.setPointerCapture(e.pointerId);
+    el.splitter.dataset.drag = '1';
+    const right = el.desk.getBoundingClientRect().right;
+    const move = (ev) => applyWidth(right - ev.clientX - el.splitter.offsetWidth / 2, false);
+    const up = () => {
+      delete el.splitter.dataset.drag;
+      el.splitter.removeEventListener('pointermove', move);
+      el.splitter.removeEventListener('pointerup', up);
+      el.splitter.removeEventListener('pointercancel', up);
+      applyWidth(width, true);
+    };
+    el.splitter.addEventListener('pointermove', move);
+    el.splitter.addEventListener('pointerup', up);
+    el.splitter.addEventListener('pointercancel', up);
+  });
+  el.splitter.addEventListener('dblclick', () => applyWidth(defaultWidth(), true));
+  el.splitter.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 96 : 24;
+    const now = Number(el.splitter.getAttribute('aria-valuenow')) || width;
+    let w = null;
+    if (e.key === 'ArrowLeft') w = now + step;          // the side grows to the left
+    else if (e.key === 'ArrowRight') w = now - step;
+    else if (e.key === 'Home') w = maxWidth();
+    else if (e.key === 'End') w = SIDE_MIN;
+    else if (e.key === 'Enter') w = defaultWidth();
+    if (w === null) return;
+    e.preventDefault();
+    applyWidth(w, true);
+  });
+  window.addEventListener('resize', () => applyWidth(width, false));
+  applyWidth(width, false);
+
+  // ---- start, resume, restart, stop, install ---------------------------------------------------------------
+  async function start(resume) {
+    if (A.busy) return;
+    A.busy = true;
+    setMsg('');
+    render();
+    try {
+      const r = await request('POST', '/host/agent/start', {resume: !!resume}, 20000);
+      if (r.status === 404 && r.data && r.data.install) {
+        A.needInstall = true;
+        setMsg('Claude Code is not installed on this PC. Install it here, or set its path in Settings.', 'err');
+      } else if (!r.ok) {
+        setMsg('Not started: ' + why(r), 'err');
+      } else {
+        A.needInstall = false;
+        if (r.data && r.data.state) setState(r.data);
+        setCollapsed(false);
+      }
+    } catch (e) {
+      setMsg('Not started: ' + e.message, 'err');
+    } finally {
+      A.busy = false;
+      render();
+    }
+  }
+  async function stop() {
+    const r = await request('POST', '/host/agent/stop', {}, 20000);
+    if (!r.ok) throw new Error(why(r));
+    if (r.data && r.data.state) setState(r.data);
+  }
+  function arm(k, then) {
+    if (!A.armed[k]) {
+      for (const o of Object.keys(A.armed)) { clearTimeout(A.armed[o]); A.armed[o] = 0; }
+      A.armed[k] = setTimeout(() => { A.armed[k] = 0; render(); }, ARM_MS);
+      render();
+      return;
+    }
+    clearTimeout(A.armed[k]); A.armed[k] = 0;
+    then();
+  }
+  el.restart.addEventListener('click', () => arm('restart', async () => {
+    A.busy = true; render();
+    try {
+      await stop();
+      for (let i = 0; i < 20 && (A.s.state === 'running' || A.s.state === 'starting'); i++) {
+        await new Promise((ok) => setTimeout(ok, 250));
+      }
+    } catch (e) {
+      setMsg('Not restarted: ' + e.message, 'err');
+      A.busy = false; render();
+      return;
+    }
+    A.busy = false;
+    await start(false);
+  }));
+  el.stop.addEventListener('click', () => arm('stop', async () => {
+    A.busy = true; render();
+    try { await stop(); setMsg(''); } catch (e) { setMsg('Not stopped: ' + e.message, 'err'); }
+    finally { A.busy = false; render(); }
+  }));
+  el.start.addEventListener('click', () => start(false));
+  el.headStart.addEventListener('click', () => start(false));
+  el.resume.addEventListener('click', () => start(true));
+  el.headResume.addEventListener('click', () => start(true));
+  async function install() {
+    if (A.busy) return;
+    A.busy = true; render();
+    setMsg('Running Anthropic’s installer in the pane…');
+    try {
+      const r = await request('POST', '/host/setup/claude', {action: 'install'}, 20000);
+      if (!r.ok) setMsg('The installer did not start: ' + why(r), 'err');
+      else setCollapsed(false);
+    } catch (e) {
+      setMsg('The installer did not start: ' + e.message, 'err');
+    } finally {
+      A.busy = false; render();
+    }
+  }
+  async function detect(quiet) {
+    try {
+      const r = await request('POST', '/host/setup/claude', {action: 'detect'}, 20000);
+      const info = r.ok ? r.data : null;
+      if (info && info.path) {
+        A.needInstall = false;
+        A.s.claude = {path: info.path, version: info.version};
+        setMsg('Claude Code ' + (info.version || '') + ' is installed. Start the agent when you are ready.', 'ok');
+      } else if (!quiet) {
+        setMsg('Claude Code is still not found.', 'err');
+      }
+      if (onClaude) onClaude(info);
+    } catch (e) {
+      if (!quiet) setMsg('Not checked: ' + e.message, 'err');
+    }
+    render();
+  }
+  function afterInstall() {
+    if (A.s.exitCode === 0) detect(false);
+    else setMsg('The installer ended with code ' + A.s.exitCode + '. Its output is in the pane.', 'err');
+  }
+  el.installBtn.addEventListener('click', install);
+  el.detect.addEventListener('click', () => detect(false));
+
+  setCollapsed(!!prefs.get('agentCollapsed', false), false);
+  render();
+  makeTerm().then(connect);
+
+  return {
+    helloSeen,
+    setState,
+    onAgentEvent,
+    onLayout: () => { renderImmersive(); queueFit(); },
+    state: () => A.s,
+    install,
+    // app.js: the setup screen is shown (on) or the game is (off)
+    setSetup: (on) => { A.inSetup = !!on; render(); },
+    // a new game from the window starts the agent too when it isn't running (the setting is checked by app.js)
+    startWithGame: () => {
+      if ((A.s.state === 'none' || A.s.state === 'exited') && !A.needInstall && !A.busy) start(false);
+    },
+  };
+}

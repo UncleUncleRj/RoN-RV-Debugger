@@ -1,0 +1,13 @@
+@xterm/xterm 6.0.0 (MIT, LICENSE)
+  from https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz
+  npm integrity checked on 2026-12-01
+  files: lib/xterm.js -> xterm.js, css/xterm.css -> xterm.css, LICENSE -> LICENSE
+
+@xterm/addon-fit 0.11.0 (MIT, LICENSE-addon-fit)
+  from https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz
+  npm integrity checked on 2026-12-01
+  files: lib/addon-fit.js -> addon-fit.js, LICENSE -> LICENSE-addon-fit
+
+The files are as published, with CRLF line endings. Both are UMD bundles: as classic scripts they set
+globalThis.Terminal and globalThis.FitAddon.FitAddon. Their source-map comments point at .map files that
+are not shipped (only DevTools would fetch them).
