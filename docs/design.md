@@ -52,6 +52,11 @@ Non-goals for this version:
 - No installer, no auto-update, no code signing (see Risks).
 - No port of the engine to another language.
 - No patched exes (CBP). Like rondbg, it accepts only the stock exe or stock+4gb.
+- No mirrors in this version (owner, 2026-12-01). A mirror is a stand-in game folder for comparing a
+  run with RON Revived, or one of its features, off. It comes as the first follow-up. Until then the
+  agent asks the person to switch a plugin off in the loader's Plugins panel.
+- No command box or shell tab for the person in the window. `rvdbg.cmd` is the agent's. A person who
+  wants an engine command asks the agent.
 
 Anti-goals, which would make it a failure even if it works:
 - **Writing into the game folder.**
@@ -203,6 +208,11 @@ inventory is `docs/research/viewer.md` §1). The regions are below; the designer
   - Settings: the game folder, the workspace folder, the Claude Code path, "start the agent with every
     game", sound, and the window.
 - **The terminal pane** runs xterm.js (vendored, MIT) over the host's WebSocket to a ConPTY.
+- **A running session is never fully hidden.** The pane collapses to a strip that shows the agent's
+  state (working, waiting for you, idle). It opens again by itself when Claude Code waits for the
+  person: a permission prompt, the trust prompt, the login, or input. A `Notification` hook in the
+  session's settings reports these. In theater mode and full screen, an agent chip shows the state,
+  and a wait for the person brings up a banner that opens the pane.
 - **Viewer bugs from the research are fixed during the rebuild.** Answered marks survive a reconnect,
   button messages no longer stay at "Read, no answer yet", and newlines typed with Shift+Enter are
   kept.
@@ -270,6 +280,26 @@ Documents\RoN-RV-Debugger\
       reason.
   - The bug-report skeleton.
   - Dropped: worktrees, Atlas editing, decomp, Brave, push notifications, and the owner's name.
+- **Their login, our settings** (owner, 2026-12-01). The session keeps the person's Claude Code login,
+  so there is no second sign-in, but loads only the workspace's settings, our MCP server and our
+  instructions. That way the agent behaves the same on every PC. The launch:
+  ```
+  claude --setting-sources project,local --strict-mcp-config --mcp-config <home>\claude\mcp.json
+         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger"
+         [--model <alias>] [--continue] "<first prompt>"
+  env: CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, ENABLE_CLAUDEAI_MCP_SERVERS=false, RVDBG_STATE=<state>
+  ```
+  - `--setting-sources project,local` leaves out the person's user settings: their hooks, plugins,
+    permission rules and env.
+  - `--strict-mcp-config` leaves out their other MCP servers and plugin servers.
+  - The two environment variables turn off auto memory and claude.ai connectors.
+  - `--settings` adds our permission rules and hooks for this session; lists merge.
+  - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
+    and the environment variables.
+  - Settings also has "Agent model": Claude Code's default (the default), Sonnet, Opus or Haiku,
+    passed as `--model`.
+  - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
+    The workspace CLAUDE.md states that it takes precedence for this work.
 - **The kickstart.** The host starts `claude` in the ConPTY, with the workspace as its folder and a
   first prompt:
   - read CLAUDE.md and check `status`;
@@ -285,10 +315,21 @@ Documents\RoN-RV-Debugger\
   agent with every game" is on (the default) and none is running.
 - **Cost.** It runs on the person's own Claude plan or Console account. CLAUDE.md keeps it frugal: text
   tools before pictures, and small zooms.
+- **Bug reports** are saved in `reports\`, and the window has an Open reports button. The report skill
+  tells the person to send the file to whoever gave them the program. The real destination (a
+  repository's issues, a Discord channel) is one line to fill in later.
 
 ## 9. The engine (copied from rondbg 2.5.0)
 
-rondbg is copied into `engine/` and converted:
+rondbg is copied into `engine/` from the RoN workspace's `devtools/rondbg` at root commit `3308b26`.
+That is version 2.5.0 plus the numbered Talk messages and `reply --to`. It is then converted. The
+copy stays portable, so later rondbg fixes can be ported the way RON-Revived ranges are ported into
+Revived-Mod:
+- the module and function structure stays;
+- the app-mode changes are kept in few places;
+- `engine/UPSTREAM.md` records the base commit and the port steps.
+
+The conversion:
 
 - **Names.** The user-facing name is `rvdbg`: the CLI wrapper `rvdbg.cmd`, the MCP server `rvdbg`, and
   the messages. Module names stay.
@@ -305,13 +346,22 @@ rondbg is copied into `engine/` and converted:
 - **Frida's temporary files.** The engine runs with TEMP and TMP in its home folder's `tmp\` and
   clears stale folders there when it starts. Frida leaves about 15 MB per session; 4.65 GB had piled
   up on the developer's PC.
-- **Coexistence.** It refuses to start a game while another rondbg-family engine owns the settings (its
-  restore marker, or a live game), and says why.
+- **Coexistence.** This protection is one-way.
+  - The engine refuses to start a game while another rondbg-family engine owns the settings (rondbg's
+    restore marker with a live pid), or while a `riseofnations.exe` that it did not start is running.
+    It says why.
+  - The unchanged rondbg cannot see the app. The RoN workspace's AGENTS.md therefore tells agents not
+    to use rondbg while RoN-RV-Debugger has a game running. The engine never writes into rondbg's
+    state folder.
 - **PLAY.**
   - In headless runs `GetForegroundWindow` answers with the game's own window. RON Revived's PLAY
     checks that window together with `GetAsyncKeyState`, which rondbg already answers.
-  - After an autostart, if RON Revived is loaded and the match has not begun once loading ends, the
-    engine presses Enter until it starts, and logs that it did.
+  - The engine presses PLAY at every single-player match start in a headless run, whether the match
+    came from an autostart or from the menus.
+  - It acts only while RON Revived's wait loop is polling: `GetAsyncKeyState` calls for Space and Enter
+    whose caller is in RON Revived's module. Then it presses Enter once and logs it, so it never sends
+    a stray key.
+  - A setting turns this off (`RVDBG_AUTO_PLAY=0`), and the agent then presses Enter itself.
 - **Setup support.** `setup-check --json` (game folder, variant, files, RON Revived, loader,
   `play_button`) and `warm` (build the caches). Both work before the daemon runs.
 - **Tests.** The 195 copied tests pass, plus tests for each change.
@@ -396,8 +446,27 @@ These are left to the builder:
 - the exact kickstart prompt, and the CLAUDE.md wording within the outline;
 - setting names.
 
-Check these against Claude Code's docs before relying on them:
-- the project settings keys for MCP approval and the permission rules (`enableAllProjectMcpServers`,
-  `enabledMcpjsonServers`, rules for `mcp__rvdbg`);
-- whether the PowerShell tool runs commands in the background;
-- `claude --continue`.
+Checked against Claude Code's docs on 2026-12-01:
+- **The trust prompt cannot be pre-accepted.** The person answers it once in the pane. A project's
+  `.claude/settings.json` (allow rules, `enabledMcpjsonServers`) counts only once the folder is
+  trusted. `--settings` and `--mcp-config` on the command line add rules and servers for the session.
+- **Permission rules:** `mcp__rvdbg__*` allows every tool of the server. `Bash(./rvdbg.cmd *)` and
+  `PowerShell(./rvdbg.cmd *)` share one shape. Test the exact PowerShell form (`./` or `.\`) live.
+- **Auto mode** stays off with `permissions.disableAutoMode: "disable"`. `defaultMode` `auto` is
+  ignored in project settings.
+- **The CLI:** `claude "prompt"` starts an interactive session with a first prompt. `--continue`
+  loads the most recent conversation in the folder. `--name`, `--model`, `--effort`,
+  `--append-system-prompt`, `--setting-sources`, `--strict-mcp-config`, `--mcp-config` and
+  `--settings` all work in interactive mode.
+- **Hooks:**
+  - `Notification` fires with `notification_type` `permission_prompt`, `idle_prompt`,
+    `agent_needs_input` and others.
+  - On Windows a `.cmd` hook needs the shell form.
+  - `shell` defaults to PowerShell when Git Bash is missing.
+- **The login** lives in `%USERPROFILE%\.claude\.credentials.json`, outside the settings files.
+
+Still to check live:
+- whether the PowerShell tool runs a command in the background and wakes the agent when it ends
+  (documented only for Bash; the timeouts section names both);
+- whether `--strict-mcp-config` also leaves out claude.ai connectors (the environment variable
+  covers it anyway).
