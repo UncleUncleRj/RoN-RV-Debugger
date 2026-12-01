@@ -168,6 +168,59 @@ class Backup:
         (self.folder / name).write_bytes(data)
 
 
+# -- coexistence with rondbg (one way: rondbg cannot see this engine) --------------------------------
+RONDBG_OWNS = "Another rondbg engine owns the game's settings (its marker names a running game). Stop it first."
+
+
+def _registry_temp_dirs():
+    """TEMP and TMP from HKCU\\Environment, expanded: the temporary folder a program started from Explorer or a
+    shell gets."""
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
+            for name in ('TEMP', 'TMP'):
+                try:
+                    out.append(os.path.expandvars(winreg.QueryValueEx(k, name)[0]))
+                except OSError:
+                    pass
+    except (ImportError, OSError):
+        pass
+    return out
+
+
+def user_temp_dirs(exclude=None):
+    """The folders whose rondbg\\ subfolder upstream rondbg may use for its state (%TEMP%\\rondbg of the shell
+    that started it): this process's TEMP and TMP unless they lie in `exclude` (the engine's state folder, where
+    the host points them), HKCU\\Environment's TEMP and TMP, and %LOCALAPPDATA%\\Temp, Windows' default."""
+    cands = [os.environ.get('TEMP'), os.environ.get('TMP')] + _registry_temp_dirs()
+    if os.environ.get('LOCALAPPDATA'):
+        cands.append(os.path.join(os.environ['LOCALAPPDATA'], 'Temp'))
+    skip = os.path.normcase(os.path.abspath(exclude)) if exclude else None
+    out, seen = [], set()
+    for c in cands:
+        if not c:
+            continue
+        key = os.path.normcase(os.path.abspath(c))
+        if key in seen or (skip and (key == skip or key.startswith(skip.rstrip('\\/') + os.sep))):
+            continue
+        seen.add(key)
+        out.append(Path(c))
+    return out
+
+
+def rondbg_owner(is_alive, exclude=None):
+    """Upstream rondbg's restore marker (rondbg\\restore.json) whose pid is a live process -> (marker, pid), else
+    None. A marker without a pid, with a dead one, or unreadable owns nothing."""
+    for d in user_temp_dirs(exclude):
+        marker = d / 'rondbg' / 'restore.json'
+        info = Backup.marker_info(marker)
+        pid = info.get('pid') if isinstance(info, dict) else None
+        if type(pid) is int and pid > 0 and is_alive(pid):
+            return marker, pid
+    return None
+
+
 def listing(folder, hash_limit=1 << 20):
     """{relative path: (size, mtime_ns, sha256 or None for big files)}"""
     folder = Path(folder)

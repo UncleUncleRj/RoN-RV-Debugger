@@ -9,12 +9,32 @@ A typed message (kind `say`) wants an answer. It reaches the agent with its numb
 a `reply` answers it (`reply --to 12`, or a plain `reply` for every message read so far). User, 2026-11-30:
 messages went unanswered; the number instead of the whole text again was the user's idea.
 Both directions go into the run's actions.jsonl as `say` (user) and `reply` (agent) actions.
+
+App mode (the RoN-RV-Debugger window): a typed message keeps its line breaks (Shift+Enter), and each message
+has a state the window shows, also after it reconnects (message_state, Inbox.states).
 """
 import threading
 import time
 
 MAX_TEXT = 2000
 KEEP = 500
+
+
+def clean_text(text):       # app mode: line breaks are kept
+    """A message's text: CRLF and a lone CR become LF and every line break stays; spaces and tabs inside a
+    line collapse to one space; empty lines at the start and the end go; at most MAX_TEXT characters."""
+    lines = str(text or '').replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    return '\n'.join(' '.join(line.split()) for line in lines).strip('\n')[:MAX_TEXT]
+
+
+def message_state(m):       # app mode
+    """What the window shows for a message: a typed one is unread, read or answered; any other kind (a button
+    the user pressed) is no-answer-needed, and never waits for a reply."""
+    if m['kind'] != 'say':
+        return 'no-answer-needed'
+    if m.get('answered') is not None:
+        return 'answered'
+    return 'unread' if m.get('read') is None else 'read'
 
 
 class Inbox:
@@ -25,8 +45,9 @@ class Inbox:
         self.seq = 0
 
     def post(self, text, kind='say', frame=None):
-        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed (the viewer's buttons)."""
-        text = ' '.join(str(text or '').split())[:MAX_TEXT]
+        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode
+        (the viewer's buttons)."""
+        text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
         with self.cond:
@@ -41,6 +62,11 @@ class Inbox:
     def unread(self):
         with self.cond:
             return [dict(m) for m in self.msgs if m['read'] is None]
+
+    def states(self):           # app mode
+        """Every kept message's number, kind and state (message_state), oldest first."""
+        with self.cond:
+            return [{'n': m['id'], 'kind': m['kind'], 'state': message_state(m)} for m in self.msgs]
 
     def take(self, wait=0.0, stop=None):
         """The unread messages, marked read; with wait, blocks until at least one arrives (or the time is

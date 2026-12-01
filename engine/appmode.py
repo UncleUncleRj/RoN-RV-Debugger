@@ -10,6 +10,8 @@ one state folder, and the call sites that differ from upstream carry the comment
   RVDBG_VERSION      the program's version; else version.txt beside this file (the build writes it),
                      else 0.0.0-dev
   RVDBG_USER_SHOTS   the user's own screenshots; else <Pictures>\\RoN-RV-Debugger
+  RVDBG_HTTP_PORT    the HTTP server's port (0 picks a free one); else the viewer's own default
+  RVDBG_HTTP_SECRET  app mode: the secret every HTTP request must carry as X-Rvdbg-Secret
 
 Standard library only: setup checks and tests load this file on its own.
 """
@@ -84,6 +86,30 @@ def user_shots():
 
 
 USER_SHOTS = user_shots()
+
+
+def http_port(default):
+    """The HTTP server's port: RVDBG_HTTP_PORT (0 picks a free one), else default."""
+    text = os.environ.get('RVDBG_HTTP_PORT', '').strip()
+    if not text:
+        return default
+    try:
+        port = int(text)
+    except ValueError:
+        port = -1
+    if not 0 <= port <= 65535:
+        raise SystemExit('error: RVDBG_HTTP_PORT must be a port number (0 picks a free one), not %r' % text)
+    return port
+
+
+def http_secret():
+    """The secret every HTTP request must carry as X-Rvdbg-Secret: RVDBG_HTTP_SECRET in app mode, where only
+    the host's proxy may reach the engine ('' when the host gave none: then every request is refused).
+    None outside app mode, where the viewer's browser checks apply instead."""
+    if not APP:
+        return None
+    return os.environ.get('RVDBG_HTTP_SECRET', '').strip()
+
 
 TMP_MAX_AGE_S = 3600
 

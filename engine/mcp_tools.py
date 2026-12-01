@@ -181,8 +181,11 @@ TOOLS = [
      'inputSchema': _schema({'max_width': _i('Widest image in pixels (scaled down to fit).', default=1280),
                              'quality': _i('JPEG quality 1-100.', default=80)})},
     {'name': 'view', 'op': 'view', 'timeout': 30,
-     'description': 'Open the live viewer page for the user in their browser; returns its URL.',
-     'inputSchema': _schema({'open': _b('Open the browser (false: only return the URL).', default=True)})},
+     'description': 'Where the user watches the game. In RoN-RV-Debugger that is its window: nothing opens, and '
+                    'the answer says how many viewer connections there are. Elsewhere: opens the live viewer page '
+                    'in the browser and returns its URL.',     # app mode
+     'inputSchema': _schema({'open': _b('Outside RoN-RV-Debugger: open the browser (false: only return the URL).',
+                                        default=True)})},
     {'name': 'state', 'op': 'state', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Game-terms summary: game frame and game time, paused or playing, a modal window, and per '
                     'player (numbered as the game shows them) the name, nation, age, treasury and income of each '

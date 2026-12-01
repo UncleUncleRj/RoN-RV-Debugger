@@ -4,13 +4,15 @@
 
 Exposes the tools in mcp_tools.py; each call goes to the engine's daemon (started on first use) through
 rondbg.request, so the CLI and the MCP client drive the same game. stdout carries only JSON-RPC; logs go
-to stderr.
+to stderr. App mode: RoN-RV-Debugger runs the engine, so this never starts one; without it every tool
+answers rondbg.NOT_RUNNING.
 """
 import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appmode  # noqa: E402  app mode
 import mcp_tools  # noqa: E402
 import rondbg  # noqa: E402
 from common import VERSION  # noqa: E402  app mode
@@ -38,6 +40,8 @@ def log(*a):
 # -- daemon calls ----------------------------------------------------------------------------------
 def _ensure_daemon():
     global _daemon_checked
+    if appmode.APP:     # app mode: the program starts the engine, never a client
+        return
     if not _daemon_checked:
         s = rondbg.ensure_daemon()
         try:
@@ -62,7 +66,8 @@ def _request(op, args, timeout):
 def _lines(rep):
     msgs = list(rep.get('messages') or [])          # what the user wrote in the viewer meanwhile
     if not rep.get('ok'):
-        out = ['error: ' + str(rep.get('error', '?'))]
+        err = str(rep.get('error', '?'))
+        out = [err if err == rondbg.NOT_RUNNING else 'error: ' + err]     # app mode: that sentence as it is
         if rep.get('trace'):
             out += rep['trace'].rstrip().splitlines()[-3:]
         return out + msgs

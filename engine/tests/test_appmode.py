@@ -1,5 +1,6 @@
 """App mode (appmode.py): the state folder, the version, the rvdbg names, no walks up the folder tree,
-the port file, and Frida's temporary folder."""
+the port file, Frida's temporary folder, and the engine's lifetime (token, no idle exit, clients that never
+start an engine, the settings a killed program left, view)."""
 import argparse
 import ast
 import importlib
@@ -8,10 +9,13 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,8 +27,16 @@ import appmode  # noqa: E402
 import atlas  # noqa: E402
 import common  # noqa: E402
 import daemon  # noqa: E402
+import game  # noqa: E402
 import mcp_server  # noqa: E402
 import rondbg  # noqa: E402
+import settings  # noqa: E402
+import winproc  # noqa: E402
+
+# The shared contracts' exact texts: what a client says without an engine, and what view says.
+NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "
+               "then try again.")
+VIEW_TEXT = 'The RoN-RV-Debugger window shows the game (%d viewer connection(s)).'
 
 # Strings that may still say rondbg: internal names, never shown to anyone.
 INTERNAL_RONDBG = {
@@ -32,6 +44,9 @@ INTERNAL_RONDBG = {
     'Local\\rondbg-frame-%d',       # shared memory names fixed in capture/rondbg_cap.c
     'Local\\rondbg-audio-%d',
     'rondbg.py',                    # the CLI module's file (module names stay)
+    'rondbg',                       # upstream rondbg's own state folder, %TEMP%\rondbg (coexistence guard)
+    # the coexistence refusal names the other program, upstream rondbg (contract text)
+    "Another rondbg engine owns the game's settings (its marker names a running game). Stop it first.",
 }
 
 # Run with a copy of the engine inside a tree that looks like the RoN workspace (argv[1] = that copy).
@@ -219,9 +234,10 @@ class AppModeTest(unittest.TestCase):
     # -- the daemon's files ----------------------------------------------------------------------------
     def test_port_file_c3_fields(self):
         path = self.base / 'port.json'
-        daemon._write_port_file(path, 50001, 5185)
+        daemon._write_port_file(path, 50001, 5185, 'ab' * 16)
         info = json.loads(path.read_text(encoding='utf-8'))
-        self.assertEqual(info, {'port': 50001, 'http_port': 5185, 'pid': os.getpid(), 'version': appmode.VERSION})
+        self.assertEqual(info, {'port': 50001, 'http_port': 5185, 'pid': os.getpid(), 'version': appmode.VERSION,
+                                'token': 'ab' * 16})
         self.assertEqual([p.name for p in self.base.iterdir()], ['port.json'])     # nothing half-written left
 
     def test_tmp_cleanup_skips_locked(self):
@@ -266,6 +282,458 @@ class AppModeTest(unittest.TestCase):
         self.assertEqual(removed, [])
         self.assertTrue(os.path.lexists(link))      # left alone: not even renamed
         self.assertTrue((outside / 'keep.txt').exists())
+
+
+class QuietGame:
+    """A running game with nothing to report: status() answers None."""
+    rpc = None
+    run = None
+    owned = False
+    pid = 1
+
+    def status(self):
+        return None
+
+    def alive(self):
+        return True
+
+    def needs_stop(self):
+        return False
+
+
+class LifetimeTest(unittest.TestCase):
+    """The program owns the engine: the TCP port wants the port file's token, there is no idle exit, clients
+    never start an engine, a killed program's settings come back at the next start, and view names the window.
+    The HTTP secret is in test_viewer.py."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.base = Path(tmp.name)
+        self.addCleanup(tmp.cleanup)
+        self.marker = self.base / 'state' / 'restore.json'      # no marker unless a test makes one
+        self.logged = []                                         # what the daemon writes to daemon.log
+        for p in (mock.patch.object(daemon, 'MARKER', self.marker),
+                  mock.patch.object(daemon, '_log', self.logged.append)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def app_mode(self):
+        p = mock.patch.object(appmode, 'APP', True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def new_daemon():
+        return daemon.Daemon(sym=object(), types=object())     # nothing here reads symbols or types
+
+    def serve_tcp(self, d):
+        srv = daemon._Server(('127.0.0.1', 0), daemon._Handler)
+        srv.daemon_obj = d
+        threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)               # cleanups run last-in first-out: shutdown, then close
+        return srv.server_address[1]
+
+    @staticmethod
+    def ask(port, req):
+        with socket.create_connection(('127.0.0.1', port), timeout=5) as s:
+            s.sendall((json.dumps(req) + '\n').encode('utf-8'))
+            buf = b''
+            while not buf.endswith(b'\n'):
+                chunk = s.recv(1 << 16)
+                if not chunk:
+                    break
+                buf += chunk
+        return json.loads(buf.decode('utf-8'))
+
+    # -- the TCP port ----------------------------------------------------------------------------------
+    def test_tcp_requires_token_in_app_mode(self):
+        self.app_mode()
+        d = self.new_daemon()
+        d.game = QuietGame()
+        self.assertRegex(d.token, r'^[0-9a-f]{32}$')
+        port = self.serve_tcp(d)
+        bad = {'ok': False, 'error': 'bad token'}
+        self.assertEqual(self.ask(port, {'id': 4, 'op': 'status', 'args': {}}), dict(bad, id=4))
+        self.assertEqual(self.ask(port, {'id': 5, 'op': 'status', 'args': {}, 'token': 'f' * 32}), dict(bad, id=5))
+        rep = self.ask(port, {'id': 6, 'op': 'status', 'args': {}, 'token': d.token})
+        self.assertEqual((rep['id'], rep['ok']), (6, True), rep)
+        self.assertNotEqual(self.new_daemon().token, d.token)       # a new token at every start
+
+    def test_tcp_token_only_in_app_mode(self):
+        d = self.new_daemon()
+        port = self.serve_tcp(d)
+        rep = self.ask(port, {'id': 1, 'op': 'status', 'args': {}})
+        self.assertTrue(rep['ok'], rep)
+
+    # -- lifetime --------------------------------------------------------------------------------------
+    def test_no_idle_exit_in_app_mode(self):
+        d = self.new_daemon()
+        d.last = 1000.0
+        later = 1000.0 + daemon.IDLE_S + 1
+        self.assertTrue(d.should_idle_exit(later))                  # outside app mode the idle exit stays
+        self.assertFalse(d.should_idle_exit(1000.0 + daemon.IDLE_S - 1))
+        self.app_mode()
+        self.assertFalse(d.should_idle_exit(later))
+        self.assertFalse(d.should_idle_exit(later + 365 * 86400))
+
+    # -- clients ---------------------------------------------------------------------------------------
+    def test_client_never_spawns_in_app_mode(self):
+        self.app_mode()
+        port_file = self.base / 'port.json'
+        with mock.patch.object(rondbg, 'PORT_FILE', port_file), \
+                mock.patch.object(rondbg, 'ensure_daemon', side_effect=AssertionError('a client started an engine')), \
+                mock.patch('subprocess.Popen') as popen:
+            self.assertEqual(rondbg.request('status', {}), {'ok': False, 'error': NOT_RUNNING})
+            # the port file of an engine that was killed: nothing answers at its port
+            with socket.socket() as s:
+                s.bind(('127.0.0.1', 0))
+                gone = s.getsockname()[1]
+            port_file.write_text(json.dumps({'port': gone, 'http_port': 0, 'pid': 4242, 'version': '0.1.0',
+                                             'token': 'ab' * 16}), encoding='utf-8')
+            self.assertEqual(rondbg.request('status', {}), {'ok': False, 'error': NOT_RUNNING})
+        popen.assert_not_called()
+        self.assertEqual(rondbg.format_reply({'ok': False, 'error': NOT_RUNNING}), [NOT_RUNNING])
+
+    def test_client_without_port_file_says_not_running(self):
+        self.app_mode()
+        with mock.patch.object(rondbg, 'PORT_FILE', self.base / 'port.json'), \
+                mock.patch.object(rondbg, 'ensure_daemon', side_effect=AssertionError('a client started an engine')), \
+                mock.patch('subprocess.Popen') as popen:
+            rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                                     'params': {'name': 'status', 'arguments': {}}})
+        self.assertEqual(rep['result'], {'content': [{'type': 'text', 'text': NOT_RUNNING}], 'isError': True})
+        popen.assert_not_called()
+
+    # -- the settings a killed program left ------------------------------------------------------------
+    def make_marker(self, pid):
+        """A killed run's leftovers: test settings in the game's settings folder, their backups, and the
+        restore marker naming pid. -> (settings folder, the original rise2.ini bytes)."""
+        user = self.base / 'Rise of Nations'
+        user.mkdir()
+        original = b'[RISE OF NATIONS]\r\nWindowed Width=3840\r\nFullscreen=2\r\n'
+        (user / 'rise2.ini').write_bytes(original)
+        b = settings.Backup(user, self.marker, self.base / 'state' / 'backup')
+        b.save(['rise2.ini', 'autostart.ini'], run='2026-12-01-001')
+        b.set_pid(pid)
+        (user / 'rise2.ini').write_bytes(b'[RISE OF NATIONS]\r\nFullscreen=0\r\n')
+        (user / 'autostart.ini').write_bytes(b'[CONTROL]\r\nUSEAUTOSTART=1\r\n')
+        return user, original
+
+    def test_daemon_start_restores_dead_marker(self):
+        ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
+        ended.wait()
+        user, original = self.make_marker(ended.pid)
+        self.app_mode()
+        self.new_daemon()
+        self.assertEqual((user / 'rise2.ini').read_bytes(), original)
+        self.assertFalse((user / 'autostart.ini').exists())             # there was none before the run
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.logged, ['settings: restored what run 2026-12-01-001 left: rise2.ini, '
+                                       'autostart.ini (removed)'])
+
+    def test_daemon_start_keeps_a_live_marker(self):
+        user, _original = self.make_marker(4242)
+        test_settings = (user / 'rise2.ini').read_bytes()
+        self.new_daemon()                               # outside app mode the restore op does it
+        self.assertTrue(self.marker.exists())
+        self.app_mode()
+        with mock.patch.object(winproc, 'game_running', lambda pid: pid == 4242):
+            self.new_daemon()                           # its game still runs on the test settings
+        self.assertTrue(self.marker.exists())
+        self.assertEqual((user / 'rise2.ini').read_bytes(), test_settings)
+        self.assertEqual(len(self.logged), 1)
+        self.assertIn('left its game running (pid 4242)', self.logged[0])
+
+    def test_daemon_start_survives_a_broken_marker(self):
+        ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
+        ended.wait()
+        self.make_marker(ended.pid)
+        (self.base / 'state' / 'backup' / 'rise2.ini').unlink()        # a backup someone deleted
+        self.app_mode()
+        self.assertIsNotNone(self.new_daemon().token)                   # the engine starts all the same
+        self.assertTrue(self.marker.exists())                           # kept for "restore"
+        self.assertEqual(len(self.logged), 1)
+        self.assertIn('could not restore what run 2026-12-01-001 left', self.logged[0])
+        for text in ('["not", "an", "object"]', '{"run": "x", "pid": "not a pid", "files": {}}'):
+            self.marker.write_text(text, encoding='utf-8')               # a marker someone edited
+            self.assertIsNotNone(self.new_daemon().token)
+        self.assertEqual(len(self.logged), 3, self.logged)
+
+    # -- view ------------------------------------------------------------------------------------------
+    def test_view_in_app_mode(self):
+        self.app_mode()
+        d = self.new_daemon()
+        d.viewer = types.SimpleNamespace(url='http://127.0.0.1:5185/', port=5185, started=time.time())
+        with mock.patch.object(winproc, 'open_in_browser') as browser:
+            t0 = time.time()
+            rep = d.handle({'op': 'view', 'args': {'open': True}})
+            self.assertLess(time.time() - t0, 2)                        # no wait for a tab to come back
+            self.assertEqual(rep['data']['lines'], [VIEW_TEXT % 0])
+            d.hub.subscribe()                                           # the window's event stream
+            rep = d.handle({'op': 'view', 'args': {'open': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data']['lines'], [VIEW_TEXT % 1])
+        browser.assert_not_called()
+
+
+# The contracts' exact refusal texts (Task 4).
+RONDBG_OWNS = "Another rondbg engine owns the game's settings (its marker names a running game). Stop it first."
+FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first, '
+                'or use Attach.')
+PLAY_LINE = 'play: pressed PLAY (RON Revived)'
+
+
+class PastGuard(Exception):
+    """Raised by the first step after the coexistence guard: the start got past it."""
+
+
+def no_frida(test):
+    """Game() asks Frida for the local device, which unpacks Frida's helpers into TEMP: never in these tests."""
+    p = mock.patch.object(game.frida, 'get_local_device', lambda: None)
+    p.start()
+    test.addCleanup(p.stop)
+
+
+def dead_pid():
+    ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
+    ended.wait()
+    return ended.pid
+
+
+class CoexistenceTest(unittest.TestCase):
+    """One-way coexistence: no start while upstream rondbg's restore marker names a live process, or while a
+    riseofnations.exe this engine did not start runs; attach skips the second check. The user's own
+    %TEMP%\\rondbg and the registry are never read: TEMP, TMP and LOCALAPPDATA point into a temporary folder."""
+
+    def setUp(self):
+        no_frida(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.base = Path(tmp.name)
+        self.addCleanup(tmp.cleanup)
+        self.user_temp = self.base / 'Temp'
+        (self.user_temp / 'rondbg').mkdir(parents=True)
+        self.games = []                                  # what the process lister finds
+        for p in (mock.patch.dict(os.environ, {'TEMP': str(self.user_temp), 'TMP': str(self.user_temp),
+                                               'LOCALAPPDATA': str(self.base / 'Local')}),
+                  mock.patch.object(settings, '_registry_temp_dirs', lambda: []),
+                  mock.patch.object(game, 'game_pids', lambda: list(self.games)),
+                  mock.patch.object(game.Backup, 'recover', side_effect=PastGuard),
+                  mock.patch.object(game, 'current_variant', side_effect=PastGuard)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def rondbg_marker(self, pid, folder=None):
+        (folder or self.user_temp / 'rondbg').mkdir(parents=True, exist_ok=True)
+        (folder or self.user_temp / 'rondbg').joinpath('restore.json').write_text(json.dumps(
+            {'folder': 'x', 'files': {}, 'run': 'C:\\runs\\2026-12-01-001', 'pid': pid}), encoding='utf-8')
+
+    def new_game(self):
+        return game.Game(None, lambda: None)
+
+    def test_refuses_when_rondbg_marker_live(self):
+        self.rondbg_marker(os.getpid())
+        for start in (lambda g: g.start(), lambda g: g.start(autostart_on=True), lambda g: g.attach(4242)):
+            with self.assertRaises(RuntimeError) as cm:
+                start(self.new_game())
+            self.assertEqual(str(cm.exception), RONDBG_OWNS)
+        game.Backup.recover.assert_not_called()          # refused before any backup or restore
+
+    def test_refuses_when_marker_in_default_user_temp(self):
+        # the engine's own TEMP points into its state folder (C2): rondbg's TEMP is then Windows' default one
+        state_tmp = Path(game.TMP) / 'tmp'
+        local_marker = self.base / 'Local' / 'Temp' / 'rondbg'
+        self.rondbg_marker(os.getpid(), local_marker)
+        with mock.patch.dict(os.environ, {'TEMP': str(state_tmp), 'TMP': str(state_tmp)}):
+            with self.assertRaises(RuntimeError) as cm:
+                self.new_game().start()
+        self.assertEqual(str(cm.exception), RONDBG_OWNS)
+
+    def test_ignores_rondbg_marker_dead(self):
+        self.rondbg_marker(dead_pid())
+        with self.assertRaises(PastGuard):
+            self.new_game().start()
+
+    def test_ignores_marker_without_live_pid(self):
+        for pid in (None, 'not a pid', True, 0):
+            self.rondbg_marker(pid)
+            with self.assertRaises(PastGuard):
+                self.new_game().start()
+        (self.user_temp / 'rondbg' / 'restore.json').write_text('{broken', encoding='utf-8')
+        with self.assertRaises(PastGuard):
+            self.new_game().start()
+
+    def test_refuses_foreign_game_process(self):
+        self.games = [4242]
+        with self.assertRaises(RuntimeError) as cm:
+            self.new_game().start()
+        self.assertEqual(str(cm.exception), FOREIGN_GAME % 4242)
+        game.Backup.recover.assert_not_called()
+
+    def test_own_game_process_is_not_foreign(self):
+        self.games = [4242]
+        with mock.patch.object(game, '_SPAWNED', {4242}):
+            with self.assertRaises(PastGuard):
+                self.new_game().start()
+
+    def test_attach_skips_foreign_check(self):
+        self.games = [4242]
+        with self.assertRaises(PastGuard):
+            self.new_game().attach(4242)
+
+    def test_daemon_ops_report_the_refusal(self):
+        # start, battle and ctw all reach Game.start; restart replays one of them
+        self.games = [4242]
+        d = daemon.Daemon(sym=FakeSym(), types=FakeTypes(), game_factory=lambda dd: self.new_game())
+        rep = d.handle({'op': 'start', 'args': {'autostart': True}})
+        self.assertFalse(rep['ok'])
+        self.assertIn(FOREIGN_GAME % 4242, rep['error'])
+
+
+class FakeSym:
+    def addr(self, name):
+        return 0x401000
+
+
+class FakeTypes:
+    def member(self, cls, name):
+        return types.SimpleNamespace(offset=4)
+
+
+class PlayTest(unittest.TestCase):
+    """RON Revived's PLAY: the agent cfg's autoPlay (RVDBG_AUTO_PLAY), the event line, and agent.js's press and
+    release run against a copy of RON Revived's wait loop (play_button.c c_play_wait) under node."""
+
+    def setUp(self):
+        no_frida(self)
+
+    def cfg(self):
+        g = game.Game(FakeSym(), FakeTypes)
+        with mock.patch.object(game, 'd3dgl_cfg', lambda: {}):
+            return g.agent_cfg()
+
+    def test_auto_play_cfg(self):
+        with mock.patch.dict(os.environ, {'RVDBG_AUTO_PLAY': '0'}):
+            self.assertIs(self.cfg()['autoPlay'], False)
+        with mock.patch.dict(os.environ):
+            os.environ.pop('RVDBG_AUTO_PLAY', None)
+            self.assertIs(self.cfg()['autoPlay'], True)
+        with mock.patch.dict(os.environ, {'RVDBG_AUTO_PLAY': '1'}):
+            self.assertIs(self.cfg()['autoPlay'], True)
+
+    def test_play_event_logged(self):
+        g = game.Game(None, lambda: None)
+        published = []
+        g.hub = types.SimpleNamespace(publish=published.append)
+        g._on_message({'type': 'send', 'payload': {'type': 'play', 'frame': 12}}, None)
+        evs, _ = g.events_since(0, ('log',))
+        self.assertEqual([e['text'] for e in evs], [PLAY_LINE])
+        self.assertEqual(evs[0]['frame'], 12)
+        log = [e for e in published if e['type'] == 'log']
+        acts = [e for e in published if e['type'] == 'action']
+        self.assertEqual([e['text'] for e in log], [PLAY_LINE])
+        self.assertEqual(len(acts), 1)
+        self.assertEqual((acts[0]['source'], acts[0]['op'], acts[0]['result']['lines']),
+                         ('engine', 'play', [PLAY_LINE]))
+        d = daemon.Daemon(sym=FakeSym(), types=FakeTypes(), game_factory=lambda dd: g)
+        d.game = g
+        rep = d.handle({'op': 'log', 'args': {'grep': '^play:'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data']['lines'][1:], ['  f12 ' + PLAY_LINE])
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_press_and_release_against_revived_loop(self):
+        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        begin, end = src.index(PLAY_BLOCK_BEGIN), src.index(PLAY_BLOCK_END)
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'play_harness.js'
+            script.write_text(PLAY_HARNESS.replace('/*BLOCK*/', src[begin:end]), encoding='utf-8')
+            out = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        r = json.loads(out.stdout)
+        first = r['first']
+        self.assertEqual((first['broke'], first['key'], first['passes']), (True, 0x0D, 1))
+        self.assertEqual(first['events'], [{'type': 'play', 'frame': 7, 'text': 'pressed PLAY (RON Revived)'}])
+        self.assertEqual(first['gameSawEnter'], 0)              # the game's own queries never see the key
+        self.assertFalse(first['heldAfter'])
+        self.assertEqual(r['unarmed'], {'broke': False, 'events': 0})        # one press per wait
+        self.assertEqual((r['rearmed']['broke'], r['rearmed']['events']), (True, 1))
+        self.assertEqual(r['off'], {'broke': False, 'events': 0})            # RVDBG_AUTO_PLAY=0
+        self.assertEqual(r['mp'], {'broke': False, 'events': 0})
+        self.assertEqual(r['gameSpace'], {'events': 0, 'held': False})       # Space asked by the game itself
+        self.assertEqual(r['agentEnter'], {'broke': True, 'events': 0, 'released': True})   # the agent's own Enter
+        self.assertEqual(r['dropped'], {'held': False, 'timers': 0})         # a hold nobody asked about
+
+
+PLAY_BLOCK_BEGIN = "// -- RON Revived's PLAY"
+PLAY_BLOCK_END = "// -- end of RON Revived's PLAY"
+
+# agent.js's PLAY block with the agent's globals stubbed, driven by a JS copy of RON Revived's wait loop
+# (play_button.c c_play_wait: was_* before the loop; per pass idle, then left button, Enter, Space while the
+# game is in front; break on a new Enter or Space; then wait for the key's release).
+PLAY_HARNESS = r'''
+const vi = {keys: new Uint8Array(256)};
+let sent = [];
+function send(m) { sent.push(m); }
+function frame() { return 7; }
+let mp = false;
+function isMp() { return mp; }
+const timers = new Map();
+let timerN = 0;
+function setTimeout(fn, ms) { timers.set(++timerN, fn); return timerN; }
+function clearTimeout(id) { timers.delete(id); }
+const Process = {findModuleByAddress(a) {
+  return a === 'REV' ? {name: 'Ron Revived.DLL'} : a === 'NONE' ? null : {name: 'riseofnations.exe'};
+}};
+/*BLOCK*/
+const isDown = (vk, ret) => (asyncKeyState(vk, ret) & 0x8000) !== 0;
+let gameSawEnter = 0;
+function playWait(maxPasses, onIdle) {
+  const down = (vk) => isDown(vk, 'REV');
+  let wasMouse = down(0x01), wasEnter = down(0x0D), wasSpace = down(0x20);
+  let key = 0, passes = 0;
+  for (;;) {
+    if (++passes > maxPasses) return {broke: false};
+    if (onIdle) onIdle(passes);
+    if (isDown(0x0D, 'GAME') || isDown(0x0D, 'NONE')) gameSawEnter++;     // idle(): the game's own polls
+    const mouse = down(0x01), enter = down(0x0D), space = down(0x20);
+    if ((enter && !wasEnter) || (space && !wasSpace)) { key = enter ? 0x0D : 0x20; break; }
+    wasMouse = mouse; wasEnter = enter; wasSpace = space;
+  }
+  let n = 0;
+  while (key && down(key)) {
+    if (++n > 20) return {broke: true, key: key, passes: passes, stuck: true};
+    if (key === 0x0D && vi.keys[0x0D]) vi.keys[0x0D] = 0;             // the agent lets go of its own key
+  }
+  return {broke: true, key: key, passes: passes};
+}
+function run(maxPasses, onIdle) { sent = []; const r = playWait(maxPasses, onIdle); r.events = sent.length; return r; }
+const out = {};
+pb.auto = true;
+sent = [];
+const first = playWait(20);
+first.events = sent;
+first.gameSawEnter = gameSawEnter;
+first.heldAfter = pb.held;
+out.first = first;
+const u = run(20); out.unarmed = {broke: u.broke, events: u.events};
+playRearm();
+const ra = run(20); out.rearmed = {broke: ra.broke, events: ra.events};
+playRearm(); pb.auto = false;
+const off = run(20); out.off = {broke: off.broke, events: off.events};
+pb.auto = true; mp = true;
+const m = run(20); out.mp = {broke: m.broke, events: m.events};
+mp = false;
+sent = []; isDown(0x20, 'GAME'); isDown(0x20, 'NONE'); out.gameSpace = {events: sent.length, held: pb.held};
+pb.auto = false;
+const ag = run(20, (n) => { if (n === 2) vi.keys[0x0D] = 0x80; });      // the agent presses Enter in pass 2
+out.agentEnter = {broke: ag.broke, events: ag.events, released: vi.keys[0x0D] === 0};
+pb.auto = true; playRearm();
+sent = []; isDown(0x20, 'REV');
+for (const fn of [...timers.values()]) fn();
+out.dropped = {held: pb.held, timers: timers.size};
+console.log(JSON.stringify(out));
+'''
 
 
 if __name__ == '__main__':

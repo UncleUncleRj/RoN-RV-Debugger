@@ -3,10 +3,16 @@
 Run by rondbg.py (detached), or by the RoN-RV-Debugger host. One daemon at a time (the mutex
 Local\\rvdbg-daemon); the port file <state>\\port.json names it.
 It exits after IDLE_S seconds without a request, stopping a game it started and restoring settings.
+
+App mode (the host runs it): the host owns its lifetime, so there is no idle exit. Each start makes a token
+for the port file, and a TCP request without it is refused. At start it puts back the settings a killed
+program left (the restore marker of a game that has ended).
 """
+import hmac
 import json
 import os
 import re
+import secrets
 import socketserver
 import struct
 import sys
@@ -42,6 +48,11 @@ BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a Ne
                 'battle': 'Start a New Battle'}
 
 
+def _log(line):
+    """A line for daemon.log (the daemon's stderr)."""
+    print(line, file=sys.stderr, flush=True)
+
+
 def _lifecycle(fn):
     """start, attach, stop, restore and shutdown run one at a time (requests arrive on several threads)."""
     def wrapper(self, *a, **k):
@@ -54,6 +65,8 @@ def _lifecycle(fn):
 
 class Daemon(PlayOps):
     def __init__(self, sym=None, types=None, game_factory=None):
+        if appmode.APP:
+            self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
         self._play_init()
         self.sym = sym or Symbols.load(MAP)
         self._types = types
@@ -75,6 +88,38 @@ class Daemon(PlayOps):
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
         self.play_mode = 'wire'     # 'wire' or 'lmh' (rules.PLAY_MODES); each start sets its default
+        self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
+
+    def _recover_settings(self):     # app mode
+        """A program killed (or crashed) while a game ran leaves the restore marker. This start of the program
+        puts the person's settings back once that game has ended; while it still runs they stay, and the next
+        start of a game or of the program restores them. -> the files restored."""
+        info = Backup.marker_info(MARKER)
+        if not info:
+            return []
+        run = pid = None
+        try:                        # whatever the marker holds, the engine starts
+            run, pid = info.get('run'), info.get('pid')
+            if pid and winproc.game_running(pid):
+                _log('settings: run %s left its game running (pid %s); its settings are restored once it has '
+                     'ended' % (run, pid))
+                return []
+            done = Backup.recover(MARKER, is_running=winproc.game_running)
+        except Exception as e:
+            _log('settings: could not restore what run %s left: %s: %s' % (run, type(e).__name__, e))
+            return []
+        _log('settings: restored what run %s left: %s' % (run, ', '.join(done) or 'nothing'))
+        return done
+
+    def should_idle_exit(self, now):
+        """True once IDLE_S seconds passed without a request. Never in app mode: the host owns the lifetime."""
+        if appmode.APP:     # app mode
+            return False
+        return now - self.last > IDLE_S
+
+    def token_ok(self, token):      # app mode
+        """True when a request's token is this start's (a constant-time compare)."""
+        return hmac.compare_digest(str(token or '').encode('utf-8', 'replace'), self.token.encode('ascii'))
 
     def _load_types(self):
         from pdbtypes import PdbTypes
@@ -108,8 +153,9 @@ class Daemon(PlayOps):
             # would start a game that the exit then stops
             return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
         args = dict(req.get('args') or {})
-        if self.play_mode == 'lmh' and args.get('_source') != 'viewer':
-            # Play-by-LMH limits the agent; the user's own viewer buttons (pause, speed, start) are not the agent
+        if self.play_mode == 'lmh' and args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
+            # Play-by-LMH limits the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
+            # nor is Claude Code's hook telling the window what the agent does
             ok, why = lmh_allowed(op)
             if not ok and self._in_match():
                 return {'id': rid, 'ok': False, 'error': why}
@@ -677,6 +723,17 @@ class Daemon(PlayOps):
         self._record('say', {'id': m['id'], 'text': m['text'], 'kind': kind}, {}, time.time(), frame)
         return {'id': m['id'], 'lines': ['message %d kept for the agent' % m['id']]}
 
+    def op_agent_event(self, kind, message=''):     # app mode
+        """What Claude Code is doing, from its hooks (rvdbg agent-event): the window opens the agent's pane when
+        the agent waits for the person. It only goes to the window's event stream, and a hook is not the agent,
+        so the user's messages stay unread for the agent."""
+        kind = str(kind or '').strip()[:64]
+        if not kind:
+            raise ValueError('agent-event needs a kind')
+        self.hub.publish({'type': 'agent', 'kind': kind, 'message': str(message or '')[:2000],
+                          't': round(time.time(), 3)})
+        return {}
+
     def _frame_now(self):
         try:
             if self.game and self.game.rpc and self.game.alive():
@@ -1016,13 +1073,18 @@ class Daemon(PlayOps):
 # -- server ---------------------------------------------------------------------------------------
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
+        d = self.server.daemon_obj
         for raw in self.rfile:
             try:
                 req = json.loads(raw.decode('utf-8'))
             except ValueError:
+                req = None
+            if not isinstance(req, dict):
                 rep = {'ok': False, 'error': 'bad request'}
+            elif appmode.APP and not d.token_ok(req.get('token')):     # app mode: the port file's token
+                rep = {'id': req.get('id'), 'ok': False, 'error': 'bad token'}
             else:
-                rep = self.server.daemon_obj.handle(req)
+                rep = d.handle(req)
             self.wfile.write((json.dumps(rep) + '\n').encode('utf-8'))
             self.wfile.flush()
 
@@ -1035,7 +1097,7 @@ class _Server(socketserver.ThreadingTCPServer):
 def _idle_watch(d):
     while True:
         time.sleep(30)
-        if time.time() - d.last > IDLE_S:
+        if d.should_idle_exit(time.time()):     # app mode: never there
             d.exiting = True
             try:
                 with d.life:
@@ -1057,12 +1119,12 @@ def _single_instance():
     return h
 
 
-def _write_port_file(path, port, http_port):     # app mode
-    """The port file: port, http_port (the viewer's; 0 without one), pid and version. Written whole, so a
-    reader (the host, a client) never sees half of it."""
+def _write_port_file(path, port, http_port, token):     # app mode
+    """The port file: port, http_port (the viewer's; 0 without one), pid, version and the token TCP requests
+    carry in app mode. Written whole, so a reader (the host, a client) never sees half of it."""
     part = path.with_name(path.name + '.part')
-    part.write_text(json.dumps({'port': port, 'http_port': http_port, 'pid': os.getpid(), 'version': VERSION}),
-                    encoding='utf-8')
+    part.write_text(json.dumps({'port': port, 'http_port': http_port, 'pid': os.getpid(), 'version': VERSION,
+                                'token': token}), encoding='utf-8')
     os.replace(part, path)
 
 
@@ -1075,16 +1137,18 @@ def serve():
     appmode.use_state_tmp()     # app mode: Frida's temporary files in <state>\tmp, old ones deleted
     d = Daemon()
     try:
-        from viewer import ViewerServer
-        d.viewer = ViewerServer(d).start()
+        import viewer
+        d.viewer = viewer.from_env(d).start()     # app mode: RVDBG_HTTP_PORT, and the host's secret
         VIEWER_FILE.write_text(json.dumps({'url': d.viewer.url, 'port': d.viewer.port, 'pid': os.getpid()}),
                                encoding='utf-8')
+        if d.viewer.secret == '':                                                   # app mode
+            _log('viewer: RVDBG_HTTP_SECRET is not set, so every HTTP request is refused')
     except Exception as e:      # the debugger works without its viewer
         print('viewer not started: %s' % e, file=sys.stderr)
     srv = _Server(('127.0.0.1', 0), _Handler)
     srv.daemon_obj = d
     d.server = srv
-    _write_port_file(PORT_FILE, srv.server_address[1], d.viewer.port if d.viewer else 0)    # app mode
+    _write_port_file(PORT_FILE, srv.server_address[1], d.viewer.port if d.viewer else 0, d.token)   # app mode
     threading.Thread(target=_idle_watch, args=(d,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)

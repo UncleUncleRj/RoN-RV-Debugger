@@ -10,7 +10,7 @@ ported here one upstream commit at a time (below).
 | Base | `3308b26` (rondbg 2.5.0 plus the numbered Talk messages and `reply --to`) |
 | Synced to | `3308b26` |
 | Files copied | 50 of the 56 tracked files, plus `vendor/pdb_types.py` (below) |
-| Tests | 195 at the copy; 206 with app mode (11 in `tests/test_appmode.py`), all passing |
+| Tests | 195 at the copy; 225 with app mode (30 more: 20 in `tests/test_appmode.py`, 4 in `test_talk.py`, 6 in `test_viewer.py`), all passing |
 
 `<RoN>` below is the RoN workspace folder, the checkout of that root repository.
 
@@ -108,7 +108,7 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
     and the `look` pictures are there.
   - `common.CACHE_DIR` is `<state>\cache`: the symbol, type, hash and Atlas caches.
   - Runs go to `<state>\runs`, and `config.json` is read from `<state>`.
-  - The port file is `<state>\port.json`: `port`, `http_port`, `pid` and `version`, written whole.
+  - The port file is `<state>\port.json`: `port`, `http_port`, `pid`, `version` and `token`, written whole.
 - **No walks up the folder tree.** `common.project_root()`, `common.in_project()` and
   `atlas.atlas_pages_dir()` are gone, so a copy inside the RoN workspace never writes into its `decomp`
   runs or reads its Atlas checkout.
@@ -130,11 +130,50 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
   engine module. Changed upstream tests: the MCP server name in `test_mcp.py`, `RVDBG_USER_SHOTS` in
   `test_talk.py` and `RVDBG_ATLAS` in `test_atlas.py`.
 
+### Lifetime, clients and the talk fixes
+
+The RoN-RV-Debugger host owns the engine: it starts it, hands it its ports and a secret, and stops it.
+
+- **The TCP token.** Each daemon start makes one (`Daemon.token`, 32 hex characters) and writes it to the
+  port file. In app mode the TCP handler answers a request without it `{"id": n, "ok": false, "error":
+  "bad token"}`. The viewer's routes call `Daemon.handle` directly and need none. Outside app mode no token
+  is checked.
+- **The HTTP server.** `viewer.from_env` sets it up: the port is `RVDBG_HTTP_PORT` (0 picks a free one,
+  and the port file says which), else 5185 and the next free ones. In app mode `guard` also wants the host's
+  `RVDBG_HTTP_SECRET` as the header `X-Rvdbg-Secret`, and an empty secret refuses every request. With the
+  secret, the Origin and Sec-Fetch-Site checks are skipped and the Host need only be `127.0.0.1` or
+  `localhost` at any port: the host's proxy passes the page's own headers on.
+- **No idle exit** in app mode (`Daemon.should_idle_exit`).
+- **Clients never start an engine** in app mode. `rondbg.request` (the CLI) and the MCP server answer
+  `rondbg.NOT_RUNNING` when there is no port file, nothing answers at its port, or the engine drops the
+  connection. Both print that sentence as it is, without `error: `.
+- **The settings of a killed program.** In app mode `Daemon.__init__` first restores what a restore marker
+  lists when the marker's game has ended (`_recover_settings`, through `Backup.recover`). A marker whose
+  game still runs is kept, and a failure is logged (`daemon.log`) without stopping the start.
+- **`view`** in app mode answers `The RoN-RV-Debugger window shows the game (N viewer connection(s)).` and
+  opens nothing. The MCP tool's description says so.
+- **`agent_event`.** Claude Code's Notification hook runs `rvdbg agent-event --stdin`, which reads the hook's
+  JSON (`notification_type`, else `hook_event_name`, and `message`); `--kind K --message M` does the same
+  by hand. The op pushes the hub event `{"type": "agent", "kind", "message", "t"}`, and `/events` passes it
+  on. Its source `hook` is not an agent source, so it takes none of the user's messages, and Play-by-LMH
+  does not limit it.
+- **The talk fixes** (in both modes).
+  - A typed message keeps its line breaks (`talk.clean_text`: CRLF and CR become LF; at most 2000
+    characters).
+  - Each message has a state (`talk.message_state`, `Inbox.states`): `unread`, `read` or `answered` for
+    a typed one, and `no-answer-needed` for a button's.
+  - `/events` sends `talk-state` after its replay, so answered marks survive a reconnect.
+  - `Hub.subscribe` returns `(queue, backlog)`, and its caller sends the backlog. An upstream change that
+    calls it must take the pair.
+  - The `agent` and `talk-state` events go out with their `type`, as the window's contract states them;
+    the upstream events go out without it, as before.
+
 ## Tests
 
 `cd engine; python -P -E -m unittest discover -s tests`. At the copy there were 195: upstream's 195, minus
-`PageUrlTest` (it read `viewer/view.js`), plus `test_old_page_routes_answer_404`. App mode adds 11, in
-`tests/test_appmode.py`.
+`PageUrlTest` (it read `viewer/view.js`), plus `test_old_page_routes_answer_404`. App mode adds 30: 20 in
+`tests/test_appmode.py`, 4 in `tests/test_talk.py` (`TalkFixesTest`) and 6 in `tests/test_viewer.py`
+(`test_guard_secret`, `test_secret_only_in_app_mode`, `AppModeHttpTest` and `EngineEventsTest`).
 
 One module: `python -P -E -m unittest discover -s tests -p test_appmode.py -v`. The dotted form
 (`-m unittest tests.test_appmode`) cannot work here, because `-P` keeps the current folder off `sys.path`.
