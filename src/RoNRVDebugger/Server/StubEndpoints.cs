@@ -2,7 +2,7 @@ namespace RoNRVDebugger;
 
 /// <summary>
 /// Placeholders for the routes later parts of the host serve: each answers 501 with a JSON error until its part replaces it
-/// (the engine proxy, the agent and terminal endpoints, setup). Delete a method here when its real one exists.
+/// (the engine proxy, setup). Delete a method here when its real one exists.
 /// </summary>
 internal static class StubEndpoints
 {
@@ -12,15 +12,6 @@ internal static class StubEndpoints
         foreach (string pattern in new[] { "/api/{**rest}", "/stream.mjpg", "/audio.pcm", "/events" })
             app.Map(pattern, NotBuilt("The engine proxy"));
         app.MapPost("/host/engine/restart", NotBuilt("Restarting the engine"));
-    }
-
-    /// <summary>The agent session (C8): its state, start and stop, and the terminal WebSocket.</summary>
-    public static void MapAgentEndpoints(this WebApplication app, HostContext ctx)
-    {
-        app.MapGet("/host/agent", NotBuilt("The agent session"));
-        app.MapPost("/host/agent/start", NotBuilt("The agent session"));
-        app.MapPost("/host/agent/stop", NotBuilt("The agent session"));
-        app.Map("/host/term", NotBuilt("The terminal"));
     }
 
     /// <summary>First-run setup (C7 /host/setup*).</summary>

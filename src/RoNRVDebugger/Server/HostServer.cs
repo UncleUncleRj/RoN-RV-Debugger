@@ -28,15 +28,19 @@ internal sealed partial class HostServer : IAsyncDisposable
     private readonly PhysicalFileProvider files;
     private int stopped;
 
-    private HostServer(WebApplication app, PhysicalFileProvider files, int port, string token)
+    private HostServer(WebApplication app, PhysicalFileProvider files, int port, string token, TerminalHub terminal)
     {
         this.app = app;
         this.files = files;
         Port = port;
         Token = token;
+        Terminal = terminal;
     }
 
     public int Port { get; }
+
+    /// <summary>The terminal session (the agent or the installer); stop it when the program closes.</summary>
+    public TerminalHub Terminal { get; }
 
     /// <summary>This start's secret: the page gets it as the rvdbg_host cookie, and every other request must bring it.</summary>
     public string Token { get; }
@@ -98,7 +102,8 @@ internal sealed partial class HostServer : IAsyncDisposable
         WebApplication app = builder.Build();
         var files = new PhysicalFileProvider(ctx.Runtime.Ui);
         string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        Configure(app, ctx, files, token, mode);
+        var terminal = new TerminalHub(ctx.Events, () => ctx.Settings.UseOwnClaudeSetup ? "own" : "isolated");
+        Configure(app, ctx, files, token, mode, terminal);
         try
         {
             await app.StartAsync();
@@ -111,10 +116,11 @@ internal sealed partial class HostServer : IAsyncDisposable
             return null;
         }
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        return new HostServer(app, files, new Uri(address).Port, token);
+        return new HostServer(app, files, new Uri(address).Port, token, terminal);
     }
 
-    private static void Configure(WebApplication app, HostContext ctx, PhysicalFileProvider files, string token, string mode)
+    private static void Configure(WebApplication app, HostContext ctx, PhysicalFileProvider files, string token, string mode,
+        TerminalHub terminal)
     {
         var guard = new Guard(token);
         app.Use(async (http, next) =>
@@ -162,7 +168,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         app.MapPost("/host/open", (HttpContext http) => OpenAsync(http, ctx));
 
         app.MapEngineProxy(ctx);
-        app.MapAgentEndpoints(ctx);
+        app.MapAgentEndpoints(ctx, terminal);
         app.MapSetupEndpoints(ctx);
 
         // Paths that do not look like files: a JSON 404. File-like paths fall through to the page's files.
