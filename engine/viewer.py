@@ -7,6 +7,10 @@ this server's and cross-site fetches are refused (no token: the user's choice, 2
 agent (Talk to Agent), the End game / Restart game / Start a New Game buttons (a battle from the setup window, or a
 Conquer the World campaign) and the play controls on the picture (pause and speed, solo matches only).
 notes/headless-play.md section 4.
+
+App mode: the RoN-RV-Debugger host's proxy is the only client. RVDBG_HTTP_PORT names the port (0 picks a free
+one; the port file tells the host which), and every request must carry the host's secret as X-Rvdbg-Secret
+(guard). /events adds the talk state after its replay and passes Claude Code's agent events on.
 """
 import hmac
 import json
@@ -19,6 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import appmode  # app mode
+
+DEFAULT_PORT = 5185
 PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
 # app mode: the RoN-RV-Debugger window serves the page; the old page's addresses answer 404 with this error
 OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo')
@@ -44,13 +51,28 @@ def page_version():
 BOUNDARY = 'frame'
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+LOOPBACK_NAMES = ('127.0.0.1', 'localhost')
+EVENTS = ('status', 'action', 'log', 'popup', 'message-read', 'message-answered')     # sent without 'type'
+WHOLE_EVENTS = ('agent', 'talk-state')      # app mode: sent as the window's contract states them, 'type' too
 
 
-def guard(headers, port):
+def guard(headers, port, secret=None):
     """(ok, reason) for one request. headers: a dict-like with .get. No token (the user's choice, 2026-11-30):
-    the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser."""
-    hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
+    the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser.
+
+    secret (app mode, appmode.http_secret()): the request must carry it as X-Rvdbg-Secret, and an empty one
+    refuses everything. Only the RoN-RV-Debugger host knows it. Its proxy passes the page's own Origin,
+    Sec-Fetch-Site and perhaps Host on, so with the secret the browser checks are skipped and the Host need
+    only name this PC."""
     host = (headers.get('Host') or '').lower()
+    if secret is not None:                                              # app mode
+        given = (headers.get('X-Rvdbg-Secret') or '').encode('utf-8', 'replace')
+        if not secret or not hmac.compare_digest(given, secret.encode('utf-8', 'replace')):
+            return False, 'missing or wrong X-Rvdbg-Secret'
+        if host.rpartition(':')[0] not in LOOPBACK_NAMES:
+            return False, 'wrong Host header'
+        return True, ''
+    hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
     if host not in hosts:
         return False, 'wrong Host header'
     origin = headers.get('Origin')
@@ -125,22 +147,30 @@ def audio_chunks(get_reader, stop, wait=0.5):
         yield (c.sample_rate, c.channels, c.data)
 
 
+def from_env(daemon):       # app mode
+    """The daemon's viewer server, as the environment sets it up: RVDBG_HTTP_PORT (0 picks a free one; else
+    DEFAULT_PORT and the next free ones) and, in app mode, the host's secret (RVDBG_HTTP_SECRET)."""
+    return ViewerServer(daemon, port=appmode.http_port(DEFAULT_PORT), secret=appmode.http_secret())
+
+
 class ViewerServer:
-    def __init__(self, daemon, port=5185, tries=10):
+    def __init__(self, daemon, port=DEFAULT_PORT, tries=10, secret=None):
         self.daemon = daemon
         self.started = time.time()          # a tab left open from the last daemon reconnects soon after (op_view)
+        self.secret = secret                # app mode: every request must carry it (guard)
         self.httpd = None
         self.port = None
         self._stop = threading.Event()
-        for p in range(port, port + tries):
+        for p in ([0] if port == 0 else range(port, port + tries)):     # app mode: 0 picks a free port
             try:
                 self.httpd = _Server(('127.0.0.1', p), _Handler)
-                self.port = p
                 break
             except OSError:
                 continue
         if not self.httpd:
-            raise RuntimeError('no free port for the viewer in %d..%d' % (port, port + tries - 1))
+            raise RuntimeError('no free port for the viewer in %s' % (
+                'any port' if port == 0 else '%d..%d' % (port, port + tries - 1)))
+        self.port = self.httpd.server_address[1]        # app mode: the port bound, also when 0 was asked
         self.httpd.viewer = self
 
     @property
@@ -221,7 +251,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _check(self, api):
         v = self.server.viewer
         u = urlsplit(self.path)
-        ok, why = guard(self.headers, v.port)
+        ok, why = guard(self.headers, v.port, v.secret)     # app mode: the host's secret
         if not ok:
             self._send(403, 'text/plain; charset=utf-8', ('refused: %s\n' % why).encode())
         return u.path if ok else None
@@ -389,10 +419,15 @@ class _Handler(BaseHTTPRequestHandler):
         v = self.server.viewer
         hub = v.daemon.hub
         self._head(200, 'text/event-stream; charset=utf-8')
-        q = hub.subscribe()
+        q, backlog = hub.subscribe()
         try:
             self.wfile.write(b'retry: 2000\n\n')
             self.wfile.write(sse('status', v.snapshot()))
+            for ev in backlog:
+                self._event(ev)
+            # app mode: then every message's state, so answered marks survive a reconnect (the backlog has
+            # the reads but not the answers)
+            self._event(talk_state(v.daemon))
             self.wfile.flush()
             while not v.stopping():
                 try:
@@ -401,14 +436,28 @@ class _Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b': ping\n\n')
                     self.wfile.flush()
                     continue
-                kind = ev.get('type', 'log')
-                if kind not in ('status', 'action', 'log', 'popup', 'message-read', 'message-answered'):
-                    kind = 'log'
-                    ev = {'src': '!', 'text': '%s: %s' % (ev.get('type'), ev.get('text') or ev.get('reason') or ''),
-                          'frame': ev.get('frame'), 't': ev.get('t')}
-                self.wfile.write(sse(kind, {k: val for k, val in ev.items() if k != 'type'}))
+                self._event(ev)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
         finally:
             hub.unsubscribe(q)
+
+    def _event(self, ev):
+        """One hub event as an SSE event named by its type; an unknown type goes out as a log line."""
+        kind = ev.get('type', 'log')
+        if kind in WHOLE_EVENTS:            # app mode
+            data = ev
+        elif kind in EVENTS:
+            data = {k: val for k, val in ev.items() if k != 'type'}
+        else:
+            kind = 'log'
+            data = {'src': '!', 'text': '%s: %s' % (ev.get('type'), ev.get('text') or ev.get('reason') or ''),
+                    'frame': ev.get('frame'), 't': ev.get('t')}
+        self.wfile.write(sse(kind, data))
+
+
+def talk_state(daemon):     # app mode
+    """The talk-state event: every kept message's number, kind and state (talk.message_state)."""
+    inbox = getattr(daemon, 'inbox', None)
+    return {'type': 'talk-state', 'messages': inbox.states() if inbox else []}

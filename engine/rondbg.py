@@ -4,6 +4,9 @@
 
 Starts a background daemon on first use (port file <state>\\port.json). Prints at most --max lines
 (default 20); --json prints the raw reply.
+
+App mode (RVDBG_APP=1): RoN-RV-Debugger runs the engine, so this never starts one. Without an engine it
+says NOT_RUNNING. Each request carries the port file's token.
 """
 import argparse
 import json
@@ -14,19 +17,30 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
+               "then try again.")
 
 
-def _connect(timeout=2.0):
+def _read_port_file():
+    """The port file's object (port, http_port, pid, version, token), or None."""
     try:
         info = json.loads(PORT_FILE.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
+    return info if isinstance(info, dict) else None
+
+
+def _connect(timeout=2.0, info=None):
+    info = info or _read_port_file()
+    if not info:
+        return None
     try:
-        return socket.create_connection(('127.0.0.1', info['port']), timeout=timeout)
-    except OSError:
+        return socket.create_connection(('127.0.0.1', int(info['port'])), timeout=timeout)
+    except (OSError, KeyError, TypeError, ValueError):
         return None
 
 
@@ -54,12 +68,22 @@ def ensure_daemon(wait_s=60):
     raise SystemExit('error: the daemon did not start; see %s' % (TMP / 'daemon.log'))
 
 
-def request(op, args, timeout):
-    s = ensure_daemon()
-    s.settimeout(timeout)
-    s.sendall((json.dumps({'id': 1, 'op': op, 'args': args}) + '\n').encode('utf-8'))
+def request(op, args, timeout=60):
+    if appmode.APP:     # app mode: the program owns the engine; a client never starts one
+        info = _read_port_file()
+        s = _connect(info=info) if info else None
+        if s is None:
+            return {'ok': False, 'error': NOT_RUNNING}
+    else:
+        s = ensure_daemon()
+        info = _read_port_file() or {}
+    req = {'id': 1, 'op': op, 'args': args}
+    if info.get('token'):
+        req['token'] = info['token']        # app mode: the engine refuses a request without it
     buf = b''
     try:
+        s.settimeout(timeout)
+        s.sendall((json.dumps(req) + '\n').encode('utf-8'))
         while not buf.endswith(b'\n'):
             chunk = s.recv(1 << 16)
             if not chunk:
@@ -67,10 +91,12 @@ def request(op, args, timeout):
             buf += chunk
     except socket.timeout:
         raise SystemExit('error: no reply within %d s (the daemon may still be working; try "status")' % timeout)
+    except OSError:         # app mode: a reset, the engine went away without an answer
+        buf = b''
     finally:
         s.close()
     if not buf:
-        return {'ok': False, 'error': 'the daemon closed the connection'}
+        return {'ok': False, 'error': NOT_RUNNING if appmode.APP else 'the daemon closed the connection'}
     return json.loads(buf.decode('utf-8'))
 
 
@@ -78,7 +104,8 @@ def format_reply(rep, max_lines=20):
     """The reply's lines, then what the user wrote in the viewer meanwhile (never cut by --max)."""
     msgs = list(rep.get('messages') or [])
     if not rep.get('ok'):
-        out = ['error: ' + rep.get('error', '?')]
+        err = rep.get('error', '?')
+        out = [err if err == NOT_RUNNING else 'error: ' + err]     # app mode: that sentence as it is
         if rep.get('trace'):
             out += rep['trace'].rstrip().splitlines()[-3:]
         return out + msgs
@@ -257,11 +284,34 @@ def build_parser():
     a.add_argument('--len', type=int, default=4, choices=[1, 2, 4])
     a.add_argument('--for', dest='seconds', type=float, default=10)
     a.add_argument('--n', type=int, default=20)
-    a = sub.add_parser('view', help='open the live viewer (picture, actions, log) as a Brave tab')
+    a = sub.add_parser('view', help='where the user watches the game: the RoN-RV-Debugger window (nothing opens), '
+                                    'else the live viewer as a Brave tab')    # app mode
     a.add_argument('--no-open', action='store_true', help='only print its address')
     a = sub.add_parser('window', help='front (takes focus) | back | min | restore')
     a.add_argument('action', choices=['front', 'back', 'min', 'restore'])
+    a = sub.add_parser('agent-event', help="tell the RoN-RV-Debugger window what Claude Code is doing (its "
+                                           "Notification hook runs this)")      # app mode
+    a.add_argument('--kind', help='what happened: permission_prompt, idle_prompt, ...')
+    a.add_argument('--message', default='', help='the text to show')
+    a.add_argument('--stdin', action='store_true',
+                   help="read a Claude Code hook's event (JSON) from stdin: its notification_type (else "
+                        "hook_event_name) and message")
     return p
+
+
+def hook_event(raw):    # app mode
+    """(kind, message) from a Claude Code hook's JSON input (bytes, read as UTF-8 whatever the console's code
+    page): notification_type, else hook_event_name, and message."""
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8-sig', errors='replace')
+    try:
+        ev = json.loads(raw or '{}')
+    except ValueError:
+        ev = None
+    if not isinstance(ev, dict):
+        raise SystemExit('error: agent-event --stdin wants a Claude Code hook event (a JSON object) on stdin')
+    kind = ev.get('notification_type') or ev.get('hook_event_name')
+    return (str(kind) if kind else None), str(ev.get('message') or '')
 
 
 def to_request(ns):
@@ -367,6 +417,11 @@ def to_request(ns):
         return 'input_test', {}, 30
     if c == 'view':
         return 'view', {'open': not ns.no_open}, 30
+    if c == 'agent-event':      # app mode: a hook, not the agent (it takes none of the user's messages)
+        kind, message = hook_event(sys.stdin.buffer.read()) if ns.stdin else (ns.kind, ns.message)
+        if not kind:
+            raise SystemExit('error: agent-event needs --kind or --stdin')
+        return 'agent_event', {'kind': kind, 'message': message or '', '_source': 'hook'}, 10
     if c == 'atlas':
         return 'atlas', {'query': ns.query, 'max': min(ns.max, 10)}, 60
     if c == 'eval':

@@ -15,13 +15,14 @@ class Hub:
         self.keep = keep
 
     def subscribe(self):
+        """A new subscriber -> (its queue, the recent events). app mode: the caller sends the recent events
+        itself, then what it adds after them (the talk state), then the queue. Every event published from
+        now on goes into the queue, none of them before the recent ones."""
         q = queue.Queue(maxsize=500)
         with self.lock:
             self.subs.append(q)
             backlog = list(self.recent)
-        for ev in backlog:
-            q.put_nowait(ev)
-        return q
+        return q, backlog
 
     def unsubscribe(self, q):
         with self.lock:

@@ -1,16 +1,21 @@
 """Talking with the agent (inbox, viewer routes), the match controls, and the play helpers added with them:
 key names, interface changes after input, zoom rectangles, the crop request."""
+import io
 import json
 import sys
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import rondbg  # noqa: E402
+import talk  # noqa: E402
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from framebuf import FrameReader  # noqa: E402
@@ -18,7 +23,7 @@ from pdbtypes import PdbTypes  # noqa: E402
 from play import PlayOps, key_text  # noqa: E402
 from rondbg import format_reply  # noqa: E402
 from symbols import Symbols  # noqa: E402
-from talk import Inbox, message_lines  # noqa: E402
+from talk import Inbox, message_lines, reminder_lines  # noqa: E402
 from viewer import ViewerServer  # noqa: E402
 
 S = Symbols.load(MAP)
@@ -115,6 +120,87 @@ class DaemonTalkTest(unittest.TestCase):
         self.assertIn('nothing to restart', rep['error'])
         self.assertRaises(RuntimeError, d.viewer_button, 'end')
         self.assertRaises(ValueError, d.viewer_button, 'nope')
+
+
+class TalkFixesTest(unittest.TestCase):
+    """The window's Talk fixes: typed newlines are kept, button messages need no answer, and Claude Code's hook
+    events reach the window without taking the agent's messages."""
+
+    def test_say_keeps_newlines(self):
+        d = Daemon(sym=S, types=P)
+        self.assertTrue(d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'a\r\nb'}})['ok'])
+        self.assertEqual(d.inbox.unread()[0]['text'], 'a\nb')
+        self.assertEqual(d.actions.last['args']['text'], 'a\nb')          # the feed's copy too
+        self.assertEqual(d.handle({'op': 'status'})['messages'], ['MESSAGE FROM THE USER #1 (viewer): a\nb'])
+        box = Inbox()
+        box.post('  first   line \r\n\r\nsecond\rthird\n\n')
+        self.assertEqual(box.unread()[0]['text'], 'first line\n\nsecond\nthird')
+        box.post('x' * 2500)
+        self.assertEqual(len(box.unread()[-1]['text']), 2000)
+        self.assertRaises(ValueError, box.post, ' \r\n \n')
+
+    def test_button_messages_need_no_answer(self):
+        box = Inbox()
+        # what viewer_button('end') posts (through op_say) when the window's End game (/api/end) is pressed
+        box.post('Pressed End game: the game is stopped and closed (run 2026-12-01-001). Do not start another '
+                 'unless asked.', kind='end')
+        taken = box.take()
+        self.assertEqual([m['kind'] for m in taken], ['end'])
+        self.assertEqual(talk.message_state(taken[0]), 'no-answer-needed')
+        self.assertEqual(box.states(), [{'n': 1, 'kind': 'end', 'state': 'no-answer-needed'}])
+        self.assertEqual(reminder_lines(box.pending()), [])
+        box.post('Build a farm')                         # a typed message: unread, read, answered
+        self.assertEqual(box.states()[-1], {'n': 2, 'kind': 'say', 'state': 'unread'})
+        box.take()
+        self.assertEqual(box.states()[-1]['state'], 'read')
+        box.answer([2])
+        self.assertEqual(box.states()[-1]['state'], 'answered')
+
+    def test_agent_event_pushes_hub_event(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Build a church'}})
+        seen = []
+        publish = d.hub.publish
+        d.hub.publish = lambda ev: (seen.append(ev), publish(ev))
+        rep = d.handle({'op': 'agent_event', 'args': {'_source': 'hook', 'kind': 'permission_prompt',
+                                                       'message': 'Claude needs your permission to use Bash'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertNotIn('messages', rep)                  # a hook is not the agent: it takes no message
+        agent = [ev for ev in seen if ev.get('type') == 'agent']
+        self.assertEqual(len(agent), 1, seen)
+        self.assertEqual(set(agent[0]), {'type', 'kind', 'message', 't'})
+        self.assertEqual((agent[0]['kind'], agent[0]['message']),
+                         ('permission_prompt', 'Claude needs your permission to use Bash'))
+        self.assertLess(abs(agent[0]['t'] - time.time()), 60)
+        self.assertEqual([m['text'] for m in d.inbox.unread()], ['Build a church'])
+        # Play-by-LMH limits the agent during a match, not the hook
+        d.play_mode = 'lmh'
+        d.game = types.SimpleNamespace(rpc=types.SimpleNamespace(status=lambda: {'mp': False, 'playing': True,
+                                                                                 'frame': 5}),
+                                       alive=lambda: True)
+        rep = d.handle({'op': 'agent_event', 'args': {'_source': 'hook', 'kind': 'idle_prompt', 'message': ''}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(len(d.inbox.unread()), 1)
+
+    def test_agent_event_cli(self):
+        parse = rondbg.build_parser().parse_args
+        op, args, timeout = rondbg.to_request(parse(['agent-event', '--kind', 'idle_prompt',
+                                                     '--message', 'Waiting for you']))
+        self.assertEqual((op, args), ('agent_event', {'kind': 'idle_prompt', 'message': 'Waiting for you',
+                                                      '_source': 'hook'}))
+        self.assertLessEqual(timeout, 30)
+        # the Notification hook: Claude Code's event as JSON on stdin (read as UTF-8 whatever the code page)
+        hook = {'session_id': 's', 'transcript_path': 't', 'cwd': 'c', 'hook_event_name': 'Notification',
+                'message': 'Claude needs your permission to use Bash', 'notification_type': 'permission_prompt'}
+        stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook).encode('utf-8')), encoding='cp1252')
+        with mock.patch.object(sys, 'stdin', stdin):
+            op, args, _t = rondbg.to_request(parse(['agent-event', '--stdin']))
+        self.assertEqual((op, args), ('agent_event', {'kind': 'permission_prompt', '_source': 'hook',
+                                                      'message': 'Claude needs your permission to use Bash'}))
+        raw = json.dumps({'hook_event_name': 'Notification', 'message': 'Zoë waits'}, ensure_ascii=False)
+        self.assertEqual(rondbg.hook_event(raw.encode('utf-8')), ('Notification', 'Zoë waits'))
+        with self.assertRaises(SystemExit):
+            rondbg.hook_event(b'not json')
 
 
 class ViewerRoutesTest(unittest.TestCase):

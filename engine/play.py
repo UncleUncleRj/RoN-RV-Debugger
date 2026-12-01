@@ -10,6 +10,7 @@ import struct
 import threading
 import time
 
+import appmode  # app mode
 from actions import ActionLog, Hub
 from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
 from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
@@ -464,7 +465,13 @@ class PlayOps:
 
     # -- viewer -----------------------------------------------------------------------------------
     def op_view(self, open=True):
-        """The viewer's address; opens it as a tab in Brave unless open is false or a tab is open."""
+        """The viewer's address; opens it as a tab in Brave unless open is false or a tab is open. In app mode
+        the RoN-RV-Debugger window is the viewer: nothing opens, and the answer says how many event streams
+        (window or tab) are connected."""
+        if appmode.APP:     # app mode
+            n = self.hub.clients()
+            return {'tabs': n, 'browser': None,
+                    'lines': ['The RoN-RV-Debugger window shows the game (%d viewer connection(s)).' % n]}
         if not self.viewer:
             raise RuntimeError('the viewer is not running in this daemon')
         url = self.viewer.url

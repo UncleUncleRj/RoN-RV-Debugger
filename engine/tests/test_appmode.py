@@ -1,5 +1,6 @@
 """App mode (appmode.py): the state folder, the version, the rvdbg names, no walks up the folder tree,
-the port file, and Frida's temporary folder."""
+the port file, Frida's temporary folder, and the engine's lifetime (token, no idle exit, clients that never
+start an engine, the settings a killed program left, view)."""
 import argparse
 import ast
 import importlib
@@ -8,10 +9,13 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -25,6 +29,13 @@ import common  # noqa: E402
 import daemon  # noqa: E402
 import mcp_server  # noqa: E402
 import rondbg  # noqa: E402
+import settings  # noqa: E402
+import winproc  # noqa: E402
+
+# The shared contracts' exact texts: what a client says without an engine, and what view says.
+NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "
+               "then try again.")
+VIEW_TEXT = 'The RoN-RV-Debugger window shows the game (%d viewer connection(s)).'
 
 # Strings that may still say rondbg: internal names, never shown to anyone.
 INTERNAL_RONDBG = {
@@ -219,9 +230,10 @@ class AppModeTest(unittest.TestCase):
     # -- the daemon's files ----------------------------------------------------------------------------
     def test_port_file_c3_fields(self):
         path = self.base / 'port.json'
-        daemon._write_port_file(path, 50001, 5185)
+        daemon._write_port_file(path, 50001, 5185, 'ab' * 16)
         info = json.loads(path.read_text(encoding='utf-8'))
-        self.assertEqual(info, {'port': 50001, 'http_port': 5185, 'pid': os.getpid(), 'version': appmode.VERSION})
+        self.assertEqual(info, {'port': 50001, 'http_port': 5185, 'pid': os.getpid(), 'version': appmode.VERSION,
+                                'token': 'ab' * 16})
         self.assertEqual([p.name for p in self.base.iterdir()], ['port.json'])     # nothing half-written left
 
     def test_tmp_cleanup_skips_locked(self):
@@ -266,6 +278,199 @@ class AppModeTest(unittest.TestCase):
         self.assertEqual(removed, [])
         self.assertTrue(os.path.lexists(link))      # left alone: not even renamed
         self.assertTrue((outside / 'keep.txt').exists())
+
+
+class QuietGame:
+    """A running game with nothing to report: status() answers None."""
+    rpc = None
+    run = None
+    owned = False
+    pid = 1
+
+    def status(self):
+        return None
+
+    def alive(self):
+        return True
+
+    def needs_stop(self):
+        return False
+
+
+class LifetimeTest(unittest.TestCase):
+    """The program owns the engine: the TCP port wants the port file's token, there is no idle exit, clients
+    never start an engine, a killed program's settings come back at the next start, and view names the window.
+    The HTTP secret is in test_viewer.py."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.base = Path(tmp.name)
+        self.addCleanup(tmp.cleanup)
+        self.marker = self.base / 'state' / 'restore.json'      # no marker unless a test makes one
+        self.logged = []                                         # what the daemon writes to daemon.log
+        for p in (mock.patch.object(daemon, 'MARKER', self.marker),
+                  mock.patch.object(daemon, '_log', self.logged.append)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def app_mode(self):
+        p = mock.patch.object(appmode, 'APP', True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def new_daemon():
+        return daemon.Daemon(sym=object(), types=object())     # nothing here reads symbols or types
+
+    def serve_tcp(self, d):
+        srv = daemon._Server(('127.0.0.1', 0), daemon._Handler)
+        srv.daemon_obj = d
+        threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)               # cleanups run last-in first-out: shutdown, then close
+        return srv.server_address[1]
+
+    @staticmethod
+    def ask(port, req):
+        with socket.create_connection(('127.0.0.1', port), timeout=5) as s:
+            s.sendall((json.dumps(req) + '\n').encode('utf-8'))
+            buf = b''
+            while not buf.endswith(b'\n'):
+                chunk = s.recv(1 << 16)
+                if not chunk:
+                    break
+                buf += chunk
+        return json.loads(buf.decode('utf-8'))
+
+    # -- the TCP port ----------------------------------------------------------------------------------
+    def test_tcp_requires_token_in_app_mode(self):
+        self.app_mode()
+        d = self.new_daemon()
+        d.game = QuietGame()
+        self.assertRegex(d.token, r'^[0-9a-f]{32}$')
+        port = self.serve_tcp(d)
+        bad = {'ok': False, 'error': 'bad token'}
+        self.assertEqual(self.ask(port, {'id': 4, 'op': 'status', 'args': {}}), dict(bad, id=4))
+        self.assertEqual(self.ask(port, {'id': 5, 'op': 'status', 'args': {}, 'token': 'f' * 32}), dict(bad, id=5))
+        rep = self.ask(port, {'id': 6, 'op': 'status', 'args': {}, 'token': d.token})
+        self.assertEqual((rep['id'], rep['ok']), (6, True), rep)
+        self.assertNotEqual(self.new_daemon().token, d.token)       # a new token at every start
+
+    def test_tcp_token_only_in_app_mode(self):
+        d = self.new_daemon()
+        port = self.serve_tcp(d)
+        rep = self.ask(port, {'id': 1, 'op': 'status', 'args': {}})
+        self.assertTrue(rep['ok'], rep)
+
+    # -- lifetime --------------------------------------------------------------------------------------
+    def test_no_idle_exit_in_app_mode(self):
+        d = self.new_daemon()
+        d.last = 1000.0
+        later = 1000.0 + daemon.IDLE_S + 1
+        self.assertTrue(d.should_idle_exit(later))                  # outside app mode the idle exit stays
+        self.assertFalse(d.should_idle_exit(1000.0 + daemon.IDLE_S - 1))
+        self.app_mode()
+        self.assertFalse(d.should_idle_exit(later))
+        self.assertFalse(d.should_idle_exit(later + 365 * 86400))
+
+    # -- clients ---------------------------------------------------------------------------------------
+    def test_client_never_spawns_in_app_mode(self):
+        self.app_mode()
+        port_file = self.base / 'port.json'
+        with mock.patch.object(rondbg, 'PORT_FILE', port_file), \
+                mock.patch.object(rondbg, 'ensure_daemon', side_effect=AssertionError('a client started an engine')), \
+                mock.patch('subprocess.Popen') as popen:
+            self.assertEqual(rondbg.request('status', {}), {'ok': False, 'error': NOT_RUNNING})
+            # the port file of an engine that was killed: nothing answers at its port
+            with socket.socket() as s:
+                s.bind(('127.0.0.1', 0))
+                gone = s.getsockname()[1]
+            port_file.write_text(json.dumps({'port': gone, 'http_port': 0, 'pid': 4242, 'version': '0.1.0',
+                                             'token': 'ab' * 16}), encoding='utf-8')
+            self.assertEqual(rondbg.request('status', {}), {'ok': False, 'error': NOT_RUNNING})
+        popen.assert_not_called()
+        self.assertEqual(rondbg.format_reply({'ok': False, 'error': NOT_RUNNING}), [NOT_RUNNING])
+
+    def test_client_without_port_file_says_not_running(self):
+        self.app_mode()
+        with mock.patch.object(rondbg, 'PORT_FILE', self.base / 'port.json'), \
+                mock.patch.object(rondbg, 'ensure_daemon', side_effect=AssertionError('a client started an engine')), \
+                mock.patch('subprocess.Popen') as popen:
+            rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                                     'params': {'name': 'status', 'arguments': {}}})
+        self.assertEqual(rep['result'], {'content': [{'type': 'text', 'text': NOT_RUNNING}], 'isError': True})
+        popen.assert_not_called()
+
+    # -- the settings a killed program left ------------------------------------------------------------
+    def make_marker(self, pid):
+        """A killed run's leftovers: test settings in the game's settings folder, their backups, and the
+        restore marker naming pid. -> (settings folder, the original rise2.ini bytes)."""
+        user = self.base / 'Rise of Nations'
+        user.mkdir()
+        original = b'[RISE OF NATIONS]\r\nWindowed Width=3840\r\nFullscreen=2\r\n'
+        (user / 'rise2.ini').write_bytes(original)
+        b = settings.Backup(user, self.marker, self.base / 'state' / 'backup')
+        b.save(['rise2.ini', 'autostart.ini'], run='2026-12-01-001')
+        b.set_pid(pid)
+        (user / 'rise2.ini').write_bytes(b'[RISE OF NATIONS]\r\nFullscreen=0\r\n')
+        (user / 'autostart.ini').write_bytes(b'[CONTROL]\r\nUSEAUTOSTART=1\r\n')
+        return user, original
+
+    def test_daemon_start_restores_dead_marker(self):
+        ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
+        ended.wait()
+        user, original = self.make_marker(ended.pid)
+        self.app_mode()
+        self.new_daemon()
+        self.assertEqual((user / 'rise2.ini').read_bytes(), original)
+        self.assertFalse((user / 'autostart.ini').exists())             # there was none before the run
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.logged, ['settings: restored what run 2026-12-01-001 left: rise2.ini, '
+                                       'autostart.ini (removed)'])
+
+    def test_daemon_start_keeps_a_live_marker(self):
+        user, _original = self.make_marker(4242)
+        test_settings = (user / 'rise2.ini').read_bytes()
+        self.new_daemon()                               # outside app mode the restore op does it
+        self.assertTrue(self.marker.exists())
+        self.app_mode()
+        with mock.patch.object(winproc, 'game_running', lambda pid: pid == 4242):
+            self.new_daemon()                           # its game still runs on the test settings
+        self.assertTrue(self.marker.exists())
+        self.assertEqual((user / 'rise2.ini').read_bytes(), test_settings)
+        self.assertEqual(len(self.logged), 1)
+        self.assertIn('left its game running (pid 4242)', self.logged[0])
+
+    def test_daemon_start_survives_a_broken_marker(self):
+        ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
+        ended.wait()
+        self.make_marker(ended.pid)
+        (self.base / 'state' / 'backup' / 'rise2.ini').unlink()        # a backup someone deleted
+        self.app_mode()
+        self.assertIsNotNone(self.new_daemon().token)                   # the engine starts all the same
+        self.assertTrue(self.marker.exists())                           # kept for "restore"
+        self.assertEqual(len(self.logged), 1)
+        self.assertIn('could not restore what run 2026-12-01-001 left', self.logged[0])
+        for text in ('["not", "an", "object"]', '{"run": "x", "pid": "not a pid", "files": {}}'):
+            self.marker.write_text(text, encoding='utf-8')               # a marker someone edited
+            self.assertIsNotNone(self.new_daemon().token)
+        self.assertEqual(len(self.logged), 3, self.logged)
+
+    # -- view ------------------------------------------------------------------------------------------
+    def test_view_in_app_mode(self):
+        self.app_mode()
+        d = self.new_daemon()
+        d.viewer = types.SimpleNamespace(url='http://127.0.0.1:5185/', port=5185, started=time.time())
+        with mock.patch.object(winproc, 'open_in_browser') as browser:
+            t0 = time.time()
+            rep = d.handle({'op': 'view', 'args': {'open': True}})
+            self.assertLess(time.time() - t0, 2)                        # no wait for a tab to come back
+            self.assertEqual(rep['data']['lines'], [VIEW_TEXT % 0])
+            d.hub.subscribe()                                           # the window's event stream
+            rep = d.handle({'op': 'view', 'args': {'open': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data']['lines'], [VIEW_TEXT % 1])
+        browser.assert_not_called()
 
 
 if __name__ == '__main__':
