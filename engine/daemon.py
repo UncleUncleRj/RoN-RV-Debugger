@@ -1,0 +1,1106 @@
+"""rondbg daemon: holds the game session, answers JSON-line requests on 127.0.0.1.
+
+Run by rondbg.py (detached), or by the RoN-RV-Debugger host. One daemon at a time (the mutex
+Local\\rvdbg-daemon); the port file <state>\\port.json names it.
+It exits after IDLE_S seconds without a request, stopping a game it started and restoring settings.
+"""
+import json
+import os
+import re
+import socketserver
+import struct
+import sys
+import threading
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import appmode  # noqa: E402  app mode
+import winproc  # noqa: E402
+from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
+from paths import PathError, evaluate, format_value  # noqa: E402
+from play import PlayOps  # noqa: E402
+from rules import PLAY_MODES, console_allowed, decode_arg, lmh_allowed, trace_spec  # noqa: E402
+from settings import Backup  # noqa: E402
+from symbols import Symbols  # noqa: E402
+from talk import Inbox, message_lines, reminder_lines  # noqa: E402
+
+IDLE_S = 3600
+AGENT_SOURCES = ('cli', 'mcp')
+# autostart.ini's 27 option keys, in the order of their index bytes at GameInfo+0x18 (Atlas devtools.html)
+AUTOSTART_KEYS = ('gamestyles', 'mapstyles', 'mapsizes', 'numberofplayers', 'maxobservers', 'gamespeeds', 'gamerules',
+                  'difficulties', 'startingtowns', 'startingresources', 'defenderresources', 'techcosts',
+                  'revealmaps', 'poplimits', 'rushrules', 'cannontimes', 'startingtechs', 'defendertechs',
+                  'endingtechs', 'eliminations', 'victories', 'wonderwins', 'scores', 'popwins', 'timelimits',
+                  'chairs', 'econwins')
+STORED_PLUS = {'endingtechs': 1}             # "the last age, stored plus one" (Atlas devtools.html)
+AGENT_NAME = 'Agent Smith'                   # player 1's name in a match rondbg starts (user, 2026-11-29)
+PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.pdb Player)
+VIEWER_FILE = TMP / 'viewer.json'
+BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a New CtW Game',
+                'battle': 'Start a New Battle'}
+
+
+def _lifecycle(fn):
+    """start, attach, stop, restore and shutdown run one at a time (requests arrive on several threads)."""
+    def wrapper(self, *a, **k):
+        with self.life:
+            return fn(self, *a, **k)
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
+class Daemon(PlayOps):
+    def __init__(self, sym=None, types=None, game_factory=None):
+        self._play_init()
+        self.sym = sym or Symbols.load(MAP)
+        self._types = types
+        self._types_ready = threading.Event()
+        if types is not None:
+            self._types_ready.set()
+        else:
+            threading.Thread(target=self._load_types, daemon=True).start()
+        self._game_factory = game_factory
+        self.life = threading.RLock()
+        self.game = None
+        self.last = time.time()
+        self.hook_seq = 0
+        self.traced = {}
+        self.server = None
+        self.exiting = False  # set by shutdown and the idle exit: no request is served after it
+        self.inbox = Inbox(self.hub)
+        self.last_start = None      # the arguments of the last start, for restart
+        self.busy = None            # 'end' / 'restart' while a viewer button's work runs
+        self.online = False         # online mode (start --online), until the next start says otherwise
+        self.play_mode = 'wire'     # 'wire' or 'lmh' (rules.PLAY_MODES); each start sets its default
+
+    def _load_types(self):
+        from pdbtypes import PdbTypes
+        self._types = PdbTypes.load(PDB)
+        self._types_ready.set()
+
+    def types(self):
+        if not self._types_ready.wait(120):
+            raise RuntimeError('rise.pdb is still loading')
+        return self._types
+
+    def new_game(self):
+        if self._game_factory:
+            g = self._game_factory(self)
+        else:
+            from game import Game
+            g = Game(self.sym, self.types)
+        g.hub = self.hub
+        return g
+
+    # -- dispatch -------------------------------------------------------------------------------
+    def handle(self, req):
+        self.last = time.time()
+        rid = req.get('id')
+        op = (req.get('op') or '').replace('-', '_')
+        fn = getattr(self, 'op_' + op, None)
+        if fn is None:
+            return {'id': rid, 'ok': False, 'error': 'unknown op %r' % req.get('op')}
+        if self.exiting:
+            # a request that reached a daemon on its way out (a "start" right after "shutdown")
+            # would start a game that the exit then stops
+            return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
+        args = dict(req.get('args') or {})
+        if self.play_mode == 'lmh' and args.get('_source') != 'viewer':
+            # Play-by-LMH limits the agent; the user's own viewer buttons (pause, speed, start) are not the agent
+            ok, why = lmh_allowed(op)
+            if not ok and self._in_match():
+                return {'id': rid, 'ok': False, 'error': why}
+        self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
+        self._tl.quiet = False                           # set by an op whose failure is not an action
+        t0 = time.time()
+        try:
+            data = fn(**args)
+            rep = {'id': rid, 'ok': True, 'data': data}
+        except (PathError, KeyError, RuntimeError, ValueError, MemoryError, TypeError) as e:
+            msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
+            rep = {'id': rid, 'ok': False, 'error': str(msg)}
+        except Exception as e:  # pragma: no cover - reported, not raised
+            rep = {'id': rid, 'ok': False, 'error': '%s: %s' % (type(e).__name__, e),
+                   'trace': traceback.format_exc(limit=4)}
+        try:
+            self.after_op(op, args, rep.get('data'), rep.get('error'), t0)
+        except Exception:
+            pass
+        if self.source in AGENT_SOURCES and op not in ('shutdown',):
+            # what the user wrote in the viewer reaches the agent with whatever it does next
+            unread = self.inbox.take() if op != 'inbox' else []
+            lines = message_lines(unread)
+            # and what it read but has not answered comes back until it does (user, 2026-11-30)
+            if op != 'reply':
+                fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
+                lines += reminder_lines([m for m in self.inbox.pending() if m['id'] not in fresh])
+            if lines:
+                rep['messages'] = lines
+        return rep
+
+    def _in_match(self):
+        """True while a match plays (Play-by-LMH applies then; the menus and the lobby take any command).
+        A game whose state cannot be read counts as in a match."""
+        g = self.game
+        if not g or not g.rpc:
+            return False
+        try:
+            if not g.alive():
+                return False
+            return bool(g.rpc.status().get('playing'))
+        except Exception:
+            return True
+
+    def set_play_mode(self, mode):
+        """The viewer's Play-by-Wire / Play-by-LMH switch (only the user switches; the agent is told)."""
+        if mode not in PLAY_MODES:
+            raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
+        before, self.play_mode = self.play_mode, mode
+        if mode != before:
+            text = ('Switched to Play-by-Wire: every command works again.' if mode == 'wire' else
+                    'Switched to Play-by-LMH: during a match play only by look, mouse and hotkeys (look, panel, '
+                    'modal, keys, click, drag, key, type); everything else is refused until the match ends.')
+            if mode == 'wire' and self.online:
+                text += ' This is an online game: do not read anything the other players cannot see.'
+            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'playmode', 'text': text}})
+        return {'play_mode': mode, 'name': PLAY_MODES[mode]}
+
+    def _game(self):
+        if not self.game or not self.game.alive() or not self.game.rpc:
+            raise RuntimeError('no game: run "start" or "attach" first')
+        return self.game
+
+    # -- lifecycle ------------------------------------------------------------------------------
+    def op_status(self):
+        s = self.game.status() if self.game else None
+        if not s:
+            last = self.game.run.name if self.game and self.game.run else None
+            return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else '')]}
+        lines = ['pid %d  run %s  exe %s  frame %d  %s  pump %s  hooks %d' % (
+            s['pid'], s['run'], s.get('exe_variant') or '?', s['frame'],
+            ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else 'menu/setup',
+            ('%d ms ago' % s['pumpAgeMs']) if s['pumpAgeMs'] >= 0 else 'not yet', s['hooks']),
+                 'counts: %d pump calls, %d Game::loop, %d Game::do_frame' % (s['pumpCalls'], s.get('loopCalls', 0),
+                                                                          s['frames'])]
+        if s.get('mode'):
+            lines.append('mode %s  activation %s  drawn %d  flips %d  presented %d  flag found cleared %d' % (
+                s['mode'], s.get('activation') or 'off', s.get('drawn', 0), s.get('flips', 0),
+                s.get('presented', 0), s.get('activeCleared', 0)))
+        w = s.get('window')
+        if not w:
+            lines.append('window: none')
+        else:
+            lines.append('window: %r%s%s%s%s%s' % (
+                w['title'], ' minimised' if w['minimised'] else '', ' foreground' if w['foreground'] else '',
+                ' cloaked' if w.get('cloaked') else '', ' toolwindow' if w.get('toolwindow') else '',
+                ' TAKES CLICKS' if w.get('hit') else ''))
+        for pu in s.get('popups') or []:
+            lines.append('pop-up at frame %s answered %s: %s: %s' % (pu['frame'], pu['answer'], pu['caption'],
+                                                                     ' '.join(pu['text'].split())[:160]))
+        if s.get('headlessError'):
+            lines.append('headless problem: ' + s['headlessError'])
+        s['capture'] = self.capture_status()
+        if s.get('captureDll') and s['captureDll'] != 'loaded':
+            lines.append('capture DLL: ' + s['captureDll'])
+        if s.get('capture'):
+            c = s['capture']
+            lines.append('capture: %s' % ('error %s' % c['error'] if c.get('error') else
+                                          '%s, %d frames, %dx%d' % ('on' if c.get('wanted') else 'idle',
+                                                                    c.get('seq', 0) // 2, c.get('width', 0),
+                                                                    c.get('height', 0))))
+        s['audio'] = self.audio_status()
+        if s.get('audio'):
+            a = s['audio']
+            lines.append('audio: %s' % (a['error'] if a.get('error') else 'off' if a.get('state') == 'off' else
+                                        '%s, %s%s, %d callbacks (%d active, peak %.3f)' % (
+                                            a.get('state') or 'off',
+                                            ('%d Hz' % a['sample_rate']) if a.get('sample_rate') else 'no format yet',
+                                            ', streaming' if a.get('wanted') else ', idle',
+                                            a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
+        lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'],
+                                                                   PLAY_MODES[self.play_mode],
+                                                                   '  ONLINE MODE' if self.online else ''))
+        return {'game': s, 'lines': lines}
+
+    @_lifecycle
+    def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
+                 reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
+                 activation='pointer', size='1920x1080', solo=False, next_game=None, online=False):
+        if online:
+            # online play starts at the main menu, headless and drawing, and joins through the game's own lobby
+            bad = [w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
+                                   ('trace', trace), ('unpause', unpause), ('visible', not headless),
+                                   ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
+                   if on]
+            if bad:
+                raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
+                                 'and drawing, and joins a game through the game\'s own lobby'
+                                 % ', '.join('--' + w for w in bad))
+            steam = True                        # the online service signs in with Steam
+        if self.game and self.game.needs_stop():
+            raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
+        self.online = bool(online)
+        self.play_mode = 'lmh' if self.online else 'wire'
+        autostart = autostart or solo           # solo is a match: restart must see it as one
+        self.last_start = {'autostart': autostart, 'set': list(set or []), 'switches': list(switches or []),
+                           'steam': steam, 'loud': loud, 'logs': logs, 'reveal': reveal, 'deadline': deadline,
+                           'trace': list(trace or []), 'n': n, 'unpause': unpause, 'loads': loads,
+                           'headless': headless, 'draw': draw, 'activation': activation, 'size': size,
+                           'solo': solo, 'online': self.online}
+        early = []
+        self.traced = {}
+        for fn in trace or []:
+            va, sig = self._resolve_fn(fn)
+            spec, params = trace_spec(sig, self.types())
+            spec.update({'n': int(n), 'ms': 0, 'ret': False})
+            self.hook_seq += 1
+            hid = 'h%d' % self.hook_seq
+            early.append((hid, va, spec))
+            self.traced[hid] = (fn, va, sig, params)
+        overrides = {}
+        for kv in set or []:
+            if '=' not in kv:
+                raise ValueError('--set wants key=value, got %r' % kv)
+            k, v = kv.split('=', 1)
+            overrides[k.strip()] = v.strip()
+        if solo:
+            # a match with no opponent: the player count is stored counted from 0 (Atlas devtools.html#autostart);
+            # observed: one player plays on with no victory screen
+            given = {k.lower(): k for k in overrides}
+            if 'numberofplayers' in given and overrides[given['numberofplayers']] != '0':
+                raise ValueError('solo wants numberofplayers=0, but --set gave %s' % overrides[given['numberofplayers']])
+            overrides.setdefault(given.get('numberofplayers', 'numberofplayers'), '0')
+        if autostart and not any(k.upper() == 'PLAYER0_NAME' for k in overrides):
+            overrides['PLAYER0_NAME'] = AGENT_NAME        # the agent's player; --set PLAYER0_NAME=... overrides
+        self.game = self.new_game()
+        s = self.game.start(autostart_on=autostart, overrides=overrides, switches=switches, steam=steam,
+                            loud=loud, logs=logs, reveal=reveal, deadline=deadline, early_hooks=early, loads=loads,
+                            headless=headless, draw=draw, activation=activation, size=size, next_game=next_game)
+        self.actions.bind(self.game.run)
+        info = getattr(self.game, 'info', None)
+        if isinstance(info, dict):
+            info['online'] = self.online                      # run.json
+            if hasattr(self.game, '_save_info'):
+                self.game._save_info()
+        att = s.get('attempts') or []
+        early = att[-1]['early'] if att else {}
+        run = os.path.basename(s.get('run') or '')
+        lines = ['started pid %s, run %s, %d attempt(s): %s' % (s.get('pid'), run, len(att),
+                                                               ', '.join(a['outcome'] for a in att)),
+                 'steam %s, bcrypt warm-up %s, quiet hooks %s' % (
+                     'kept out' if early.get('steamHooked') else ('on' if s.get('steam') else 'NOT stubbed'),
+                     early.get('warmed'), early.get('quiet'))]
+        hd = getattr(self.game, 'headless', None) or {}
+        if hd.get('on'):
+            dr = self.game.info.get('drawing') or {}
+            if not hd.get('draw'):
+                state = 'not drawing (--no-draw)'
+            elif dr.get('ok'):
+                state = 'drawing (%s%s)' % (dr.get('activation'),
+                                            ', after falling back from pointer' if dr.get('fell_back') else '')
+            else:
+                state = 'NOT drawing: %s' % (dr.get('fallback_error') or 'no frames after both methods')
+            lines.append('headless: cloaked, off the taskbar; ' + state)
+        else:
+            lines.append('visible window (--visible or --loud)')
+        for hid, (fn, va, _sig, _p) in self.traced.items():
+            lines.append('tracing %s from the first instruction as %s ("results" reads it)' % (fn, hid))
+        if self.online:
+            lines.append('online mode, Play-by-LMH: Steam on; at the menus and in the lobby every command works; '
+                         'in a match only look, panel, modal, keys and input (the user can switch modes in the '
+                         'viewer). Join only a game the user names; after an order in a match each input waits '
+                         'two turns (at most 2.5 s) before it reports')
+        if unpause:
+            try:
+                lines += self.op_unpause(timeout=deadline * 6)['lines']
+            except Exception as e:      # the game is started either way; say so instead of failing the start
+                lines.append('unpause failed: %s. The game is running; "stop" ends it.' % e)
+        return {'game': s, 'lines': lines}
+
+    def op_unpause(self, timeout=180):
+        """Wait for a solo match to be playing; if it is paused (the profile's "Start Game Paused" or
+        rise2.ini StartPaused), unpause it with the console's "go" (observed: "pause" only pauses, "go"
+        unpauses; "go" also turns reveal off and closes the console window)."""
+        g = self._game()
+        g.job('wait', {'playing': True}, int(timeout * 1000))
+        st = g.rpc.status()
+        if not st['paused']:
+            return {'lines': ['match playing, not paused (frame %d)' % st['frame']]}
+        self.op_console('go')
+        f0 = st['frame']
+        end = time.time() + 10
+        while time.time() < end:
+            time.sleep(0.5)
+            st = g.rpc.status()
+            if not st['paused'] and st['frame'] > f0:
+                return {'lines': ['unpaused: frame %d -> %d' % (f0, st['frame'])]}
+        raise RuntimeError('sent "go" but the match is still paused (frame %d)' % st['frame'])
+
+    def op_results(self, id=None):
+        """Calls recorded by hooks placed with start --trace (or any hook id)."""
+        g = self.game
+        if not g:
+            raise RuntimeError('no game this session')
+        ids = [id] if id else list(getattr(self, 'traced', {}))
+        if not ids:
+            return {'lines': ['no start-up traces; use start --trace FN']}
+        evs, _ = g.events_since(0, ('hook',))
+        lines = []
+        for hid in ids:
+            fn, va, sig, params = self.traced.get(hid, (hid, 0, None, []))
+            mine = [e for e in evs if e.get('id') == hid]
+            lines.append('%s (%s): %d call(s) recorded' % (fn, hid, len(mine)))
+            lines += ['  ' + self._fmt_call(e, sig, params) for e in mine]
+        return {'lines': lines}
+
+    @_lifecycle
+    def op_attach(self, pid=None):
+        if self.game and self.game.needs_stop():
+            raise RuntimeError('a game is still running or attached (pid %d); "stop" it first' % self.game.pid)
+        self.game = self.new_game()
+        s = self.game.attach(pid)
+        self.actions.bind(self.game.run)
+        return {'game': s, 'lines': ['attached to pid %d, run %s' % (s['pid'], s['run'])]}
+
+    @_lifecycle
+    def op_stop(self):
+        if not self.game:
+            return {'lines': ['no game']}
+        out = self.game.stop()
+        lines = ['stopped; run %s' % out.get('run')]
+        if out.get('restored') is not None:
+            lines.append('restored: ' + (', '.join(out['restored']) or 'nothing'))
+        uf = out.get('user_folder')
+        if uf:
+            lines.append('game wrote in the user folder: %d added, %d changed, %d removed' % (
+                len(uf['added']), len(uf['changed']), len(uf['removed'])))
+        return dict(out, lines=lines)
+
+    # -- restart: the same match again ----------------------------------------------------------
+    def _match_recipe(self, g):
+        """The running match as autostart overrides: every setup option and each player's nation as the
+        game resolved them (a Random nation becomes the one it drew), named from the [OPTIONS] lists the
+        game wrote into autostart.ini. Plus a fingerprint (map seed, nations) to compare after a restart."""
+        from common import USER_DIR
+        from settings import get_ini
+        from paths import evaluate, read_number
+        ap = USER_DIR / 'autostart.ini'
+        data = ap.read_bytes() if ap.exists() else b''
+        lists = {}
+        for k in AUTOSTART_KEYS + ('PLAYER#_TRIBE',):
+            v = get_ini(data, 'OPTIONS', k)
+            if v:
+                lists[k] = [x.strip() for x in v.split(',')]
+        ctx = g.ctx()
+        info = evaluate(ctx, 'game.info')
+        opt = g.read(info.addr + 0x18, len(AUTOSTART_KEYS))
+        sets = {}
+        for i, k in enumerate(AUTOSTART_KEYS):
+            names = lists.get(k)
+            at = opt[i] - STORED_PLUS.get(k, 0)
+            if names and 0 <= at < len(names) and names[at]:
+                sets[k] = names[at]
+        players = opt[AUTOSTART_KEYS.index('numberofplayers')] + 1
+        tribes = []
+        for n in range(min(players, 8)):
+            t = g.read(info.addr + 0x38 + n * PLAYER_BYTES + PLAYER_TRIBE, 1)[0]
+            tribes.append(t)
+            names = lists.get('PLAYER#_TRIBE')
+            if names and t < len(names) and names[t]:
+                sets['PLAYER%d_TRIBE' % n] = names[t]
+        try:
+            seed = read_number(ctx, 'world.seed')
+        except Exception:
+            seed = None
+        return sets, {'map_seed': seed, 'tribes': tribes, 'options': list(opt)}
+
+    def _fingerprint(self, g):
+        from paths import evaluate, read_number
+        ctx = g.ctx()
+        info = evaluate(ctx, 'game.info')
+        opt = g.read(info.addr + 0x18, len(AUTOSTART_KEYS))
+        players = opt[AUTOSTART_KEYS.index('numberofplayers')] + 1
+        tribes = [g.read(info.addr + 0x38 + n * PLAYER_BYTES + PLAYER_TRIBE, 1)[0] for n in range(min(players, 8))]
+        return {'map_seed': read_number(ctx, 'world.seed'), 'tribes': tribes, 'options': list(opt)}
+
+    @_lifecycle
+    def op_restart(self):
+        """Stop the game and start the same match again: the last start's arguments, with every setup
+        option and nation pinned to what the running match resolved, so a Random nation stays the same."""
+        if not self.last_start:
+            raise RuntimeError('nothing to restart: this daemon has not started a game yet')
+        if self.last_start.get('ctw'):
+            out = self.op_ctw(nation=self.last_start['ctw'])
+            out['lines'].insert(0, 'restart of a Conquer the World run: a new campaign from the start')
+            return out
+        args = dict(self.last_start)
+        lines = []
+        before = None
+        g = self.game
+        if args.get('autostart') and g and g.rpc and g.alive():
+            try:
+                st = g.rpc.status()
+                if st.get('playing'):
+                    pinned, before = self._match_recipe(g)
+                    given = [kv for kv in args.get('set') or [] if kv.split('=', 1)[0].strip() not in pinned]
+                    args['set'] = given + ['%s=%s' % kv for kv in pinned.items()]
+                else:
+                    lines.append('the game was not in a match yet: starting it again with the same settings')
+            except Exception as e:
+                lines.append('could not read the running match (%s): starting with the same settings' % e)
+        elif not args.get('autostart'):
+            lines.append('the last start had no autostart: the game starts again at its menus')
+        if self.game and self.game.needs_stop():
+            lines += self.op_stop()['lines']
+        out = self.op_start(**args)
+        lines += out['lines']
+        if before:
+            try:
+                g2 = self.game
+                g2.job('wait', {'playing': True}, 120000)
+                after = self._fingerprint(g2)
+                same = after == before
+                diff = [k for i, k in enumerate(AUTOSTART_KEYS) if before['options'][i] != after['options'][i]]
+                lines.insert(0, 'restarted; same match: %s (map seed %s -> %s, nations %s -> %s%s)' % (
+                    'yes' if same else 'NO', before['map_seed'], after['map_seed'], before['tribes'], after['tribes'],
+                    ', options differ: ' + ', '.join(diff) if diff else ', all 27 setup options equal'))
+                out['same_match'] = same
+            except Exception as e:
+                lines.append('could not compare the new match with the old one: %s' % e)
+        return dict(out, lines=lines)
+
+    # -- Conquer the World: a new campaign at once --------------------------------------------------
+    def op_ctw_nations(self):
+        """The nations a new Conquer the World campaign can start as: Random, then the game's own nation
+        names (from its autostart.ini list, so a mod's nations are included), A to Z."""
+        import ctw
+        names = ctw.nation_names()
+        return {'nations': ['Random'] + sorted(n for n in names if n), 'lines': ['Random, ' + ', '.join(
+            sorted(n for n in names if n))]}
+
+    @_lifecycle
+    def op_ctw(self, nation='Americans', timeout=60):
+        """Close any running game and start a new Conquer the World campaign of The Entire World as `nation`
+        (default Americans; Random lets the game draw one), up to the strategic map. The engine does most of
+        it: the game starts with the menu loop's next game set to Conquer the World (no main menu), and the
+        nation list and the nation's introduction are answered in the game (agent.js ctwskip). Two clicks
+        remain, on the setup screen: The Entire World and New Campaign. Autostart cannot start a campaign
+        (GameInfo::load_from_config only starts a match or the unit-balance run), and the -automation switch is
+        left off: it turns a battle's end-of-game window into Quit."""
+        import ctw
+        tribe, nation = ctw.nation_tribe(nation)
+        lines = []
+        if self.game and self.game.needs_stop():
+            lines += self.op_stop()['lines']
+        t0 = time.time()
+        lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW)['lines']
+        self.last_start = {'ctw': nation}           # restart: a new campaign again
+        g = self._game()
+        g.job('wait', {'menu': True}, int(timeout * 1000))
+
+        def click(xy, then, wait=timeout, tries=3):
+            # observed: a click in the first moments after a screen opens is not taken (the main menu showed
+            # the button lit but stayed open), so a missed click is repeated
+            for n in range(tries):
+                self.op_click(xy[0], xy[1])
+                try:
+                    return ctw.wait_modal(g, then, 8 if n < tries - 1 else wait, alive=g.alive)
+                except RuntimeError:
+                    if n == tries - 1 or not g.alive():
+                        raise
+
+        first, setup = ctw.wait_modal(g, ('ConquestSetupWin', 'TopMenu'), timeout, alive=g.alive)
+        if first == 'TopMenu':      # the main menu came up after all: click through it
+            time.sleep(ctw.MENU_SETTLE_S)
+            _, setup = click(ctw.MAIN_MENU_CTW, ('ConquestSetupWin',))
+        g.rpc.ctwskip({'nationSelect': g.sym.addr('ConquestSetupWin::exec_nation_select'), 'tribe': tribe,
+                       'introExec': g.sym.addr('ConquestIntroWin::exec')})
+        time.sleep(ctw.SCREEN_SETTLE_S)
+        for _ in range(3):
+            self.op_click(*ctw.WORLD_TILE)
+            time.sleep(0.4)
+            got = ctw.read_i32(g, setup + ctw.SETUP_MAP)
+            if got == ctw.WORLD_INDEX:
+                break
+        else:
+            raise RuntimeError('clicked "The Entire World", but the setup window has campaign %d selected' % got)
+        # one click: the nation list and the introduction answer themselves, and a repeat would land on the map
+        click(ctw.NEW_CAMPAIGN, ('ConquestWin',), wait=max(timeout, 120), tries=1)
+        s = None
+        end = time.time() + 20
+        while time.time() < end and not s:
+            s = ctw.summary(g)
+            if not s:
+                time.sleep(0.25)
+        if not s:
+            raise RuntimeError('the strategic map is open, but the campaign state could not be read')
+        names = ctw.nation_names()
+        me = s['player_tribe']
+        playing = names[me] if 0 <= me < len(names) and names[me] else 'tribe %d' % me
+        if tribe >= 0 and me != tribe:
+            raise RuntimeError('asked for %s, but the campaign started as %s' % (nation, playing))
+        lines.insert(0, 'new Conquer the World campaign as %s%s: on the strategic map after %.1f s%s' % (
+            playing, ' (Random)' if tribe < 0 else '', time.time() - t0,
+            '' if first == 'ConquestSetupWin' else ' (through the main menu)'))
+        lines += ctw.summary_lines(s)
+        return {'ctw': s, 'nation': playing, 'lines': lines}
+
+    # -- New Battle: the setup screen's settings, from the viewer --------------------------------------
+    def op_battle_options(self):
+        """What the viewer's New Battle window offers: the game's own option lists and nations, and the
+        settings autostart.ini holds now as the starting point."""
+        import battle
+        cat = battle.catalog()
+        return dict(cat, lines=['%d setup options, %d nations, %d players by default' % (
+            len(cat['lists']), len(cat['nations']) - 1, len(cat['players']))])
+
+    @_lifecycle
+    def op_battle(self, setup):
+        """Close any running game and start a new match with the setup from the viewer's New Battle window
+        (battle.overrides checks every value against the game's lists), unpaused, with -automation."""
+        import battle
+        sets, summary = battle.overrides(setup, battle.catalog())
+        lines = []
+        if self.game and self.game.needs_stop():
+            lines += self.op_stop()['lines']
+        out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
+                            solo=summary['solo'])
+        out['lines'] = ['new battle: ' + summary['text']] + lines + out['lines']
+        out['battle'] = summary
+        return out
+
+    # -- the viewer's play controls: pause / resume and the game speed ----------------------------------
+    def viewer_control(self, action):
+        """The play/pause and speed buttons on the viewer's picture: a solo match only (multiplayer and
+        online games keep their own pace). Pause and resume are the console's "pause" and "go"; the speed is
+        the game's own Game Speed Slower / Faster keys (- and =), so the game keeps its limits (Very Slow to
+        Fast). Every change is told to the agent, with the user's rule (2026-11-30): keep the speed the user set,
+        and leave their pause alone unless they have said nothing for a long time."""
+        if action not in ('pause', 'resume', 'toggle', 'slower', 'faster'):
+            raise ValueError('unknown play control %r' % action)
+        if self.online:
+            raise RuntimeError('refused in online mode: pause and speed belong to the game\'s own lobby rules')
+        if self.busy:
+            raise RuntimeError('still busy with %s' % self.busy)
+        g = self._game()
+        st = g.rpc.status()
+        if st.get('mp'):
+            raise RuntimeError('refused in multiplayer: every player\'s game must keep the same pace')
+        if not st.get('playing'):
+            raise RuntimeError('no match is playing')
+        if action == 'toggle':
+            action = 'resume' if st.get('paused') else 'pause'
+        if action in ('pause', 'resume'):
+            rep = self.handle({'op': action, 'args': {'_source': 'viewer'}})
+            if rep.get('ok'):
+                self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': action, 'text': (
+                    'Pressed Pause: the user paused the match. Leave it paused until they resume it; resume it '
+                    'yourself only after a long time with no word from them.'
+                    if action == 'pause' else
+                    'Pressed Play: the user resumed the match. Play on.')}})
+            if not rep.get('ok'):
+                raise RuntimeError(rep.get('error') or 'failed')
+            st = g.rpc.status()
+        else:
+            before = st.get('speed')
+            rep = self.handle({'op': 'key', 'args': {'_source': 'viewer',
+                                                     'command': 'SLOWER' if action == 'slower' else 'FASTER'}})
+            if not rep.get('ok'):
+                raise RuntimeError(rep.get('error') or 'failed')
+            # the key is a command the game runs on its next frame: wait a moment for the new speed
+            end = time.time() + 0.8
+            st = g.rpc.status()
+            while st.get('speed') == before and not st.get('paused') and time.time() < end:
+                time.sleep(0.05)
+                st = g.rpc.status()
+            now = st.get('speed')
+            names = ('Very Slow', 'Slow', 'Normal', 'Fast')
+            where = ('to %s' % names[now] if isinstance(now, int) and 0 <= now < len(names) and now != before else
+                     'one step %s' % ('faster' if action == 'faster' else 'slower'))
+            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'speed', 'text': (
+                'Pressed %s: the user set the game speed %s. Keep the speed they set: do not change it.' % (
+                    'Faster' if action == 'faster' else 'Slower', where))}})
+        return {'done': action, 'paused': bool(st.get('paused')), 'speed': st.get('speed')}
+
+    # -- talking with the user --------------------------------------------------------------------
+    def op_inbox(self, wait=0, peek=False):
+        """Messages the user wrote in the viewer (and the buttons they pressed). wait: block up to that many
+        seconds for one, so `rondbg inbox --wait 3600` run in the background wakes the agent when they write."""
+        if peek:
+            msgs = self.inbox.unread()
+        else:
+            msgs = self.inbox.take(float(wait or 0), stop=lambda: self.exiting)
+        self.last = time.time()
+        if not msgs:
+            return {'messages': [], 'lines': ['no messages from the user' + (' within %g s' % float(wait)
+                                                                              if wait else '')]}
+        return {'messages': msgs, 'lines': message_lines(msgs)}
+
+    def op_reply(self, text, to=None):
+        """Show the agent's answer to the user in the viewer's feed. to: the message number(s) it answers
+        (12, "12,14", "#12" or a list); without it every message read so far counts as answered."""
+        text = ' '.join(str(text or '').split())
+        if not text:
+            raise ValueError('reply needs text')
+        ids = None
+        if to not in (None, '', []):
+            parts = to if isinstance(to, (list, tuple)) else str(to).replace(',', ' ').split()
+            try:
+                ids = sorted({int(str(p).strip().lstrip('#')) for p in parts if str(p).strip()})
+            except ValueError:
+                raise ValueError('--to wants message numbers such as 12 or 12,14, not %r' % (to,))
+            known = {m['id'] for m in self.inbox.msgs if m['kind'] == 'say'}
+            unknown = [i for i in ids if i not in known]
+            if unknown:
+                raise ValueError('no message #%s from the user' % ', #'.join(str(i) for i in unknown))
+        frame = self._frame_now()
+        args = {'text': text[:2000]}
+        if ids:
+            args['to'] = ids
+        self._record('reply', args, {}, time.time(), frame)
+        done = self.inbox.answer(ids)
+        left = [m['id'] for m in self.inbox.pending()]
+        lines = ['shown in the viewer: ' + text[:120]]
+        if ids:
+            lines.append('answers message %s' % ', '.join('#%d' % i for i in ids))
+        if left:
+            lines.append('still to answer: %s' % ', '.join('#%d' % i for i in left))
+        return {'answered': done, 'lines': lines}
+
+    def op_say(self, text, kind='say'):
+        """A message from the user (the viewer's Talk to Agent box); kept for the agent's next reply."""
+        frame = self._frame_now()
+        m = self.inbox.post(text, kind=kind, frame=frame)
+        self._record('say', {'id': m['id'], 'text': m['text'], 'kind': kind}, {}, time.time(), frame)
+        return {'id': m['id'], 'lines': ['message %d kept for the agent' % m['id']]}
+
+    def _frame_now(self):
+        try:
+            if self.game and self.game.rpc and self.game.alive():
+                return self.game.rpc.status().get('frame')
+        except Exception:
+            pass
+        return None
+
+    def viewer_button(self, which, nation=None, setup=None):
+        """End game / Restart game / a new CtW campaign / a new battle from the viewer: done at once (the agent
+        may be busy), and told to the agent as a message. The work runs in the background; the viewer follows
+        it through status."""
+        if which not in ('end', 'restart', 'ctw', 'battle'):
+            raise ValueError('unknown button %r' % which)
+        if which in ('restart', 'ctw', 'battle') and self.online:
+            raise RuntimeError('refused in online mode: %s (End game still works)' % BUTTON_NAMES[which])
+        if self.busy:
+            raise RuntimeError('still busy with %s' % self.busy)
+        if which == 'end' and not (self.game and self.game.needs_stop()):
+            raise RuntimeError('no game is running')
+        if which == 'restart' and not self.last_start:
+            raise RuntimeError('nothing to restart: this daemon has not started a game yet')
+        if which == 'ctw':
+            import ctw
+            _tribe, nation = ctw.nation_tribe(nation or 'Americans')     # a wrong name fails here, at once
+        summary = None
+        if which == 'battle':
+            import battle
+            _sets, summary = battle.overrides(setup, battle.catalog())  # a wrong setting fails here, at once
+        self.busy = which
+
+        def work():
+            try:
+                if which == 'end':
+                    run = self.game.run.name if self.game and self.game.run else '?'
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'end',
+                                                       'text': 'Pressed End game: the game is stopped and closed '
+                                                               '(run %s). Do not start another unless asked.' % run}})
+                    rep = self.handle({'op': 'stop', 'args': {'_source': 'viewer'}})
+                elif which == 'ctw':
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'ctw',
+                                                       'text': 'Pressed Start a New CtW Game: a new Conquer the '
+                                                               'World campaign as %s is starting (any running '
+                                                               'game is closed). Wait for it (rvdbg status, then '
+                                                               'state), then play the campaign.' % (   # app mode
+                                                                   'a random nation' if nation == 'Random'
+                                                                   else 'the ' + nation)}})
+                    rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation}})
+                elif which == 'battle':
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'battle',
+                                                       'text': 'Pressed Start a New Battle: a new match is starting '
+                                                               '(any running game is closed): %s. Wait for it '
+                                                               '(rvdbg status, then state), then play the match.'
+                                                               % summary['text']}})     # app mode
+                    rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
+                else:
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'restart',
+                                                       'text': 'Pressed Restart game: the same match is starting '
+                                                               'again from the beginning. Wait for it (rvdbg '
+                                                               'status), then carry on from the start.'}})  # app mode
+                    rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
+                if not rep.get('ok'):
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': which,
+                                                       'text': '%s failed: %s' % (
+                                                           BUTTON_NAMES[which], rep.get('error'))}})
+            finally:
+                self.busy = None
+
+        threading.Thread(target=work, name='viewer-' + which, daemon=True).start()
+        return {'started': which}
+
+    @_lifecycle
+    def op_restore(self, kill=False):
+        if self.game and self.game.owned and self.game.needs_stop():
+            raise RuntimeError('this daemon\'s game is not stopped yet; "stop" restores its settings')
+        lines = []
+        info = Backup.marker_info(MARKER)
+        pid = (info or {}).get('pid')
+        if kill and pid and winproc.game_running(pid):
+            winproc.kill(pid)
+            winproc.wait_exit(pid, 10)
+            lines.append('ended the game left by run %s (pid %d)' % (info.get('run'), pid))
+        done = Backup.recover(MARKER, is_running=winproc.game_running)
+        lines.append('restored: ' + (', '.join(done) if done else 'nothing to restore'))
+        return {'restored': done, 'lines': lines}
+
+    @_lifecycle
+    def op_shutdown(self):
+        self.exiting = True
+        out = {'lines': ['daemon exiting']}
+        if self.game and self.game.needs_stop():
+            r = self.game.stop('daemon shutdown')
+            out['lines'].insert(0, 'stopped the game; run %s' % r.get('run'))
+        threading.Thread(target=self._exit_soon, daemon=True).start()
+        return out
+
+    def _exit_soon(self):
+        time.sleep(0.3)
+        if self.server:
+            self.server.shutdown()
+
+    def op_wait(self, frame=None, playing=False, menu=False, timeout=60):
+        g = self._game()
+        cond = {'frame': int(frame)} if frame is not None else {'playing': True} if playing else \
+            {'menu': True} if menu else {'pump': True}
+        r = g.job('wait', cond, int(timeout * 1000))
+        return dict(r, lines=['reached %s: frame %d, %s' % (cond, r['frame'], 'playing' if r['playing'] else 'not playing')])
+
+    def op_window(self, action):
+        g = self._game()
+        w = winproc.main_window(g.pid)
+        if not w:
+            raise RuntimeError('the game has no visible window')
+        ok = winproc.place(w[0], action)
+        if action == 'front':
+            g.altered.append('window brought to the front')
+        return {'ok': ok, 'lines': ['window %s: %s' % (action, 'done' if ok else 'refused by Windows')]}
+
+    # -- reading --------------------------------------------------------------------------------
+    def op_get(self, path, max=20):
+        g = self._game()
+        ctx = g.ctx()
+        return {'lines': format_value(ctx, evaluate(ctx, path), max_lines=max)}
+
+    op_dump = op_get
+
+    def op_members(self, cls, max=60):
+        t = self.types()
+        lay = t.cls(cls)
+        lines = ['%s: size 0x%X, %d members%s' % (lay.name, lay.size, len(lay.members),
+                                                    ', bases ' + ', '.join('%s@+0x%X' % (b, o) for o, b in lay.bases)
+                                                    if lay.bases else '')]
+        flat = t.flat_members(cls)
+        for off, name, mt, owner in flat[:max]:
+            lines.append('  +0x%-5X %-30s %s%s' % (off, name, mt.name, '  (%s)' % owner if owner else ''))
+        if len(flat) > max:
+            lines.append('  (+%d more; --max to raise)' % (len(flat) - max))
+        return {'lines': lines}
+
+    def op_find_class(self, rx, max=40):
+        hits, n = self.types().find(rx, max)
+        return {'lines': ['%d classes match' % n] + ['  %-50s size 0x%X' % h for h in hits]}
+
+    def op_sym(self, name, max=20):
+        try:
+            va = self.sym.addr(name)
+            lines = ['%s = 0x%X' % (self.sym.name_at(va), va)]
+            sig = self.sym.signature(name)
+            if sig:
+                lines.append('  ' + sig.text)
+            else:
+                dt = self.sym.data_type_text(name)
+                if dt:
+                    lines.append('  type: ' + dt)
+            return {'va': va, 'lines': lines}
+        except KeyError:
+            hits, n = self.sym.search(name, max)
+            if not n:
+                raise
+            return {'lines': ['%d symbols match' % n] + ['  0x%08X %s %s' % (va, 'f' if f else ' ', sh)
+                                                         for va, f, _mg, sh in hits]}
+
+    # -- console --------------------------------------------------------------------------------
+    def op_console(self, line, allow_sim=False, timeout=10):
+        g = self._game()
+        st = g.rpc.status()
+        ok, why = console_allowed(line, st['mp'], allow_sim)
+        if not ok:
+            raise RuntimeError(why)
+        if allow_sim and line.split()[0].lower() not in ('?',):
+            g.altered.append('console: ' + line)
+        r = g.job('console', {'line': line}, int(timeout * 1000))
+        lines = r['lines'] or ['(no console output; parse_cmd returned %s)' % r['ret']]
+        return {'ret': r['ret'], 'frame': r['frame'], 'lines': lines}
+
+    # -- hooks ----------------------------------------------------------------------------------
+    def _resolve_fn(self, fn):
+        va = self.sym.addr(fn)
+        return va, self.sym.signature(fn)
+
+    def op_trace(self, fn, n=20, seconds=10, args=True, ret=False):
+        g = self._game()
+        va, sig = self._resolve_fn(fn)
+        spec, params = trace_spec(sig, self.types())
+        if not args:
+            spec['nargs'], params, spec['strs'] = 0, [], {}
+        spec.update({'n': int(n), 'ms': int(seconds * 1000), 'ret': bool(ret)})
+        self.hook_seq += 1
+        hid = 'h%d' % self.hook_seq
+        _evs, start_idx = g.events_since(0)
+        g.rpc.hook(hid, va, spec)
+        done = g.wait_event(lambda e: e.get('type') == 'hook-done' and e.get('id') == hid, seconds + 5)
+        evs, _ = g.events_since(start_idx, ('hook',))
+        evs = [e for e in evs if e.get('id') == hid]
+        lines = ['%s @0x%X: %d calls seen, %d shown (%s)' % (
+            self.sym.name_at(va), va, done['calls'] if done else -1, len(evs), done['why'] if done else 'no end event')]
+        for e in evs:
+            lines.append(self._fmt_call(e, sig, params))
+        return {'id': hid, 'calls': done['calls'] if done else None, 'events': evs, 'lines': lines}
+
+    def _fmt_call(self, e, sig, params):
+        caller = e.get('caller')
+        cs = self.sym.name_at(caller) if isinstance(caller, int) else str(caller)
+        parts = []
+        if 'ecx' in e:
+            parts.append('this=%s' % e['ecx'])
+        strs = e.get('strs') or {}
+        for text, t, slot in params:
+            words = e['args'][slot:slot + 2]
+            if not words:
+                break
+            v = decode_arg(t, words)
+            s = strs.get(str(slot))
+            parts.append(v + (' "%s"' % s if s is not None else ''))
+        out = '#%d f%d (%s)' % (e['i'], e.get('frame', -1), ', '.join(parts))
+        if 'ret' in e:
+            out += ' -> %s' % e['ret']
+        return out + '  from ' + cs
+
+    def op_count(self, fns, seconds=5):
+        g = self._game()
+        ids = {}
+        f0 = g.rpc.status()['frames']
+        for fn in fns:
+            va, _sig = self._resolve_fn(fn)
+            self.hook_seq += 1
+            hid = 'c%d' % self.hook_seq
+            g.rpc.hook(hid, va, {'count': True, 'ms': int(seconds * 1000)})
+            ids[hid] = (fn, va)
+        time.sleep(seconds + 0.3)
+        counts = g.rpc.hookcounts()
+        frames = g.rpc.status()['frames'] - f0
+        g.rpc.unhook('all')
+        lines = ['%d sim frames in %.1f s' % (frames, seconds)]
+        out = {}
+        for hid, (fn, va) in ids.items():
+            c = counts.get(hid, {}).get('calls', 0)
+            out[fn] = c
+            lines.append('  %-40s %8d calls%s' % (self.sym.name_at(va), c,
+                                                  ('  %.2f per frame' % (c / frames)) if frames else ''))
+        return {'counts': out, 'frames': frames, 'lines': lines}
+
+    def op_hooks(self):
+        g = self._game()
+        c = g.rpc.hookcounts()
+        live = {k: v for k, v in c.items() if not v['done']}
+        return {'hooks': c, 'lines': ['%d active hooks' % len(live)] + ['  %s: %d calls' % (k, v['calls'])
+                                                                      for k, v in live.items()]}
+
+    def op_unhook(self, id='all'):
+        n = self._game().rpc.unhook(id)
+        return {'lines': ['removed %d hook(s)' % n]}
+
+    # -- logs -----------------------------------------------------------------------------------
+    def op_log(self, grep=None, tail=20, console=False):
+        if not self.game:
+            raise RuntimeError('no game this session')
+        kinds = ('console',) if console else ('log', 'agent-error', 'detached')
+        evs, _ = self.game.events_since(0, kinds)
+        evs = [e for e in evs if e['type'] != 'log' or (e.get('text') or '').strip()]   # bare newlines
+        if grep:
+            r = re.compile(grep, re.I)
+            evs = [e for e in evs if r.search(e.get('text', '') or '')]
+        sel = evs[-int(tail):] if tail else evs
+        lines = ['%d %s lines%s' % (len(evs), 'console' if console else 'debug-output',
+                                    ', last %d:' % len(sel) if len(sel) < len(evs) else ':')]
+        for e in sel:
+            if e['type'] == 'detached':
+                lines.append('  [detached: %s %s]' % (e.get('reason'), e.get('crash') or ''))
+            elif e['type'] == 'agent-error':
+                lines.append('  [agent error] ' + e.get('text', ''))
+            else:
+                text = ' '.join((e.get('text') or '').split())          # one line per entry
+                lines.append('  f%s %s' % (e.get('frame', '?'), text[:200] + (' [...]' if len(text) > 200 else '')))
+        return {'lines': lines}
+
+    # -- writes (opt-in) ------------------------------------------------------------------------
+    def op_set(self, path, value, allow_write=False):
+        if not allow_write:
+            raise RuntimeError('set changes game memory; pass --allow-write (the run is then marked altered)')
+        g = self._game()
+        if g.rpc.status().get('mp'):
+            raise RuntimeError('refused: this is a multiplayer game (a memory write on one machine desyncs the others)')
+        ctx = g.ctx()
+        v = evaluate(ctx, path)
+        t = v.t
+        if t.kind == 'float':
+            raw = struct.pack('<f' if t.size == 4 else '<d', float(value))
+        elif t.kind in ('int', 'uint', 'char', 'bool', 'enum', 'wchar', 'ptr'):
+            n = int(value, 0) if isinstance(value, str) else int(value)
+            raw = (n & ((1 << (8 * t.size)) - 1)).to_bytes(t.size, 'little')
+        else:
+            raise ValueError('set handles numbers and pointers; %s is %s' % (path, t.name))
+        old = format_value(ctx, v)[0]
+        g.job('write', {'addr': v.addr, 'hex': raw.hex()}, 10000)
+        g.altered.append('set %s = %s' % (path, value))
+        return {'lines': ['before: ' + old, 'after:  ' + format_value(ctx, v)[0]]}
+
+    def op_call(self, fn, values=None, allow_write=False):
+        if not allow_write:
+            raise RuntimeError('call runs game code; pass --allow-write (the run is then marked altered)')
+        g = self._game()
+        if g.rpc.status().get('mp'):
+            raise RuntimeError('refused: this is a multiplayer game (game code run on one machine desyncs the others)')
+        va, sig = self._resolve_fn(fn)
+        if not sig:
+            raise ValueError('no signature for %s; call needs a C++ function from the map' % fn)
+        t = self.types()
+        types, vals = [], []
+        given = list(values or [])
+        if sig.conv in ('thiscall',) and not sig.static:
+            types.append('pointer')
+            vals.append(given.pop(0) if given else '0')
+        for p in sig.params:
+            ti = t.from_text(p)
+            if not given:
+                raise ValueError('%s needs %d argument(s): %s' % (fn, len(sig.params), ', '.join(sig.params)))
+            gv = given.pop(0)
+            if ti.kind == 'float':
+                types.append('float' if ti.size == 4 else 'double')
+                vals.append(float(gv))
+            elif ti.kind in ('ptr', 'ref'):
+                types.append('pointer')
+                vals.append(gv)
+            else:
+                types.append('int' if ti.size <= 4 else 'int64')
+                vals.append(int(gv, 0))
+        rt = t.from_text(sig.ret)
+        ret = 'void' if rt.kind == 'void' else 'float' if rt.kind == 'float' and rt.size == 4 else \
+            'double' if rt.kind == 'float' else 'pointer' if rt.kind in ('ptr', 'ref') else 'int'
+        conv = {'thiscall': 'thiscall', 'stdcall': 'stdcall', 'fastcall': 'fastcall'}.get(sig.conv, 'mscdecl')
+        r = g.job('call', {'va': va, 'types': types, 'values': vals, 'ret': ret, 'conv': conv}, 10000)
+        g.altered.append('call %s(%s)' % (fn, ', '.join(map(str, vals))))
+        return {'ret': r['ret'], 'lines': ['%s -> %s' % (sig.text, r['ret'])]}
+
+
+# -- server ---------------------------------------------------------------------------------------
+class _Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        for raw in self.rfile:
+            try:
+                req = json.loads(raw.decode('utf-8'))
+            except ValueError:
+                rep = {'ok': False, 'error': 'bad request'}
+            else:
+                rep = self.server.daemon_obj.handle(req)
+            self.wfile.write((json.dumps(rep) + '\n').encode('utf-8'))
+            self.wfile.flush()
+
+
+class _Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+
+def _idle_watch(d):
+    while True:
+        time.sleep(30)
+        if time.time() - d.last > IDLE_S:
+            d.exiting = True
+            try:
+                with d.life:
+                    if d.game and d.game.needs_stop():
+                        d.game.stop('idle timeout')
+            finally:
+                d.server.shutdown()
+            return
+
+
+def _single_instance():
+    """A named mutex: the second daemon started at the same moment sees it and exits."""
+    import ctypes
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    h = k32.CreateMutexW(None, False, appmode.MUTEX)    # app mode: Local\rvdbg-daemon
+    if not h or ctypes.get_last_error() == 183:          # ERROR_ALREADY_EXISTS
+        return None
+    return h
+
+
+def _write_port_file(path, port, http_port):     # app mode
+    """The port file: port, http_port (the viewer's; 0 without one), pid and version. Written whole, so a
+    reader (the host, a client) never sees half of it."""
+    part = path.with_name(path.name + '.part')
+    part.write_text(json.dumps({'port': port, 'http_port': http_port, 'pid': os.getpid(), 'version': VERSION}),
+                    encoding='utf-8')
+    os.replace(part, path)
+
+
+def serve():
+    TMP.mkdir(parents=True, exist_ok=True)
+    mutex = _single_instance()
+    if mutex is None:
+        print('another rvdbg engine is running; exiting', file=sys.stderr)    # app mode
+        return
+    appmode.use_state_tmp()     # app mode: Frida's temporary files in <state>\tmp, old ones deleted
+    d = Daemon()
+    try:
+        from viewer import ViewerServer
+        d.viewer = ViewerServer(d).start()
+        VIEWER_FILE.write_text(json.dumps({'url': d.viewer.url, 'port': d.viewer.port, 'pid': os.getpid()}),
+                               encoding='utf-8')
+    except Exception as e:      # the debugger works without its viewer
+        print('viewer not started: %s' % e, file=sys.stderr)
+    srv = _Server(('127.0.0.1', 0), _Handler)
+    srv.daemon_obj = d
+    d.server = srv
+    _write_port_file(PORT_FILE, srv.server_address[1], d.viewer.port if d.viewer else 0)    # app mode
+    threading.Thread(target=_idle_watch, args=(d,), daemon=True).start()
+    try:
+        srv.serve_forever(poll_interval=0.5)
+    finally:
+        try:
+            with d.life:
+                if d.game and d.game.needs_stop():
+                    d.game.stop('daemon exit')
+        finally:
+            try:
+                info = json.loads(PORT_FILE.read_text(encoding='utf-8'))
+                if info.get('pid') == os.getpid():
+                    PORT_FILE.unlink()
+            except (OSError, ValueError):
+                pass
+
+
+if __name__ == '__main__':
+    serve()

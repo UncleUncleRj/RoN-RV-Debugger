@@ -1,0 +1,205 @@
+"""The players roster (state and the viewer) and start's solo option, against fake game memory."""
+import struct
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+from common import MAP, PDB  # noqa: E402
+from daemon import Daemon  # noqa: E402
+from pdbtypes import PdbTypes  # noqa: E402
+import play  # noqa: E402
+from play import (AGE_KEY, LEADER_BLOCK, LEADERS_VA, LEAD_CITIES, LEAD_COUNTS, MIL_FIRST, MIL_TYPES,  # noqa: E402
+                  RATE_KEY, TECH_KEY, TREASURY_KEY, UNITTYPES_REF)
+from rondbg import build_parser, to_request  # noqa: E402
+from symbols import Symbols  # noqa: E402
+from viewer import ViewerServer  # noqa: E402
+
+S = Symbols.load(MAP)
+P = PdbTypes.load(PDB)
+
+
+class Memory:
+    """Sparse memory: reads inside one region succeed, others raise MemoryError like Game.read."""
+    def __init__(self):
+        self.regions = []
+
+    def put(self, addr, data):
+        self.regions.append((addr, bytes(data)))
+
+    def read(self, addr, n):
+        for a, d in self.regions:
+            if a <= addr and addr + n <= a + len(d):
+                return d[addr - a:addr - a + n]
+        raise MemoryError('unreadable 0x%X' % addr)
+
+
+def match_memory():
+    """Leader 0: a human Chinese player (tribe 2) in the Medieval Age with 3 cities, 9 military units
+    (7 + 2; the 5 of the civilian type 0 do not count) and Library lines 1, 2, 3, 0. Leader 1 has no player."""
+    m = Memory()
+    head = bytearray(LEAD_CITIES + 4)
+    struct.pack_into('<I', head, 0, 0x5)                 # exists, human
+    struct.pack_into('<I', head, 0xC, 2)                 # tribe
+    struct.pack_into('<i', head, LEAD_CITIES, 3)
+    m.put(LEADERS_VA, head)
+    m.put(LEADERS_VA + LEADER_BLOCK, struct.pack('<I', 0x100000))
+    counts = [0] * MIL_TYPES
+    counts[0], counts[1], counts[2] = 5, 7, 2
+    m.put(LEADERS_VA + LEAD_COUNTS, struct.pack('<%dH' % MIL_TYPES, *counts))
+    blk = bytearray(0xF8)
+    struct.pack_into('<I', blk, 0, 500 ^ TREASURY_KEY)
+    struct.pack_into('<I', blk, 4, (-3 & 0xFFFFFFFF) ^ TREASURY_KEY)
+    for r in range(2, 6):
+        struct.pack_into('<I', blk, 4 * r, 0 ^ TREASURY_KEY)
+    struct.pack_into('<I', blk, 0x64, (40 * 16) ^ RATE_KEY)
+    for r in range(1, 6):
+        struct.pack_into('<I', blk, 0x64 + 4 * r, 0 ^ RATE_KEY)
+    struct.pack_into('<I', blk, 0xDC, 2 ^ AGE_KEY)
+    for i, v in enumerate((1, 2, 3, 0)):
+        struct.pack_into('<I', blk, 0xE8 + 4 * i, v ^ TECH_KEY)
+    m.put(0x100000, blk)
+    m.put(LEADERS_VA + play.LEADER_BYTES, bytes(LEAD_CITIES + 4))   # leader 1: flags 0
+    # the unit-type list: entry 50 + i is type i of the military walk; type 0 is civilian (category 5)
+    m.put(UNITTYPES_REF, struct.pack('<I', 0x200000))
+    m.put(0x200000 + 0x10, struct.pack('<I', 0x300000))
+    m.put(0x300000 + 4 * MIL_FIRST, struct.pack('<%dI' % MIL_TYPES, *[0x500000 + 0x20 * i for i in range(MIL_TYPES)]))
+    for i in range(MIL_TYPES):
+        m.put(0x500000 + 0x20 * i + 0x14, struct.pack('<i', 5 if i == 0 else 1))
+    return m
+
+
+class FakeGame:
+    def __init__(self, mem):
+        self.read = mem.read
+        self.base = 0x400000
+        self.pid = 7
+        self.run = 'run-1'
+
+    def ctx(self):
+        return None         # the setup's player slots are then unreadable: names stay None
+
+
+class PlayersTest(unittest.TestCase):
+    def test_players_from_memory(self):
+        d = Daemon(sym=S, types=P)
+        with mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            out = d.players(FakeGame(match_memory()))
+        self.assertEqual(len(out), 1)
+        p = out[0]
+        self.assertEqual((p['player'], p['nation'], p['human'], p['defeated'], p['age']),
+                         (1, 'Chinese', True, False, 'Medieval'))
+        self.assertEqual((p['cities'], p['military']), (3, 9))
+        self.assertEqual(p['techs'], {'military': 1, 'civic': 2, 'commerce': 3, 'science': 0})
+        self.assertEqual((p['treasury']['food'], p['treasury']['timber'], p['rate']['food']), (500, -3, 40))
+        self.assertIsNone(p['name'])
+
+
+class SoloTest(unittest.TestCase):
+    def start(self, args, keep=None):
+        d = Daemon(sym=S, types=P)
+        if keep is not None:
+            keep.append(d)
+        seen = {}
+
+        class G:
+            run = None
+            pid = 1
+
+            def start(self, **kw):
+                seen.update(kw)
+                return {'pid': 1, 'attempts': []}
+
+            def needs_stop(self):
+                return False
+        d.new_game = G
+        return d.handle({'op': 'start', 'args': args}), seen
+
+    def test_solo_sets_one_player(self):
+        keep = []
+        rep, seen = self.start({'solo': True}, keep)
+        self.assertTrue(rep['ok'], rep)
+        self.assertTrue(seen['autostart_on'])
+        self.assertEqual(seen['overrides'], {'numberofplayers': '0', 'PLAYER0_NAME': 'Agent Smith'})
+        self.assertTrue(keep[0].last_start['autostart'])      # restart replays it as a match, not the menus
+        self.assertTrue(keep[0].last_start['solo'])
+
+    def test_solo_refuses_another_player_count(self):
+        rep, seen = self.start({'solo': True, 'set': ['numberofplayers=2']})
+        self.assertFalse(rep['ok'])
+        self.assertIn('numberofplayers=0', rep['error'])
+        self.assertEqual(seen, {})
+
+    def test_agent_name_default_and_override(self):
+        _rep, seen = self.start({'autostart': True})
+        self.assertEqual(seen['overrides'], {'PLAYER0_NAME': 'Agent Smith'})
+        _rep, seen = self.start({'autostart': True, 'set': ['player0_name=Neo']})
+        self.assertEqual(seen['overrides'], {'player0_name': 'Neo'})
+        _rep, seen = self.start({})                     # menus, no match: nothing written
+        self.assertEqual(seen['overrides'], {})
+
+    def test_cli(self):
+        op, args, _t = to_request(build_parser().parse_args(['start', '--solo']))
+        self.assertEqual((op, args['solo']), ('start', True))
+
+
+class SnapshotTest(unittest.TestCase):
+    def test_snapshot_carries_players_only_in_a_solo_match(self):
+        class G:
+            rpc = True
+            mp = False
+
+            def alive(self):
+                return True
+
+            def status(self):
+                return {'playing': True, 'mp': self.mp, 'frame': 30}
+
+        class D:
+            hub = inbox = busy = last_start = None
+            streams = 0
+            game = G()
+
+            def capture_status(self):
+                return None
+
+            def players(self, g, shared=False):
+                return [{'player': 1, 'shared': shared}]
+        v = ViewerServer.__new__(ViewerServer)
+        v.daemon, v.port = D(), 1
+        self.assertEqual(v.snapshot()['players'], [{'player': 1, 'shared': False}])
+        self.assertFalse(v.snapshot()['online'])
+        D.last_start = {'autostart': True}
+        self.assertTrue(v.snapshot()['can_restart'])
+        D.online = True                                     # online mode: the shared view, no restart
+        snap = v.snapshot()
+        self.assertTrue(snap['online'])
+        self.assertEqual(snap['players'], [{'player': 1, 'shared': True}])
+        self.assertFalse(snap['can_restart'])
+        D.online = False
+        D.game.mp = True
+        self.assertEqual(v.snapshot()['players'], [{'player': 1, 'shared': True}])   # multiplayer: shared only
+
+
+class SharedViewTest(unittest.TestCase):
+    """In multiplayer the strip shows what the game shows every player (name, nation, age in the Diplomacy
+    window, score in the score list); resources, army and research only for our own seat."""
+
+    def test_others_keep_only_shared_fields(self):
+        me = {'player': 1, 'leader': 0, 'name': 'Agent Smith', 'nation': 'Germans', 'human': True, 'you': True,
+              'defeated': False, 'age': 'Modern', 'age_index': 6, 'score': 900, 'treasury': {'food': 5},
+              'rate': {'food': 1}, 'cities': 2, 'military': 40, 'techs': {'military': 3}}
+        them = dict(me, player=2, leader=1, name='Spoodermen', nation='Americans', you=False, score=15000)
+        rows = play.shared_view([me, them])
+        self.assertEqual(rows[0], me)                                   # our own seat: everything
+        self.assertEqual(set(rows[1]), {'player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age',
+                                        'age_index', 'score', 'shared'})
+        self.assertTrue(rows[1]['shared'])
+        self.assertEqual(rows[1]['score'], 15000)
+        self.assertNotIn('shared', rows[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

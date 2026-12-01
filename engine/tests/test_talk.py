@@ -1,0 +1,269 @@
+"""Talking with the agent (inbox, viewer routes), the match controls, and the play helpers added with them:
+key names, interface changes after input, zoom rectangles, the crop request."""
+import json
+import sys
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+from common import MAP, PDB  # noqa: E402
+from daemon import Daemon  # noqa: E402
+from framebuf import FrameReader  # noqa: E402
+from pdbtypes import PdbTypes  # noqa: E402
+from play import PlayOps, key_text  # noqa: E402
+from rondbg import format_reply  # noqa: E402
+from symbols import Symbols  # noqa: E402
+from talk import Inbox, message_lines  # noqa: E402
+from viewer import ViewerServer  # noqa: E402
+
+S = Symbols.load(MAP)
+P = PdbTypes.load(PDB)
+
+
+class InboxTest(unittest.TestCase):
+    def test_post_take_peek(self):
+        box = Inbox()
+        box.post('  Build   a church ', frame=150)
+        self.assertEqual([m['text'] for m in box.unread()], ['Build a church'])
+        got = box.take()
+        self.assertEqual(got[0]['frame'], 150)
+        self.assertEqual(box.take(), [])
+        self.assertRaises(ValueError, box.post, '   ')
+
+    def test_wait_wakes_on_a_message(self):
+        box = Inbox()
+        threading.Timer(0.2, lambda: box.post('Press Esc')).start()
+        t0 = time.time()
+        got = box.take(wait=5)
+        self.assertEqual(got[0]['text'], 'Press Esc')
+        self.assertLess(time.time() - t0, 3)
+        self.assertEqual(box.take(wait=0.1), [])
+
+    def test_lines(self):
+        lines = message_lines([{'kind': 'say', 'text': 'hi', 'frame': 900}, {'kind': 'end', 'text': 'x', 'frame': None}])
+        self.assertEqual(lines[0], 'MESSAGE FROM THE USER (viewer, game time 1:00): hi')
+        self.assertTrue(lines[1].startswith('THE USER ENDED THE GAME (viewer)'))
+
+
+class DaemonTalkTest(unittest.TestCase):
+    def test_messages_reach_the_agent_once(self):
+        d = Daemon(sym=S, types=P)
+        rep = d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Build a church'}})
+        self.assertTrue(rep['ok'])
+        self.assertNotIn('messages', rep)               # the viewer's own request does not take it
+        rep = d.handle({'op': 'status'})
+        self.assertEqual(rep['messages'], ['MESSAGE FROM THE USER #1 (viewer): Build a church'])
+        # delivered once; until the agent replies, a reminder names it by number (not the text again)
+        self.assertEqual(d.handle({'op': 'status'})['messages'], ['Please respond to message #1 (reply --to 1)'])
+        self.assertNotIn('messages', d.handle({'op': 'reply', 'args': {'text': 'On it'}}))
+        self.assertNotIn('messages', d.handle({'op': 'status'}))
+        out = format_reply({'ok': False, 'error': 'boom', 'messages': ['M']})
+        self.assertEqual(out, ['error: boom', 'M'])
+
+    def test_buttons_need_no_answer(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'pause', 'text': 'Pressed Pause'}})
+        self.assertEqual(len(d.handle({'op': 'status'})['messages']), 1)
+        self.assertNotIn('messages', d.handle({'op': 'status'}))
+
+    def test_reply_to_one_message(self):
+        d = Daemon(sym=S, types=P)
+        for t in ('Scout the east', 'Build a farm'):
+            d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': t}})
+        d.handle({'op': 'status'})                       # both delivered
+        self.assertIn('messages #1, #2', d.handle({'op': 'status'})['messages'][0])
+        rep = d.handle({'op': 'reply', 'args': {'text': 'Scouting', 'to': '#1'}})
+        self.assertEqual(rep['data']['answered'], [1])
+        self.assertIn('still to answer: #2', rep['data']['lines'])
+        self.assertEqual(d.handle({'op': 'status'})['messages'], ['Please respond to message #2 (reply --to 2)'])
+        self.assertFalse(d.handle({'op': 'reply', 'args': {'text': 'x', 'to': '7'}})['ok'])
+        d.handle({'op': 'reply', 'args': {'text': 'Farm going up', 'to': [2]}})
+        self.assertEqual(d.inbox.pending(), [])
+
+    def test_inbox_takes_without_an_echo(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Scout the east'}})
+        rep = d.handle({'op': 'inbox'})                  # delivered here: no reminder in the same reply
+        self.assertEqual(len(rep['data']['messages']), 1)
+        self.assertNotIn('messages', rep)
+        self.assertIn('Please respond to message #1', d.handle({'op': 'inbox'})['messages'][0])
+        self.assertEqual(len(d.inbox.pending()), 1)
+        d.handle({'op': 'reply', 'args': {'text': 'Sending the Scout'}})
+        self.assertEqual(d.inbox.pending(), [])
+
+    def test_inbox_op_and_reply(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Press Esc'}})
+        rep = d.handle({'op': 'inbox', 'args': {'peek': True}})
+        self.assertEqual(len(rep['data']['messages']), 1)
+        rep = d.handle({'op': 'inbox'})
+        self.assertIn('Press Esc', rep['data']['lines'][0])
+        self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
+        rep = d.handle({'op': 'reply', 'args': {'text': 'On it'}})
+        self.assertTrue(rep['ok'])
+        self.assertEqual(d.actions.last['op'], 'reply')
+
+    def test_restart_and_buttons_need_a_game(self):
+        d = Daemon(sym=S, types=P)
+        rep = d.handle({'op': 'restart'})
+        self.assertFalse(rep['ok'])
+        self.assertIn('nothing to restart', rep['error'])
+        self.assertRaises(RuntimeError, d.viewer_button, 'end')
+        self.assertRaises(ValueError, d.viewer_button, 'nope')
+
+
+class ViewerRoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.d = Daemon(sym=S, types=P)
+        self.v = ViewerServer(self.d, port=5300).start()
+
+    def tearDown(self):
+        self.v.stop()
+
+    def post(self, path, body=b'', headers=None):
+        url = 'http://127.0.0.1:%d%s' % (self.v.port, path)
+        req = urllib.request.Request(url, data=body, method='POST',
+                                     headers=dict({'Content-Type': 'application/json'}, **(headers or {})))
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read() or b'null')
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_say(self):
+        code, d = self.post('/api/say', json.dumps({'text': 'Build a church'}).encode())
+        self.assertEqual((code, d['id']), (200, 1))
+        self.assertEqual(self.d.inbox.unread()[0]['text'], 'Build a church')
+        self.assertEqual(self.d.actions.last['op'], 'say')
+        code, d = self.post('/api/say', json.dumps({'text': ''}).encode())
+        self.assertIn('error', d)
+
+    def test_refusals(self):
+        self.assertEqual(self.post('/api/say', b'{}', {'Origin': 'https://evil.example'})[0], 403)
+        self.assertEqual(self.post('/api/say', b'x' * 9000)[0], 413)
+        self.assertEqual(self.post('/api/say', b'not json')[0], 400)
+        code, d = self.post('/api/end')
+        self.assertEqual(code, 200)
+        self.assertIn('no game', d['error'])
+        self.assertEqual(self.post('/api/other')[0], 404)
+
+    def test_play_mode_switch(self):
+        self.assertEqual(self.v.snapshot()['play_mode'], 'wire')
+        code, d = self.post('/api/playmode', json.dumps({'mode': 'lmh'}).encode())
+        self.assertEqual((code, d['play_mode']), (200, 'lmh'))
+        self.assertEqual(self.v.snapshot()['play_mode'], 'lmh')
+        self.assertEqual(self.d.inbox.unread()[0]['kind'], 'playmode')
+        code, d = self.post('/api/playmode', json.dumps({'mode': 'turbo'}).encode())
+        self.assertIn('error', d)
+        self.assertEqual(self.post('/api/playmode', b'not json')[0], 400)
+        self.assertEqual(self.post('/api/playmode', b'{}', {'Origin': 'https://evil.example'})[0], 403)
+
+    def test_status_says_what_the_buttons_can_do(self):
+        snap = self.v.snapshot()
+        self.assertFalse(snap['can_restart'])
+        self.assertIsNone(snap['busy'])
+        self.assertEqual(snap['unread'], 0)
+
+
+class PlayHelpersTest(unittest.TestCase):
+    def test_key_text(self):
+        self.assertEqual(key_text(0x46), 'F')
+        self.assertEqual(key_text(0x10000 | 0xBE), 'Shift+.')
+        self.assertEqual(key_text(0x20000 | 0x40000 | 0x2D), 'Ctrl+Alt+Insert')
+        self.assertEqual(key_text(0x79), 'F10')
+        self.assertEqual(key_text(0, 1), 'Wheel Up')
+        self.assertEqual(key_text(0), '-')
+
+    def test_ui_changes(self):
+        base = {'mode': 0, 'selected': 1, 'ids': [5], 'camera': (100, 100), 'placing': None}
+        said, nothing = PlayOps.ui_changes('click', {'button': 'left'}, base, dict(base))
+        self.assertEqual(said, [])
+        self.assertIn('no change seen', nothing)
+        said, nothing = PlayOps.ui_changes('click', {'button': 'right'}, base, dict(base))
+        self.assertIsNone(nothing)                       # an order changes none of these
+        after = dict(base, mode=1, selected=3, ids=[5, 6, 7], camera=(400, 100), placing=0x1A1,
+                     placing_name='Farm')
+        said, nothing = PlayOps.ui_changes('key', {}, base, after)
+        text = ' | '.join(said)
+        for part in ('build menu', '1 -> 3', 'CAMERA MOVED', 'placing: Farm'):
+            self.assertIn(part, text)
+        self.assertEqual(PlayOps.ui_changes('click', {}, {'error': 'x'}, base), ([], None))
+
+    def test_still_placing_is_not_no_change(self):
+        # a Shift-click places a building and placement goes on: not "no change seen"
+        base = {'mode': 1, 'selected': 2, 'ids': [5, 6], 'camera': (100, 100), 'placing': 0x1A1}
+        after = dict(base, placing_name='Farm')
+        said, nothing = PlayOps.ui_changes('click', {'button': 'left', 'shift': True}, base, after)
+        self.assertEqual(said, [])
+        self.assertNotIn('no change seen', nothing)
+        self.assertIn('still placing Farm', nothing)
+
+    def test_zoom_rect(self):
+        p = PlayOps()
+        self.assertEqual(p._zoom_rect('minimap', 1920, 1080), (316, 890, 340, 190))
+        self.assertEqual(p._zoom_rect('selection', 1920, 1080), (650, 910, 1270, 170))
+        self.assertEqual(p._zoom_rect('10, 20, 30, 40', 1920, 1080), (10, 20, 30, 40))
+        self.assertRaises(ValueError, p._zoom_rect, 'map', 1920, 1080)
+        self.assertRaises(ValueError, p._zoom_rect, '1,2,0,4', 1920, 1080)
+
+    def test_crop_request_fields(self):
+        r = FrameReader(name='Local\\rondbg-test-crop-%d' % time.time_ns())
+        try:
+            with self.assertRaises(TimeoutError):
+                r.request_png(0.05, crop=(316, 890, 340, 190))
+            h = r.header()
+            self.assertEqual((h['crop_x'], h['crop_y'], h['crop_w'], h['crop_h']), (316, 890, 340, 190))
+            with self.assertRaises(TimeoutError):
+                r.request_png(0.05)
+            self.assertEqual(r.header()['crop_w'], 0)    # a whole-picture screenshot clears it
+        finally:
+            r.close()
+
+
+class UserShotsTest(unittest.TestCase):
+    """The user's screenshots (the viewer's Save screenshot) go to their own folder; the agent's stay in the run."""
+
+    def make(self, tmp):
+        import types
+        d = Daemon(sym=S, types=P)
+        run = Path(tmp) / 'runs' / '2026-11-30-050'
+        run.mkdir(parents=True)
+        g = types.SimpleNamespace(run=run, rpc=True, alive=lambda: True, info={})
+        d.game = g
+        d._game = lambda: g
+        shot = types.SimpleNamespace(data=b'\x89PNG fake', game_frame=1234, width=1920, height=1080)
+        d.frames = lambda: types.SimpleNamespace(request_png=lambda t: shot)
+        d._need_capture = lambda r: None
+        return d, run
+
+    def test_viewer_shot_goes_to_user_folder(self):
+        import os
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            d, run = self.make(tmp)
+            user = Path(tmp) / 'Pictures' / 'rondbg'
+            with mock.patch.dict(os.environ, {'RVDBG_USER_SHOTS': str(user)}):     # app mode
+                r = d.op_screenshot(name='viewer', user=True)
+            p = Path(r['path'])
+            self.assertEqual(p.parent, user)
+            self.assertTrue(p.name.endswith('run 050 frame 1234.png'), p.name)
+            self.assertEqual(p.read_bytes(), b'\x89PNG fake')
+            self.assertFalse((run / 'shots').exists())          # nothing of it in the run folder
+
+    def test_agent_shot_stays_in_run(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            d, run = self.make(tmp)
+            r = d.op_screenshot(name='menu')
+            self.assertEqual(Path(r['path']).parent, run / 'shots')
+
+
+if __name__ == '__main__':
+    unittest.main()

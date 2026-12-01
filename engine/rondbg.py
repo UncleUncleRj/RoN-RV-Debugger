@@ -1,0 +1,405 @@
+"""rvdbg - RoN-RV-Debugger's command line for Rise of Nations (stock EE exe 0x6674863F); rondbg's CLI.
+
+  python -P -E engine/rondbg.py <command> [args]      (rvdbg.cmd in the agent's workspace runs this)
+
+Starts a background daemon on first use (port file <state>\\port.json). Prints at most --max lines
+(default 20); --json prints the raw reply.
+"""
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import HERE, PORT_FILE, TMP  # noqa: E402
+
+DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+
+
+def _connect(timeout=2.0):
+    try:
+        info = json.loads(PORT_FILE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    try:
+        return socket.create_connection(('127.0.0.1', info['port']), timeout=timeout)
+    except OSError:
+        return None
+
+
+def _daemon_pid():
+    try:
+        return int(json.loads(PORT_FILE.read_text(encoding='utf-8'))['pid'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def ensure_daemon(wait_s=60):
+    s = _connect()
+    if s:
+        return s
+    TMP.mkdir(parents=True, exist_ok=True)
+    log = open(TMP / 'daemon.log', 'ab')
+    subprocess.Popen([sys.executable, '-P', '-E', str(HERE / 'daemon.py')], cwd=str(HERE), stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=log, creationflags=DETACHED, close_fds=True)
+    end = time.time() + wait_s
+    while time.time() < end:
+        time.sleep(0.3)
+        s = _connect()
+        if s:
+            return s
+    raise SystemExit('error: the daemon did not start; see %s' % (TMP / 'daemon.log'))
+
+
+def request(op, args, timeout):
+    s = ensure_daemon()
+    s.settimeout(timeout)
+    s.sendall((json.dumps({'id': 1, 'op': op, 'args': args}) + '\n').encode('utf-8'))
+    buf = b''
+    try:
+        while not buf.endswith(b'\n'):
+            chunk = s.recv(1 << 16)
+            if not chunk:
+                break
+            buf += chunk
+    except socket.timeout:
+        raise SystemExit('error: no reply within %d s (the daemon may still be working; try "status")' % timeout)
+    finally:
+        s.close()
+    if not buf:
+        return {'ok': False, 'error': 'the daemon closed the connection'}
+    return json.loads(buf.decode('utf-8'))
+
+
+def format_reply(rep, max_lines=20):
+    """The reply's lines, then what the user wrote in the viewer meanwhile (never cut by --max)."""
+    msgs = list(rep.get('messages') or [])
+    if not rep.get('ok'):
+        out = ['error: ' + rep.get('error', '?')]
+        if rep.get('trace'):
+            out += rep['trace'].rstrip().splitlines()[-3:]
+        return out + msgs
+    lines = (rep.get('data') or {}).get('lines') or ['ok']
+    if len(lines) > max_lines:
+        lines = lines[:max_lines] + ['(+%d more lines; --max to raise)' % (len(lines) - max_lines)]
+    return lines + msgs
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
+    p.add_argument('--json', action='store_true', help='print the raw reply')
+    p.add_argument('--max', type=int, default=20, help='lines to print (default 20)')
+    sub = p.add_subparsers(dest='cmd', required=True)
+
+    a = sub.add_parser('start', help='start the stock game with test settings')
+    a.add_argument('--autostart', action='store_true', help='autostart.ini USEAUTOSTART=1 (a match, no menus)')
+    a.add_argument('--solo', action='store_true', help='a match with no opponent: you alone (implies --autostart)')
+    a.add_argument('--set', action='append', metavar='KEY=VALUE', help='autostart option override (repeatable)')
+    a.add_argument('--switch', action='append', metavar='WORD', help='command-line word for the game (repeatable)')
+    a.add_argument('--steam', action='store_true', help='let SteamAPI_Init run (default: kept out)')
+    a.add_argument('--loud', action='store_true', help='no quiet settings: own window mode, sound, focus')
+    a.add_argument('--logs', action='store_true', help='rise.ini AllowLogs=1; copy Logs\\ into the run folder')
+    a.add_argument('--reveal', action='store_true', help='rise2.ini StartReveal=1')
+    a.add_argument('--deadline', type=int, default=30, help='seconds before a windowless, idle start is a hang')
+    a.add_argument('--trace', action='append', metavar='FN', help='trace FN from the first instruction (repeatable)')
+    a.add_argument('--n', type=int, default=20, help='calls to record per --trace function')
+    a.add_argument('--unpause', action='store_true', help='once the match plays, unpause it if it starts paused')
+    a.add_argument('--loads', action='store_true',
+                   help='log every library load attempt from the first instruction ("log --grep ^load" reads them)')
+    a.add_argument('--visible', action='store_true', help='a normal (quiet) window instead of headless')
+    a.add_argument('--no-draw', action='store_true', help='headless without drawing (speed measurements)')
+    a.add_argument('--size', default='1920x1080', help='window and picture size, WxH (default 1920x1080)')
+    a.add_argument('--activation', choices=['pointer', 'patch'], default='pointer',
+                   help='how headless drawing is switched on (default pointer; patch is the automatic fallback)')
+    a.add_argument('--online', action='store_true',
+                   help='online multiplayer, sight only: Steam on, the main menu, then only pictures, panel, '
+                        'modal, keys and input (everything else refused)')
+    a = sub.add_parser('unpause', help='wait for the match, then unpause it if paused (console "pause")')
+    a.add_argument('--timeout', type=float, default=180)
+    a = sub.add_parser('results', help='calls recorded by start --trace')
+    a.add_argument('id', nargs='?')
+    a = sub.add_parser('attach', help='attach to a running game')
+    a.add_argument('pid', nargs='?', type=int)
+    for name, h in (('stop', 'stop the game, restore settings'), ('status', 'game state'),
+                    ('shutdown', 'stop the game and the daemon'), ('hooks', 'active hooks'),
+                    ('restart', 'stop and start the same match again (same settings, nations and map)'),
+                    ('pause', 'pause the match (time stops; clicks and keys still reach the interface)'),
+                    ('resume', 'let a paused match run'),
+                    ('panel', 'the command panel without a picture: interface mode, selection, buttons')):
+        sub.add_parser(name, help=h)
+    a = sub.add_parser('ctw', help='close any game, start a new Conquer the World campaign (The Entire World) '
+                       'through the menus, up to the strategic map')
+    a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
+    a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
+    a.add_argument('--who', type=int, help='player number (default yours)')
+    a.add_argument('--enemies', action='store_true', help="every other player's units too, seen or not")
+    a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
+    a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
+    a.add_argument('x', type=int)
+    a.add_argument('y', type=int)
+    a.add_argument('--ids', help='unit ids (default all your military units)')
+    a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
+    a.add_argument('--press', help='click a control: its number in the list, or its name or text')
+    a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
+    a = sub.add_parser('camera', help='move the view for the user watching (tiles), or follow units every 5 s')
+    a.add_argument('x', type=int, nargs='?')
+    a.add_argument('y', type=int, nargs='?')
+    a.add_argument('--unit', type=int, help='centre on this unit id of yours')
+    a.add_argument('--follow', help='army (your military units), off, or unit ids')
+    a.add_argument('--jump', action='store_true', help='jump instead of panning')
+    a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
+    a.add_argument('frames', nargs='?', type=int, default=15)
+    a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
+    a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
+    a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
+    a = sub.add_parser('reply', help="answer the user: the text appears in the viewer's feed")
+    a.add_argument('text')
+    a.add_argument('--to', help='the message number(s) this answers (12 or 12,14); default: every one read')
+    a = sub.add_parser('keys', help='list the hotkey rows (name, key, menu, selection) without pressing anything')
+    a.add_argument('word', nargs='?', help='part of a row name or its hotkey-screen name (farm, idle, wonder)')
+    a.add_argument('--mode', choices=['normal', 'build', 'script'], help='only the rows of one menu')
+    a = sub.add_parser('restore', help='restore settings left by a crash')
+    a.add_argument('--kill', action='store_true', help='first end a game an earlier run left running')
+    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump')
+    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump'])
+    a.add_argument('n', nargs='?', type=int)
+    a.add_argument('--timeout', type=float, default=60)
+    for name in ('get', 'dump'):
+        a = sub.add_parser(name, help='read a state path (game.frame, MiscAccess::console_win, va:0x..:Type)')
+        a.add_argument('path')
+    a = sub.add_parser('members', help='class layout from rise.pdb (no game needed)')
+    a.add_argument('cls')
+    a = sub.add_parser('find-class', help='classes whose name matches a regex')
+    a.add_argument('rx')
+    a = sub.add_parser('sym', help='a symbol by name (address, signature) or a regex search')
+    a.add_argument('name')
+    a = sub.add_parser('console', help='run a developer-console line')
+    a.add_argument('line')
+    a.add_argument('--allow-sim', action='store_true', help='allow commands that change the game')
+    a.add_argument('--timeout', type=float, default=10)
+    a = sub.add_parser('trace', help='log calls of a function')
+    a.add_argument('fn')
+    a.add_argument('--n', type=int, default=20)
+    a.add_argument('--for', dest='seconds', type=float, default=10)
+    a.add_argument('--ret', action='store_true', help='also log the return value')
+    a.add_argument('--no-args', action='store_true')
+    a = sub.add_parser('count', help='count calls of functions')
+    a.add_argument('fns', nargs='+')
+    a.add_argument('--for', dest='seconds', type=float, default=5)
+    a = sub.add_parser('unhook', help='remove a hook (id) or all')
+    a.add_argument('id', nargs='?', default='all')
+    a = sub.add_parser('log', help='captured OutputDebugString lines (or --console replies)')
+    a.add_argument('--grep')
+    a.add_argument('--tail', type=int, default=20)
+    a.add_argument('--console', action='store_true')
+    a = sub.add_parser('set', help='write a number to a state path (--allow-write)')
+    a.add_argument('path')
+    a.add_argument('value')
+    a.add_argument('--allow-write', action='store_true')
+    a = sub.add_parser('call', help='call a game function on the main thread (--allow-write)')
+    a.add_argument('fn')
+    a.add_argument('values', nargs='*')
+    a.add_argument('--allow-write', action='store_true')
+    a = sub.add_parser('clean-shots', help="delete a run's saved screenshots (default the current or last run)")
+    a.add_argument('--run', help='run folder name, such as 2026-11-29-081')
+    a.add_argument('--keep', action='append', metavar='WORD', help='keep screenshots whose name has WORD (repeatable)')
+    a = sub.add_parser('look', help='see the game now: one throwaway JPEG, overwritten each time (nothing saved)')
+    a.add_argument('--zoom', help='a part only: minimap, commands, selection, resources, top, play (the map '
+                                  'above the bottom panel), or x,y,w,h')
+    a.add_argument('--width', type=int, help='resize to this many pixels wide (fewer pixels = fewer tokens)')
+    a.add_argument('--quality', type=int, help='JPEG quality 1..100 (default 80 when --width shrinks it)')
+    a = sub.add_parser('screenshot', help='keep a picture: the next drawn frame as PNG in the run folder')
+    a.add_argument('--name', help='a word added to the file name')
+    a = sub.add_parser('move', help='move the virtual pointer (client pixels, as in a screenshot)')
+    a.add_argument('x', type=int)
+    a.add_argument('y', type=int)
+    a = sub.add_parser('click', help='click at x y (virtual input; headless runs)')
+    a.add_argument('x', type=int)
+    a.add_argument('y', type=int)
+    a.add_argument('--right', action='store_true')
+    a.add_argument('--double', action='store_true')
+    a.add_argument('--shift', action='store_true', help='hold Shift (places several buildings, adds to a selection)')
+    a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a = sub.add_parser('drag', help='drag from x1 y1 to x2 y2')
+    for k in ('x1', 'y1', 'x2', 'y2'):
+        a.add_argument(k, type=int)
+    a.add_argument('--right', action='store_true')
+    a.add_argument('--steps', type=int, default=12)
+    a.add_argument('--shift', action='store_true', help='hold Shift')
+    a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a = sub.add_parser('wheel', help='mouse wheel at x y, delta notches (+ away from you)')
+    a.add_argument('x', type=int)
+    a.add_argument('y', type=int)
+    a.add_argument('delta', type=int)
+    a = sub.add_parser('key', help='press a key (a, F5, enter, esc, space, arrows, 0x41...) or --command NAME')
+    a.add_argument('key', nargs='?')
+    a.add_argument('--command', help='a game command name from its key bindings')
+    a.add_argument('--ctrl', action='store_true')
+    a.add_argument('--shift', action='store_true')
+    a.add_argument('--alt', action='store_true')
+    a.add_argument('--hold', dest='hold_ms', type=int, default=0, help='hold the key for ms')
+    a.add_argument('--force', action='store_true', help='press a --command key even outside its menu')
+    a = sub.add_parser('type', help='type text into the game (chat, console, a name box)')
+    a.add_argument('text')
+    sub.add_parser('input-test', help='check from inside the game that only virtual input reaches it')
+    a = sub.add_parser('atlas', help='search the Engine Atlas (page#section, evidence, text)')
+    a.add_argument('query')
+    a = sub.add_parser('eval', help='one script expression, checked against the Atlas script-function table')
+    a.add_argument('expr')
+    a.add_argument('--allow-sim', action='store_true', help='allow functions that change the game')
+    sub.add_parser('state', help='the match in game terms: time, players, ages, treasury, income')
+    a = sub.add_parser('watch', help='hardware watchpoint: who writes (or reads) a state path')
+    a.add_argument('path')
+    a.add_argument('--rw', action='store_true', help='reads too')
+    a.add_argument('--len', type=int, default=4, choices=[1, 2, 4])
+    a.add_argument('--for', dest='seconds', type=float, default=10)
+    a.add_argument('--n', type=int, default=20)
+    a = sub.add_parser('view', help='open the live viewer (picture, actions, log) as a Brave tab')
+    a.add_argument('--no-open', action='store_true', help='only print its address')
+    a = sub.add_parser('window', help='front (takes focus) | back | min | restore')
+    a.add_argument('action', choices=['front', 'back', 'min', 'restore'])
+    return p
+
+
+def to_request(ns):
+    c = ns.cmd
+    timeout = 60
+    if c == 'start':
+        args = {'autostart': ns.autostart, 'set': ns.set, 'switches': ns.switch, 'steam': ns.steam,
+                'loud': ns.loud, 'logs': ns.logs, 'reveal': ns.reveal, 'deadline': ns.deadline,
+                'trace': ns.trace, 'n': ns.n, 'unpause': ns.unpause, 'loads': ns.loads,
+                'headless': not ns.visible, 'draw': not ns.no_draw, 'activation': ns.activation,
+                'size': ns.size, 'solo': ns.solo, 'online': ns.online}
+        return 'start', args, ns.deadline * 8 + 180
+    if c == 'results':
+        return 'results', {'id': ns.id}, timeout
+    if c == 'unpause':
+        return 'unpause', {'timeout': ns.timeout}, ns.timeout + 30
+    if c == 'attach':
+        return 'attach', {'pid': ns.pid}, timeout
+    if c == 'restore':
+        return 'restore', {'kill': ns.kill}, 90
+    if c in ('stop', 'status', 'shutdown', 'hooks', 'pause', 'resume', 'panel'):
+        return c, {}, 90 if c in ('stop', 'shutdown') else timeout
+    if c == 'restart':
+        return 'restart', {}, 30 * 8 + 400
+    if c == 'modal':
+        return 'modal', {'press': ns.press, 'all': ns.all}, timeout
+    if c == 'camera':
+        return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
+                                            ('jump', ns.jump)) if v is not None and v is not False}, timeout
+    if c == 'units':
+        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+    if c == 'army':
+        return 'army', {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}, timeout + 60
+    if c == 'ctw':
+        return 'ctw', {'nation': ns.nation}, 400
+    if c == 'step':
+        return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
+    if c == 'inbox':
+        return 'inbox', {'wait': ns.wait, 'peek': ns.peek}, ns.wait + 30
+    if c == 'reply':
+        return 'reply', {'text': ns.text, 'to': ns.to}, timeout
+    if c == 'keys':
+        return 'keys', {'word': ns.word, 'mode': ns.mode, 'max': max(ns.max, 40)}, timeout
+    if c == 'wait':
+        args = {'timeout': ns.timeout}
+        if ns.what == 'frame':
+            if ns.n is None:
+                raise SystemExit('error: wait frame needs a number')
+            args['frame'] = ns.n
+        elif ns.what in ('playing', 'menu'):
+            args[ns.what] = True
+        return 'wait', args, ns.timeout + 30
+    if c in ('get', 'dump'):
+        return c, {'path': ns.path, 'max': ns.max}, timeout
+    if c == 'members':
+        return 'members', {'cls': ns.cls, 'max': max(ns.max, 60)}, 180
+    if c == 'find-class':
+        return 'find_class', {'rx': ns.rx, 'max': ns.max}, 180
+    if c == 'sym':
+        return 'sym', {'name': ns.name, 'max': ns.max}, timeout
+    if c == 'console':
+        return 'console', {'line': ns.line, 'allow_sim': ns.allow_sim, 'timeout': ns.timeout}, ns.timeout + 30
+    if c == 'trace':
+        return 'trace', {'fn': ns.fn, 'n': ns.n, 'seconds': ns.seconds, 'ret': ns.ret, 'args': not ns.no_args}, \
+            ns.seconds + 60
+    if c == 'count':
+        return 'count', {'fns': ns.fns, 'seconds': ns.seconds}, ns.seconds + 60
+    if c == 'unhook':
+        return 'unhook', {'id': ns.id}, timeout
+    if c == 'log':
+        return 'log', {'grep': ns.grep, 'tail': ns.tail, 'console': ns.console}, timeout
+    if c == 'set':
+        return 'set', {'path': ns.path, 'value': ns.value, 'allow_write': ns.allow_write}, timeout
+    if c == 'call':
+        return 'call', {'fn': ns.fn, 'values': ns.values, 'allow_write': ns.allow_write}, timeout
+    if c == 'window':
+        return 'window', {'action': ns.action}, timeout
+    if c == 'look':
+        return 'look', {k: v for k, v in (('zoom', ns.zoom), ('width', ns.width), ('quality', ns.quality)) if v}, 30
+    if c == 'clean-shots':
+        return 'clean_shots', {'run': ns.run, 'keep': ns.keep}, 30
+    if c == 'screenshot':
+        return 'screenshot', {'name': ns.name}, 30
+    if c == 'move':
+        return 'move', {'x': ns.x, 'y': ns.y}, 30
+    if c == 'click':
+        return 'click', {'x': ns.x, 'y': ns.y, 'button': 'right' if ns.right else 'left', 'double': ns.double,
+                         'shift': ns.shift, 'ctrl': ns.ctrl}, 30
+    if c == 'drag':
+        return 'drag', {'x1': ns.x1, 'y1': ns.y1, 'x2': ns.x2, 'y2': ns.y2,
+                        'button': 'right' if ns.right else 'left', 'steps': ns.steps, 'shift': ns.shift,
+                        'ctrl': ns.ctrl}, 60
+    if c == 'wheel':
+        return 'wheel', {'x': ns.x, 'y': ns.y, 'delta': ns.delta}, 30
+    if c == 'key':
+        if not ns.key and not ns.command:
+            raise SystemExit('error: key needs a key name or --command')
+        return 'key', {'key': ns.key, 'command': ns.command, 'ctrl': ns.ctrl, 'shift': ns.shift, 'alt': ns.alt,
+                       'hold_ms': ns.hold_ms, 'force': ns.force}, 30 + ns.hold_ms / 1000
+    if c == 'type':
+        return 'type', {'text': ns.text}, 60
+    if c == 'input-test':
+        return 'input_test', {}, 30
+    if c == 'view':
+        return 'view', {'open': not ns.no_open}, 30
+    if c == 'atlas':
+        return 'atlas', {'query': ns.query, 'max': min(ns.max, 10)}, 60
+    if c == 'eval':
+        return 'eval', {'expr': ns.expr, 'allow_sim': ns.allow_sim}, 60
+    if c == 'state':
+        return 'state', {}, 60
+    if c == 'watch':
+        return 'watch', {'path': ns.path, 'kind': 'rw' if ns.rw else 'write', 'len': ns.len,
+                         'seconds': ns.seconds, 'n': ns.n}, ns.seconds + 30
+    raise SystemExit('unknown command ' + c)
+
+
+def main(argv=None):
+    try:        # a pipe or an old console may not take every character the Atlas or the game prints
+        sys.stdout.reconfigure(errors='replace')
+    except (AttributeError, ValueError):
+        pass
+    ns = build_parser().parse_args(argv)
+    op, args, timeout = to_request(ns)
+    pid = _daemon_pid() if op == 'shutdown' else None
+    rep = request(op, args, timeout)
+    if pid and rep.get('ok'):
+        # return only once it is gone: a command sent while it exits would reach it, not a new daemon
+        import winproc
+        if not winproc.wait_exit(pid, 15):
+            rep.setdefault('data', {}).setdefault('lines', []).append('the daemon (pid %d) is still exiting' % pid)
+    if ns.json:
+        print(json.dumps(rep, indent=1))
+    else:
+        for line in format_reply(rep, ns.max):
+            print(line)
+    return 0 if rep.get('ok') else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
