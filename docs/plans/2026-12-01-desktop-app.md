@@ -211,13 +211,16 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 
 ## Lanes and order
 
-- **Wave 1, in parallel:**
-  - E1 = Tasks 1 to 3, then E2 = Tasks 4 and 5 (engine, one after the other);
-  - H1 = Task 6 (host skeleton);
-  - A = Task 10 (agent pack);
-  - U = Task 11 (UI against `tests/ui/fake_backend.py`).
-- **Wave 2, after Task 6:** Tasks 7, 8 and 9 in parallel. Each adds its endpoints through its own file. Task 6 leaves stubs `MapEngineProxy`, `MapAgentEndpoints` and `MapSetupEndpoints` that these tasks replace.
-- **Wave 3:** Task 12 (build and package), then Task 13 (live checks, main session only: it runs the game) and Task 14 (docs, review, merge).
+- **Four lanes in parallel.** Each lane has its own branch and worktree off `claude/rv-debugger`, and the lanes never share a folder. Inside a lane the tasks run one after another.
+  - Engine (`engine/`): Tasks 1, 2, 3, 4, 5.
+  - Host (`src/`, `tests/RoNRVDebugger.Tests/`): Tasks 6, 7, 8, 9. Task 6 leaves the stubs `MapEngineProxy`, `MapAgentEndpoints` and `MapSetupEndpoints`; Tasks 7, 8 and 9 replace them.
+  - Agent pack (`agent/`, `tests/agent/`): Task 10.
+  - UI (`ui/`, `tests/ui/`): Task 11, against `tests/ui/fake_backend.py`.
+- **Then:**
+  1. The lanes merge into `claude/rv-debugger`.
+  2. Task 12 (build and package).
+  3. Task 13 (live checks, main session only: it runs the game).
+  4. Task 14 (docs, review, merge).
 
 ---
 
@@ -442,13 +445,17 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 ### Task 8: Terminal pane and Claude Code
 
 **Files:**
-- Create: `src/RoNRVDebugger/Agent/ConPty.cs`, `Agent/TerminalSession.cs`, `Agent/TerminalHub.cs`, `Agent/ClaudeCode.cs`, `Agent/ClaudeLaunch.cs`, `Agent/AgentEndpoints.cs`
+- Create: `src/RoNRVDebugger/Agent/ConPty.cs`, `Agent/TerminalSession.cs`, `Agent/TerminalHub.cs`, `Agent/ClaudeCode.cs`, `Agent/ClaudeLaunch.cs`, `Agent/AgentEndpoints.cs`, `Agent/SessionFiles.cs`, `Agent/RenderValues.cs`
 - Replace: the `MapAgentEndpoints` stub
-- Test: `tests/RoNRVDebugger.Tests/ClaudeCodeTests.cs`, `ClaudeLaunchTests.cs`, `TerminalSessionTests.cs`
+- Test: `tests/RoNRVDebugger.Tests/ClaudeCodeTests.cs`, `ClaudeLaunchTests.cs`, `TerminalSessionTests.cs`, `SessionFilesTests.cs`
 
 **Interfaces:**
-- Consumes: C6 (`claudePath`, `agentModel`, `useOwnClaudeSetup`), C8, C10, and the session files rendered by Task 9's `WorkspaceWriter.RenderSessionFiles(...)`. To start a session: call `WorkspaceWriter.RenderSessionFiles` first, then `ClaudeLaunch.Build`.
+- Consumes: C6 (`claudePath`, `agentModel`, `useOwnClaudeSetup`), C8, C9 (the `templates/` files and placeholders), C10, and `JobObject` from Task 7.
+  - To start a session, call `SessionFiles.Render(...)` first, then `ClaudeLaunch.Build`.
+  - Moved here from Task 9 by the preflight ruling: the launch owns its session files.
 - Produces:
+  - `RenderValues(string Python, string Engine, string State, string Workspace, string Version)`, the placeholder values that Task 9's `WorkspaceWriter` also consumes.
+  - `SessionFiles.Render(string templateDir, string home, RenderValues v, bool resume)`, which writes `<home>\claude\mcp.json`, `session-settings.json` and `kickstart.txt` (C9).
   - `ClaudeCode.Detect(DetectEnv env) -> ClaudeInfo?` (`Path`, `Version`, `FoundBy`: `setting|path|local-bin|winget|npm`);
   - `ClaudeCode.InstallCommand() -> LaunchSpec` (PowerShell `-NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"`);
   - `ClaudeLaunch.Build(LaunchOptions) -> LaunchSpec`;
@@ -468,6 +475,11 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
   - `TerminalSessionTests.Echo_round_trip`: start `cmd.exe /c echo rvdbg-ok`, and the output contains `rvdbg-ok`, then exit code 0 within 10 s.
   - `TerminalSessionTests.Scrollback_caps_at_256k`.
   - `TerminalSessionTests.Resize_does_not_throw`.
+  - `SessionFilesTests.Session_files_rendered`:
+    - `<home>\claude\mcp.json` parses as JSON, with `mcpServers.rvdbg.command` equal to the python path.
+    - `session-settings.json` contains `"mcp__rvdbg__*"`, `"disableAutoMode": "disable"`, and a `Notification` hook whose command ends with `rvdbg.cmd" agent-event --stdin`.
+    - `kickstart.txt` equals the rendered `templates/kickstart.txt`, or `templates/resume.txt` when resuming.
+    - Use a minimal template folder made by the test.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - ConPTY: `CreatePseudoConsole`, `ResizePseudoConsole`, `ClosePseudoConsole`, pipes, and `STARTUPINFOEX` with `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` (see Microsoft's MiniTerm sample). The process is assigned to the job object (Task 7).
@@ -485,10 +497,9 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 - Test: `tests/RoNRVDebugger.Tests/WorkspaceWriterTests.cs`, `SetupServiceTests.cs`, `tests/RoNRVDebugger.Tests/fixtures/fake_setup_check.py` (prints canned C5 JSON and warm lines)
 
 **Interfaces:**
-- Consumes: C5, C6, C9, `EngineProcess.Start` (Task 7; called by `finish`, and at every program start once `setupDone`), and `ClaudeCode.Detect` (Task 8; until it merges, code against the signature).
+- Consumes: C5, C6, C9, `EngineProcess.Start` (Task 7; called by `finish`, and at every program start once `setupDone`), `ClaudeCode.Detect` and `ClaudeCode.InstallCommand` plus `TerminalHub.StartAsync` (Task 8, for the Claude Code step), and `RenderValues` (Task 8).
 - Produces:
   - `WorkspaceWriter.Write(string templateDir, string workspaceDir, RenderValues v) -> WorkspaceReport` (files written, kept, `.new` written);
-  - `WorkspaceWriter.RenderSessionFiles(string templateDir, string home, RenderValues v, bool resume)`;
   - `SetupService.CheckGameAsync(string? dir) -> JsonElement`;
   - `SetupService.WarmAsync()`;
   - C7 `/host/setup*` routes and `setup` host events;
@@ -499,7 +510,6 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
   - `WorkspaceWriterTests.Update_keeps_edited_owned_file`: edit `CLAUDE.md`, then write again with a new template version. `CLAUDE.md` is unchanged, and `CLAUDE.md.new` holds the new template.
   - `WorkspaceWriterTests.Seeded_file_never_overwritten`: an edited `ronplay.md` is unchanged after an update.
   - `WorkspaceWriterTests.Renders_paths_with_spaces_and_unicode`: workspace `C:\Users\Zoë\My Docs\RoN-RV-Debugger` and the paths in `.mcp.json` and `session-settings.json` round-trip through a JSON parse. `rvdbg.cmd` runs (`cmd /c rvdbg.cmd --help` against a fake engine script prints usage).
-  - `WorkspaceWriterTests.Session_files_rendered`: `<home>\claude\mcp.json`, `session-settings.json` (contains `"mcp__rvdbg__*"`, `"disableAutoMode": "disable"`, and a `Notification` hook whose command ends with `rvdbg.cmd" agent-event --stdin`), and `kickstart.txt`, which is `resume.txt` when resuming.
   - `SetupServiceTests.Check_game_parses_setup_check`: against the fake script, the problem codes come through.
   - `SetupServiceTests.Warm_publishes_progress`: the host events seen are `setup` with `warm.state` `running`, then `done`.
   - `SetupServiceTests.Finish_requires_game_ok_and_workspace`: `finish` before them gives 409 `{"error":"..."}`.
