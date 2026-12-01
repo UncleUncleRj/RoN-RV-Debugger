@@ -17,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"{{WORKSPACE}}\\rvdbg.cmd\" agent-event --stdin"
+            "command": "{{PYTHON}}",
+            "args": ["-P", "-E", "{{ENGINE}}\\rondbg.py", "agent-event", "--stdin"]
           }
         ]
       }

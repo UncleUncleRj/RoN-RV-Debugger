@@ -268,8 +268,12 @@ class PackTest(unittest.TestCase):
         self.assertEqual(len(entries[0]['hooks']), 1)
         hook = entries[0]['hooks'][0]
         self.assertEqual(hook['type'], 'command')
-        self.assertNotIn('args', hook, 'exec form cannot run a .cmd file; it needs the shell form')
-        self.assertEqual(hook['command'], '"%s\\rvdbg.cmd" agent-event --stdin' % SAMPLE['WORKSPACE'])
+        # Exec form (args set): no shell, so the hook runs the same with Git Bash or PowerShell. It
+        # starts python directly; RVDBG_APP, RVDBG_STATE and RVDBG_VERSION come from Claude Code's
+        # environment, which the program sets when it starts the session.
+        self.assertNotIn('shell', hook)
+        self.assertEqual(hook['command'], SAMPLE['PYTHON'])
+        self.assertEqual(hook['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\rondbg.py', 'agent-event', '--stdin'])
 
     def test_workspace_settings_shape(self):
         data = json.loads(read(AGENT / '.claude' / 'settings.json'))
