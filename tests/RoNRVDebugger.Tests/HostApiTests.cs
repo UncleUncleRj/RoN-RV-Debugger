@@ -1,0 +1,248 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace RoNRVDebugger.Tests;
+
+public sealed class HostApiTests : IDisposable
+{
+    private readonly TestHost host = new("<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<title>RoN-RV-Debugger</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n");
+
+    public void Dispose() => host.Dispose();
+
+    [Fact]
+    public async Task Info_reports_version_build_mode_engine_and_agent()
+    {
+        JsonElement info = await host.JsonAsync(HttpMethod.Get, "/host/info");
+
+        Assert.Equal(new[] { "version", "build", "mode", "engine", "setupDone", "agent" },
+            info.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(SourceTree.ProjectVersion(), info.GetProperty("version").GetString());
+        Assert.Equal("dev", info.GetProperty("build").GetString());
+        Assert.Equal("browser", info.GetProperty("mode").GetString());
+        Assert.Equal("stopped", info.GetProperty("engine").GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, info.GetProperty("engine").GetProperty("error").ValueKind);
+        Assert.False(info.GetProperty("setupDone").GetBoolean());
+        JsonElement agent = info.GetProperty("agent");
+        Assert.Equal(new[] { "state", "pid", "startedAt", "exitCode", "kind", "mode", "claude" },
+            agent.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal("none", agent.GetProperty("state").GetString());
+        Assert.Equal("isolated", agent.GetProperty("mode").GetString());
+        foreach (string name in new[] { "pid", "startedAt", "exitCode", "kind", "claude" })
+            Assert.Equal(JsonValueKind.Null, agent.GetProperty(name).ValueKind);
+
+        // Later tasks plug the engine's and the agent's states in.
+        host.Context.EngineStatus = () => new EngineState("failed", "engine exited (code 3)");
+        host.Context.Settings.UseOwnClaudeSetup = true;
+        host.Context.Settings.SetupDone = true;
+        info = await host.JsonAsync(HttpMethod.Get, "/host/info");
+        Assert.Equal("failed", info.GetProperty("engine").GetProperty("state").GetString());
+        Assert.Equal("engine exited (code 3)", info.GetProperty("engine").GetProperty("error").GetString());
+        Assert.Equal("own", info.GetProperty("agent").GetProperty("mode").GetString());
+        Assert.True(info.GetProperty("setupDone").GetBoolean());
+
+        host.Context.AgentStatus = () => new AgentState("running", 4242, "2026-12-01T10:00:00Z", null, "agent", "isolated",
+            new AgentClaude(@"C:\Users\Zoë\.local\bin\claude.exe", "2.1.333"));
+        JsonElement running = (await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("agent");
+        Assert.Equal(4242, running.GetProperty("pid").GetInt32());
+        Assert.Equal(@"C:\Users\Zoë\.local\bin\claude.exe", running.GetProperty("claude").GetProperty("path").GetString());
+        Assert.Equal("2.1.333", running.GetProperty("claude").GetProperty("version").GetString());
+    }
+
+    [Fact]
+    public async Task Index_carries_the_mode_meta()
+    {
+        using var response = await host.SendAsync(HttpMethod.Get, "/", cookie: false);
+        string html = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("utf-8", response.Content.Headers.ContentType?.CharSet);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Contains("<head><meta name=\"rvdbg-mode\" content=\"browser\">\r\n<title>", html);
+        Assert.StartsWith("<!DOCTYPE html>", html);
+
+        // The file is read on every request, so an edited page shows on reload.
+        File.WriteAllText(Path.Combine(host.Repo, "ui", "index.html"), "<html><head><title>Zoë 2</title></head></html>");
+        using var again = await host.SendAsync(HttpMethod.Get, "/index.html", cookie: false);
+        Assert.Equal("<html><head><meta name=\"rvdbg-mode\" content=\"browser\"><title>Zoë 2</title></head></html>",
+            await again.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Missing_index_is_404_without_cookie()
+    {
+        File.Delete(Path.Combine(host.Repo, "ui", "index.html"));
+
+        using var response = await host.SendAsync(HttpMethod.Get, "/", cookie: false);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("index.html", TestJson.Parse(await response.Content.ReadAsStringAsync()).GetProperty("error").GetString());
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    [Theory]
+    [InlineData("<html><head><meta name=\"rvdbg-mode\" content=\"window\"><title>x</title></head></html>",
+        "<html><head><meta name=\"rvdbg-mode\" content=\"browser\"><title>x</title></head></html>")]
+    [InlineData("<html><HEAD lang=x><META NAME='rvdbg-mode' content=''/></HEAD></html>",
+        "<html><HEAD lang=x><meta name=\"rvdbg-mode\" content=\"browser\"></HEAD></html>")]
+    [InlineData("<head><meta content=\"window\" name=rvdbg-mode></head>",
+        "<head><meta name=\"rvdbg-mode\" content=\"browser\"></head>")]
+    [InlineData("<!doctype html><html><head></head></html>",
+        "<!doctype html><html><head><meta name=\"rvdbg-mode\" content=\"browser\"></head></html>")]
+    [InlineData("<!doctype html><html lang=\"en\"><header></header><body></body></html>",
+        "<!doctype html><html lang=\"en\"><meta name=\"rvdbg-mode\" content=\"browser\"><header></header><body></body></html>")]
+    [InlineData("<!doctype html><p>hi</p>", "<!doctype html><meta name=\"rvdbg-mode\" content=\"browser\"><p>hi</p>")]
+    [InlineData("<meta name=\"rvdbg-mode-old\" content=\"x\"><p>hi</p>",
+        "<meta name=\"rvdbg-mode\" content=\"browser\"><meta name=\"rvdbg-mode-old\" content=\"x\"><p>hi</p>")]
+    [InlineData("", "<meta name=\"rvdbg-mode\" content=\"browser\">")]
+    public void Mode_meta_is_replaced_or_inserted(string html, string expected)
+    {
+        Assert.Equal(expected, HostServer.InjectMode(html, "browser"));
+    }
+
+    [Fact]
+    public async Task Settings_get_and_put()
+    {
+        JsonElement settings = await host.JsonAsync(HttpMethod.Get, "/host/settings");
+        Assert.Equal(new[] { "schema", "gameDir", "workspaceDir", "claudePath", "setupDone", "startAgentWithGame",
+            "agentModel", "useOwnClaudeSetup", "autoPlay" }, settings.EnumerateObject().Select(p => p.Name).ToArray());
+
+        JsonElement updated = await host.JsonAsync(HttpMethod.Put, "/host/settings",
+            """{"agentModel":"sonnet","autoPlay":false,"gameDir":"D:\\Spiele\\Rise of Nations"}""");
+        Assert.Equal("sonnet", updated.GetProperty("agentModel").GetString());
+        Assert.False(updated.GetProperty("autoPlay").GetBoolean());
+        Assert.Equal(@"D:\Spiele\Rise of Nations", updated.GetProperty("gameDir").GetString());
+
+        AppSettings onDisk = AppSettings.Load(host.Home);
+        Assert.Equal("sonnet", onDisk.AgentModel);
+        Assert.Equal(@"D:\Spiele\Rise of Nations", onDisk.GameDir);
+
+        using var refused = await host.SendAsync(HttpMethod.Put, "/host/settings", """{"agentModel":"gpt-9"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("agentModel", TestJson.Parse(await refused.Content.ReadAsStringAsync()).GetProperty("error").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/settings", "{not json"));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/settings", ""));
+        Assert.Equal("sonnet", AppSettings.Load(host.Home).AgentModel);
+    }
+
+    [Fact]
+    public async Task Prefs_put_and_get()
+    {
+        JsonElement empty = await host.JsonAsync(HttpMethod.Get, "/host/prefs");
+        Assert.Equal(JsonValueKind.Object, empty.ValueKind);
+        Assert.Empty(empty.EnumerateObject());
+
+        const string prefs = """{"pane":{"width":420,"open":false},"muted":true}""";
+        JsonElement stored = await host.JsonAsync(HttpMethod.Put, "/host/prefs", prefs);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(prefs), JsonNode.Parse(stored.GetRawText())));
+        JsonElement again = await host.JsonAsync(HttpMethod.Get, "/host/prefs");
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(prefs), JsonNode.Parse(again.GetRawText())));
+        Assert.True(AppSettings.Load(host.Home).Prefs.GetProperty("muted").GetBoolean());
+
+        string big = $$"""{"blob":"{{new string('x', 70 * 1024)}}"}""";
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/prefs", big));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/prefs", "[1,2,3]"));
+        string huge = $$"""{"blob":"{{new string('x', 2 * 1024 * 1024)}}"}""";
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await host.StatusAsync(HttpMethod.Put, "/host/prefs", huge));
+        Assert.True(AppSettings.Load(host.Home).Prefs.GetProperty("muted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Events_stream_delivers_published_events()
+    {
+        using var response = await host.SendAsync(HttpMethod.Get, "/host/events", completion: HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string? first = await reader.ReadLineAsync(timeout.Token);
+        Assert.StartsWith(":", first);
+
+        host.Context.Events.Publish(new { type = "notice", message = "Zoë says hi" });
+        string? line;
+        do line = await reader.ReadLineAsync(timeout.Token);
+        while (line == "");
+
+        Assert.NotNull(line);
+        Assert.StartsWith("data: ", line);
+        JsonElement evt = TestJson.Parse(line["data: ".Length..]);
+        Assert.Equal("notice", evt.GetProperty("type").GetString());
+        Assert.Equal("Zoë says hi", evt.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task Open_uses_the_folder_for_each_kind()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"logs"}"""));
+        Assert.Equal(Path.Combine(host.Home, "logs"), Assert.Single(host.Opened));
+        Assert.True(Directory.Exists(Path.Combine(host.Home, "logs")));
+
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"shots"}"""));
+        Assert.Equal(host.Context.ShotsDir, host.Opened[^1]);
+        Assert.True(Directory.Exists(host.Context.ShotsDir));
+
+        string workspace = host.Dir.PathOf("work space Zoë");
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"workspace"}"""));
+        host.Context.Settings.WorkspaceDir = workspace;
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"workspace"}"""));
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"notices"}"""));
+        Directory.CreateDirectory(Path.Combine(workspace, "reports"));
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"workspace"}"""));
+        Assert.Equal(workspace, host.Opened[^1]);
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"reports"}"""));
+        Assert.Equal(Path.Combine(workspace, "reports"), host.Opened[^1]);
+        Directory.CreateDirectory(Path.Combine(host.Repo, "notices"));
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"notices"}"""));
+        Assert.Equal(Path.Combine(host.Repo, "notices"), host.Opened[^1]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"C:\\Windows"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":5}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", "{}"));
+        Assert.Equal(5, host.Opened.Count);
+    }
+
+    [Fact]
+    public async Task Static_files_are_served_without_caching()
+    {
+        using var script = await host.SendAsync(HttpMethod.Get, "/app.js");
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        Assert.Equal("text/javascript", script.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("no-store", script.Headers.CacheControl?.ToString());
+        Assert.Equal("export const ready = 1;\n", await script.Content.ReadAsStringAsync());
+
+        File.WriteAllText(Path.Combine(host.Repo, "ui", "module.mjs"), "export default 2;\n");
+        using var module = await host.SendAsync(HttpMethod.Get, "/module.mjs");
+        Assert.Equal("text/javascript", module.Content.Headers.ContentType?.MediaType);
+
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Get, "/missing.js"));
+    }
+
+    [Fact]
+    public async Task Unknown_host_route_is_404_json()
+    {
+        using var response = await host.SendAsync(HttpMethod.Get, "/host/nothing-here");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.False(string.IsNullOrEmpty(TestJson.Parse(await response.Content.ReadAsStringAsync()).GetProperty("error").GetString()));
+    }
+
+    [Fact]
+    public async Task Unbuilt_routes_answer_501()
+    {
+        (HttpMethod Method, string Path)[] routes =
+        [
+            (HttpMethod.Get, "/host/setup"), (HttpMethod.Post, "/host/setup/game"), (HttpMethod.Post, "/host/setup/warm"),
+            (HttpMethod.Post, "/host/setup/claude"), (HttpMethod.Post, "/host/setup/workspace"), (HttpMethod.Post, "/host/setup/finish"),
+            (HttpMethod.Get, "/host/agent"), (HttpMethod.Post, "/host/agent/start"), (HttpMethod.Post, "/host/agent/stop"),
+            (HttpMethod.Get, "/host/term")
+        ];
+        foreach (var (method, path) in routes)
+        {
+            using var response = await host.SendAsync(method, path, method == HttpMethod.Post ? "{}" : null);
+            Assert.True(response.StatusCode == HttpStatusCode.NotImplemented, $"{method} {path} gave {(int)response.StatusCode}");
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        }
+    }
+}
