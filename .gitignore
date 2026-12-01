@@ -1,0 +1,13 @@
+# Build output
+bin/
+obj/
+dist/
+build/
+.cache/
+.vs/
+*.user
+# Python
+__pycache__/
+*.pyc
+# The capture DLL is built, never committed
+engine/capture/build/

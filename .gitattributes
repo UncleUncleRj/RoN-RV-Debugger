@@ -1,0 +1,11 @@
+* text=auto eol=crlf
+*.dll binary
+*.exe binary
+*.pyd binary
+*.pdb binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.zip binary
+*.whl binary
+*.woff2 binary
