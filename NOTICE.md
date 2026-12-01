@@ -29,17 +29,18 @@ and that folder ships in the payload too.
   `9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69` as PyPI publishes it. Code:
   https://github.com/frida/frida.
 
-## Microsoft Edge WebView2 SDK 1.0.4314.35 (to confirm after the merge)
+## Microsoft Edge WebView2 SDK 1.0.4314.35
 
 - **Licence:** the SDK's own licence, a BSD-style licence from Microsoft Corporation.
-- **Where:** inside the exe: `Microsoft.Web.WebView2.Core.dll` and the native `WebView2Loader.dll`.
+- **Where:** inside the exe: `Microsoft.Web.WebView2.Core.dll` and the native `WebView2Loader.dll`, which
+  .NET unpacks to `%TEMP%\.net\RoN-RV-Debugger\` when the exe starts.
 - **Text:** `notices\webview2-LICENSE.txt`, the NuGet package's `LICENSE.txt`. The package's `NOTICE.txt`
   covers Antlr3.Runtime and StringTemplate4, which sit only in its `tools\wv2winrt` code generator and are
   not shipped.
 - **Source:** https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35
 - The WebView2 Runtime itself is not shipped: Windows 11 has it, and on Windows 10 it comes from Microsoft.
 
-## xterm.js and its fit add-on (to confirm after the merge: the versions in `ui\vendor\xterm\VERSION`)
+## xterm.js 6.0.0 and its fit add-on 0.11.0
 
 - **Licence:** MIT, for both. The fit add-on comes from the same repository and authors under the same
   terms; its own licence file differs only in its copyright line, so it ships as a second file.
@@ -53,7 +54,8 @@ and that folder ships in the payload too.
 - **Licence:** MIT, with the third-party notices of each repository.
 - **Where:** inside the exe, a self-contained single file: the .NET runtime and libraries, and ASP.NET Core,
   whose Kestrel server serves the window's page on the loopback address. The exact version is the runtime
-  pack of the SDK that builds the exe: 10.0.15 with SDK 10.0.404 (to confirm after the merge).
+  packs of the SDK that builds the exe: with SDK 10.0.404, `Microsoft.NETCore.App.Runtime.win-x64` and
+  `Microsoft.AspNetCore.App.Runtime.win-x64` 10.0.15.
 - **Text:** `notices\dotnet-LICENSE.txt` (the MIT text, the same in both repositories),
   `notices\dotnet-THIRD-PARTY-NOTICES.txt` (from dotnet/runtime) and
   `notices\aspnetcore-THIRD-PARTY-NOTICES.txt` (from dotnet/aspnetcore, which lists other parts).

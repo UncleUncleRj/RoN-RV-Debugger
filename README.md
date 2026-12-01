@@ -24,7 +24,8 @@ It works with the plain game and with RON Revived installed through the RoN Plug
 ## First run
 
 1. **Start `RoN-RV-Debugger.exe`.** The program is not signed, so Windows SmartScreen may say it does not
-   know it. Choose **More info**, then **Run anyway**.
+   know it. Choose **More info**, then **Run anyway**. On its first start (and after an update) it
+   unpacks its parts into `%LOCALAPPDATA%\RoN-RV-Debugger`, which takes a few seconds at most.
 2. **The game.** Setup looks for your game folder and checks it: the game's program file, the symbol
    files that come with the game, and that the game has been started once. If it cannot find the game,
    choose **Browse** and pick the folder. Nothing in the game folder is changed.
@@ -40,16 +41,15 @@ It works with the plain game and with RON Revived installed through the RoN Plug
 
 ## Everyday use
 
-- **Start** opens a menu:
-  - **New battle:** choose the map, the nations and the rules, then start the battle.
-  - **New CtW campaign:** a new Conquer the World campaign, as any nation.
-  - **Online:** the game's own online menus. Steam must be running: the agent plays under your Steam
-    name, and it joins only the games you tell it to.
-  - **Main menu:** the game at its main menu.
-  - **Attach:** connect to a game you started yourself, in its own window.
-- **Restart** plays the same match again, with the same settings and nations; after a Conquer the World
-  campaign it starts a new one. **End** ends the game and puts your game settings back. Both ask for a
-  second click to confirm.
+- **Start new game** opens a menu (it closes a game that is running):
+  - **New battle:** choose the map, the nations and the rules, as in the game's own setup screen, then
+    start the battle.
+  - **New Conquer the World campaign:** the Entire World, as the nation you pick.
+- **Online games:** ask the agent, in Talk to Agent or in its pane. Steam must be running: the agent
+  plays under your Steam name through the game's own lobby, and it joins only the game you name.
+- **Restart game** plays the same match again from the beginning, with the same settings, nations and
+  map. **End game** stops the game, closes it and puts your game settings back. Both ask for a second
+  click to confirm.
 - **The play controls** on the picture slow the game down, pause it and speed it up (keys `-`, `Space`
   and `=`) in single-player matches. The speed and pause you set are yours: the agent leaves them alone.
 - **Play-by-Wire | Play-by-LMH** sets how the agent may play. In Play-by-Wire it may use every tool,
@@ -85,6 +85,8 @@ whoever gave you the program.
 - `%LOCALAPPDATA%\RoN-RV-Debugger\`: the program's settings, the parts it unpacks on its first start
   (Python and the engine that runs the game, about 200 MB), the agent's session settings, its logs and
   caches, the window's browser data, and a record of each game.
+- `%TEMP%\.net\RoN-RV-Debugger\`: a few small libraries (under 1 MB) that .NET unpacks from the exe when
+  it starts, such as the loader for the window's WebView2.
 - The workspace, `Documents\RoN-RV-Debugger\` unless you chose another folder: the agent's instructions,
   notes and skills, and the `reports` folder. At each start the program brings its own files there up to
   date, without overwriting what you or the agent added.
@@ -109,7 +111,8 @@ you the program before you allow it.
 
 1. Close the program, so that your game settings are put back.
 2. Delete `RoN-RV-Debugger.exe` and these folders: `%LOCALAPPDATA%\RoN-RV-Debugger`,
-   `Documents\RoN-RV-Debugger` (keep the reports you still need) and `Pictures\RoN-RV-Debugger`.
+   `Documents\RoN-RV-Debugger` (keep the reports you still need), `Pictures\RoN-RV-Debugger` and
+   `%TEMP%\.net\RoN-RV-Debugger`.
 
 Claude Code stays installed; remove it separately if you installed it only for this program.
 
