@@ -1,0 +1,1796 @@
+// RoN-RV-Debugger window: the game side and the engine's feeds. From rondbg's viewer page
+// (devtools/rondbg/viewer/view.js at RoN 3308b26: rondbg 2.5.0 plus the numbered messages), with the same
+// sections and function names so later viewer fixes can be ported. It shows the live picture of the headless
+// game with the agent's marks over it, the sound, the play controls, the players, the agent's actions, the
+// game's output, the match buttons and the New battle and CtW windows.
+// What changed for the window: the markup is in index.html; the requests go to the host, which proxies the
+// engine's routes unchanged; preferences go to the host (/host/prefs) instead of localStorage; the message
+// states follow the engine's talk-state event as well as message-read/-answered, and button messages never
+// read "Read, no answer yet"; agent events (C4) and new games are handed to app.js; the layout leaves room
+// for the agent's side; and the events stream opens only while the host says the engine runs.
+import {prefs} from './api.js';
+
+export function startViewer(host) {
+  const FPS = 15;               // game frames per second of game time
+  const MAX_ACTIONS = 200;
+  const MAX_LOG = 300;
+  const STALE_MS = 3000;
+  const LAG_FRAMES = 45;        // a picture 3 s of game time behind the game is called frozen
+  const ARM_MS = 4000;          // End game / Restart game wait this long for the second click
+  const RETRY_MS = 2000;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const api = (path, q) => '/' + path + (q ? '?' + q : '');
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), online: $('online'), facts: $('facts'),
+    playmode: $('playmode'), pmSwitch: $('pmSwitch'),
+    link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
+    shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), fs: $('fs'),
+    pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
+    placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
+    acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'),
+    end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
+    newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
+    talkHint: $('talkHint'),
+    logs: $('logs'), logCount: $('logCount'), logEmpty: $('logEmpty'), popCount: $('popCount'), output: $('output'),
+    tiles: $('tiles'), rosterCount: $('rosterCount'), roster: $('players'), layout: $('desk'), game: $('game'),
+    theater: $('theater'), corner: $('corner'),
+    transport: $('transport'), play: $('play'), slower: $('slower'), faster: $('faster'), gauge: $('gauge'),
+    speedName: $('speedName'),
+    battleDlg: $('battleDlg'), battleForm: $('battleForm'), battleBody: $('battleBody'), plRows: $('plRows'),
+    plCount: $('plCount'), plAdd: $('plAdd'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
+    battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
+    ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
+    ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
+  };
+
+  // ---- state -------------------------------------------------------------------------------------------
+  const S = {
+    engine: 'stopped', engineError: null,   // the host's engine state (C7): the stream opens only while running
+    connected: false, lastStatus: 0, status: null, game: null, runKey: null,
+    capW: 1280, capH: 720,
+    streamOn: false, streamSince: 0, hasFrame: false, retryTimer: 0, streamN: 0,
+    muted: !!prefs.get('muted', false), audioOn: false, audioRetry: 0, audioN: 0,
+    pointer: null,            // {x, y} in game client pixels
+    lastSeen: {action: 0, log: 0, popup: 0, agent: 0},   // newest event time per type (skip replays)
+    reconnecting: false, actions: 0, logs: 0, popups: 0,
+  };
+  let gotFirstStatus;
+  const firstStatus = new Promise((ok) => { gotFirstStatus = ok; });
+
+  // ---- formatting --------------------------------------------------------------------------------------
+  const nf = new Intl.NumberFormat('en-US');
+  const num = (n) => (typeof n === 'number' && isFinite(n)) ? nf.format(n) : '–';
+  function gameTime(frame) {
+    if (typeof frame !== 'number' || frame < 0) return '--:--';
+    const s = Math.floor(frame / FPS), hh = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+    const mm = String(m).padStart(2, '0'), ss = String(sec).padStart(2, '0');
+    return hh ? `${hh}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+  function wall(t) {
+    if (typeof t !== 'number') return '';
+    return new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  }
+  const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  function h(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function keyCombo(a) {
+    const parts = [];
+    if (a.ctrl) parts.push('Ctrl');
+    if (a.alt) parts.push('Alt');
+    if (a.shift) parts.push('Shift');
+    let k = a.key != null ? String(a.key) : (a.command != null ? String(a.command) : '?');
+    if (k.length === 1) k = k.toUpperCase();
+    else k = k.charAt(0).toUpperCase() + k.slice(1);
+    parts.push(k);
+    return parts.join('+');
+  }
+  const xy = (x, y) => `${Math.round(x)}, ${Math.round(y)}`;
+  const isNum = (v) => typeof v === 'number' && isFinite(v);
+
+  // ---- picture: letterbox and stream ---------------------------------------------------------------------
+  // The picture is 16:9 and as tall as the game side allows once the players and a few lines of the game's
+  // output have their room (view.js sets --pic-h); the agent's side takes the rest of the width. In theater
+  // mode the picture spans the window, capped at its height (--theater-h).
+  const PANE_AR = 16 / 9;
+  const OUTPUT_MIN = 116;       // the game output keeps a few lines under the players while it is open
+  const PIC_MIN = 220;          // and the picture keeps at least this height when the width allows
+  const NARROW = window.matchMedia('(max-width: 900px)');
+  function layoutStage() {
+    const box = el.screen.getBoundingClientRect();
+    const ar = S.capW / S.capH;
+    let w = box.width, hgt = w / ar;
+    if (hgt > box.height) { hgt = box.height; w = hgt * ar; }
+    el.stage.style.width = Math.floor(w) + 'px';
+    el.stage.style.height = Math.floor(hgt) + 'px';
+  }
+  function rosterNeed() {
+    // the player bar's own height (its tiles scroll sideways, so this cannot feed back into the width)
+    const head = el.roster.querySelector('summary');
+    return (head ? head.offsetHeight : 0) + (el.roster.open ? el.tiles.offsetHeight : 0) + 1;
+  }
+  function outputNeed() {
+    const head = el.output.querySelector('summary');
+    return el.output.open ? OUTPUT_MIN : (head ? head.offsetHeight : 0) + 1;
+  }
+  function layoutPage() {
+    const L = el.layout;
+    if (NARROW.matches || isFullscreen()) {
+      el.game.style.removeProperty('--pic-h');
+      L.style.removeProperty('--theater-h');
+    } else if (theaterOn) {
+      L.style.setProperty('--theater-h', Math.floor(Math.min(L.clientWidth / PANE_AR, L.clientHeight)) + 'px');
+      el.game.style.removeProperty('--pic-h');
+    } else {
+      const w = el.game.clientWidth, hAvail = el.game.clientHeight;
+      let picH = Math.min(w / PANE_AR, hAvail - rosterNeed() - outputNeed());
+      picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));
+      el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
+      L.style.removeProperty('--theater-h');
+    }
+    layoutStage();
+    if (host.onLayout) host.onLayout();
+  }
+  function setCaptureSize(w, hgt) {
+    if (!isNum(w) || !isNum(hgt) || w <= 0 || hgt <= 0) return;
+    if (w === S.capW && hgt === S.capH) return;
+    S.capW = w; S.capH = hgt;
+    document.documentElement.style.setProperty('--ar', `${w} / ${hgt}`);
+    el.trails.setAttribute('viewBox', `0 0 ${w} ${hgt}`);
+    layoutStage();
+  }
+  let layoutQueued = 0;
+  function queueLayout() {
+    if (layoutQueued) return;
+    layoutQueued = requestAnimationFrame(() => { layoutQueued = 0; layoutPage(); });
+  }
+  new ResizeObserver(layoutStage).observe(el.screen);
+  new ResizeObserver(queueLayout).observe(el.layout);
+  new ResizeObserver(queueLayout).observe(el.game);
+  new ResizeObserver(queueLayout).observe(el.tiles);
+  NARROW.addEventListener('change', queueLayout);
+  el.output.addEventListener('toggle', queueLayout);
+  el.trails.setAttribute('viewBox', `0 0 ${S.capW} ${S.capH}`);
+
+  // ---- theater mode and the player bar: the person's choice, kept in the prefs ----------------------------
+  let theaterOn = !!prefs.get('theater', false);
+  function syncTheater() {
+    if (theaterOn) el.layout.dataset.theater = '1'; else delete el.layout.dataset.theater;
+    el.theater.setAttribute('aria-pressed', theaterOn ? 'true' : 'false');
+    const label = theaterOn ? 'Default view' : 'Theater mode';
+    el.theater.setAttribute('aria-label', label);
+    el.theater.title = label + ' (T)';
+    layoutPage();
+  }
+  function setTheater(on) {
+    if (isFullscreen() && on) return;
+    theaterOn = !!on;
+    prefs.set('theater', theaterOn);
+    syncTheater();
+    if (theaterOn) el.layout.scrollTop = 0;
+  }
+  function toggleTheater() {
+    if (isFullscreen()) return;
+    setTheater(!theaterOn);
+  }
+  el.theater.addEventListener('click', toggleTheater);
+  if (prefs.get('players', true) === false) el.roster.open = false;
+  el.roster.addEventListener('toggle', () => { prefs.set('players', el.roster.open); queueLayout(); });
+
+  // ---- full screen on the picture --------------------------------------------------------------------------
+  // In the window the host turns the WebView's full-screen request into a borderless full-monitor window.
+  const FS_IDLE_MS = 2400;
+  let fsFallback = false;
+  let fsIdleTimer = 0;
+
+  function nativeFsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+  function isFullscreen() {
+    return nativeFsElement() === el.screen || fsFallback;
+  }
+  // the controls on the picture (play, speed, theater, full screen) dim when the pointer rests or leaves it
+  const onControls = () => el.transport.matches(':hover, :focus-within') || el.corner.matches(':hover, :focus-within');
+  function clearFsIdle() {
+    clearTimeout(fsIdleTimer);
+    fsIdleTimer = 0;
+    delete el.screen.dataset.idle;
+  }
+  function armFsIdle() {
+    clearFsIdle();
+    fsIdleTimer = setTimeout(() => { if (!onControls()) el.screen.dataset.idle = '1'; }, FS_IDLE_MS);
+  }
+  function syncFullscreenUI() {
+    const full = isFullscreen();
+    if (full) el.screen.dataset.fullscreen = '1';
+    else delete el.screen.dataset.fullscreen;
+    if (fsFallback) document.body.dataset.fsFallback = '1';
+    else delete document.body.dataset.fsFallback;
+    el.fs.setAttribute('aria-pressed', full ? 'true' : 'false');
+    const label = full ? 'Exit full screen' : 'Full screen';
+    const tip = full ? 'Exit full screen (F or Esc)' : 'Full screen (F)';
+    if (el.fs.getAttribute('aria-label') !== label) el.fs.setAttribute('aria-label', label);
+    if (el.fs.title !== tip) el.fs.title = tip;
+    el.theater.hidden = full;
+    armFsIdle();
+    layoutPage();
+  }
+  let fsPending = false;
+  async function toggleFullscreen() {
+    if (fsPending) return;
+    if (isFullscreen()) {
+      const hadFallback = fsFallback;
+      fsFallback = false;
+      if (nativeFsElement()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) {
+          fsPending = true;
+          try { await exit.call(document); } catch (_) {} finally { fsPending = false; }
+        }
+      }
+      if (hadFallback || !nativeFsElement()) syncFullscreenUI();
+      return;
+    }
+    const req = el.screen.requestFullscreen || el.screen.webkitRequestFullscreen;
+    const canNative = req && document.fullscreenEnabled !== false &&
+      (!navigator.userActivation || navigator.userActivation.isActive);
+    if (canNative) {
+      fsPending = true;
+      try {
+        await req.call(el.screen, {navigationUI: 'hide'});
+        syncFullscreenUI();
+        return;
+      } catch (_) {
+        /* fall back to filling the page when the Fullscreen API is blocked */
+      } finally {
+        fsPending = false;
+      }
+    }
+    fsFallback = true;
+    syncFullscreenUI();
+  }
+  el.fs.addEventListener('click', () => { toggleFullscreen(); });
+  document.addEventListener('fullscreenchange', () => {
+    if (!nativeFsElement() && fsFallback) fsFallback = false;
+    syncFullscreenUI();
+  });
+  document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+  el.screen.addEventListener('pointermove', armFsIdle);
+  el.screen.addEventListener('pointerleave', () => { if (!onControls()) { clearFsIdle(); el.screen.dataset.idle = '1'; } });
+  for (const box of [el.transport, el.corner]) {
+    box.addEventListener('pointerenter', clearFsIdle);
+    box.addEventListener('focusin', clearFsIdle);
+    box.addEventListener('focusout', armFsIdle);
+  }
+
+  const streamSrc = (n) => api('stream.mjpg', 'r=' + n);
+  function startStream() {
+    clearTimeout(S.retryTimer); S.retryTimer = 0;
+    S.hasFrame = false; S.streamOn = true; S.streamSince = Date.now();
+    el.pic.removeAttribute('src');
+    S.streamN++;
+    const n = S.streamN;
+    setTimeout(() => { if (n === S.streamN) el.pic.src = streamSrc(n); }, 0);
+    renderPicState();
+  }
+  function stopStream() {
+    clearTimeout(S.retryTimer); S.retryTimer = 0;
+    S.streamOn = false; S.hasFrame = false; S.streamN++;
+    el.pic.removeAttribute('src');
+    renderPicState();
+  }
+  function scheduleRetry() {
+    S.streamOn = false; S.hasFrame = false;
+    if (!S.retryTimer) {
+      S.retryTimer = setTimeout(() => { S.retryTimer = 0; if (S.game && S.engine === 'running') startStream(); }, RETRY_MS);
+    }
+    renderPicState();
+  }
+  // a minimised window (the host hides its WebView) gives its picture and sound back
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (S.streamOn || S.retryTimer) stopStream();
+      if (S.audioOn) stopAudioStream();
+    } else {
+      if (S.game && !S.streamOn) startStream();
+      syncAudioStream();
+    }
+  });
+
+  // ---- live sound (Web Audio over /audio.pcm) ----------------------------------------------------------------
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const meterBars = Array.from(el.sndMeter.children);
+  let audioCtx = null, gainNode = null, audioAbort = null, nextPlayAt = 0, meterDecay = 0;
+
+  function setMeter(l, m, r) {
+    const vals = [l, m, r];
+    for (let i = 0; i < meterBars.length; i++) {
+      meterBars[i].style.setProperty('--lvl', Math.max(0, Math.min(1, vals[i] || 0)).toFixed(2));
+    }
+  }
+  function clearMeter() { clearTimeout(meterDecay); meterDecay = 0; setMeter(0, 0, 0); }
+
+  function ensureAudioCtx() {
+    if (audioCtx || !AudioCtx) return audioCtx;
+    try {
+      audioCtx = new AudioCtx();
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = S.muted ? 0 : 1;
+      gainNode.connect(audioCtx.destination);
+      audioCtx.addEventListener('statechange', () => { renderSoundBtn(); renderStatus(); syncAudioStream(); });
+    } catch (_) {
+      audioCtx = null;
+    }
+    return audioCtx;
+  }
+
+  function audioBlocked() {
+    if (S.muted || !S.game) return false;
+    return !!(audioCtx && audioCtx.state === 'suspended');
+  }
+
+  function renderSoundBtn() {
+    let mode, label, tip;
+    if (S.muted) {
+      mode = 'muted'; label = 'Unmute'; tip = 'Unmute game sound (M)';
+    } else if (audioBlocked()) {
+      // the window plays sound without a click; a browser may still hold it until one
+      mode = 'blocked'; label = 'Enable sound';
+      tip = 'The page holds the sound until you click: click to hear the game (M)';
+    } else if (S.game && S.audioOn) {
+      mode = 'live'; label = 'Mute'; tip = 'Mute game sound (M)';
+    } else {
+      mode = 'standby'; label = 'Mute'; tip = 'Sound plays when the game runs. Click to mute (M)';
+    }
+    if (el.mute.dataset.audio !== mode) el.mute.dataset.audio = mode;
+    if (el.muteLabel.textContent !== label) el.muteLabel.textContent = label;
+    if (el.mute.title !== tip) el.mute.title = tip;
+  }
+
+  function stopAudioStream() {
+    clearTimeout(S.audioRetry); S.audioRetry = 0;
+    S.audioOn = false; S.audioN++;
+    if (audioAbort) { try { audioAbort.abort(); } catch (_) {} audioAbort = null; }
+    nextPlayAt = 0;
+    clearMeter();
+    renderSoundBtn();
+  }
+
+  function scheduleAudioRetry() {
+    S.audioOn = false;
+    clearMeter();
+    renderSoundBtn();
+    if (!S.audioRetry && !S.muted && S.game && S.engine === 'running') {
+      S.audioRetry = setTimeout(() => { S.audioRetry = 0; syncAudioStream(); }, RETRY_MS);
+    }
+  }
+
+  function playPcmPacket(rate, ch, bytes, offset, byteLen) {
+    if (!audioCtx || audioCtx.state !== 'running' || !gainNode || S.muted) return;
+    const frames = Math.floor(byteLen / (2 * ch));
+    if (frames <= 0) return;
+    const abuf = audioCtx.createBuffer(ch, frames, rate);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, byteLen);
+    let sumL = 0, sumR = 0;
+    const c0 = abuf.getChannelData(0);
+    const c1 = ch > 1 ? abuf.getChannelData(1) : null;
+    for (let i = 0, p = 0; i < frames; i++, p += ch * 2) {
+      const l = dv.getInt16(p, true) / 32768;
+      const r = ch > 1 ? dv.getInt16(p + 2, true) / 32768 : l;
+      c0[i] = l;
+      if (c1) c1[i] = r;
+      sumL += l * l;
+      sumR += r * r;
+    }
+    const rmsL = Math.sqrt(sumL / frames), rmsR = Math.sqrt(sumR / frames);
+    const boost = (v) => Math.min(1, Math.pow(v * 3.4, 0.65));
+    setMeter(boost(rmsL), boost((rmsL + rmsR) * 0.55), boost(rmsR));
+    clearTimeout(meterDecay);
+    meterDecay = setTimeout(() => setMeter(0, 0, 0), 180);
+
+    const now = audioCtx.currentTime;
+    if (nextPlayAt < now + 0.01) nextPlayAt = now + 0.055;
+    else if (nextPlayAt > now + 0.24) nextPlayAt = now + 0.07;
+    const src = audioCtx.createBufferSource();
+    src.buffer = abuf;
+    src.connect(gainNode);
+    src.start(nextPlayAt);
+    nextPlayAt += abuf.duration;
+  }
+
+  async function runAudioStream(n, ctl) {
+    try {
+      const res = await fetch(api('audio.pcm', 'r=' + n), {cache: 'no-store', signal: ctl.signal});
+      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+      const reader = res.body.getReader();
+      let carry = new Uint8Array(0);
+      while (n === S.audioN && !S.muted) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        if (!value || !value.byteLength) continue;
+        if (carry.byteLength === 0) {
+          carry = value;
+        } else {
+          const merged = new Uint8Array(carry.byteLength + value.byteLength);
+          merged.set(carry, 0);
+          merged.set(value, carry.byteLength);
+          carry = merged;
+        }
+        let off = 0;
+        while (carry.byteLength - off >= 16) {
+          const dv = new DataView(carry.buffer, carry.byteOffset + off, carry.byteLength - off);
+          const magic = dv.getUint32(0, true);
+          if (magic !== 0x544B5052) throw new Error('bad audio frame');
+          const rate = dv.getUint32(4, true) || 48000;
+          const ch = Math.max(1, Math.min(2, dv.getUint16(8, true) || 2));
+          const len = dv.getUint32(12, true);
+          if (len > (1 << 20)) throw new Error('oversized audio frame');
+          if (carry.byteLength - off < 16 + len) break;
+          if (len > 0) playPcmPacket(rate, ch, carry, off + 16, len);
+          off += 16 + len;
+        }
+        if (off > 0) carry = off === carry.byteLength ? new Uint8Array(0) : carry.subarray(off);
+      }
+    } catch (err) {
+      if (ctl.signal.aborted) return;
+    }
+    if (n === S.audioN) scheduleAudioRetry();
+  }
+
+  function syncAudioStream(restart) {
+    if (S.muted || !S.game || S.engine !== 'running' || document.hidden) {
+      if (S.audioOn || S.audioRetry) stopAudioStream();
+      else renderSoundBtn();
+      return;
+    }
+    const ctx = ensureAudioCtx();
+    if (!ctx) { renderSoundBtn(); return; }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+      renderSoundBtn();
+      return;
+    }
+    if (ctx.state !== 'running') { renderSoundBtn(); return; }
+    if (S.audioOn && !restart) { renderSoundBtn(); return; }
+    stopAudioStream();
+    S.audioOn = true;
+    S.audioN++;
+    const ctl = new AbortController();
+    audioAbort = ctl;
+    nextPlayAt = 0;
+    if (gainNode) gainNode.gain.setTargetAtTime(1, ctx.currentTime, 0.01);
+    renderSoundBtn();
+    runAudioStream(S.audioN, ctl);
+  }
+
+  function tryResumeAudio() {
+    if (S.muted) return;
+    const ctx = ensureAudioCtx();
+    if (ctx && ctx.state === 'suspended') ctx.resume().then(() => syncAudioStream()).catch(() => {});
+    else syncAudioStream();
+  }
+
+  function saveMuted(v) {
+    S.muted = !!v;
+    prefs.set('muted', S.muted);
+  }
+
+  function setMuted(on) {
+    if (!!on === S.muted) return;
+    saveMuted(on);
+    if (S.muted) {
+      if (gainNode && audioCtx) {
+        try { gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.008); } catch (_) {}
+      }
+      stopAudioStream();
+    } else {
+      tryResumeAudio();
+    }
+    renderSoundBtn();
+    renderStatus();
+  }
+
+  function toggleMute() {
+    if (!S.muted && audioBlocked()) {
+      tryResumeAudio();
+      renderSoundBtn();
+      renderStatus();
+      return;
+    }
+    setMuted(!S.muted);
+  }
+
+  el.mute.addEventListener('click', toggleMute);
+  window.addEventListener('pointerdown', (e) => {
+    if (!S.muted && !el.mute.contains(e.target)) tryResumeAudio();
+  }, true);
+  window.addEventListener('keydown', (e) => {
+    if (!S.muted && audioBlocked() && e.key !== 'm' && e.key !== 'M') tryResumeAudio();
+    if (document.querySelector('dialog[open]')) return;          // the windows over the page keep their keys
+    if (!host.isMainScreen()) return;                            // the setup screens have no shortcuts
+    if (e.key === 'Escape' && fsFallback) { e.preventDefault(); fsFallback = false; syncFullscreenUI(); return; }
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    const tag = e.target && e.target.tagName;
+    // the terminal's own input is a textarea too, so typing to Claude Code never reaches these shortcuts
+    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggleMute(); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFullscreen(); }
+    else if (e.key === 't' || e.key === 'T') { e.preventDefault(); toggleTheater(); }
+    else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'SUMMARY') {
+      e.preventDefault();
+      if (!el.play.disabled) control('toggle');
+    } else if (e.key === '-' || e.key === '_') { e.preventDefault(); if (!el.slower.disabled) control('slower'); }
+    else if (e.key === '=' || e.key === '+') { e.preventDefault(); if (!el.faster.disabled) control('faster'); }
+  });
+  // POST with a time limit, so a request that gets no answer cannot hang a button
+  async function post(path, init, ms) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      return await fetch(api(path), Object.assign({method: 'POST', cache: 'no-store', signal: ctl.signal}, init || {}));
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw new Error('no answer in ' + Math.round(ms / 1000) + ' s');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  el.pic.addEventListener('load', () => { if (el.pic.naturalWidth) { S.hasFrame = true; renderPicState(); } });
+  el.pic.addEventListener('error', () => { if (el.pic.getAttribute('src')) scheduleRetry(); });
+
+  function renderPicState() {
+    let title = '', sub = '';
+    const g = S.game;
+    if (S.engine === 'starting') {
+      title = 'Starting the engine';
+      sub = 'It loads the game’s symbols first. This takes a few seconds.';
+    } else if (S.engine === 'failed') {
+      title = 'The engine stopped';
+      sub = (S.engineError ? S.engineError + '. ' : '') + 'Restart it with the button above.';
+    } else if (S.engine !== 'running') {
+      title = 'The engine is not running';
+      sub = 'It starts once the setup is done.';
+    } else if (!S.connected && !S.status) {
+      title = 'Connecting to the engine';
+      sub = 'Retrying every 2 s.';
+    } else if (S.status && !g) {
+      title = 'No game running';
+      sub = 'Start one with Start new game, or ask the agent to start one.';
+    } else if (!S.hasFrame) {
+      title = 'Waiting for the first frame';
+      const c = S.status && S.status.capture;
+      if (g && g.captureDll && /^failed/.test(g.captureDll)) sub = 'The capture DLL ' + g.captureDll + '.';
+      else if (c && c.error) sub = 'Capture error: ' + c.error;
+      else if (g && g.mode === 'headless-nodraw') sub = 'This run doesn’t draw, so there is no picture to show.';
+      else if (c && !c.ready) sub = 'Capture is starting. The game draws its first frame once it is past loading.';
+      else if (!S.streamOn) sub = 'The picture stream stopped. Reconnecting in 2 s.';
+      else sub = 'The game draws its first frame once it is past loading.';
+    }
+    el.placeholder.hidden = !title;
+    el.phTitle.textContent = title;
+    el.phSub.textContent = sub;
+    el.stage.classList.toggle('blank', !!title);
+    el.stage.classList.toggle('stale', !title && isStale());
+  }
+
+  // ---- overlay: pointer and effects ------------------------------------------------------------------------
+  const pctX = (x) => (x / S.capW * 100) + '%';
+  const pctY = (y) => (y / S.capH * 100) + '%';
+  function placePointer(x, y) {
+    if (!isNum(x) || !isNum(y)) return;
+    x = Math.max(0, Math.min(S.capW, x)); y = Math.max(0, Math.min(S.capH, y));
+    S.pointer = {x, y};
+    el.pointer.hidden = false;
+    el.pointer.style.left = pctX(x);
+    el.pointer.style.top = pctY(y);
+  }
+  function fx(cls, x, y, life, inner) {
+    const e = h('div', 'mark ' + cls);
+    e.style.left = pctX(x); e.style.top = pctY(y);
+    if (inner) e.appendChild(inner);
+    el.fx.appendChild(e);
+    setTimeout(() => e.remove(), life);
+    while (el.fx.childElementCount > 24) el.fx.firstElementChild.remove();
+    return e;
+  }
+  function rippleClick(a) {
+    const right = a.button === 'right';
+    const cls = right ? 'ripple right' : 'ripple left';
+    fx(cls, a.x, a.y, 900);
+    if (a.double) setTimeout(() => fx(cls + ' second', a.x, a.y, 900), reducedMotion.matches ? 0 : 140);
+  }
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function dragTrail(a) {
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', 'trail' + (a.button === 'right' ? ' right' : ''));
+    const line = document.createElementNS(SVGNS, 'line');
+    line.setAttribute('x1', a.x1); line.setAttribute('y1', a.y1);
+    line.setAttribute('x2', a.x2); line.setAttribute('y2', a.y2);
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    g.appendChild(line);
+    el.trails.appendChild(g);
+    fx('dot start' + (a.button === 'right' ? ' right' : ''), a.x1, a.y1, 1800);
+    fx('dot end' + (a.button === 'right' ? ' right' : ''), a.x2, a.y2, 1800);
+    setTimeout(() => g.remove(), 1800);
+    while (el.trails.childElementCount > 8) el.trails.firstElementChild.remove();
+  }
+  function wheelMark(a) {
+    const notches = Math.max(1, Math.min(3, Math.round(Math.abs(a.delta || 120) / 120)));
+    const up = (a.delta || 0) > 0;
+    const wrap = h('span', 'wheel-in');
+    for (let i = 0; i < notches; i++) wrap.appendChild(h('span', 'chev'));
+    fx('wheel ' + (up ? 'up' : 'down'), a.x, a.y, 1100, wrap);
+  }
+  let captionTimer = 0;
+  function showCaption(parts) {
+    el.caption.replaceChildren(...parts);
+    el.caption.classList.remove('show');
+    void el.caption.offsetWidth;
+    el.caption.classList.add('show');
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => el.caption.classList.remove('show'), 1800);
+  }
+  function animateAction(op, a) {
+    if (!a) return;
+    switch (op) {
+      case 'move': placePointer(a.x, a.y); break;
+      case 'click': placePointer(a.x, a.y); if (isNum(a.x) && isNum(a.y)) rippleClick(a); break;
+      case 'drag':
+        if ([a.x1, a.y1, a.x2, a.y2].every(isNum)) { placePointer(a.x1, a.y1); dragTrail(a); setTimeout(() => placePointer(a.x2, a.y2), 30); }
+        break;
+      case 'wheel': placePointer(a.x, a.y); if (isNum(a.x) && isNum(a.y)) wheelMark(a); break;
+      case 'key': showCaption([h('kbd', null, keyCombo(a))]); break;
+      case 'type': showCaption([h('span', 'cap-label', 'typed '), h('q', null, clip(a.text, 48))]); break;
+      default: break;
+    }
+  }
+
+  // ---- action feed -------------------------------------------------------------------------------------------
+  function describeArgs(op, a) {
+    a = a || {};
+    switch (op) {
+      case 'move': return isNum(a.x) ? 'to ' + xy(a.x, a.y) : '';
+      case 'click': return [a.button === 'right' ? 'right' : 'left', a.double ? 'double' : '', isNum(a.x) ? 'at ' + xy(a.x, a.y) : '']
+        .filter(Boolean).join(' ');
+      case 'drag': return (a.button === 'right' ? 'right ' : '') + (isNum(a.x1) ? xy(a.x1, a.y1) + ' to ' + xy(a.x2, a.y2) : '');
+      case 'wheel': return ((a.delta || 0) > 0 ? 'up' : 'down') + (isNum(a.delta) ? ' ' + Math.abs(a.delta) : '') +
+        (isNum(a.x) ? ' at ' + xy(a.x, a.y) : '');
+      case 'key': return keyCombo(a);
+      case 'type': return '“' + clip(a.text, 60) + '”';
+      default: {
+        const bits = [];
+        for (const k of Object.keys(a)) {
+          const v = a[k];
+          if (v == null || typeof v === 'object') continue;
+          bits.push(Object.keys(a).length === 1 ? String(v) : k + ' ' + v);
+          if (bits.length >= 3) break;
+        }
+        return clip(bits.join(', '), 80);
+      }
+    }
+  }
+  const OP_NAMES = {click: 'Click', move: 'Move', drag: 'Drag', wheel: 'Scroll', key: 'Key', type: 'Type',
+    look: 'Agent is looking at the game', screenshot: 'Agent kept a picture', console: 'Console',
+    restart: 'Restarted the match', ctw: 'Started a new Conquer the World campaign', stop: 'Stopped the game',
+    start: 'Started the game', pause: 'Paused', resume: 'Resumed', step: 'Ran a step'};
+  const QUIET_ARGS = {look: true, screenshot: true};   // a sentence of their own: no arguments, no file names
+  // ---- conversation: the person's messages and the agent's replies -------------------------------------------
+  // A message's state comes from message-read / message-answered and, after a (re)connect, from the engine's
+  // talk-state event (C4), so an answered message stays answered across reconnects. Button messages (End game,
+  // Pause...) need no answer: they read "Not read yet", then "Read".
+  const SAY_KIND = {end: 'You pressed End game', restart: 'You pressed Restart game',
+    ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
+    pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
+    playmode: 'You switched the play mode'};
+  const msgs = new Map();       // message number -> {kind, state, read, answered, el}
+  function msgFor(id) {
+    let m = msgs.get(id);
+    if (!m) { m = {kind: null, state: null, read: null, answered: null, el: null}; msgs.set(id, m); }
+    return m;
+  }
+  function renderMsg(id) {
+    const m = msgs.get(id);
+    if (!m || !m.el) return;
+    const button = !!m.kind && m.kind !== 'say';
+    let text = 'Not read yet', state = 'unread', at = null;
+    if (!button && (m.answered || m.state === 'answered')) {
+      text = 'Answered'; state = 'answered'; at = isNum(m.answered) ? 'Answered at ' + wall(m.answered) : '';
+    } else if (m.read || m.state === 'read' || m.state === 'answered') {
+      text = button ? 'Read' : 'Read, no answer yet'; state = button ? 'seen' : 'read';
+      at = isNum(m.read) ? 'Read at ' + wall(m.read) : '';
+    }
+    if (m.el.textContent !== text) m.el.textContent = text;
+    m.el.dataset.state = state;
+    m.el.title = at || '';
+  }
+  function addSaid(ev) {
+    const a = ev.args || {};
+    const mine = ev.op === 'say';
+    const li = h('li', 'act said ' + (mine ? 'from-user' : 'from-agent'));
+    li.dataset.op = ev.op;
+    if (mine && a.kind && a.kind !== 'say') li.classList.add('button-msg');
+    if (mine && isNum(a.id)) li.dataset.msg = String(a.id);
+    const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
+    when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
+    const body = h('span', 'act-body');
+    const who = h('span', 'op', mine ? (SAY_KIND[a.kind] || 'You') : 'Agent');
+    // typed messages carry their number, which the agent answers by (reply --to 12)
+    if (mine && (!a.kind || a.kind === 'say') && isNum(a.id)) who.append(h('span', 'said-id', ' #' + a.id));
+    if (!mine && Array.isArray(a.to) && a.to.length) who.append(h('span', 'said-id', ' to #' + a.to.join(', #')));
+    body.append(who);
+    body.append(h('span', 'said-text', clip(a.text, 2000)));
+    const meta = h('span', 'act-meta');
+    if (mine) {
+      const st = h('span', 'said-state', 'Not read yet');
+      meta.append(st);
+      if (isNum(a.id)) {
+        const m = msgFor(a.id);
+        m.kind = a.kind || 'say';
+        m.el = st;
+        renderMsg(a.id);
+      }
+    }
+    li.append(when, body, meta);
+    el.acts.prepend(li);
+    while (el.acts.childElementCount > MAX_ACTIONS) el.acts.lastElementChild.remove();
+    el.actEmpty.hidden = true;
+  }
+  function markRead(id, t) {
+    const m = msgFor(id);
+    m.read = isNum(t) ? t : (m.read || true);
+    renderMsg(id);
+  }
+  // the agent replied after reading it (the engine reminds it of a read message until it does)
+  function markAnswered(id, t) {
+    const m = msgFor(id);
+    m.answered = isNum(t) ? t : (m.answered || true);
+    renderMsg(id);
+  }
+  function applyTalkState(list) {
+    for (const x of Array.isArray(list) ? list : []) {
+      if (!x || !isNum(x.n)) continue;
+      const m = msgFor(x.n);
+      if (x.kind) m.kind = x.kind;
+      m.state = x.state;
+      renderMsg(x.n);
+    }
+  }
+
+  // the person's own play controls (pause, play, speed) are told by the message each one leaves for the agent
+  const USER_SPEED = {SLOWER: 1, FASTER: 1};
+  function addAction(ev) {
+    const op = String(ev.op || '?');
+    if (op === 'say' || op === 'reply') { addSaid(ev); return; }
+    const mine = ev.source === 'viewer' && (op === 'pause' || op === 'resume' ||
+      (op === 'key' && USER_SPEED[(ev.args || {}).command]));
+    if (mine && !(ev.result || {}).error && !ev.error) return;
+    const r = ev.result || {};
+    const err = r.error || ev.error;
+    const li = h('li', 'act');
+    li.dataset.op = op;
+    const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
+    when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
+    const body = h('span', 'act-body');
+    const line = h('span', 'act-line');
+    const opEl = h('span', 'op', OP_NAMES[op] || op);
+    if (op === 'click' && (ev.args || {}).button === 'right') opEl.classList.add('right');
+    if (QUIET_ARGS[op]) line.append(opEl); else line.append(opEl, ' ', h('span', 'args', describeArgs(op, ev.args)));
+    body.append(line);
+    const flags = [];
+    if (err) { li.classList.add('err'); flags.push(h('span', 'res res-err', clip(err, 200))); }
+    if (r.modal_before) { li.classList.add('warn'); flags.push(h('span', 'res res-warn', 'A modal window was already open: it may have taken the input')); }
+    else if (r.modal) flags.push(h('span', 'res res-note', 'Opened a modal window'));
+    if (r.paused) { li.classList.add('warn'); flags.push(h('span', 'res res-warn', 'The game is paused')); }
+    if (r.stale) { li.classList.add('warn'); flags.push(h('span', 'res res-warn', clip(r.warning || 'An old picture', 240))); }
+    for (const c of (Array.isArray(r.changes) ? r.changes : [])) {
+      const moved = /CAMERA MOVED/.test(c);
+      if (moved) li.classList.add('warn');
+      flags.push(h('span', 'res ' + (moved ? 'res-warn' : 'res-note'),
+        clip(moved ? 'The camera moved' : c.replace(' -> ', ' → '), 160)));
+    }
+    if (r.no_change) flags.push(h('span', 'res res-note', 'Nothing changed: the click may have hit nothing'));
+    if (!err && r.path && !QUIET_ARGS[op]) flags.push(h('span', 'res res-path', clip(r.path, 160)));
+    if (flags.length) { const fl = h('span', 'act-res'); fl.append(...flags); body.append(fl); }
+    const meta = h('span', 'act-meta');
+    meta.append(h('span', 'src src-' + (ev.source === 'mcp' ? 'mcp' : 'cli'), ev.source || '?'));
+    if (isNum(ev.ms)) meta.append(h('span', 'ms', ev.ms + ' ms'));
+    li.append(when, body, meta);
+    el.acts.prepend(li);
+    while (el.acts.childElementCount > MAX_ACTIONS) el.acts.lastElementChild.remove();
+    S.actions++;
+    el.actCount.textContent = num(Math.min(S.actions, MAX_ACTIONS)) + (S.actions > MAX_ACTIONS ? '+' : '');
+    el.actEmpty.hidden = true;
+    if (!err) animateAction(op, ev.args);   // a refused action never reached the game
+  }
+
+  // ---- log feed ------------------------------------------------------------------------------------------------
+  const SRC_NAMES = {A: 'debug', W: 'debug', H: 'headless', C: 'capture', P: 'pop-up', L: 'load'};
+  const SRC_TITLES = {A: 'OutputDebugStringA', W: 'OutputDebugStringW', H: 'headless mode', C: 'capture DLL',
+    P: 'pop-up', L: 'library load'};
+  function trimLogs() {
+    while (el.logs.childElementCount > MAX_LOG) el.logs.lastElementChild.remove();
+    el.logCount.textContent = num(Math.min(S.logs + S.popups, MAX_LOG)) + (S.logs + S.popups > MAX_LOG ? '+' : '');
+    el.logEmpty.hidden = true;
+  }
+  function addLog(ev) {
+    const src = String(ev.src || '?');
+    const li = h('li', 'log');
+    li.dataset.src = src;
+    const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
+    when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
+    const tag = h('span', 'tag', SRC_NAMES[src] || src);
+    tag.title = SRC_TITLES[src] || 'source ' + src;
+    li.append(when, tag, h('span', 'text', clip(ev.text, 600)));
+    el.logs.prepend(li);
+    S.logs++;
+    trimLogs();
+  }
+  function addPopup(ev) {
+    const li = h('li', 'popup');
+    const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
+    when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
+    const box = h('div', 'pop-body');
+    box.append(h('strong', 'pop-cap', ev.caption ? clip(ev.caption, 120) : 'Pop-up'));
+    if (ev.text) box.append(h('p', 'pop-text', clip(ev.text, 600)));
+    box.append(h('p', 'pop-ans', ev.answer ? 'Answered: ' + clip(ev.answer, 80) : 'Not answered'));
+    li.append(when, box);
+    el.logs.prepend(li);
+    S.popups++;
+    el.popCount.hidden = false;
+    el.popCount.textContent = S.popups === 1 ? '1 pop-up' : num(S.popups) + ' pop-ups';
+    trimLogs();
+  }
+
+  // ---- status line -----------------------------------------------------------------------------------------
+  function isStale() { return !S.lastStatus || Date.now() - S.lastStatus > STALE_MS; }
+  function fact(label, value, kind, title) {
+    const wrap = h('div', 'fact');
+    if (kind) wrap.dataset.kind = kind;
+    if (title) wrap.title = title;
+    wrap.append(h('dt', null, label), h('dd', null, value));
+    return wrap;
+  }
+  function renderStatus() {
+    const st = S.status, g = S.game;
+    const c = st && st.capture;
+    if (!g) {
+      el.clock.textContent = '--:--';
+      el.frameno.textContent = S.engine !== 'running' ? 'no engine' : st ? 'no game' : 'waiting for the engine';
+      if (S.engine === 'failed') setState('Engine stopped', 'down');
+      else if (S.engine === 'starting') setState('Starting the engine', 'idle');
+      else if (S.engine !== 'running') setState('No engine', 'idle');
+      else setState(st ? 'No game' : 'Connecting', 'idle');
+      setExe(null);
+    } else {
+      el.clock.textContent = gameTime(g.frame);
+      el.frameno.textContent = isNum(g.frame) ? 'frame ' + num(g.frame) : 'frame –';
+      if (g.paused) setState('Paused', 'paused');
+      else if (g.playing) setState(g.mp ? 'Playing, multiplayer' : 'Playing', 'playing');
+      else setState('In the menus', 'menu');
+      setExe(g.exe_variant);
+    }
+    el.online.hidden = !(st && st.online);
+    const f = [];
+    let frozen = '';
+    if (g) {
+      const mode = g.mode === 'headless' ? 'Headless' : g.mode === 'headless-nodraw' ? 'Headless, no drawing'
+        : g.mode === 'visible' ? 'Visible window' : (g.mode || '–');
+      f.push(fact('Mode', mode + (g.activation ? ', activation by ' + g.activation : ''),
+        g.headlessError ? 'err' : null, g.headlessError ? 'Headless error: ' + g.headlessError : null));
+      if (g.headlessError) f.push(fact('Headless error', clip(g.headlessError, 80), 'err'));
+      if (g.modal) f.push(fact('Window', 'A modal window is open', 'warn'));
+      if (g.playing && !g.mp && !(st && st.online) && isNum(g.speed)) {
+        f.push(fact('Speed', speedNames[g.speed] || 'Speed ' + g.speed));
+      }
+    }
+    if (c) {
+      f.push(fact('Picture', isNum(c.width) ? c.width + ' × ' + c.height : '–'));
+      let cap, kind = null;
+      if (c.error) { cap = clip(c.error, 60); kind = 'err'; }
+      else if (c.ready) cap = 'live' + (isNum(c.encode_ms) ? ', ' + c.encode_ms + ' ms encode' : '');
+      else if (c.wanted) cap = 'starting';
+      else cap = 'idle';
+      f.push(fact('Capture', cap, kind, c.error ? c.error : (isNum(c.seq) ? 'frame ' + num(c.seq) + ' captured' : null)));
+      if (isNum(c.lag) && c.lag > LAG_FRAMES && S.streamOn && S.hasFrame && !c.error) {
+        frozen = 'Picture frozen, ' + Math.round(c.lag / FPS) + ' s behind the game';
+        f.push(fact('Picture', 'frozen, ' + Math.round(c.lag / FPS) + ' s behind the game', 'warn',
+          'The newest picture is from frame ' + num(c.game_frame) + '; the game is at frame ' + num(g && g.frame)));
+      }
+    } else if (g) {
+      const failed = g.captureDll && /^failed/.test(g.captureDll);
+      f.push(fact('Capture', failed ? 'DLL ' + clip(g.captureDll, 60) : (g.captureDll || 'off'), failed ? 'err' : null));
+    }
+    if (g) {
+      const a = st && st.audio;
+      if (a && a.error) {
+        f.push(fact('Sound', clip(a.error, 60), 'err', a.error));
+      } else if (a && a.state === 'hooked') {
+        const khz = a.sample_rate ? (a.sample_rate / 1000).toFixed(a.sample_rate % 1000 ? 1 : 0) + ' kHz' : 'ready';
+        const sText = S.muted ? khz + ', muted' : audioBlocked() ? khz + ', click to hear'
+          : S.audioOn ? khz + ', live' : khz;
+        f.push(fact('Sound', sText, audioBlocked() ? 'warn' : null,
+          num(a.callbacks) + ' callbacks, ' + num(a.active_cbs) + ' with sound'));
+      } else if (g.mode === 'headless-nodraw' || (a && a.state === 'off')) {
+        f.push(fact('Sound', 'off'));
+      }
+      f.push(fact('Drawn', num(g.drawn) + ' drawn, ' + num(g.presented) + ' shown', null,
+        num(g.flips) + ' flips'));
+      const cleared = g.activeCleared || 0;
+      f.push(fact('Activation cleared', cleared === 1 ? 'once' : num(cleared) + ' times', cleared > 0 ? 'warn' : null,
+        'How often the game cleared its activation flag and the engine set it again'));
+    }
+    if (st && isNum(st.streams)) f.push(fact('Viewers', num(st.streams)));
+    el.facts.replaceChildren(...f);
+    el.frozen.hidden = !frozen;
+    if (frozen) el.frozen.textContent = frozen;
+    el.shot.disabled = !g || shotBusy;
+    renderSoundBtn();
+    renderButtons();
+    renderTransport();
+    renderPlayMode();
+    renderLink();
+  }
+  function setState(text, kind) { el.state.textContent = text; el.state.dataset.kind = kind; }
+  function setExe(v) {
+    el.exe.hidden = !S.game;
+    if (!v) { el.exe.textContent = 'exe unknown'; el.exe.dataset.kind = 'unknown'; el.exe.title = ''; return; }
+    const big = /4\s*gb/i.test(v);
+    el.exe.replaceChildren(h('span', 'exe-name', v), h('span', 'exe-mem', big ? '4 GB' : '2 GB only'));
+    el.exe.dataset.kind = big ? 'big' : 'small';
+    el.exe.title = big ? 'The exe has the 4 GB (large address aware) flag' : 'The exe lacks the 4 GB flag: the game can use only 2 GB';
+  }
+  function renderLink() {
+    let text, kind;
+    if (S.engine !== 'running') { text = S.engine === 'starting' ? 'Engine starting' : 'Engine not running'; kind = 'connecting'; }
+    else if (!S.lastStatus) { text = S.connected ? 'Connected' : 'Connecting'; kind = 'connecting'; }
+    else {
+      const age = (Date.now() - S.lastStatus) / 1000;
+      if (age > STALE_MS / 1000) { text = 'Disconnected, last update ' + Math.round(age) + ' s ago'; kind = 'down'; }
+      else { text = 'Live'; kind = 'live'; }
+    }
+    if (el.link.textContent !== text) el.link.textContent = text;
+    el.link.dataset.kind = kind;
+  }
+
+  function onStatus(st) {
+    S.status = st;
+    S.lastStatus = Date.now();
+    const g = st && st.game ? st.game : null;
+    const key = g ? (g.pid || '') + '/' + (g.run || '') : null;
+    S.game = g;
+    if (st && st.capture) setCaptureSize(st.capture.width, st.capture.height);
+    if (g && g.input && isNum(g.input.x) && !S.pointer) placePointer(g.input.x, g.input.y);
+    else if (g && g.input && isNum(g.input.x) && !g.input.busy &&
+             (Math.abs(g.input.x - S.pointer.x) > 1 || Math.abs(g.input.y - S.pointer.y) > 1)) placePointer(g.input.x, g.input.y);
+    if (!g) {
+      el.pointer.hidden = true; S.pointer = null;
+      if (S.streamOn || S.hasFrame || S.retryTimer) stopStream();
+      if (S.audioOn || S.audioRetry) stopAudioStream();
+    } else if (key !== S.runKey) {
+      if (!document.hidden) startStream();          // a new game: fresh stream, no stale picture
+      syncAudioStream(true);
+    } else if (!document.hidden) {
+      if (!S.streamOn && !S.retryTimer) startStream();
+      else if (S.streamOn && S.hasFrame && st.streams === 0 && Date.now() - S.streamSince > STALE_MS) startStream();
+      if (!S.muted && !S.audioOn && !S.audioRetry) syncAudioStream();
+    }
+    S.runKey = key;
+    renderStatus();
+    renderPicState();
+    renderRoster(g && g.playing && Array.isArray(st.players) ? st.players : null, g);
+    if (!B.cat && !B.loading) battleCatalog().catch(() => { /* the speed names stay English until it loads */ });
+    gotFirstStatus();
+  }
+
+  // ---- the players under the picture: one column per seat, 8 in all -------------------------------------------
+  const SLOTS = 8;
+  const RES = [['food', 'Food'], ['timber', 'Timber'], ['wealth', 'Wealth'], ['knowledge', 'Knowledge'],
+    ['metal', 'Metal'], ['oil', 'Oil']];
+  const LINES = [['military', 'Military'], ['civic', 'Civic'], ['commerce', 'Commerce'], ['science', 'Science']];
+  const MAX_TECH = 7;
+  const tiles = [];
+  function buildTile(n) {
+    const li = h('li', 'tile');
+    li.dataset.empty = '1';
+    const head = h('div', 'tile-head');
+    const seat = h('span', 'tile-seat', String(n + 1));
+    const name = h('span', 'tile-name', 'N/A');
+    const tag = h('span', 'tile-tag');
+    tag.hidden = true;
+    head.append(seat, name, tag);
+    const who = h('p', 'tile-who');
+    const line = h('p', 'tile-line');
+    const age = h('span', 'tile-age');
+    const score = h('span', 'tile-score');
+    line.append(age, score);
+    // multiplayer: the game shows the others' age and score, not their resources, army or research
+    const priv = h('p', 'tile-private', 'Resources, army and research are private');
+    priv.hidden = true;
+    const res = h('dl', 'tile-res');
+    const resCells = {};
+    for (const [k, label] of RES) {
+      // one cell per resource: its name over its stock and income, three cells to a row
+      const v = h('dd', 'res-v'), r = h('dd', 'res-r');
+      const cell = h('div', 'res-cell');
+      cell.append(h('dt', null, label), v, r);
+      res.append(cell);
+      resCells[k] = [v, r];
+    }
+    const foot = h('div', 'tile-foot');
+    const counts = h('p', 'tile-counts');
+    const cities = h('span', 'cnt'), mil = h('span', 'cnt');
+    counts.append(cities, mil);
+    const techs = h('ul', 'tile-techs');
+    techs.setAttribute('aria-label', 'Library');
+    const techCells = {};
+    for (const [k, label] of LINES) {
+      const row = h('li', 'tech');
+      row.dataset.line = k;
+      const pips = h('span', 'pips');
+      pips.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < MAX_TECH; i++) pips.append(h('i'));
+      const val = h('span', 'vh');
+      row.append(pips, val);
+      techs.append(row);
+      techCells[k] = {row, pips, val, label};
+    }
+    foot.append(counts, techs);
+    const body = h('div', 'tile-body');
+    body.append(who, line, priv, res, foot);
+    li.append(head, body);
+    li.setAttribute('aria-label', 'Seat ' + (n + 1) + ': no player');
+    li.title = 'Seat ' + (n + 1) + ': no player';
+    el.tiles.append(li);
+    return {n, li, name, tag, who, age, score, priv, resCells, cities, mil, techCells};
+  }
+  for (let i = 0; i < SLOTS; i++) tiles.push(buildTile(i));
+
+  function setText(e, t) { if (e.textContent !== t) e.textContent = t; }
+  function fillTile(t, p) {
+    if (!p) {
+      if (t.li.dataset.empty === '1') return;
+      t.li.dataset.empty = '1';
+      delete t.li.dataset.you; delete t.li.dataset.defeated; delete t.li.dataset.shared;
+      setText(t.name, 'N/A');
+      t.name.title = '';
+      t.tag.hidden = true;
+      t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ': no player');
+      t.li.title = 'Seat ' + (t.n + 1) + ': no player';
+      return;
+    }
+    delete t.li.dataset.empty;
+    t.li.removeAttribute('title');
+    const name = p.name || 'Player ' + p.player;
+    setText(t.name, name);
+    t.name.title = name;
+    if (p.you) t.li.dataset.you = '1'; else delete t.li.dataset.you;
+    if (p.defeated) t.li.dataset.defeated = '1'; else delete t.li.dataset.defeated;
+    t.tag.hidden = !p.defeated;
+    setText(t.tag, p.defeated ? 'Defeated' : '');
+    // the local player is the agent's seat
+    setText(t.who, [p.nation, p.you ? 'Agent' : p.human ? 'human' : 'computer'].filter(Boolean).join(', ')
+      .replace(/^./, (c) => c.toUpperCase()));
+    setText(t.age, (p.age || '–') + ' Age');
+    t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
+    setText(t.score, isNum(p.score) ? 'Score ' + num(p.score) : '');
+    if (p.shared) t.li.dataset.shared = '1'; else delete t.li.dataset.shared;
+    t.priv.hidden = !p.shared;
+    for (const [k] of RES) {
+      const [v, r] = t.resCells[k];
+      const amount = p.treasury ? p.treasury[k] : null, rate = p.rate ? p.rate[k] : null;
+      setText(v, num(amount));
+      setText(r, isNum(rate) && rate ? (rate > 0 ? '+' : '−') + num(Math.abs(rate)) : '');
+      if (isNum(rate) && rate < 0) r.dataset.neg = '1'; else delete r.dataset.neg;
+      r.title = isNum(rate) ? 'Income rate ' + num(rate) : '';
+    }
+    setText(t.cities, isNum(p.cities) ? num(p.cities) + (p.cities === 1 ? ' city' : ' cities') : '– cities');
+    setText(t.mil, isNum(p.military) ? num(p.military) + ' military' : '– military');
+    t.mil.title = 'Military units: everything but citizens and other civilians, counted as the game counts them';
+    for (const [k] of LINES) {
+      const c = t.techCells[k], n = p.techs && isNum(p.techs[k]) ? p.techs[k] : 0;
+      const pips = c.pips.children;
+      for (let i = 0; i < pips.length; i++) pips[i].className = i < n ? 'on' : '';
+      const say = c.label + ': ' + n + ' of ' + MAX_TECH + ' technologies';
+      setText(c.val, say);
+      c.row.title = say;
+    }
+    t.li.setAttribute('aria-label', 'Seat ' + p.player + ', ' + name + ', ' + (p.age || '') + ' Age' +
+      (p.defeated ? ', defeated' : ''));
+  }
+  function renderRoster(players, g) {
+    const bySlot = new Array(SLOTS).fill(null);
+    for (const p of players || []) {
+      if (p && isNum(p.player) && p.player >= 1 && p.player <= SLOTS) bySlot[p.player - 1] = p;
+    }
+    for (let i = 0; i < SLOTS; i++) fillTile(tiles[i], bySlot[i]);
+    const n = (players || []).length;
+    const shared = (players || []).some((p) => p && p.shared);
+    setText(el.rosterCount, !g ? 'no game' : !g.playing ? 'not in a match'
+      : (n === 1 ? '1 player' : num(n) + ' players') + (shared ? ', what every player sees' : ''));
+  }
+
+  // ---- events ----------------------------------------------------------------------------------------------
+  let es = null, esTimer = 0;
+  function parse(e) { try { return JSON.parse(e.data); } catch (_) { return null; } }
+  function fresh(type, ev) {
+    // after a reconnect the engine replays its recent events: skip the ones already shown
+    if (!ev || !isNum(ev.t)) return true;
+    if (ev.t < S.lastSeen[type] || (S.reconnecting && ev.t === S.lastSeen[type])) return false;
+    if (ev.t > S.lastSeen[type]) S.reconnecting = false;
+    S.lastSeen[type] = ev.t;
+    return true;
+  }
+  const onAgent = (d) => { if (d && fresh('agent', d) && host.onAgentEvent) host.onAgentEvent(d); };
+  function connect() {
+    clearTimeout(esTimer);
+    if (S.engine !== 'running' || es) return;
+    try { es = new EventSource(api('events')); } catch (_) { esTimer = setTimeout(connect, RETRY_MS); return; }
+    const mine = es;
+    es.onopen = () => { S.connected = true; renderLink(); };
+    es.addEventListener('status', (e) => { const d = parse(e); if (d) onStatus(d); });
+    es.addEventListener('action', (e) => { const d = parse(e); if (d && fresh('action', d)) addAction(d); });
+    es.addEventListener('log', (e) => { const d = parse(e); if (d && fresh('log', d)) addLog(d); });
+    es.addEventListener('popup', (e) => { const d = parse(e); if (d && fresh('popup', d)) addPopup(d); });
+    es.addEventListener('message-read', (e) => { const d = parse(e); if (d && isNum(d.id)) markRead(d.id, d.read); });
+    es.addEventListener('message-answered', (e) => {
+      const d = parse(e);
+      if (d && Array.isArray(d.ids)) d.ids.forEach((id) => { if (isNum(id)) markAnswered(id, d.answered); });
+    });
+    es.addEventListener('talk-state', (e) => { const d = parse(e); if (d) applyTalkState(d.messages); });
+    es.addEventListener('agent', (e) => onAgent(parse(e)));
+    // an event without a name carries its type in the data (the C4 shapes)
+    es.onmessage = (e) => {
+      const d = parse(e);
+      if (!d || !d.type) return;
+      if (d.type === 'talk-state') applyTalkState(d.messages);
+      else if (d.type === 'agent') onAgent(d);
+    };
+    es.onerror = () => {
+      if (es !== mine) return;
+      S.connected = false;
+      try { es.close(); } catch (_) { /* closed already */ }
+      es = null;
+      S.reconnecting = true;
+      renderLink();
+      if (S.engine === 'running') esTimer = setTimeout(connect, RETRY_MS);
+    };
+  }
+  function disconnect() {
+    clearTimeout(esTimer);
+    if (es) { try { es.close(); } catch (_) { /* closed already */ } es = null; }
+    S.connected = false;
+    S.reconnecting = true;
+    S.status = null; S.game = null; S.lastStatus = 0; S.runKey = null;
+    el.pointer.hidden = true; S.pointer = null;
+    stopStream();
+    stopAudioStream();
+    renderRoster(null, null);
+  }
+  // the host's engine state (C7): running opens the stream; anything else closes it
+  function setEngine(e) {
+    const state = (e && e.state) || 'stopped';
+    const was = S.engine;
+    S.engine = state;
+    S.engineError = e && e.error || null;
+    if (state === 'running' && was !== 'running') connect();
+    else if (state !== 'running' && was === 'running') disconnect();
+    if (state !== 'running') gotFirstStatus();
+    renderStatus();
+    renderPicState();
+  }
+
+  // ---- play mode: Play-by-Wire | Play-by-LMH -----------------------------------------------------------------
+  // Only the person switches. Online games start on LMH; leaving it there takes a second click.
+  let pmArmed = 0, pmBusy = false;
+  const PM_WARN = 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
+    'Keep Play-by-LMH. Click again within 4 s to switch anyway.';
+  function pmMode() { return (S.status || {}).play_mode === 'lmh' ? 'lmh' : 'wire'; }
+  function renderPlayMode() {
+    const mode = pmMode();
+    el.playmode.dataset.mode = mode;
+    if ((S.status || {}).online && mode === 'wire') el.playmode.dataset.warn = '1'; else delete el.playmode.dataset.warn;
+    if (pmArmed) el.playmode.dataset.armed = '1'; else delete el.playmode.dataset.armed;
+    el.pmSwitch.setAttribute('aria-checked', mode === 'lmh' ? 'true' : 'false');
+    for (const b of el.playmode.querySelectorAll('button')) {
+      if (b.dataset.mode) b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
+      b.disabled = pmBusy || !S.connected;
+    }
+  }
+  function pmSay(text, kind) { say(text, kind); }
+  async function setPlayMode(want) {
+    if (want === pmMode() || pmBusy) return;
+    if (want === 'wire' && (S.status || {}).online && !pmArmed) {
+      pmArmed = setTimeout(() => {
+        pmArmed = 0;
+        if (el.shotmsg.textContent === PM_WARN) pmSay('', '');
+        renderPlayMode();
+      }, 4000);
+      pmSay(PM_WARN, 'err');
+      renderPlayMode();
+      return;
+    }
+    clearTimeout(pmArmed); pmArmed = 0;
+    pmBusy = true; renderPlayMode();
+    try {
+      const r = await post('api/playmode', {headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({mode: want})}, 10000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) pmSay('Play mode not changed: ' + d.error, 'err');
+      else {
+        S.status = Object.assign({}, S.status, {play_mode: d.play_mode});
+        pmSay(d.play_mode === 'lmh'
+          ? 'Switched to Play-by-LMH: in a match the agent plays by look, mouse and hotkeys only.'
+          : 'Switched to Play-by-Wire: the agent may use every command.', 'ok');
+      }
+    } catch (e) {
+      pmSay('Play mode not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      pmBusy = false; renderPlayMode();
+    }
+  }
+  el.pmSwitch.addEventListener('click', () => setPlayMode(pmMode() === 'lmh' ? 'wire' : 'lmh'));
+  for (const b of el.playmode.querySelectorAll('.pm-label')) b.addEventListener('click', () => setPlayMode(b.dataset.mode));
+
+  // ---- screenshot ------------------------------------------------------------------------------------------
+  let shotBusy = false;
+  el.shot.addEventListener('click', async () => {
+    if (shotBusy) return;
+    shotBusy = true; el.shot.disabled = true;
+    say('Saving a screenshot…', 'busy');
+    try {
+      const r = await post('api/screenshot', null, 30000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status + ' without JSON'}; }
+      if (!r.ok && !d.error) d.error = 'the engine answered ' + r.status;
+      if (d.error) {
+        say('Screenshot not saved: ' + d.error, 'err');
+      } else {
+        el.shotmsg.dataset.kind = 'ok';
+        el.shotmsg.replaceChildren('Saved ', h('code', null, d.path || '(no path given)'),
+          isNum(d.width) ? ` (${d.width} × ${d.height}${isNum(d.game_frame) ? ', frame ' + num(d.game_frame) : ''})` : '');
+      }
+    } catch (e) {
+      say('Screenshot not saved: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      shotBusy = false;
+      el.shot.disabled = !S.game;
+    }
+  });
+
+  // ---- End game / Restart game: the second click within 4 s does it --------------------------------------------
+  // (Start new game opens a setup window instead: the window is the confirmation)
+  const BUTTONS = {
+    end: {label: 'End game', armed: 'Click again to end', busy: 'Ending…', path: 'api/end',
+      going: 'Ending the game…', done: 'The game is ending. The agent has been told.', failed: 'Game not ended: '},
+    restart: {label: 'Restart game', armed: 'Click again to restart', busy: 'Restarting…', path: 'api/restart',
+      going: 'Restarting the match. It takes about 20 s.',
+      done: 'Restarting the same match. The agent has been told.', failed: 'Match not restarted: '},
+  };
+  const armed = {end: 0, restart: 0};
+  let posting = null;
+  function renderButtons() {
+    const st = S.status || {};
+    const busy = st.busy || posting;
+    // online mode: no restart, no new game; End game stays as the person's stop button
+    el.newGame.hidden = el.restart.hidden = !!st.online;
+    for (const k of Object.keys(BUTTONS)) {
+      const b = el[k], spec = BUTTONS[k];
+      const can = k === 'end' ? !!S.game : !!(st.can_restart || S.game);
+      b.disabled = !!busy || !can || !S.connected;
+      const isArmed = armed[k] && !busy;
+      b.textContent = busy === k ? spec.busy : isArmed ? spec.armed : spec.label;
+      if (isArmed) b.dataset.armed = '1'; else delete b.dataset.armed;
+      b.setAttribute('aria-busy', busy === k ? 'true' : 'false');
+    }
+    const starting = busy === 'battle' || busy === 'ctw';
+    el.newBtn.disabled = !!busy || !S.connected;
+    el.newBtn.setAttribute('aria-busy', starting ? 'true' : 'false');
+    setText(el.newLabel, starting ? (busy === 'battle' ? 'Starting the battle…' : 'Starting the campaign…')
+      : 'Start new game');
+    if (el.newBtn.disabled) setNewMenu(false);
+  }
+  function disarm(k) { clearTimeout(armed[k]); armed[k] = 0; renderButtons(); }
+  function say(text, kind) {
+    el.shotmsg.textContent = text || '';
+    if (kind) el.shotmsg.dataset.kind = kind; else delete el.shotmsg.dataset.kind;
+  }
+  async function press(k) {
+    if (!armed[k]) {
+      for (const o of Object.keys(armed)) if (o !== k) disarm(o);
+      armed[k] = setTimeout(() => disarm(k), ARM_MS);
+      renderButtons();
+      return;
+    }
+    disarm(k);
+    posting = k;
+    renderButtons();
+    say(BUTTONS[k].going, 'busy');
+    try {
+      const r = await post(BUTTONS[k].path, null, 90000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) say(BUTTONS[k].failed + d.error, 'err');
+      else say(BUTTONS[k].done, 'ok');
+    } catch (e) {
+      say('The engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      posting = null;
+      renderButtons();
+    }
+  }
+  el.end.addEventListener('click', () => press('end'));
+  el.restart.addEventListener('click', () => press('restart'));
+
+  // ---- Start new game: a menu of two, each opening its setup window ------------------------------------------
+  const menuItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
+  function setNewMenu(open) {
+    if (!open) {
+      if (el.newMenu.hidden) return;
+      el.newMenu.hidden = true;
+      el.newBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    for (const o of Object.keys(armed)) disarm(o);
+    el.newMenu.hidden = false;
+    el.newBtn.setAttribute('aria-expanded', 'true');
+    const items = menuItems();
+    items.forEach((b, i) => { b.tabIndex = i ? -1 : 0; });
+    items[0].focus();
+  }
+  el.newBtn.addEventListener('click', () => setNewMenu(el.newMenu.hidden));
+  el.newBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && el.newMenu.hidden) { e.preventDefault(); setNewMenu(true); }
+  });
+  el.newMenu.addEventListener('keydown', (e) => {
+    const items = menuItems();
+    const i = items.indexOf(document.activeElement);
+    let j = null;
+    if (e.key === 'ArrowDown') j = (i + 1) % items.length;
+    else if (e.key === 'ArrowUp') j = (i - 1 + items.length) % items.length;
+    else if (e.key === 'Home') j = 0;
+    else if (e.key === 'End') j = items.length - 1;
+    else if (e.key === 'Escape') { e.preventDefault(); setNewMenu(false); el.newBtn.focus(); return; }
+    else if (e.key === 'Tab') { setNewMenu(false); return; }
+    e.stopPropagation();          // M, F, T and Space inside the menu are not the page's shortcuts
+    if (j === null) return;
+    e.preventDefault();
+    items.forEach((b) => { b.tabIndex = -1; });
+    items[j].tabIndex = 0;
+    items[j].focus();
+  });
+  for (const b of menuItems()) {
+    b.addEventListener('click', () => {
+      setNewMenu(false);
+      if (b.dataset.new === 'battle') openBattle(); else openCtw();
+    });
+  }
+  document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
+
+  // ---- the setup windows (shared) -----------------------------------------------------------------------------
+  function openDialog(dlg) {
+    if (dlg.open) return;
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+  function closeDialog(dlg) {
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+    el.newBtn.focus();
+  }
+  function dlgMsg(node, text, kind) {
+    node.textContent = text || '';
+    if (kind) node.dataset.kind = kind; else delete node.dataset.kind;
+  }
+  function runningNote() {
+    return S.game ? 'The running game closes when the new one starts.' : '';
+  }
+  async function getJson(path) {
+    const r = await fetch(api(path), {cache: 'no-store'});
+    return r.json();
+  }
+  const option = (value, text, selected) => {
+    const o = h('option', null, text);
+    o.value = value;
+    if (selected) o.selected = true;
+    return o;
+  };
+
+  // ---- New battle: the game's setup screen, as autostart keys ----------------------------------------------------
+  const showName = (v) => String(v).replace(/^#ICON\d+/, '');          // map names carry their icon code
+  const B = {cat: null, setup: null, busy: false, loading: false};
+  async function battleCatalog(force) {
+    if (B.cat && !force) return B.cat;
+    B.loading = true;
+    try {
+      const d = await getJson('api/battle-options');
+      if (!d || d.error || !d.lists) throw new Error(d && d.error || 'no setup lists');
+      B.cat = d;
+      speedNames = (d.lists.gamespeeds || speedNames).slice(0, 4);
+      renderTransport();
+      return d;
+    } finally {
+      B.loading = false;
+    }
+  }
+  function freshSetup(cat) {
+    return {options: Object.assign({}, cat.defaults), players: cat.players.map((p) => Object.assign({}, p)),
+      seed: ''};
+  }
+  function savedSetup(cat) {
+    // the last setup the person started, with any value the game no longer offers put back to its default
+    const s = prefs.get('battle', null);
+    if (!s || typeof s !== 'object' || !Array.isArray(s.players) || !s.players.length) return freshSetup(cat);
+    const out = freshSetup(cat);
+    for (const [k, v] of Object.entries(s.options || {})) if ((cat.lists[k] || []).includes(v)) out.options[k] = v;
+    const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
+    out.players = s.players.slice(0, cat.max_players).map((p, i) => ({
+      tribe: cat.nations.includes(p.tribe) ? p.tribe : 'Random',
+      who: isNum(p.who) && p.who >= 0 && p.who < cat.colours ? p.who : i,
+      handicap: hcs.includes(p.handicap) ? p.handicap : hcs[0],
+      name: i === 0 ? (p.name || cat.agent_name) : null}));
+    const used = new Set();
+    for (const p of out.players) {               // one colour each
+      if (used.has(p.who)) p.who = [...Array(cat.colours).keys()].find((c) => !used.has(c));
+      used.add(p.who);
+    }
+    out.seed = /^\d+$/.test(String(s.seed || '')) ? String(s.seed) : '';
+    return out;
+  }
+  function isStandard() {
+    const rules = (B.cat.lists.gamerules || [])[0];
+    return B.setup.options.gamerules === rules;
+  }
+  function renderPlayers() {
+    const cat = B.cat, st = B.setup;
+    const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
+    const rows = st.players.map((p, i) => {
+      const tr = h('tr', i === 0 ? 'pl-agent' : null);
+      const n = h('th', 'pl-n', String(i + 1));
+      n.scope = 'row';
+      const nameCell = h('td', 'pl-name');
+      if (i === 0) {
+        const inp = h('input', 'pl-input');
+        inp.type = 'text'; inp.maxLength = 30; inp.value = p.name || cat.agent_name; inp.spellcheck = false;
+        inp.setAttribute('aria-label', 'Player 1 name');
+        inp.addEventListener('input', () => { p.name = inp.value; });
+        nameCell.append(inp, h('span', 'pl-tag', 'Agent'));
+      } else {
+        nameCell.append(h('span', 'pl-cpu', 'Computer'));
+      }
+      const nation = h('select', 'pl-sel');
+      nation.setAttribute('aria-label', 'Player ' + (i + 1) + ' nation');
+      for (const nm of cat.nations) nation.append(option(nm, nm, nm === p.tribe));
+      nation.addEventListener('change', () => { p.tribe = nation.value; });
+      const colour = h('select', 'pl-sel pl-colour');
+      colour.setAttribute('aria-label', 'Player ' + (i + 1) + ' colour');
+      for (let c = 0; c < cat.colours; c++) colour.append(option(String(c), String(c + 1), c === p.who));
+      colour.dataset.c = String(p.who);
+      colour.addEventListener('change', () => {
+        const want = Number(colour.value), other = st.players.find((q) => q !== p && q.who === want);
+        if (other) other.who = p.who;           // the game gives each player a colour of its own: swap
+        p.who = want;
+        renderPlayers();
+      });
+      const hc = h('select', 'pl-sel');
+      hc.setAttribute('aria-label', 'Player ' + (i + 1) + ' handicap');
+      for (const v of hcs) hc.append(option(v, v, v === p.handicap));
+      hc.addEventListener('change', () => { p.handicap = hc.value; });
+      const del = h('td', 'pl-del');
+      if (i > 0) {
+        const x = h('button', 'pl-x');
+        x.type = 'button';
+        x.setAttribute('aria-label', 'Remove player ' + (i + 1));
+        x.title = 'Remove this player';
+        x.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+        x.addEventListener('click', () => { st.players.splice(i, 1); renderPlayers(); el.plAdd.focus(); });
+        del.append(x);
+      }
+      const tdN = h('td'); tdN.append(nation);
+      const tdC = h('td'); tdC.append(colour);
+      const tdH = h('td'); tdH.append(hc);
+      tr.append(n, nameCell, tdN, tdC, tdH, del);
+      return tr;
+    });
+    el.plRows.replaceChildren(...rows);
+    const n = st.players.length;
+    setText(el.plCount, n === 1 ? 'the agent alone, no opponent' : n + ' players');
+    el.plAdd.disabled = n >= cat.max_players;
+  }
+  el.plAdd.addEventListener('click', () => {
+    const cat = B.cat, st = B.setup;
+    if (!cat || st.players.length >= cat.max_players) return;
+    const used = new Set(st.players.map((p) => p.who));
+    st.players.push({tribe: 'Random', who: [...Array(cat.colours).keys()].find((c) => !used.has(c)),
+      handicap: (cat.lists['PLAYER#_HANDICAP'] || ['Standard'])[0], name: null});
+    renderPlayers();
+  });
+  const GROUPS = [['game', 'Game'], ['rules', 'Rules'], ['victory', 'Victory'], ['uneven', 'Uneven teams']];
+  function renderRules() {
+    const cat = B.cat, st = B.setup;
+    const fixed = new Set(isStandard() ? cat.standard_fixed : []);
+    let noted = false;
+    const groups = GROUPS.map(([g, title]) => {
+      const fs = h('fieldset', 'rule-group');
+      fs.dataset.group = g;
+      fs.append(h('legend', 'dlg-h', title));
+      const rules = cat.rules.filter((r) => r.group === g);
+      if (!noted && rules.some((r) => fixed.has(r.key))) {
+        noted = true;             // once, above the first rule Standard fixes
+        fs.append(h('p', 'rule-note', 'Standard rules play the rules below at the game’s defaults. ' +
+          'Choose Custom or another rule set to change them.'));
+      }
+      for (const r of rules) {
+        const row = h('div', 'rule-row');
+        const id = 'rule-' + r.key;
+        const lab = h('label', 'rule-l', r.label);
+        lab.htmlFor = id;
+        if (fixed.has(r.key)) {
+          row.classList.add('fixed');
+          lab.removeAttribute('for');
+          row.append(lab, h('span', 'rule-fixed', 'Set by Standard rules'));
+        } else {
+          const sel = h('select', 'rule-v');
+          sel.id = id;
+          for (const v of cat.lists[r.key]) sel.append(option(v, showName(v), v === st.options[r.key]));
+          sel.addEventListener('change', () => {
+            st.options[r.key] = sel.value;
+            if (r.key === 'gamerules') { renderRules(); document.getElementById(id).focus(); }
+          });
+          row.append(lab, sel);
+        }
+        fs.append(row);
+      }
+      if (g === 'game') {
+        const row = h('div', 'rule-row');
+        const lab = h('label', 'rule-l', 'Map seed');
+        lab.htmlFor = 'rule-seed';
+        const inp = h('input', 'rule-v rule-seed');
+        inp.id = 'rule-seed'; inp.type = 'text'; inp.inputMode = 'numeric'; inp.autocomplete = 'off';
+        inp.placeholder = 'New map each start';
+        inp.value = st.seed || '';
+        inp.title = 'Leave empty for a new map; a number builds that same map again';
+        inp.addEventListener('input', () => { st.seed = inp.value.trim(); });
+        row.append(lab, inp);
+        fs.append(row);
+      }
+      return fs;
+    });
+    el.ruleGroups.replaceChildren(...groups);
+  }
+  function renderBattle() {
+    renderPlayers();
+    renderRules();
+    dlgMsg(el.battleMsg, runningNote());
+    el.battleStart.disabled = B.busy;
+  }
+  async function openBattle() {
+    openDialog(el.battleDlg);
+    if (!B.cat) {
+      el.battleDlg.dataset.loading = '1';
+      dlgMsg(el.battleMsg, 'Reading the game’s setup lists…');
+      el.battleStart.disabled = true;
+    }
+    try {
+      const cat = await battleCatalog(!B.cat);
+      if (!B.setup) B.setup = savedSetup(cat);
+      delete el.battleDlg.dataset.loading;
+      renderBattle();
+      const first = el.battleDlg.querySelector('.pl-input');
+      if (first) first.focus();
+    } catch (e) {
+      dlgMsg(el.battleMsg, 'The setup lists did not load: ' + (e && e.message || e) + '. Close and try again.', 'err');
+    }
+  }
+  el.battleReset.addEventListener('click', async () => {
+    try {
+      const cat = await battleCatalog(true);
+      B.setup = freshSetup(cat);
+      renderBattle();
+      dlgMsg(el.battleMsg, 'Back to the settings in autostart.ini.');
+    } catch (e) {
+      dlgMsg(el.battleMsg, 'Not reset: ' + (e && e.message || e), 'err');
+    }
+  });
+  el.battleCancel.addEventListener('click', () => closeDialog(el.battleDlg));
+  el.battleForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (B.busy || !B.cat) return;
+    const st = B.setup;
+    if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
+    const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
+      handicap: p.handicap, name: i === 0 ? p.name : undefined})), seed: st.seed || null};
+    B.busy = true; el.battleStart.disabled = true;
+    dlgMsg(el.battleMsg, 'Starting…');
+    try {
+      const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({setup})}, 15000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) { dlgMsg(el.battleMsg, 'Not started: ' + d.error, 'err'); return; }
+      prefs.set('battle', JSON.parse(JSON.stringify(st)));
+      closeDialog(el.battleDlg);
+      say('Starting a new battle. It takes about 20 s; the agent has been told.', 'busy');
+      if (host.onGameStarting) host.onGameStarting('battle');
+    } catch (err) {
+      dlgMsg(el.battleMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
+    } finally {
+      B.busy = false; el.battleStart.disabled = false;
+    }
+  });
+
+  // ---- New Conquer the World campaign: the nation, from the game's own list --------------------------------------
+  // (the engine reads the names the game wrote, so a mod's nations appear; Random first, then A to Z)
+  let ctwNation = String(prefs.get('ctwNation', 'Americans') || 'Americans'), nations = null, ctwBusy = false;
+  async function loadNations() {
+    if (nations) return nations;
+    try {
+      const d = await getJson('api/ctw-nations');
+      if (d && Array.isArray(d.nations) && d.nations.length) nations = d.nations;
+    } catch (_) { /* below */ }
+    return nations || ['Random', 'Americans'];
+  }
+  async function openCtw() {
+    openDialog(el.ctwDlg);
+    dlgMsg(el.ctwMsg, runningNote());
+    const list = await loadNations();
+    if (!list.includes(ctwNation)) ctwNation = list.includes('Americans') ? 'Americans' : list[0];
+    el.ctwNation.replaceChildren(...list.map((n) => option(n, n, n === ctwNation)));
+    el.ctwNation.focus();
+  }
+  el.ctwNation.addEventListener('change', () => { ctwNation = el.ctwNation.value; });
+  el.ctwCancel.addEventListener('click', () => closeDialog(el.ctwDlg));
+  el.ctwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (ctwBusy) return;
+    ctwBusy = true; el.ctwStart.disabled = true;
+    dlgMsg(el.ctwMsg, 'Starting…');
+    try {
+      const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({nation: ctwNation})}, 15000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) { dlgMsg(el.ctwMsg, 'Not started: ' + d.error, 'err'); return; }
+      prefs.set('ctwNation', ctwNation);
+      closeDialog(el.ctwDlg);
+      say('Starting a new Conquer the World campaign as ' + (ctwNation === 'Random' ? 'a random nation'
+        : 'the ' + ctwNation) + '. It takes about 12 s; the agent has been told.', 'busy');
+      if (host.onGameStarting) host.onGameStarting('ctw');
+    } catch (err) {
+      dlgMsg(el.ctwMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
+    } finally {
+      ctwBusy = false; el.ctwStart.disabled = false;
+    }
+  });
+  for (const dlg of [el.battleDlg, el.ctwDlg]) {
+    // a click on the backdrop (outside the window's box) cancels, as Esc does
+    dlg.addEventListener('click', (e) => {
+      if (e.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog(dlg);
+    });
+    dlg.addEventListener('close', () => el.newBtn.focus());
+  }
+
+  // ---- play controls on the picture: pause / play and the game speed (solo matches only) --------------------------
+  let speedNames = ['Very Slow', 'Slow', 'Normal', 'Fast'];
+  let ctlBusy = false;
+  function renderTransport() {
+    const g = S.game, st = S.status || {};
+    el.transport.hidden = !g;
+    if (!g) return;
+    const mp = !!g.mp || !!st.online;
+    const playing = !!g.playing;
+    const speed = isNum(g.speed) ? g.speed : null;
+    const can = playing && !mp && !ctlBusy && !st.busy && S.connected;
+    el.play.disabled = !can;
+    el.slower.disabled = !can || speed === null || speed <= 0;
+    el.faster.disabled = !can || speed === null || speed >= speedNames.length - 1;
+    const paused = !!g.paused;
+    el.play.dataset.state = paused ? 'paused' : 'running';
+    const label = paused ? 'Play' : 'Pause';
+    if (el.play.getAttribute('aria-label') !== label) el.play.setAttribute('aria-label', label);
+    el.play.title = label + ' (Space)';
+    el.transport.dataset.lock = mp ? 'mp' : !playing ? 'menu' : '';
+    let name;
+    if (mp) name = 'Multiplayer';
+    else if (!playing) name = 'Not in a match';
+    else name = speed === null ? '–' : (speedNames[speed] || 'Speed ' + speed);
+    setText(el.speedName, name);
+    el.gauge.title = mp ? 'Pause and game speed are off in multiplayer: every player keeps the same pace'
+      : !playing ? 'Pause and game speed work once a match plays'
+      : 'Game speed ' + name + (speed !== null ? ', ' + (speed + 1) + ' of ' + speedNames.length : '');
+    const notches = el.gauge.querySelectorAll('.tp-notches i');
+    notches.forEach((n, i) => { n.className = playing && !mp && speed !== null && i <= speed ? 'on' : ''; });
+    el.transport.dataset.paused = paused && playing ? '1' : '';
+  }
+  async function control(action) {
+    if (ctlBusy) return;
+    ctlBusy = true; renderTransport();
+    try {
+      const r = await post('api/control', {headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action})}, 15000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) say('Not done: ' + d.error, 'err');
+      else if (S.game) {
+        S.game = Object.assign({}, S.game, {paused: d.paused, speed: isNum(d.speed) ? d.speed : S.game.speed});
+        if (el.shotmsg.dataset.kind === 'err') say('', '');
+      }
+    } catch (e) {
+      say('Not done: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      ctlBusy = false; renderTransport(); renderStatus();
+    }
+  }
+  el.play.addEventListener('click', () => control('toggle'));
+  el.slower.addEventListener('click', () => control('slower'));
+  el.faster.addEventListener('click', () => control('faster'));
+
+  // ---- Talk to Agent: numbered messages through the engine's inbox; Shift+Enter keeps a new line --------------------
+  let talkBusy = false;
+  function fitTalk() {
+    el.talkText.style.height = 'auto';
+    el.talkText.style.height = Math.min(el.talkText.scrollHeight + 2, 120) + 'px';
+    el.talkSend.disabled = talkBusy || !el.talkText.value.trim() || S.engine !== 'running';
+  }
+  function talkHint(text, kind) {
+    el.talkHint.textContent = text;
+    if (kind) el.talkHint.dataset.kind = kind; else delete el.talkHint.dataset.kind;
+  }
+  el.talkText.addEventListener('input', fitTalk);
+  el.talkText.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); el.talk.requestSubmit(); }
+  });
+  el.talk.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = el.talkText.value.replace(/\r\n?/g, '\n').trim();
+    if (!text || talkBusy) return;
+    if (S.engine !== 'running') { talkHint('Not sent: the engine is not running.', 'err'); return; }
+    talkBusy = true; fitTalk();
+    try {
+      const r = await post('api/say', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})}, 8000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d && d.error) talkHint('Not sent: ' + d.error, 'err');
+      else { el.talkText.value = ''; talkHint('Sent. The agent reads it with its next command.'); }
+    } catch (err) {
+      talkHint('Not sent: ' + (err && err.message || err), 'err');
+    } finally {
+      talkBusy = false; fitTalk();
+      el.talkText.focus();
+    }
+  });
+  fitTalk();
+
+  // ---- ticker: staleness and late first frames --------------------------------------------------------------------
+  setInterval(() => {
+    if (!S.hasFrame && S.streamOn && el.pic.naturalWidth > 0) S.hasFrame = true;
+    renderLink();
+    renderPicState();
+  }, 500);
+
+  syncTheater();
+  syncFullscreenUI();
+  renderStatus();
+  renderPicState();
+
+  return {
+    setEngine,
+    firstStatus,
+    say,
+    relayout: queueLayout,
+    isTheater: () => theaterOn,
+    setTheater,
+    isMuted: () => S.muted,
+    setMuted,
+    isImmersive: () => theaterOn || isFullscreen(),
+    leaveImmersive: async () => {
+      if (isFullscreen()) await toggleFullscreen();
+      if (theaterOn) setTheater(false);
+    },
+  };
+}
