@@ -1,0 +1,314 @@
+r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its first start.
+
+    python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR] [--version V]
+                                  [--python-zip FILE] [--frida-wheel FILE] [--no-verify]
+
+<out> (emptied first) gets:
+  python\    Python's Windows embeddable package, with frida in Lib\site-packages
+  engine\    the engine without tests\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
+             plus version.txt
+  ui\        the window's page
+  agent\     the workspace template, dot-folders included
+  notices\   the third-party licence texts; frida's comes from the wheel that ships
+--zip also writes a deterministic zip of <out> and, beside it, <zip stem>.build: the first 12 hex
+characters of the zip's SHA-256, which is the build id.
+
+The embeddable zip comes from python.org and the frida wheel through pip; both are pinned by SHA-256 and
+kept in --cache. Standard library only. Exit 0 with one summary line, or 1 with one error: line.
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+# Python's Windows embeddable package (amd64). The SHA-256 is the value python.org publishes: the
+# release_file API (https://www.python.org/api/v2/downloads/release_file/?release=1126, entry "Windows
+# embeddable package (64-bit)", field sha256_sum), checked on 2026-12-01 against a download of the file.
+PYTHON_VERSION = '3.14.8'
+PYTHON_ZIP = 'python-%s-embed-amd64.zip' % PYTHON_VERSION
+PYTHON_URL = 'https://www.python.org/ftp/python/%s/%s' % (PYTHON_VERSION, PYTHON_ZIP)
+PYTHON_ZIP_SHA256 = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310'
+
+# frida's wheel for 64-bit Windows (abi3, so it fits Python 3.14). The SHA-256 is the value PyPI publishes
+# (https://pypi.org/pypi/frida/17.27.4/json, digests.sha256 of this file), checked on 2026-12-01 against a
+# download. Its only requirement, typing_extensions, applies below Python 3.11, so no other package ships.
+FRIDA_VERSION = '17.27.4'
+FRIDA_WHEEL = 'frida-%s-cp37-abi3-win_amd64.whl' % FRIDA_VERSION
+FRIDA_WHEEL_SHA256 = '9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69'
+
+CSPROJ = Path('src') / 'RoNRVDebugger' / 'RoNRVDebugger.csproj'
+CAPTURE_DLL = Path('engine') / 'capture' / 'build' / 'rondbg_cap.dll'
+SOURCES = ('engine', 'ui', 'agent', 'notices')
+PAYLOAD = ('python',) + SOURCES
+SITE_PACKAGES = 'Lib\\site-packages'
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+ZIP_ATTR = 0x20  # FILE_ATTRIBUTE_ARCHIVE, the same on every entry
+USER_AGENT = 'RoN-RV-Debugger-build'
+
+
+class PayloadError(Exception):
+    """A failure, reported as one error: line."""
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise PayloadError(message)
+
+
+def log(line):
+    print(line, file=sys.stderr)
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_sha256(path, expected, name=None, note=''):
+    actual = sha256_of(path)
+    if actual != expected:
+        raise PayloadError('%s: SHA-256 %s, expected %s%s' % (name or path, actual, expected, note))
+
+
+def read_version(root):
+    project = root / CSPROJ
+    if project.is_file():
+        m = re.search(r'<Version>\s*([^<]*?)\s*</Version>', project.read_text(encoding='utf-8-sig'))
+        if m and m.group(1):
+            return m.group(1)
+    raise PayloadError('no version: pass --version, or set <Version> in %s' % project)
+
+
+def check_sources(root):
+    for name in SOURCES:
+        if not (root / name).is_dir():
+            raise PayloadError('missing folder %s' % (root / name))
+    if not (root / CAPTURE_DLL).is_file():
+        raise PayloadError('%s is missing: build it first with engine\\capture\\build.ps1' % (root / CAPTURE_DLL))
+
+
+def check_out(out):
+    """--out is emptied, so it must be a missing or empty folder, or a payload from an earlier run."""
+    if not out.exists():
+        return
+    if not out.is_dir():
+        raise PayloadError('%s is not a folder' % out)
+    others = sorted(p.name for p in out.iterdir() if p.name not in PAYLOAD)
+    if others:
+        raise PayloadError('%s holds %s, which is not part of a payload: refusing to empty it'
+                           % (out, ', '.join(others[:3]) + (', ...' if len(others) > 3 else '')))
+
+
+def empty(out):
+    if out.exists():
+        for p in out.iterdir():
+            if p.is_dir() and not p.is_symlink() and not p.is_junction():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+    out.mkdir(parents=True, exist_ok=True)
+
+
+def download_python(folder):
+    part = folder / (PYTHON_ZIP + '.part')
+    log('downloading %s' % PYTHON_URL)
+    request = urllib.request.Request(PYTHON_URL, headers={'User-Agent': USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as r, open(part, 'wb') as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise PayloadError('download of %s failed: %s' % (PYTHON_URL, e))
+    return part, PYTHON_URL
+
+
+def download_frida(folder):
+    pip_dir = Path(tempfile.mkdtemp(prefix='pip-', dir=folder))
+    try:
+        log('downloading %s with pip' % FRIDA_WHEEL)
+        p = subprocess.run([sys.executable, '-P', '-E', '-m', 'pip', 'download', 'frida==' + FRIDA_VERSION,
+                            '--only-binary=:all:', '--platform', 'win_amd64',
+                            '--python-version', '.'.join(PYTHON_VERSION.split('.')[:2]), '--no-deps',
+                            '--disable-pip-version-check', '-d', str(pip_dir)],
+                           capture_output=True, text=True, errors='replace')
+        if p.returncode != 0:
+            last = (p.stderr.strip() or p.stdout.strip() or 'no output').splitlines()[-1]
+            raise PayloadError('pip download frida==%s failed (exit %d): %s' % (FRIDA_VERSION, p.returncode, last))
+        got = pip_dir / FRIDA_WHEEL
+        if not got.is_file():
+            raise PayloadError('pip download gave %s, not %s'
+                               % (', '.join(sorted(f.name for f in pip_dir.iterdir())) or 'nothing', FRIDA_WHEEL))
+        part = folder / (FRIDA_WHEEL + '.part')
+        got.replace(part)
+        return part, FRIDA_WHEEL + ' from PyPI'
+    finally:
+        shutil.rmtree(pip_dir, ignore_errors=True)
+
+
+def get_input(given, cached, expected, verify, download):
+    """The given file, else the cached copy, else a download into the cache. Checked against its pin."""
+    if given:
+        path = Path(given)
+        if not path.is_file():
+            raise PayloadError('no such file: %s' % path)
+        if verify:
+            check_sha256(path, expected)
+        return path
+    if cached.is_file():
+        if verify:
+            check_sha256(cached, expected, note='; delete it to download it again')
+        return cached
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    part, source = download(cached.parent)
+    try:
+        if verify:
+            check_sha256(part, expected, name=source)  # a bad download never lands in the cache
+        part.replace(cached)
+    finally:
+        part.unlink(missing_ok=True)
+    return cached
+
+
+def add_site_packages(python):
+    """List Lib\\site-packages in python3*._pth, after the stdlib zip; written with CRLF line ends."""
+    pths = sorted(python.glob('python3*._pth'))
+    if len(pths) != 1:
+        raise PayloadError('the embeddable zip holds %d python3*._pth files, expected 1' % len(pths))
+    lines = pths[0].read_bytes().decode('utf-8').splitlines()
+    if SITE_PACKAGES not in lines:
+        at = next((i + 1 for i, line in enumerate(lines) if line.lower().endswith('.zip')), 0)
+        lines.insert(at, SITE_PACKAGES)
+    pths[0].write_bytes(('\r\n'.join(lines) + '\r\n').encode('utf-8'))
+
+
+def install_wheel(wheel, site):
+    """Extract the wheel's modules into site; return its licence text, or None. *.dist-info is not installed."""
+    licences = []
+    with zipfile.ZipFile(wheel) as z:
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            if info.filename.split('/', 1)[0].endswith('.dist-info'):
+                base = info.filename.rsplit('/', 1)[-1].upper()
+                if '/licenses/' in info.filename or base.startswith(('LICENSE', 'LICENCE', 'COPYING')):
+                    licences.append((info.filename, z.read(info)))
+                continue
+            z.extract(info, site)
+    if not (site / 'frida' / '__init__.py').is_file():
+        raise PayloadError('%s holds no frida package' % wheel)
+    return b'\n\n'.join(text for _, text in sorted(licences)) or None
+
+
+def skip_caches(folder, names):
+    return {n for n in names if n == '__pycache__' or n.endswith('.pyc')}
+
+
+def engine_filter(engine):
+    """copytree's ignore for the engine: no tests\\, caches or capture sources; only the built capture DLL."""
+    def ignore(folder, names):
+        skip = skip_caches(folder, names)
+        rel = Path(folder).relative_to(engine).parts
+        if rel == ():
+            skip |= {'tests'} & set(names)
+        elif rel == ('capture',):
+            skip |= set(names) - {'build'}
+        elif rel == ('capture', 'build'):
+            skip |= set(names) - {'rondbg_cap.dll'}
+        return skip
+    return ignore
+
+
+def build(root, out, python_zip, wheel, version):
+    empty(out)
+    python = out / 'python'
+    with zipfile.ZipFile(python_zip) as z:
+        z.extractall(python)
+    add_site_packages(python)
+    site = python / SITE_PACKAGES
+    site.mkdir(parents=True, exist_ok=True)
+    licence = install_wheel(wheel, site)
+    shutil.copytree(root / 'engine', out / 'engine', ignore=engine_filter(root / 'engine'))
+    (out / 'engine' / 'version.txt').write_bytes(version.encode('ascii'))
+    for name in ('ui', 'agent', 'notices'):
+        shutil.copytree(root / name, out / name, ignore=skip_caches)
+    if licence:
+        (out / 'notices' / 'frida-LICENSE.txt').write_bytes(licence)
+
+
+def write_zip(out, zip_path):
+    """Zip every file under out: sorted by path, one fixed time and attribute, so equal inputs give equal bytes."""
+    files = sorted((p.relative_to(out).as_posix(), p) for p in out.rglob('*') if p.is_file())
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    part = zip_path.with_name(zip_path.name + '.part')
+    try:
+        with zipfile.ZipFile(part, 'w') as z:
+            for name, path in files:
+                info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
+                info.create_system = 0
+                info.external_attr = ZIP_ATTR
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.compress_level = 9
+                info.file_size = path.stat().st_size
+                with open(path, 'rb') as src, z.open(info, 'w') as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+        part.replace(zip_path)
+    finally:
+        part.unlink(missing_ok=True)
+    build_id = sha256_of(zip_path)[:12]
+    (zip_path.parent / (zip_path.stem + '.build')).write_bytes(build_id.encode('ascii'))
+    return build_id
+
+
+def main(argv=None):
+    ap = Parser(prog='payload.py', description=__doc__.splitlines()[0])
+    ap.add_argument('--root', help='the repository root (default: the folder above tools\\)')
+    ap.add_argument('--out', help='the payload folder, emptied first (default: <root>\\build\\payload)')
+    ap.add_argument('--zip', help='also write this zip and, beside it, <zip stem>.build')
+    ap.add_argument('--cache', help='where downloads are kept (default: <root>\\.cache)')
+    ap.add_argument('--version', help='the version for engine\\version.txt (default: <Version> in the csproj)')
+    ap.add_argument('--python-zip', help='this embeddable zip instead of the download')
+    ap.add_argument('--frida-wheel', help='this frida wheel instead of the download')
+    ap.add_argument('--no-verify', action='store_true', help='skip the SHA-256 pins (tests only)')
+    try:
+        a = ap.parse_args(argv)
+        root = Path(os.path.abspath(a.root)) if a.root else Path(__file__).resolve().parent.parent
+        out = Path(os.path.abspath(a.out)) if a.out else root / 'build' / 'payload'
+        cache = Path(os.path.abspath(a.cache)) if a.cache else root / '.cache'
+        version = a.version or read_version(root)
+        if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.+-]*', version):
+            raise PayloadError('bad version %r' % version)
+        check_sources(root)
+        check_out(out)
+        verify = not a.no_verify
+        if not verify:
+            log('warning: --no-verify: the SHA-256 pins are not checked (for tests only)')
+        python_zip = get_input(a.python_zip, cache / PYTHON_ZIP, PYTHON_ZIP_SHA256, verify, download_python)
+        wheel = get_input(a.frida_wheel, cache / FRIDA_WHEEL, FRIDA_WHEEL_SHA256, verify, download_frida)
+        build(root, out, python_zip, wheel, version)
+        files = [p for p in out.rglob('*') if p.is_file()]
+        summary = 'payload %s: %d files, %.1f MB' % (out, len(files), sum(p.stat().st_size for p in files) / 1e6)
+        if a.zip:
+            zip_path = Path(os.path.abspath(a.zip))
+            build_id = write_zip(out, zip_path)
+            summary += '; zip %s: %.1f MB, build %s' % (zip_path, zip_path.stat().st_size / 1e6, build_id)
+    except (PayloadError, OSError, zipfile.BadZipFile) as e:
+        print('error: %s' % e, file=sys.stderr)
+        return 1
+    print(summary)
+    return 0
+
+
+if __name__ == '__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors='backslashreplace')
+    sys.exit(main())
