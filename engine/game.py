@@ -1,6 +1,7 @@
 """One game process under Frida: start (with test settings) or attach, events, stop and restore."""
 import collections
 import json
+import os
 import shutil
 import threading
 import time
@@ -14,12 +15,17 @@ from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_
                     exe_variant, runs_root, sha256_file)
 from paths import Ctx
 from rules import classify_start
-from settings import DEFAULT_SIZE, QUIET_RISE2, RISE2_SECTION, Backup, parse_size, autostart, diff, get_ini, listing, new_run_dir, set_ini
+from settings import (DEFAULT_SIZE, QUIET_RISE2, RISE2_SECTION, RONDBG_OWNS, Backup, parse_size, autostart, diff,
+                      get_ini, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
 AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
 OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
 _D3DGL = {}
+FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first, '
+                'or use Attach.')
+PLAY_LINE = 'play: pressed PLAY (RON Revived)'
+_SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
 
 def d3dgl_offsets():
@@ -40,6 +46,31 @@ def cap_dll():
     """The capture DLL, when it is built (capture/build.ps1); without it there are no pictures."""
     p = HERE / 'capture' / 'build' / 'rondbg_cap.dll'
     return str(p) if p.exists() else None
+
+
+def auto_play():
+    """RVDBG_AUTO_PLAY: '0' leaves RON Revived's PLAY button to the agent (it presses Enter itself); unset or
+    anything else lets the engine press it at each match start of a headless run (agent.js)."""
+    return os.environ.get('RVDBG_AUTO_PLAY', '1').strip() != '0'
+
+
+def game_pids():
+    """The pids of every running riseofnations.exe."""
+    return [p.pid for p in frida.get_local_device().enumerate_processes() if p.name.lower() == 'riseofnations.exe']
+
+
+def coexistence_guard(foreign=True):
+    """One-way coexistence (upstream rondbg cannot see this engine): refuse while rondbg's restore marker names a
+    live process, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
+    riseofnations.exe runs that this engine did not start. Runs before any backup or restore."""
+    if rondbg_owner(winproc.alive, exclude=TMP):
+        raise RuntimeError(RONDBG_OWNS)
+    if foreign:
+        running = game_pids()
+        _SPAWNED.intersection_update(running)
+        for pid in running:
+            if pid not in _SPAWNED:
+                raise RuntimeError(FOREIGN_GAME % pid)
 
 
 def current_variant():
@@ -88,7 +119,7 @@ class Game:
         cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
         return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
                 'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
-                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks}
+                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play()}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':
@@ -97,6 +128,12 @@ class Game:
             ev = {'type': 'agent-error', 'text': msg.get('description', ''), 'stack': msg.get('stack', '')[:2000]}
         ev['t'] = round(time.time(), 3)
         hub = getattr(self, 'hub', None)
+        if ev.get('type') == 'play':
+            # the agent pressed RON Revived's PLAY: a line of the game's log, and an entry in the action feed
+            ev = {'type': 'log', 'src': 'H', 'frame': ev.get('frame'), 'text': PLAY_LINE, 'play': True, 't': ev['t']}
+            if hub:
+                hub.publish({'type': 'action', 't': ev['t'], 'frame': ev['frame'], 'source': 'engine', 'op': 'play',
+                             'args': {}, 'result': {'lines': [PLAY_LINE]}, 'ms': 0})
         if hub and ev.get('type') in ('log', 'popup', 'console', 'agent-error', 'detached'):
             hub.publish(ev)
         with self.cond:
@@ -157,6 +194,7 @@ class Game:
         # a loud run has its own window and focus: never headless
         self.headless = {'on': bool(headless and not loud), 'draw': bool(draw), 'activation': activation}
         with self.lock:
+            coexistence_guard()
             # an earlier run's leftovers; raises if that run's game is still running
             recovered = Backup.recover(MARKER, is_running=winproc.game_running)
             digest, variant = current_variant()
@@ -226,6 +264,7 @@ class Game:
             for attempt in (1, 2):
                 t0 = time.time()
                 pid = self.dev.spawn(str(EXE), argv=argv, cwd=str(GAME))
+                _SPAWNED.add(pid)
                 self.pid = pid
                 self.backup.set_pid(pid)          # so no later restore runs under this game
                 try:
@@ -313,6 +352,7 @@ class Game:
 
     def attach(self, pid=None):
         with self.lock:
+            coexistence_guard(foreign=False)          # attaching is how a game started elsewhere is used
             if pid is None:
                 procs = [p for p in self.dev.enumerate_processes() if p.name.lower() == 'riseofnations.exe']
                 if not procs:

@@ -495,6 +495,57 @@ function inputTick() {
 
 function isModal() { return st.modalPtr ? !st.modalPtr.readPointer().isNull() : false; }
 
+// -- RON Revived's PLAY (headless runs) --------------------------------------------------------------
+// RON Revived holds every single-player match start at its PLAY button until the button is clicked, or
+// Enter or Space goes down, while the game's window is in front (GetForegroundWindow answers with it in
+// headless runs). Its wait loop asks GetAsyncKeyState for the left button, Enter and Space, in that order:
+// once before the loop and again on every pass. A Space query from RON Revived's own module therefore means
+// that wait is running. The engine then holds Enter for RON Revived's queries only, until one of its Enter
+// queries has seen it down: the loop sees one press, and on its next query the release. Nothing else, the
+// game included, sees the key. One press and one 'play' event per wait; Game::loop running (the match has
+// begun) arms it again for the next match start. Off with RVDBG_AUTO_PLAY=0 (cfg.autoPlay).
+const VK_RETURN = 0x0D;
+const VK_SPACE = 0x20;
+const PLAY_MODULE = 'ron revived.dll';
+const PLAY_HOLD_MS = 3000;          // a hold RON Revived never asks about again is dropped
+const pb = {auto: false, armed: true, held: false, timer: null, presses: 0};
+
+function fromRevived(ret) {
+  let m = null;
+  try { m = Process.findModuleByAddress(ret); } catch (e) { return false; }
+  return m !== null && m.name.toLowerCase() === PLAY_MODULE;
+}
+
+function playRelease() {
+  pb.held = false;
+  if (pb.timer !== null) { clearTimeout(pb.timer); pb.timer = null; }
+}
+
+// Game::loop: a match is running, so the next match start gets its press
+function playRearm() { if (!pb.held) pb.armed = true; }
+
+// GetAsyncKeyState in headless runs: the virtual keys, plus the Enter press RON Revived's PLAY wait gets
+function asyncKeyState(code, ret) {
+  const vk = code & 0xFF;
+  let down = (vi.keys[vk] & 0x80) !== 0;
+  if (pb.auto && (vk === VK_SPACE || (vk === VK_RETURN && pb.held)) && fromRevived(ret)) {
+    if (vk === VK_SPACE) {
+      if (pb.armed && !pb.held && !isMp()) {
+        pb.armed = false;
+        pb.held = true;
+        pb.presses++;
+        pb.timer = setTimeout(playRelease, PLAY_HOLD_MS);
+        send({type: 'play', frame: frame(), text: 'pressed PLAY (RON Revived)'});
+      }
+    } else {
+      down = true;
+      playRelease();                // seen down once: its next query sees the release
+    }
+  }
+  return down ? -32768 : 0;
+}
+// -- end of RON Revived's PLAY ------------------------------------------------------------------------
+
 function headlessInputHooks() {
   U.PostMessageW = u32fn('PostMessageW', 'int', ['pointer', 'uint', 'pointer', 'pointer']);
   U.ClientToScreen = u32fn('ClientToScreen', 'int', ['pointer', 'pointer']);
@@ -522,7 +573,13 @@ function headlessInputHooks() {
     return 1;
   });
   rep('GetKeyState', 'int16', ['int'], (code) => (vi.keys[code & 0xFF] & 0x80 ? -128 : 0));
-  rep('GetAsyncKeyState', 'int16', ['int'], (code) => (vi.keys[code & 0xFF] & 0x80 ? -32768 : 0));
+  // a function, not an arrow: Interceptor.replace binds this.returnAddress to the caller's return address
+  rep('GetAsyncKeyState', 'int16', ['int'], function (code) { return asyncKeyState(code, this.returnAddress); });
+  // the game's window is in front for the game itself (RON Revived's PLAY wait and its other "in front"
+  // checks); before the window exists, the real answer
+  const fg = findExport(['user32.dll'], 'GetForegroundWindow');
+  const realFg = fg ? new NativeFunction(fg, 'pointer', [], 'stdcall') : null;   // inside the replacement: the original
+  rep('GetForegroundWindow', 'pointer', [], () => (hl.hwnd && !hl.hwnd.isNull() ? hl.hwnd : realFg()));
   rep('GetKeyboardState', 'int', ['pointer'], (buf) => {
     if (buf.isNull()) return 0;
     buf.writeByteArray(vi.keys);
@@ -758,6 +815,7 @@ rpc.exports = {
     st.pauseAddr = va(v.turn_control + cfg.off.pause);
   st.speedAddr = va(v.turn_control + cfg.off.speed);
     if (cfg.budgetMs) st.budgetMs = cfg.budgetMs;
+    pb.auto = !!cfg.autoPlay;        // RON Revived's PLAY, pressed in headless runs (headlessInputHooks)
     F.ctor = new NativeFunction(va(v.string_ctor), 'pointer', ['pointer', 'pointer'], 'thiscall');
     F.dtor = new NativeFunction(va(v.string_dtor), 'void', ['pointer'], 'thiscall');
     F.str = new NativeFunction(va(v.string_str), 'pointer', ['pointer'], 'thiscall');
@@ -766,7 +824,7 @@ rpc.exports = {
     // Two pump points: System::modal_idle (menus and modal loops) and Game::loop (called straight
     // from Game::run during a match, where modal_idle is not called). Nested calls don't re-drain.
     keep.push(Interceptor.attach(va(v.modal_idle), { onEnter() { pump(); } }));
-    keep.push(Interceptor.attach(va(v.game_loop), { onEnter() { st.loopCalls++; pump(); } }));
+    keep.push(Interceptor.attach(va(v.game_loop), { onEnter() { st.loopCalls++; playRearm(); pump(); } }));
     // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
     // when neither pump point is being called
     setInterval(() => { holdActive(); checkWaits(); }, 100);
