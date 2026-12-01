@@ -399,9 +399,16 @@ internal sealed class DesktopWindow
         Normal = new Rect { Left = saved.X, Top = saved.Y, Right = saved.X + saved.W, Bottom = saved.Y + saved.H }
     };
 
-    /// <summary>Closing by the person: remember the place, then go. (The shutdown steps hook in here.)</summary>
+    /// <summary>
+    /// Asked on the window's thread when the person closes the window, with the window's handle (to own a question box):
+    /// false keeps the window open. The program's shutdown order puts its first step here.
+    /// </summary>
+    public Func<nint, bool>? ConfirmClose { get; init; }
+
+    /// <summary>Closing by the person: ask (<see cref="ConfirmClose"/>), remember the place, then go.</summary>
     private void RequestClose()
     {
+        if (ConfirmClose is { } confirm && !confirm(handle)) return;
         SavePlacement();
         DestroyWindow(handle);
     }

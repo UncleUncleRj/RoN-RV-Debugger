@@ -59,6 +59,9 @@ internal sealed class HostContext
     /// <summary>The engine's state; set by the engine process.</summary>
     public Func<EngineState> EngineStatus { get; set; } = () => EngineState.Stopped;
 
+    /// <summary>The engine (start, restart, proxy target, client); set by <see cref="EngineHost"/>. Null: no engine yet.</summary>
+    public EngineHost? Engine { get; set; }
+
     /// <summary>The terminal session's state (C8); set by the terminal hub.</summary>
     public Func<AgentState> AgentStatus { get; set; }
 

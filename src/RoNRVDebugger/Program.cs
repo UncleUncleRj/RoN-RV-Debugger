@@ -40,14 +40,28 @@ internal static class Program
                 AppSettings settings = AppSettings.Load(options.Home);
                 RuntimePaths runtime = Runtime.Resolve(options);
                 var context = new HostContext(options.Home, settings, new HostEvents(), runtime);
+                using JobObject? job = CreateJob();
                 HostServer server = HostServer.Start(options, context);
                 HostLog.Write($"Serving {server.Url} (build {runtime.Build}; page {runtime.Ui}).");
+                EngineHost engine = EngineHost.ForProgram(context, options, job);
+                nint owner = 0; // the window that owns the question box (none with --browser)
+                var shutdown = new ShutdownOrder(
+                    gameRunning: () => engine.GameRunningAsync(TimeSpan.FromSeconds(3)),
+                    ask: question => MessageBoxW(owner, question, "RoN-RV-Debugger",
+                        MbYesNo | MbIconWarning | MbDefButton2 | (owner == 0 ? MbTopMost | MbSetForeground : 0)) == IdYes,
+                    stopTerminal: StopTerminal,
+                    stopEngine: engine.StopAsync);
                 try
                 {
-                    return options.Browser ? ServeBrowser(server) : RunWindow(server, context, options);
+                    if (settings.SetupDone) engine.Start(); // with the saved settings; setup starts it otherwise
+                    return options.Browser
+                        ? ServeBrowser(server, shutdown)
+                        : RunWindow(server, context, options, window => { owner = window; return shutdown.Confirm(); });
                 }
                 finally
                 {
+                    // The close was confirmed (or the program fails): the terminal session, then the engine, then the server.
+                    shutdown.StopAsync().GetAwaiter().GetResult();
                     server.Stop();
                     HostLog.Write("Stopped.");
                 }
@@ -61,8 +75,25 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// Stops the terminal session, the second step of the shutdown order (before the engine stops). The terminal hub
+    /// plugs its stop in here; until then there is no session to stop.
+    /// </summary>
+    private static Func<Task> StopTerminal { get; set; } = () => Task.CompletedTask;
+
+    /// <summary>The job object for the children; without one (Windows refused) they are only stopped in order.</summary>
+    private static JobObject? CreateJob()
+    {
+        try { return new JobObject(); }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            HostLog.Write($"No job object for the children: {e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>The window; 2 when the WebView2 Runtime is missing. --verify-host: 0 once the page reached the host.</summary>
-    private static int RunWindow(HostServer server, HostContext context, Options options)
+    private static int RunWindow(HostServer server, HostContext context, Options options, Func<nint, bool> confirmClose)
     {
         if (DesktopWindow.RuntimeVersion(out string? problem) is null)
         {
@@ -77,7 +108,7 @@ internal static class Program
             }
             return 2;
         }
-        new DesktopWindow(server, context, options).Run();
+        new DesktopWindow(server, context, options) { ConfirmClose = confirmClose }.Run();
         if (options.VerifyHost)
         {
             HostLog.Write("Check passed: the window's page reached the host.");
@@ -86,8 +117,8 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>--browser: prints the address and serves until Ctrl+C.</summary>
-    private static int ServeBrowser(HostServer server)
+    /// <summary>--browser: prints the address and serves until Ctrl+C (and a Yes when a game runs).</summary>
+    private static int ServeBrowser(HostServer server, ShutdownOrder shutdown)
     {
         using var stop = new ManualResetEventSlim();
         ConsoleCancelEventHandler onCancel = (_, e) =>
@@ -100,7 +131,13 @@ internal static class Program
         {
             Console.WriteLine($"RoN-RV-Debugger {HostContext.Version}: {server.Url}");
             Console.WriteLine("Open that address in a browser. Ctrl+C stops.");
-            stop.Wait();
+            while (true)
+            {
+                stop.Wait();
+                stop.Reset();
+                if (shutdown.Confirm()) break;
+                Console.WriteLine("Not stopped: the game goes on. Ctrl+C stops.");
+            }
         }
         finally
         {
@@ -139,7 +176,8 @@ internal static class Program
         return code;
     }
 
-    private const uint MbYesNo = 0x4, MbIconError = 0x10;
+    private const uint MbYesNo = 0x4, MbIconError = 0x10, MbIconWarning = 0x30, MbDefButton2 = 0x100, MbSetForeground = 0x10000,
+        MbTopMost = 0x40000;
     private const int IdYes = 6, StdOutputHandle = -11, StdErrorHandle = -12, AttachParentProcess = -1;
     private const uint FileTypeUnknown = 0;
 
