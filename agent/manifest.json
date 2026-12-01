@@ -1,0 +1,25 @@
+{
+  "version": "0.1.0",
+  "owned": [
+    "CLAUDE.md",
+    "ronkeys.md",
+    "revived.md",
+    ".claude/settings.json",
+    ".claude/skills/rvdbg-play/SKILL.md",
+    ".claude/skills/rvdbg-online/SKILL.md",
+    ".claude/skills/rvdbg-debug/SKILL.md",
+    ".claude/skills/rvdbg-report/SKILL.md",
+    ".claude/agents/ron-player.md",
+    ".claude/agents/ron-eyes.md",
+    "rvdbg.cmd",
+    ".mcp.json"
+  ],
+  "seeded": [
+    "ronplay.md",
+    "reports/README.md"
+  ],
+  "rendered": {
+    "rvdbg.cmd": "templates/rvdbg.cmd.tmpl",
+    ".mcp.json": "templates/mcp.json.tmpl"
+  }
+}

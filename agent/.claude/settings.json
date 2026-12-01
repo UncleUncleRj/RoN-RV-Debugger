@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__rvdbg__*",
+      "Bash(./rvdbg.cmd *)",
+      "PowerShell(./rvdbg.cmd *)",
+      "PowerShell(.\\rvdbg.cmd *)",
+      "Read(./**)",
+      "Glob",
+      "Grep"
+    ],
+    "disableAutoMode": "disable"
+  },
+  "enabledMcpjsonServers": ["rvdbg"]
+}
