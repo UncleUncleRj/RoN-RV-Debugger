@@ -1,6 +1,6 @@
 # RON Revived and the plugin loader: where to look
 
-RON Revived is a mod that the RoN Plugin Loader (`shfolder.dll` in the game folder) loads. This file says where the two keep their logs and settings, which settings change what you see, and the traps. `<game>` is the game folder: the window's Settings shows it, and the run folder's `run.json` names the exe (`argv`). `<state>` is the engine's folder: the `RVDBG_STATE` value in this folder's `.mcp.json`. It lies under `AppData\Local`; `%APPDATA%` is the `AppData\Roaming` folder beside it. In a game RoN-RV-Debugger runs, the game's `%TEMP%` is `<state>\tmp`. The game folder is never written: read files there (Claude Code asks the person first, since it is outside this folder), and ask the person to change anything.
+RON Revived is a mod that the RoN Plugin Loader (`shfolder.dll` in the game folder) loads. This file says where the two keep their logs and settings, which settings change what you see, and the traps. `<game>` is the game folder: the window's Settings shows it, and the run folder's `run.json` names the exe (`argv`). `<state>` is the engine's folder: the `RVDBG_STATE` value in this folder's `.mcp.json`. It sits in `...\AppData\Local\RoN-RV-Debugger\`, so `%APPDATA%` is the `...\AppData\Roaming` folder of the same user. In a game RoN-RV-Debugger runs, the game's `%TEMP%` is `<state>\tmp`. The game folder is never written: read files there (Claude Code asks the person first, since it is outside this folder), and ask the person to change anything.
 
 ## Files
 | Path | What, and what to grep for |

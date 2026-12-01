@@ -125,7 +125,8 @@ def load_tool_names(path):
     for node in ast.parse(read(path)).body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'TOOLS' for t in node.targets):
             values.append(node.value)
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == 'TOOLS':
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == 'TOOLS'
+              and node.value is not None):
             values.append(node.value)
     names = set()
     for node in (n for value in values for n in ast.walk(value)):
