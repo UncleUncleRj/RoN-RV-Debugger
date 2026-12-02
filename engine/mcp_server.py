@@ -251,18 +251,12 @@ def handle(msg):
 
 
 def main(stdin=None, stdout=None):
+    if stdin is None and stdout is None:
+        rondbg.utf8_stdio(newline='\n')     # app mode: UTF-8 both ways, and a stray byte ends nothing
     if stdin is None:
         stdin = sys.stdin
-        try:
-            stdin.reconfigure(encoding='utf-8')
-        except (AttributeError, ValueError):
-            pass
     if stdout is None:
         stdout = sys.stdout
-        try:
-            stdout.reconfigure(encoding='utf-8', newline='\n')
-        except (AttributeError, ValueError):
-            pass
     log('ready (pid %d)' % os.getpid())
     for line in stdin:
         line = line.strip()

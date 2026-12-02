@@ -30,6 +30,8 @@ LAA_FLAG = 0x20  # IMAGE_FILE_LARGE_ADDRESS_AWARE in the PE FileHeader's Charact
 SBL_FILES = (('rise_z.map', 'no-sbl-map'), ('rise.pdb', 'no-sbl-pdb'), ('d3dgl.map', 'no-d3dgl-map'))
 REVIVED = 'RON Revived'
 LOADER_DLL = 'shfolder.dll'
+WINMM_DLL = 'winmm.dll'             # the older RON Revived build's file in the game folder
+CAMERA_INI = 'ron_camera.ini'       # RON Revived's settings
 
 PROBLEM_TEXT = {
     'no-game': 'No Rise of Nations folder was found. Choose the folder that holds riseofnations.exe.',
@@ -162,10 +164,38 @@ def _ini(path):
     return out
 
 
+def _play_button(cam):
+    """[qol] play_button of a ron_camera.ini read by _ini (None: no file), 1 when unset (RON Revived's default)."""
+    try:
+        return int((cam or {}).get(('qol', 'play_button'), '1'))
+    except ValueError:
+        return 1
+
+
+def revived_winmm(game):
+    """The older RON Revived build: a winmm.dll proxy straight in the game folder, with its ron_camera.ini beside
+    it (no plugin loader) -> the DLL's path, else None. Only that pair counts: a winmm.dll alone may be another
+    program's. The plugin loader loads no plugins while any winmm.dll is in the game folder."""
+    dll = Path(game) / WINMM_DLL
+    return dll if dll.is_file() and (Path(game) / CAMERA_INI).is_file() else None
+
+
 def revived_info(game):
-    """RON Revived as a loader plugin -> {"version", "folder", "play_button"}, or None when it is not there.
-    The version and folder come from plugins\\RON Revived.ini; play_button from [qol] play_button in
-    plugins\\<folder>\\ron_camera.ini, 1 when unset (the plugin's own default)."""
+    """RON Revived -> {"kind", "version", "folder", "play_button"}, or None when it is not there.
+    kind "winmm": the older build (revived_winmm); it wins over the plugin, since the loader then loads no
+    plugins. Its version comes from the DLL's version resource (none known so far: None), folder is None (its
+    files sit in the game folder) and play_button from <game>\\ron_camera.ini.
+    kind "plugin": RON Revived as a loader plugin. The version and folder come from plugins\\RON Revived.ini;
+    play_button from [qol] play_button in plugins\\<folder>\\ron_camera.ini.
+    play_button is 1 when unset (RON Revived's own default)."""
+    dll = revived_winmm(game)
+    if dll is not None:
+        try:
+            version = file_version(dll)
+        except OSError:
+            version = None
+        return {'kind': 'winmm', 'version': version, 'folder': None,
+                'play_button': _play_button(_ini(Path(game) / CAMERA_INI))}
     plugins = Path(game) / 'plugins'
     ini = _ini(plugins / (REVIVED + '.ini'))
     if ini is None and not (plugins / (REVIVED + '.dll')).exists():
@@ -177,13 +207,8 @@ def revived_info(game):
     folder = key('folder')
     cam = None
     if folder and Path(folder).name == folder and folder not in ('.', '..'):
-        cam = _ini(plugins / folder / 'ron_camera.ini')
-    play = (cam or {}).get(('qol', 'play_button'), '1')
-    try:
-        play = int(play)
-    except ValueError:
-        play = 1
-    return {'version': key('version'), 'folder': folder, 'play_button': play}
+        cam = _ini(plugins / folder / CAMERA_INI)
+    return {'kind': 'plugin', 'version': key('version'), 'folder': folder, 'play_button': _play_button(cam)}
 
 
 def loader_info(game):

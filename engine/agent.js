@@ -504,16 +504,34 @@ function isModal() { return st.modalPtr ? !st.modalPtr.readPointer().isNull() : 
 // queries has seen it down: the loop sees one press, and on its next query the release. Nothing else, the
 // game included, sees the key. One press and one 'play' event per wait; Game::loop running (the match has
 // begun) arms it again for the next match start. Off with RVDBG_AUTO_PLAY=0 (cfg.autoPlay).
+// The wait runs in RON Revived.dll (a loader plugin) or, in RON Revived's older build, in winmm.dll in the
+// game's own folder (a proxy of the system's winmm.dll with the same wait loop; cfg.revivedWinmm when its
+// ron_camera.ini sits beside it). The system's own winmm.dll, in another folder, never counts.
 const VK_RETURN = 0x0D;
 const VK_SPACE = 0x20;
 const PLAY_MODULE = 'ron revived.dll';
+const PLAY_WINMM = 'winmm.dll';
 const PLAY_HOLD_MS = 3000;          // a hold RON Revived never asks about again is dropped
-const pb = {auto: false, armed: true, held: false, timer: null, presses: 0};
+const pb = {auto: false, armed: true, held: false, timer: null, presses: 0, winmmDir: null};
+
+function dirOf(path) {              // a file's folder, lower case, with backslashes and a trailing one
+  const p = String(path).replace(/\//g, '\\').toLowerCase();
+  return p.slice(0, p.lastIndexOf('\\') + 1);
+}
+
+// at install: whether to press PLAY, and the older build's folder (the exe's: its winmm.dll loads from there)
+function playSetup(cfg, exePath) {
+  pb.auto = !!cfg.autoPlay;
+  pb.winmmDir = cfg.revivedWinmm && exePath ? dirOf(exePath) : null;
+}
 
 function fromRevived(ret) {
   let m = null;
   try { m = Process.findModuleByAddress(ret); } catch (e) { return false; }
-  return m !== null && m.name.toLowerCase() === PLAY_MODULE;
+  if (m === null) return false;
+  const name = m.name.toLowerCase();
+  if (name === PLAY_MODULE) return true;
+  return pb.winmmDir !== null && name === PLAY_WINMM && dirOf(m.path) === pb.winmmDir;
 }
 
 function playRelease() {
@@ -815,7 +833,8 @@ rpc.exports = {
     st.pauseAddr = va(v.turn_control + cfg.off.pause);
   st.speedAddr = va(v.turn_control + cfg.off.speed);
     if (cfg.budgetMs) st.budgetMs = cfg.budgetMs;
-    pb.auto = !!cfg.autoPlay;        // RON Revived's PLAY, pressed in headless runs (headlessInputHooks)
+    // RON Revived's PLAY, pressed in headless runs (headlessInputHooks); the first module is the exe
+    playSetup(cfg, Process.enumerateModules()[0].path);
     F.ctor = new NativeFunction(va(v.string_ctor), 'pointer', ['pointer', 'pointer'], 'thiscall');
     F.dtor = new NativeFunction(va(v.string_dtor), 'void', ['pointer'], 'thiscall');
     F.str = new NativeFunction(va(v.string_str), 'pointer', ['pointer'], 'thiscall');

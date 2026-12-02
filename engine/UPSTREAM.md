@@ -148,8 +148,13 @@ The RoN-RV-Debugger host owns the engine: it starts it, hands it its ports and a
   `rondbg.NOT_RUNNING` when there is no port file, nothing answers at its port, or the engine drops the
   connection. Both print that sentence as it is, without `error: `.
 - **The settings of a killed program.** In app mode `Daemon.__init__` first restores what a restore marker
-  lists when the marker's game has ended (`_recover_settings`, through `Backup.recover`). A marker whose
-  game still runs is kept, and a failure is logged (`daemon.log`) without stopping the start.
+  lists (`_recover_settings`, through `Backup.recover`). The marker in `<state>` is always this program's,
+  so when its pid is still a running `riseofnations.exe` (a game an engine crash left hidden), the start
+  ends that game first; a reused pid is never touched. A game it cannot end keeps the marker, and a
+  failure is logged (`daemon.log`) without stopping the start.
+- **UTF-8 on every stream.** The CLI and the MCP server read and write stdin, stdout and stderr in UTF-8
+  with `errors='replace'` (`rondbg.utf8_stdio`), whatever the console: through a pipe Python would use
+  the ANSI code page and lose the person's non-ASCII text.
 - **`view`** in app mode answers `The RoN-RV-Debugger window shows the game (N viewer connection(s)).` and
   opens nothing. The MCP tool's description says so.
 - **`agent_event`.** Claude Code's Notification hook runs `rvdbg agent-event --stdin`, which reads the hook's

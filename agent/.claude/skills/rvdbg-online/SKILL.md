@@ -6,7 +6,7 @@ description: Use for online multiplayer in RoN-RV-Debugger - starting online, jo
 # Online multiplayer
 
 ## Joining (rules from the rondbg skill)
-- Start online only when the person asks: `start(online=true)`, headless and drawing, Steam on, at the main menu; no autostart and no `set`. The window's Start -> Online does the same.
+- Start online only when the person asks, and only with the start tool's online option: `start(online=true)`, headless and drawing, Steam on, at the main menu; no autostart and no `set`. The window has no Online start of its own, so do not send the person looking for one.
 - Join only the game the person names. Never Quick Match, a ranked game or a lobby of strangers on your own; ask before creating a lobby.
 - You play on the person's Steam account: their name, stats and rating. Be polite in chat; if anyone asks, say you are an AI agent.
 - At the menus and in the lobby every tool works: find your way with `modal` and `modal(press=...)`.

@@ -72,8 +72,12 @@ def _text(r):
     lines.append('sbl: ' + ', '.join('%s %s' % (k, 'ok' if v else 'MISSING') for k, v in r['sbl'].items()))
     lines.append('settings: %s, rise2.ini %s' % (r['user_dir'], 'ok' if r['rise2_ini'] else 'MISSING'))
     rv = r['revived']
-    lines.append('RON Revived: %s' % ('%s (folder %s, play_button=%s)' % (rv['version'], rv['folder'],
-                                                                          rv['play_button']) if rv else 'no'))
+    if not rv:
+        lines.append('RON Revived: no')
+    elif rv.get('kind') == 'winmm':
+        lines.append('RON Revived: the older winmm.dll build (play_button=%s)' % rv['play_button'])
+    else:
+        lines.append('RON Revived: %s (folder %s, play_button=%s)' % (rv['version'], rv['folder'], rv['play_button']))
     lines.append('plugin loader: %s' % ((r['loader']['version'] or 'version unknown') if r['loader'] else 'no'))
     for p in r['problems']:
         lines.append('PROBLEM %s: %s' % (p['code'], p['text']))
