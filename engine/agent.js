@@ -144,6 +144,8 @@ function runJob(j) {
       finish(j, tileQuery(a));                      // the tile query section at the end of this file
     } else if (j.kind === 'sees') {
       finish(j, seesQuery(a));                      // the Sight section at the end of this file
+    } else if (j.kind === 'order') {
+      finish(j, orderRun(a));                       // the Orders section at the end of this file
     } else if (j.kind === 'read') {
       finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
     } else if (j.kind === 'write') {
@@ -1302,3 +1304,156 @@ function seesQuery(a) {
   return out;
 }
 // ---- end of Sight
+
+// ---- Orders (Play-by-Wire; Python: orders.py, docs/research/orders.md)
+// One order = one player command, made as a click makes it but without the selection: a Group of our own (0x9D4
+// bytes, zeroed: +0x00 Group::vftable, +0x04 / +0x08 -1, +0x0C count, +0x4A the leader index, +0x8CC the ids as
+// shorts; the only fields CommandPackage::add_group reads are +0x0C, +0x4A and +0x8CC), then the verb's
+// CommandManager::issue_* (thiscall; it loads command_manager and the package itself, asks check_accept_issue, and
+// calls add_group + add_command). Unqueue takes the building's object pointer instead of a group.
+// Before the call, as the interface does: check_accept_issue; the ids filtered as add_group would (alive, this
+// leader's, units below ObjectsData::unit_mark[who], since add_group reports any other id in an error dialog; a
+// soldier replaced by its squad captain through the named get_captain, as add_group skips non-captains); the checks
+// of GroupOut::issue_queue_up and issue_gather (can_pay_cost, type_avail, researching, can_queue, gather_max), each
+// called only when its function is the named one. Then the room: the order's budget must fit what is left of the
+// package's 0x200 bytes this pass (else 'package_full': Python retries next pass).
+// Accepted when the package grew by the command (CommandPackage::size, a short): the issue_* functions return
+// nothing. Nothing here writes into the game but the issue function; the group buffer is our own.
+const orderFns = {};
+let orderGroup = null;
+function orderFn(addr, ret, args) {
+  const k = addr.toString() + '/' + ret + '/' + args.length;
+  if (!orderFns[k]) orderFns[k] = new NativeFunction(addr, ret, args, 'thiscall');
+  return orderFns[k];
+}
+
+function orderNamed(fn, list) {
+  const v = toVa(fn);
+  return v !== null && (list || []).indexOf(v) >= 0;
+}
+
+function orderObject(a, who, id) {
+  if (!(id >= 0)) return null;
+  const arr = va(a.objects_va + who * 0x1C).readPointer();
+  if (arr.isNull()) return null;
+  const p = arr.add(4 * id).readPointer();
+  if (p.isNull() || !(p.add(8).readU8() & 1) || p.add(9).readU8() !== who) return null;
+  return p;
+}
+
+function orderIds(a) {
+  const who = a.who;
+  const mark = va(a.unit_mark_va + 4 * who).readS32();
+  const ids = [];
+  const ptrs = [];
+  const dropped = [];
+  for (const id of a.ids) {
+    const unit = id < a.building_first;
+    if (unit !== (a.kind === 'unit')) { dropped.push([id, a.kind === 'unit' ? 'a building' : 'a unit']); continue; }
+    if (unit && id >= mark) { dropped.push([id, 'no such unit']); continue; }
+    let p = orderObject(a, who, id);
+    if (p === null) { dropped.push([id, 'gone']); continue; }
+    let c = id;
+    if (unit && p.add(0x8E).readS16() >= 0) {             // UnitData::is_captain: bit 15 of o_up
+      const fn = p.readPointer().add(0xE4).readPointer();
+      c = orderNamed(fn, a.captain_fns) ? orderFn(fn, 'int', ['pointer'])(p) : -1;
+      p = c >= 0 && c < mark ? orderObject(a, who, c) : null;
+      if (p === null || p.add(0x8E).readS16() >= 0) { dropped.push([id, 'no squad captain']); continue; }
+    }
+    if (ids.indexOf(c) < 0) { ids.push(c); ptrs.push(p); }
+  }
+  return {ids: ids, ptrs: ptrs, dropped: dropped};
+}
+
+function orderBuildData(a, p) {
+  // a building's BuildData: its vtable +0x3C, which for buildings returns this; only that function is accepted
+  return orderNamed(p.readPointer().add(0x3C).readPointer(), a.self_fns) ? p : null;
+}
+
+function orderCheck(a, c, ptrs) {
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  if (c.check === 'pay') {
+    const t = va(a.types_ref).readPointer().add(4 * c.type).readPointer();
+    if (t.isNull()) return 'no_type';
+    const fn = t.readPointer().add(0x84).readPointer();
+    if (!orderNamed(fn, a.pay_fns)) return 'unchecked';
+    return orderFn(fn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(t, a.who, -1, -1, 1) !== 0 ? null : 'pay';
+  }
+  if (c.check === 'avail') {
+    return orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, c.type, 1) === 4 ? null : 'avail';
+  }
+  if (c.check === 'researching') {
+    const r = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, c.type, -1, 0, 0);
+    return r !== 0 ? 'researching' : null;
+  }
+  if (c.check === 'can_queue') {
+    const f = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
+    let n = 0;
+    for (const p of ptrs) {
+      const b = orderBuildData(a, p);
+      if (b !== null && f(b, c.type) !== 0) n++;
+    }
+    return n ? null : 'can_queue';
+  }
+  if (c.check === 'full') {
+    const p = orderObject(a, a.who, c.target);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) return 'no_valid';
+    const n = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int'])(b, 0, 0);
+    return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
+  }
+  return 'unchecked';
+}
+
+function orderRun(a) {
+  const out = {ok: false, frame: frame(), accepted: false, refused: null, sent: [], dropped: []};
+  if (!(a.who >= 0 && a.who < 8)) throw new Error('no player to order for: ' + a.who);
+  const cm = va(a.command_manager);
+  if (orderFn(va(a.check_accept), 'int', ['pointer'])(cm) === 0) { out.refused = 'not_accepted'; return out; }
+  let first;
+  let ptrs = [];
+  if (a.group) {
+    const g = orderIds(a);
+    out.dropped = g.dropped;
+    if (!g.ids.length) { out.refused = 'no_valid'; return out; }
+    out.sent = g.ids;
+    ptrs = g.ptrs;
+  } else {
+    first = orderObject(a, a.who, a.object);
+    if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }
+    out.sent = [a.object];
+    ptrs = [first];
+  }
+  for (const c of a.checks || []) {
+    const r = orderCheck(a, c, ptrs);
+    if (r) { out.refused = r; return out; }
+  }
+  const sizeAt = va(a.size_va);
+  const size0 = sizeAt.readS16();
+  const budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  if (size0 + budget > a.package_max) { out.refused = 'package_full'; return out; }
+  if (a.group) {
+    if (orderGroup === null) { orderGroup = Memory.alloc(a.group_bytes); keep.push(orderGroup); }
+    const g = orderGroup;
+    for (let i = 0; i < a.group_bytes; i += 4) g.add(i).writeS32(0);
+    g.writePointer(va(a.group_vtable));
+    g.add(0x4).writeS32(-1);
+    g.add(0x8).writeS32(-1);
+    g.add(0xC).writeS32(out.sent.length);
+    g.add(0x4A).writeU8(a.who);
+    out.sent.forEach((id, i) => g.add(0x8CC + 2 * i).writeS16(id));
+    first = g;
+  }
+  const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
+  orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));
+  const size1 = sizeAt.readS16();
+  out.size0 = size0;
+  out.size1 = size1;
+  out.grew = size1 - size0;
+  // the command's own bytes, after a group of at least 3 (a repeat of the last group sent is 3 bytes)
+  out.accepted = out.grew >= a.len + (a.group ? 3 : 0);
+  if (!out.accepted) out.refused = out.grew > 0 ? 'dropped' : 'not_accepted';
+  out.ok = out.accepted;
+  return out;
+}
+// ---- end of Orders

@@ -29,7 +29,9 @@ of its own and never touches the selection.**
   object positions before `MessageWin::add_event` (`0x008C7574`); `Build::finished` XOR-decodes the
   building's position before passing it as `Coord` to `Leader::gain_tech` (pseudocode line 131).
 - `QueuePos` (enum, `rise.pdb`): 0 `QUEUE_FIRST`, 1 `QUEUE_LAST` (shift: add to the end), 2 `QUEUE_NEW`
-  (replace). Plain right-click passes the shift state; repair passes 2.
+  (replace). A plain right-click passes 2 (replace); with the queue modifier held it passes 1 (0 with Alt too):
+  `Console::execute_at_cursor` sets `[ebp-0x38]` = flag ? (Alt ^ 1) : 2 at `0x007C678D..0x007C679C` and pushes it
+  as `q` (`0x007C765D`). Repair passes 2. (Corrected 2026-12-02: this line said the shift state.)
 - `OrderIndex` (enum, 29 values): 0 NONE, 1 MOVE_TO, 2 ATTACK_TO, 3 EXPLORE_TO, 4 FLEE_TO, 5 PATROL, 6 BUILD_AT,
   7 GATHER, 10 ATTACK, 11 FOLLOW, 12 GUARD, 13 REPAIR, 26 GARRISON (full list: `pdb_types.py enum OrderIndex`).
 
@@ -79,7 +81,8 @@ Field notes, each with its evidence:
   (`Group::action_stance` `0x0070D440`). `Options::do_stance` (`0x00721480`) builds the same 5 bytes by hand.
 - **gather**: `ox` is an object of the group's **own** player (`GroupOut::issue_gather` looks it up in
   `objects[group.who]`): the farm, camp, mine or other gathering building. The stock wrapper adds the "Building is
-  FULL." check (`BuildData::num_gatherers` against the type's `+0x80`); the direct call skips it (the agent
+  FULL." check (`BuildData::num_gatherers(0, 0)` against the building's own `BuildData::gather_max`, `+0x80`, a
+  signed byte, `0x0070AACD..0x0070AAE8`; corrected 2026-12-02, it said the type's); the direct call skips it (the agent
   should check it itself and say so).
 - **repair**: no stock code sends command `0x10` (`process_repair` `0x00948CB0` exists; census: none of the 101
   callers of `add_command` stores `0x10` as a command byte; `Group::action_repair` is called only by
@@ -187,7 +190,7 @@ short at `0x00E8FF98` (`CommandPackage::size`, `+0x10`):
 | `check_accept_issue` = 0 | no group, no command | size unchanged |
 | `add_group` = 0 (no valid id, or 3+2n would pass 0x200) | no command | size unchanged |
 | `add_command` = 0 (would pass 0x200) | the group bytes stay, the command is gone | size grew by the group only |
-| at execution | `process_*` / `Group::action_*` decide (dead target, unit cannot do it, city limit...) | read the units' order afterwards: `UnitData +0xDC` order list (0 = no order, idle); node = `[[unit+0xDC]+4]`, order = `[node+8]`, type = the order's vtable `+0x10` (returns `OrderIndex`); a building's queue count `+0x82` |
+| at execution | `process_*` / `Group::action_*` decide (dead target, unit cannot do it, city limit...) | read the units' order afterwards: `UnitData +0xC8` `OrderList`, its `LinkListBase` at `+0xCC`: `length` `+0xD8` (0 = no order, idle), `head_node` `+0xDC`, a node's `data` (`UnitOrder *`) at `+0x8` (`RecycledOrderNode`: `+0` next, `+4` prev); the order's class by its vtable (the map's `*Order::`vftable'`; its vtable `+0x10` returns `OrderIndex`, a call); a building's queue count `BuildData::queued` `+0x82` |
 
 Do not call `UnitData::order_type` (`0x00616E80`) to read it: it writes cache fields `+0xCC/+0xD0/+0xD4` of the
 unit (pure reads are enough, as above).

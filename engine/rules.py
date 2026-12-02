@@ -134,8 +134,8 @@ def mode_rule(op, args, play, sight):
     '-' as '_'). An op not in MODE_TABLE is refused on In sight (fail closed) and runs on Engine."""
     op = op.replace('-', '_')
     cells = MODE_TABLE.get(op)
-    if op == 'army' and (args or {}).get('who') is not None:
-        cells = _SCRIPT_ORDER                   # another seat's units through the script functions
+    if op == 'army' and ((args or {}).get('who') is not None or str((args or {}).get('order', '')).lower() == 'explore'):
+        cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
     i = MODE_CELLS.index((play, sight))
     if cells is None:
         return 'refused' if sight == 'insight' else 'run'

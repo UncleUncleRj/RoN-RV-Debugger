@@ -4,6 +4,7 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
+from orders import VERBS as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
 
@@ -115,14 +116,43 @@ TOOLS = [
                     'see marked [engine].',
      'inputSchema': _schema({'who': _i('One player (default every other player still in the game).'),
                              'max': _i('Most lines per player.', default=40)})},
+    {'name': 'order', 'op': 'order', 'timeout': 60,
+     'description': "Order your units or buildings by the game's own player commands (the bytes a click sends; "
+                    'Play-by-Wire only, solo and online; the run is not marked altered; your selection, camera and '
+                    'interface are not touched). Verbs: move (ids, x, y); attack (ids, target, or x, y to '
+                    'attack-move; siege=true for a siege attack); patrol (ids, x, y); guard (ids, target); halt (ids); '
+                    'stance (ids, stance: aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: '
+                    'gather, build-and-gather, build, stand); gather (citizens, target = your farm, camp, mine..., or '
+                    'x, y); build (citizens, type, x, y); repair (citizens, target = your building); train (buildings, '
+                    'type, count); research (building, type = a tech); unqueue (one building, slot); rally '
+                    '(buildings, x, y); garrison (ids, target = your building); eject (buildings). ids as units '
+                    'prints them; a target is an id of yours or PLAYER:ID; types by name. Refused in one line when a '
+                    'player could not give it (not yours, a target not there or not seen on In sight, a blocked '
+                    'site, too few resources, not available, already researching, queue or building full). The '
+                    'reply says what was sent and what the engine did after the turn ran.',
+     'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
+                             'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
+                             'x': _i('Tile x.'), 'y': _i('Tile y.'),
+                             'target': _s('The target object: an id of yours, or PLAYER:ID (e.g. 2:15).'),
+                             'type': _s('A unit type (train), building type (build) or tech (research) name or '
+                                        'type index.'),
+                             'count': _i('How many to train (1 to 20).', default=1),
+                             'stance': _s('The stance (verb stance).'),
+                             'slot': _i('The queue position to cancel (verb unqueue), from 0.'),
+                             'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
+                                         default=False),
+                             'siege': _b('attack: a siege attack on the target.', default=False)},
+                            required=['verb'])},
     {'name': 'army', 'op': 'army', 'timeout': 90,
-     'description': 'Order units through the script functions of the game instead of clicks: move, attack-to, '
-                    'patrol or explore to tile (x, y) as units prints them. Default: all your military units. '
-                    'Marks the run altered.',
+     'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
+                    'form of order; the run is not altered, the camera not moved). Default: all your military '
+                    "units. who (another seat's units) and explore go through the game's script functions "
+                    'instead: Wire + Engine and single player only, and they mark the run altered.',
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
-                             'ids': _s('Unit ids, space-separated (default all your military units).')},
+                             'ids': _s('Unit ids, space-separated (default all your military units).'),
+                             'who': _i("Another player's units, by script (Wire + Engine, single player).")},
                             required=['order', 'x', 'y'])},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
@@ -147,8 +177,8 @@ TOOLS = [
                              'who': _i('Player number for build and the city (default yours).')})},
     {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
-                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). army orders start '
-                    'following the units they send. No picture needed.',
+                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). Script army orders (who, '
+                    'explore) start following the units they send. No picture needed.',
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'), 'unit': _i('Centre on this unit id.'),
                              'follow': _s('army (your military units), off, or space-separated unit ids.'),
                              'jump': _b('Jump instead of panning.', default=False)})},

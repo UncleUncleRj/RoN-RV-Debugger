@@ -44,7 +44,7 @@ FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
 
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
           'resume', 'step'}                                                                   # recorded by handle
-SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot'}               # record their own
+SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order'}      # record their own
 FRESH_WAIT_S = 3.0      # how long look waits for a picture made after it asked
 STALE_FRAMES = 15       # a picture more than this many game frames (1 s) behind the game is called old
 GRID_X0, GRID_DX, GRID_UP, GRID_DY = 32, 63, 145, 40     # command-button centres: x0 + dx*col, height - up + dy*row
@@ -1137,6 +1137,28 @@ class PlayOps:
         raise ValueError('%r names %d building types: %s' % (s, len(part), ', '.join(
             sorted({min(ns, key=len) for _, ns in part})[:12])))
 
+    @staticmethod
+    def _tile_args(w, player):
+        """The tile job's arguments for world w (tiles.world_info) and player (from 1)."""
+        import tiles
+        return {'console_ref': tiles.CONSOLE_REF, 'terrain_ref': tiles.TERRAIN_REF, 'cursor_off': tiles.CURSOR_OFF,
+                'fn': tiles.FN, 'leaders_va': tiles.LEADERS_VA, 'leader_bytes': tiles.LEADER_BYTES,
+                'city_mark_off': tiles.LEAD_CITY_MARK, 'cities_va': tiles.CITIES_VA,
+                'buildtypes_ref': tiles.BUILDTYPES_REF, 'find_scratch': tiles.OBJECTS_VA + 0x1FC,
+                'tiles_x': w['tiles_x'], 'tiles_y': w['tiles_y'], 'who': player - 1}
+
+    def _placement(self, g, btype, x, y, player):
+        """(code, BlockIndex name) of building type btype at tile (x, y) for player (from 1): the placement ghost's
+        own check (BuildTypeData::blocked_site, through the tile job). 0 = it can stand there."""
+        import tiles
+        w = tiles.world_info(tiles.Reader(g.read, g.base))
+        args = dict(self._tile_args(w, player), tx=int(x), ty=int(y), build=int(btype))
+        res = g.job('tile', args, 10000)
+        code = res.get('blocked')
+        if code is None:
+            raise RuntimeError('the placement check gave no answer')
+        return code, tiles.blocked_name(code)
+
     def op_tile(self, x=None, y=None, px=None, py=None, build=None, who=None):
         """What is on one map tile, from the game's own grids: terrain (land class, water), the territory owner,
         the city it belongs to, the objects covering it, free or not, and with build= whether that building could
@@ -1161,11 +1183,7 @@ class PlayOps:
         if filtered and player != me:
             # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
             raise ValueError('on In sight a build check is for your own player only (leave out who)')
-        args = {'console_ref': tiles.CONSOLE_REF, 'terrain_ref': tiles.TERRAIN_REF, 'cursor_off': tiles.CURSOR_OFF,
-                'fn': tiles.FN, 'leaders_va': tiles.LEADERS_VA, 'leader_bytes': tiles.LEADER_BYTES,
-                'city_mark_off': tiles.LEAD_CITY_MARK, 'cities_va': tiles.CITIES_VA,
-                'buildtypes_ref': tiles.BUILDTYPES_REF, 'find_scratch': tiles.OBJECTS_VA + 0x1FC,
-                'tiles_x': w['tiles_x'], 'tiles_y': w['tiles_y'], 'who': player - 1}
+        args = self._tile_args(w, player)
         if x is not None:
             args.update(tx=int(x), ty=int(y))
             source = None
@@ -1240,14 +1258,33 @@ class PlayOps:
         return dict(info, explored=view is not None, lines=lines)
 
     def op_army(self, order, x, y, ids=None, who=None):
-        """Order units through the game's script functions instead of clicks: move, attack-to, patrol or
-        explore to tile (x, y) (as `units` prints them). ids: these unit ids (default every military unit of
-        yours). The run is marked altered (orders from a script, not from input)."""
+        """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
+        order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
+        (default every military unit of yours). who (another seat's units) and explore have no player command: they
+        go through the game's script functions (unit_*_order), only on Wire + Engine and in single player, and mark
+        the run altered."""
         import units
-        fn = units.ORDERS.get(str(order).lower())
-        if not fn:
+        o = str(order).lower()
+        if o not in units.ORDERS:
             raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        if who is None and o != 'explore':
+            verb = {'move': 'move', 'attack-to': 'attack', 'patrol': 'patrol'}[o]
+            if not ids:
+                g = self._game()
+                me = self._me(g)
+                ids = [u['id'] for u in self._units_of(g, me) if u['military']]
+                if not ids:
+                    raise RuntimeError('player %d has no military units to order' % me)
+            return self.op_order(verb, ids=ids, x=x, y=y)
+        return self._army_script(o, x, y, ids, who)
+
+    def _army_script(self, order, x, y, ids=None, who=None):
+        """army through the script functions (unit_move_order & co.): another seat's units, or explore."""
+        import units
+        fn = units.ORDERS[order]
         g = self._game()
+        if g.rpc.status().get('mp'):
+            raise RuntimeError('refused: this is a multiplayer game (script orders run on this machine only)')
         me = self._me(g) if who is None else int(who)
         if ids:
             pick = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
@@ -1262,13 +1299,148 @@ class PlayOps:
                 done += 1
             except Exception as e:
                 failed.append('%d (%s)' % (uid, e))
-        lines = ['%s to tile (%d, %d): %d unit(s) ordered%s' % (order, int(x), int(y), done,
-                                                               '; failed: ' + ', '.join(failed[:5]) if failed else '')]
+        lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
+            order, int(x), int(y), done, '; failed: ' + ', '.join(failed[:5]) if failed else '')]
         if done and getattr(self, '_follow_auto', True):
             # what was just sent is where the action is: the camera follows these units (camera --follow off)
             self._set_follow(me, pick)
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
         return {'ordered': done, 'failed': failed, 'lines': lines}
+
+    # -- orders: the game's own player commands (orders.py, agent.js section Orders) ------------------------------
+    def _order_world(self, g, me, insight):
+        import orders
+        return orders.GameWorld(self, g, me, insight)
+
+    def order_type_index(self, g, name, kind):
+        """A unit, building or tech type's index from its shown or internal name, or a number (TypeIndex)."""
+        import orders
+        ranges = {'unit': (orders.UNIT_FIRST, orders.UNIT_LAST), 'building': (orders.BUILD_FIRST, orders.BUILD_LAST)}
+        s = str(name).strip()
+        if kind == 'tech':
+            try:
+                count = struct.unpack('<i', g.read(orders.TYPES_REF - 0xC - 0x400000 + g.base, 4))[0]
+            except Exception:
+                count = 0
+            lo, hi = orders.BUILD_LAST + 1, max(orders.BUILD_LAST + 1, min(count, 2000) - 1)
+        else:
+            lo, hi = ranges[kind]
+        if re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)', s):
+            i = int(s, 0)
+            if not lo <= i <= hi:
+                raise ValueError('type %s is not a %s type (0x%X..0x%X)' % (s, kind, lo, hi))
+            return i
+        want = s.lower()
+        exact, part = [], []
+        for i in range(lo, hi + 1):
+            names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
+            if any(n.lower() == want for n in names):
+                exact.append(i)
+            elif any(want in n.lower() for n in names):
+                part.append((i, names))
+        if exact:
+            return exact[0]
+        if len(part) == 1:
+            return part[0][0]
+        if not part:
+            raise ValueError('no %s type named %r' % (kind, s))
+        raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
+            sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def _order_reads(self, g, me, jobs, before=None):
+        """What the engine did with the orders, by pure reads (no game function): for units the order list
+        (UnitData +0xC8 OrderList: +0xD8 length, +0xDC head_node; the node's +0x8 UnitOrder *, its class by its
+        vtable); for buildings the queue count (BuildData::queued, +0x82). before: {id: queued} read before."""
+        import units
+        from common import to_live, to_va
+        leader = me - 1
+        try:
+            objs = struct.unpack('<I', g.read(to_live(units.OBJECTS_REF, g.base), 4))[0]
+            arr = struct.unpack('<I', g.read(objs + 0x14 + 0x1C * leader, 4))[0]
+        except Exception:
+            return []
+        out = []
+        for job in jobs:
+            ids = job.get('sent') or ([job['object']] if job.get('object') is not None else job['ids'])
+            for oid in ids[:20]:
+                try:
+                    p = struct.unpack('<I', g.read(arr + 4 * oid, 4))[0]
+                    if job['kind'] == 'building':
+                        q = g.read(p + 0x82, 1)[0] if p else None
+                        out.append({'id': oid, 'queued_before': (before or {}).get(oid), 'queued': q})
+                        continue
+                    n, head = struct.unpack('<iI', g.read(p + 0xD8, 8))
+                    first = None
+                    if n > 0 and head:
+                        order = struct.unpack('<I', g.read(head + 8, 4))[0]
+                        vt = struct.unpack('<I', g.read(order, 4))[0] if order else 0
+                        first = self.sym.vtable_class(to_va(vt, g.base)) if vt else None
+                    out.append({'id': oid, 'orders': max(n, 0), 'first': first})
+                except Exception:
+                    continue
+        return out
+
+    def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
+                 queue=False, siege=False):
+        """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
+        game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
+        prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
+        type: a unit, building or tech name. Refused in one line, before anything is sent, when a player could not
+        give it. Online it waits for the turn the command lands in. The run is not marked altered."""
+        import orders
+        g = self._game()
+        st = g.rpc.status()
+        if not st.get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
+        world = self._order_world(g, me, insight)
+        args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
+                'slot': slot, 'queue': queue, 'siege': siege}
+        jobs = orders.plan(verb, me, args, world)
+        t0 = time.time()
+        before = {}
+        if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
+            before = {r['id']: r['queued'] for r in self._order_reads(g, me, jobs)}
+        tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
+        lines, results = [], []
+        for job in jobs:
+            end = time.time() + orders.RETRY_S
+            while True:
+                res = g.job(orders.JOB, orders.job_args(job, me - 1), orders.JOB_MS)
+                if res.get('refused') != 'package_full' or time.time() >= end:
+                    break
+                time.sleep(0.03)                # the package empties at the turn: the next pass solo
+            job['sent'] = res.get('sent') or []
+            if not res.get('accepted'):
+                full = [c['target'] for c in job['checks'] if c['check'] == 'full']
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'])
+                if not results:
+                    raise RuntimeError(why)
+                lines.append('%s (the rest was sent: %d of %d commands)' % (why, len(results), len(jobs)))
+                break
+            results.append((job, res))
+            lines.append(orders.sent_line(job, res, tname))
+        g.info['played'] = True        # run.json: this run received player commands (not "altered")
+        frame = results[0][1].get('frame')
+        wait = None
+        if st.get('mp'):
+            wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)
+        else:
+            self._settle(g)            # solo: the package runs in this pass's CommandManager::process_turn
+        lines.append(orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before)))
+        if st.get('paused'):
+            lines.append('  (the game is paused: the command ran; the units act after resume)')
+        if wait:
+            lines.append('  order wait: the match did not move in %.1f s (waiting on another player?)' % (
+                wait['ms'] / 1000.0) if wait['stalled'] else
+                '  order wait: ran %d of %d frames (two turns) in %d ms' % (wait['ran'], wait['frames'], wait['ms']))
+        sent = [i for _j, r in results for i in (r.get('sent') or [])]
+        result = {'sent': sent, 'frame': frame, 'commands': len(results), 'verb': jobs[0]['verb']}
+        if wait:
+            result['order_wait'] = wait
+        self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
+        return dict(result, lines=lines)
 
     # -- the camera: where the user watching the viewer looks -------------------------------------------
     def op_camera(self, x=None, y=None, unit=None, who=None, follow=None, jump=False):

@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
+from orders import VERBS as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
@@ -175,11 +176,28 @@ def build_parser():
     a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
                        'your player sees now; on Engine all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
-    a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
+    a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
+                       'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
+                       'rally, garrison, eject')
+    a.add_argument('verb', choices=list(ORDER_VERBS))
+    a.add_argument('x', type=int, nargs='?', help='tile x')
+    a.add_argument('y', type=int, nargs='?', help='tile y')
+    a.add_argument('--ids', help='your unit or building ids, as units prints them')
+    a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
+    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
+    a.add_argument('--count', type=int, help='how many to train (1 to 20)')
+    a.add_argument('--stance', help='aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: gather, '
+                   'build-and-gather, build, stand')
+    a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
+    a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
+    a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
+                       '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('--ids', help='unit ids (default all your military units)')
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -361,7 +379,19 @@ def to_request(ns):
         return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
                                           ('build', ns.build), ('who', ns.who)) if v is not None}, timeout
     if c == 'army':
-        return 'army', {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}, timeout + 60
+        args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}
+        if ns.who is not None:
+            args['who'] = ns.who
+        return 'army', args, timeout + 60
+    if c == 'order':
+        args = {'verb': ns.verb}
+        for k in ('x', 'y', 'ids', 'target', 'type', 'count', 'stance', 'slot'):
+            if getattr(ns, k) is not None:
+                args[k] = getattr(ns, k)
+        for k in ('queue', 'siege'):
+            if getattr(ns, k):
+                args[k] = True
+        return 'order', args, timeout
     if c == 'ctw':
         return 'ctw', {'nation': ns.nation}, 400
     if c == 'step':
