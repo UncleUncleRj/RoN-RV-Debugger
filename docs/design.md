@@ -216,12 +216,14 @@ inventory is `docs/research/viewer.md` §1). The regions are below; the designer
 - **New screens.**
   - Setup, shown on first run and again from Settings.
   - Settings: the game folder, the workspace folder, the Claude Code path, "start the agent with every
-    game", sound, and the window.
+    game", sound, and the window. The window's page does the start with a game; with no page open
+    (`--browser` and no browser tab), nothing starts it.
 - **The terminal pane** runs xterm.js (vendored, MIT) over the host's WebSocket to a ConPTY.
 - **A running session is never fully hidden.** The pane collapses to a strip that shows the agent's
   state (working, waiting for you, idle). It opens again by itself when Claude Code waits for the
   person: a permission prompt, the trust prompt, the login, or input. A `Notification` hook in the
-  session's settings reports these. In theater mode and full screen, an agent chip shows the state,
+  session's settings reports these. It runs the engine's Python directly (exec form, no shell), so it
+  works whether Claude Code runs hooks in Git Bash or in PowerShell. In theater mode and full screen, an agent chip shows the state,
   and a wait for the person brings up a banner that opens the pane.
 - **Viewer bugs from the research are fixed during the rebuild.** Answered marks survive a reconnect,
   button messages no longer stay at "Read, no answer yet", and newlines typed with Shift+Enter are
@@ -257,7 +259,9 @@ touches the game folder.
    written from the template and updated with new versions, without overwriting what the person or
    the agent added (lines added to `ronplay.md`, reports).
 5. **Done.** The main window opens. The first agent start shows Claude Code's own trust prompt and
-   login in the pane, which completes the one-time setup.
+   login in the pane, which completes the one-time setup. The trust prompt's highlighted answer is
+   "No, exit" (the workspace pre-approves tool permissions), so the pane and the README tell the
+   person to choose "Yes, I trust this folder" (seen live 2026-12-01).
 
 ## 8. The agent
 
@@ -372,6 +376,12 @@ The conversion:
     whose caller is in RON Revived's module. Then it presses Enter once and logs it, so it never sends
     a stray key.
   - A setting turns this off (`RVDBG_AUTO_PLAY=0`), and the agent then presses Enter itself.
+  - The old RON Revived (a `winmm.dll` with `ron_camera.ini` in the game folder) runs the same wait
+    loop and is answered the same way; setup-check reports it with `kind: "winmm"`.
+  - RON Revived must load at all: the RoN Plugin Loader's safe start skips every plugin when the
+    last start never reached the menu, and loader 1.1.0 counted only a drawn menu, which an autostart
+    never shows. Loader 1.1.1 also counts a running match (checked live 2026-12-01: two battles in a
+    row both loaded RON Revived and both got PLAY pressed).
 - **Setup support.** `setup-check --json` (game folder, variant, files, RON Revived, loader,
   `play_button`) and `warm` (build the caches). Both work before the daemon runs.
 - **Tests.** The 195 copied tests pass, plus tests for each change.
@@ -415,8 +425,8 @@ build.ps1            one command: capture DLL, payload, publish
   - the refusal when another engine owns the settings.
 - **Host.**
   - Unit tests for finding things, writing and updating the workspace, and settings.
-  - `--verify-host`: opens the window, checks that the page reaches the host and the engine, and exits
-    0 or 1.
+  - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it
+    does not start or check the engine).
 - **UI.** Headless Edge checks every region and screen in `--browser` mode, with screenshots at desktop
   and narrow widths.
 - **Live, on the developer's PC** (headless, settings restored):
@@ -471,7 +481,9 @@ Checked against Claude Code's docs on 2026-12-01:
 - **Hooks:**
   - `Notification` fires with `notification_type` `permission_prompt`, `idle_prompt`,
     `agent_needs_input` and others.
-  - On Windows a `.cmd` hook needs the shell form.
+  - A hook with `args` runs in exec form (the program directly, no shell); without it, the shell
+    form. On Windows a `.cmd` hook needs the shell form, which PowerShell cannot parse for a quoted
+    path plus arguments, so the session hook uses exec form.
   - `shell` defaults to PowerShell when Git Bash is missing.
 - **The login** lives in `%USERPROFILE%\.claude\.credentials.json`, outside the settings files.
 

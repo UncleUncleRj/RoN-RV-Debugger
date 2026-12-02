@@ -651,3 +651,21 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
   - AGENTS.md: a Locations row for RoN-RV-Debugger, and the one-way coexistence rule ("don't use rondbg while RoN-RV-Debugger has a game running"). Use the claude-md-improver skill first.
   - A memory file for the project.
 - [ ] **Step 3:** Merge `claude/rv-debugger` into `main` in both repos (`git merge --no-ff`). Remove the worktrees per AGENTS.md.
+
+---
+
+## Changes during the build (2026-12-01)
+
+The plan above is as approved. These decisions changed it while it ran; each line says what it costs if it was wrong.
+
+- **R1** The agent pack's tool-name test is skipped where `engine/` is absent (the agent lane ran before the engine merged). Cost: a stale tool name until a full `build.ps1 -Test`; after the merge it runs and passes.
+- **R2, R10** The shutdown order takes an injected terminal stop; Task 8 ran beside Task 7, with the terminal's process handed to the job object by callback, wired at the merge. The final review then took the terminal out of the job (it would also kill a browser Claude Code opened for login); the pseudoconsole still ends console programs. Cost: after a program crash, Claude Code relies on conhost closing it.
+- **R3** Session files (`SessionFiles`, `RenderValues`) moved from Task 9 to Task 8. Cost: none seen.
+- **R4, R9, R11, R13** Lanes ran in parallel worktrees; Task 12 split (payload, notices and README early; the exe after the merge); Task 5 ran beside Tasks 3-4; Task 9 ran on the integration branch to match the real UI. Cost: hand merges (three small conflicts, resolved).
+- **R6 (owner)** The UI is rondbg's viewer page restyled, plus agent, setup and settings modules, not a rebuild. Cost: `view.js` stays one large file.
+- **R7, R12 (owner)** No per-task reviews; one whole-branch review at the end (three reviewers, one per area, the diff was too large for one); implementers on Opus 5.5 at high effort. Cost: bugs found late (the final review found 8 Important, all fixed).
+- **R8** The `Notification` hook runs the engine's Python in exec form (no shell); the launch always sets `RVDBG_APP`, `RVDBG_STATE`, `RVDBG_VERSION`. The shell form failed in PowerShell, which Claude Code uses without Git Bash. Cost: if exec form misbehaves in a future Claude Code, the pane stops reopening by itself.
+- **R8b** `%` is doubled in values written into `rvdbg.cmd`.
+- **R14** One fix wave after the final review: every Important finding (session cookie only through the token link and `claudePath` only `claude.exe`/`claude.cmd`; terminal out of the job; an orphaned game ended at engine start; UTF-8 for the CLI and MCP server; the old `winmm.dll` RON Revived answered; terminal fit; message marks cleared on engine restart; the trust-prompt hint). Every Minor finding is parked in the review files. Cost: a parked Minor may bite a tester.
+
+Contract changes: C5 `revived` gains `kind` (`"plugin"` or `"winmm"`); C7 gains `POST /host/pick-folder` (`{"title","start"}` -> `{"path"|null}`, 409 without a window) and `GET /?t=<token>` (sets the cookie, 303 to `/`; a plain `/` without the cookie gets 403 and no cookie); C8's terminal process is not in the job object.
