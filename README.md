@@ -48,8 +48,9 @@ match for you.
 ## Everyday use
 
 - **Start new game** opens a menu (it closes a game that is running):
-  - **New battle:** choose the map, the nations and the rules, as in the game's own setup screen, then
-    start the battle.
+  - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
+    screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
+    each player, or leave it on Random and the game deals the teams.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick.
 - **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
@@ -70,9 +71,14 @@ match for you.
   answer its questions, or type to it directly; its buttons start, resume, restart or stop it. **Game
   output** is what the game reports: its debug messages and pop-ups. ``Ctrl+` `` opens the panel on Claude
   Code, or collapses it from there; drag its top edge to resize it, and the button beside the arrow
-  makes it fill the left side. When Claude Code asks you something, the panel opens by itself. By
-  default the agent also starts with every game (Settings can turn that off, choose the agent's model,
-  and more).
+  makes it fill the left side. The panel starts collapsed: when Claude Code asks you something, its tab
+  turns yellow until you open it (click the tab, or ``Ctrl+` ``). By default the agent also starts with
+  every game (Settings can turn that off, choose the agent's model, and more).
+- **The status row** under the toolbar says what kind of game runs: single player or online
+  multiplayer, and which match (a Quick Battle with its game style, rules and map, a Conquer the World
+  campaign, a scenario). Beside it, **Vanilla Rise of Nations**, **RoN: Revived** or **Modded Game** says
+  which game it is, from the plugins the game loaded; click RoN: Revived or Modded Game to see the plugins.
+- While **End game**, **Restart game** or a new game is under way, *Please wait* covers the picture.
 - **Theater** (`T`) makes the picture as large as the window allows, **Full screen** (`F`) fills the
   screen, and **Mute** (`M`) turns the game's sound off and on.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.

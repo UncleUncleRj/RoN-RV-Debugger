@@ -140,7 +140,7 @@ code, .path { font-family: var(--mono); }
 
 /* ---- the header: the clock, the match, the play mode, the tools; the status line under them ------------ */
 .bar {
-  flex: none;
+  flex: none; position: relative; z-index: 25;      /* its menus and the plugin list hang over the picture */
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -263,7 +263,56 @@ code, .path { font-family: var(--mono); }
 .exe[data-kind="big"] .exe-mem { background: var(--verdigris-soft); color: var(--verdigris); }
 .exe[data-kind="small"] { border-color: rgb(227 179 90 / 0.6); }
 .exe[data-kind="small"] .exe-mem { background: var(--honey-soft); color: var(--honey); }
-.exe[data-kind="online"] { border-color: var(--verdigris); color: var(--verdigris); font-weight: 700; padding-right: 10px; }
+/* what kind of game: where it is played (a chip) and which match, with a battle's style, rules and map */
+.kind {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 62ch;
+  height: 24px; padding: 0 10px 0 3px; border-radius: 12px; border: 1px solid var(--rule);
+  font-size: 14px; white-space: nowrap;
+}
+.kind[hidden] { display: none; }
+.kind-where { flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 9px;
+  font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.kind-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--vellum-2); }
+.kind-what:empty { display: none; }
+.kind[data-where="online"], .kind[data-where="lan"] { border-color: rgb(111 179 165 / 0.6); }
+.kind[data-where="online"] .kind-where, .kind[data-where="lan"] .kind-where { color: var(--on-accent); background: var(--verdigris); }
+/* which game: Vanilla, RoN: Revived, or a Modded Game whose plugins a click lists */
+.mods { position: relative; display: inline-flex; }
+.mod {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 500 14px/1 var(--ui); color: var(--vellum-2); background: transparent; white-space: nowrap;
+}
+.mod[hidden] { display: none; }
+.mod-chev { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round;
+  stroke-linejoin: round; transition: rotate 0.15s ease; }
+.mod[data-kind="vanilla"] { cursor: default; }
+.mod[data-kind="vanilla"] .mod-chev { display: none; }
+.mod[data-kind="revived"] { color: var(--verdigris); border-color: rgb(111 179 165 / 0.6); cursor: pointer; }
+.mod[data-kind="modded"] { color: var(--vellum); border-color: var(--rule-hi); background: var(--leather-2); cursor: pointer; font-weight: 700; }
+.mod:not([data-kind="vanilla"]):hover { border-color: var(--verdigris); }
+.mod:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+.mod[aria-expanded="true"] .mod-chev { rotate: 180deg; }
+.mod-count { height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px;
+  font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--rule); }
+.modpop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+  width: 360px; max-width: calc(100vw - 24px); padding: 12px 14px 10px;
+  background: var(--leather); border: 1px solid var(--rule-hi); border-radius: 7px;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
+  transition: opacity 0.14s ease, translate 0.14s ease;
+}
+@starting-style { .modpop { opacity: 0; translate: 0 -4px; } }
+.modpop-title { margin: 0; font: 700 15px/1.3 var(--ui); color: var(--vellum); }
+.modpop-sub { margin: 2px 0 8px; font-size: 13.5px; color: var(--vellum-3); }
+.modpop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.modpop-list li { padding: 7px 0 7px 10px; border-left: 3px solid var(--rule-hi); }
+.modpop-list li + li { border-top: 1px solid var(--rule-2); }
+.mp-head { display: flex; align-items: baseline; gap: 8px; }
+.mp-name { font-weight: 700; color: var(--vellum); overflow-wrap: anywhere; }
+.mp-ver { font-size: 13px; color: var(--verdigris); white-space: nowrap; }
+.mp-by, .mp-file { margin: 1px 0 0; font-size: 13px; color: var(--vellum-3); overflow-wrap: anywhere; }
+.mp-desc { margin: 3px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--vellum-2); }
 .facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; flex: 1 1 320px; min-width: 0; }
 .fact { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; }
 .fact dt { font-size: 13px; color: var(--vellum-3); white-space: nowrap; }
@@ -346,6 +395,31 @@ code, .path { font-family: var(--mono); }
   border: 2px solid var(--rule); border-radius: 3px;
   margin-bottom: 16px;
 }
+/* Please wait: End, Restart or a new game is under way. The picture dims under glass and one ring turns; the
+   play controls and corner buttons stay underneath, out of reach, until the engine is done. */
+.waitover {
+  position: absolute; inset: 0; z-index: 30;
+  display: grid; place-items: center;
+  background: rgb(22 18 14 / 0.62);
+  backdrop-filter: blur(3px) saturate(0.6);
+  animation: wo-in 0.18s ease-out;
+}
+.waitover[hidden] { display: none; }
+.wo-card {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 22px 34px 20px; min-width: 240px;
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px;
+  text-align: center;
+}
+.wo-spin {
+  width: 34px; height: 34px; margin-bottom: 6px; border-radius: 50%;
+  border: 3px solid rgb(236 227 210 / 0.16); border-top-color: var(--verdigris); border-right-color: var(--verdigris);
+  animation: wo-turn 0.9s linear infinite;
+}
+.wo-title { margin: 0; font: 500 22px/1.2 var(--display); color: var(--vellum); }
+.wo-what { margin: 0; font-size: 15px; color: var(--vellum-2); }
+@keyframes wo-turn { to { rotate: 360deg; } }
+@keyframes wo-in { from { opacity: 0; } }
 .frozen {
   position: absolute; top: 12px; right: 12px; z-index: 6; margin: 0;
   padding: 4px 10px; border-radius: 13px;
@@ -559,9 +633,14 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 .players-head:hover .roster-toggle { background: var(--leather); color: var(--vellum); }
 .players[open] .rt-show, .players:not([open]) .rt-hide { display: none; }
 
-.tiles { list-style: none; margin: 0; padding: 0 12px 10px 16px; display: flex; overflow-x: auto; scrollbar-width: thin; }
+/* eight seats of one width, taken or not: equal columns that scroll sideways when the window is too narrow */
+.tiles {
+  list-style: none; margin: 0; padding: 0 12px 10px 16px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(196px, 1fr);
+  overflow-x: auto; scrollbar-width: thin;
+}
 .tile {
-  flex: 1 1 212px; min-width: 204px; max-width: 300px;
+  min-width: 0;
   padding: 6px 12px 4px;
   border-left: 1px solid var(--rule-2);
   border-top: 2px solid transparent;
@@ -569,14 +648,13 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 .tile:first-child { border-left: 0; padding-left: 0; }
 .tile[data-you] { border-top-color: var(--verdigris); }
 .tile[data-defeated] { opacity: 0.55; border-top-color: var(--madder); }
-.tile[data-empty] { flex: 0 0 34px; min-width: 34px; max-width: 34px; padding: 6px 0 0; text-align: center;
-  border-left-style: dashed; border-top-color: transparent; opacity: 1; }
-.tile[data-empty]:first-child { padding-left: 0; }
-.tile[data-empty] .tile-body, .tile[data-empty] .tile-name, .tile[data-empty] .tile-tag { display: none; }
+.tile[data-empty] { border-left-style: dashed; border-top-color: transparent; opacity: 1; }
+.tile[data-empty] .tile-body, .tile[data-empty] .tile-tag { display: none; }
+.tile[data-empty] .tile-name { font-weight: 400; color: var(--vellum-4); }
 .tile-head { display: flex; align-items: baseline; gap: 6px; min-height: 20px; }
 .tile-seat { flex: none; font: 500 13px/1 var(--display); color: var(--vellum-3); }
 .tile[data-you] .tile-seat { color: var(--verdigris); }
-.tile[data-empty] .tile-seat { display: block; width: 100%; color: var(--vellum-4); }
+.tile[data-empty] .tile-seat { color: var(--vellum-4); }
 .tile-name {
   flex: 1 1 auto; min-width: 0;
   font: 700 15px/1.25 var(--ui);
@@ -755,6 +833,14 @@ summary.feed-head::before {
 .pane-title { font: 700 15px/1 var(--ui); white-space: nowrap; }
 .pane-state { font-size: 14px; color: var(--vellum-2); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
 .agent-pane[data-attention] .pane-state { color: var(--honey); font-weight: 700; }
+/* the marker: Claude Code waits for the person while the panel is collapsed. The tab takes a honey edge and
+   wash, and the open arrow turns honey; nothing opens by itself. */
+.agent-pane[data-collapsed][data-flag] .pane-head { box-shadow: inset 0 2px 0 var(--honey); }
+.agent-pane[data-collapsed][data-flag] #tabClaude { background: var(--honey-soft); color: var(--vellum); }
+.agent-pane[data-collapsed][data-flag] #tabClaude::before {
+  content: ""; display: block; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--honey);
+}
+.agent-pane[data-collapsed][data-flag] .pane-toggle { color: var(--honey); border-color: rgb(227 179 90 / 0.45); }
 .pane-tab .popcount { margin-left: 0; }
 .pane-about {
   flex: 1 1 auto; min-width: 0; margin: 0; align-self: center;
@@ -947,6 +1033,22 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
 }
 .pl-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .pl-x:hover { color: var(--madder); background: var(--madder-soft); }
+/* Team: a stripe in the team's hue down the select's left edge, so team-mates read as a group down the table;
+   Random a faint one (the game deals it), None none */
+.pl-table { --team-1: var(--term-blue); --team-2: var(--madder); --team-3: var(--term-green); --team-4: var(--honey); }
+/* the column takes room from the name and from the rules beside the table */
+.dlg-body:has(.pl-table.has-team) { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+.pl-table.has-team td, .pl-table.has-team tbody th, .pl-table.has-team thead th { padding-left: 4px; padding-right: 4px; }
+.pl-table.has-team .pl-input { width: 7.5em; }
+.pl-teamsel { min-width: 0; width: 6.2em; padding-left: 11px; }
+.pl-teamsel, .pl-teamfix { --t: transparent; box-shadow: inset 4px 0 0 var(--t); }
+.pl-teamsel[data-team="Random"] { --t: var(--rule-hi); }
+.pl-table [data-team="1"] { --t: var(--team-1); }
+.pl-table [data-team="2"] { --t: var(--team-2); }
+.pl-table [data-team="3"] { --t: var(--team-3); }
+.pl-table [data-team="4"] { --t: var(--team-4); }
+.pl-teamfix { display: inline-block; padding: 0 0 0 11px; line-height: 30px; font-size: 14.5px; color: var(--vellum-2);
+  border-radius: 5px 0 0 5px; }
 .rule-group { min-width: 0; margin: 0; padding: 12px 0 8px; border: 0; border-bottom: 1px solid var(--rule); }
 .rule-group:last-child { border-bottom: 0; }
 .rule-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
@@ -1041,8 +1143,7 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   .agent-pane, .desk[data-theater] .agent-pane { height: 440px; }
   .sash, #paneMax, .pane-about { display: none; }
   .agent-pane[data-collapsed] { height: auto; }
-  .tiles { flex-wrap: wrap; }
-  .tile { flex: 1 1 210px; max-width: none; }
+  .tiles { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
   .acts { max-height: 55vh; }
   .logs { max-height: 45vh; }
   .setup-inner { padding: 24px 18px 36px; }
@@ -1073,8 +1174,10 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   .pl-table td:nth-child(2) { grid-area: name; }
   .pl-table td:nth-child(3) { grid-area: nation; }
   .pl-table td:nth-child(4) { grid-area: colour; }
-  .pl-table td:nth-child(5) { grid-area: hc; }
-  .pl-table td:nth-child(6) { grid-area: del; }
+  .pl-table td.pl-hc { grid-area: hc; }
+  .pl-table td.pl-del { grid-area: del; }
+  .pl-table.has-team tr { grid-template-areas: "n name name team del" "n nation colour hc del"; }
+  .pl-table td.pl-team { grid-area: team; width: auto; }
   .pl-cpu { line-height: 30px; }
   .pl-colour { width: 100%; }
   .rule-row, .set-row, .step-facts { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
@@ -1089,6 +1192,7 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   .ripple.right { transform: rotate(45deg); }
   .ripple { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
   .wheel .wheel-in, .act:first-child, .lamp[data-kind="wait"], .step[data-state="running"] .step-mark,
-  .progress::before, .guide { animation: none; }
+  .progress::before, .guide, .waitover { animation: none; }
+  .wo-spin { animation-duration: 2.4s; }
   .caption { transform: translate(-50%, 0); }
 }

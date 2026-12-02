@@ -2,9 +2,17 @@
 
 The option lists are the ones the game writes into autostart.ini's [OPTIONS] section on every start (in the
 game's language, a mod's nations included); without that file the stock English lists below stand in. The
-defaults are the file's match section. What autostart cannot set: the teams (they follow Teams & Allies), the
-computer players' names (the game gives each a leader's name) and the setup screen's check boxes.
-Atlas devtools.html#autostart.
+defaults are the file's match section. What autostart cannot set: the computer players' names (the game gives
+each a leader's name) and the setup screen's check boxes. Atlas devtools.html#autostart.
+
+Teams: autostart has no team key and leaves every player at "no team" (GameInfo::init writes team 8; the
+autostart path skips the setup screen, whose Teams & Allies change deals the teams), so a team style started
+from autostart.ini alone plays everyone alone. A battle therefore carries a team per player as PLAYERn_TEAM
+(1-4, Random or None); the daemon keeps those keys out of autostart.ini and has the game's own team bytes
+written at the start of the match (agent.js "Battle teams", on Game::init_rules_and_teams, before
+Game::init_teams reads them). init_teams keeps teams 1-4 in every style, deals out Random as the setup screen
+would (by Teams of 2/3/4's team size, else about half the players a team), and leaves None alone; only
+Barbarians at the Gates! overwrites them (the human team 1, the computers team 2). See TEAM_KIND below.
 """
 import random
 import re
@@ -36,6 +44,18 @@ COLOURS = 8                         # PLAYERn_WHO: the player's colour slot (ris
 NAME_MAX = 30
 AGENT_NAME = 'Agent Smith'          # player 1 is the agent's seat (daemon.AGENT_NAME)
 SEED_MAX = 0x7FFFFFFF
+
+# Teams & Allies, by its place in the game's list (rise.pdb GameStyleIndex; the list is in that order in every
+# language): 'none' = every player alone (the setup screen sets no teams), 'fixed' = the game deals them
+# (Barbarians: Game::init_teams puts the human on team 1 and the computers on team 2), 'pick' = a team per
+# player. Team Diplomacy and the two Custom styles also allow None: a player on no team (in Team Diplomacy a
+# neutral one, LeaderData::is_neutral).
+TEAM_KIND = ('none', 'none', 'none', 'fixed', 'pick', 'pick', 'pick', 'pick+none', 'none', 'none', 'pick',
+             'pick+none', 'pick+none')
+TEAMS = 4                                       # TEAM_1..TEAM_4
+RANDOM_TEAM, NO_TEAM = 'Random', 'None'
+TEAM_BYTE = {'1': 0, '2': 1, '3': 2, '4': 3, 'random': 5, 'none': 8}   # rise.pdb TeamIndex: 5 RANDOM_TEAM, 8 NO_TEAM
+TEAM_KEY = re.compile(r'^PLAYER([0-7])_TEAM$', re.I)
 
 # the stock game's lists, used only when autostart.ini has no [OPTIONS] section yet
 STOCK = {
@@ -157,12 +177,51 @@ def catalog(data=None, nations=None):
         players.append({'tribe': _canon(val('PLAYER%d_TRIBE' % n), nations) or 'Random',
                         'who': who if 0 <= who < COLOURS else n,
                         'handicap': _canon(val('PLAYER%d_HANDICAP' % n), handicaps) or handicaps[0],
-                        'name': AGENT_NAME if n == 0 else None})
+                        'team': RANDOM_TEAM, 'name': AGENT_NAME if n == 0 else None})
     _unique_colours(players)
     return {'lists': lists, 'defaults': defaults, 'players': players, 'nations': nations,
             'rules': [{'key': k, 'label': l, 'group': g} for k, l, g in RULES if k in lists],
             'standard_fixed': sorted(STANDARD_FIXED), 'colours': COLOURS, 'max_players': MAX_PLAYERS,
-            'agent_name': AGENT_NAME}
+            'agent_name': AGENT_NAME, 'team_styles': {s: team_style(lists, s) for s in lists.get('gamestyles', [])}}
+
+
+def team_style(lists, style):
+    """What Teams & Allies `style` (a name from lists['gamestyles']) does with teams: {'kind': 'none' | 'fixed'
+    | 'pick', 'choices': [...] for 'pick' (Random, 1-4, and None where a player may stand alone), 'fixed':
+    {'agent': '1', 'computers': '2'} for Barbarians}. A name past the known styles counts as 'none'."""
+    names = lists.get('gamestyles') or []
+    at = names.index(style) if style in names else -1
+    kind = TEAM_KIND[at] if 0 <= at < len(TEAM_KIND) else 'none'
+    if kind == 'fixed':
+        return {'kind': 'fixed', 'fixed': {'agent': '1', 'computers': '2'}}
+    if kind.startswith('pick'):
+        return {'kind': 'pick', 'choices': [RANDOM_TEAM] + [str(t) for t in range(1, TEAMS + 1)] +
+                ([NO_TEAM] if kind == 'pick+none' else [])}
+    return {'kind': 'none'}
+
+
+def team_overrides(overrides):
+    """Split PLAYERn_TEAM keys (n 0-7; 1-4, Random or None) off an autostart override dict: returns
+    ({slot: team byte (0-3, 5 random, 8 none)}, the other overrides). The game has no such key: the daemon
+    writes these bytes at the start of the match (agent.js teams). A wrong value raises ValueError."""
+    teams, rest = {}, {}
+    for k, v in (overrides or {}).items():
+        m = TEAM_KEY.match(str(k).strip())
+        if not m:
+            rest[k] = v
+            continue
+        b = TEAM_BYTE.get(str(v).strip().lower())
+        if b is None:
+            raise ValueError('%s must be 1 to %d, Random or None, not %r' % (k, TEAMS, v))
+        teams[int(m.group(1))] = b
+    return teams, rest
+
+
+def team_pins(team_bytes):
+    """PLAYERn_TEAM overrides for the teams a running match holds (Player::team per slot: 0-3, 8 none), so a
+    restart deals the same teams; a byte that is neither is left out."""
+    return {'PLAYER%d_TEAM' % n: (str(b + 1) if 0 <= b < TEAMS else NO_TEAM)
+            for n, b in enumerate(team_bytes) if 0 <= b < TEAMS or b == 8}
 
 
 def _canon(v, names):
@@ -199,10 +258,33 @@ def _name(v):
     return s
 
 
+def _teams(players, ts):
+    """Each player's team ('Random', '1'..'4' or 'None') for a style where players pick one; a player without
+    one gets Random, as the setup screen deals. Refuses a value the style does not offer, and a setup with
+    every team chosen (none Random) that leaves only one side: that match would have no enemy."""
+    choices = ts['choices']
+    out = []
+    for n, p in enumerate(players):
+        v = p.get('team') if isinstance(p, dict) else None
+        v = RANDOM_TEAM if v in (None, '') else str(v).strip()
+        got = _canon(v, choices)
+        if got is None:
+            raise ValueError('player %d: the team must be %s, not %r' % (n + 1, ', '.join(choices[:-1]) + ' or ' +
+                                                                       choices[-1], p.get('team')))
+        out.append(got)
+    if RANDOM_TEAM not in out:
+        sides = len({t for t in out if t != NO_TEAM}) + out.count(NO_TEAM)
+        if sides < 2:
+            raise ValueError('every player is on team %s: the match would have no enemy. Put a player on '
+                             'another team, or on Random' % out[0])
+    return out
+
+
 def overrides(setup, cat):
     """(['key=value', ...], summary) for a setup from the viewer: {'options': {key: name}, 'players':
-    [{'tribe', 'who', 'handicap', 'name'?}], 'seed': n or None}. Every value is checked against the game's
-    own lists; a wrong one raises ValueError naming it."""
+    [{'tribe', 'who', 'handicap', 'team'?, 'name'?}], 'seed': n or None}. Every value is checked against the
+    game's own lists; a wrong one raises ValueError naming it. A team is used only where Teams & Allies lets
+    players pick one (team_style); it becomes PLAYERn_TEAM (see the module's docstring)."""
     if not isinstance(setup, dict):
         raise ValueError('the setup must be an object')
     lists = cat['lists']
@@ -225,6 +307,8 @@ def overrides(setup, cat):
     handicaps = lists.get('PLAYER#_HANDICAP') or ['Standard']
     sets = ['%s=%s' % (k, chosen[k]) for k in RULE_KEYS if k in chosen]
     sets.append('numberofplayers=%d' % (len(players) - 1))
+    ts = team_style(lists, chosen.get('gamestyles'))
+    teams = _teams(players, ts) if ts['kind'] == 'pick' and len(players) > 1 else None
     seen = set()
     people = []
     for n, p in enumerate(players):
@@ -250,7 +334,13 @@ def overrides(setup, cat):
                  'PLAYER%d_WHO=%d' % (n, who), 'PLAYER%d_HANDICAP=%s' % (n, hc)]
         if name:
             sets.append('PLAYER%d_NAME=%s' % (n, name))
-        people.append('%s (%s)' % (name or 'computer %d' % (n + 1), tribe))
+        side = ''
+        if teams:
+            sets.append('PLAYER%d_TEAM=%s' % (n, teams[n]))
+            side = ', ' + {RANDOM_TEAM: 'random team', NO_TEAM: 'no team'}.get(teams[n], 'team ' + teams[n])
+        elif ts['kind'] == 'fixed' and len(players) > 1:
+            side = ', team ' + ts['fixed']['agent' if n == 0 else 'computers']
+        people.append('%s (%s%s)' % (name or 'computer %d' % (n + 1), tribe, side))
     seed = setup.get('seed')
     if seed in (None, ''):
         seed = random.randint(1, SEED_MAX)          # a new map each time, as the setup screen gives
@@ -267,4 +357,4 @@ def overrides(setup, cat):
         ' vs '.join(people) if len(people) > 1 else people[0] + ' alone, no opponent',
         chosen.get('gamestyles'), re.sub(r'^#ICON\d+', '', chosen.get('mapstyles') or ''), chosen.get('mapsizes'),
         chosen.get('gamerules'), chosen.get('difficulties'), chosen.get('gamespeeds'), seed)
-    return sets, {'text': text, 'solo': len(players) == 1, 'seed': seed, 'standard': std}
+    return sets, {'text': text, 'solo': len(players) == 1, 'seed': seed, 'standard': std, 'teams': teams}

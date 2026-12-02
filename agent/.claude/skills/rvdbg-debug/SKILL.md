@@ -10,7 +10,7 @@ The game's own behaviour outranks any note, source or guess. Name a root cause o
 ## Order
 1. `log(grep="...", tail=20)`: the captured debug output (script errors, compiler output), answered pop-ups, the plugin loader's lines and `play:` lines. `log(console=true)` shows console replies instead. More logging needs a new run, so ask the person first: `start(logs=true)` turns on the game's own log (copied into the run's `game-logs\`), and `start(loads=true)` logs every library load attempt from the first instruction (`log(grep="^load")`: a plugin that never loads). `console(line="loglevel <CATEGORY> x")` raises one game-log category in a running game; each of its lines also floods `log`.
 2. Files: the run folder (below) and, for RON Revived and the loader, `revived.md` (logs, the crash folder, settings, traps).
-3. State: `state`, `panel`, `units`, `modal`, `get`.
+3. State: `state`, `panel`, `units`, `tile`, `modal`, `get`.
 4. Hooks: `trace`, `count`, `watch` (below).
 5. A picture last. Before calling anything a visual bug, `look` with zoom on it: the "black minimap" was the shroud.
 

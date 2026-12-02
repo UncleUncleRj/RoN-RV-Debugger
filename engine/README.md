@@ -43,6 +43,7 @@ the command name, `--max` and `--json` before it.
 | `stop`, `shutdown`, `restore [--kill]`, `status` | Stop and restore; stop the daemon too; restore after a crash; state, drawing and capture counters |
 | `look [--zoom PART] [--width W] [--quality Q]` | A picture of any part at any width (`minimap` is found where the game has it, also at the top right where RON Revived's folded interface puts it): `PART` is `minimap`, `commands`, `selection`, `resources`, `top`, `play` (the map above the bottom panel) or `x,y,w,h`; `W` resizes it (area average in the capture DLL; tokens follow pixels); the reply gives the arithmetic back to game pixels |
 | `units [--who P] [--enemies]` | A player's units as text, grouped by type: tile positions, ids, how many are hurt (the object table, Atlas objects.html); `--enemies` adds every other player, seen or not |
+| `tile [X Y] [--px PX --py PY] [--build NAME] [--who P]` | One map tile as text, read-only: land class and water, the territory owner and the runner-up claim, the city it belongs to and whether it is inside a city radius, the objects whose footprint covers it (units, buildings, goods) with type and owner, free or not; `--build` adds whether that building could be placed there for player P and the game's reason (`BlockIndex`); default position the virtual cursor (below, Tile query) |
 | `army ORDER X Y [--ids ...]` | Orders without the mouse: `move`, `attack-to`, `patrol` or `explore` to tile (X, Y) for every military unit (or the ids) through the game's script functions (`unit_*_order`); marks the run altered |
 | `modal [--press N\|NAME\|TEXT] [--all]` | The window that holds the input now (Window::modal) in text: its class and caption, and its buttons with text and click points (rect_nonclient for a top-level window, else rect_client, added up the parent chain); `--press` clicks one by number, name or text and reports the next window |
 | `camera [X Y] [--unit ID] [--follow army\|off\|IDS] [--jump]` | Move the view, not the game, for a user watching the viewer: to tile (X, Y), onto a unit, or follow units every 5 s (`army` orders start following the units they send; a manual move pauses it). Script functions `move_camera`, `jump_camera`, `center_camera_on`; the run is not marked altered |
@@ -145,7 +146,7 @@ the command name, `--max` and `--json` before it.
   Under the picture, a Players strip (Hide / Show, remembered) shows eight tiles, one per player number, refreshed every second: name,
   nation, human, agent or computer (the agent's seat, the local player, reads Agent), age, score, treasury and
   income, cities, military units (counted as the game's `num_military_units` counts them) and the four Library
-  lines; empty slots read N/A. In multiplayer (and any online run) the other players' tiles show only what the
+  lines; empty seats read No player and keep the same width. In multiplayer (and any online run) the other players' tiles show only what the
   game shows every player: name, nation, human, agent or computer, age (the Diplomacy window,
   `IFaceDiplo::draw_player_age`), score (the score list) and defeated; their resources, army and research stay
   private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
@@ -167,8 +168,21 @@ puts every rule from starting resources on back to its default except cannon tim
 (`Game::init_rules_and_teams`), so the window shows those as "Set by Standard rules". Start closes any running
 game and runs `battle` (an autostart with `-automation`, unpaused); an empty map seed draws a new one, a
 number builds that map again (and Restart game replays it). The daemon checks every value against the game's
-lists before anything starts. Autostart cannot set the teams (they follow Teams & allies), the computers'
-names (the game gives each a leader's name) or the setup screen's check boxes, so the window leaves them out.
+lists before anything starts. Autostart cannot set the computers' names (the game gives each a leader's
+name) or the setup screen's check boxes, so the window leaves them out.
+
+Teams: autostart.ini has no team key, and a match started from it alone has every player on no team in every
+Teams & allies style (`GameInfo::init` sets team 8; the setup screen, which deals the teams when the style
+changes, is skipped), so a Teams of 2 autostart played as a free-for-all. The window therefore has a Team
+column, shown by the style: Teams of 2/3/4, Team Diplomacy, Cooperative Teams, Custom Diplomacy and Custom
+Teams let each player pick 1-4 or Random (the game deals Random out by the style's team size, as its setup
+screen does), the last three also None (no team; neutral in Team Diplomacy); Barbarians at the Gates! shows
+the teams the game sets (the agent 1, the computers 2); the other styles have no column. A setup with every
+team picked and only one side is refused. The picks travel as `PLAYERn_TEAM=1-4|Random|None` (also usable
+with `start --autostart --set`): the daemon keeps them out of `autostart.ini` and agent.js writes them into
+the game's player slots on entry to `Game::init_rules_and_teams` (`Player::team`, game+0x78+n*0x8C), before
+`Game::init_teams` reads them; `log --grep teams` shows the result and `num_teams`/`num_sides`. Restart pins
+each team as the match dealt it, so a Random team stays the same.
 
 ### Talking with the agent
 
@@ -211,7 +225,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   frames (`TurnControl::turn_length`, +0x3C, read through `turn_control.turn_length`; 10 when unreadable),
   at most 2.5 s, then reports: `order wait: ran N of M frames (two turns)`, or `the match did not move`
   (waiting on another player). A solo turn is 1 frame; online the Atlas gives 6 to 15.
-- **The viewer** shows an Online badge, hides Restart game and Start new game (End game stays), turns the
+- **The viewer** says Online multiplayer in the status row's kind of game, hides Restart game and Start new game (End game stays), turns the
   play controls off, and
   shows the other players in the Players strip only as the game shows them to every player (above). Switching to Play-by-Wire in online mode needs a second click within 4 s
   after a warning; the switch then shows amber.
@@ -220,10 +234,41 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   single-player runs with RON Revived set `[qol] play_button=0` in a mirror. With it on, every autostart
   (start, restart, the viewer's New battle) waits at PLAY, and neither a virtual click nor Enter reaches it.
 
+### Tile query
+
+`tile` (MCP `tile`; `PlayOps.op_tile`, `tiles.py`, the `tile` job at the end of `agent.js`) answers for one tile:
+
+- **Where**: `X Y` in tiles (as `units`, `army` and `camera` count them); `--px/--py` in game client pixels,
+  turned into a world point by the game's own picking (`Console::find_cam_vec` 0x007C63A0, then
+  `TerrainOut::convert_mouse_to_terrain` 0x00874840, as `Console::on_mouse_move` does); no position: the
+  virtual cursor (headless runs). With a picked point it also prints the game's own cursor tile
+  (`Console::cursor_x/cursor_y`, +0x320/+0x324, from its last mouse move) as a cross-check.
+- **Terrain**: the tile mask (`world+0x138`, MASK_*) and the block record (`world+0x134`, WData 0x1C bytes per
+  4 x 4 tiles); the land class as `WorldData::get_land(TCoord,TCoord,1)` (0x006B4C70) computes it, named by
+  rules.xml's LANDS list; water is `mask & 0x30 == 0x20`.
+- **Territory**: WData `+0x0F who` (leader index, -1 nobody, -2 a captured city's claim), `+0x10 who2` the
+  runner-up; written by `World::compute_reg_territory` (0x006B0BB0). Players print from 1.
+- **City**: the owner's live city nearest the tile whose radius (`CityData::get_radius`, 0x00738410, called in
+  the job) reaches it, where the tile has MASK_CITY: `ObjectsData::find_city_at` (0x0065B870) without a
+  building type, recomputed in Python from the city registry (`cities+0x10+0x1C p`, CityData `+0x0C/+0x10`,
+  name `+0x90`). The game keeps no per-tile city.
+- **Objects**: the block lists (WData `+0x08/+0x0A`, ObjectData `+0x2C/+0x2E`, a `-2` end naming a goods index)
+  of the tile's block and its eight neighbours, as `ObjectsData::find_any_building_at` walks them; a building
+  covers `x_size` x `y_size` (ObjectTypeData `+0x234/+0x238`) around its centre tile.
+- **Placement** (`--build`): `BuildTypeData::blocked_site` (0x00636A50) at the tile's centre
+  (`tile*192+96`, as `BuildTypeOut::draw_template` calls it for the ghost), who = P, then -1 and NULL. It
+  stores nothing itself, but the city and building finds it reaches write `ObjectsData::find_dist` and
+  `find_who` (`objects+0x1FC`, `+0x200`; scratch results that `Objects::walk_data` does not save, its range
+  stops at `+0x1FC`); the job copies those 8 bytes before the call and writes them back after, inside the
+  same main-thread job, so the game's memory ends as it was. No random numbers, no
+  allocation. The cursor itself first snaps the point (`BuildTypeData::snap_center`); `tile` does not.
+- It reads the whole map, seen or not: hidden state, so it is not in `rules.LMH_OPS` (Play-by-Wire only while
+  a match plays). It is allowed in multiplayer (Wire): it changes no game state.
+
 ### MCP
 
 `mcp_server.py` is a stdio MCP server (standard library only) over the same daemon, so CLI and agent share
-one game; `mcp_tools.py` lists its 42 tools (every command but `shutdown`, `restore`, `window`, plus `look`
+one game; `mcp_tools.py` lists its 48 tools (every command but `shutdown`, `restore`, `window`, plus `look`
 and `frame`, which return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
 
 ### Paths

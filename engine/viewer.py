@@ -221,7 +221,19 @@ class ViewerServer:
             aud = d.audio_status() if g and hasattr(d, 'audio_status') else None
         except Exception:
             aud = None
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players,
+        kind = mods_info = None
+        import gamekind  # app mode: the kind of game and the mods, for the toolbar (imported here: common
+        import mods      # fixes the game folder when imported)
+        from common import GAME
+        try:
+            kind = gamekind.describe(g, online=online) if g else None
+        except Exception:
+            kind = None
+        try:
+            mods_info = mods.describe(GAME, d.game.mod_paths()) if g else None
+        except Exception:
+            mods_info = None
+        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),

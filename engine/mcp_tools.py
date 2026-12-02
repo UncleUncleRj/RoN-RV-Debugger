@@ -113,6 +113,19 @@ TOOLS = [
                     'name or text.',
      'inputSchema': _schema({'press': _s('A control to click: its number in the list, or its name or text.'),
                              'all': _b('List every visible control, not only buttons and text.', default=False)})},
+    {'name': 'tile', 'op': 'tile', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'One map tile in text, read from the game\'s own grids (read-only, no picture): land class '
+                    'and water, the territory owner, the city it belongs to and whether it is inside a city '
+                    'radius, the objects on it (units, buildings, resources) with type and owner, free or not. '
+                    'build=NAME adds whether that building could be placed there and the game\'s reason when not '
+                    '(the placement ghost\'s own check, BlockIndex names such as BLOCKED_OUTSIDE_RADIUS). The tile: '
+                    'x, y in tiles; or px, py in game client pixels (the game\'s own mouse picking); default the '
+                    'virtual cursor. Reads the whole map, seen or not: Play-by-Wire only during a match.',
+     'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'),
+                             'px': _i('Client pixel x (instead of a tile). ' + XY), 'py': _i('Client pixel y.'),
+                             'build': _s('A building type name (shown or internal) or type index: can it be '
+                                         'placed here?'),
+                             'who': _i('Player number for build and the city (default yours).')})},
     {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
                     'of yours, or follow units every 5 s (follow: army, off, or unit ids). army orders start '

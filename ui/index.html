@@ -87,8 +87,23 @@
     <div class="bar-row bar-status">
       <span class="state" id="state" data-kind="idle">Connecting</span>
       <span class="exe" id="exe" data-kind="unknown" hidden>exe unknown</span>
-      <span class="exe" id="online" data-kind="online" hidden
-        title="Online multiplayer: Steam is on and the agent joins games through the game's own lobby">Online</span>
+      <span class="kind" id="kind" data-where="single" hidden>
+        <span class="kind-where" id="kindWhere">Single player</span>
+        <span class="kind-what" id="kindWhat"></span>
+      </span>
+      <span class="mods" id="mods">
+        <button type="button" class="mod" id="modBtn" data-kind="vanilla" hidden aria-haspopup="dialog"
+          aria-expanded="false" aria-controls="modPop">
+          <span class="mod-name" id="modName">Vanilla Rise of Nations</span>
+          <span class="mod-count" id="modCount" hidden></span>
+          <svg class="mod-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="modpop" id="modPop" role="dialog" aria-labelledby="modPopTitle" hidden>
+          <h2 class="modpop-title" id="modPopTitle">Plugins in this game</h2>
+          <p class="modpop-sub" id="modPopSub"></p>
+          <ol class="modpop-list" id="modPopList"></ol>
+        </div>
+      </span>
       <dl class="facts" id="facts"></dl>
       <span class="link" id="link" data-kind="connecting">Connecting</span>
     </div>
@@ -118,6 +133,13 @@
         <p class="ph-sub" id="phSub"></p>
       </div>
       <p class="frozen" id="frozen" role="status" hidden></p>
+      <div class="waitover" id="waitover" role="status" aria-live="polite" hidden>
+        <div class="wo-card">
+          <span class="wo-spin" aria-hidden="true"></span>
+          <p class="wo-title">Please wait…</p>
+          <p class="wo-what" id="waitWhat"></p>
+        </div>
+      </div>
       <span class="pic-name" title="The game runs hidden from your desktop; you watch it here while the agent plays">Game
         viewer</span>
       <button type="button" class="agent-chip" id="agentChip" hidden title="Open Claude Code in the panel">
@@ -317,14 +339,15 @@
     <div class="dlg-body" id="battleBody">
       <section class="dlg-players" aria-labelledby="plHead">
         <h3 class="dlg-h" id="plHead">Players <span class="count" id="plCount"></span></h3>
-        <table class="pl-table">
+        <table class="pl-table" id="plTable">
           <thead><tr><th scope="col" class="pl-n"><span class="vh">Player</span></th><th scope="col">Name</th>
-            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col">Handicap</th>
+            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col" id="plTeamHead" hidden>Team</th>
+            <th scope="col">Handicap</th>
             <th scope="col"><span class="vh">Remove</span></th></tr></thead>
           <tbody id="plRows"></tbody>
         </table>
         <button type="button" class="btn btn-quiet btn-small" id="plAdd">Add a computer player</button>
-        <p class="dlg-note">Teams follow Teams &amp; allies. Computer players take a leader's name in the game.</p>
+        <p class="dlg-note" id="plNote">Computer players take a leader's name in the game.</p>
       </section>
       <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
     </div>

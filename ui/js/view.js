@@ -23,7 +23,10 @@ export function startViewer(host) {
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), online: $('online'), facts: $('facts'),
+    waitover: $('waitover'), waitWhat: $('waitWhat'),
+    clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), facts: $('facts'),
+    kind: $('kind'), kindWhere: $('kindWhere'), kindWhat: $('kindWhat'), modBtn: $('modBtn'), modName: $('modName'),
+    modCount: $('modCount'), modPop: $('modPop'), modPopSub: $('modPopSub'), modPopList: $('modPopList'),
     playmode: $('playmode'), pmSwitch: $('pmSwitch'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
     shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), fs: $('fs'),
@@ -39,7 +42,7 @@ export function startViewer(host) {
     transport: $('transport'), play: $('play'), slower: $('slower'), faster: $('faster'), gauge: $('gauge'),
     speedName: $('speedName'),
     battleDlg: $('battleDlg'), battleForm: $('battleForm'), battleBody: $('battleBody'), plRows: $('plRows'),
-    plCount: $('plCount'), plAdd: $('plAdd'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
+    plCount: $('plCount'), plAdd: $('plAdd'), plTable: $('plTable'), plTeamHead: $('plTeamHead'), plNote: $('plNote'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
@@ -887,7 +890,8 @@ export function startViewer(host) {
       else setState('In the menus', 'menu');
       setExe(g.exe_variant);
     }
-    el.online.hidden = !(st && st.online);
+    renderKind(g ? st.kind : null);
+    renderMods(g ? st.mods : null);
     const f = [];
     let frozen = '';
     if (g) {
@@ -949,6 +953,65 @@ export function startViewer(host) {
     renderLink();
   }
   function setState(text, kind) { el.state.textContent = text; el.state.dataset.kind = kind; }
+  // ---- the toolbar's game kind (single player or online, and which match) and which game (the mods) ----------
+  function renderKind(k) {
+    el.kind.hidden = !k;
+    if (!k) return;
+    el.kind.dataset.where = k.where || 'single';
+    setText(el.kindWhere, k.where_label || 'Single player');
+    const what = [k.kind, k.detail].filter(Boolean).join(': ');
+    setText(el.kindWhat, what);
+    el.kind.title = k.where_label + (what ? ', ' + what : '');
+  }
+  let modsKey = '';
+  function renderMods(m) {
+    el.modBtn.hidden = !m;
+    if (!m) { setModPop(false); modsKey = ''; return; }
+    const key = JSON.stringify(m);
+    if (key === modsKey) return;
+    modsKey = key;
+    const n = (m.plugins || []).length;
+    el.modBtn.dataset.kind = m.kind;
+    const revived = m.kind === 'revived' && m.plugins[0];
+    setText(el.modName, m.label + (revived && revived.version ? ' ' + revived.version : ''));
+    el.modCount.hidden = m.kind !== 'modded';
+    setText(el.modCount, n === 1 ? '1 plugin' : num(n) + ' plugins');
+    if (m.kind === 'vanilla') {
+      el.modBtn.setAttribute('aria-disabled', 'true');
+      el.modBtn.title = 'The stock game: no plugin is loaded' +
+        (m.loader ? ' (the plugin loader is there, ' + (m.loader.version || 'version unknown') + ')' : '');
+      setModPop(false);
+    } else {
+      el.modBtn.removeAttribute('aria-disabled');
+      el.modBtn.title = 'Show the plugins the game loaded';
+    }
+    setText(el.modPopSub, (n === 1 ? 'One plugin is' : num(n) + ' plugins are') + ' loaded in the running game' +
+      (m.loader ? ', through the plugin loader ' + (m.loader.version || '') : '') + '.');
+    el.modPopList.replaceChildren(...(m.plugins || []).map((p) => {
+      const li = h('li');
+      const head = h('div', 'mp-head');
+      head.append(h('span', 'mp-name', p.name || p.file));
+      if (p.version) head.append(h('span', 'mp-ver', p.version));
+      li.append(head);
+      if (p.author) li.append(h('p', 'mp-by', 'By ' + p.author));
+      if (p.description) li.append(h('p', 'mp-desc', p.description));
+      li.append(h('p', 'mp-file', p.file));
+      return li;
+    }));
+  }
+  function setModPop(open) {
+    if (open && el.modBtn.dataset.kind === 'vanilla') open = false;
+    if (el.modPop.hidden === !open) return;
+    el.modPop.hidden = !open;
+    el.modBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  el.modBtn.addEventListener('click', () => setModPop(el.modPop.hidden));
+  document.addEventListener('pointerdown', (e) => {
+    if (!el.modPop.hidden && !el.modPop.contains(e.target) && !el.modBtn.contains(e.target)) setModPop(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.modPop.hidden) { setModPop(false); el.modBtn.focus(); }
+  });
   function setExe(v) {
     el.exe.hidden = !S.game;
     if (!v) { el.exe.textContent = 'exe unknown'; el.exe.dataset.kind = 'unknown'; el.exe.title = ''; return; }
@@ -1012,7 +1075,7 @@ export function startViewer(host) {
     li.dataset.empty = '1';
     const head = h('div', 'tile-head');
     const seat = h('span', 'tile-seat', String(n + 1));
-    const name = h('span', 'tile-name', 'N/A');
+    const name = h('span', 'tile-name', 'No player');
     const tag = h('span', 'tile-tag');
     tag.hidden = true;
     head.append(seat, name, tag);
@@ -1069,7 +1132,7 @@ export function startViewer(host) {
       if (t.li.dataset.empty === '1') return;
       t.li.dataset.empty = '1';
       delete t.li.dataset.you; delete t.li.dataset.defeated; delete t.li.dataset.shared;
-      setText(t.name, 'N/A');
+      setText(t.name, 'No player');
       t.name.title = '';
       t.tag.hidden = true;
       t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ': no player');
@@ -1308,6 +1371,30 @@ export function startViewer(host) {
     setText(el.newLabel, starting ? (busy === 'battle' ? 'Starting the battle…' : 'Starting the campaign…')
       : 'Start new game');
     if (el.newBtn.disabled) setNewMenu(false);
+    renderWait();
+  }
+  // ---- Please wait over the picture: while End, Restart, a new battle or a new campaign is under way ----------
+  // The engine's busy flag decides; a click's own request (and the moment before the next status names the
+  // engine's work) holds it up too, so the overlay never blinks off in between.
+  const WAIT_WHAT = {end: 'Ending the game…', restart: 'Restarting the game…', battle: 'Starting the battle…',
+    ctw: 'Starting the campaign…'};
+  const WAIT_HOLD_MS = 4000;
+  let waitHold = null, waitTimer = 0;
+  function holdWait(kind) {
+    if (!WAIT_WHAT[kind]) return;
+    waitHold = {kind, until: Date.now() + WAIT_HOLD_MS};
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(renderWait, WAIT_HOLD_MS + 50);
+    renderWait();
+  }
+  function renderWait() {
+    const st = S.status || {};
+    if (st.busy && waitHold && st.busy === waitHold.kind) waitHold = null;   // the engine has taken over
+    let kind = st.busy || posting;
+    if (!kind && waitHold && Date.now() < waitHold.until) kind = waitHold.kind;
+    const on = !!WAIT_WHAT[kind] && S.connected;
+    if (el.waitover.hidden === on) el.waitover.hidden = !on;
+    if (on) setText(el.waitWhat, WAIT_WHAT[kind]);
   }
   function disarm(k) { clearTimeout(armed[k]); armed[k] = 0; renderButtons(); }
   function say(text, kind) {
@@ -1323,6 +1410,7 @@ export function startViewer(host) {
     }
     disarm(k);
     posting = k;
+    holdWait(k);
     renderButtons();
     say(BUTTONS[k].going, 'busy');
     try {
@@ -1445,6 +1533,7 @@ export function startViewer(host) {
       tribe: cat.nations.includes(p.tribe) ? p.tribe : 'Random',
       who: isNum(p.who) && p.who >= 0 && p.who < cat.colours ? p.who : i,
       handicap: hcs.includes(p.handicap) ? p.handicap : hcs[0],
+      team: TEAM_ALL.includes(String(p.team)) ? String(p.team) : 'Random',
       name: i === 0 ? (p.name || cat.agent_name) : null}));
     const used = new Set();
     for (const p of out.players) {               // one colour each
@@ -1458,9 +1547,49 @@ export function startViewer(host) {
     const rules = (B.cat.lists.gamerules || [])[0];
     return B.setup.options.gamerules === rules;
   }
+  // Teams & allies decides the Team column (battle.team_style): 'pick' = a team per player (Random deals them as
+  // the game's setup screen does), 'fixed' = the game deals them (Barbarians), 'none' = everyone alone: no column
+  const TEAM_ALL = ['Random', '1', '2', '3', '4', 'None'];
+  function teamStyle() {
+    const ts = (B.cat.team_styles || {})[B.setup.options.gamestyles];
+    return B.setup.players.length < 2 || !ts ? {kind: 'none'} : ts;
+  }
+  function teamNote(ts) {
+    const names = 'Computer players take a leader’s name in the game.';
+    if (ts.kind === 'pick') {
+      return 'Pick a team for each player. Random lets the game deal teams out, as its own setup screen does' +
+        (ts.choices.includes('None') ? '; None leaves a player on no team. ' : '. ') + names;
+    }
+    if (ts.kind === 'fixed') return B.setup.options.gamestyles + ' sets the teams: the agent on team ' +
+      ts.fixed.agent + ', the computers on team ' + ts.fixed.computers + '. ' + names;
+    return (B.setup.players.length < 2 ? '' : 'Every player plays alone in this style. ') + names;
+  }
+  function teamCell(p, i, ts) {
+    const td = h('td', 'pl-team');
+    if (ts.kind === 'fixed') {
+      const t = ts.fixed[i === 0 ? 'agent' : 'computers'];
+      const s = h('span', 'pl-teamfix', t);
+      s.dataset.team = t;
+      s.title = 'Set by ' + B.setup.options.gamestyles;
+      td.append(s);
+      return td;
+    }
+    if (!ts.choices.includes(p.team)) p.team = 'Random';
+    const sel = h('select', 'pl-sel pl-teamsel');
+    sel.setAttribute('aria-label', 'Player ' + (i + 1) + ' team');
+    for (const v of ts.choices) sel.append(option(v, v, v === p.team));
+    sel.dataset.team = p.team;
+    sel.addEventListener('change', () => { p.team = sel.value; sel.dataset.team = p.team; });
+    td.append(sel);
+    return td;
+  }
   function renderPlayers() {
     const cat = B.cat, st = B.setup;
     const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
+    const ts = teamStyle(), withTeam = ts.kind !== 'none';
+    el.plTable.classList.toggle('has-team', withTeam);
+    el.plTeamHead.hidden = !withTeam;
+    setText(el.plNote, teamNote(ts));
     const rows = st.players.map((p, i) => {
       const tr = h('tr', i === 0 ? 'pl-agent' : null);
       const n = h('th', 'pl-n', String(i + 1));
@@ -1505,8 +1634,10 @@ export function startViewer(host) {
       }
       const tdN = h('td'); tdN.append(nation);
       const tdC = h('td'); tdC.append(colour);
-      const tdH = h('td'); tdH.append(hc);
-      tr.append(n, nameCell, tdN, tdC, tdH, del);
+      const tdH = h('td', 'pl-hc'); tdH.append(hc);
+      tr.append(n, nameCell, tdN, tdC);
+      if (withTeam) tr.append(teamCell(p, i, ts));
+      tr.append(tdH, del);
       return tr;
     });
     el.plRows.replaceChildren(...rows);
@@ -1519,7 +1650,7 @@ export function startViewer(host) {
     if (!cat || st.players.length >= cat.max_players) return;
     const used = new Set(st.players.map((p) => p.who));
     st.players.push({tribe: 'Random', who: [...Array(cat.colours).keys()].find((c) => !used.has(c)),
-      handicap: (cat.lists['PLAYER#_HANDICAP'] || ['Standard'])[0], name: null});
+      handicap: (cat.lists['PLAYER#_HANDICAP'] || ['Standard'])[0], team: 'Random', name: null});
     renderPlayers();
   });
   const GROUPS = [['game', 'Game'], ['rules', 'Rules'], ['victory', 'Victory'], ['uneven', 'Uneven teams']];
@@ -1553,6 +1684,7 @@ export function startViewer(host) {
           sel.addEventListener('change', () => {
             st.options[r.key] = sel.value;
             if (r.key === 'gamerules') { renderRules(); document.getElementById(id).focus(); }
+            if (r.key === 'gamestyles') renderPlayers();         // the Team column follows Teams & allies
           });
           row.append(lab, sel);
         }
@@ -1616,7 +1748,7 @@ export function startViewer(host) {
     const st = B.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
-      handicap: p.handicap, name: i === 0 ? p.name : undefined})), seed: st.seed || null};
+      handicap: p.handicap, team: p.team || 'Random', name: i === 0 ? p.name : undefined})), seed: st.seed || null};
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
@@ -1797,6 +1929,7 @@ export function startViewer(host) {
     firstStatus,
     say,
     relayout: queueLayout,
+    holdWait,
     isTheater: () => theaterOn,
     setTheater,
     isMuted: () => S.muted,
