@@ -145,7 +145,12 @@ def mode_rule(op, args, play, sight):
 # the 'filtered' ops whose In sight filter is built (sight.py; PlayOps reads self._tl.mode): they run on In sight
 FILTER_BUILT = {'state', 'units', 'seen', 'tile'}
 
-# until the In sight filter and limits are built, the other 'filtered' and the 'limited' ops fail closed with these
+# the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
+# within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.
+LIMITS_BUILT = {'eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results', 'count', 'log', 'set', 'call',
+                'console', 'army', 'explore'}
+
+# until the In sight filter and limits are built, the other 'filtered' and 'limited' ops fail closed with these
 # reasons
 NOT_BUILT = {'filtered': 'its In sight filter is not built yet: not filtered yet',
              'limited': 'its In sight limits are not classified yet'}

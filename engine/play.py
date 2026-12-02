@@ -841,7 +841,7 @@ class PlayOps:
             raise ValueError('kind must be write or rw')
         from paths import evaluate
         g = self._game()
-        v = evaluate(g.ctx(), path)
+        v = self._limit_target(g, path, 'watch') if self._limited() else evaluate(g.ctx(), path)
         self.hook_seq += 1
         wid = 'w%d' % self.hook_seq
         _e, start = g.events_since(0)
@@ -908,6 +908,14 @@ class PlayOps:
         g = self._game()
         if g.rpc.status().get('mp'):
             raise RuntimeError('refused: this is a multiplayer game')
+        if self._limited() and not getattr(self._tl, 'orders_checked', False):
+            # In sight: every call checked before anything runs (sightlimits.check_eval); script orders that army
+            # checked itself (your own units, orders_checked) are not checked again
+            import sightlimits
+            me = self._limit_me(g, 'eval')
+            why = sightlimits.check_eval(expr, me, sightlimits.SightWorld(g, me))
+            if why:
+                raise RuntimeError(why)
         readonly = all(name.startswith(READONLY_PREFIXES) or name in VIEW_ONLY for name, _n in calls)
         if not readonly and not allow_sim:
             raise RuntimeError('%s may change the game; pass allow_sim to run it (the run is then marked altered)'
@@ -1023,6 +1031,33 @@ class PlayOps:
         """True when this request's answer is limited to what the player could see (Play-by-Wire + In sight during
         a match; Daemon.handle sets the mode). A request with no mode set is filtered (fail closed)."""
         return getattr(self._tl, 'mode', 'filtered') == 'filtered'
+
+    def _limited(self):
+        """True when this request runs within the In sight limits on what goes in and comes out (the raw tools and
+        script orders on Play-by-Wire + In sight during a match; Daemon.handle sets the mode, sightlimits.py)."""
+        return getattr(self._tl, 'mode', None) == 'limited'
+
+    def _limit_me(self, g, op):
+        """Your player (from 1) for an In sight limit; raises the one-line refusal when it cannot be read (nothing can
+        be attributed then)."""
+        import sightlimits
+        try:
+            return self._me(g)
+        except Exception as e:
+            raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
+
+    def _limit_target(self, g, path, op):
+        """A named path for get, dump, watch, set and call's this, held to In sight (sightlimits.check_target):
+        -> its Value; raises the one-line refusal. Your player and your setup row from _seat."""
+        import sightlimits
+        try:
+            slot, who = self._seat(g)
+        except Exception as e:
+            raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
+        why, v = sightlimits.check_target(g.ctx(), path, who + 1, slot, op)
+        if why:
+            raise RuntimeError(why)
+        return v
 
     def op_units(self, who=None, enemies=False, max=40):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
@@ -1286,6 +1321,13 @@ class PlayOps:
         if g.rpc.status().get('mp'):
             raise RuntimeError('refused: this is a multiplayer game (script orders run on this machine only)')
         me = self._me(g) if who is None else int(who)
+        if self._limited():
+            # In sight: script orders for your own units only (they act, so the tiles need not be explored)
+            import sightlimits
+            mine = self._limit_me(g, 'army')
+            if me != mine:
+                raise RuntimeError(sightlimits.refusal('army', "ordering another seat's units is refused; your "
+                                                       'player is %d' % mine))
         if ids:
             pick = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
         else:
@@ -1293,12 +1335,16 @@ class PlayOps:
         if not pick:
             raise RuntimeError('player %d has no military units to order' % me)
         done, failed = 0, []
-        for uid in pick:
-            try:
-                self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
-                done += 1
-            except Exception as e:
-                failed.append('%d (%s)' % (uid, e))
+        self._tl.orders_checked = True          # each call is fn(your player, a unit id, x, y): yours by its player
+        try:
+            for uid in pick:
+                try:
+                    self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
+                    done += 1
+                except Exception as e:
+                    failed.append('%d (%s)' % (uid, e))
+        finally:
+            self._tl.orders_checked = False
         lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
             order, int(x), int(y), done, '; failed: ' + ', '.join(failed[:5]) if failed else '')]
         if done and getattr(self, '_follow_auto', True):

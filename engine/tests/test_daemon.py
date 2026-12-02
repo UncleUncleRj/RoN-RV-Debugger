@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -256,11 +257,16 @@ class DaemonTest(unittest.TestCase):
         d.sight = 'insight'                                     # LMH + In sight: state is the Sight switch's
         rep = d.handle({'op': 'state'})
         self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
-        d.play_mode = 'wire'                                    # Wire + In sight: eval is limited, not built yet
-        rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)'}})
+        d.play_mode = 'wire'                                    # Wire + In sight: eval runs within its limits
+        d._me = lambda g: 1
+        rep = d.handle({'op': 'eval', 'args': {'expr': 'num_military_units(2)'}})
         self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
-        self.assertIn('not classified yet', rep['error'])
+        self.assertIn("player 2's own side", rep['error'])
         self.assertEqual(d.game.rpc.jobs, [])
+        d.op_frobnicate = lambda **kw: {'lines': []}            # a 'limited' op without its limits: refused
+        with mock.patch.dict('rules.MODE_TABLE', {'frobnicate': ('limited', 'run', 'refused', 'run')}):
+            rep = d.handle({'op': 'frobnicate'})
+        self.assertIn('not classified yet', rep['error'])
         rep = d.handle({'op': 'state'})                         # Wire + In sight: state runs, filtered (sight.py)
         self.assertNotIn('refused by', rep.get('error') or '')
         d.op_events = lambda **kw: {'lines': []}                # events: its filter is not built yet

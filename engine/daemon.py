@@ -25,11 +25,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
 from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
-from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
+from common import IMAGE_BASE, MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
-from rules import (COMBINATIONS, FILTER_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed, decode_arg, mode_rule,  # noqa: E402
-                   refusal, trace_spec)
+from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed,  # noqa: E402
+                   decode_arg, mode_rule, refusal, trace_spec)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -169,9 +169,11 @@ class Daemon(PlayOps):
             # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
             mode = self.mode_of(op, args)
-            # 'limited' ops and 'filtered' ops without a built filter fail closed: on In sight nothing is let through
-            # that has not been made to keep to what the player could see (FILTER_BUILT: sight.py filters them)
-            if mode in ('refused', 'limited') or (mode == 'filtered' and op not in FILTER_BUILT):
+            # 'filtered' and 'limited' ops without a built filter or limits fail closed: on In sight nothing is let
+            # through that has not been made to keep to what the player could see (FILTER_BUILT: sight.py filters
+            # them; LIMITS_BUILT: sightlimits.py limits them, the op checks what goes in and comes out)
+            unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
+            if mode == 'refused' or unbuilt:
                 return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
@@ -355,6 +357,8 @@ class Daemon(PlayOps):
             va, sig = self._resolve_fn(fn)
             spec, params = trace_spec(sig, self.types())
             spec.update({'n': int(n), 'ms': 0, 'ret': False})
+            if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
+                spec['owner'] = True            # results on In sight attributes each call to its object
             self.hook_seq += 1
             hid = 'h%d' % self.hook_seq
             early.append((hid, va, spec))
@@ -463,11 +467,18 @@ class Daemon(PlayOps):
             return {'lines': ['no start-up traces; use start --trace FN']}
         evs, _ = g.events_since(0, ('hook',))
         lines = []
+        limited = self._limited()
         for hid in ids:
             fn, va, sig, params = self.traced.get(hid, (hid, 0, None, []))
             mine = [e for e in evs if e.get('id') == hid]
-            lines.append('%s (%s): %d call(s) recorded' % (fn, hid, len(mine)))
-            lines += ['  ' + self._fmt_call(e, sig, params) for e in mine]
+            hidden = 0
+            if limited:
+                mine, hidden = self._limit_calls(g, mine, va)
+            lines.append('%s (%s): %d call(s) recorded' % (fn, hid, len(mine) + hidden))
+            lines += ['  ' + self._fmt_call(e, sig, params, limited) for e in mine]
+            if hidden:
+                import sightlimits
+                lines.append('  ' + sightlimits.hidden_line(hidden))
         return {'lines': lines}
 
     @_lifecycle
@@ -981,7 +992,8 @@ class Daemon(PlayOps):
     def op_get(self, path, max=20):
         g = self._game()
         ctx = g.ctx()
-        return {'lines': format_value(ctx, evaluate(ctx, path), max_lines=max)}
+        v = self._limit_target(g, path, 'get') if self._limited() else evaluate(ctx, path)
+        return {'lines': format_value(ctx, v, max_lines=max)}
 
     op_dump = op_get
 
@@ -1025,6 +1037,11 @@ class Daemon(PlayOps):
     def op_console(self, line, allow_sim=False, timeout=10):
         g = self._game()
         st = g.rpc.status()
+        if self._limited():
+            import sightlimits
+            refused = sightlimits.check_console(line)
+            if refused:
+                raise RuntimeError(refused)
         ok, why = console_allowed(line, st['mp'], allow_sim)
         if not ok:
             raise RuntimeError(why)
@@ -1039,6 +1056,30 @@ class Daemon(PlayOps):
         va = self.sym.addr(fn)
         return va, self.sym.signature(fn)
 
+    def _hook_kind(self, va):
+        """What a hooked function's calls are about (sightlimits.hook_kind): 'object', 'leader' or None."""
+        import sightlimits
+        try:
+            types = self.types()
+        except Exception:
+            types = None
+        return sightlimits.hook_kind(self.sym.name_at(va), types)
+
+    def _limit_calls(self, g, evs, va):
+        """In sight: the hooked calls about your own or seen objects (or your own leader), and how many are hidden.
+        A call that cannot be attributed is hidden."""
+        import sightlimits
+        try:
+            me = self._me(g)
+        except Exception:
+            return [], len(evs)                 # your player unknown: nothing is attributed
+        base = None
+        try:
+            base = self.sym.addr('leaders') - IMAGE_BASE + g.base
+        except Exception:
+            pass
+        return sightlimits.filter_calls(evs, me, self._hook_kind(va), sightlimits.SightWorld(g, me), base)
+
     def op_trace(self, fn, n=20, seconds=10, args=True, ret=False):
         g = self._game()
         va, sig = self._resolve_fn(fn)
@@ -1046,6 +1087,8 @@ class Daemon(PlayOps):
         if not args:
             spec['nargs'], params, spec['strs'] = 0, [], {}
         spec.update({'n': int(n), 'ms': int(seconds * 1000), 'ret': bool(ret)})
+        if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
+            spec['owner'] = True                # the hook reads this's owner and id at the call (+0x09, +0x0A)
         self.hook_seq += 1
         hid = 'h%d' % self.hook_seq
         _evs, start_idx = g.events_since(0)
@@ -1053,23 +1096,37 @@ class Daemon(PlayOps):
         done = g.wait_event(lambda e: e.get('type') == 'hook-done' and e.get('id') == hid, seconds + 5)
         evs, _ = g.events_since(start_idx, ('hook',))
         evs = [e for e in evs if e.get('id') == hid]
+        limited = self._limited()
+        hidden = 0
+        if limited:
+            evs, hidden = self._limit_calls(g, evs, va)
         lines = ['%s @0x%X: %d calls seen, %d shown (%s)' % (
             self.sym.name_at(va), va, done['calls'] if done else -1, len(evs), done['why'] if done else 'no end event')]
         for e in evs:
-            lines.append(self._fmt_call(e, sig, params))
+            lines.append(self._fmt_call(e, sig, params, limited))
+        if hidden:
+            import sightlimits
+            lines.append(sightlimits.hidden_line(hidden))
         return {'id': hid, 'calls': done['calls'] if done else None, 'events': evs, 'lines': lines}
 
-    def _fmt_call(self, e, sig, params):
+    def _fmt_call(self, e, sig, params, insight=False):
+        """One hooked call as a line. insight: no raw addresses (this, pointer arguments): In sight names no memory
+        of its own."""
         caller = e.get('caller')
         cs = self.sym.name_at(caller) if isinstance(caller, int) else str(caller)
         parts = []
-        if 'ecx' in e:
+        if insight and isinstance(e.get('own'), (list, tuple)) and len(e['own']) == 2:
+            parts.append('object %d of player %d' % (e['own'][1], e['own'][0] + 1))
+        elif 'ecx' in e and not insight:
             parts.append('this=%s' % e['ecx'])
         strs = e.get('strs') or {}
         for text, t, slot in params:
             words = e['args'][slot:slot + 2]
             if not words:
                 break
+            if insight and t.kind in ('ptr', 'ref') and str(slot) not in strs:
+                parts.append('(pointer)')
+                continue
             v = decode_arg(t, words)
             s = strs.get(str(slot))
             parts.append(v + (' "%s"' % s if s is not None else ''))
@@ -1116,15 +1173,29 @@ class Daemon(PlayOps):
     def op_log(self, grep=None, tail=20, console=False):
         if not self.game:
             raise RuntimeError('no game this session')
+        if console and self._limited():
+            import sightlimits
+            raise RuntimeError(sightlimits.refusal('log', "the console's lines name no writer, so they cannot be held "
+                                                          'to what the player could see; console answers its own '
+                                                          'commands'))
         kinds = ('console',) if console else ('log', 'agent-error', 'detached')
         evs, _ = self.game.events_since(0, kinds)
         evs = [e for e in evs if e['type'] != 'log' or (e.get('text') or '').strip()]   # bare newlines
+        hidden = 0
+        if self._limited() and not console:
+            # In sight: only lines from the writers classified as showing nothing of the other players; the count
+            # is taken before grep, so a pattern cannot probe the hidden lines
+            import sightlimits
+            evs, hidden = sightlimits.filter_log(evs, sightlimits.class_of_function(self.sym))
         if grep:
             r = re.compile(grep, re.I)
             evs = [e for e in evs if r.search(e.get('text', '') or '')]
         sel = evs[-int(tail):] if tail else evs
         lines = ['%d %s lines%s' % (len(evs), 'console' if console else 'debug-output',
                                     ', last %d:' % len(sel) if len(sel) < len(evs) else ':')]
+        if hidden:
+            lines.append('  (%d line(s) hidden by Sight: In sight hides the game log, the command manager, script '
+                         'output and any writer not classified)' % hidden)
         for e in sel:
             if e['type'] == 'detached':
                 lines.append('  [detached: %s %s]' % (e.get('reason'), e.get('crash') or ''))
@@ -1143,7 +1214,7 @@ class Daemon(PlayOps):
         if g.rpc.status().get('mp'):
             raise RuntimeError('refused: this is a multiplayer game (a memory write on one machine desyncs the others)')
         ctx = g.ctx()
-        v = evaluate(ctx, path)
+        v = self._limit_target(g, path, 'set') if self._limited() else evaluate(ctx, path)
         t = v.t
         if t.kind == 'float':
             raw = struct.pack('<f' if t.size == 4 else '<d', float(value))
@@ -1157,6 +1228,30 @@ class Daemon(PlayOps):
         g.altered.append('set %s = %s' % (path, value))
         return {'lines': ['before: ' + old, 'after:  ' + format_value(ctx, v)[0]]}
 
+    def _limit_call(self, g, fn, va, sig, given):
+        """In sight: call only a method of your own side's record, named by its path (this), with plain number
+        arguments and no pointer coming back: -> the values with this as its address. Raises the refusal line."""
+        import sightlimits
+        t = self.types()
+        if sig.conv != 'thiscall' or sig.static:
+            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; on In sight call a method '
+                                                           'of your own record, this named by its path' % fn))
+        this = str(given[0]).strip() if given else ''
+        if not this or re.fullmatch(r'[-+]?(0[xX][0-9a-fA-F]+|\d+)', this):
+            raise RuntimeError(sightlimits.refusal('call', 'this must be a named path of your own side (such as '
+                                                           'leaders.list[N]), not a number'))
+        v = self._limit_target(g, this, 'call')
+        cls = self.sym.name_at(va).split('(')[0].rsplit('::', 1)[0]
+        if v.t.kind != 'class' or not sightlimits.derives(t, v.t.cls, cls):
+            raise RuntimeError(sightlimits.refusal('call', '%s is not a %s' % (this, cls)))
+        for p in sig.params:
+            if t.from_text(p).kind in ('ptr', 'ref'):
+                raise RuntimeError(sightlimits.refusal('call', '%s takes a pointer (%s), which cannot be attributed'
+                                                       % (fn, p)))
+        if t.from_text(sig.ret).kind in ('ptr', 'ref'):
+            raise RuntimeError(sightlimits.refusal('call', '%s returns a pointer, which cannot be attributed' % fn))
+        return ['0x%X' % v.addr] + list(given[1:])
+
     def op_call(self, fn, values=None, allow_write=False):
         if not allow_write:
             raise RuntimeError('call runs game code; pass --allow-write (the run is then marked altered)')
@@ -1169,6 +1264,8 @@ class Daemon(PlayOps):
         t = self.types()
         types, vals = [], []
         given = list(values or [])
+        if self._limited():
+            given = self._limit_call(g, fn, va, sig, given)
         if sig.conv in ('thiscall',) and not sig.static:
             types.append('pointer')
             vals.append(given.pop(0) if given else '0')

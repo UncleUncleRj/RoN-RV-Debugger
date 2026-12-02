@@ -939,7 +939,10 @@ rpc.exports = {
           if (wide) st.odsInW[tid] = true; else if (st.odsInW[tid]) return;
           let t = '';
           try { t = wide ? args[0].readUtf16String() : args[0].readAnsiString(); } catch (e) { t = '<unreadable>'; }
-          send({type: 'log', src: wide ? 'W' : 'A', text: t, frame: frame(), tid: tid});
+          const rec = {type: 'log', src: wide ? 'W' : 'A', text: t, frame: frame(), tid: tid};
+          const c = toVa(this.returnAddress);       // the writer: In sight shows only lines of classified writers
+          if (c !== null) rec.caller = c;
+          send(rec);
         },
         onLeave() { if (wide) delete st.odsInW[this.threadId]; },
       }));
@@ -1022,6 +1025,14 @@ rpc.exports = {
         if (rec.caller === null) rec.caller = ra.toString();
         if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
         if (conv === 'fastcall') rec.edx = this.context.edx.toString();
+        if (spec.owner && conv === 'thiscall') {
+          // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
+          // sight can show the calls about the player's own or seen objects only
+          try {
+            const o = this.context.ecx;
+            if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
+          } catch (e) { /* unreadable: the call is not attributed */ }
+        }
         const a = [];
         for (let i = 0; i < nargs; i++) a.push(args[i].toString());
         rec.args = a;
