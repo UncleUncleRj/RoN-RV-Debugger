@@ -23,6 +23,8 @@ tile has MASK_CITY and its owner is the player, an ally or nobody (WorldData::is
 """
 import struct
 
+from units import FIRST_BUILDING_ID
+
 WORLD_REF = 0x00C06188         # GameAccess::world (a reference)
 OBJECTS_REF = 0x00C0618C       # GameAccess::objects (a reference)
 OBJECTS_VA = 0x00C0AB70        # objects: ObjectsData +0x1FC find_dist, +0x200 find_who (scratch the finds write)
@@ -43,7 +45,6 @@ WD = 0x1C
 O_FLAGS, O_WHO, O_X, O_Y, O_TYPE, O_DOWN, O_DOWN_WHO = 0x08, 0x09, 0x10, 0x14, 0x18, 0x2C, 0x2E
 T_INDEX, T_XSIZE, T_YSIZE = 0x04, 0x234, 0x238
 C_FLAGS, C_O, C_X, C_Y, C_WHO, C_NAME = 0x04, 0x08, 0x0C, 0x10, 0x5E, 0x90
-FIRST_BUILDING_ID = 2000
 LANDS = ('Land', 'Sandy', 'Ocean', 'Coast', 'Forest', 'Mountains', 'Rocks', 'Oil', 'Cliffs')   # rules.xml <LANDS>
 FLAGS = ((0x8000, 'goody'), (0x4000, 'building'), (0x1000, 'river'), (0x800, 'oil'), (0x100, 'half land'),
          (0x80, 'road'), (0x40, 'cliff'), (0x20, 'forest'), (0x10, 'mountain'), (0x8, 'rocks'), (0x4, 'coast'),
@@ -287,42 +288,61 @@ def read_tile(r, tx, ty, type_name, text, cities=None):
             'blocked_terrain': (mask & 3) in (1, 2) or (mask & 0x30) == 0x30 or bool(mask & 0x4000)}
 
 
+# What a player sees of a tile (Play-by-Wire + In sight), an allowlist: a mark, field or key not named here is not
+# shown. Terrain marks pass on explored ground; marks of what changes (roads, trees, resources, goodies, docks) only
+# while the tile is in sight now; a building's marks only with a shown building covering the tile; the city radius
+# only with the city shown. Dropped always: 'gathered from', 'blocked' and the block's 'building' mark.
+TERRAIN_TILE_MARKS = ('cliff', 'mountain', 'water', 'coastal water', 'river')
+TERRAIN_BLOCK_MARKS = ('river', 'oil', 'half land', 'cliff', 'mountain', 'rocks', 'coast')
+CURRENT_TILE_MARKS = ('road', 'tree', 'resource', 'beside a dock')
+CURRENT_BLOCK_MARKS = ('road', 'forest', 'goody', 'resource')
 BUILDING_MARKS = ('building', 'foundation', 'second foundation')
+_OBJECT_KEYS = ('kind', 'who', 'id', 'type_index', 'type', 'x', 'y', 'footprint', 'same_block_only')
+_CITY_KEYS = ('who', 'index', 'o', 'name', 'tx', 'ty', 'radius', 'dist')
+_OP_KEYS = ('placement', 'world', 'pixel', 'game_cursor')        # added by the tile op: the agent's own query
 
 
-def insight_view(info, me, seen, explored):
+def insight_view(info, me, seen, explored, in_sight=lambda t: False):
     """read_tile's info as your player may know it (Play-by-Wire + In sight), or None when the tile is not explored.
     me: your leader index (from 0); seen(obj) -> bool for another player's unit or building on the tile (the game's
-    own test, sight.check); explored((x, y)) -> bool. Kept: the terrain and the territory owner of explored ground,
-    your own objects, others' objects in sight now, goods on explored ground, a city whose centre is explored.
-    Dropped: the runner-up claim (never shown), the raw mask and block bits, the block's building mark, and the
-    tile's building marks when an object on it is hidden (they would give the hidden building away)."""
-    if not explored(tuple(info['tile'])):
+    own test, sight.check_all); explored((x, y)) / in_sight((x, y)) -> bool. Built from named keys only (the
+    allowlist above): your own objects, others' objects in sight now, goods on explored ground, a city whose centre
+    is explored; the territory owner; never the runner-up claim or the raw mask and block bits."""
+    tile = tuple(info['tile'])
+    if not explored(tile):
         return None
-    out = dict(info)
-    objs, hidden = [], False
+    now = bool(in_sight(tile))
+    objs = []
     for o in info['objects']:
         if o['kind'] == 'goods':
-            if explored((int(o['x']), int(o['y']))):
-                objs.append(o)
-        elif o['who'] == me or seen(o):
-            objs.append(o)
+            ok = explored((int(o['x']), int(o['y'])))
         else:
-            hidden = True
-    out['objects'] = objs
-    t = {k: v for k, v in info['terrain'].items() if k not in ('mask', 'block_flags')}
-    t['block_marks'] = [m for m in t['block_marks'] if m != 'building']
-    if hidden:
-        t['tile_marks'] = [m for m in t['tile_marks'] if m not in BUILDING_MARKS]
-    out['terrain'] = t
-    out['territory'] = {'owner': info['territory']['owner'], 'runner_up': None}
+            ok = o['who'] == me or bool(seen(o))
+        if ok:
+            objs.append({k: o[k] for k in _OBJECT_KEYS if k in o})
+    cities = {}
     for k in ('city', 'nearest_city'):
         c = info.get(k)
-        if c and not explored((c['tx'], c['ty'])):
-            out[k] = None
-            out['city_hidden'] = True
-    mask = info['terrain']['mask']
-    out['occupied'] = bool(objs) or (not hidden and ((mask & 3) == 3 or (mask & 0xC0) != 0))
+        cities[k] = {f: c[f] for f in _CITY_KEYS if f in c} if c and explored((c['tx'], c['ty'])) else None
+    t = info['terrain']
+    covered = any(o['kind'] == 'building' and not o.get('same_block_only') for o in objs)
+    tile_ok = set(TERRAIN_TILE_MARKS) | (set(CURRENT_TILE_MARKS) if now else set()) | \
+        (set(BUILDING_MARKS) if covered else set()) | ({'city radius'} if cities['city'] else set())
+    block_ok = set(TERRAIN_BLOCK_MARKS) | (set(CURRENT_BLOCK_MARKS) if now else set())
+    tile_marks = [m for m in t['tile_marks'] if m in tile_ok]
+    terrain = {'land_index': t['land_index'], 'land': t['land'], 'water': t['water'], 'block_land': t['block_land'],
+               'region': t['region'], 'tile_marks': tile_marks,
+               'block_marks': [m for m in t['block_marks'] if m in block_ok]}
+    out = {'tile': list(info['tile']), 'block': list(info['block']), 'map_tiles': list(info['map_tiles']),
+           'in_sight': now, 'terrain': terrain,
+           'territory': {'owner': info['territory']['owner'], 'runner_up': None},
+           'city': cities['city'], 'in_city_radius': True if cities['city'] else None,
+           'nearest_city': cities['nearest_city'], 'objects': objs,
+           'occupied': bool(objs) or any(m in BUILDING_MARKS for m in tile_marks),
+           'blocked_terrain': any(m in ('cliff', 'mountain', 'tree') for m in tile_marks)}
+    for k in _OP_KEYS:
+        if k in info:
+            out[k] = info[k]
     return out
 
 
@@ -362,10 +382,10 @@ def lines_for(info, names=None, placement=None, source=None):
             c['dist']))
     else:
         n = info['nearest_city']
-        if not info['in_city_radius']:
+        if info['in_city_radius'] is None:
+            why = 'none seen'                   # In sight: whether a city covers the tile is not told
+        elif not info['in_city_radius']:
             why = 'not in a city radius'
-        elif info.get('city_hidden'):
-            why = 'in a city radius; no city centre you have explored reaches it'
         else:
             why = 'in a city radius, but no city of the owner reaches it'
         out.append('city: none (%s)%s' % (why, '; nearest %s of %s at (%d, %d), radius %d, %d away' % (

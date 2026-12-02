@@ -162,7 +162,8 @@ def build_parser():
     a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too, seen or not")
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
+                   'those your player sees now; on Engine all, the unseen under a line marked [engine]')
     a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
                        '--build NAME: can it be placed (read-only)')
     a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
@@ -355,7 +356,7 @@ def to_request(ns):
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
     if c == 'seen':
-        return 'seen', {'who': ns.who, 'max': max(ns.max, 40)}, timeout
+        return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':
         return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
                                           ('build', ns.build), ('who', ns.who)) if v is not None}, timeout

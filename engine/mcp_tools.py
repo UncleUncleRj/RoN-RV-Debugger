@@ -103,8 +103,9 @@ TOOLS = [
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
                     'positions, ids and how many are hurt. enemies=true adds every other player. On In sight '
-                    'another player\'s units only when your player sees them now; on Engine all of them, the '
-                    'lines a player would not see marked [engine].',
+                    'another player\'s units only when your player sees them now; on Engine all of them: the seen '
+                    'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
+                    'marked).',
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False)})},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,

@@ -59,13 +59,15 @@ class FakeRpc:
 
 
 class FakeGame(test_tiles.FakeGame):
-    """The tile test's game, with the sight job answered from visible {(leader, id): (seen, now)} and explored
-    {(x, y)}; fail=True makes the sight job fail."""
-    def __init__(self, visible=None, explored=(), job_result=None, fail=False):
+    """The tile test's game, with the sight job answered from visible {(leader, id): (seen, now)}, explored
+    {(x, y)} and in_sight {(x, y)} (default: the explored tiles); fail=True makes the sight job fail."""
+    def __init__(self, visible=None, explored=(), job_result=None, fail=False, in_sight=None):
         super().__init__(test_tiles.world_memory(), job_result or {'cities': test_tiles.JOB_CITIES})
         self.rpc = FakeRpc()
+        self.sym = S
         self.visible = visible or {}
         self.explored = set(explored)
+        self.in_sight = set(explored if in_sight is None else in_sight)
         self.fail = fail
 
     def job(self, kind, args, deadline_ms):
@@ -78,7 +80,8 @@ class FakeGame(test_tiles.FakeGame):
         for who, oid in args['objects']:
             v = self.visible.get((who, oid))
             objs.append(None if v is None else list(v))
-        return {'objects': objs, 'tiles': [tuple(t) in self.explored for t in args['tiles']]}
+        return {'objects': objs, 'tiles': [[tuple(t) in self.explored, tuple(t) in self.in_sight]
+                                           for t in args['tiles']]}
 
 
 def daemon(game, sight_mode='insight', play_mode='wire', players=(ME, ENEMY, ALLY)):
@@ -130,9 +133,26 @@ class FilterTest(unittest.TestCase):
         self.assertEqual(kind, 'sees')
         self.assertEqual(args['me'], 0)
         self.assertEqual(args['objects'], [[1, 5], [1, 6], [1, 2000], [1, 2001]])
+        # the only functions the job may call through a vtable: the named is_seen / is_now_seen implementations
+        self.assertEqual(args['seen_fns'], [0x005D8160, 0x00607A60, 0x0062E1A0, 0x00642BD0, 0x00661F10, 0x0066E4C0,
+                                            0x00677850])
+        self.assertEqual(args['now_fns'], [0x0062E130, 0x00642CA0])
+        self.assertEqual((S.name_at(sight.WAS_SEEN), S.name_at(sight.TILE_SEEN)),
+                         ('WorldData::was_seen', 'WorldData::is_seen'))
+
+    def test_no_symbols_no_calls(self):
+        g = FakeGame(visible={(1, 5): (True, None)})
+        g.sym = None                                         # no map: the job may call no object function
+        self.assertEqual(sight.allowed_functions(None), {'seen': [], 'now': []})
+        sight.check(g, 1, [(2, 5)])
+        self.assertEqual((g.jobs[-1][1]['seen_fns'], g.jobs[-1][1]['now_fns']), ([], []))
 
     def test_sees_and_explored(self):
         g = FakeGame(visible={(1, 5): (True, None)}, explored={(3, 4)})
+        self.assertEqual(sight.check_all(g, 1, tiles=[(3, 4)], bounds=(16, 16))[2], {(3, 4): True})
+        g.in_sight = set()
+        self.assertEqual(sight.check_all(g, 1, tiles=[(3, 4)], bounds=(16, 16))[1:3],
+                         ({(3, 4): True}, {(3, 4): False}))
         self.assertTrue(sight.sees(g, 1, (2, 5)))
         self.assertFalse(sight.sees(g, 1, (2, 6)))
         self.assertTrue(sight.sees(g, 1, (1, 77)))           # own: no job needed
@@ -203,16 +223,18 @@ class UnitsTest(SightCase):
         self.assertEqual(data['units'][2], [])
         self.assertIn('player 2: none seen now', data['lines'])
 
-    def test_units_engine_whole_marked(self):
-        g = FakeGame()
+    def test_units_engine_marks_only_the_unseen(self):
+        g = FakeGame(visible={(1, 5): (True, None), (1, 6): (False, None)})
         data = self.run_op(daemon(g, sight_mode='engine'), 'units', {'enemies': True})
-        self.assertEqual([u['id'] for u in data['units'][2]], [5, 6])
-        others = [ln for ln in data['lines'] if 'player 2' in ln or '(60, 60)' in ln or '(45, 40)' in ln]
-        self.assertTrue(others)
-        for ln in others:
+        self.assertEqual([(u['id'], u['seen']) for u in data['units'][2]], [(5, True), (6, False)])
+        self.assertIn('player 2: 1 unit seen now, 1 military', data['lines'])          # as In sight shows it
+        self.assertIn('  1 Hoplite around tile (30, 20): ids 5', data['lines'])
+        hidden = [ln for ln in data['lines'] if '(60, 60)' in ln or '(41, 41)' in ln or 'not seen now' in ln]
+        self.assertEqual(len(hidden), 4)                                               # players 2 and 3
+        for ln in hidden:
             self.assertTrue(ln.startswith('[engine] '), ln)
         self.assertFalse(data['lines'][0].startswith('[engine]'))     # own
-        self.assertEqual([k for k, _a in g.jobs], [])                  # Engine: no sight job for units
+        self.assertEqual([k for k, _a in g.jobs], ['sees'])            # one job
 
     def test_failed_sight_job_shows_nothing_of_others(self):
         g = FakeGame(visible={(1, 5): (True, None)}, fail=True)
@@ -334,6 +356,45 @@ class TileTest(SightCase):
         self.assertIn('free: yes', tiles.lines_for(view))
         self.assertIsNone(tiles.insight_view(info, 0, lambda o: True, lambda t: False))
 
+    def info_55(self):
+        r = test_tiles.TileReadTest('test_off_map')
+        r.setUp()
+        return r.read(5, 6)
+
+    def test_insight_view_is_an_allowlist(self):
+        info = self.info_55()
+        info['terrain']['tile_marks'] += ['gathered from', 'blocked', 'tree', 'river', 'something new']
+        info['terrain']['block_marks'] += ['road', 'goody', 'building', 'coast', 'something new']
+        info['future_key'] = 'secret'
+        info['territory']['future'] = 1
+        info['objects'][1]['future'] = 1
+        view = tiles.insight_view(info, 0, lambda o: False, lambda t: True, lambda t: False)
+        self.assertNotIn('future_key', view)
+        self.assertEqual(set(view['territory']), {'owner', 'runner_up'})
+        self.assertNotIn('future', view['objects'][0])
+        # not in sight now: only terrain marks; the city is shown (its centre explored), so its radius mark too
+        self.assertEqual(view['terrain']['tile_marks'], ['city radius', 'river'])
+        self.assertEqual(view['terrain']['block_marks'], ['coast'])
+        self.assertFalse(view['in_sight'])
+        # in sight now: what changes too (road, tree, goody); 'gathered from', 'blocked', the block's building and
+        # anything unnamed never
+        view = tiles.insight_view(info, 0, lambda o: False, lambda t: True, lambda t: True)
+        self.assertEqual(view['terrain']['tile_marks'], ['road', 'city radius', 'tree', 'river'])
+        self.assertEqual(view['terrain']['block_marks'], ['road', 'goody', 'coast'])
+        self.assertEqual(set(view['terrain']), {'land_index', 'land', 'water', 'block_land', 'region', 'tile_marks',
+                                                'block_marks'})
+
+    def test_insight_view_city_radius_only_with_the_city(self):
+        info = self.info_55()
+        explored = lambda t: tuple(t) == (5, 6)                 # noqa: E731  the city's centre (6, 6) is not
+        view = tiles.insight_view(info, 0, lambda o: False, explored, lambda t: True)
+        self.assertIsNone(view['city'])
+        self.assertIsNone(view['in_city_radius'])
+        self.assertNotIn('city radius', view['terrain']['tile_marks'])
+        text = '\n'.join(tiles.lines_for(view))
+        self.assertNotIn('radius', text)
+        self.assertIn('city: none (none seen)', text)
+
     def test_tile_engine_marks(self):
         g = FakeGame(visible={(1, 3): (False, None)}, explored={(5, 6), (6, 6)})
         data = self.run_op(daemon(g, sight_mode='engine'), 'tile', {'x': 5, 'y': 6})
@@ -417,7 +478,10 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(t['op'], 'seen')
         self.assertEqual(set(t['inputSchema']['properties']), {'who', 'max'})
         op, args, _t = to_request(build_parser().parse_args(['seen', '--who', '2']))
-        self.assertEqual((op, args), ('seen', {'who': 2, 'max': 40}))
+        self.assertEqual((op, args), ('seen', {'who': 2, 'max': 20}))
+        op, args, _t = to_request(build_parser().parse_args(['--max', '60', 'seen']))
+        self.assertEqual(args, {'who': None, 'max': 60})
+        self.assertNotIn('seen or not', build_parser()._subparsers._group_actions[0].choices['units'].format_help())
         for name in ('state', 'units', 'tile'):
             self.assertIn('In sight', mcp_tools.BY_NAME[name]['description'], name)
 
@@ -447,6 +511,8 @@ const fns = {
   0x62E1A0: (self, who, flag) => { calls.push(['bseen', self.v, who, flag]); return 1; },
   0x62E130: (self, who) => { calls.push(['bnow', self.v, who]); return 0; },
   0x6B53F0: (world, fx, fy, who) => { calls.push(['was', world.v, mem[fx.v], mem[fy.v], who]); return mem[fx.v] === 2 ? 0x101 : 0x100; },
+  0x6B55C0: (world, fx, fy, who) => { calls.push(['now', world.v, mem[fx.v], mem[fy.v], who]); return 0x201; },
+  0x5E1BB9: (self, who, flag) => { calls.push(['other', self.v]); return 1; },
 };
 function NativeFunction(addr, ret, args, conv) {
   const f = fns[addr.v];
@@ -463,16 +529,19 @@ mem[0x3000 + 4 * 6] = 0x6000;                 // unit 6: not seen (low byte 0)
 mem[0x3000 + 4 * 7] = 0x7000;                 // unit 7: slot not in use
 mem[0x3000 + 4 * 2000] = 0x8000;              // building 2000: ever seen, not now
 mem[0x3000 + 4 * 9] = 0xA000;                 // unit 9: its vtable slot points outside the exe
+mem[0x3000 + 4 * 10] = 0xB000;                // unit 10: its slot holds another function of the exe
 for (const [p, vt, used, who] of [[0x5000, 0x50000, 1, 1], [0x6000, 0x50000, 1, 1], [0x7000, 0x50000, 0, 1],
-                                  [0x8000, 0x60000, 1, 1], [0xA000, 0x70000, 1, 1]]) {
+                                  [0x8000, 0x60000, 1, 1], [0xA000, 0x70000, 1, 1], [0xB000, 0x80000, 1, 1]]) {
   mem[p] = vt; mem[p + 8] = used; mem[p + 9] = who;
 }
 mem[0x50000 + 0x48] = 0x607A60;
 mem[0x60000 + 0x48] = 0x62E1A0; mem[0x60000 + 0x17C] = 0x62E130;
 mem[0x70000 + 0x48] = 0x123;
+mem[0x80000 + 0x48] = 0x5E1BB9;
 mem[0xC061D0] = 0x777000;                     // the world
 const out = seesQuery({me: 0, objects_va: 0xC0AB84, building_first: 2000, worldc_ref: 0xC061D0, was_seen: 0x6B53F0,
-                       objects: [[1, 5], [1, 6], [1, 7], [1, 2000], [1, 9], [1, 12345], [4, 1]],
+                       tile_seen: 0x6B55C0, seen_fns: [0x607A60, 0x62E1A0], now_fns: [0x62E130],
+                       objects: [[1, 5], [1, 6], [1, 7], [1, 2000], [1, 9], [1, 12345], [4, 1], [1, 10]],
                        tiles: [[4, 6], [7, 9], [99, 1]], tiles_x: 16, tiles_y: 16});
 console.log(JSON.stringify({out: out, calls: calls}));
 '''
@@ -491,9 +560,12 @@ class AgentSightTest(unittest.TestCase):
         r = json.loads(out.stdout)
         # seen units by the low byte (bool), a free slot, a building ever seen but not now, a vtable slot outside
         # the exe and unreadable slots: null (Python counts null as not seen)
-        self.assertEqual(r['out']['objects'], [[True, None], [False, None], None, [True, False], None, None, None])
-        # tiles: explored by the low byte; off the map: null without a call
-        self.assertEqual(r['out']['tiles'], [True, False, None])
+        self.assertEqual(r['out']['objects'], [[True, None], [False, None], None, [True, False], None, None, None,
+                                               None])
+        self.assertNotIn(['other', 0xB000], r['calls'])                   # a function not on the list: not called
+        # tiles: [explored, in sight now] by the low byte; in sight asked only when explored; off the map: null
+        self.assertEqual(r['out']['tiles'], [[True, True], [False, False], None])
+        self.assertEqual([c for c in r['calls'] if c[0] == 'now'], [['now', 0x777000, 2, 3, 0]])
         self.assertIn(['unit', 0x5000, 0, 0], r['calls'])                  # is_seen(me, 0)
         self.assertIn(['bnow', 0x8000, 0], r['calls'])
         self.assertIn(['was', 0x777000, 2, 3, 0], r['calls'])             # fog cells: tile / 2, by pointer

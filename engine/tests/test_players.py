@@ -96,6 +96,38 @@ class PlayersTest(unittest.TestCase):
         self.assertEqual((p['treasury']['food'], p['treasury']['timber'], p['rate']['food']), (500, -3, 40))
         self.assertIsNone(p['name'])
 
+    def test_you_is_the_leader_of_your_setup_slot(self):
+        """Colours not in seat order (live, a Random Quick Match): console.play 0 is setup slot 0, whose
+        Player::who is 3, so you are leader 3, player 4, not player 1."""
+        m = match_memory()
+        head = m.read(LEADERS_VA, LEAD_CITIES + 4)
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES, head)                     # leader 3: a copy of leader 0
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
+        slots = bytearray(8 * play.PLAYER_BYTES)
+        for n, who in enumerate((3, 6, 2, 5, 0, 1, 4, 7)):
+            slots[n * play.PLAYER_BYTES + play.PLAYER_WHO] = who
+        m.put(0x700000, slots)
+        numbers = {'MiscAccess::console.play': 0}
+
+        class At:
+            addr = 0x700000
+        d = Daemon(sym=S, types=P)
+        with mock.patch('paths.read_number', lambda ctx, path: numbers[path]), \
+                mock.patch('paths.evaluate', lambda ctx, path: At), \
+                mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            g = FakeGame(m)
+            self.assertEqual(d._seat(g), (0, 3))
+            self.assertEqual(d._me(g), 4)
+            rows = d.players(g)
+            self.assertEqual([(r['player'], r['you']) for r in rows], [(1, False), (4, True)])
+            numbers['MiscAccess::console.play'] = 2                         # slot 2 names leader 2
+            self.assertEqual(d._me(g), 3)
+            numbers['MiscAccess::console.play'] = 9
+            with self.assertRaises(RuntimeError):
+                d._me(g)
+            self.assertFalse(any(r['you'] for r in d.players(g)))             # unreadable: nobody is you
+
 
 class SoloTest(unittest.TestCase):
     def start(self, args, keep=None):

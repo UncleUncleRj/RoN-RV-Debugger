@@ -984,11 +984,27 @@ class PlayOps:
             return names[ptype]
         return units.player_units(g, who - 1, type_name, self._military_types(g), MIL_FIRST)
 
+    @staticmethod
+    def _seat(g):
+        """(slot, leader) of the local player. slot: MiscAccess::console.play (Console +0x2A0), an index into the
+        setup's GameInfo::player[] (and the selection lists, Atlas hud.html); leader: that slot's Player::who
+        (+0x33), the colour slot that indexes the leader records, the object table and the "player N" numbering.
+        They differ whenever the colours are not in seat order (a Random Quick Match, New battle's colour
+        choice). Every read of the local player goes through here. Raises RuntimeError when unreadable."""
+        from paths import evaluate, read_number
+        ctx = g.ctx()
+        slot = read_number(ctx, 'MiscAccess::console.play')
+        if not 0 <= slot < 8:
+            raise RuntimeError('the local player cannot be read (console.play %d)' % slot)
+        who = g.read(evaluate(ctx, GAME_PLAYERS).addr + slot * PLAYER_BYTES + PLAYER_WHO, 1)[0]
+        if who > 7:
+            raise RuntimeError('the local player cannot be read (setup slot %d names leader %d)' % (slot, who))
+        return slot, who
+
     def _me(self, g):
-        """Your player number as state and the script functions count them (from 1): the object table and
-        MiscAccess::console.play count from 0 (ScenarioFuncSet orders index their tables with who - 1)."""
-        from paths import read_number
-        return read_number(g.ctx(), 'MiscAccess::console.play') + 1
+        """Your player number as state and the script functions count them (from 1): your leader (_seat) + 1
+        (ScenarioFuncSet orders index their tables with who - 1)."""
+        return self._seat(g)[1] + 1
 
     def _buildings_of(self, g, who):
         """Player who's (from 1) live buildings, as _units_of gives the units."""
@@ -1011,7 +1027,8 @@ class PlayOps:
     def op_units(self, who=None, enemies=False, max=40):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
         who: a player number (default yours); enemies: every other player's too. On In sight another player's
-        units only when your player sees them now (the game's own test); on Engine all of them, marked [engine]."""
+        units only when your player sees them now (the game's own test, one job); on Engine all of them, the seen
+        ones as In sight shows them and the rest under a line marked [engine]."""
         import units
         g = self._game()
         me = self._me(g)
@@ -1020,28 +1037,31 @@ class PlayOps:
         if enemies:
             whos += [p['player'] for p in (self.players(g) or []) if p['player'] not in whos and not p['defeated']]
         got = {w: self._units_of(g, w) for w in whos}
-        err = None
-        if filtered:
-            seen, _x, err = sight.check(g, me, [(w, u['id']) for w in whos if w != me for u in got[w]])
-            got = {w: us if w == me else [u for u in us if seen.get((w, u['id']))] for w, us in got.items()}
+        seen, _x, err = sight.check(g, me, [(w, u['id']) for w in whos if w != me for u in got[w]])
         lines, data = [], {}
         for w in whos:
             us = got[w]
-            data[w] = us
-            mil = [u for u in us if u['military']]
             if w == me:
+                mil = [u for u in us if u['military']]
+                data[w] = us
                 lines.append('player %d (you): %d units, %d military' % (w, len(us), len(mil)))
                 lines += units.group_lines(us, int(max))
-            elif filtered:
-                lines.append('player %d: %s' % (w, '%d unit%s seen now, %d military' % (
-                    len(us), '' if len(us) == 1 else 's', len(mil)) if us else 'none seen now'))
-                lines += units.group_lines(us, int(max))
-            else:
-                lines.append(sight.ENGINE + 'player %d: %d units, %d military (all of them, seen or not)' % (
-                    w, len(us), len(mil)))
-                lines += [sight.ENGINE + ln for ln in units.group_lines(us, int(max))]
+                continue
+            for u in us:
+                u['seen'] = bool(seen.get((w, u['id'])))
+            shown = [u for u in us if u['seen']]
+            hidden = [u for u in us if not u['seen']]
+            data[w] = shown if filtered else us
+            mil = [u for u in shown if u['military']]
+            lines.append('player %d: %s' % (w, '%d unit%s seen now, %d military' % (
+                len(shown), '' if len(shown) == 1 else 's', len(mil)) if shown else 'none seen now'))
+            lines += units.group_lines(shown, int(max))
+            if not filtered and hidden:
+                lines.append(sight.ENGINE + 'player %d, not seen now: %d unit%s, %d military' % (
+                    w, len(hidden), '' if len(hidden) == 1 else 's', len([u for u in hidden if u['military']])))
+                lines += [sight.ENGINE + ln for ln in units.group_lines(hidden, int(max))]
         if err:
-            lines.append(sight.unreadable_line(err))
+            lines.append(sight.unreadable_line(err, filtered))
         return {'units': data, 'me': me, 'lines': lines}
 
     def op_seen(self, who=None, max=40):
@@ -1201,9 +1221,9 @@ class PlayOps:
         others = [(o['who'] + 1, o['id']) for o in info['objects'] if o['kind'] != 'goods' and o['who'] != mine]
         want = [(tx, ty)] + [(c['tx'], c['ty']) for c in (info['city'], info['nearest_city']) if c] + \
             [(int(o['x']), int(o['y'])) for o in info['objects'] if o['kind'] == 'goods']
-        seen, explored, err = sight.check(g, me, others, want, bounds=tuple(info['map_tiles']))
+        seen, explored, now, err = sight.check_all(g, me, others, want, bounds=tuple(info['map_tiles']))
         view = tiles.insight_view(info, mine, lambda o: seen.get((o['who'] + 1, o['id']), False),
-                                  lambda t: explored.get(tuple(t), False))
+                                  lambda t: explored.get(tuple(t), False), lambda t: now.get(tuple(t), False))
         if view is None:
             head = 'tile (%d, %d)%s' % (tx, ty, ' ' + source if source else '')
             shown = [head + (': unexplored' if not err else
@@ -1394,11 +1414,14 @@ class PlayOps:
         mil = cache['military']
         ctx = g.ctx()
         try:
-            from paths import evaluate, read_number
+            from paths import evaluate
             slots = g.read(evaluate(ctx, GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
-            me = read_number(ctx, 'MiscAccess::console.play')
         except Exception:
-            slots, me = None, None
+            slots = None
+        try:
+            me = self._seat(g)[1]       # your leader: no row is 'you' when it cannot be read
+        except Exception:
+            me = None
         out = []
         for who in range(8):
             lead = live(LEADERS_VA + who * LEADER_BYTES)
@@ -1622,7 +1645,7 @@ class PlayOps:
         out = {}
         try:
             out['mode'] = read_number(ctx, 'MiscAccess::options.mode')
-            play = read_number(ctx, 'MiscAccess::console.play')
+            play = self._seat(g)[0]               # the selection lists go by setup slot
             sel = 'select_groups.select_list.list[%d]' % play
             n = read_number(ctx, sel + '.num')
             out['selected'] = n
