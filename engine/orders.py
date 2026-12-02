@@ -52,6 +52,7 @@ MOVE_TO, ATTACK_TO, REPAIR = 1, 2, 13   # OrderIndex
 UNIT_FIRST, UNIT_LAST = 0x32, 0x19D
 BUILD_FIRST, BUILD_LAST = 0x19E, 0x21E
 PER_TILE = 192
+GATHER_RADIUS = 2                   # gather at a tile: your gathering building within this many tiles
 
 COMBAT_STANCES = ('aggressive', 'defensive', 'stand-ground', 'raid', 'raze', 'hold-fire')    # CombatStanceIndex
 WORKER_STANCES = ('gather', 'build-and-gather', 'build', 'stand')                          # WorkerStanceIndex
@@ -97,6 +98,7 @@ REFUSED = {
     'unchecked': 'the check for {t} could not be made (an unknown function in its place), so nothing was sent',
     'package_full': 'this turn\'s command package stayed full (0x200 bytes) for %g s: try again' % RETRY_S,
     'dropped': 'the game kept the group but dropped the command (the package was full)',
+    'size_mismatch': 'the package grew by a size no layout explains, so the order is not called sent',
 }
 
 
@@ -247,7 +249,8 @@ def plan(verb, me, args, world):
             tile = _tile(v, args, world)
             oid = world.own_building_at(*tile)
             if oid is None:
-                raise ValueError('gather: no building of yours at tile (%d, %d) (a farm, camp, mine, ...)' % tile)
+                raise ValueError('gather: no building of yours that takes gatherers within %d tiles of (%d, %d) '
+                                 '(a farm, camp, mine, ...)' % ((GATHER_RADIUS,) + tile))
             target = (me, oid)
         else:
             target = _target(v, args, me, world, own=True)
@@ -301,10 +304,11 @@ def plan(verb, me, args, world):
     return jobs
 
 
-def job_args(job, leader):
-    """The agent's 'order' job arguments: the job and the addresses it needs. leader: your leader index (from 0)."""
+def job_args(job, leader, mp=False):
+    """The agent's 'order' job arguments: the job and the addresses it needs. leader: your leader index (from 0);
+    mp: a multiplayer game (each add to the package is followed by 0..2 padding bytes)."""
     a = {k: job[k] for k in ('kind', 'group', 'ids', 'args', 'len', 'budget', 'checks', 'code')}
-    a.update(who=int(leader), fn_va=job['fn'], object=job['object'], objects_va=OBJECTS_VA,
+    a.update(who=int(leader), mp=bool(mp), fn_va=job['fn'], object=job['object'], objects_va=OBJECTS_VA,
              unit_mark_va=UNIT_MARK_VA, building_first=FIRST_BUILDING_ID, leaders_va=LEADERS_VA,
              leader_bytes=LEADER_BYTES, types_ref=TYPES_REF, size_va=PACKAGE_SIZE, package_max=PACKAGE_MAX,
              command_manager=COMMAND_MANAGER, check_accept=CHECK_ACCEPT, group_vtable=GROUP_VTABLE,
@@ -333,9 +337,25 @@ def sent_line(job, res, type_name=None):
         '; left out: %s' % ', '.join('%s (%s)' % (d[0], d[1]) for d in dropped[:8]) if dropped else '')
 
 
+NOT_READ_BACK = ('stance', 'rally', 'eject')       # no field read here shows what these did
+
+
+def nearest_gathering(buildings, x, y, takes):
+    """The id of the building nearest tile (x, y), within GATHER_RADIUS tiles, that takes gatherers (takes(b) ->
+    bool: BuildData::gather_max > 0), or None. buildings: [{'id', 'x', 'y'}]."""
+    best = None
+    for b in buildings:
+        d = max(abs(b['x'] - x), abs(b['y'] - y))
+        if d <= GATHER_RADIUS and (best is None or d < best[0]) and takes(b):
+            best = (d, b['id'])
+    return best[1] if best else None
+
+
 def outcome_line(verb, reads):
     """After the turn ran, what the engine did, from pure reads: units' order lists (count, first order's class) or
     buildings' queue counts. reads: [{'id', 'orders', 'first'}] or [{'id', 'queued_before', 'queued'}]."""
+    if verb in NOT_READ_BACK:
+        return 'the engine: sent (%s is not read back)' % verb
     if not reads:
         return 'the engine: (nothing read back)'
     if 'queued' in reads[0]:
@@ -346,8 +366,6 @@ def outcome_line(verb, reads):
                 '%s: %s' % (r['id'], r['queued']) for r in reads[:6])
         return 'the engine: %s' % ', '.join('building %s queue %s -> %s' % (r['id'], r['queued_before'], r['queued'])
                                             for r in grew[:6])
-    if verb in ('stance', 'rally', 'eject'):
-        return 'the engine: sent (%s is not read back)' % verb
     busy = [r for r in reads if r.get('orders')]
     if verb == 'halt':
         return 'the engine: %d of %d halted (no orders left)' % (len(reads) - len(busy), len(reads))
@@ -401,11 +419,18 @@ class GameWorld:
         return self.ops._placement(self.g, index, x, y, self.me)
 
     def own_building_at(self, x, y):
-        best = None
-        for o in self._of(self.me).values():
-            if o['kind'] != 'building':
-                continue
-            d = max(abs(o['x'] - x), abs(o['y'] - y))
-            if d <= 2 and (best is None or d < best[0]):
-                best = (d, o['id'])
-        return best[1] if best else None
+        """Your building at tile (x, y) that takes gatherers (BuildData::gather_max, +0x80, above 0)."""
+        import struct
+        from common import to_live
+        from units import OBJECTS_REF
+
+        def takes(b):
+            try:
+                objs = struct.unpack('<I', self.g.read(to_live(OBJECTS_REF, self.g.base), 4))[0]
+                arr = struct.unpack('<I', self.g.read(objs + 0x14 + 0x1C * (self.me - 1), 4))[0]
+                p = struct.unpack('<I', self.g.read(arr + 4 * b['id'], 4))[0]
+                return bool(p) and struct.unpack('<b', self.g.read(p + 0x80, 1))[0] > 0
+            except Exception:
+                return False
+        own = [o for o in self._of(self.me).values() if o['kind'] == 'building']
+        return nearest_gathering(own, x, y, takes)

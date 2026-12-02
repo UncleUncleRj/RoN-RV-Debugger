@@ -182,7 +182,7 @@ def build_parser():
     a.add_argument('verb', choices=list(ORDER_VERBS))
     a.add_argument('x', type=int, nargs='?', help='tile x')
     a.add_argument('y', type=int, nargs='?', help='tile y')
-    a.add_argument('--ids', help='your unit or building ids, as units prints them')
+    a.add_argument('--ids', nargs='+', help='your unit or building ids, as units prints them (1 2 3 or 1,2,3)')
     a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
     a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
     a.add_argument('--count', type=int, help='how many to train (1 to 20)')
@@ -196,7 +196,7 @@ def build_parser():
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
-    a.add_argument('--ids', help='unit ids (default all your military units)')
+    a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
     a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
@@ -344,6 +344,11 @@ def hook_event(raw):    # app mode
     return (str(kind) if kind else None), str(ev.get('message') or '')
 
 
+def _ids(words):
+    """--ids as given (nargs: '1 2', or '1,2', or both) -> one space-separated string, every id kept."""
+    return ' '.join(w for word in words for w in str(word).replace(',', ' ').split()) if words else None
+
+
 def to_request(ns):
     c = ns.cmd
     timeout = 60
@@ -379,15 +384,17 @@ def to_request(ns):
         return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
                                           ('build', ns.build), ('who', ns.who)) if v is not None}, timeout
     if c == 'army':
-        args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}
+        args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': _ids(ns.ids)}
         if ns.who is not None:
             args['who'] = ns.who
         return 'army', args, timeout + 60
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'ids', 'target', 'type', 'count', 'stance', 'slot'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
+        if ns.ids:
+            args['ids'] = _ids(ns.ids)
         for k in ('queue', 'siege'):
             if getattr(ns, k):
                 args[k] = True

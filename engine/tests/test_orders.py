@@ -74,14 +74,14 @@ class FakeWorld:
         return self.blocked_verdict
 
     def own_building_at(self, x, y):
-        for o in self.objects.values():
-            if o['who'] == ME and o['kind'] == 'building' and abs(o['x'] - x) <= 1 and abs(o['y'] - y) <= 1:
-                return o['id']
-        return None
+        # the same choice as GameWorld (orders.nearest_gathering, its radius); takes gatherers: the 'gathers' flag
+        own = [o for o in self.objects.values() if o['who'] == ME and o['kind'] == 'building']
+        return orders.nearest_gathering(own, x, y, lambda b: b.get('gathers', False))
 
 
 OWN = [obj(ME, 1), obj(ME, 2), obj(ME, 3, military=False, name='Citizen'), obj(ME, 2000, name='Barracks'),
-       obj(ME, 2001, x=20, y=20, name='Farm')]
+       dict(obj(ME, 2001, x=20, y=20, name='Farm'), gathers=True), obj(ME, 2002, x=19, y=21, name='House'),
+       obj(ME, 2004, x=60, y=60, name='House')]
 ENEMY = [obj(2, 5, x=30, y=30), obj(2, 2003, x=40, y=40, name='Barracks')]
 
 
@@ -214,6 +214,13 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(j['checks'], [{'check': 'full', 'target': 2001}])
         j = orders.plan('gather', ME, {'ids': '3', 'x': 20, 'y': 21}, world())[0]
         self.assertEqual(j['args'][0], 2001)
+        # the house at (19, 21) is on the tile but takes no gatherers: the farm one tile away is chosen
+        j = orders.plan('gather', ME, {'ids': '3', 'x': 19, 'y': 21}, world())[0]
+        self.assertEqual(j['args'][0], 2001)
+        for x, y in ((60, 60), (20 + orders.GATHER_RADIUS + 1, 20)):     # only a house; the farm too far
+            with self.assertRaises(ValueError) as e:
+                orders.plan('gather', ME, {'ids': '3', 'x': x, 'y': y}, world())
+            self.assertIn('takes gatherers', str(e.exception))
 
     def test_other_verbs(self):
         w = world(seen={(2, 5)})
@@ -247,6 +254,39 @@ class OutcomeTest(unittest.TestCase):
         self.assertIn('1 -> 2', orders.outcome_line('train', [{'id': 2000, 'queued_before': 1, 'queued': 2}]))
         self.assertIn('nothing', orders.outcome_line('train', [{'id': 2000, 'queued_before': 1, 'queued': 1}]))
         self.assertIn('halted', orders.outcome_line('halt', [{'id': 1, 'orders': 0, 'first': None}]))
+        # verbs not read back never say "nothing", whatever the queue reads say
+        for verb in ('rally', 'eject', 'stance'):
+            line = orders.outcome_line(verb, [{'id': 2000, 'queued_before': 1, 'queued': 1}])
+            self.assertIn('sent (%s is not read back)' % verb, line)
+            self.assertNotIn('nothing', line)
+
+    def test_order_reads_count_every_id(self):
+        # 30 units, each with one order (a MoveOrder by its vtable): all 30 read, not a sample
+        mv = S.addr("MoveOrder::`vftable'")
+        mem = {}
+        objs, arr = 0x10000, 0x20000
+        mem[0x00C0618C] = objs
+        mem[objs + 0x14] = arr
+        for i in range(30):
+            u = 0x30000 + 0x100 * i
+            mem[arr + 4 * i] = u
+            mem[u + 0xD8], mem[u + 0xDC] = 1, u + 0x80
+            mem[u + 0x80 + 8] = u + 0xC0
+            mem[u + 0xC0] = mv
+
+        class G:
+            base = 0x400000
+
+            def read(self, addr, n):
+                out = b''
+                for a in range(addr, addr + n, 4):
+                    out += mem.get(a, 0).to_bytes(4, 'little')
+                return out[:n]
+        d = Daemon(sym=S, types=P)
+        reads = d._order_reads(G(), ME, [{'kind': 'unit', 'ids': list(range(30)), 'object': None}])
+        self.assertEqual(len(reads), 30)
+        self.assertEqual({r['first'] for r in reads}, {'MoveOrder'})
+        self.assertIn('30 of 30', orders.outcome_line('move', reads))
 
 
 # -- the daemon op ----------------------------------------------------------------------------------------------------
@@ -427,6 +467,15 @@ class InterfaceTest(unittest.TestCase):
         self.assertEqual(args, {'verb': 'attack', 'ids': '1', 'target': '2:5', 'queue': True})
         op, args, _t = to_request(build_parser().parse_args(['army', 'move', '3', '4', '--who', '2']))
         self.assertEqual(args['who'], 2)
+        # ids space-separated as several words, with commas, or one quoted word: every id kept
+        for words in (['1', '2'], ['1,2'], ['1 2'], ['1,', '2']):
+            op, args, _t = to_request(build_parser().parse_args(['order', 'stance', '--ids'] + words +
+                                                                ['--stance', 'hold-fire']))
+            self.assertEqual(args, {'verb': 'stance', 'ids': '1 2', 'stance': 'hold-fire'}, words)
+            op, args, _t = to_request(build_parser().parse_args(['army', 'move', '3', '4', '--ids'] + words))
+            self.assertEqual(args['ids'], '1 2', words)
+        op, args, _t = to_request(build_parser().parse_args(['order', 'move', '--ids', '1', '2', '3', '--', '10', '12']))
+        self.assertEqual((args['ids'], args['x'], args['y']), ('1 2 3', 10, 12))
 
 
 # -- the agent's order job under node ------------------------------------------------------------------------------
@@ -467,9 +516,12 @@ const fns = {
     for (let i = 0; i < n; i++) ids.push(g.add(0x8CC + 2 * i).readS16());
     calls.push(['move', cm.v, n, who, ids, g.readPointer().v].concat(rest));
     grow(3 + 2 * n + 0x16); },
-  0x941BE0: (cm, g, t, num) => { calls.push(['queue_up', g.add(0xC).readS32(), t, num]); grow(3 + 2 + 9); },
+  0x941BE0: (cm, g, t, num) => { calls.push(['queue_up', g.add(0xC).readS32(), t, num]); grow(3 + 2 * g.add(0xC).readS32() + 9); },
   0x942C40: (cm, o, slot) => { calls.push(['unqueue', o.v, slot]); grow(0xF); },
   0x941A20: (cm, g, ox, q) => { calls.push(['gather', ox, q]); grow(3 + 2 + 9); },
+  0x9418D0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32()); },                 // halt: the group kept, command dropped
+  0x941ED0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32() + 0xD + 3); },       // guard: 3 padding bytes after
+  0x941800: (cm, g) => { grow(3 + 0xA); },                                       // patrol: a repeated group
   0x610AB0: (self) => { calls.push(['captain', self.v]); return self.v === 0x5300 ? 1 : -1; },
   0x667570: (t, who, a, b, c) => { calls.push(['pay', t.v, who, a, b, c]); return t.v === 0x7900 ? 0 : 1; },
   0x6DB510: (l, t, a, b, c) => { calls.push(['researching', l.v, t, a, b, c]); return 0; },
@@ -546,6 +598,14 @@ out.unqueue = orderRun(Object.assign({}, A, {kind: 'building', group: false, ids
 out.unqueueCalls = calls.splice(0);
 out.unqueueForeign = orderRun(Object.assign({}, A, {kind: 'building', group: false, ids: [], object: 2005,
   fn_va: 0x942C40, args: [1], len: 0xF, budget: 0x11, checks: []}));
+size = 0; put16(0xE8FF98, 0);
+const two = {kind: 'unit', group: true, ids: [1, 2], checks: []};
+out.halt = orderRun(Object.assign({}, A, two, {fn_va: 0x9418D0, args: [], len: 1, budget: 12}));
+out.guardSolo = orderRun(Object.assign({}, A, two, {fn_va: 0x941ED0, args: [1, 0, 2], len: 0xD, budget: 30}));
+size = 0; put16(0xE8FF98, 0);
+out.guardMp = orderRun(Object.assign({}, A, two, {mp: true, fn_va: 0x941ED0, args: [1, 0, 2], len: 0xD,
+  budget: 30}));
+out.patrolRepeat = orderRun(Object.assign({}, A, two, {fn_va: 0x941800, args: [1, 2, 2], len: 0xA, budget: 20}));
 // nothing outside our own group buffer and the stubs' package size was written
 out.strayWrites = writes.filter((a) => !(a >= 0x90000 && a < 0xA0000) && !(a >= 0xE8FF98 && a < 0xE8FF9A)).length;
 console.log(JSON.stringify(out));
@@ -592,6 +652,13 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(r['unqueueCalls'][-1], ['unqueue', 0x6000, 1])
         self.assertEqual(r['unqueueForeign']['refused'], 'no_valid')
         self.assertEqual(r['strayWrites'], 0)
+        # the package's growth against the layouts: a group alone is 'dropped' even when it is longer than the
+        # command (halt: 3 + 4 >= 1 + 3); padding only online; a repeated group (3 bytes) is accepted
+        self.assertEqual(r['halt']['refused'], 'dropped')
+        self.assertFalse(r['halt']['accepted'])
+        self.assertEqual(r['guardSolo']['refused'], 'size_mismatch')
+        self.assertTrue(r['guardMp']['accepted'], r['guardMp'])
+        self.assertTrue(r['patrolRepeat']['accepted'], r['patrolRepeat'])
 
 
 if __name__ == '__main__':

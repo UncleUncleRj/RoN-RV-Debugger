@@ -1405,6 +1405,23 @@ function orderCheck(a, c, ptrs) {
   return 'unchecked';
 }
 
+// What the package's growth says: the group is 3 + 2n bytes, or 3 when it repeats the last group sent
+// (CommandPackage::add_group), then the command's len; online each add is followed by 0..2 padding bytes (solo none).
+// 'accepted' when it grew by group + command; 'dropped' when by a group alone (add_command refused: the package was
+// full); 'not_accepted' when not at all; 'size_mismatch' otherwise (an unknown layout: reported, not called sent).
+function orderSizeVerdict(a, n, grew) {
+  const pad = a.mp ? 2 : 0;
+  const near = (want, adds) => grew >= want && grew <= want + pad * adds;
+  if (!a.group) {
+    if (near(a.len, 1)) return 'accepted';
+    return grew === 0 ? 'not_accepted' : 'size_mismatch';
+  }
+  if (near(3 + 2 * n + a.len, 2) || near(3 + a.len, 2)) return 'accepted';
+  if (grew === 0) return 'not_accepted';
+  if (near(3 + 2 * n, 1) || near(3, 1)) return 'dropped';
+  return 'size_mismatch';
+}
+
 function orderRun(a) {
   const out = {ok: false, frame: frame(), accepted: false, refused: null, sent: [], dropped: []};
   if (!(a.who >= 0 && a.who < 8)) throw new Error('no player to order for: ' + a.who);
@@ -1450,9 +1467,8 @@ function orderRun(a) {
   out.size0 = size0;
   out.size1 = size1;
   out.grew = size1 - size0;
-  // the command's own bytes, after a group of at least 3 (a repeat of the last group sent is 3 bytes)
-  out.accepted = out.grew >= a.len + (a.group ? 3 : 0);
-  if (!out.accepted) out.refused = out.grew > 0 ? 'dropped' : 'not_accepted';
+  out.accepted = orderSizeVerdict(a, out.sent.length, out.grew) === 'accepted';
+  if (!out.accepted) out.refused = orderSizeVerdict(a, out.sent.length, out.grew);
   out.ok = out.accepted;
   return out;
 }

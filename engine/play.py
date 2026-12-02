@@ -1362,7 +1362,7 @@ class PlayOps:
         out = []
         for job in jobs:
             ids = job.get('sent') or ([job['object']] if job.get('object') is not None else job['ids'])
-            for oid in ids[:20]:
+            for oid in ids:
                 try:
                     p = struct.unpack('<I', g.read(arr + 4 * oid, 4))[0]
                     if job['kind'] == 'building':
@@ -1407,7 +1407,7 @@ class PlayOps:
         for job in jobs:
             end = time.time() + orders.RETRY_S
             while True:
-                res = g.job(orders.JOB, orders.job_args(job, me - 1), orders.JOB_MS)
+                res = g.job(orders.JOB, orders.job_args(job, me - 1, st.get('mp')), orders.JOB_MS)
                 if res.get('refused') != 'package_full' or time.time() >= end:
                     break
                 time.sleep(0.03)                # the package empties at the turn: the next pass solo
