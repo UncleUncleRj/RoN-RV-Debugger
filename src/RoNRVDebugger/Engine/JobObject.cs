@@ -7,8 +7,9 @@ namespace RoNRVDebugger;
 
 /// <summary>
 /// A Windows job object that kills every process in it when it closes (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): the backstop
-/// that ends the program's children (the engine and the terminal's process, and what they start) even when the program
-/// itself is killed. The orderly way out stays the engine's shutdown; this only catches what is left.
+/// that ends the engine and what it starts (the game) even when the program itself is killed. The orderly way out stays
+/// the engine's shutdown; this only catches what is left. The terminal's process is never put in it: everything it starts
+/// would join, and closing the program would then also close a browser Claude Code opened.
 /// </summary>
 public sealed class JobObject : IDisposable
 {

@@ -126,6 +126,47 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Null(settings.ClaudePath);
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\Zoë\.local\bin\claude.exe")]
+    [InlineData(@"C:\Users\Zoë\AppData\Roaming\npm\claude.cmd")]
+    [InlineData(@"D:\Tools\CLAUDE.EXE")]
+    [InlineData(@"D:\Tools\Claude.Cmd")]
+    public void ClaudePath_accepts_claude_exe_and_claude_cmd(string path)
+    {
+        AppSettings settings = AppSettings.Load(dir.PathOf("home"));
+        settings.Update(TestJson.Parse(JsonSerializer.Serialize(new { claudePath = path })));
+        Assert.Equal(path, settings.ClaudePath);
+        settings.Save();
+        Assert.Equal(path, AppSettings.Load(dir.PathOf("home")).ClaudePath);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\Public\x.exe")]
+    [InlineData(@"C:\Windows\System32\cmd.exe")]
+    [InlineData(@"C:\Tools\claude.bat")]
+    [InlineData(@"C:\Tools\claude")]
+    [InlineData(@"C:\Tools\claude.exe.cmd.exe")]
+    [InlineData(@"C:\Tools\notclaude.exe")]
+    [InlineData(@"C:\Tools\claude.exe\")]
+    [InlineData(@"C:\Tools\claude.exe ")]
+    [InlineData(@"C:\Tools\claude.exe:stream")]
+    public void ClaudePath_refuses_other_programs(string path)
+    {
+        AppSettings settings = AppSettings.Load(dir.PathOf("home"));
+        settings.ClaudePath = @"C:\Users\Zoë\.local\bin\claude.exe";
+
+        var error = Assert.Throws<ArgumentException>(() =>
+            settings.Update(TestJson.Parse(JsonSerializer.Serialize(new { claudePath = path, autoPlay = false }))));
+        Assert.Contains("claude.exe or claude.cmd", error.Message);
+        Assert.Equal(@"C:\Users\Zoë\.local\bin\claude.exe", settings.ClaudePath);
+        Assert.True(settings.AutoPlay);
+
+        // A settings file that names another program loads without it.
+        settings.ClaudePath = path;
+        settings.Save();
+        Assert.Null(AppSettings.Load(dir.PathOf("home")).ClaudePath);
+    }
+
     [Fact]
     public void Public_view_leaves_out_window_and_prefs()
     {

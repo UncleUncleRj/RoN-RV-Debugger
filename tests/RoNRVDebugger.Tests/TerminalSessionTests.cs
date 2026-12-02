@@ -115,7 +115,7 @@ public class TerminalSessionTests
     }
 }
 
-/// <summary>The hub: one session at a time, the C8 state, the frames for the terminal WebSocket, the job-object callback.</summary>
+/// <summary>The hub: one session at a time, the C8 state, the frames for the terminal WebSocket, no job object.</summary>
 public class TerminalHubTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
@@ -201,36 +201,34 @@ public class TerminalHubTests
     }
 
     [Fact]
-    public async Task Process_handle_goes_to_the_callback_while_the_child_is_alive()
+    public async Task The_session_process_joins_no_job_of_the_program()
     {
-        int calls = 0, pidSeen = 0;
-        bool aliveSeen = false;
-        var hub = new TerminalHub(new HostEvents(), () => "isolated", handle =>
+        // Programs Claude Code opens (a browser for /login) must outlive the program, so the terminal's process stays out of
+        // the kill-on-close job: it is in a job only when this test process is (and then only through inheritance).
+        var hub = new TerminalHub(new HostEvents(), () => "isolated");
+        AgentState state = await hub.StartAsync(TestSpecs.Cmd("/d", "/k"), "installer");
+        IntPtr child = Native.OpenProcess(Native.ProcessQueryLimitedInformation, false, state.Pid!.Value);
+        Assert.NotEqual(IntPtr.Zero, child);
+        try
         {
-            calls++;
-            pidSeen = Native.GetProcessId(handle);
-            aliveSeen = Native.WaitForSingleObject(handle, 0) == Native.WaitTimeout;
-        });
-        AgentState state = await hub.StartAsync(TestSpecs.Cmd("/d", "/c", "echo", "rvdbg-ok"), "installer");
-        Assert.Equal(1, calls);
-        Assert.True(aliveSeen);
-        Assert.Equal(state.Pid, pidSeen);
-        await hub.StopAsync().WaitAsync(Wait);
-    }
-
-    [Fact]
-    public async Task A_failing_callback_stops_the_child_and_the_start_fails()
-    {
-        var hub = new TerminalHub(new HostEvents(), () => "isolated", _ => throw new InvalidOperationException("no job"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.StartAsync(TestSpecs.Cmd("/d", "/k"), "installer"));
-        Assert.Equal("none", hub.State().State);
+            Assert.True(Native.IsProcessInJob(child, IntPtr.Zero, out bool childInJob));
+            Assert.True(Native.IsProcessInJob(Native.GetCurrentProcess(), IntPtr.Zero, out bool selfInJob));
+            Assert.Equal(selfInJob, childInJob);
+        }
+        finally
+        {
+            Native.CloseHandle(child);
+            await hub.StopAsync().WaitAsync(Wait);
+        }
     }
 
     private static class Native
     {
-        public const uint WaitTimeout = 0x102;
-        [DllImport("kernel32.dll")] public static extern int GetProcessId(IntPtr process);
-        [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+        public const uint ProcessQueryLimitedInformation = 0x1000;
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] public static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+        [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
     }
 }
 

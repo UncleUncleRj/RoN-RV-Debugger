@@ -220,7 +220,7 @@ internal sealed class DesktopWindow
             view.ProcessFailed += OnProcessFailed;
             HostLog.Write($"WebView2 {environment.BrowserVersionString} ready; opening {server.Url}");
             ResizeWebView();
-            view.Navigate(server.Url);
+            view.Navigate(server.LaunchUrl); // the token link sets the session cookie, then the page moves to the plain address
         }
         catch (Exception error)
         {

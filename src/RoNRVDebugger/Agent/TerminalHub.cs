@@ -26,7 +26,6 @@ internal sealed class TerminalHub
     private readonly Lock gate = new();
     private readonly HostEvents events;
     private readonly Func<string> mode;
-    private readonly Action<IntPtr>? onProcessStarted;
     private readonly ScrollbackRing scrollback = new(ScrollbackBytes);
     private readonly List<Client> clients = [];
     private TerminalSession? session;
@@ -36,12 +35,10 @@ internal sealed class TerminalHub
     private int generation, cols = 120, rows = 30;
 
     /// <param name="mode">The mode a new session gets and "none" shows: isolated or own (from the settings).</param>
-    /// <param name="onProcessStarted">Gets each session's process handle before it runs (the job object); null skips it.</param>
-    public TerminalHub(HostEvents events, Func<string> mode, Action<IntPtr>? onProcessStarted = null)
+    public TerminalHub(HostEvents events, Func<string> mode)
     {
         this.events = events;
         this.mode = mode;
-        this.onProcessStarted = onProcessStarted;
     }
 
     /// <summary>The C8 state.</summary>
@@ -52,8 +49,8 @@ internal sealed class TerminalHub
 
     /// <summary>
     /// Starts <paramref name="spec"/> as the session of <paramref name="kind"/> (agent or installer). Another session that
-    /// runs or starts: TerminalBusyException. A program that cannot start: Win32Exception; a failing job-object callback:
-    /// its exception (the process is ended).
+    /// runs or starts: TerminalBusyException. A program that cannot start: Win32Exception. The session's process is in no
+    /// job object of the program (see <see cref="ConPty"/>).
     /// </summary>
     public async Task<AgentState> StartAsync(LaunchSpec spec, string kind, AgentClaude? claude = null)
     {
@@ -71,7 +68,7 @@ internal sealed class TerminalHub
         TerminalSession started;
         try
         {
-            started = await Task.Run(() => TerminalSession.Start(spec, startCols, startRows, text => OnOutput(id, text), onProcessStarted));
+            started = await Task.Run(() => TerminalSession.Start(spec, startCols, startRows, text => OnOutput(id, text)));
         }
         catch
         {

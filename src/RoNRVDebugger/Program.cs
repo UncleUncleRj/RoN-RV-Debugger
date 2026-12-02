@@ -42,7 +42,8 @@ internal static class Program
                 var context = new HostContext(options.Home, settings, new HostEvents(), runtime);
                 SetupService.RefreshWorkspace(context); // a new version's template reaches the saved workspace
                 using JobObject? job = CreateJob();
-                HostServer server = HostServer.Start(options, context, job is null ? null : process => AssignToJob(job, process));
+                // The job holds the engine (and the game it starts), not the terminal: what Claude Code opens must outlive us.
+                HostServer server = HostServer.Start(options, context);
                 HostLog.Write($"Serving {server.Url} (build {runtime.Build}; page {runtime.Ui}).");
                 EngineHost engine = EngineHost.ForProgram(context, options, job);
                 nint owner = 0; // the window that owns the question box (none with --browser)
@@ -76,14 +77,7 @@ internal static class Program
         }
     }
 
-    /// <summary>Puts a terminal session's process (Claude Code or its installer) in the job, so it ends with the program.</summary>
-    private static void AssignToJob(JobObject job, IntPtr process)
-    {
-        try { job.Assign(process); }
-        catch (System.ComponentModel.Win32Exception e) { HostLog.Write($"Terminal process not in the job object: {e.Message}"); }
-    }
-
-    /// <summary>The job object for the children; without one (Windows refused) they are only stopped in order.</summary>
+    /// <summary>The job object for the engine and the game; without one (Windows refused) they are only stopped in order.</summary>
     private static JobObject? CreateJob()
     {
         try { return new JobObject(); }
@@ -119,7 +113,7 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>--browser: prints the address and serves until Ctrl+C (and a Yes when a game runs).</summary>
+    /// <summary>--browser: prints the token link and serves until Ctrl+C (and a Yes when a game runs).</summary>
     private static int ServeBrowser(HostServer server, ShutdownOrder shutdown)
     {
         using var stop = new ManualResetEventSlim();
@@ -131,8 +125,9 @@ internal static class Program
         Console.CancelKeyPress += onCancel;
         try
         {
-            Console.WriteLine($"RoN-RV-Debugger {HostContext.Version}: {server.Url}");
-            Console.WriteLine("Open that address in a browser. Ctrl+C stops.");
+            // The token link, not the plain address: only who reads this console can open the page (it sets the cookie).
+            Console.WriteLine($"RoN-RV-Debugger {HostContext.Version}: {server.LaunchUrl}");
+            Console.WriteLine("Open that address in a browser; it carries this session's key, so keep it to yourself. Ctrl+C stops.");
             while (true)
             {
                 stop.Wait();
