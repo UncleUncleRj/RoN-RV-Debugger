@@ -432,18 +432,63 @@ class LifetimeTest(unittest.TestCase):
         self.assertEqual(self.logged, ['settings: restored what run 2026-12-01-001 left: rise2.ini, '
                                        'autostart.ini (removed)'])
 
-    def test_daemon_start_keeps_a_live_marker(self):
+    def stand_in(self):
+        """A process standing in for the game a crashed engine left running (the only process a test ends)."""
+        p = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'import time; time.sleep(120)'])
+
+        def end():
+            if p.poll() is None:
+                p.kill()
+            p.wait(10)
+        self.addCleanup(end)
+        return p
+
+    def test_daemon_start_ends_the_game_its_engine_left(self):
+        # the engine crashed in a game: the game runs on, hidden, on the test settings; <state>'s marker is
+        # always this program's, so the next engine ends that game and puts the person's settings back
+        left = self.stand_in()
+        user, original = self.make_marker(left.pid)
+        test_settings = (user / 'rise2.ini').read_bytes()
+        is_game = lambda pid: pid == left.pid and winproc.alive(pid)      # noqa: E731  the stand-in is "the game"
+        with mock.patch.object(winproc, 'game_running', is_game):
+            self.new_daemon()                           # outside app mode the restore op does it
+            self.assertIsNone(left.poll())
+            self.assertTrue(self.marker.exists())
+            self.assertEqual((user / 'rise2.ini').read_bytes(), test_settings)
+            self.app_mode()
+            self.new_daemon()
+        self.assertIsNotNone(left.wait(10))
+        self.assertEqual((user / 'rise2.ini').read_bytes(), original)
+        self.assertFalse((user / 'autostart.ini').exists())
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.logged, ['settings: ended the game run 2026-12-01-001 left running (pid %d)' % left.pid,
+                                       'settings: restored what run 2026-12-01-001 left: rise2.ini, '
+                                       'autostart.ini (removed)'])
+
+    def test_daemon_start_keeps_a_game_it_cannot_end(self):
         user, _original = self.make_marker(4242)
         test_settings = (user / 'rise2.ini').read_bytes()
-        self.new_daemon()                               # outside app mode the restore op does it
-        self.assertTrue(self.marker.exists())
         self.app_mode()
-        with mock.patch.object(winproc, 'game_running', lambda pid: pid == 4242):
-            self.new_daemon()                           # its game still runs on the test settings
+        with mock.patch.object(winproc, 'game_running', lambda pid: pid == 4242), \
+                mock.patch.object(winproc, 'kill', return_value=False) as kill, \
+                mock.patch.object(winproc, 'wait_exit', return_value=False):
+            self.assertIsNotNone(self.new_daemon().token)       # the engine starts all the same
+        kill.assert_called_once_with(4242)
         self.assertTrue(self.marker.exists())
         self.assertEqual((user / 'rise2.ini').read_bytes(), test_settings)
         self.assertEqual(len(self.logged), 1)
-        self.assertIn('left its game running (pid 4242)', self.logged[0])
+        self.assertIn('could not end the game run 2026-12-01-001 left running (pid 4242)', self.logged[0])
+
+    def test_daemon_start_never_ends_a_reused_pid(self):
+        # the marker's pid now belongs to another program (this test's own process): never ended, and the
+        # settings come back since the game is gone
+        user, original = self.make_marker(os.getpid())
+        self.app_mode()
+        with mock.patch.object(winproc, 'kill') as kill:
+            self.new_daemon()
+        kill.assert_not_called()
+        self.assertEqual((user / 'rise2.ini').read_bytes(), original)
+        self.assertFalse(self.marker.exists())
 
     def test_daemon_start_survives_a_broken_marker(self):
         ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
@@ -479,8 +524,8 @@ class LifetimeTest(unittest.TestCase):
 
 # The contracts' exact refusal texts (Task 4).
 RONDBG_OWNS = "Another rondbg engine owns the game's settings (its marker names a running game). Stop it first."
-FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first, '
-                'or use Attach.')
+FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '
+                '(in Task Manager if you cannot see its window).')
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
 
 
@@ -531,8 +576,15 @@ class CoexistenceTest(unittest.TestCase):
     def new_game(self):
         return game.Game(None, lambda: None)
 
+    def as_game(self, pid):
+        """pid counts as a running riseofnations.exe (rondbg's marker names its game's pid)."""
+        p = mock.patch.object(winproc, 'game_running', lambda q: q == pid and winproc.alive(q))
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_refuses_when_rondbg_marker_live(self):
         self.rondbg_marker(os.getpid())
+        self.as_game(os.getpid())
         for start in (lambda g: g.start(), lambda g: g.start(autostart_on=True), lambda g: g.attach(4242)):
             with self.assertRaises(RuntimeError) as cm:
                 start(self.new_game())
@@ -544,6 +596,7 @@ class CoexistenceTest(unittest.TestCase):
         state_tmp = Path(game.TMP) / 'tmp'
         local_marker = self.base / 'Local' / 'Temp' / 'rondbg'
         self.rondbg_marker(os.getpid(), local_marker)
+        self.as_game(os.getpid())
         with mock.patch.dict(os.environ, {'TEMP': str(state_tmp), 'TMP': str(state_tmp)}):
             with self.assertRaises(RuntimeError) as cm:
                 self.new_game().start()
@@ -553,6 +606,17 @@ class CoexistenceTest(unittest.TestCase):
         self.rondbg_marker(dead_pid())
         with self.assertRaises(PastGuard):
             self.new_game().start()
+
+    def test_ignores_rondbg_marker_of_a_reused_pid(self):
+        # its pid is alive but belongs to another program now (this test's own process), not to a game
+        self.rondbg_marker(os.getpid())
+        with self.assertRaises(PastGuard):
+            self.new_game().start()
+
+    def test_foreign_refusal_names_no_attach(self):
+        # strangers have no Attach: the text says how to close a game they cannot see
+        self.assertNotIn('Attach', game.FOREIGN_GAME)
+        self.assertIn('Task Manager', game.FOREIGN_GAME)
 
     def test_ignores_marker_without_live_pid(self):
         for pid in (None, 'not a pid', True, 0):
@@ -621,6 +685,15 @@ class PlayTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {'RVDBG_AUTO_PLAY': '1'}):
             self.assertIs(self.cfg()['autoPlay'], True)
 
+    def test_revived_winmm_cfg(self):
+        # the older RON Revived (winmm.dll with ron_camera.ini in the game folder) gets the same press
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(game, 'GAME', Path(tmp)):
+            self.assertIs(self.cfg()['revivedWinmm'], False)
+            (Path(tmp) / 'winmm.dll').write_bytes(b'MZ')
+            self.assertIs(self.cfg()['revivedWinmm'], False)       # a winmm.dll alone may be another program's
+            (Path(tmp) / 'ron_camera.ini').write_text('[qol]\r\nplay_button=1\r\n', encoding='utf-8')
+            self.assertIs(self.cfg()['revivedWinmm'], True)
+
     def test_play_event_logged(self):
         g = game.Game(None, lambda: None)
         published = []
@@ -663,6 +736,11 @@ class PlayTest(unittest.TestCase):
         self.assertEqual(r['gameSpace'], {'events': 0, 'held': False})       # Space asked by the game itself
         self.assertEqual(r['agentEnter'], {'broke': True, 'events': 0, 'released': True})   # the agent's own Enter
         self.assertEqual(r['dropped'], {'held': False, 'timers': 0})         # a hold nobody asked about
+        # the older build's wait runs in winmm.dll in the game folder: pressed only when cfg.revivedWinmm says it
+        # is there, and never for the system's own winmm.dll
+        self.assertEqual(r['winmmOff'], {'broke': False, 'events': 0})
+        self.assertEqual(r['winmmOn'], {'broke': True, 'key': 0x0D, 'events': 1})
+        self.assertEqual(r['systemWinmm'], {'broke': False, 'events': 0})
 
 
 PLAY_BLOCK_BEGIN = "// -- RON Revived's PLAY"
@@ -682,14 +760,18 @@ const timers = new Map();
 let timerN = 0;
 function setTimeout(fn, ms) { timers.set(++timerN, fn); return timerN; }
 function clearTimeout(id) { timers.delete(id); }
-const Process = {findModuleByAddress(a) {
-  return a === 'REV' ? {name: 'Ron Revived.DLL'} : a === 'NONE' ? null : {name: 'riseofnations.exe'};
-}};
+const MODULES = {
+  REV: {name: 'Ron Revived.DLL', path: 'C:\\Games\\Rise of Nations\\plugins\\Ron Revived.DLL'},
+  OLDWINMM: {name: 'WINMM.dll', path: 'C:\\Games\\Rise of Nations\\WINMM.dll'},
+  SYSWINMM: {name: 'winmm.dll', path: 'C:\\Windows\\SysWOW64\\winmm.dll'},
+  GAME: {name: 'riseofnations.exe', path: 'C:\\Games\\Rise of Nations\\riseofnations.exe'},
+};
+const Process = {findModuleByAddress(a) { return a === 'NONE' ? null : MODULES[a]; }};
 /*BLOCK*/
 const isDown = (vk, ret) => (asyncKeyState(vk, ret) & 0x8000) !== 0;
 let gameSawEnter = 0;
-function playWait(maxPasses, onIdle) {
-  const down = (vk) => isDown(vk, 'REV');
+function playWait(maxPasses, onIdle, mod) {
+  const down = (vk) => isDown(vk, mod || 'REV');
   let wasMouse = down(0x01), wasEnter = down(0x0D), wasSpace = down(0x20);
   let key = 0, passes = 0;
   for (;;) {
@@ -707,7 +789,9 @@ function playWait(maxPasses, onIdle) {
   }
   return {broke: true, key: key, passes: passes};
 }
-function run(maxPasses, onIdle) { sent = []; const r = playWait(maxPasses, onIdle); r.events = sent.length; return r; }
+function run(maxPasses, onIdle, mod) {
+  sent = []; const r = playWait(maxPasses, onIdle, mod); r.events = sent.length; return r;
+}
 const out = {};
 pb.auto = true;
 sent = [];
@@ -732,6 +816,12 @@ pb.auto = true; playRearm();
 sent = []; isDown(0x20, 'REV');
 for (const fn of [...timers.values()]) fn();
 out.dropped = {held: pb.held, timers: timers.size};
+const game = 'C:/Games/Rise of Nations/riseofnations.exe';      // Frida's path of the exe (any slash, any case)
+playSetup({autoPlay: true, revivedWinmm: false}, game); playRearm();
+const wo = run(20, null, 'OLDWINMM'); out.winmmOff = {broke: wo.broke, events: wo.events};
+playSetup({autoPlay: true, revivedWinmm: true}, game); playRearm();
+const sw = run(20, null, 'SYSWINMM'); out.systemWinmm = {broke: sw.broke, events: sw.events};
+const wn = run(20, null, 'OLDWINMM'); out.winmmOn = {broke: wn.broke, key: wn.key, events: wn.events};
 console.log(JSON.stringify(out));
 '''
 

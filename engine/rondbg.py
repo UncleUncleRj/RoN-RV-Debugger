@@ -434,11 +434,23 @@ def to_request(ns):
     raise SystemExit('unknown command ' + c)
 
 
+def utf8_stdio(newline=None):
+    """stdin, stdout and stderr in UTF-8 whatever the console: Python reads and writes a pipe in the ANSI code
+    page (cp1252 here), which turns the person's non-ASCII text into '?' or bytes that are not UTF-8.
+    errors='replace': a character or byte that cannot pass becomes a replacement mark, never an exception.
+    newline='\\n' on stdout writes bare line feeds (the MCP stream)."""
+    for name in ('stdin', 'stdout', 'stderr'):
+        kw = {'encoding': 'utf-8', 'errors': 'replace'}
+        if name == 'stdout' and newline is not None:
+            kw['newline'] = newline
+        try:
+            getattr(sys, name).reconfigure(**kw)
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None):
-    try:        # a pipe or an old console may not take every character the Atlas or the game prints
-        sys.stdout.reconfigure(errors='replace')
-    except (AttributeError, ValueError):
-        pass
+    utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)
     pid = _daemon_pid() if op == 'shutdown' else None

@@ -148,10 +148,34 @@ class SetupCheckTest(unittest.TestCase):
             '[camera]\r\nplay_button=0\r\n[qol]\r\n; a comment\r\neditor_play_button=0\r\nplay_button=1\r\n',
             encoding='utf-8')
         r = self.check()
-        self.assertEqual(r['revived'], {'version': '2026.11.30', 'folder': 'RON Revived', 'play_button': 1})
+        self.assertEqual(r['revived'], {'kind': 'plugin', 'version': '2026.11.30', 'folder': 'RON Revived',
+                                        'play_button': 1})
         self.assertTrue(r['ok'])
         (plugins / 'RON Revived' / 'ron_camera.ini').write_text('[qol]\r\nplay_button=0\r\n', encoding='utf-8')
         self.assertEqual(self.check()['revived']['play_button'], 0)
+
+    def test_revived_winmm_build_detected(self):
+        # the older RON Revived: a winmm.dll proxy straight in the game folder, ron_camera.ini beside it
+        (self.game.dir / 'winmm.dll').write_bytes(b'MZ')
+        self.assertIsNone(self.check()['revived'])                  # a winmm.dll alone may be anything
+        self.assertIsNone(gamefind.revived_winmm(self.game.dir))
+        (self.game.dir / 'ron_camera.ini').write_text('[camera]\r\nplay_button=0\r\n[qol]\r\nplay_button=1\r\n',
+                                                      encoding='utf-8')
+        self.assertEqual(gamefind.revived_winmm(self.game.dir), self.game.dir / 'winmm.dll')
+        r = self.check()
+        self.assertEqual(r['revived'], {'kind': 'winmm', 'version': None, 'folder': None, 'play_button': 1})
+        self.assertTrue(r['ok'])                                    # the engine answers its PLAY too
+        (self.game.dir / 'ron_camera.ini').write_text('[qol]\r\nplay_button=0\r\n', encoding='utf-8')
+        self.assertEqual(self.check()['revived']['play_button'], 0)
+        # with the plugin there as well the loader loads no plugins (it stops at any winmm.dll): the old one runs
+        plugins = self.game.dir / 'plugins'
+        plugins.mkdir()
+        (plugins / 'RON Revived.ini').write_text('[Plugin]\r\nVersion=2026.11.30\r\nFolder=RON Revived\r\n',
+                                                 encoding='utf-8')
+        self.assertEqual(self.check()['revived']['kind'], 'winmm')
+        code, out = run_main(['--game', str(self.game.dir)], self.game.env())
+        self.assertEqual(code, 0)
+        self.assertIn('RON Revived: the older winmm.dll build (play_button=0)', out)
 
     def test_loader_version(self):
         self.assertIsNone(self.check()['loader'])

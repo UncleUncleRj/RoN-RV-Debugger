@@ -9,6 +9,7 @@ from pathlib import Path
 
 import frida
 
+import gamefind
 import winproc
 from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
                     D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
@@ -22,8 +23,8 @@ from symbols import Symbols
 AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
 OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
 _D3DGL = {}
-FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first, '
-                'or use Attach.')
+FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '
+                '(in Task Manager if you cannot see its window).')
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
@@ -54,6 +55,12 @@ def auto_play():
     return os.environ.get('RVDBG_AUTO_PLAY', '1').strip() != '0'
 
 
+def revived_winmm():
+    """True when the older RON Revived build (winmm.dll and ron_camera.ini in the game folder) is there: its PLAY
+    wait runs in that winmm.dll, so agent.js answers it there too (cfg revivedWinmm)."""
+    return gamefind.revived_winmm(GAME) is not None
+
+
 def game_pids():
     """The pids of every running riseofnations.exe."""
     return [p.pid for p in frida.get_local_device().enumerate_processes() if p.name.lower() == 'riseofnations.exe']
@@ -61,9 +68,10 @@ def game_pids():
 
 def coexistence_guard(foreign=True):
     """One-way coexistence (upstream rondbg cannot see this engine): refuse while rondbg's restore marker names a
-    live process, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
-    riseofnations.exe runs that this engine did not start. Runs before any backup or restore."""
-    if rondbg_owner(winproc.alive, exclude=TMP):
+    running game, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
+    riseofnations.exe runs that this engine did not start. Runs before any backup or restore. (A game an earlier
+    engine of this program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
+    if rondbg_owner(winproc.game_running, exclude=TMP):     # its marker names its game: a reused pid is no game
         raise RuntimeError(RONDBG_OWNS)
     if foreign:
         running = game_pids()
@@ -119,7 +127,8 @@ class Game:
         cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
         return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
                 'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
-                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play()}
+                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
+                'revivedWinmm': revived_winmm()}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':

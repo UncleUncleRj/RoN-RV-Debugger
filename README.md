@@ -6,7 +6,10 @@ hear its sound there, and it never takes over your screen, mouse or keyboard. Ne
 Code runs in a pane. It can play the game, reproduce a problem you describe, find out what went wrong, and
 write a bug report.
 
-It works with the plain game and with RON Revived installed through the RoN Plugin Loader.
+It works with the plain game and with RON Revived: the version installed through the RoN Plugin Loader
+(`plugins\RON Revived.dll`), and the older version that is a `winmm.dll` in the game folder with its
+`ron_camera.ini` beside it. With either, the program presses RON Revived's PLAY button at the start of each
+match for you.
 
 ## What you need
 
@@ -36,8 +39,9 @@ It works with the plain game and with RON Revived installed through the RoN Plug
 5. **The workspace.** Pick the folder the agent works in (`Documents\RoN-RV-Debugger` unless you choose
    another). The program writes the agent's instructions, notes and skills there.
 6. **The agent.** The main window opens. The first time the agent starts in its pane, Claude Code asks
-   whether you trust the workspace folder: choose **Yes**. If Claude Code is not signed in yet, sign in
-   there once. That finishes the setup.
+   whether you trust the workspace folder. Its highlighted answer is **No, exit**, which closes Claude
+   Code: choose **Yes, I trust this folder** instead (arrow keys, then Enter). If Claude Code is not
+   signed in yet, sign in there once. That finishes the setup.
 
 ## Everyday use
 

@@ -91,19 +91,24 @@ class Daemon(PlayOps):
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
 
     def _recover_settings(self):     # app mode
-        """A program killed (or crashed) while a game ran leaves the restore marker. This start of the program
-        puts the person's settings back once that game has ended; while it still runs they stay, and the next
-        start of a game or of the program restores them. -> the files restored."""
+        """A program killed, or an engine that crashed, while a game ran leaves the restore marker, and the game
+        may run on: hidden, on the test settings, out of reach of End and of Restart engine. The marker in
+        <state> is always this program's own, so this start ends that game (when its pid is still a running
+        riseofnations.exe: a reused pid is never touched) and puts the person's settings back. A game it cannot
+        end keeps the marker; the next start of a game or of the program tries again. -> the files restored."""
         info = Backup.marker_info(MARKER)
         if not info:
             return []
         run = pid = None
         try:                        # whatever the marker holds, the engine starts
             run, pid = info.get('run'), info.get('pid')
-            if pid and winproc.game_running(pid):
-                _log('settings: run %s left its game running (pid %s); its settings are restored once it has '
-                     'ended' % (run, pid))
-                return []
+            if type(pid) is int and pid > 0 and winproc.game_running(pid):
+                winproc.kill(pid)
+                if not winproc.wait_exit(pid, 10):
+                    _log('settings: could not end the game run %s left running (pid %d); its settings are '
+                         'restored once it has ended' % (run, pid))
+                    return []
+                _log('settings: ended the game run %s left running (pid %d)' % (run, pid))
             done = Backup.recover(MARKER, is_running=winproc.game_running)
         except Exception as e:
             _log('settings: could not restore what run %s left: %s: %s' % (run, type(e).__name__, e))
