@@ -21,8 +21,8 @@ change the game only on this machine.
 1. **Orders go through the game's own player commands** (approach 1 below): the same `issue_*` functions a
    click ends in, so an order is a real player command: it travels online like a click, it is in the
    replay, and it can do nothing a player cannot.
-2. **What the agent knows is limited to what the player could see in the game**, in every kind of game
-   (solo, CtW, online): its own side whole; other players only as the game shares them (the shared fields
+2. **What the agent knows is limited to what the player could see in the game** while the switch is on
+   In sight (where it starts: single player Engine, multiplayer In sight, below): its own side whole; other players only as the game shares them (the shared fields
    of the Players strip, `play.shared_view`); other players' units and buildings only while the player's
    side sees them (fog of war).
 3. **The window's Players strip keeps showing what it shows now**: it is the person's, not the agent's.
@@ -125,15 +125,19 @@ objects in sight now, with tiles) pass through one knowledge filter:
   positions: **In sight** and **Engine** (anything in the game's memory). Wording and look by
   frontend-design. Route `POST /api/knowledge`, the person's only, like `/api/playmode`; the agent gets a
   message on each change; `status` names it.
-- Every game the app starts begins In sight. In a match In sight refuses the raw engine reads and writes:
+- **Where the switch starts follows the kind of game** (user, 2026-12-01), as the play mode's default
+  follows online or not: a single-player start (solo battle, CtW, New battle) begins on **Engine**; a
+  multiplayer start (`--online`, and any match the game reports as multiplayer) begins on **In sight**.
+  The same rule for app mode and for developer probes of the engine alone. The person can flip it
+  either way at any time. In a match In sight refuses the raw engine reads and writes:
   `eval`, `get`, `dump`, `watch`, `trace`, `hooks`, `count`, `set`, `call`, `console`, `units --enemies`,
   `army --who` (the list in `rules.py` beside `LMH_OPS`). At the menus and in the lobby everything works,
   as with LMH.
 - In LMH the switch is shown dimmed (LMH reads only the screen whatever it says); `events` is refused in
   LMH and the event hooks are off then. **Our call.**
 - Online, switching to Engine takes a second click within 4 s after a warning, as switching to Wire does.
-- Developer probes of the engine alone (`RVDBG_STATE=... python engine/rondbg.py start`, not app mode)
-  start on Engine, so engine testing needs no window; app mode always starts In sight. **Our call.**
+- A match that becomes multiplayer after a single-player start (joining from the menus) switches to In
+  sight when it starts, and the agent is told. **Our call.**
 
 ### Looking in Wire
 
@@ -150,10 +154,40 @@ or when the person asks.
 
 ## Done when
 
-- A solo match against the computer played start to end in Wire, In sight, with no `look` needed for
+- A solo match against the computer played start to end in Wire with the switch set to In sight (and the
+  refusals checked), with no `look` needed for
   the economy and army, and the run not marked altered by orders.
 - An online check (orders arrive on the other machine, no desync) is a follow-up when the person arranges
   a second player; it is not needed to merge. **Our call.**
+
+## Every change, checked against the user's requests
+
+| The user asked (2026-12-01) | Made by |
+|---|---|
+| Wire: the agent sends orders to the engine | the `order` tool and `army` on player commands (Orders) |
+| Wire: information from the engine's hooks, not looking | `events` and the filtered reads (Information); the agent's instructions (Looking in Wire) |
+| LMH: look, mouse, hotkeys, the human way | kept as it is; `events` refused in LMH |
+| Orders by approach 1, the game's own player commands | Orders; approaches 2 and 3 not built |
+| Limit what the agent knows to what a player could see | the knowledge filter and the In sight refusals |
+| The interface sees what is shared today (the player slots) | the Players strip unchanged; the agent gets the same shared fields of other players |
+| A toolbar switch letting the agent know more from the engine | the knowledge switch, `/api/knowledge`, person only, agent told |
+| The switch made with frontend-design | the skill is used for its look, wording, the Guide overlay entry and the dimmed LMH state |
+| Where the switch starts depends on single player or multiplayer | Engine for single player, In sight for multiplayer |
+| All of it in the app, not rondbg | `engine/`, `ui/`, `agent/` only |
+| Update any documentation as needed | the list below |
+
+### Documentation to update in the same task
+
+- RoN-RV-Debugger: `README.md` (players: the two switches, what Wire and LMH mean), `docs/design.md`
+  (§6 the window's toolbar, §8 the agent, §9 the engine, §11 testing), `docs/developers.md`,
+  `docs/open-items.md`, `engine/README.md` (the new tools and refusals), `engine/UPSTREAM.md` (the engine
+  now goes its own way: rondbg is no longer developed), the agent workspace: `agent/CLAUDE.md`,
+  `agent/ronplay.md`, the play, online and debug skills, the ron-player agent, the tool descriptions in
+  `engine/mcp_tools.py`.
+- RoN-Engine-Atlas: every engine finding (the order paths and argument layouts, the hooks behind each
+  event, the sight tests), with `topics.txt` and the census.
+- RoN workspace: `AGENTS.md` (the RoN-RV-Debugger row, rondbg no longer developed, the headless-play
+  line), `notes/headless-play.md` pointer, memory.
 
 ## Left to the builder
 
