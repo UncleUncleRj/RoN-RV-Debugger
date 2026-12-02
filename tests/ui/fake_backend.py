@@ -326,6 +326,7 @@ class World:
         self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
         self.trust_pending = False   # the trust question is on the screen
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
+        self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
     # the scenarios
     def _scene_ready(self):
@@ -369,7 +370,7 @@ class World:
 
     def _scene_agent_waiting(self):
         self._scene_playing()
-        self.prefs = {'agentCollapsed': True}
+        self.prefs = {'agentCollapsed': True, 'panelTab': 'output'}
         self.scroll += ('\r\n\x1b[1mBash command\x1b[0m\r\n  rvdbg.cmd inbox --wait 3600\r\n'
                         'Do you want to proceed?\r\n\x1b[38;2;111;179;165m> 1. Yes\x1b[0m\r\n  2. No\r\n')
         self.agent_event = (1.0, 'permission_prompt', 'Claude needs your permission to use Bash')

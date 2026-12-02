@@ -94,12 +94,11 @@ export function startViewer(host) {
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
   // ---- picture: letterbox and stream ---------------------------------------------------------------------
-  // The picture is 16:9 and as tall as the game side allows once the players and a few lines of the game's
-  // output have their room (view.js sets --pic-h); the agent's side takes the rest of the width. In theater
-  // mode the picture spans the window, capped at its height (--theater-h).
+  // The picture is 16:9 and as tall as the game column allows once the players have their room (view.js sets
+  // --pic-h); the panel under the column (agent.js) and the agent's side take the rest. In theater mode the
+  // picture spans the window, capped at its height (--theater-h).
   const PANE_AR = 16 / 9;
-  const OUTPUT_MIN = 116;       // the game output keeps a few lines under the players while it is open
-  const PIC_MIN = 220;          // and the picture keeps at least this height when the width allows
+  const PIC_MIN = 220;          // the picture keeps at least this height when the width allows
   const NARROW = window.matchMedia('(max-width: 900px)');
   function layoutStage() {
     const box = el.screen.getBoundingClientRect();
@@ -114,10 +113,6 @@ export function startViewer(host) {
     const head = el.roster.querySelector('summary');
     return (head ? head.offsetHeight : 0) + (el.roster.open ? el.tiles.offsetHeight : 0) + 1;
   }
-  function outputNeed() {
-    const head = el.output.querySelector('summary');
-    return el.output.open ? OUTPUT_MIN : (head ? head.offsetHeight : 0) + 1;
-  }
   function layoutPage() {
     const L = el.layout;
     if (NARROW.matches || isFullscreen()) {
@@ -128,7 +123,7 @@ export function startViewer(host) {
       el.game.style.removeProperty('--pic-h');
     } else {
       const w = el.game.clientWidth, hAvail = el.game.clientHeight;
-      let picH = Math.min(w / PANE_AR, hAvail - rosterNeed() - outputNeed());
+      let picH = Math.min(w / PANE_AR, hAvail - rosterNeed());
       picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));
       el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
       L.style.removeProperty('--theater-h');
@@ -154,7 +149,6 @@ export function startViewer(host) {
   new ResizeObserver(queueLayout).observe(el.game);
   new ResizeObserver(queueLayout).observe(el.tiles);
   NARROW.addEventListener('change', queueLayout);
-  el.output.addEventListener('toggle', queueLayout);
   el.trails.setAttribute('viewBox', `0 0 ${S.capW} ${S.capH}`);
 
   // ---- theater mode and the player bar: the person's choice, kept in the prefs ----------------------------

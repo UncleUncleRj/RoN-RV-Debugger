@@ -193,18 +193,24 @@ The window is designed with the frontend-design skill and carries every viewer f
 inventory is `docs/research/viewer.md` §1). The regions are below; the designer decides the details.
 
 ```
-+ header: Start v (New battle, New CtW campaign, Online, Main menu, Attach) . Restart . End .
-|         Wire | LMH . status (exe variant, game time, speed, drawing, sound) . Settings
-+-------------------------------------+-------------------------------+
-| picture, 16:9, play controls on it  | Claude Code (terminal pane)   |
-| (slower . play/pause . faster)      | Start / Resume / Restart agent|
-+-------------------------------------+ resizable, collapsible         |
-| Players strip (8 tiles)             |                               |
-+-------------------------------------+                               |
-| Talk to Agent . action feed .       |                               |
-| debug output and pop-ups            |                               |
-+-------------------------------------+-------------------------------+
++ toolbar: Start new game v . Restart . End . Wire | LMH . Mute . Screenshot . Reports . Guide .
+|          Settings; status row (game time, exe variant, speed, drawing, sound)
++---------------------------------------------+---------------------------+
+| game viewer: the picture, 16:9, play        | Talk to Agent             |
+| controls on it                              | (orders and questions     |
++---------------------------------------------+  during the match)        |
+| Players strip (8 tiles)                     +---------------------------+
++=== panel: [Claude Code] [Game output] ======+ Agent actions             |
+| Claude Code's own screen (xterm.js), or     | (what the agent did,      |
+| the game's debug output and pop-ups         |  newest first)            |
++---------------------------------------------+---------------------------+
 ```
+
+The layout above replaced the first one on 2026-12-01 (owner). Before that, Claude Code's terminal
+filled the top of the right column and pushed Talk to Agent and the feed down. The owner considered
+a formatted conversation built from Claude Code's session file, with an input box of our own under
+it, and chose a VS Code-style panel instead. Claude Code keeps its own screen, and the right column
+goes back to the old viewer's Talk to Agent and feed.
 
 - **What the viewer does stays:**
   - theater mode, and full screen (the host handles `ContainsFullScreenElementChanged`);
@@ -218,13 +224,32 @@ inventory is `docs/research/viewer.md` §1). The regions are below; the designer
   - Settings: the game folder, the workspace folder, the Claude Code path, "start the agent with every
     game", sound, and the window. The window's page does the start with a game; with no page open
     (`--browser` and no browser tab), nothing starts it.
-- **The terminal pane** runs xterm.js (vendored, MIT) over the host's WebSocket to a ConPTY.
-- **A running session is never fully hidden.** The pane collapses to a strip that shows the agent's
-  state (working, waiting for you, idle). It opens again by itself when Claude Code waits for the
-  person: a permission prompt, the trust prompt, the login, or input. A `Notification` hook in the
-  session's settings reports these. It runs the engine's Python directly (exec form, no shell), so it
-  works whether Claude Code runs hooks in Git Bash or in PowerShell. In theater mode and full screen, an agent chip shows the state,
-  and a wait for the person brings up a banner that opens the pane.
+- **The panel** docks under the game viewer, as VS Code's panel sits under the editor. It has two
+  tabs. "Claude Code" runs xterm.js (vendored, MIT) over the host's WebSocket to a ConPTY, and "Game
+  output" holds the game's debug output and pop-ups, which used to sit under the Players strip.
+  - Ctrl+` opens the panel and puts the cursor in Claude Code. When Claude Code already has the
+    cursor, Ctrl+` collapses the panel. The keys never reach Claude Code.
+  - Dragging its top edge resizes it, and the height is kept. Double-click resets the height, and
+    the arrow keys move the edge too.
+  - A button maximizes the panel over the whole game column, and the same button restores it.
+  - In setup the panel stands on the right, where the installer runs, as before. In theater mode it
+    takes the old Game output place, beside Talk to Agent and the feed.
+- **A running session is never fully hidden.** The panel collapses to its tab strip, which keeps the
+  agent's state (working, waiting for you, idle). It opens again by itself, on the Claude Code tab,
+  when Claude Code waits for the person: a permission prompt, the trust prompt, the login, or input. A
+  `Notification` hook in the session's settings reports these. It runs the engine's Python directly
+  (exec form, no shell), so it works whether Claude Code runs hooks in Git Bash or in PowerShell. In
+  theater mode and full screen, an agent chip shows the state, and a wait for the person brings up a
+  banner that opens Claude Code.
+- **Every part says what it is for** (owner, 2026-12-01).
+  - Each region has a plain name, and its purpose is one quiet line or a tooltip away: the toolbar,
+    the game viewer, the Players strip, the panel's two tabs, Talk to Agent, and Agent actions.
+  - The Guide (a toolbar button, or `?`) lays a map legend over the window. Each region gets a frame
+    with its name and what it is for. It shows by itself once, the first time the game screen opens
+    after setup.
+  - Talk to Agent and Claude Code reach the same agent in two ways, and the window says how they
+    differ. Talk is for the match: the agent reads it at its next step, even mid-move. Claude Code is
+    the agent itself: watch it work, answer its questions, or type to it directly.
 - **Viewer bugs from the research are fixed during the rebuild.** Answered marks survive a reconnect,
   button messages no longer stay at "Read, no answer yet", and newlines typed with Shift+Enter are
   kept.

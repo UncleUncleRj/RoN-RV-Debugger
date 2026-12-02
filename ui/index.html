@@ -112,14 +112,14 @@
         <p class="ph-sub" id="phSub"></p>
       </div>
       <p class="frozen" id="frozen" role="status" hidden></p>
-      <button type="button" class="agent-chip" id="agentChip" hidden title="Open the agent pane">
+      <button type="button" class="agent-chip" id="agentChip" hidden title="Open Claude Code in the panel">
         <span class="lamp" id="chipLamp" data-kind="off" aria-hidden="true"></span>
         <span id="chipText">Claude Code</span>
       </button>
       <div class="agent-banner" id="agentBanner" role="alert" hidden>
         <span class="lamp" data-kind="wait" aria-hidden="true"></span>
         <p class="ab-text"><strong id="agentBannerTitle">Claude Code is waiting for you.</strong> <span id="agentBannerMsg"></span></p>
-        <button type="button" class="btn btn-go btn-small" id="agentBannerOpen">Open the agent pane</button>
+        <button type="button" class="btn btn-go btn-small" id="agentBannerOpen">Open Claude Code</button>
       </div>
       <div class="transport" id="transport" role="group" aria-label="Play controls" hidden>
         <button type="button" class="tp-btn tp-step" id="slower" aria-label="Slower" title="Game speed slower (−)" disabled>
@@ -160,13 +160,82 @@
         <span class="roster-toggle" aria-hidden="true"><span class="rt-hide">Hide</span><span class="rt-show">Show</span></span></summary>
       <ol class="tiles" id="tiles"></ol>
     </details>
-    <details class="output" id="output" open>
-      <summary class="feed-head">Game output <span class="count" id="logCount">0</span>
-        <span class="popcount" id="popCount" hidden></span></summary>
+  </div>
+
+  <section class="agent-pane" id="agent-pane" aria-label="Panel: Claude Code and Game output" data-tab="claude">
+    <div class="sash" id="paneSash" role="separator" aria-orientation="horizontal" aria-controls="agent-pane"
+      aria-label="Height of the panel" tabindex="0" title="Drag to resize the panel (double-click resets it)"></div>
+    <header class="pane-head">
+      <div class="pane-tabs" role="tablist" aria-label="The panel">
+        <button type="button" class="pane-tab" id="tabClaude" role="tab" aria-selected="true" aria-controls="paneBody"
+          data-tab="claude" title="Claude Code: the agent itself, on your own login (Ctrl+`)">
+          <span class="lamp" id="agentLamp" data-kind="off" aria-hidden="true"></span>
+          <span class="pane-title" id="paneTitle">Claude Code</span>
+          <span class="pane-state" id="agentState" aria-live="polite">Not started</span>
+        </button>
+        <button type="button" class="pane-tab" id="tabOutput" role="tab" aria-selected="false" aria-controls="output"
+          data-tab="output" tabindex="-1" title="Game output: the game's debug messages and pop-ups">
+          <span class="pane-title">Game output</span>
+          <span class="count" id="logCount">0</span>
+          <span class="popcount" id="popCount" hidden></span>
+        </button>
+      </div>
+      <p class="pane-about" id="paneAbout">Watch the agent work, answer its questions, or type to it directly.</p>
+      <span class="pane-actions">
+        <button type="button" class="btn btn-go btn-small" id="headStart" hidden>Start</button>
+        <button type="button" class="btn btn-quiet btn-small" id="headResume" hidden
+          title="Continue the last conversation in the workspace">Resume</button>
+        <button type="button" class="btn btn-quiet btn-small" id="agentRestart" hidden
+          title="End this session and start a new one">Restart</button>
+        <button type="button" class="btn btn-danger btn-small" id="agentStop" hidden
+          title="End this session">Stop</button>
+      </span>
+      <button type="button" class="pane-icon" id="paneMax" aria-pressed="false" title="Maximize the panel"
+        aria-label="Maximize the panel">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path class="max-up" d="M3 9.5 8 4.5l5 5"/>
+          <path class="max-down" d="M3 6.5l5 5 5-5"/></svg>
+      </button>
+      <button type="button" class="pane-icon pane-toggle" id="paneToggle" aria-expanded="true"
+        aria-controls="paneBody" title="Collapse the panel (Ctrl+`)" aria-label="Collapse the panel">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
+    </header>
+      <p class="pane-trust" id="agentTrust" role="status" hidden><span class="pt-if">If Claude Code asks whether
+        you trust this folder, choose</span><span class="pt-ask">Choose</span> <b>1. Yes, I trust this folder</b><span
+        class="pt-ask">: the marker starts on No, exit</span>.</p>
+      <div class="pane-body" id="paneBody" role="tabpanel" aria-labelledby="tabClaude">
+        <div class="term" id="term"></div>
+        <div class="pane-empty" id="paneEmpty" hidden>
+          <p class="pe-title">Your own Claude Code runs here.</p>
+          <p class="pe-text">It starts in the agent's workspace, already connected to the game, on your Claude
+            login. The first start asks whether you trust this folder: choose 1. Yes, I trust this folder (the
+            marker starts on No, exit). Then sign in if it asks.</p>
+          <p class="pe-actions">
+            <button type="button" class="btn btn-go" id="agentStart">Start the agent</button>
+            <button type="button" class="btn btn-quiet" id="agentResume">Resume the last session</button>
+          </p>
+        </div>
+        <div class="pane-empty" id="paneSetup" hidden>
+          <p class="pe-title">Claude Code starts here after the setup.</p>
+          <p class="pe-text">Finish the steps on the left first: the agent needs the game checked and its workspace
+            written. If Claude Code isn't installed yet, step 3 runs Anthropic's installer here in this pane.</p>
+        </div>
+        <div class="pane-empty" id="paneInstall" hidden>
+          <p class="pe-title">Claude Code isn't installed on this PC.</p>
+          <p class="pe-text">Install runs Anthropic's official installer here in the pane. You sign in to Claude
+            Code afterwards, with your Claude plan or a Console account; RoN-RV-Debugger never sees the login.</p>
+          <p class="pe-actions">
+            <button type="button" class="btn btn-go" id="agentInstall">Install Claude Code</button>
+            <button type="button" class="btn btn-quiet" id="agentDetect">Look again</button>
+          </p>
+        </div>
+      </div>
+    <section class="output" id="output" role="tabpanel" aria-labelledby="tabOutput" hidden>
       <ol class="logs" id="logs"></ol>
       <p class="empty" id="logEmpty">No debug output or pop-ups yet.</p>
-    </details>
-  </div>
+    </section>
+    <p class="pane-msg" id="agentMsg" aria-live="polite"></p>
+  </section>
 
   <section class="setup" id="setup" aria-labelledby="setupTitle" hidden>
     <div class="setup-inner">
@@ -204,57 +273,6 @@
     aria-label="Width of the agent's side" tabindex="0" title="Drag to resize the agent's side (double-click resets it)"></div>
 
   <aside class="side" id="side" aria-label="The agent">
-    <section class="agent-pane" id="agent-pane" aria-labelledby="paneTitle">
-      <header class="pane-head">
-        <span class="lamp" id="agentLamp" data-kind="off" aria-hidden="true"></span>
-        <h2 class="pane-title" id="paneTitle">Claude Code</h2>
-        <span class="pane-state" id="agentState" aria-live="polite">Not started</span>
-        <span class="pane-actions">
-          <button type="button" class="btn btn-go btn-small" id="headStart" hidden>Start</button>
-          <button type="button" class="btn btn-quiet btn-small" id="headResume" hidden
-            title="Continue the last conversation in the workspace">Resume</button>
-          <button type="button" class="btn btn-quiet btn-small" id="agentRestart" hidden
-            title="End this session and start a new one">Restart</button>
-          <button type="button" class="btn btn-danger btn-small" id="agentStop" hidden
-            title="End this session">Stop</button>
-        </span>
-        <button type="button" class="pane-toggle" id="paneToggle" aria-expanded="true" aria-controls="paneBody"
-          title="Collapse the agent pane">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
-        </button>
-      </header>
-      <p class="pane-trust" id="agentTrust" role="status" hidden><span class="pt-if">If Claude Code asks whether
-        you trust this folder, choose</span><span class="pt-ask">Choose</span> <b>1. Yes, I trust this folder</b><span
-        class="pt-ask">: the marker starts on No, exit</span>.</p>
-      <div class="pane-body" id="paneBody">
-        <div class="term" id="term"></div>
-        <div class="pane-empty" id="paneEmpty" hidden>
-          <p class="pe-title">Your own Claude Code runs here.</p>
-          <p class="pe-text">It starts in the agent's workspace, already connected to the game, on your Claude
-            login. The first start asks whether you trust this folder: choose 1. Yes, I trust this folder (the
-            marker starts on No, exit). Then sign in if it asks.</p>
-          <p class="pe-actions">
-            <button type="button" class="btn btn-go" id="agentStart">Start the agent</button>
-            <button type="button" class="btn btn-quiet" id="agentResume">Resume the last session</button>
-          </p>
-        </div>
-        <div class="pane-empty" id="paneSetup" hidden>
-          <p class="pe-title">Claude Code starts here after the setup.</p>
-          <p class="pe-text">Finish the steps on the left first: the agent needs the game checked and its workspace
-            written. If Claude Code isn't installed yet, step 3 runs Anthropic's installer here in this pane.</p>
-        </div>
-        <div class="pane-empty" id="paneInstall" hidden>
-          <p class="pe-title">Claude Code isn't installed on this PC.</p>
-          <p class="pe-text">Install runs Anthropic's official installer here in the pane. You sign in to Claude
-            Code afterwards, with your Claude plan or a Console account; RoN-RV-Debugger never sees the login.</p>
-          <p class="pe-actions">
-            <button type="button" class="btn btn-go" id="agentInstall">Install Claude Code</button>
-            <button type="button" class="btn btn-quiet" id="agentDetect">Look again</button>
-          </p>
-        </div>
-      </div>
-      <p class="pane-msg" id="agentMsg" aria-live="polite"></p>
-    </section>
     <form class="talk" id="talk" autocomplete="off">
       <label class="talk-label" for="talkText">Talk to Agent</label>
       <div class="talk-row">
