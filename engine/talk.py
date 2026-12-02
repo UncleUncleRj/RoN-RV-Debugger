@@ -141,6 +141,7 @@ def message_lines(msgs):
         head = {'say': 'MESSAGE FROM THE USER', 'end': 'THE USER ENDED THE GAME',
                 'restart': 'THE USER RESTARTED THE MATCH',
                 'ctw': 'THE USER STARTED A NEW CTW GAME', 'battle': 'THE USER STARTED A NEW BATTLE',
+                'quick': 'THE USER STARTED A RANDOM QUICK MATCH',
                 'pause': 'THE USER PAUSED THE MATCH', 'resume': 'THE USER RESUMED THE MATCH',
                 'speed': 'THE USER CHANGED THE GAME SPEED', 'notice': 'NOTE FROM THE ENGINE'}.get(
                     m['kind'], 'FROM THE USER')

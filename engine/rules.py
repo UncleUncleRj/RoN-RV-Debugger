@@ -120,7 +120,8 @@ _ROWS = (
     (('limited', 'run', 'refused', 'run'), ('eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results',
                                             'count', 'log', 'set', 'call', 'console')),
     # always: lifecycle, the windows and talk, pacing, the documentation (no game read)
-    (('run', 'run', 'run', 'run'), ('start', 'stop', 'restart', 'battle', 'battle_options', 'ctw', 'ctw_nations',
+    (('run', 'run', 'run', 'run'), ('start', 'stop', 'restart', 'battle', 'battle_options', 'quick_match', 'ctw',
+                                    'ctw_nations',
                                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class')),
 )

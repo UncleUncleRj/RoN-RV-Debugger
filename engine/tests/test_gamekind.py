@@ -115,6 +115,15 @@ class Kind(unittest.TestCase):
         self.assertIsNone(d['detail'])
         self.assertIsNone(gamekind.describe(None))
 
+    def test_quick_match_names_the_roll(self):
+        st = {'gameType': 1, 'mp': False, 'playing': 1, 'opts': [0, 2, 1, 1, 0, 2, 0] + [0] * 23}
+        quick = {'roll': 9, 'players': 4, 'teams': '2 v 2, you with 1 ally'}
+        d = gamekind.describe(st, lists=LISTS, quick=quick)
+        self.assertEqual(d['kind'], 'Random Quick Match')
+        self.assertEqual(d['detail'], 'Random Sea Map, Arena, 4 players, teams 2 v 2, you with 1 ally')
+        d = gamekind.describe(dict(st, gameType=9), lists=LISTS, quick=quick)   # not a battle: no roll
+        self.assertEqual(d['kind'], 'Conquer the World')
+
     def test_lists_from_the_games_options(self):
         data = b'[OPTIONS]\r\nmapstyles=#ICON1Karte A,#ICON2Karte B\r\n'
         self.assertEqual(gamekind.option_lists(data)['mapstyles'], ['Karte A', 'Karte B'])

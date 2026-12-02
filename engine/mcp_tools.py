@@ -85,6 +85,14 @@ TOOLS = [
                     'with every setup option and nation pinned to what the running match drew, and the map seed '
                     'compared afterwards.',
      'inputSchema': _schema()},
+    {'name': 'quick_match', 'op': 'quick_match', 'timeout': 640,
+     'description': 'Close any running game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer '
+                    'players) on random nations, every player on a fixed team (at least two teams), a random map, '
+                    "map size and rules from the game's own lists (never an ending age at or below the starting "
+                    'age, the shortest time limits or a map too small for the players); you play on Play-by-Wire + '
+                    "Engine. The reply names the roll; restart replays the same match. The viewer's Random Quick "
+                    'Match does the same.',
+     'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.')})},
     {'name': 'ctw', 'op': 'ctw', 'timeout': 400,
      'description': 'Close any running game and start a new Conquer the World campaign (The Entire World) through '
                     "the game's menus, up to the strategic map; each screen is checked. state then shows the "

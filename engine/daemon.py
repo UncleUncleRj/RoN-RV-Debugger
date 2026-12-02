@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
-from battle import TEAM_KEY, team_pins  # noqa: E402
+from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
 from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
@@ -48,7 +48,7 @@ PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.
 PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 VIEWER_FILE = TMP / 'viewer.json'
 BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a New CtW Game',
-                'battle': 'Start a New Battle'}
+                'battle': 'Start a New Battle', 'quick': 'Random Quick Match'}
 
 
 def _log(line):
@@ -320,12 +320,15 @@ class Daemon(PlayOps):
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
-                 activation='pointer', size='1920x1080', solo=False, next_game=None, online=False):
+                 activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None):
+        """agent: the start's Agent options {'play', 'sight'} (battle.agent_options); without them a single-player
+        start is on Play-by-Wire + Engine and an online one on Play-by-LMH + In sight. Restart passes them on."""
         if online:
             # online play starts at the main menu, headless and drawing, and joins through the game's own lobby
             bad = [w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
                                    ('trace', trace), ('unpause', unpause), ('visible', not headless),
-                                   ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
+                                   ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None),
+                                   ('agent', agent is not None))
                    if on]
             if bad:
                 raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
@@ -335,14 +338,17 @@ class Daemon(PlayOps):
         if self.game and self.game.needs_stop():
             raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
         self.online = bool(online)
+        agent = agent_options({'agent': agent}) if agent is not None else None     # a wrong one fails here
         self.play_mode, self.sight = ('lmh', 'insight') if self.online else ('wire', 'engine')
+        if agent:               # set as the start's own: no "switched" message, the reply names them
+            self.play_mode, self.sight = agent['play'], agent['sight']
         self._mp_match = False
         autostart = autostart or solo           # solo is a match: restart must see it as one
         self.last_start = {'autostart': autostart, 'set': list(set or []), 'switches': list(switches or []),
                            'steam': steam, 'loud': loud, 'logs': logs, 'reveal': reveal, 'deadline': deadline,
                            'trace': list(trace or []), 'n': n, 'unpause': unpause, 'loads': loads,
                            'headless': headless, 'draw': draw, 'activation': activation, 'size': size,
-                           'solo': solo, 'online': self.online}
+                           'solo': solo, 'online': self.online, 'agent': agent}
         early = []
         self.traced = {}
         for fn in trace or []:
@@ -419,6 +425,8 @@ class Daemon(PlayOps):
                          'works; in a match only look, panel, modal, keys and input (the user can switch modes in the '
                          'viewer). Join only a game the user names; after an order in a match each input waits '
                          'two turns (at most 2.5 s) before it reports')
+        if agent:
+            lines.append('the agent on %s (the start\'s Agent options)' % agent_text(agent))
         if unpause:
             try:
                 lines += self.op_unpause(timeout=deadline * 6)['lines']
@@ -553,6 +561,7 @@ class Daemon(PlayOps):
             out['lines'].insert(0, 'restart of a Conquer the World run: a new campaign from the start')
             return out
         args = dict(self.last_start)
+        extras = {k: args.pop(k) for k in ('setup', 'quick') if k in args}    # a battle's setup and roll
         lines = []
         before = None
         g = self.game
@@ -571,7 +580,11 @@ class Daemon(PlayOps):
             lines.append('the last start had no autostart: the game starts again at its menus')
         if self.game and self.game.needs_stop():
             lines += self.op_stop()['lines']
-        out = self.op_start(**args)
+        try:
+            out = self.op_start(**args)
+        finally:
+            if self.last_start is not None and extras:
+                self.last_start.update(extras)
         lines += out['lines']
         if before:
             try:
@@ -676,16 +689,44 @@ class Daemon(PlayOps):
     @_lifecycle
     def op_battle(self, setup):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
-        (battle.overrides checks every value against the game's lists), unpaused, with -automation."""
+        (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
+        on the window's Agent options (setup['agent']; default Play-by-Wire + Engine)."""
         import battle
-        sets, summary = battle.overrides(setup, battle.catalog())
+        return self._battle(setup, battle.catalog(), 'new battle: ')
+
+    def _battle(self, setup, cat, head, quick=None):
+        import battle
+        import copy
+        sets, summary = battle.overrides(setup, cat)
         lines = []
         if self.game and self.game.needs_stop():
             lines += self.op_stop()['lines']
-        out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
-                            solo=summary['solo'])
-        out['lines'] = ['new battle: ' + summary['text']] + lines + out['lines']
+        before = self.last_start
+        try:
+            out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
+                                solo=summary['solo'], agent=summary['agent'])
+        finally:
+            if self.last_start is not None and self.last_start is not before:     # this start's own record
+                self.last_start['setup'] = copy.deepcopy(setup)        # restart replays it (op_restart)
+                if quick:
+                    self.last_start['quick'] = quick
+        out['lines'] = [head + summary['text']] + lines + out['lines']
         out['battle'] = summary
+        return out
+
+    @_lifecycle
+    def op_quick_match(self, seed=None):
+        """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
+        a random map, size and rules (battle.quick_match), the agent on Play-by-Wire + Engine. seed: the roll
+        (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
+        import battle
+        import random
+        roll = battle.parse_roll(seed)
+        cat = battle.catalog()
+        setup = battle.quick_match(cat, random.Random(roll))
+        quick = battle.quick_summary(roll, setup)
+        out = self._battle(setup, cat, 'Random Quick Match, roll %d: ' % roll, quick=quick)
+        out['quick'] = quick
         return out
 
     # -- the viewer's play controls: pause / resume and the game speed ----------------------------------
@@ -816,9 +857,9 @@ class Daemon(PlayOps):
         """End game / Restart game / a new CtW campaign / a new battle from the viewer: done at once (the agent
         may be busy), and told to the agent as a message. The work runs in the background; the viewer follows
         it through status."""
-        if which not in ('end', 'restart', 'ctw', 'battle'):
+        if which not in ('end', 'restart', 'ctw', 'battle', 'quick'):
             raise ValueError('unknown button %r' % which)
-        if which in ('restart', 'ctw', 'battle') and self.online:
+        if which in ('restart', 'ctw', 'battle', 'quick') and self.online:
             raise RuntimeError('refused in online mode: %s (End game still works)' % BUTTON_NAMES[which])
         if self.busy:
             raise RuntimeError('still busy with %s' % self.busy)
@@ -833,6 +874,13 @@ class Daemon(PlayOps):
         if which == 'battle':
             import battle
             _sets, summary = battle.overrides(setup, battle.catalog())  # a wrong setting fails here, at once
+        roll = None
+        if which == 'quick':                # rolled here, so the agent's message names the match
+            import battle
+            import random
+            roll = battle.new_roll()
+            cat = battle.catalog()
+            _sets, summary = battle.overrides(battle.quick_match(cat, random.Random(roll)), cat)
         self.busy = which
 
         def work():
@@ -859,6 +907,13 @@ class Daemon(PlayOps):
                                                                '(rvdbg status, then state), then play the match.'
                                                                % summary['text']}})     # app mode
                     rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
+                elif which == 'quick':
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'quick',
+                                                       'text': 'Pressed Random Quick Match: a new random match is '
+                                                               'starting (any running game is closed), roll %d: %s. '
+                                                               'Wait for it (rvdbg status, then state), then play '
+                                                               'the match.' % (roll, summary['text'])}})  # app mode
+                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll}})
                 else:
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'restart',
                                                        'text': 'Pressed Restart game: the same match is starting '

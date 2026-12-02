@@ -209,6 +209,10 @@ class FakeDaemon:
         self.sight = mode
         return {'sight': mode, 'name': {'insight': 'In sight', 'engine': 'Engine'}[mode]}
 
+    def viewer_button(self, which, nation=None, setup=None):
+        self.pressed = (which, nation, setup)
+        return {'started': which}
+
     def frames(self, need=True):
         return None
 
@@ -273,6 +277,11 @@ class ServerTest(unittest.TestCase):
         except urllib.error.HTTPError as e:
             with e:
                 return e.code, e.read()
+
+    def test_quick_route(self):
+        code, body = self.post('/api/quick', {})
+        self.assertEqual((code, body), (200, {'started': 'quick'}))
+        self.assertEqual(self.v.daemon.pressed, ('quick', None, None))
 
     def test_knowledge_route(self):
         code, body = self.post('/api/knowledge', {'sight': 'insight'})

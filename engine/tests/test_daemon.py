@@ -469,6 +469,71 @@ class DaemonTest(unittest.TestCase):
         self.assertIn('0x7D6470', lines[0])
 
 
+class QuickMatchTest(unittest.TestCase):
+    class G:
+        run, pid, rpc = None, 1, None
+        seen = []
+
+        def start(self, **kw):
+            QuickMatchTest.G.seen.append(kw)
+            return {'pid': 1, 'attempts': []}
+
+        def needs_stop(self):
+            return False
+
+        def alive(self):
+            return False
+
+    def daemon(self):
+        d = Daemon(sym=S, types=P)
+        d.new_game = QuickMatchTest.G
+        QuickMatchTest.G.seen = []
+        return d
+
+    def test_quick_match_op(self):
+        import random
+        import battle
+        d = self.daemon()
+        d.play_mode, d.sight = 'lmh', 'insight'
+        rep = d.handle({'op': 'quick_match', 'args': {'seed': 5}})
+        self.assertTrue(rep['ok'], rep)
+        want = battle.quick_match(battle.catalog(), random.Random(5))
+        self.assertEqual(d.last_start['setup'], want)
+        self.assertEqual(d.last_start['quick']['roll'], 5)
+        self.assertEqual(d.last_start['quick']['players'], len(want['players']))
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertTrue(rep['data']['lines'][0].startswith('Random Quick Match, roll 5: '), rep['data']['lines'])
+        # restart replays the same roll: the same overrides, the roll kept for the toolbar
+        self.assertTrue(d.handle({'op': 'restart'})['ok'])
+        self.assertEqual(QuickMatchTest.G.seen[0]['overrides'], QuickMatchTest.G.seen[1]['overrides'])
+        self.assertEqual(d.last_start['quick']['roll'], 5)
+        # a random roll each time without a seed
+        self.assertTrue(d.handle({'op': 'quick_match'})['ok'])
+        self.assertTrue(0 <= d.last_start['quick']['roll'] <= battle.SEED_MAX)
+        self.assertFalse(d.handle({'op': 'quick_match', 'args': {'seed': 'x'}})['ok'])
+
+    def test_quick_route(self):
+        # the viewer's button: refused online and while busy, else started in the background and told
+        d = Daemon(sym=S, types=P)
+        d.online = True
+        with self.assertRaises(RuntimeError) as cm:
+            d.viewer_button('quick')
+        self.assertIn('online mode', str(cm.exception))
+        d = self.daemon()
+        got = []
+        d.op_quick_match = lambda seed=None: got.append(seed) or {'lines': ['ok']}
+        self.assertEqual(d.viewer_button('quick'), {'started': 'quick'})
+        for _ in range(100):
+            if d.busy is None:
+                break
+            import time
+            time.sleep(0.05)
+        self.assertEqual(len(got), 1)
+        msgs = d.handle({'op': 'inbox'})['data']['lines']
+        self.assertTrue(msgs[0].startswith('THE USER STARTED A RANDOM QUICK MATCH'), msgs)
+        self.assertIn('roll %d' % got[0], msgs[0])
+
+
 class CliTest(unittest.TestCase):
     def test_format_caps(self):
         rep = {'ok': True, 'data': {'lines': ['l%d' % i for i in range(50)]}}

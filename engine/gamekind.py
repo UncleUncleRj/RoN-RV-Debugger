@@ -57,9 +57,10 @@ def cached_lists():
     return _lists['lists']
 
 
-def describe(st, online=False, lists=None):
+def describe(st, online=False, lists=None, quick=None):
     """st: the game's status (agent.js status: gameType, opts, mp, playing); online: the engine started the
-    game with Steam and the lobby (start --online).
+    game with Steam and the lobby (start --online); quick: the Random Quick Match the engine rolled for this
+    start ({'roll', 'players', 'teams'}, battle.quick_summary), named in place of the team style and rules.
     -> {'where': 'single'|'lan'|'online', 'where_label', 'type', 'kind', 'detail', 'options': {...}} or None."""
     if not st:
         return None
@@ -88,6 +89,10 @@ def describe(st, online=False, lists=None):
         parts = [options.get('team_style'),
                  (options['game_rules'] + ' rules') if options.get('game_rules') else None,
                  options.get('map_style'), options.get('map_size')]
+        if quick and gt == 1 and where == 'single':
+            kind = 'Random Quick Match'
+            parts = [options.get('map_style'), options.get('map_size'), '%d players' % quick['players'],
+                     'teams ' + quick['teams']]
         detail = ', '.join(p for p in parts if p) or None
     if gt == 9 and not st.get('playing'):
         detail = 'the campaign map'
