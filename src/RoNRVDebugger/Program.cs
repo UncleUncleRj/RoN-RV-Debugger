@@ -119,7 +119,7 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>--browser: prints the address and serves until Ctrl+C (and a Yes when a game runs).</summary>
+    /// <summary>--browser: prints the token link and serves until Ctrl+C (and a Yes when a game runs).</summary>
     private static int ServeBrowser(HostServer server, ShutdownOrder shutdown)
     {
         using var stop = new ManualResetEventSlim();
@@ -131,8 +131,9 @@ internal static class Program
         Console.CancelKeyPress += onCancel;
         try
         {
-            Console.WriteLine($"RoN-RV-Debugger {HostContext.Version}: {server.Url}");
-            Console.WriteLine("Open that address in a browser. Ctrl+C stops.");
+            // The token link, not the plain address: only who reads this console can open the page (it sets the cookie).
+            Console.WriteLine($"RoN-RV-Debugger {HostContext.Version}: {server.LaunchUrl}");
+            Console.WriteLine("Open that address in a browser; it carries this session's key, so keep it to yourself. Ctrl+C stops.");
             while (true)
             {
                 stop.Wait();

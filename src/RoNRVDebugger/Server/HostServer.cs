@@ -21,6 +21,9 @@ internal sealed partial class HostServer : IAsyncDisposable
     public const int FirstPort = 5280, LastPort = 5299;
     public const string CookieName = "rvdbg_host";
 
+    /// <summary>The query parameter of <see cref="LaunchUrl"/> that carries the token.</summary>
+    private const string TokenParameter = "t";
+
     /// <summary>The largest JSON body the host routes read.</summary>
     private const int MaxBodyBytes = 1024 * 1024;
 
@@ -46,6 +49,12 @@ internal sealed partial class HostServer : IAsyncDisposable
     public string Token { get; }
 
     public string Url => $"http://127.0.0.1:{Port}/";
+
+    /// <summary>
+    /// The address that hands the page its cookie (<see cref="Url"/> with ?t=<see cref="Token"/>): the window opens it, and
+    /// --browser prints it. The plain address without the cookie gets only a page that says where to open the program.
+    /// </summary>
+    public string LaunchUrl => $"{Url}?{TokenParameter}={Token}";
 
     /// <summary>Starts the server on the port --port names (0 = any free one), otherwise on the first free one of 5280 to 5299.</summary>
     /// <param name="onTerminalProcess">Gets each terminal session's process handle before it runs (the job object); null skips it.</param>
@@ -140,7 +149,7 @@ internal sealed partial class HostServer : IAsyncDisposable
             await next(http);
         });
 
-        RequestDelegate index = http => ServeIndexAsync(http, ctx, token, mode);
+        RequestDelegate index = http => ServeIndexAsync(http, ctx, guard, token, mode);
         app.MapGet("/", index);
         app.MapGet("/index.html", index);
 
@@ -183,9 +192,35 @@ internal sealed partial class HostServer : IAsyncDisposable
         app.UseStaticFiles(new StaticFileOptions { FileProvider = files, ContentTypeProvider = types });
     }
 
-    /// <summary>The page, read on every request, with the mode meta and the session cookie.</summary>
-    private static async Task ServeIndexAsync(HttpContext http, HostContext ctx, string token, string mode)
+    /// <summary>
+    /// GET / and /index.html. The token link (?t=, <see cref="LaunchUrl"/>) sets the session cookie and sends the page on to
+    /// the plain address, so the token leaves the address bar. With the cookie: the page, read on every request, with the
+    /// mode meta. Without either: a short page that says to open the program from its own window, and no cookie, so a
+    /// program that only asks for the page never gets the token.
+    /// </summary>
+    private static async Task ServeIndexAsync(HttpContext http, HostContext ctx, Guard guard, string token, string mode)
     {
+        if (guard.HasToken(http.Request.Query[TokenParameter].ToString()))
+        {
+            http.Response.Cookies.Append(CookieName, token, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                IsEssential = true
+            });
+            http.Response.StatusCode = StatusCodes.Status303SeeOther;
+            http.Response.Headers.Location = "/";
+            return;
+        }
+        if (!guard.HasToken(http.Request.Cookies[CookieName]))
+        {
+            guard.Log(http, "The page without the token link or the session cookie.");
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            http.Response.ContentType = "text/html; charset=utf-8";
+            await http.Response.WriteAsync(NoSessionPage, Encoding.UTF8, http.RequestAborted);
+            return;
+        }
         string file = Path.Combine(ctx.Runtime.Ui, "index.html");
         string html;
         try { html = await File.ReadAllTextAsync(file, http.RequestAborted); }
@@ -194,16 +229,20 @@ internal sealed partial class HostServer : IAsyncDisposable
             await WriteJsonAsync(http, StatusCodes.Status404NotFound, new { error = $"index.html is missing from {ctx.Runtime.Ui}" });
             return;
         }
-        http.Response.Cookies.Append(CookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/",
-            IsEssential = true
-        });
         http.Response.ContentType = "text/html; charset=utf-8";
         await http.Response.WriteAsync(InjectMode(html, mode), Encoding.UTF8, http.RequestAborted);
     }
+
+    /// <summary>What the plain address shows without the session cookie (a stale tab, another program, another account).</summary>
+    private const string NoSessionPage = """
+        <!doctype html>
+        <html lang="en"><head><meta charset="utf-8"><title>RoN-RV-Debugger</title></head>
+        <body style="font-family: system-ui, sans-serif; max-width: 36em; margin: 3em auto; padding: 0 1em">
+        <h1 style="font-size: 1.3em">Open RoN-RV-Debugger from its own window.</h1>
+        <p>This address works only in the window the program opens. Started with --browser? Open the address it printed,
+        which carries the key for this session.</p>
+        </body></html>
+        """;
 
     /// <summary>
     /// Sets &lt;meta name="rvdbg-mode" content="window|browser"&gt;: replaces the page's own tag, or puts one right after
@@ -366,7 +405,8 @@ internal sealed partial class HostServer : IAsyncDisposable
 
     /// <summary>
     /// The guard (C7): the Host header must name this loopback port; a request with an Origin must come from the page's
-    /// own origin; nothing from another site (Sec-Fetch-Site); and every request but GET of the page needs the cookie.
+    /// own origin; nothing from another site (Sec-Fetch-Site); and every request but GET of the page needs the cookie (the
+    /// page checks the token link or the cookie itself, and answers without either with no cookie and no page).
     /// </summary>
     private sealed class Guard(string token)
     {
@@ -407,8 +447,9 @@ internal sealed partial class HostServer : IAsyncDisposable
                 HostLog.Write("Further refusals are not logged.");
         }
 
-        private bool HasToken(string? cookie) =>
-            cookie is not null && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(cookie), expected);
+        /// <summary>Whether <paramref name="value"/> (a cookie or the link's ?t=) is this start's token; constant time.</summary>
+        public bool HasToken(string? value) =>
+            !string.IsNullOrEmpty(value) && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(value), expected);
     }
 
     /// <summary>A host lifetime that leaves stopping to the program (no Ctrl+C handling of its own).</summary>

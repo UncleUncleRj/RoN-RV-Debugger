@@ -120,6 +120,8 @@ internal sealed class AppSettings
                     break;
                 case "claudePath":
                     string? claude = FullPathOrNull(field.Name, value);
+                    if (claude is not null && !IsClaudeFile(claude))
+                        throw new ArgumentException("claudePath must be the full path of claude.exe or claude.cmd (Claude Code itself).");
                     changes.Add(() => ClaudePath = claude);
                     break;
                 case "startAgentWithGame":
@@ -168,12 +170,20 @@ internal sealed class AppSettings
     {
         GameDir = UsablePath(GameDir);
         WorkspaceDir = UsablePath(WorkspaceDir);
-        ClaudePath = UsablePath(ClaudePath);
+        ClaudePath = UsablePath(ClaudePath) is { } claude && IsClaudeFile(claude) ? claude : null;
         if (!AgentModels.Contains(AgentModel)) AgentModel = "default";
         if (Window is { W: <= 0 } or { H: <= 0 }) Window = null;
         if (Prefs.ValueKind != JsonValueKind.Object || JsonSerializer.SerializeToUtf8Bytes(Prefs, CompactJson).Length > MaxPrefsBytes)
             Prefs = EmptyObject();
     }
+
+    /// <summary>
+    /// Whether <paramref name="path"/> names claude.exe or claude.cmd (any case): the setting chooses which Claude Code
+    /// runs, never which program, so a changed setting cannot start anything else.
+    /// </summary>
+    private static bool IsClaudeFile(string path) =>
+        Path.GetFileName(path) is { } name &&
+        (name.Equals("claude.exe", StringComparison.OrdinalIgnoreCase) || name.Equals("claude.cmd", StringComparison.OrdinalIgnoreCase));
 
     private static string? UsablePath(string? path) =>
         string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ? null : path;

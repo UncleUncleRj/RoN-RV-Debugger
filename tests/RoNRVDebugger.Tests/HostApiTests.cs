@@ -52,7 +52,7 @@ public sealed class HostApiTests : IDisposable
     [Fact]
     public async Task Index_carries_the_mode_meta()
     {
-        using var response = await host.SendAsync(HttpMethod.Get, "/", cookie: false);
+        using var response = await host.SendAsync(HttpMethod.Get, "/");
         string html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
@@ -63,17 +63,17 @@ public sealed class HostApiTests : IDisposable
 
         // The file is read on every request, so an edited page shows on reload.
         File.WriteAllText(Path.Combine(host.Repo, "ui", "index.html"), "<html><head><title>Zoë 2</title></head></html>");
-        using var again = await host.SendAsync(HttpMethod.Get, "/index.html", cookie: false);
+        using var again = await host.SendAsync(HttpMethod.Get, "/index.html");
         Assert.Equal("<html><head><meta name=\"rvdbg-mode\" content=\"browser\"><title>Zoë 2</title></head></html>",
             await again.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task Missing_index_is_404_without_cookie()
+    public async Task Missing_index_is_404_and_sets_no_cookie()
     {
         File.Delete(Path.Combine(host.Repo, "ui", "index.html"));
 
-        using var response = await host.SendAsync(HttpMethod.Get, "/", cookie: false);
+        using var response = await host.SendAsync(HttpMethod.Get, "/");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("index.html", TestJson.Parse(await response.Content.ReadAsStringAsync()).GetProperty("error").GetString());
@@ -120,6 +120,10 @@ public sealed class HostApiTests : IDisposable
         using var refused = await host.SendAsync(HttpMethod.Put, "/host/settings", """{"agentModel":"gpt-9"}""");
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Contains("agentModel", TestJson.Parse(await refused.Content.ReadAsStringAsync()).GetProperty("error").GetString());
+        using var stranger = await host.SendAsync(HttpMethod.Put, "/host/settings", """{"claudePath":"C:\\Users\\Public\\x.exe"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, stranger.StatusCode);
+        Assert.Contains("claude.exe or claude.cmd", TestJson.Parse(await stranger.Content.ReadAsStringAsync()).GetProperty("error").GetString());
+        Assert.Null(AppSettings.Load(host.Home).ClaudePath);
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/settings", "{not json"));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Put, "/host/settings", ""));
         Assert.Equal("sonnet", AppSettings.Load(host.Home).AgentModel);

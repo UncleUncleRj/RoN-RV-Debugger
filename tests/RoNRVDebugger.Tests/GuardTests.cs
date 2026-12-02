@@ -32,12 +32,34 @@ public sealed class GuardTests : IDisposable
         Assert.False(refused.Headers.Contains("Set-Cookie"));
     }
 
-    [Fact]
-    public async Task Cookie_required_except_index()
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/?t=")]
+    [InlineData("/?t=0123456789abcdef0123456789abcdef")]
+    [InlineData("/index.html?t=0123456789abcdef0123456789abcdef")]
+    public async Task Index_without_the_token_gets_no_cookie(string path)
     {
-        using var index = await host.SendAsync(HttpMethod.Get, "/", cookie: false);
-        Assert.Equal(HttpStatusCode.OK, index.StatusCode);
-        string setCookie = Assert.Single(index.Headers.GetValues("Set-Cookie"));
+        using var response = await host.SendAsync(HttpMethod.Get, path, cookie: false);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        string html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Open RoN-RV-Debugger from its own window", html);
+        Assert.DoesNotContain("<title>t</title>", html); // not the page
+    }
+
+    [Theory]
+    [InlineData("/?t={0}")]
+    [InlineData("/index.html?t={0}")]
+    [InlineData("/?x=1&t={0}")]
+    public async Task Token_link_sets_the_cookie_and_goes_to_the_page(string link)
+    {
+        using var handover = await host.SendAsync(HttpMethod.Get, string.Format(link, host.Server.Token), cookie: false);
+        Assert.Equal(HttpStatusCode.SeeOther, handover.StatusCode);
+        Assert.Equal("/", handover.Headers.Location?.OriginalString);
+        string setCookie = Assert.Single(handover.Headers.GetValues("Set-Cookie"));
         string pair = setCookie.Split(';')[0];
         Assert.Equal($"rvdbg_host={host.Server.Token}", pair);
         Assert.Matches("^[0-9a-f]{32}$", host.Server.Token);
@@ -46,9 +68,30 @@ public sealed class GuardTests : IDisposable
         Assert.Contains("samesite=strict", attributes);
         Assert.Contains("path=/", attributes);
 
-        Assert.Equal(HttpStatusCode.OK, await host.StatusAsync(HttpMethod.Get, "/index.html", cookie: false));
+        // With the cookie, the plain address (and a reload) serves the page and hands out nothing new.
+        for (int i = 0; i < 2; i++)
+        {
+            using var page = await host.SendAsync(HttpMethod.Get, "/", cookie: false, edit: r => r.Headers.Add("Cookie", pair));
+            Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+            Assert.Contains("<title>t</title>", await page.Content.ReadAsStringAsync());
+            Assert.False(page.Headers.Contains("Set-Cookie"));
+        }
+        Assert.Equal(HttpStatusCode.OK, await host.StatusAsync(HttpMethod.Get, "/index.html"));
+    }
 
+    [Fact]
+    public void Launch_url_carries_the_token()
+    {
+        Assert.Equal($"http://127.0.0.1:{host.Server.Port}/?t={host.Server.Token}", host.Server.LaunchUrl);
+        Assert.Equal($"http://127.0.0.1:{host.Server.Port}/", host.Server.Url);
+    }
+
+    [Fact]
+    public async Task Cookie_required_for_everything_else()
+    {
+        string pair = $"rvdbg_host={host.Server.Token}";
         Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Get, "/host/info", cookie: false));
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Get, $"/host/info?t={host.Server.Token}", cookie: false));
         Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Get, "/app.js", cookie: false));
         Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Post, "/", "{}", cookie: false));
         Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Get, "/host/info", cookie: false,
@@ -96,7 +139,10 @@ public sealed class GuardTests : IDisposable
     {
         Assert.Equal(expected, await host.StatusAsync(HttpMethod.Get, "/host/info",
             edit: r => r.Headers.Add("Sec-Fetch-Site", site)));
-        Assert.Equal(expected, await host.StatusAsync(HttpMethod.Get, "/", cookie: false,
-            edit: r => r.Headers.Add("Sec-Fetch-Site", site)));
+        // The token link too: from another site it is refused before it can hand out the cookie.
+        using var link = await host.SendAsync(HttpMethod.Get, $"/?t={host.Server.Token}", cookie: false,
+            edit: r => r.Headers.Add("Sec-Fetch-Site", site));
+        Assert.Equal(expected == HttpStatusCode.OK ? HttpStatusCode.SeeOther : expected, link.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.OK, link.Headers.Contains("Set-Cookie"));
     }
 }

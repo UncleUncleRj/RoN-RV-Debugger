@@ -16,7 +16,7 @@ public sealed class HostServerTests
 
         Assert.Equal(free, host.Server.Port);
         Assert.Equal($"http://127.0.0.1:{free}/", host.Server.Url);
-        Assert.Equal(HttpStatusCode.OK, await host.StatusAsync(HttpMethod.Get, "/", cookie: false));
+        Assert.Equal(HttpStatusCode.OK, await host.StatusAsync(HttpMethod.Get, "/"));
     }
 
     [Fact]
