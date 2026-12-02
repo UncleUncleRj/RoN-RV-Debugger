@@ -947,6 +947,22 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
 }
 .pl-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .pl-x:hover { color: var(--madder); background: var(--madder-soft); }
+/* Team: a stripe in the team's hue down the select's left edge, so team-mates read as a group down the table;
+   Random a faint one (the game deals it), None none */
+.pl-table { --team-1: var(--term-blue); --team-2: var(--madder); --team-3: var(--term-green); --team-4: var(--honey); }
+/* the column takes room from the name and from the rules beside the table */
+.dlg-body:has(.pl-table.has-team) { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+.pl-table.has-team td, .pl-table.has-team tbody th, .pl-table.has-team thead th { padding-left: 4px; padding-right: 4px; }
+.pl-table.has-team .pl-input { width: 7.5em; }
+.pl-teamsel { min-width: 0; width: 6.2em; padding-left: 11px; }
+.pl-teamsel, .pl-teamfix { --t: transparent; box-shadow: inset 4px 0 0 var(--t); }
+.pl-teamsel[data-team="Random"] { --t: var(--rule-hi); }
+.pl-table [data-team="1"] { --t: var(--team-1); }
+.pl-table [data-team="2"] { --t: var(--team-2); }
+.pl-table [data-team="3"] { --t: var(--team-3); }
+.pl-table [data-team="4"] { --t: var(--team-4); }
+.pl-teamfix { display: inline-block; padding: 0 0 0 11px; line-height: 30px; font-size: 14.5px; color: var(--vellum-2);
+  border-radius: 5px 0 0 5px; }
 .rule-group { min-width: 0; margin: 0; padding: 12px 0 8px; border: 0; border-bottom: 1px solid var(--rule); }
 .rule-group:last-child { border-bottom: 0; }
 .rule-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
@@ -1073,8 +1089,10 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   .pl-table td:nth-child(2) { grid-area: name; }
   .pl-table td:nth-child(3) { grid-area: nation; }
   .pl-table td:nth-child(4) { grid-area: colour; }
-  .pl-table td:nth-child(5) { grid-area: hc; }
-  .pl-table td:nth-child(6) { grid-area: del; }
+  .pl-table td.pl-hc { grid-area: hc; }
+  .pl-table td.pl-del { grid-area: del; }
+  .pl-table.has-team tr { grid-template-areas: "n name name team del" "n nation colour hc del"; }
+  .pl-table td.pl-team { grid-area: team; width: auto; }
   .pl-cpu { line-height: 30px; }
   .pl-colour { width: 100%; }
   .rule-row, .set-row, .step-facts { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }

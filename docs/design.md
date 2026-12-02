@@ -217,7 +217,9 @@ goes back to the old viewer's Talk to Agent and feed.
   - Mute (`M`) and the other shortcuts (`Space`, `-`, `=`, `T`, `F`);
   - the second-click confirmations;
   - the Online badge and its limits;
-  - the New battle and CtW windows;
+  - the New battle and CtW windows; New battle also has a Team column (a team per player in the team
+    styles, which plain autostart cannot set: the engine writes them as the match starts, `engine/README.md`
+    "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **New screens.**
   - Setup, shown on first run and again from Settings.

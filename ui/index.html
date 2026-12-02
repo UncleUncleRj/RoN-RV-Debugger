@@ -317,14 +317,15 @@
     <div class="dlg-body" id="battleBody">
       <section class="dlg-players" aria-labelledby="plHead">
         <h3 class="dlg-h" id="plHead">Players <span class="count" id="plCount"></span></h3>
-        <table class="pl-table">
+        <table class="pl-table" id="plTable">
           <thead><tr><th scope="col" class="pl-n"><span class="vh">Player</span></th><th scope="col">Name</th>
-            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col">Handicap</th>
+            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col" id="plTeamHead" hidden>Team</th>
+            <th scope="col">Handicap</th>
             <th scope="col"><span class="vh">Remove</span></th></tr></thead>
           <tbody id="plRows"></tbody>
         </table>
         <button type="button" class="btn btn-quiet btn-small" id="plAdd">Add a computer player</button>
-        <p class="dlg-note">Teams follow Teams &amp; allies. Computer players take a leader's name in the game.</p>
+        <p class="dlg-note" id="plNote">Computer players take a leader's name in the game.</p>
       </section>
       <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
     </div>

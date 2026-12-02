@@ -95,6 +95,10 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
   of `test_page_and_refusals`, which is now `test_refusals`). `test_old_page_routes_answer_404` checks
   the 404.
 - App mode: `appmode.py`, which has no upstream counterpart, and the lines marked `# app mode`. Below.
+- Battle teams (RoN-RV-Debugger only, not in rondbg): `PLAYERn_TEAM` overrides (`battle.py` `team_style`,
+  `team_overrides`, `team_pins`; `daemon.op_start`, `_match_recipe`, `_fingerprint`), `game.py` `start(teams=)`,
+  the "Battle teams" section and the `teams` export in `agent.js`, and `tests/test_teams.py` (12 tests). A
+  port of upstream's `battle.py`, `daemon.py` or `agent.js` keeps them.
 
 ### App mode
 

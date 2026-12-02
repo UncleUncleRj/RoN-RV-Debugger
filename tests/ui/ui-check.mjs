@@ -336,9 +336,39 @@ const CHECKS = {
       await p.click('#newMenu [data-new="battle"]');
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window with its players');
+      // Survival of the Fittest: everyone alone, no Team column
+      expect(await p.eval("document.querySelector('#plTeamHead').hidden && !document.querySelector('#plRows .pl-team')"),
+        'no Team column for a style without teams');
+      // Teams of 2 with four players: a Team select per row, Random by default
+      await p.eval("(() => { const s = document.querySelector('#rule-gamestyles'); s.value = 'Teams of 2';" +
+        " s.dispatchEvent(new Event('change')); })()");
+      await p.click('#plAdd');
+      await p.click('#plAdd');
+      await p.waitFor("document.querySelectorAll('#plRows .pl-teamsel').length === 4 && " +
+        "!document.querySelector('#plTeamHead').hidden", 'a Team select in each of the four rows');
+      expect(await p.eval("[...document.querySelectorAll('#plRows .pl-teamsel')].every((s) => s.value === 'Random')"),
+        'every team starts at Random');
+      await p.eval("[...document.querySelectorAll('#plRows .pl-teamsel')].forEach((s, i) => { s.value = String(i % 2 + 1);" +
+        " s.dispatchEvent(new Event('change')); })");
+      expect(await p.eval("document.querySelector('#plNote').textContent.startsWith('Pick a team')"), 'the note on teams');
       await p.shot(join(out, 'ready-1600-battle.png'));
+      // a narrow window folds each player row in two, the team beside the name
+      await p.send('Emulation.setDeviceMetricsOverride', {width: 700, height: 900, deviceScaleFactor: 1, mobile: false});
+      await sleep(300);
+      await p.shot(join(out, 'ready-700-battle.png'));
+      await p.send('Emulation.setDeviceMetricsOverride', {width: 1600, height: 900, deviceScaleFactor: 1, mobile: false});
+      await sleep(300);
+      // Barbarians: the game's own teams, read-only
+      await p.eval("(() => { const s = document.querySelector('#rule-gamestyles'); s.value = 'Barbarians at the Gates!';" +
+        " s.dispatchEvent(new Event('change')); })()");
+      expect(await p.eval("[...document.querySelectorAll('#plRows .pl-teamfix')].map((s) => s.textContent).join() === " +
+        "'1,2,2,2'"), 'Barbarians shows the agent on team 1, the computers on team 2');
+      await p.eval("(() => { const s = document.querySelector('#rule-gamestyles'); s.value = 'Teams of 2';" +
+        " s.dispatchEvent(new Event('change')); })()");
       await p.click('#battleStart');
-      await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
+      const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
+      expect(sent.body && sent.body.setup && sent.body.setup.players.map((x) => x.team).join() === '1,2,1,2',
+        'the picked teams are sent');
       await p.waitCall((c) => c.path === '/host/agent/start' && c.body && c.body.resume === false,
         'POST /host/agent/start {"resume":false}');
       await p.waitFor(`(${termText}).includes('Welcome to Claude Code')`, 'the Claude Code banner in the pane');
