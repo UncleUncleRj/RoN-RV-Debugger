@@ -18,22 +18,75 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const EDGE = process.env.RVDBG_EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const SIZES = [[1600, 900], [1100, 800]];
 const REGIONS = ['#picture', '#players', '#talk', '#feed', '#agent-pane', '#setup', '#engine-banner'];
-const MAIN = ['#picture', '#players', '#talk', '#feed', '#agent-pane'];
+const MAIN = ['#picture', '#players', '#talk', '#feed', '#agent-pane', '#tabClaude', '#tabOutput', '#paneMax'];
+// the setup screen: the panel stands on the right with Claude Code alone (no tabs to switch, no sash, no maximize)
+const SETUP_HIDDEN = ['#engine-banner', '#picture', '#talk', '#feed', '#tabOutput', '#paneSash', '#paneMax'];
 const SPEC = {
-  'first-run': {visible: ['#setup', '#agent-pane'], hidden: ['#engine-banner', '#picture', '#talk', '#feed']},
-  'setup-problems': {visible: ['#setup', '#agent-pane'], hidden: ['#engine-banner', '#picture', '#talk', '#feed']},
-  'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
-  'playing': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
-  'online': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
-  // the region check waits for the pane to open on the permission prompt (and the terminal to fit) first
-  'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner'],
+  'first-run': {visible: ['#setup', '#agent-pane'], hidden: SETUP_HIDDEN, layout: 'setup'},
+  'setup-problems': {visible: ['#setup', '#agent-pane'], hidden: SETUP_HIDDEN, layout: 'setup'},
+  'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
+  'playing': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
+  'online': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
+  // the region check waits for the panel to open on the permission prompt (and the terminal to fit) first
+  'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main',
     settle: "!document.querySelector('#agent-pane').dataset.collapsed && " +
       "document.querySelector('#agentLamp').dataset.kind === 'wait'"},
-  'engine-failed': {visible: [...MAIN, '#engine-banner'], hidden: ['#setup']},
-  'theater': {visible: ['#picture', '#players', '#talk', '#feed', '#agentChip'], hidden: ['#setup', '#engine-banner',
-    '#agent-pane']},
-  'first-agent': {visible: ['#picture', '#talk', '#feed', '#agentChip'], hidden: ['#setup', '#engine-banner',
-    '#agent-pane', '#agentBanner']},
+  'engine-failed': {visible: [...MAIN, '#engine-banner'], hidden: ['#setup'], layout: 'main'},
+  'theater': {visible: ['#picture', '#players', '#talk', '#feed', '#agentChip', '#agent-pane'],
+    hidden: ['#setup', '#engine-banner', '#paneSash', '#paneMax']},
+  'first-agent': {visible: ['#picture', '#talk', '#feed', '#agentChip', '#agent-pane'], hidden: ['#setup',
+    '#engine-banner', '#agentBanner']},
+  // the game screen for the first time: the Guide lies over it
+  'first-guide': {visible: [...MAIN, '#guide'], hidden: ['#setup', '#engine-banner'], layout: 'main',
+    settle: "!document.querySelector('#guide').hidden"},
+};
+// the Guide's frames: one per region shown, each frame and its tag inside the window, no two tags overlapping
+const GUIDE_REGIONS = ['toolbar', 'viewer', 'players', 'panel', 'talk', 'actions'];
+const guideLayout = `(() => {
+  const inside = (b) => b.left >= -1 && b.top >= -1 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1;
+  const out = {regions: [], bad: []}, tags = [];
+  for (const f of document.querySelectorAll('#guide .guide-frame')) {
+    const k = f.dataset.region, b = f.getBoundingClientRect(), t = f.querySelector('.guide-tag').getBoundingClientRect();
+    out.regions.push(k);
+    if (!inside(b)) out.bad.push(k + ' frame outside the window');
+    if (!inside(t)) out.bad.push(k + ' tag outside the window');
+    for (const [o, u] of tags) {
+      if (t.left < u.right - 1 && u.left < t.right - 1 && t.top < u.bottom - 1 && u.top < t.bottom - 1) {
+        out.bad.push(k + ' tag overlaps the ' + o + ' tag');
+      }
+    }
+    tags.push([k, t]);
+  }
+  const key = document.querySelector('#guide .guide-key').getBoundingClientRect();
+  if (!inside(key)) out.bad.push('the key outside the window');
+  for (const [o, u] of tags) {
+    if (key.left < u.right - 1 && u.left < key.right - 1 && key.top < u.bottom - 1 && u.top < key.bottom - 1) {
+      out.bad.push('the key overlaps the ' + o + ' tag');
+    }
+  }
+  return out; })()`;
+async function checkGuide(p) {
+  const g = await p.eval(guideLayout);
+  for (const k of GUIDE_REGIONS) expect(g.regions.includes(k), 'no frame for ' + k);
+  expect(!g.bad.length, g.bad.join('; '));
+}
+// where the regions sit: the panel under the game viewer and left of the agent's side, or right of the setup
+const LAYOUT = {
+  main: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const pane = r('#agent-pane'), players = r('#players'), talk = r('#talk'), desk = r('#desk'), pic = r('#picture');
+    const bad = [];
+    if (pane.top < players.bottom - 1) bad.push('the panel is not under the players');
+    if (pane.right > talk.left + 1) bad.push('the panel is not left of Talk to Agent');
+    if (Math.abs(talk.top - desk.top) > 2) bad.push('Talk to Agent is not at the top of the side');
+    if (pic.height < 200) bad.push('the picture is only ' + Math.round(pic.height) + ' px tall');
+    if (pane.bottom > desk.bottom + 1) bad.push('the panel runs past the bottom of the window');
+    return bad.join('; '); })()`,
+  setup: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const pane = r('#agent-pane'), setup = r('#setup'), desk = r('#desk');
+    const bad = [];
+    if (pane.left < setup.right - 1) bad.push('the panel is not right of the setup');
+    if (pane.height < desk.height - 2) bad.push('the panel is not full height beside the setup');
+    return bad.join('; '); })()`,
 };
 
 // ---- CDP --------------------------------------------------------------------------------------------
@@ -73,6 +126,10 @@ const KEYS = {
   Enter: {key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r'},
   Escape: {key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27},
   ' ': {key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' '},
+  '`': {key: '`', code: 'Backquote', windowsVirtualKeyCode: 192, text: '`'},
+  '?': {key: '?', code: 'Slash', windowsVirtualKeyCode: 191, text: '?'},
+  ArrowUp: {key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38},
+  ArrowDown: {key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40},
 };
 function keyFor(ch) {
   if (KEYS[ch]) return KEYS[ch];
@@ -140,6 +197,12 @@ class Page {
       modifiers & 8 && ch === 'Enter' ? {text: '\r'} : {}));
     await this.send('Input.dispatchKeyEvent', {type: 'keyUp', modifiers, key: k.key, code: k.code,
       windowsVirtualKeyCode: k.windowsVirtualKeyCode});
+  }
+  // a key with Ctrl (2), Alt (1) or Shift (8) held, as a shortcut: no text goes with it
+  async chord(ch, modifiers) {
+    const {key, code, windowsVirtualKeyCode} = keyFor(ch);
+    await this.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', modifiers, key, code, windowsVirtualKeyCode});
+    await this.send('Input.dispatchKeyEvent', {type: 'keyUp', modifiers, key, code, windowsVirtualKeyCode});
   }
   async type(text) { for (const ch of text) await this.key(ch); }
   async blur() { await this.eval('document.activeElement && document.activeElement.blur(), true'); }
@@ -248,6 +311,15 @@ const CHECKS = {
     }],
   ],
   'ready': [
+    ['with no session, Ctrl+` gives Start the keyboard, and pressed again collapses the panel', async (p) => {
+      await p.blur();
+      await p.chord('`', 2);
+      await p.waitFor("document.activeElement && document.activeElement.id === 'agentStart'", 'Start focused');
+      await p.chord('`', 2);
+      await p.waitFor("!!document.querySelector('#agent-pane').dataset.collapsed", 'the panel collapsed');
+      await p.chord('`', 2);
+      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed", 'the panel open again');
+    }],
     ['the pane offers Start', async (p) => {
       expect(await p.vis('#agentStart') === 'visible', 'Start agent is shown');
     }],
@@ -297,6 +369,84 @@ const CHECKS = {
       await p.type('hello');
       await p.key('Enter');
       await p.waitFor(`(${termText}).includes('You said: hello')`, 'the echo of the typed line');
+    }],
+    ['Ctrl+` collapses and reopens the panel, and Claude Code never gets the keys', async (p) => {
+      const sent = async () => (await p.calls()).filter((c) => c.method === 'WS' && c.body && c.body.type === 'input')
+        .length;
+      await p.eval("document.querySelector('#term textarea').focus(), true");
+      const before = await sent();
+      await p.chord('`', 2);
+      await p.waitFor("!!document.querySelector('#agent-pane').dataset.collapsed", 'the panel collapsed');
+      expect(await p.vis('#agentState') === 'visible', 'the collapsed panel still shows the state');
+      await p.chord('`', 2);
+      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed && " +
+        "document.querySelector('#term').contains(document.activeElement)", 'the panel open, Claude Code focused');
+      await sleep(300);
+      expect(await sent() === before, 'Ctrl+` reached Claude Code');
+    }],
+    ['the Game output tab shows the game\'s messages, and the tab is kept', async (p) => {
+      await p.click('#tabOutput');
+      await p.waitFor("document.querySelector('#agent-pane').dataset.tab === 'output'", 'the Game output tab');
+      expect(await p.vis('#output') === 'visible', 'the game output is shown');
+      expect(await p.vis('#term') !== 'visible', 'the terminal is hidden behind its tab');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.panelTab === 'output',
+        'PUT /host/prefs panelTab output');
+      await p.click('#tabClaude');
+      await p.waitFor("document.querySelector('#agent-pane').dataset.tab === 'claude'", 'the Claude Code tab');
+      try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
+        throw new Error('the terminal does not fit its panel (' + await p.eval(termSize) + ')');
+      }
+    }],
+    ['maximize gives the panel the game column, and restores it', async (p, out) => {
+      await p.click('#paneMax');
+      await p.waitFor("document.querySelector('#desk').dataset.panelMax === '1'", 'the panel maximized');
+      expect(await p.vis('#picture') !== 'visible', 'the picture is hidden while the panel is maximized');
+      expect(await p.eval("Math.abs(document.querySelector('#agent-pane').getBoundingClientRect().top - " +
+        "document.querySelector('#desk').getBoundingClientRect().top) < 2"), 'the panel reaches the top');
+      try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
+        throw new Error('the terminal does not fit its panel (' + await p.eval(termSize) + ')');
+      }
+      await p.shot(join(out, 'ready-1600-maximized.png'));
+      await p.click('#paneMax');
+      await p.waitFor("!document.querySelector('#desk').dataset.panelMax", 'the panel restored');
+      await p.waitFor(visible('#picture') + " && document.querySelector('#picture').getBoundingClientRect().height > 100",
+        'the picture back at its height');
+    }],
+    ['Guide lays a frame on every region, Escape closes it and ? opens it again', async (p, out) => {
+      await p.blur();
+      await p.click('#guideBtn');
+      await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open');
+      await checkGuide(p);
+      await p.shot(join(out, 'ready-1600-guide.png'));
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'guideBtn'"),
+        'the focus went back to Guide');
+      await p.blur();
+      await p.key('?');
+      await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open again on ?');
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed again');
+    }],
+    ['the sash resizes the panel and the height is kept', async (p) => {
+      const h = "document.querySelector('#agent-pane').getBoundingClientRect().height";
+      const h0 = await p.eval(h);
+      await p.eval("document.querySelector('#paneSash').focus(), true");
+      await p.chord('ArrowUp', 0);
+      await p.waitFor(`${h} > ${h0} + 8`, 'the panel taller');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body &&
+        typeof c.body.panelHeight === 'number', 'PUT /host/prefs panelHeight');
+    }],
+  ],
+  'first-guide': [
+    ['the Guide shows by itself the first time, with a frame per region, and Got it keeps it closed', async (p) => {
+      await checkGuide(p);
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'guideClose'"),
+        'Got it has the focus');
+      await p.click('#guideClose');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.guideSeen === true,
+        'PUT /host/prefs guideSeen');
     }],
   ],
   'playing': [
@@ -384,6 +534,8 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed && " +
         "document.querySelector('#agentLamp').dataset.kind === 'wait'", 'the pane open and waiting', 6000);
       expect((await p.text('#agentState')).toLowerCase().includes('permission'), 'the state names the permission');
+      expect(await p.eval("document.querySelector('#agent-pane').dataset.tab === 'claude'"),
+        'the wait switched the panel from Game output to Claude Code');
     }],
     ['typing in the pane clears the wait', async (p) => {
       await p.eval("document.querySelector('#term textarea').focus(), true");
@@ -420,7 +572,7 @@ const CHECKS = {
       await p.shot(join(out, 'theater-1600-waiting.png'));
       await p.click('#agentBannerOpen');
       await p.waitFor("!document.querySelector('#desk').dataset.theater", 'theater mode left');
-      expect(await p.vis('#agent-pane') === 'visible', 'the pane is shown');
+      expect(await p.vis('#agent-pane') === 'visible', 'the panel is shown');
       // the terminal was made while the pane was hidden: it must fit the pane once it shows
       try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
         throw new Error('the terminal does not fit its pane (' + await p.eval(termSize) + ')');
@@ -533,6 +685,10 @@ async function main() {
         for (const sel of SPEC[scenario].hidden) {
           const v = await page.vis(sel);
           if (v === 'visible') problems.push(sel + ' should be hidden');
+        }
+        if (SPEC[scenario].layout) {
+          const bad = await page.eval(LAYOUT[SPEC[scenario].layout]);
+          if (bad) problems.push(bad);
         }
         const over = await page.eval('document.documentElement.scrollWidth - window.innerWidth');
         if (over > 0) problems.push('the page scrolls sideways by ' + over + ' px');

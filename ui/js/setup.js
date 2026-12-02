@@ -197,7 +197,7 @@ export function startSetup({onFinished, onCancel}) {
     const actions = h('div', 'step-actions');
     if (S.installing) {
       state = 'running';
-      body.push(h('p', null, 'Anthropic\u2019s installer is running in the pane on the right.'));
+      body.push(h('p', null, 'Anthropic\u2019s installer is running in the panel on the right.'));
       actions.append(h('span', 'progress', 'Installing Claude Code…'));
     } else if (c && c.path) {
       state = 'done';
@@ -207,12 +207,12 @@ export function startSetup({onFinished, onCancel}) {
     } else {
       state = 'todo';
       body.push(h('p', null, 'Claude Code isn\u2019t on this PC. Install runs Anthropic\u2019s official installer ' +
-        '(irm https://claude.ai/install.ps1 | iex) in the pane on the right, then looks again.'));
+        '(irm https://claude.ai/install.ps1 | iex) in the panel on the right, then looks again.'));
       actions.append(button('setupInstall', 'Install Claude Code', 'btn-go btn-small', install, S.busy === 'claude'));
       actions.append(button('setupDetect', 'Look again', 'btn-quiet btn-small', detect, S.busy === 'claude'));
     }
     body.push(actions);
-    body.push(h('p', 'step-note', 'You sign in to Claude Code in that pane the first time the agent starts, with your ' +
+    body.push(h('p', 'step-note', 'You sign in to Claude Code in that panel the first time the agent starts, with your ' +
       'Claude plan or a Console account; RoN-RV-Debugger never sees the login. Git for Windows is optional: ' +
       'without it Claude Code uses PowerShell.'));
     const m = msgLine('claude');
@@ -256,7 +256,8 @@ export function startSetup({onFinished, onCancel}) {
   function renderDone() {
     const body = [];
     const can = gameOk() && wsOk() && !S.busy && !S.installing;
-    body.push(h('p', null, 'The window opens with the game picture and the agent\u2019s pane. The first time you ' +
+    body.push(h('p', null, 'The window opens with the game viewer, Claude Code in the panel under it, and Talk to Agent beside it; ' +
+      'its Guide shows what each part is for. The first time you ' +
       'start the agent, Claude Code asks whether you trust the workspace folder: choose \u201c1. Yes, I trust this ' +
       'folder\u201d, because its marker starts on \u201cNo, exit\u201d. Then sign in if it asks.'));
     if (can && (S.data.warm || {}).state !== 'done') {

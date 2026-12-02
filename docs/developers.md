@@ -7,7 +7,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 
 | Folder | What |
 |---|---|
-| `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal pane, setup |
+| `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
 | `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
 | `engine/` | the engine, copied from rondbg (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
@@ -167,7 +167,7 @@ the engine routes with canned data.
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
-| UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px |
+| UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
 
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
 payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
@@ -176,7 +176,7 @@ version and that frida comes from the payload, and that every engine `.py` compi
 holds exactly the folder's files with `payload.build` as the start of its SHA-256.
 
 None of the suites starts the game. Live checks with the game (setup against a real install, New battle,
-Restart, End, CtW, picture and sound, the agent pane) are done by hand on a PC with the game.
+Restart, End, CtW, picture and sound, the Claude Code panel) are done by hand on a PC with the game.
 
 ## Bringing rondbg changes into the engine
 

@@ -2,9 +2,9 @@
 
 RoN-RV-Debugger is a Windows program for playing, testing and debugging Rise of Nations: Extended Edition
 with a Claude agent beside you. The game runs hidden inside the program's window: you see its picture and
-hear its sound there, and it never takes over your screen, mouse or keyboard. Next to the picture, Claude
-Code runs in a pane. It can play the game, reproduce a problem you describe, find out what went wrong, and
-write a bug report.
+hear its sound there, and it never takes over your screen, mouse or keyboard. Under the picture, Claude
+Code runs in a panel, as a terminal does in VS Code. It can play the game, reproduce a problem you
+describe, find out what went wrong, and write a bug report.
 
 It works with the plain game and with RON Revived: the version installed through the RoN Plugin Loader
 (`plugins\RON Revived.dll`), and the older version that is a `winmm.dll` in the game folder with its
@@ -35,10 +35,12 @@ match for you.
 3. **Warm-up.** The program reads the game's symbol files to prepare its caches. This takes a moment, and
    only the first time.
 4. **Claude Code.** Setup finds Claude Code and shows its version. If it is missing, choose **Install**:
-   Anthropic's official installer runs in the program's pane, and setup looks again when it is done.
+   Anthropic's official installer runs in the panel on the right, and setup looks again when it is done.
 5. **The workspace.** Pick the folder the agent works in (`Documents\RoN-RV-Debugger` unless you choose
    another). The program writes the agent's instructions, notes and skills there.
-6. **The agent.** The main window opens. The first time the agent starts in its pane, Claude Code asks
+6. **The agent.** The main window opens, with the **Guide** over it: a frame on each part of the window
+   that says what it is for (open it again with **Guide** in the toolbar, or `?`). The first time the
+   agent starts in the panel, Claude Code asks
    whether you trust the workspace folder. Its highlighted answer is **No, exit**, which closes Claude
    Code: choose **Yes, I trust this folder** instead (arrow keys, then Enter). If Claude Code is not
    signed in yet, sign in there once. That finishes the setup.
@@ -49,7 +51,7 @@ match for you.
   - **New battle:** choose the map, the nations and the rules, as in the game's own setup screen, then
     start the battle.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick.
-- **Online games:** ask the agent, in Talk to Agent or in its pane. Steam must be running: the agent
+- **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
 - **Restart game** plays the same match again from the beginning, with the same settings, nations and
   map. **End game** stops the game, closes it and puts your game settings back. Both ask for a second
@@ -60,11 +62,17 @@ match for you.
   including reading the game's state directly. In Play-by-LMH (look, mouse, hotkeys), while a match is
   running, it only looks at the picture and uses the mouse and the hotkeys, like a person at the keyboard.
   Online matches start in Play-by-LMH. Only you can switch; the agent cannot.
-- **Talk to Agent** sends the agent a message: `Enter` sends, `Shift+Enter` starts a new line. Messages
-  are numbered, and the feed shows when the agent has read and answered each one. You can also type
-  straight into the Claude Code pane.
-- **The agent pane** starts, resumes or restarts the agent. By default the agent also starts with every
-  game (Settings can turn that off, choose the agent's model, and more).
+- **Talk to Agent** (on the right) sends the agent a message about the match: `Enter` sends,
+  `Shift+Enter` starts a new line. The agent reads it with its next command, even in the middle of a
+  move. Messages are numbered, and **Agent actions** below shows when the agent has read and answered
+  each one, with everything it did in the game.
+- **The panel** under the picture has two tabs. **Claude Code** is the agent itself: watch it work,
+  answer its questions, or type to it directly; its buttons start, resume, restart or stop it. **Game
+  output** is what the game reports: its debug messages and pop-ups. ``Ctrl+` `` opens the panel on Claude
+  Code, or collapses it from there; drag its top edge to resize it, and the button beside the arrow
+  makes it fill the left side. When Claude Code asks you something, the panel opens by itself. By
+  default the agent also starts with every game (Settings can turn that off, choose the agent's model,
+  and more).
 - **Theater** (`T`) makes the picture as large as the window allows, **Full screen** (`F`) fills the
   screen, and **Mute** (`M`) turns the game's sound off and on.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.
@@ -76,7 +84,7 @@ reach the game. You steer with the buttons, the play controls and your messages.
 
 Use one Claude agent with the program at a time. Do not open the workspace folder in another Claude Code
 window, or in an editor such as VS Code with Claude Code, while the program runs: that second session
-connects to the same game and takes the messages meant for the agent in the pane.
+connects to the same game and takes the messages meant for the agent in the panel.
 
 ## Bug reports
 

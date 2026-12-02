@@ -289,19 +289,20 @@ code, .path { font-family: var(--mono); }
 .eb-text strong { color: var(--madder); font-weight: 700; }
 .eb-more { color: var(--vellum-2); }
 
-/* ---- the desk: the game on the left, the agent on the right ------------------------------------------ */
-/* view.js sets --pic-h from the height left after the players and the game output; agent.js sets --side-w
-   from the splitter (kept in the prefs). Theater mode: the picture spans the window, capped at its height
-   (--theater-h); the players and the feeds follow below, and the agent shows as a chip on the picture. */
+/* ---- the desk: the game viewer and the panel under it on the left, the agent's side on the right ------- */
+/* view.js sets --pic-h from the height the game column has left after the players; agent.js sets --side-w
+   from the splitter and --panel-h from the panel's top edge (both kept in the prefs). Theater mode: the
+   picture spans the window, capped at its height (--theater-h); the players, Talk to Agent, the agent's
+   actions and the panel follow below, and the agent shows as a chip on the picture. */
 .desk {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9px var(--side-w);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 .game { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.splitter { grid-column: 2; grid-row: 1; position: relative; cursor: col-resize; touch-action: none; }
+.splitter { grid-column: 2; grid-row: 1 / 3; position: relative; cursor: col-resize; touch-action: none; }
 .splitter::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--rule);
   transition: background-color 0.12s ease, box-shadow 0.12s ease;
@@ -310,7 +311,7 @@ code, .path { font-family: var(--mono); }
   background: var(--verdigris); box-shadow: 0 0 0 1px var(--verdigris);
 }
 .splitter:focus-visible { outline: none; }
-.side { grid-column: 3; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.side { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 /* ---- the picture --------------------------------------------------------------------------------------- */
 .picture {
@@ -377,6 +378,13 @@ code, .path { font-family: var(--mono); }
 .agent-banner .btn { flex: none; }
 
 /* controls on the picture: theater and full screen in the corner, play and speed at the centre */
+.pic-name {
+  position: absolute; top: 10px; right: 12px; z-index: 6; pointer-events: none;
+  padding: 2px 10px 3px; font: 500 13.5px/1.3 var(--ui); color: var(--vellum-2);
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 12px;
+  transition: opacity 0.2s ease;
+}
+.picture[data-idle] .pic-name { opacity: 0.4; }
 .corner { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; gap: 6px; transition: opacity 0.2s ease; }
 .pic-btn {
   width: 30px; height: 30px; padding: 0;
@@ -611,9 +619,8 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 .pips i { width: 7px; height: 4px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--rule); }
 .pips i.on { background: var(--pip); box-shadow: none; }
 
-/* ---- feeds: the game's output on the left, the agent's actions on the right -------------------------------- */
-.output { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
-.output:not([open]) { flex: none; }
+/* ---- feeds: the game's output (the panel's second tab) and the agent's actions on the right --------------- */
+.output { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; }
 .feed { display: flex; flex-direction: column; min-height: 0; }
 .feed-head {
   margin: 0; padding: 8px 14px 6px 16px;
@@ -629,7 +636,6 @@ summary.feed-head::before {
   border-right: 1.8px solid var(--vellum-2); border-bottom: 1.8px solid var(--vellum-2);
   transform: translateY(-2px) rotate(45deg); transition: transform 0.15s;
 }
-.output:not([open]) summary.feed-head::before { transform: rotate(-45deg); }
 .empty { margin: 2px 16px 12px; color: var(--vellum-3); font-size: 14px; }
 .acts, .logs {
   list-style: none; margin: 0; padding: 0 0 8px;
@@ -697,30 +703,73 @@ summary.feed-head::before {
 .pop-text { margin: 2px 0 0; font-size: 14px; color: var(--vellum); overflow-wrap: anywhere; }
 .pop-ans { margin: 3px 0 0; font-size: 13.5px; color: var(--vellum-2); font-weight: 700; }
 
-/* ---- the agent's side: Claude Code's pane, Talk to Agent, the agent's actions ------------------------------ */
-.agent-pane { flex: 1 1 58%; min-height: 220px; display: flex; flex-direction: column; }
-.agent-pane[data-collapsed] { flex: none; min-height: 0; }
-.agent-pane[data-collapsed] .pane-body { display: none; }
+/* ---- the panel under the game viewer, as VS Code's panel sits under its editor: Claude Code, Game output ---- */
+/* Both tabs are consoles under glass, like the picture's well. The open tab runs into the panel's body; a
+   collapsed panel is its tab strip alone, which still shows the agent's lamp and state. */
+.agent-pane {
+  grid-column: 1; grid-row: 2; position: relative;
+  height: var(--panel-h, 36vh); min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--term-bg);
+  border-top: 1px solid var(--rule);
+}
+.agent-pane[data-collapsed] { height: auto; }
+.agent-pane[data-collapsed] .pane-body, .agent-pane[data-collapsed] .output { display: none; }
+.agent-pane[data-tab="output"] .pane-trust, .agent-pane[data-tab="output"] .pane-msg { display: none; }
+/* the top edge: drag it, or focus it and use the arrow keys */
+.sash { position: absolute; left: 0; right: 0; top: -5px; height: 9px; z-index: 4; cursor: row-resize; touch-action: none; }
+.sash::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: transparent;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+.sash:hover::before, .sash:focus-visible::before, .sash[data-drag]::before {
+  background: var(--verdigris); box-shadow: 0 0 0 1px var(--verdigris);
+}
+.sash:focus-visible { outline: none; }
+.agent-pane[data-collapsed] .sash { display: none; }
 .pane-head {
-  flex: none; display: flex; align-items: center; gap: 8px;
-  height: 42px; padding: 0 6px 0 14px;
+  flex: none; display: flex; align-items: stretch; gap: 12px;
+  height: 40px; padding: 0 6px 0 0;
   background: var(--leather);
   border-bottom: 1px solid var(--rule);
 }
-.agent-pane[data-collapsed] .pane-head { border-bottom-color: var(--rule); }
-.pane-title { margin: 0; font: 700 15px/1 var(--ui); white-space: nowrap; }
-.pane-state { min-width: 0; flex: 1 1 auto; font-size: 14px; color: var(--vellum-2); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; }
+.agent-pane[data-collapsed] .pane-head { border-bottom: 0; }
+.pane-tabs { flex: none; display: flex; min-width: 0; }
+.pane-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  margin: 0; padding: 0 16px; border: 0; border-right: 1px solid var(--rule-2);
+  font: inherit; color: var(--vellum-2); background: transparent; cursor: pointer; white-space: nowrap;
+}
+.pane-tab:hover { color: var(--vellum); background: var(--leather-2); }
+.pane-tab:focus-visible { outline: 2px solid var(--verdigris); outline-offset: -2px; }
+.pane-tab[aria-selected="true"] { color: var(--vellum); background: var(--term-bg); }
+.pane-tab[aria-selected="true"]::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--vellum-3);
+}
+#tabClaude[aria-selected="true"]::before { background: var(--verdigris); }
+.pane-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--term-bg);
+}
+.agent-pane[data-collapsed] .pane-tab[aria-selected="true"] { background: transparent; }
+.agent-pane[data-collapsed] .pane-tab::before, .agent-pane[data-collapsed] .pane-tab::after { display: none; }
+.pane-title { font: 700 15px/1 var(--ui); white-space: nowrap; }
+.pane-state { font-size: 14px; color: var(--vellum-2); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
 .agent-pane[data-attention] .pane-state { color: var(--honey); font-weight: 700; }
-.pane-actions { display: inline-flex; gap: 6px; flex: none; }
-.pane-toggle {
-  flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
+.pane-tab .popcount { margin-left: 0; }
+.pane-about {
+  flex: 1 1 auto; min-width: 0; margin: 0; align-self: center;
+  font-size: 13.5px; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pane-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pane-icon {
+  flex: none; align-self: center; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
   color: var(--vellum-2); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
 }
-.pane-toggle:hover { background: var(--leather-2); color: var(--vellum); }
-.pane-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+.pane-icon:hover { background: var(--leather-2); color: var(--vellum); }
+.pane-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
   stroke-linejoin: round; transition: rotate 0.15s ease; }
 .agent-pane[data-collapsed] .pane-toggle svg { rotate: 180deg; }
+#paneMax[aria-pressed="true"] .max-up, #paneMax:not([aria-pressed="true"]) .max-down { display: none; }
 .pane-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--term-bg); }
 /* a new session's first question: what to choose when Claude Code asks to trust the folder */
 .pane-trust {
@@ -759,9 +808,14 @@ summary.feed-head::before {
 .term .xterm { height: 100%; }
 .term .xterm-viewport { background-color: var(--term-bg) !important; }
 
-.talk { flex: none; padding: 10px 14px 10px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.agent-pane[data-collapsed] + .talk { border-top: 0; }
-.talk-label { display: block; margin-bottom: 6px; font: 700 15px/1.3 var(--ui); }
+.talk { flex: none; padding: 10px 14px 10px; border-bottom: 1px solid var(--rule); }
+.talk-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-bottom: 6px; }
+.talk-label { flex: none; display: block; font: 700 15px/1.3 var(--ui); }
+/* what a region is for, next to its name */
+.head-about {
+  min-width: 0; font: 400 13.5px/1.3 var(--ui); color: var(--vellum-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .talk-row { display: flex; gap: 8px; align-items: flex-end; }
 .talk textarea {
   flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: 120px; resize: none;
@@ -774,14 +828,24 @@ summary.feed-head::before {
 .talk .btn { height: 36px; }
 .talk-hint { margin: 6px 0 0; font-size: 13px; color: var(--vellum-3); }
 .talk-hint[data-kind="err"] { color: var(--madder); font-weight: 700; }
-.side > .feed { flex: 1 1 42%; min-height: 140px; }
-.agent-pane[data-collapsed] ~ .feed { flex: 1 1 auto; }
+.side > .feed { flex: 1 1 auto; min-height: 140px; }
+
+/* ---- the panel maximized: it takes the whole game column ---------------------------------------------------- */
+.desk[data-panel-max]:not([data-theater]) .game { display: none; }
+.desk[data-panel-max]:not([data-theater]) .agent-pane { grid-row: 1 / 3; height: auto; border-top: 0; }
+.desk[data-panel-max] .sash { display: none; }
 
 /* ---- setup: the first run, and again from Settings ------------------------------------------------------ */
+/* the panel stands on the right, Claude Code alone, where Anthropic's installer runs in step 3 */
 body[data-screen="setup"] .bar, body[data-screen="setup"] .engine-banner, body[data-screen="setup"] .game,
-body[data-screen="setup"] .talk, body[data-screen="setup"] .side > .feed { display: none; }
-body[data-screen="setup"] .agent-pane { flex: 1 1 auto; }
-.setup { grid-column: 1; grid-row: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+body[data-screen="setup"] .side, body[data-screen="setup"] .splitter { display: none; }
+body[data-screen="setup"] .desk { grid-template-columns: minmax(0, 1fr) 0 clamp(420px, 40vw, 640px); }
+body[data-screen="setup"] .agent-pane {
+  grid-column: 3; grid-row: 1 / 3; height: auto; border-top: 0; border-left: 1px solid var(--rule);
+}
+body[data-screen="setup"] .sash, body[data-screen="setup"] #tabOutput, body[data-screen="setup"] #paneMax,
+body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { display: none; }
+.setup { grid-column: 1; grid-row: 1 / 3; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .setup-inner { max-width: 800px; padding: 34px 40px 48px 44px; }
 .setup-intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 16px; }
 .setup-title { grid-column: 1; margin: 0; font: 500 32px/1.15 var(--display); letter-spacing: -0.005em; }
@@ -919,19 +983,49 @@ body[data-screen="setup"] .agent-pane { flex: 1 1 auto; }
 .set-act { margin: 6px 0 4px; }
 .set-buttons { clear: both; margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* ---- the Guide: a legend laid over the window, as on a map ------------------------------------------------- */
+/* Ink-dashed survey frames on every region, paper tags with the region's name (in the display face) and what
+   it is for, and the key in the corner. guide.js places the tags so none covers another or the key. */
+.guide { position: fixed; inset: 0; z-index: 90; background: rgb(22 18 14 / 0.64); animation: guide-in 0.16s ease-out; }
+@keyframes guide-in { from { opacity: 0; } }
+.guide-frame {
+  position: fixed; pointer-events: none;
+  border: 1.5px dashed rgb(236 227 210 / 0.72); border-radius: 7px;
+}
+.guide-tag {
+  position: absolute; margin: 0; width: max-content;
+  padding: 8px 13px 9px;
+  color: #231d17; background: var(--vellum);
+  border-radius: 5px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+}
+.guide-name { display: block; font: 600 18px/1.2 var(--display); }
+.guide-text { display: block; margin-top: 2px; font: 400 14.5px/1.38 var(--ui); color: #4a4036; }
+.guide-tag.is-wide { display: flex; align-items: baseline; gap: 12px; }
+.guide-tag.is-wide .guide-name { flex: none; }
+.guide-tag.is-wide .guide-text { margin-top: 0; }
+.guide-key {
+  position: fixed; right: 16px; bottom: 16px; width: min(330px, calc(100vw - 32px));
+  padding: 16px 18px 18px;
+  color: var(--vellum); background: var(--leather);
+  border: 1px solid var(--rule-hi); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+}
+.guide-title { margin: 0; font: 500 22px/1.2 var(--display); }
+.guide-lede { margin: 6px 0 14px; font-size: 14.5px; line-height: 1.4; color: var(--vellum-2); }
+
 /* ---- theater mode -------------------------------------------------------------------------------------- */
 .desk[data-theater] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: auto auto auto minmax(300px, 58dvh);
-  grid-template-areas: "pic pic" "players players" "talk output" "feed output";
+  grid-template-areas: "pic pic" "players players" "talk panel" "feed panel";
   overflow-y: auto; overscroll-behavior: contain; align-content: start;
 }
 .desk[data-theater] .game, .desk[data-theater] .side { display: contents; }
-.desk[data-theater] .splitter, .desk[data-theater] .agent-pane { display: none; }
+.desk[data-theater] .splitter, .desk[data-theater] .sash, .desk[data-theater] #paneMax { display: none; }
 .desk[data-theater] .picture { grid-area: pic; height: var(--theater-h, 56.25vw); }
 .desk[data-theater] .players { grid-area: players; }
-.desk[data-theater] .output { grid-area: output; border-left: 1px solid var(--rule); min-height: 0; }
+.desk[data-theater] .agent-pane { grid-area: panel; height: auto; min-height: 0; border-left: 1px solid var(--rule); }
+.desk[data-theater] .agent-pane[data-collapsed] { align-self: start; }
 .desk[data-theater] .talk { grid-area: talk; border-bottom: 0; }
 .desk[data-theater] .side > .feed { grid-area: feed; border-top: 1px solid var(--rule); min-height: 0; }
 
@@ -944,8 +1038,8 @@ body[data-screen="setup"] .agent-pane { flex: 1 1 auto; }
   .desk[data-theater] .game, .desk[data-theater] .side { display: block; }
   .picture, .desk[data-theater] .picture { height: auto; aspect-ratio: 16 / 9; }
   .splitter, #theater { display: none; }
-  .desk[data-theater] .agent-pane { display: flex; }
-  .agent-pane { height: 440px; }
+  .agent-pane, .desk[data-theater] .agent-pane { height: 440px; }
+  .sash, #paneMax, .pane-about { display: none; }
   .agent-pane[data-collapsed] { height: auto; }
   .tiles { flex-wrap: wrap; }
   .tile { flex: 1 1 210px; max-width: none; }
@@ -988,13 +1082,13 @@ body[data-screen="setup"] .agent-pane { flex: 1 1 auto; }
 
 @media (prefers-reduced-motion: reduce) {
   .pointer, .caption, .pic-btn, .corner, .transport, .tp-btn, summary.feed-head::before, .roster-toggle::after,
-  .newgame-menu, #newBtn svg, .pm-knob, .pane-toggle svg, .splitter::before { transition: none; }
+  .newgame-menu, #newBtn svg, .pm-knob, .pane-icon svg, .splitter::before, .sash::before { transition: none; }
   .pic-btn:active, .tp-btn:active:not(:disabled) { transform: none; }
   .snd-meter i { transition: none; height: 8px; opacity: calc(0.35 + var(--lvl, 0) * 0.65); }
   .ripple, .ripple.right { animation: fade 0.9s linear forwards; transform: none; }
   .ripple.right { transform: rotate(45deg); }
   .ripple { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
   .wheel .wheel-in, .act:first-child, .lamp[data-kind="wait"], .step[data-state="running"] .step-mark,
-  .progress::before { animation: none; }
+  .progress::before, .guide { animation: none; }
   .caption { transform: translate(-50%, 0); }
 }

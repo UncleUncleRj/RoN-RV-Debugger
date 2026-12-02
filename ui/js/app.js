@@ -1,12 +1,14 @@
 // RoN-RV-Debugger window: the wiring. It reads the host's state (/host/info, /host/settings, /host/prefs),
 // shows the setup on the first run and the game otherwise, follows the host's events (engine, setup, agent,
 // notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so.
-// The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press.
+// The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press; Ctrl+` (the
+// panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';
 import {startAgent} from './agent.js';
 import {startSetup} from './setup.js';
 import {startSettings} from './settings.js';
+import {startGuide} from './guide.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = document.querySelector('meta[name="rvdbg-mode"]');
@@ -46,6 +48,9 @@ async function main() {
     viewer,
     onClaude: (c) => { if (setup) setup.onClaude(c); },
   });
+
+  const guide = startGuide({isMainScreen: () => document.body.dataset.screen === 'main'});
+  const guideOnce = () => requestAnimationFrame(() => requestAnimationFrame(guide.showOnce));
 
   // ---- the engine: the banner when it failed, the picture's stream while it runs ----------------------------
   const banner = $('engine-banner'), bannerErr = $('engineError'), restartBtn = $('engineRestart');
@@ -95,6 +100,7 @@ async function main() {
       const s = await request('GET', '/host/settings', undefined, 10000).catch(() => null);
       if (s && s.ok && s.data) settings = s.data;
       showMain();
+      guideOnce();
     },
     onCancel: showMain,
   });
@@ -136,6 +142,7 @@ async function main() {
   await Promise.all(gates);
   await within(document.fonts.ready, 3000);
   requestAnimationFrame(() => { document.body.dataset.ready = '1'; });
+  guideOnce();
 }
 
 main().catch((e) => {

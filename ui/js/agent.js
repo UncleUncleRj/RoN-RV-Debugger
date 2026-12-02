@@ -1,10 +1,13 @@
-// RoN-RV-Debugger window: the agent pane. The person's own Claude Code runs on the host in a ConPTY; this pane
-// is its terminal (xterm.js over the WebSocket /host/term, contract C8), the session's state, and the buttons
-// that start, resume, restart and stop it, or install Claude Code.
-// A running session is never fully hidden: the pane collapses to its head, which keeps the state (working,
-// waiting for you, idle), and it opens again by itself when Claude Code waits for the person. The session's
+// RoN-RV-Debugger window: the panel under the game viewer, as VS Code's panel sits under its editor. Its
+// Claude Code tab is the person's own Claude Code, which runs on the host in a ConPTY: its terminal (xterm.js
+// over the WebSocket /host/term, contract C8), the session's state, and the buttons that start, resume, restart
+// and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups (view.js fills
+// it). The panel collapses to its tabs, resizes from its top edge, maximizes over the game column, and Ctrl+`
+// opens it on Claude Code (or collapses it from there). In setup it stands on the right, where the installer runs.
+// A running session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle),
+// and it opens again by itself, on Claude Code, when Claude Code waits for the person. The session's
 // Notification hook reports those waits to the engine, which sends them on as agent events (C4). In theater
-// mode and full screen a chip on the picture shows the state, and a wait brings up a banner that opens the pane.
+// mode and full screen a chip on the picture shows the state, and a wait brings up a banner that opens it.
 import {prefs, request, why} from './api.js';
 
 // the Notification kinds that wait for the person, and how the pane names them
@@ -22,20 +25,28 @@ const SCAN_MS = 180000;       // the screen is searched for the trust question t
 const QUICK_END_MS = 60000;   // a session ending this soon, with no hook event, may have been told No
 // what to choose at Claude Code's trust question (its marker starts on "No, exit")
 const TRUST_CHOICE = 'choose “1. Yes, I trust this folder”';
-const SIDE_MIN = 320;
-const GAME_MIN = 440;
+const SIDE_MIN = 320;          // the agent's side (Talk to Agent and its actions) keeps this width
+const GAME_MIN = 440;          // and the game column this one
+const PANEL_MIN = 150;         // the open panel keeps this height
+const PIC_MIN = 220;           // and leaves the picture this much above it, besides the Players strip
+// what each tab is for, in the panel's head
+const ABOUT = {
+  claude: 'Watch the agent work, answer its questions, or type to it directly.',
+  output: "The game's own debug messages, and the pop-ups it showed.",
+};
 
 export function startAgent({initial, viewer, onClaude}) {
   const $ = (id) => document.getElementById(id);
   const el = {
     pane: $('agent-pane'), lamp: $('agentLamp'), state: $('agentState'), toggle: $('paneToggle'), body: $('paneBody'),
-    term: $('term'), empty: $('paneEmpty'), install: $('paneInstall'), setupNote: $('paneSetup'), msg: $('agentMsg'),
+    term: $('term'), empty: $('paneEmpty'), output: $('output'), about: $('paneAbout'),
+    tabClaude: $('tabClaude'), tabOutput: $('tabOutput'), max: $('paneMax'), sash: $('paneSash'), install: $('paneInstall'), setupNote: $('paneSetup'), msg: $('agentMsg'),
     start: $('agentStart'), resume: $('agentResume'), installBtn: $('agentInstall'), detect: $('agentDetect'),
     headStart: $('headStart'), headResume: $('headResume'), restart: $('agentRestart'), stop: $('agentStop'),
     chip: $('agentChip'), chipLamp: $('chipLamp'), chipText: $('chipText'),
     banner: $('agentBanner'), bannerTitle: $('agentBannerTitle'), bannerMsg: $('agentBannerMsg'),
     bannerOpen: $('agentBannerOpen'), trust: $('agentTrust'),
-    splitter: $('splitter'), desk: $('desk'),
+    splitter: $('splitter'), desk: $('desk'), players: $('players'),
   };
   const A = {
     s: normal(initial), wait: null, lastOut: 0, output: false, needInstall: false, busy: false, inSetup: false,
@@ -150,7 +161,7 @@ export function startAgent({initial, viewer, onClaude}) {
       const ask = TRUST_RE.test(text) && (A.s.state === 'running' || A.s.state === 'starting');
       if (ask === A.trustAsk) return;
       A.trustAsk = ask;
-      if (ask && el.pane.dataset.collapsed) setCollapsed(false);
+      if (ask) reveal();
       render();
     }, 150);
   }
@@ -324,22 +335,91 @@ export function startAgent({initial, viewer, onClaude}) {
   }
   setInterval(() => { if (A.s.state === 'running' && !A.wait) render(); }, 1000);   // Working turns Idle
 
-  // ---- collapse and reopen ---------------------------------------------------------------------------------
+  // ---- the panel: collapse, tabs, maximize, Ctrl+` --------------------------------------------------------------
   function setCollapsed(on, save = true) {
+    if (on && el.desk.dataset.panelMax) setMax(false);
     if (on) el.pane.dataset.collapsed = '1'; else delete el.pane.dataset.collapsed;
     el.toggle.setAttribute('aria-expanded', on ? 'false' : 'true');
-    el.toggle.title = on ? 'Open the agent pane' : 'Collapse the agent pane';
-    el.toggle.setAttribute('aria-label', el.toggle.title);
+    el.toggle.title = on ? 'Open the panel (Ctrl+`)' : 'Collapse the panel (Ctrl+`)';
+    el.toggle.setAttribute('aria-label', on ? 'Open the panel' : 'Collapse the panel');
     if (save) prefs.set('agentCollapsed', on);
     queueFit();
     viewer.relayout();
   }
   el.toggle.addEventListener('click', () => setCollapsed(!el.pane.dataset.collapsed));
+  function setTab(tab, save = true) {
+    if (tab !== 'output') tab = 'claude';
+    el.pane.dataset.tab = tab;
+    for (const b of [el.tabClaude, el.tabOutput]) {
+      const on = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    }
+    el.body.hidden = tab !== 'claude';
+    el.output.hidden = tab !== 'output';
+    el.about.textContent = ABOUT[tab];
+    if (save) prefs.set('panelTab', tab);
+    queueFit();
+  }
+  // a tab opens a collapsed panel, as in VS Code; Claude Code's tab also takes the keyboard
+  for (const b of [el.tabClaude, el.tabOutput]) {
+    b.addEventListener('click', () => {
+      setTab(b.dataset.tab);
+      if (el.pane.dataset.collapsed) setCollapsed(false);
+      if (b.dataset.tab === 'claude' && term && !el.term.dataset.blank) term.focus();
+    });
+  }
+  el.tabClaude.parentElement.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    const next = el.pane.dataset.tab === 'claude' ? el.tabOutput : el.tabClaude;
+    setTab(next.dataset.tab);
+    next.focus();
+  });
+  function setMax(on) {
+    if (on) el.desk.dataset.panelMax = '1'; else delete el.desk.dataset.panelMax;
+    el.max.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.max.title = el.max.ariaLabel = on ? 'Restore the panel' : 'Maximize the panel';
+    if (on && el.pane.dataset.collapsed) setCollapsed(false);
+    queueFit();
+    viewer.relayout();
+  }
+  el.max.addEventListener('click', () => setMax(!el.desk.dataset.panelMax));
+  // Claude Code waits for the person, or a session starts: the panel opens on its tab
+  function reveal() {
+    if (el.pane.dataset.tab !== 'claude') setTab('claude');
+    if (el.pane.dataset.collapsed) setCollapsed(false);
+  }
+  // the keyboard goes to Claude Code, or, with no session on the screen, to the panel's first button (Start)
+  function focusClaude() {
+    if (term && !el.term.dataset.blank) { term.focus(); return; }
+    const b = [...el.body.querySelectorAll('.pane-empty:not([hidden]) button')].find((x) => !x.disabled);
+    if (b) b.focus();
+  }
   async function openPane() {
     await viewer.leaveImmersive();
-    setCollapsed(false);
-    if (term) term.focus();
+    reveal();
+    focusClaude();
   }
+  // Ctrl+` as in VS Code: open the panel on Claude Code and give it the keyboard (the terminal, or Start when no
+  // session runs); pressed again while the keyboard is in the panel, collapse it. The keys never reach the
+  // terminal (this listener runs first, in the capture phase).
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Backquote' || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (document.querySelector('dialog[open]')) return;
+    const inPanel = el.pane.contains(document.activeElement);
+    if (!A.inSetup && inPanel && !el.pane.dataset.collapsed && el.pane.dataset.tab === 'claude' &&
+        !viewer.isImmersive()) {
+      setCollapsed(true);
+      document.activeElement.blur();
+      return;
+    }
+    if (viewer.isImmersive()) { openPane(); return; }
+    reveal();
+    focusClaude();
+  }, true);
   el.chip.addEventListener('click', openPane);
   el.bannerOpen.addEventListener('click', openPane);
   // a wait for the person (C4 agent event): open the pane, or bring up the banner over the picture
@@ -355,14 +435,64 @@ export function startAgent({initial, viewer, onClaude}) {
     }
     if (!WAITS[ev.kind]) { render(); return; }
     A.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
-    if (el.pane.dataset.collapsed) setCollapsed(false);
+    reveal();
     render();
   }
 
+  // ---- the panel's height, from its top edge, kept in the prefs (0: a share of the window) ------------------------
+  const defaultHeight = () => Math.round(Math.max(PANEL_MIN, el.desk.clientHeight * 0.4));
+  const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - el.players.offsetHeight);
+  let height = Number(prefs.get('panelHeight', 0)) || 0;
+  function applyHeight(h, save) {
+    if (h !== undefined) height = Math.round(h);
+    const shown = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
+    el.desk.style.setProperty('--panel-h', shown + 'px');
+    el.sash.setAttribute('aria-valuemin', String(PANEL_MIN));
+    el.sash.setAttribute('aria-valuemax', String(Math.round(maxHeight())));
+    el.sash.setAttribute('aria-valuenow', String(shown));
+    if (save) { height = height ? shown : 0; prefs.set('panelHeight', height); }
+  }
+  el.sash.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.sash.setPointerCapture(e.pointerId);
+    el.sash.dataset.drag = '1';
+    const bottom = el.desk.getBoundingClientRect().bottom;
+    const move = (ev) => applyHeight(bottom - ev.clientY, false);
+    const up = () => {
+      delete el.sash.dataset.drag;
+      el.sash.removeEventListener('pointermove', move);
+      el.sash.removeEventListener('pointerup', up);
+      el.sash.removeEventListener('pointercancel', up);
+      applyHeight(undefined, true);
+    };
+    el.sash.addEventListener('pointermove', move);
+    el.sash.addEventListener('pointerup', up);
+    el.sash.addEventListener('pointercancel', up);
+  });
+  el.sash.addEventListener('dblclick', () => applyHeight(0, true));
+  el.sash.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 96 : 32;
+    const now = Number(el.sash.getAttribute('aria-valuenow')) || defaultHeight();
+    let h = null;
+    if (e.key === 'ArrowUp') h = now + step;            // the panel grows upwards
+    else if (e.key === 'ArrowDown') h = now - step;
+    else if (e.key === 'Home') h = maxHeight();
+    else if (e.key === 'End') h = PANEL_MIN;
+    else if (e.key === 'Enter') h = 0;
+    if (h === null) return;
+    e.preventDefault();
+    applyHeight(h, true);
+  });
+  const heightObserver = new ResizeObserver(() => applyHeight(undefined, false));
+  heightObserver.observe(el.desk);
+  heightObserver.observe(el.players);             // Hide and Show on the Players strip change the room
+
   // ---- the agent's side: its width, from the splitter, kept in the prefs ------------------------------------------
-  const defaultWidth = () => Math.round(Math.min(640, Math.max(380, window.innerWidth * 0.38)));
+  // (Talk to Agent and its actions only, since Claude Code moved into the panel: narrower than the old pane's side)
+  const defaultWidth = () => Math.round(Math.min(520, Math.max(360, window.innerWidth * 0.28)));
   const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
-  let width = Number(prefs.get('agentWidth', 0)) || defaultWidth();
+  let width = Number(prefs.get('sideWidth', 0)) || defaultWidth();
   function applyWidth(w, save) {
     width = Math.round(w);
     const shown = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), width)));
@@ -370,7 +500,7 @@ export function startAgent({initial, viewer, onClaude}) {
     el.splitter.setAttribute('aria-valuemin', String(SIDE_MIN));
     el.splitter.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
     el.splitter.setAttribute('aria-valuenow', String(shown));
-    if (save) prefs.set('agentWidth', shown);
+    if (save) prefs.set('sideWidth', shown);
   }
   el.splitter.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -423,7 +553,7 @@ export function startAgent({initial, viewer, onClaude}) {
       } else {
         A.needInstall = false;
         if (r.data && r.data.state) setState(r.data);
-        setCollapsed(false);
+        reveal();
       }
     } catch (e) {
       setMsg('Not started: ' + e.message, 'err');
@@ -475,11 +605,11 @@ export function startAgent({initial, viewer, onClaude}) {
   async function install() {
     if (A.busy) return;
     A.busy = true; render();
-    setMsg('Running Anthropic’s installer in the pane…');
+    setMsg('Running Anthropic’s installer here…');
     try {
       const r = await request('POST', '/host/setup/claude', {action: 'install'}, 20000);
       if (!r.ok) setMsg('The installer did not start: ' + why(r), 'err');
-      else setCollapsed(false);
+      else reveal();
     } catch (e) {
       setMsg('The installer did not start: ' + e.message, 'err');
     } finally {
@@ -505,12 +635,14 @@ export function startAgent({initial, viewer, onClaude}) {
   }
   function afterInstall() {
     if (A.s.exitCode === 0) detect(false);
-    else setMsg('The installer ended with code ' + A.s.exitCode + '. Its output is in the pane.', 'err');
+    else setMsg('The installer ended with code ' + A.s.exitCode + '. Its output is above.', 'err');
   }
   el.installBtn.addEventListener('click', install);
   el.detect.addEventListener('click', () => detect(false));
 
+  setTab(prefs.get('panelTab', 'claude'), false);
   setCollapsed(!!prefs.get('agentCollapsed', false), false);
+  applyHeight(undefined, false);
   render();
   makeTerm().then(connect);
 
@@ -522,7 +654,13 @@ export function startAgent({initial, viewer, onClaude}) {
     state: () => A.s,
     install,
     // app.js: the setup screen is shown (on) or the game is (off)
-    setSetup: (on) => { A.inSetup = !!on; render(); },
+    // (in setup the panel stands on the right with Claude Code alone; back on the game it is as the person left it)
+    setSetup: (on) => {
+      A.inSetup = !!on;
+      if (on) { setMax(false); setTab('claude', false); setCollapsed(false, false); }
+      else { setTab(prefs.get('panelTab', 'claude'), false); setCollapsed(!!prefs.get('agentCollapsed', false), false); }
+      render();
+    },
     // a new game from the window starts the agent too when it isn't running (the setting is checked by app.js)
     startWithGame: () => {
       if ((A.s.state === 'none' || A.s.state === 'exited') && !A.needInstall && !A.busy) start(false);

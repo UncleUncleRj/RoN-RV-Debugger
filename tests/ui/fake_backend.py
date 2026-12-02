@@ -5,7 +5,8 @@ and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and
 rondbg's viewer serves them, plus the C4 talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
-first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater or first-agent
+first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent or
+first-guide
 (default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
 later requests, so pages loaded one after another never share state.
@@ -36,7 +37,7 @@ UI_DIR = HERE.parent.parent / 'ui'
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
 STOP = threading.Event()
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater', 'first-agent')
+             'theater', 'first-agent', 'first-guide')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -326,6 +327,7 @@ class World:
         self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
         self.trust_pending = False   # the trust question is on the screen
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
+        self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
     # the scenarios
     def _scene_ready(self):
@@ -369,7 +371,7 @@ class World:
 
     def _scene_agent_waiting(self):
         self._scene_playing()
-        self.prefs = {'agentCollapsed': True}
+        self.prefs = {'agentCollapsed': True, 'panelTab': 'output'}
         self.scroll += ('\r\n\x1b[1mBash command\x1b[0m\r\n  rvdbg.cmd inbox --wait 3600\r\n'
                         'Do you want to proceed?\r\n\x1b[38;2;111;179;165m> 1. Yes\x1b[0m\r\n  2. No\r\n')
         self.agent_event = (1.0, 'permission_prompt', 'Claude needs your permission to use Bash')
@@ -383,6 +385,11 @@ class World:
         # the first agent start: in theater mode, with a workspace Claude Code has not been told to trust
         self.prefs = {'theater': True}
         self.trusted = False
+
+    def _scene_first_guide(self):
+        # the game screen for the first time after setup: the Guide shows by itself
+        self._scene_playing()
+        self.prefs = {'guideSeen': False}
 
     def _scene_engine_failed(self):
         self.engine = {'state': 'failed', 'error': 'engine exited (code 3)'}
@@ -1228,6 +1235,9 @@ def main():
     ap.add_argument('--ui', default=str(UI_DIR), help='the UI folder to serve (default: the repository\'s ui)')
     a = ap.parse_args()
     UI_DIR = Path(a.ui).resolve()
+    # a page opens its streams, events and API calls at once: Windows refuses connections past the listen
+    # queue (socketserver's default is 5), which showed as ERR_CONNECTION_REFUSED in the checks
+    ThreadingHTTPServer.request_queue_size = 128
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     srv.daemon_threads = True
     print('fake backend on http://127.0.0.1:%d/?scenario=<%s>' % (a.port, '|'.join(SCENARIOS)), flush=True)
