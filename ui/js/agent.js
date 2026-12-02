@@ -4,10 +4,12 @@
 // and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups (view.js fills
 // it). The panel collapses to its tabs, resizes from its top edge, maximizes over the game column, and Ctrl+`
 // opens it on Claude Code (or collapses it from there). In setup it stands on the right, where the installer runs.
-// A running session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle),
-// and it opens again by itself, on Claude Code, when Claude Code waits for the person. The session's
-// Notification hook reports those waits to the engine, which sends them on as agent events (C4). In theater
-// mode and full screen a chip on the picture shows the state, and a wait brings up a banner that opens it.
+// The panel starts collapsed at every program start; within a run it stays as the person leaves it. A running
+// session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle), and when
+// Claude Code waits for the person it does not open by itself but raises a honey marker on its tab strip until
+// the wait ends or the person opens it. The session's Notification hook
+// reports those waits to the engine, which sends them on as agent events (C4). In theater mode and full screen a
+// chip on the picture shows the state, and a wait brings up a banner that opens it.
 import {prefs, request, why} from './api.js';
 
 // the Notification kinds that wait for the person, and how the pane names them
@@ -161,7 +163,6 @@ export function startAgent({initial, viewer, onClaude}) {
       const ask = TRUST_RE.test(text) && (A.s.state === 'running' || A.s.state === 'starting');
       if (ask === A.trustAsk) return;
       A.trustAsk = ask;
-      if (ask) reveal();
       render();
     }, 150);
   }
@@ -284,6 +285,12 @@ export function startAgent({initial, viewer, onClaude}) {
     el.state.title = info.title || '';
     el.pane.dataset.state = s;
     if (info.lamp === 'wait') el.pane.dataset.attention = '1'; else delete el.pane.dataset.attention;
+    // the marker: a wait the person cannot see because the panel is collapsed (or hidden behind the picture)
+    const flag = info.lamp === 'wait' && (!!el.pane.dataset.collapsed || viewer.isImmersive());
+    if (flag) el.pane.dataset.flag = '1'; else delete el.pane.dataset.flag;
+    el.toggle.title = el.pane.dataset.collapsed
+      ? (flag ? 'Claude Code needs you: open the panel (Ctrl+`)' : 'Open the panel (Ctrl+`)')
+      : 'Collapse the panel (Ctrl+`)';
     // during the setup the agent cannot start yet (no workspace, no engine): the pane waits for the installer
     const showSetup = A.inSetup && !active && !A.output;
     const showInstall = !showSetup && A.needInstall && !active;
@@ -336,15 +343,18 @@ export function startAgent({initial, viewer, onClaude}) {
   setInterval(() => { if (A.s.state === 'running' && !A.wait) render(); }, 1000);   // Working turns Idle
 
   // ---- the panel: collapse, tabs, maximize, Ctrl+` --------------------------------------------------------------
+  // collapsed at every start; the person's choice holds for the rest of the run (not saved: the next start is
+  // collapsed again)
+  let keepCollapsed = true;
   function setCollapsed(on, save = true) {
     if (on && el.desk.dataset.panelMax) setMax(false);
     if (on) el.pane.dataset.collapsed = '1'; else delete el.pane.dataset.collapsed;
     el.toggle.setAttribute('aria-expanded', on ? 'false' : 'true');
-    el.toggle.title = on ? 'Open the panel (Ctrl+`)' : 'Collapse the panel (Ctrl+`)';
     el.toggle.setAttribute('aria-label', on ? 'Open the panel' : 'Collapse the panel');
-    if (save) prefs.set('agentCollapsed', on);
+    if (save) keepCollapsed = on;
     queueFit();
     viewer.relayout();
+    render();
   }
   el.toggle.addEventListener('click', () => setCollapsed(!el.pane.dataset.collapsed));
   function setTab(tab, save = true) {
@@ -385,7 +395,7 @@ export function startAgent({initial, viewer, onClaude}) {
     viewer.relayout();
   }
   el.max.addEventListener('click', () => setMax(!el.desk.dataset.panelMax));
-  // Claude Code waits for the person, or a session starts: the panel opens on its tab
+  // the person asks for Claude Code (Start, Install, Ctrl+`, the chip or the banner): the panel opens on its tab
   function reveal() {
     if (el.pane.dataset.tab !== 'claude') setTab('claude');
     if (el.pane.dataset.collapsed) setCollapsed(false);
@@ -422,7 +432,7 @@ export function startAgent({initial, viewer, onClaude}) {
   }, true);
   el.chip.addEventListener('click', openPane);
   el.bannerOpen.addEventListener('click', openPane);
-  // a wait for the person (C4 agent event): open the pane, or bring up the banner over the picture
+  // a wait for the person (C4 agent event): the marker on the collapsed panel, or the banner over the picture
   function onAgentEvent(ev) {
     if (!ev) return;
     if (typeof ev.t === 'number' && Date.now() / 1000 - ev.t > FRESH_S) return;
@@ -435,7 +445,6 @@ export function startAgent({initial, viewer, onClaude}) {
     }
     if (!WAITS[ev.kind]) { render(); return; }
     A.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
-    reveal();
     render();
   }
 
@@ -538,7 +547,7 @@ export function startAgent({initial, viewer, onClaude}) {
   applyWidth(width, false);
 
   // ---- start, resume, restart, stop, install ---------------------------------------------------------------
-  async function start(resume) {
+  async function start(resume, quiet) {
     if (A.busy) return;
     A.busy = true;
     setMsg('');
@@ -553,7 +562,7 @@ export function startAgent({initial, viewer, onClaude}) {
       } else {
         A.needInstall = false;
         if (r.data && r.data.state) setState(r.data);
-        reveal();
+        if (!quiet) reveal();
       }
     } catch (e) {
       setMsg('Not started: ' + e.message, 'err');
@@ -641,7 +650,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.detect.addEventListener('click', () => detect(false));
 
   setTab(prefs.get('panelTab', 'claude'), false);
-  setCollapsed(!!prefs.get('agentCollapsed', false), false);
+  setCollapsed(true, false);
   applyHeight(undefined, false);
   render();
   makeTerm().then(connect);
@@ -658,12 +667,12 @@ export function startAgent({initial, viewer, onClaude}) {
     setSetup: (on) => {
       A.inSetup = !!on;
       if (on) { setMax(false); setTab('claude', false); setCollapsed(false, false); }
-      else { setTab(prefs.get('panelTab', 'claude'), false); setCollapsed(!!prefs.get('agentCollapsed', false), false); }
+      else { setTab(prefs.get('panelTab', 'claude'), false); setCollapsed(keepCollapsed, false); }
       render();
     },
     // a new game from the window starts the agent too when it isn't running (the setting is checked by app.js)
     startWithGame: () => {
-      if ((A.s.state === 'none' || A.s.state === 'exited') && !A.needInstall && !A.busy) start(false);
+      if ((A.s.state === 'none' || A.s.state === 'exited') && !A.needInstall && !A.busy) start(false, true);
     },
   };
 }

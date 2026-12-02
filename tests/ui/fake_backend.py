@@ -494,6 +494,33 @@ class World:
             out.append({'n': n, 'kind': m['kind'], 'state': st})
         return out
 
+    # the toolbar's kind of game and which game (gamekind.py, mods.py)
+    def kind(self, g):
+        if not g:
+            return None
+        if self.online:
+            return {'where': 'online', 'where_label': 'Online multiplayer', 'type': 3, 'kind': 'Online game',
+                    'detail': 'Teams of 2, Standard rules, Random Land Map, Small (2/3-player)', 'options': {}}
+        if g.get('ctw'):
+            return {'where': 'single', 'where_label': 'Single player', 'type': 9, 'kind': 'Conquer the World',
+                    'detail': None, 'options': {}}
+        return {'where': 'single', 'where_label': 'Single player', 'type': 1, 'kind': 'Quick Battle',
+                'detail': 'Diplomacy, Standard rules, Random Land Map, Small (2/3-player)', 'options': {}}
+
+    def mods(self, g):
+        if not g:
+            return None
+        revived = {'file': 'RON Revived.dll', 'name': 'RON Revived', 'version': '2026.12.01',
+                   'author': 'The RON Revived team', 'description': 'A smoother camera and interface.'}
+        loader = {'file': 'shfolder.dll', 'version': '1.1.1'}
+        if self.online:
+            return {'kind': 'revived', 'label': 'RoN: Revived', 'loader': loader, 'plugins': [revived]}
+        if g.get('ctw'):
+            return {'kind': 'vanilla', 'label': 'Vanilla Rise of Nations', 'loader': None, 'plugins': []}
+        return {'kind': 'modded', 'label': 'Modded Game', 'loader': loader,
+                'plugins': [revived, {'file': 'Bigger Maps.dll', 'name': 'Bigger Maps', 'version': '0.3',
+                                      'author': None, 'description': None}]}
+
     # the engine's status snapshot (viewer.py snapshot())
     def frame_now(self):
         g = self.game
@@ -516,6 +543,7 @@ class World:
                     'audio': {'state': 'hooked', 'sample_rate': 48000, 'error': None, 'callbacks': 1234,
                               'active_cbs': 345} if g else None,
                     'players': self.players if g and g['playing'] else None,
+                    'kind': self.kind(g), 'mods': self.mods(g),
                     'streams': 1 if g else 0, 'audio_streams': 1 if g else 0, 'url': '', 't': round(time.time(), 3),
                     'busy': self.busy, 'can_restart': bool(self.last_start) and not self.online,
                     'online': self.online, 'play_mode': self.play_mode,

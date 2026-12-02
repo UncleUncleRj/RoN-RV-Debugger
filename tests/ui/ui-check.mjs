@@ -27,9 +27,9 @@ const SPEC = {
   'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
   'playing': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
   'online': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
-  // the region check waits for the panel to open on the permission prompt (and the terminal to fit) first
+  // the region check waits for the permission prompt's marker on the collapsed panel first
   'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main',
-    settle: "!document.querySelector('#agent-pane').dataset.collapsed && " +
+    settle: "!!document.querySelector('#agent-pane').dataset.flag && " +
       "document.querySelector('#agentLamp').dataset.kind === 'wait'"},
   'engine-failed': {visible: [...MAIN, '#engine-banner'], hidden: ['#setup'], layout: 'main'},
   'theater': {visible: ['#picture', '#players', '#talk', '#feed', '#agentChip', '#agent-pane'],
@@ -278,6 +278,11 @@ const CHECKS = {
       await p.waitFor("document.body.dataset.screen === 'main'", 'the main screen');
       await p.waitFor("document.querySelector('#phTitle').textContent.includes('No game running')",
         'the engine running with no game', 8000);
+      expect(!!(await p.eval("document.querySelector('#agent-pane').dataset.collapsed")),
+        'the panel starts collapsed on the game screen');
+      expect((await p.text('#agentState')) === 'Not started', 'the collapsed panel says Not started');
+      await p.click('#tabClaude');
+      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed", 'the tab opens the panel');
       expect(await p.vis('#agentStart') === 'visible', 'the pane offers Start after the setup');
       await p.shot(join(out, 'first-run-1600-finished.png'));
     }],
@@ -455,9 +460,28 @@ const CHECKS = {
       await p.waitFor(`(${said(2)}) === 'Read, no answer yet'`, '#2 Read, no answer yet');
       expect((await p.eval(said(3))) !== 'Read, no answer yet', 'a button message never reads "Read, no answer yet"');
     }],
-    ['the players strip shows four players', async (p) => {
+    ['the players strip shows four players, every seat the same width', async (p) => {
       expect(await p.eval("document.querySelectorAll('#tiles .tile:not([data-empty])').length") === 4, 'four tiles');
       expect(await p.eval("!!document.querySelector('#tiles .tile[data-you]')"), 'the agent seat is marked');
+      const widths = await p.eval("[...document.querySelectorAll('#tiles .tile')].map((t) => " +
+        "Math.round(t.getBoundingClientRect().width))");
+      expect(widths.length === 8 && widths.every((x) => Math.abs(x - widths[1]) <= 1),
+        'all eight seats one width (got ' + widths.join(', ') + ')');
+      expect((await p.text('#tiles .tile[data-empty] .tile-name')) === 'No player', 'an empty seat says No player');
+    }],
+    ['the toolbar names the kind of game and the plugins', async (p, out) => {
+      expect((await p.text('#kindWhere')) === 'Single player', 'single player');
+      expect((await p.text('#kindWhat')).startsWith('Quick Battle: Diplomacy'), 'the match and its setup');
+      expect((await p.text('#modName')) === 'Modded Game', 'two plugins read Modded Game');
+      expect((await p.text('#modCount')) === '2 plugins', 'the count');
+      await p.click('#modBtn');
+      await p.waitFor("!document.querySelector('#modPop').hidden", 'the plugin list');
+      expect(await p.eval("document.querySelectorAll('#modPopList li').length") === 2, 'two plugins listed');
+      expect((await p.text('#modPopList')).includes('Bigger Maps'), 'the second plugin named');
+      await sleep(300);
+      await p.shot(join(out, 'playing-1600-plugins.png'));
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#modPop').hidden", 'Esc closes the list');
     }],
     ['Shift+Enter keeps a new line, Enter sends', async (p) => {
       await p.eval("(() => { const t = document.querySelector('#talkText'); t.focus(); t.value = 'hold the line';" +
@@ -483,12 +507,17 @@ const CHECKS = {
       await p.waitCall((c) => c.path === '/api/control' && c.body && c.body.action === 'toggle', 'POST /api/control');
       await p.waitFor("document.querySelector('#play').dataset.state === 'paused'", 'the play button paused');
     }],
-    ['End game takes a second click', async (p) => {
+    ['End game takes a second click', async (p, out) => {
       await p.click('#end');
       expect((await p.text('#end')).includes('Click again'), 'the first click arms End game');
       expect(!(await p.calls()).some((c) => c.path === '/api/end'), 'no request on the first click');
       await p.click('#end');
       await p.waitCall((c) => c.path === '/api/end', 'POST /api/end');
+      await p.waitFor("!document.querySelector('#waitover').hidden", 'Please wait over the picture');
+      expect((await p.text('#waitWhat')) === 'Ending the game…', 'it says the game is ending');
+      await sleep(250);
+      await p.shot(join(out, 'playing-1600-wait.png'));
+      await p.waitFor("document.querySelector('#waitover').hidden", 'the overlay gone once the game ended', 8000);
     }],
     ['after Restart engine a new #1 starts unread', async (p) => {
       // the new engine numbers its messages from 1 again; the old #1 was answered
@@ -515,7 +544,10 @@ const CHECKS = {
     ['online limits: no Restart, no Start new game, LMH on', async (p) => {
       expect(await p.vis('#restart') === 'hidden', 'Restart game is hidden');
       expect(await p.vis('#newGame') === 'hidden', 'Start new game is hidden');
-      expect(await p.vis('#online') === 'visible', 'the Online badge is shown');
+      expect(await p.vis('#kind') === 'visible' &&
+        (await p.eval("document.querySelector('#kind').dataset.where")) === 'online', 'the kind says online');
+      expect((await p.text('#kindWhere')) === 'Online multiplayer', 'the kind names online multiplayer');
+      expect((await p.text('#modName')).startsWith('RoN: Revived'), 'RON Revived alone reads RoN: Revived');
       expect(await p.eval("document.querySelector('.pm-label[data-mode=\"lmh\"]').getAttribute('aria-pressed')") === 'true',
         'Play-by-LMH is on');
       expect(await p.text('#speedName') === 'Multiplayer', 'the play controls say Multiplayer');
@@ -530,12 +562,18 @@ const CHECKS = {
     }],
   ],
   'agent-waiting': [
-    ['a permission prompt opens the collapsed pane', async (p) => {
-      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed && " +
-        "document.querySelector('#agentLamp').dataset.kind === 'wait'", 'the pane open and waiting', 6000);
+    ['a permission prompt marks the collapsed panel and opens nothing', async (p, out) => {
+      await p.waitFor("!!document.querySelector('#agent-pane').dataset.flag && " +
+        "document.querySelector('#agentLamp').dataset.kind === 'wait'", 'the marker on the collapsed panel', 6000);
+      expect(!!(await p.eval("document.querySelector('#agent-pane').dataset.collapsed")), 'the panel stayed collapsed');
       expect((await p.text('#agentState')).toLowerCase().includes('permission'), 'the state names the permission');
-      expect(await p.eval("document.querySelector('#agent-pane').dataset.tab === 'claude'"),
-        'the wait switched the panel from Game output to Claude Code');
+      expect((await p.eval("getComputedStyle(document.querySelector('#tabClaude')).backgroundColor")) !==
+        'rgba(0, 0, 0, 0)', 'the Claude Code tab carries the marker');
+      await p.shot(join(out, 'agent-waiting-1600-marker.png'));
+      await p.click('#tabClaude');
+      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed && " +
+        "!document.querySelector('#agent-pane').dataset.flag", 'the panel open, the marker gone');
+      expect(await p.eval("document.querySelector('#agentLamp').dataset.kind === 'wait'"), 'still waiting once open');
     }],
     ['typing in the pane clears the wait', async (p) => {
       await p.eval("document.querySelector('#term textarea').focus(), true");

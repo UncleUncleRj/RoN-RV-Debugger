@@ -39,7 +39,11 @@ async function main() {
   const viewer = startViewer({
     onAgentEvent: (ev) => { if (agent) agent.onAgentEvent(ev); },
     // after New battle or New CtW started: the agent comes too, when Settings says so and none runs
-    onGameStarting: () => { if (agent && settings.startAgentWithGame !== false) agent.startWithGame(); },
+    // (and Please wait over the picture until the engine has the new game going)
+    onGameStarting: (kind) => {
+      viewer.holdWait(kind);
+      if (agent && settings.startAgentWithGame !== false) agent.startWithGame();
+    },
     onLayout: () => { if (agent) agent.onLayout(); },
     isMainScreen: () => document.body.dataset.screen === 'main',
   });

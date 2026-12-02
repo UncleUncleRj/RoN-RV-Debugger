@@ -145,7 +145,7 @@ the command name, `--max` and `--json` before it.
   Under the picture, a Players strip (Hide / Show, remembered) shows eight tiles, one per player number, refreshed every second: name,
   nation, human, agent or computer (the agent's seat, the local player, reads Agent), age, score, treasury and
   income, cities, military units (counted as the game's `num_military_units` counts them) and the four Library
-  lines; empty slots read N/A. In multiplayer (and any online run) the other players' tiles show only what the
+  lines; empty seats read No player and keep the same width. In multiplayer (and any online run) the other players' tiles show only what the
   game shows every player: name, nation, human, agent or computer, age (the Diplomacy window,
   `IFaceDiplo::draw_player_age`), score (the score list) and defeated; their resources, army and research stay
   private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
@@ -211,7 +211,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   frames (`TurnControl::turn_length`, +0x3C, read through `turn_control.turn_length`; 10 when unreadable),
   at most 2.5 s, then reports: `order wait: ran N of M frames (two turns)`, or `the match did not move`
   (waiting on another player). A solo turn is 1 frame; online the Atlas gives 6 to 15.
-- **The viewer** shows an Online badge, hides Restart game and Start new game (End game stays), turns the
+- **The viewer** says Online multiplayer in the status row's kind of game, hides Restart game and Start new game (End game stays), turns the
   play controls off, and
   shows the other players in the Players strip only as the game shows them to every player (above). Switching to Play-by-Wire in online mode needs a second click within 4 s
   after a warning; the switch then shows amber.

@@ -4,6 +4,7 @@
 'use strict';
 
 const IMG = 0x400000;
+const OPT_BYTES = 30;                  // GameInfo::data, uchar[0x1e]: one byte per setup option
 let BASE = null;
 let SIZE = 0;
 const keep = [];                       // NativeCallbacks and listeners that must stay alive
@@ -832,6 +833,8 @@ rpc.exports = {
     st.consoleWinPtr = va(v.console_win);
     st.pauseAddr = va(v.turn_control + cfg.off.pause);
   st.speedAddr = va(v.turn_control + cfg.off.speed);
+    st.gameTypeAddr = va(v.game_type);                        // GameIndex (gamekind.py)
+    st.optAddr = va(v.game + cfg.off.options);                // GameInfo::data: the setup's option bytes
     if (cfg.budgetMs) st.budgetMs = cfg.budgetMs;
     // RON Revived's PLAY, pressed in headless runs (headlessInputHooks); the first module is the exe
     playSetup(cfg, Process.enumerateModules()[0].path);
@@ -1022,7 +1025,14 @@ rpc.exports = {
       modal: st.modalPtr ? !st.modalPtr.readPointer().isNull() : null,
       captureDll: cap.ready ? 'loaded' : (cap.failed ? 'failed: ' + cap.failed : (cap.path ? 'waiting' : 'not built')),
       input: vi.on ? {x: vi.x, y: vi.y, posted: vi.posted, busy: !!vi.job} : null,
+      gameType: st.gameTypeAddr ? st.gameTypeAddr.readS32() : null,
+      opts: st.optAddr ? Array.from(new Uint8Array(st.optAddr.readByteArray(OPT_BYTES))) : null,
     };
+  },
+
+  modpaths() {
+    // every DLL loaded in the game, by full path: mods.py picks the plugins and the loader out of it
+    return Process.enumerateModules().map((m) => m.path);
   },
 
   watch(id, addr, len, kind, n) {

@@ -70,9 +70,14 @@ match for you.
   answer its questions, or type to it directly; its buttons start, resume, restart or stop it. **Game
   output** is what the game reports: its debug messages and pop-ups. ``Ctrl+` `` opens the panel on Claude
   Code, or collapses it from there; drag its top edge to resize it, and the button beside the arrow
-  makes it fill the left side. When Claude Code asks you something, the panel opens by itself. By
-  default the agent also starts with every game (Settings can turn that off, choose the agent's model,
-  and more).
+  makes it fill the left side. The panel starts collapsed: when Claude Code asks you something, its tab
+  turns yellow until you open it (click the tab, or ``Ctrl+` ``). By default the agent also starts with
+  every game (Settings can turn that off, choose the agent's model, and more).
+- **The status row** under the toolbar says what kind of game runs: single player or online
+  multiplayer, and which match (a Quick Battle with its game style, rules and map, a Conquer the World
+  campaign, a scenario). Beside it, **Vanilla Rise of Nations**, **RoN: Revived** or **Modded Game** says
+  which game it is, from the plugins the game loaded; click RoN: Revived or Modded Game to see the plugins.
+- While **End game**, **Restart game** or a new game is under way, *Please wait* covers the picture.
 - **Theater** (`T`) makes the picture as large as the window allows, **Full screen** (`F`) fills the
   screen, and **Mute** (`M`) turns the game's sound off and on.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.

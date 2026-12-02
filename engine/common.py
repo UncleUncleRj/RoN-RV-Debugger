@@ -76,6 +76,7 @@ AGENT_SYMBOLS = {
     'window_modal': '?modal@Window@@2PAV1@A',    # non-null while a modal window swallows input
     'system_init': '?init@System@@QAEHPADPAUHINSTANCE__@@@Z',            # loads graphics + sound; load capture DLL first
     'on_activate_app': '?OnActivateApp@SysMessageHandler@@UAEXHK@Z',     # calls soundsys->on_focus(active)
+    'game_type': '?game_type@@3W4GameIndex@@A',  # GameIndex: the mode Main::run_game_loop runs (gamekind.py)
 }
 # Console reply lines live in ConsoleWin::text, a ConsLinkList (LinkListBase of LLNode<String>):
 # (class, member) pairs whose offsets the agent needs, read from rise.pdb at start-up.

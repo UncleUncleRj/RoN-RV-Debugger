@@ -29,7 +29,6 @@ The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Impor
 
 ## UI (`ui/`)
 - **Links in the terminal do nothing** in the window, after a dialog.
-- **`idle_prompt` reopens a panel the person collapsed** every time the agent sits idle.
 - **Settings Save writes back stale folder values.**
 - **Minimising stops the game sound.**
 - **Under 900 px with theater remembered**, the chip and banner show over the picture while the panel is also open.

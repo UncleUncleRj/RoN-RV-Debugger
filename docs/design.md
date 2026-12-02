@@ -194,7 +194,8 @@ inventory is `docs/research/viewer.md` §1). The regions are below; the designer
 
 ```
 + toolbar: Start new game v . Restart . End . Wire | LMH . Mute . Screenshot . Reports . Guide .
-|          Settings; status row (game time, exe variant, speed, drawing, sound)
+|          Settings; status row (state, exe variant, kind of game, which game (mods), speed, drawing,
+|          sound)
 +---------------------------------------------+---------------------------+
 | game viewer: the picture, 16:9, play        | Talk to Agent             |
 | controls on it                              | (orders and questions     |
@@ -216,7 +217,7 @@ goes back to the old viewer's Talk to Agent and feed.
   - theater mode, and full screen (the host handles `ContainsFullScreenElementChanged`);
   - Mute (`M`) and the other shortcuts (`Space`, `-`, `=`, `T`, `F`);
   - the second-click confirmations;
-  - the Online badge and its limits;
+  - online mode and its limits (the kind of game reads Online multiplayer);
   - the New battle and CtW windows;
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **New screens.**
@@ -235,12 +236,29 @@ goes back to the old viewer's Talk to Agent and feed.
   - In setup the panel stands on the right, where the installer runs, as before. In theater mode it
     takes the old Game output place, beside Talk to Agent and the feed.
 - **A running session is never fully hidden.** The panel collapses to its tab strip, which keeps the
-  agent's state (working, waiting for you, idle). It opens again by itself, on the Claude Code tab,
-  when Claude Code waits for the person: a permission prompt, the trust prompt, the login, or input. A
+  agent's state (working, waiting for you, idle). It starts collapsed at every program start (owner,
+  2026-12-01); within a run it stays as the person leaves it. When Claude Code waits for the person (a
+  permission prompt, the trust prompt, the login, or input) it does not open by itself: the collapsed
+  strip takes a honey marker (an edge, the Claude Code tab tinted, the open arrow in honey) until the
+  person opens it or the wait ends. Only the person's own actions open it: the tab, Ctrl+`, Start,
+  Install, the chip or the banner. A start that comes with a new game leaves it collapsed. A
   `Notification` hook in the session's settings reports these. It runs the engine's Python directly
   (exec form, no shell), so it works whether Claude Code runs hooks in Git Bash or in PowerShell. In
   theater mode and full screen, an agent chip shows the state, and a wait for the person brings up a
   banner that opens Claude Code.
+- **The status row says which game and what kind** (owner, 2026-12-01).
+  - The kind of game: a chip for where it is played (Single player, Multiplayer, Online multiplayer)
+    and the match: Quick Battle, Conquer the World (or its campaign map), a scenario, a tutorial, with
+    a battle's game style, rules, map and size (`gamekind.py`: the game's `game_type` and the setup's
+    option bytes, named from the lists the game writes into autostart.ini).
+  - Which game: Vanilla Rise of Nations (no plugin loaded), RoN: Revived (RON Revived alone, with its
+    version), or Modded Game (two or more plugins, or one that is not RON Revived) with a count. RoN:
+    Revived and Modded Game open a small list of the plugins: name, version, author, description, file
+    (`mods.py`, from the DLLs the game process loaded and each plugin's `.ini`).
+- **Please wait** covers the picture while End game, Restart game, a new battle or a new campaign is
+  under way (the engine's `busy`), with a turning ring and what is happening ("Ending the game…").
+- **The Players strip has eight seats of one width**, taken or not ("No player"); they scroll sideways
+  when the window is too narrow for eight.
 - **Every part says what it is for** (owner, 2026-12-01).
   - Each region has a plain name, and its purpose is one quiet line or a tooltip away: the toolbar,
     the game viewer, the Players strip, the panel's two tabs, Talk to Agent, and Agent actions.

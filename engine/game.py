@@ -26,6 +26,7 @@ _D3DGL = {}
 FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '
                 '(in Task Manager if you cannot see its window).')
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
+MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin loader loads them at start)
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
 
@@ -123,7 +124,9 @@ class Game:
         sem = t.member('TurnControl', 'semaphore')               # BitMask<8>; its byte array holds bit 0
         off = {'frame': t.member('Game', 'frame').offset, 'playing': t.member('Game', 'playing').offset,
                'pause': sem.offset + t.member('BitMask<8>', 'ptr').offset,
-               'speed': t.member('TurnControl', 'speed').offset}           # 0 Very Slow .. 3 Fast (4 replays)
+               'speed': t.member('TurnControl', 'speed').offset,           # 0 Very Slow .. 3 Fast (4 replays)
+               # the setup's option bytes, GameInfo::data in Game::info (gamekind.py)
+               'options': t.member('Game', 'info').offset + t.member('GameInfo', 'data').offset}
         cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
         return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
                 'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
@@ -497,6 +500,16 @@ class Game:
         else:
             s['window'] = None
         return s
+
+    def mod_paths(self):
+        """The full paths of the DLLs loaded in the game process (mods.py), asked again at most every 10 s."""
+        now = time.time()
+        c = getattr(self, '_mods_cache', None)
+        if c and now - c[0] < MODS_EVERY_S:
+            return c[1]
+        paths = list(self.rpc.modpaths()) if self.rpc and self.alive() else []
+        self._mods_cache = (now, paths)
+        return paths
 
     def summary(self):
         s = self.status() or {}
