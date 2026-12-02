@@ -1436,7 +1436,10 @@ class PlayOps:
                 wait['ms'] / 1000.0) if wait['stalled'] else
                 '  order wait: ran %d of %d frames (two turns) in %d ms' % (wait['ran'], wait['frames'], wait['ms']))
         sent = [i for _j, r in results for i in (r.get('sent') or [])]
-        result = {'sent': sent, 'frame': frame, 'commands': len(results), 'verb': jobs[0]['verb']}
+        # grew: bytes each command added to the package (group 3 + 2n, or 3 for a repeat, + the command): the live
+        # check of the layout (docs/research/orders.md, Live probes)
+        result = {'sent': sent, 'frame': frame, 'commands': len(results), 'verb': jobs[0]['verb'],
+                  'grew': [r.get('grew') for _j, r in results]}
         if wait:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
