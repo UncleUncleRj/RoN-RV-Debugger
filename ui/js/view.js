@@ -42,7 +42,7 @@ export function startViewer(host) {
     transport: $('transport'), play: $('play'), slower: $('slower'), faster: $('faster'), gauge: $('gauge'),
     speedName: $('speedName'),
     battleDlg: $('battleDlg'), battleForm: $('battleForm'), battleBody: $('battleBody'), plRows: $('plRows'),
-    plCount: $('plCount'), plAdd: $('plAdd'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
+    plCount: $('plCount'), plAdd: $('plAdd'), plTable: $('plTable'), plTeamHead: $('plTeamHead'), plNote: $('plNote'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
@@ -1533,6 +1533,7 @@ export function startViewer(host) {
       tribe: cat.nations.includes(p.tribe) ? p.tribe : 'Random',
       who: isNum(p.who) && p.who >= 0 && p.who < cat.colours ? p.who : i,
       handicap: hcs.includes(p.handicap) ? p.handicap : hcs[0],
+      team: TEAM_ALL.includes(String(p.team)) ? String(p.team) : 'Random',
       name: i === 0 ? (p.name || cat.agent_name) : null}));
     const used = new Set();
     for (const p of out.players) {               // one colour each
@@ -1546,9 +1547,49 @@ export function startViewer(host) {
     const rules = (B.cat.lists.gamerules || [])[0];
     return B.setup.options.gamerules === rules;
   }
+  // Teams & allies decides the Team column (battle.team_style): 'pick' = a team per player (Random deals them as
+  // the game's setup screen does), 'fixed' = the game deals them (Barbarians), 'none' = everyone alone: no column
+  const TEAM_ALL = ['Random', '1', '2', '3', '4', 'None'];
+  function teamStyle() {
+    const ts = (B.cat.team_styles || {})[B.setup.options.gamestyles];
+    return B.setup.players.length < 2 || !ts ? {kind: 'none'} : ts;
+  }
+  function teamNote(ts) {
+    const names = 'Computer players take a leader’s name in the game.';
+    if (ts.kind === 'pick') {
+      return 'Pick a team for each player. Random lets the game deal teams out, as its own setup screen does' +
+        (ts.choices.includes('None') ? '; None leaves a player on no team. ' : '. ') + names;
+    }
+    if (ts.kind === 'fixed') return B.setup.options.gamestyles + ' sets the teams: the agent on team ' +
+      ts.fixed.agent + ', the computers on team ' + ts.fixed.computers + '. ' + names;
+    return (B.setup.players.length < 2 ? '' : 'Every player plays alone in this style. ') + names;
+  }
+  function teamCell(p, i, ts) {
+    const td = h('td', 'pl-team');
+    if (ts.kind === 'fixed') {
+      const t = ts.fixed[i === 0 ? 'agent' : 'computers'];
+      const s = h('span', 'pl-teamfix', t);
+      s.dataset.team = t;
+      s.title = 'Set by ' + B.setup.options.gamestyles;
+      td.append(s);
+      return td;
+    }
+    if (!ts.choices.includes(p.team)) p.team = 'Random';
+    const sel = h('select', 'pl-sel pl-teamsel');
+    sel.setAttribute('aria-label', 'Player ' + (i + 1) + ' team');
+    for (const v of ts.choices) sel.append(option(v, v, v === p.team));
+    sel.dataset.team = p.team;
+    sel.addEventListener('change', () => { p.team = sel.value; sel.dataset.team = p.team; });
+    td.append(sel);
+    return td;
+  }
   function renderPlayers() {
     const cat = B.cat, st = B.setup;
     const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
+    const ts = teamStyle(), withTeam = ts.kind !== 'none';
+    el.plTable.classList.toggle('has-team', withTeam);
+    el.plTeamHead.hidden = !withTeam;
+    setText(el.plNote, teamNote(ts));
     const rows = st.players.map((p, i) => {
       const tr = h('tr', i === 0 ? 'pl-agent' : null);
       const n = h('th', 'pl-n', String(i + 1));
@@ -1593,8 +1634,10 @@ export function startViewer(host) {
       }
       const tdN = h('td'); tdN.append(nation);
       const tdC = h('td'); tdC.append(colour);
-      const tdH = h('td'); tdH.append(hc);
-      tr.append(n, nameCell, tdN, tdC, tdH, del);
+      const tdH = h('td', 'pl-hc'); tdH.append(hc);
+      tr.append(n, nameCell, tdN, tdC);
+      if (withTeam) tr.append(teamCell(p, i, ts));
+      tr.append(tdH, del);
       return tr;
     });
     el.plRows.replaceChildren(...rows);
@@ -1607,7 +1650,7 @@ export function startViewer(host) {
     if (!cat || st.players.length >= cat.max_players) return;
     const used = new Set(st.players.map((p) => p.who));
     st.players.push({tribe: 'Random', who: [...Array(cat.colours).keys()].find((c) => !used.has(c)),
-      handicap: (cat.lists['PLAYER#_HANDICAP'] || ['Standard'])[0], name: null});
+      handicap: (cat.lists['PLAYER#_HANDICAP'] || ['Standard'])[0], team: 'Random', name: null});
     renderPlayers();
   });
   const GROUPS = [['game', 'Game'], ['rules', 'Rules'], ['victory', 'Victory'], ['uneven', 'Uneven teams']];
@@ -1641,6 +1684,7 @@ export function startViewer(host) {
           sel.addEventListener('change', () => {
             st.options[r.key] = sel.value;
             if (r.key === 'gamerules') { renderRules(); document.getElementById(id).focus(); }
+            if (r.key === 'gamestyles') renderPlayers();         // the Team column follows Teams & allies
           });
           row.append(lab, sel);
         }
@@ -1704,7 +1748,7 @@ export function startViewer(host) {
     const st = B.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
-      handicap: p.handicap, name: i === 0 ? p.name : undefined})), seed: st.seed || null};
+      handicap: p.handicap, team: p.team || 'Random', name: i === 0 ? p.name : undefined})), seed: st.seed || null};
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {

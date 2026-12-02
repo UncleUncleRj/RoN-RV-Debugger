@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
+from battle import TEAM_KEY, team_pins  # noqa: E402
 from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
@@ -43,6 +44,7 @@ AUTOSTART_KEYS = ('gamestyles', 'mapstyles', 'mapsizes', 'numberofplayers', 'max
 STORED_PLUS = {'endingtechs': 1}             # "the last age, stored plus one" (Atlas devtools.html)
 AGENT_NAME = 'Agent Smith'                   # player 1's name in a match rondbg starts (user, 2026-11-29)
 PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.pdb Player)
+PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 VIEWER_FILE = TMP / 'viewer.json'
 BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a New CtW Game',
                 'battle': 'Start a New Battle'}
@@ -317,6 +319,13 @@ class Daemon(PlayOps):
                 raise ValueError('--set wants key=value, got %r' % kv)
             k, v = kv.split('=', 1)
             overrides[k.strip()] = v.strip()
+        # PLAYERn_TEAM: not an autostart key (the game has none); the agent writes these teams as the match
+        # starts (battle.team_overrides, agent.js teams)
+        import battle
+        teams, overrides = battle.team_overrides(overrides)
+        if teams and not autostart:
+            raise ValueError('PLAYERn_TEAM needs an autostart match: a game started at its menus gets its teams '
+                             'from its own setup screen')
         if solo:
             # a match with no opponent: the player count is stored counted from 0 (Atlas devtools.html#autostart);
             # observed: one player plays on with no victory screen
@@ -329,7 +338,8 @@ class Daemon(PlayOps):
         self.game = self.new_game()
         s = self.game.start(autostart_on=autostart, overrides=overrides, switches=switches, steam=steam,
                             loud=loud, logs=logs, reveal=reveal, deadline=deadline, early_hooks=early, loads=loads,
-                            headless=headless, draw=draw, activation=activation, size=size, next_game=next_game)
+                            headless=headless, draw=draw, activation=activation, size=size, next_game=next_game,
+                            teams=teams)
         self.actions.bind(self.game.run)
         info = getattr(self.game, 'info', None)
         if isinstance(info, dict):
@@ -359,6 +369,11 @@ class Daemon(PlayOps):
             lines.append('visible window (--visible or --loud)')
         for hid, (fn, va, _sig, _p) in self.traced.items():
             lines.append('tracing %s from the first instruction as %s ("results" reads it)' % (fn, hid))
+        if teams:
+            name = {5: 'random', 8: 'none'}
+            lines.append('teams written as the match starts (Game::init_rules_and_teams): %s; `log --grep teams` '
+                         'shows what the game made of them' % ', '.join(
+                             'player %d %s' % (n + 1, name.get(b, 'team %d' % (b + 1))) for n, b in sorted(teams.items())))
         if self.online:
             lines.append('online mode, Play-by-LMH: Steam on; at the menus and in the lobby every command works; '
                          'in a match only look, panel, modal, keys and input (the user can switch modes in the '
@@ -462,11 +477,20 @@ class Daemon(PlayOps):
             names = lists.get('PLAYER#_TRIBE')
             if names and t < len(names) and names[t]:
                 sets['PLAYER%d_TRIBE' % n] = names[t]
+        teams = self._teams_of(g, info.addr, players)
+        if any(TEAM_KEY.match(kv.split('=', 1)[0].strip()) for kv in (self.last_start or {}).get('set') or []):
+            # a start with teams: each team as the match dealt it (a Random one stays the team it drew)
+            sets.update(team_pins(teams))
         try:
             seed = read_number(ctx, 'world.seed')
         except Exception:
             seed = None
-        return sets, {'map_seed': seed, 'tribes': tribes, 'options': list(opt)}
+        return sets, {'map_seed': seed, 'tribes': tribes, 'options': list(opt), 'teams': teams}
+
+    @staticmethod
+    def _teams_of(g, info_addr, players):
+        """Each player's team byte in the running match (Player::team: 0-3, 8 none)."""
+        return [g.read(info_addr + 0x38 + n * PLAYER_BYTES + PLAYER_TEAM, 1)[0] for n in range(min(players, 8))]
 
     def _fingerprint(self, g):
         from paths import evaluate, read_number
@@ -475,7 +499,8 @@ class Daemon(PlayOps):
         opt = g.read(info.addr + 0x18, len(AUTOSTART_KEYS))
         players = opt[AUTOSTART_KEYS.index('numberofplayers')] + 1
         tribes = [g.read(info.addr + 0x38 + n * PLAYER_BYTES + PLAYER_TRIBE, 1)[0] for n in range(min(players, 8))]
-        return {'map_seed': read_number(ctx, 'world.seed'), 'tribes': tribes, 'options': list(opt)}
+        return {'map_seed': read_number(ctx, 'world.seed'), 'tribes': tribes, 'options': list(opt),
+                'teams': self._teams_of(g, info.addr, players)}
 
     @_lifecycle
     def op_restart(self):

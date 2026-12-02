@@ -167,8 +167,21 @@ puts every rule from starting resources on back to its default except cannon tim
 (`Game::init_rules_and_teams`), so the window shows those as "Set by Standard rules". Start closes any running
 game and runs `battle` (an autostart with `-automation`, unpaused); an empty map seed draws a new one, a
 number builds that map again (and Restart game replays it). The daemon checks every value against the game's
-lists before anything starts. Autostart cannot set the teams (they follow Teams & allies), the computers'
-names (the game gives each a leader's name) or the setup screen's check boxes, so the window leaves them out.
+lists before anything starts. Autostart cannot set the computers' names (the game gives each a leader's
+name) or the setup screen's check boxes, so the window leaves them out.
+
+Teams: autostart.ini has no team key, and a match started from it alone has every player on no team in every
+Teams & allies style (`GameInfo::init` sets team 8; the setup screen, which deals the teams when the style
+changes, is skipped), so a Teams of 2 autostart played as a free-for-all. The window therefore has a Team
+column, shown by the style: Teams of 2/3/4, Team Diplomacy, Cooperative Teams, Custom Diplomacy and Custom
+Teams let each player pick 1-4 or Random (the game deals Random out by the style's team size, as its setup
+screen does), the last three also None (no team; neutral in Team Diplomacy); Barbarians at the Gates! shows
+the teams the game sets (the agent 1, the computers 2); the other styles have no column. A setup with every
+team picked and only one side is refused. The picks travel as `PLAYERn_TEAM=1-4|Random|None` (also usable
+with `start --autostart --set`): the daemon keeps them out of `autostart.ini` and agent.js writes them into
+the game's player slots on entry to `Game::init_rules_and_teams` (`Player::team`, game+0x78+n*0x8C), before
+`Game::init_teams` reads them; `log --grep teams` shows the result and `num_teams`/`num_sides`. Restart pins
+each team as the match dealt it, so a Random team stays the same.
 
 ### Talking with the agent
 

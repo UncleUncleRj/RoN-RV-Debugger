@@ -228,6 +228,21 @@ STANDARD_FIXED = ['startingresources', 'defenderresources', 'techcosts', 'reveal
                   'scores', 'popwins', 'timelimits', 'chairs', 'econwins']
 
 
+# battle.TEAM_KIND, by the place in the gamestyles list
+TEAM_KIND = ('none', 'none', 'none', 'fixed', 'pick', 'pick', 'pick', 'pick+none', 'none', 'none', 'pick',
+             'pick+none', 'pick+none')
+
+
+def team_style(lists, style):
+    names = lists['gamestyles']
+    kind = TEAM_KIND[names.index(style)] if style in names and names.index(style) < len(TEAM_KIND) else 'none'
+    if kind == 'fixed':
+        return {'kind': 'fixed', 'fixed': {'agent': '1', 'computers': '2'}}
+    if kind.startswith('pick'):
+        return {'kind': 'pick', 'choices': ['Random', '1', '2', '3', '4'] + (['None'] if kind == 'pick+none' else [])}
+    return {'kind': 'none'}
+
+
 def battle_options():
     lists = {k: v.split(',') for k, v in LISTS.items()}
     defaults = {k: v[0] for k, v in lists.items() if k != 'PLAYER#_HANDICAP'}
@@ -236,10 +251,12 @@ def battle_options():
                      'startingtowns': 'Small Town', 'startingresources': 'Standard', 'techcosts': 'Normal',
                      'revealmaps': 'Normal', 'poplimits': '200'})
     return {'lists': lists, 'defaults': defaults,
-            'players': [{'tribe': 'Americans', 'who': 0, 'handicap': 'Standard', 'name': 'Agent Smith'},
-                        {'tribe': 'Random', 'who': 1, 'handicap': 'Standard', 'name': None}],
+            'players': [{'tribe': 'Americans', 'who': 0, 'handicap': 'Standard', 'team': 'Random',
+                         'name': 'Agent Smith'},
+                        {'tribe': 'Random', 'who': 1, 'handicap': 'Standard', 'team': 'Random', 'name': None}],
             'nations': NATIONS, 'rules': [{'key': k, 'label': l, 'group': g} for k, l, g in RULES],
-            'standard_fixed': STANDARD_FIXED, 'colours': 8, 'max_players': 8, 'agent_name': 'Agent Smith'}
+            'standard_fixed': STANDARD_FIXED, 'colours': 8, 'max_players': 8, 'agent_name': 'Agent Smith',
+            'team_styles': {s: team_style(lists, s) for s in lists['gamestyles']}}
 
 
 def full_player(n, name, nation, you=False, human=False, age='Classical', age_index=1, score=1240, mult=1.0,

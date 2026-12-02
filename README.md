@@ -48,8 +48,9 @@ match for you.
 ## Everyday use
 
 - **Start new game** opens a menu (it closes a game that is running):
-  - **New battle:** choose the map, the nations and the rules, as in the game's own setup screen, then
-    start the battle.
+  - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
+    screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
+    each player, or leave it on Random and the game deals the teams.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick.
 - **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
