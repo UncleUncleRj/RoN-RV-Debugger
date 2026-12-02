@@ -28,6 +28,8 @@ from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
 from common import IMAGE_BASE, MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
+import events  # noqa: E402
+import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed,  # noqa: E402
                    decode_arg, mode_rule, refusal, trace_spec)
 from settings import Backup  # noqa: E402
@@ -94,6 +96,8 @@ class Daemon(PlayOps):
         self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
+        self._ev = None             # the agent's event hooks as last set (_events_sync)
+        self._ev_lock = threading.Lock()
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
 
     def _recover_settings(self):     # app mode
@@ -192,6 +196,10 @@ class Daemon(PlayOps):
             self.after_op(op, args, rep.get('data'), rep.get('error'), t0)
         except Exception:
             pass
+        try:
+            self._events_sync()         # a new game, a switch: the event hooks follow (no call when nothing changed)
+        except Exception:
+            pass
         if self.source in AGENT_SOURCES and op not in ('shutdown',):
             # what the user wrote in the viewer reaches the agent with whatever it does next
             unread = self.inbox.take() if op != 'inbox' else []
@@ -247,6 +255,7 @@ class Daemon(PlayOps):
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
         before, self.play_mode = self.play_mode, mode
         if mode != before:
+            self._events_sync_quiet()
             self._tell_modes('playmode', 'Switched Play to %s.' % PLAY_MODES[mode])
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
 
@@ -256,6 +265,7 @@ class Daemon(PlayOps):
             raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
         before, self.sight = self.sight, mode
         if mode != before:
+            self._events_sync_quiet()
             self._tell_modes('sight', 'Switched Sight to %s.' % SIGHT_MODES[mode])
         return {'sight': mode, 'name': SIGHT_MODES[mode]}
 
@@ -314,6 +324,10 @@ class Daemon(PlayOps):
                                             a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
         lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
+        ev = self._ev
+        if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
+            s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
+            lines.append(self._events_line(ev))
         return {'game': s, 'lines': lines}
 
     def _modes_line(self):
@@ -792,6 +806,116 @@ class Daemon(PlayOps):
                 'Pressed %s: the user set the game speed %s. Keep the speed they set: do not change it.' % (
                     'Faster' if action == 'faster' else 'Slower', where))}})
         return {'done': action, 'paused': bool(st.get('paused')), 'speed': st.get('speed')}
+
+    # -- events (events.py; the agent's Events section) ----------------------------------------------
+    events_poll_s = 0.25        # how often events --wait asks the agent for new entries
+    EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
+
+    def _events_sync(self, force=False):
+        """The agent's event hooks follow the switches: on while events may be used (Wire, or LMH + Engine), off on
+        LMH + In sight (the agent detaches them and empties its ring). On In sight the agent keeps only your events
+        and what you see, and a switch to it drops what was kept for Engine. No call to the game when nothing
+        changed; force: read your player again (events does, a new match may seat you elsewhere). -> the state."""
+        g = self.game
+        rpc = getattr(g, 'rpc', None) if g is not None else None
+        with self._ev_lock:
+            if rpc is None:
+                self._ev = None
+                return None
+            on = (self.play_mode, self.sight) != ('lmh', 'insight')
+            keep_all = self.sight == 'engine'
+            st = self._ev
+            same = st is not None and st['rpc'] is rpc and st['on'] == on and st['keep_all'] == keep_all
+            if same and (not on or (not force and (st['me'] >= 0 or
+                                                   time.time() - st['asked'] < self.EVENTS_ME_RETRY_S))):
+                return st
+            me = -1
+            if on and self._types_ready.is_set():      # never wait here for rise.pdb (every op passes by)
+                try:
+                    me = self._me(g) - 1
+                except Exception:
+                    me = -1
+            if same and me == st['me']:
+                st['asked'] = time.time()
+                return st
+            if on:
+                fns = sight.allowed_functions(getattr(g, 'sym', None) or self.sym)
+                res = rpc.events_on(True, events.hook_config(me, keep_all, fns)) or {}
+            else:
+                res = rpc.events_on(False) or {}
+            self._ev = {'rpc': rpc, 'on': on, 'keep_all': keep_all, 'me': me, 'asked': time.time(),
+                        'hooks': list(res.get('hooks') or []), 'failed': dict(res.get('failed') or {})}
+            return self._ev
+
+    def _events_sync_quiet(self):
+        try:
+            self._events_sync()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _events_line(ev):
+        if not ev['on']:
+            return 'events: hooks off (Play-by-LMH + In sight)'
+        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (Engine)' if ev['keep_all'] else
+                                             'yours and what you see (In sight)')
+        if ev['failed']:
+            line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
+        return line
+
+    def op_events(self, wait=0, max=50):
+        """What happened in the match, from engine hooks: under attack, unit trained, building finished, research
+        done, age reached, unit or building lost, converted or captured, city captured or lost, and from the
+        agent's poll: spotted, citizen idle, resources low or at the cap. One line each: frame, kind, ids, tile,
+        oldest first; each event is handed out once. On In sight only your events and what your player saw of
+        others (at the moment it happened); on Engine every player's, each line In sight would not show marked
+        [engine]. wait: block up to that many seconds for the first event that may be shown (like inbox --wait);
+        max: the newest lines kept."""
+        g = self._game()
+        st = self._events_sync(force=True)
+        most = int(max) if max else 50
+        wait_s = float(wait or 0)
+        end = time.time() + (wait_s if wait_s > 0 else 0)
+        raw, lost = [], 0
+
+        def side_now():
+            # the switches as they are now: everything drained is filtered by the side at the time it is handed out
+            insight = self.sight == 'insight' or getattr(self._tl, 'mode', 'filtered') == 'filtered'
+            st = self._ev
+            return insight, ('insight' if insight else 'engine'), (st['me'] + 1 if st and st['me'] >= 0 else None)
+        while True:
+            st = self._ev
+            if not st or not st['on']:
+                break
+            got = g.rpc.events_drain() or {}
+            raw += got.get('events') or []
+            lost += int(got.get('dropped') or 0)
+            _i, side, me = side_now()
+            if events.select(raw, me, side) or time.time() >= end or self.exiting:
+                break
+            time.sleep(self.events_poll_s)
+        self.last = time.time()
+        st = self._ev
+        insight, side, me = side_now()
+        picked = events.select(raw, me, side)
+        lines = events.format(raw, me, side, _TypeNames(self, g))
+        head = []
+        if not st or not st['on']:
+            head.append('events: the hooks are off: ' + refusal('events', self.play_mode, self.sight))
+        else:
+            if st['failed']:
+                head.append(self._events_line(st))
+            if st['me'] < 0:
+                head.append('(your player cannot be read yet: no events of yours or of what you see are shown)')
+        if lost:
+            head.append('(the event ring overflowed: some events were lost; read events more often)' if insight else
+                        '(the event ring overflowed: %d events lost; read events more often)' % lost)
+        if len(lines) > most:
+            head.append('(%d earlier event lines left out: max %d)' % (len(lines) - most, most))
+            lines = lines[-most:]
+        if not lines:
+            lines = ['no events' + (' within %g s' % wait_s if wait_s > 0 else '')]
+        return {'events': picked, 'lines': head + lines, 'dropped': bool(lost) if insight else lost}
 
     # -- talking with the user --------------------------------------------------------------------
     def op_inbox(self, wait=0, peek=False):
@@ -1322,6 +1446,15 @@ class Daemon(PlayOps):
 
 
 # -- server ---------------------------------------------------------------------------------------
+class _TypeNames:
+    """events.format's world: type names by type index, read once per game (PlayOps.type_name)."""
+    def __init__(self, d, g):
+        self.d, self.g = d, g
+
+    def type_name(self, i):
+        return self.d.type_name(self.g, i)
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         d = self.server.daemon_obj

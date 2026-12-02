@@ -175,6 +175,7 @@ function pump() {
   sendActivateOnce();
   loadCap();
   inputTick();
+  evPoll();                                          // the Events section: spotted, idle citizens, resources
   if (!st.draining && st.queue.length) {
     st.draining = true;
     const t0 = Date.now();
@@ -1098,6 +1099,7 @@ rpc.exports = {
       input: vi.on ? {x: vi.x, y: vi.y, posted: vi.posted, busy: !!vi.job} : null,
       gameType: st.gameTypeAddr ? st.gameTypeAddr.readS32() : null,
       opts: st.optAddr ? Array.from(new Uint8Array(st.optAddr.readByteArray(OPT_BYTES))) : null,
+      events: evStatus(),
     };
   },
 
@@ -1158,6 +1160,10 @@ rpc.exports = {
 
   // a New battle's teams, written as the match starts (the "Battle teams" section above)
   teams(opts) { return teamsArm(opts); },
+
+  // the Events section (Python: events.py): hooks on or off, and the ring drained
+  eventsOn(on, cfg) { return evOn(on, cfg); },
+  eventsDrain() { return evDrain(); },
 };
 
 // == tile query (job 'tile', tiles.py) ====================================================================
@@ -1315,6 +1321,393 @@ function seesQuery(a) {
   return out;
 }
 // ---- end of Sight
+
+// ---- Events (Python: events.py; docs/research/events-sight.md (b))
+// Hooks on engine functions record what happens into a ring (cfg.ring entries, Int32Array); events drains it.
+// Every hook only reads: it copies the fields it needs as the call starts (the object may be freed after) and
+// calls nothing but the named is_seen / is_now_seen functions the Sight section calls (sightAllowed), for your
+// player (cfg.me), so each entry carries what your player saw at that moment. Python passes every address.
+// Entry: kind, frame, who, id, x, y, type, a, b, seen, me (events.py FIELDS). seen: bit 0 the subject, bit 1 the
+// other object (the attacker); a hook never records an unknown answer as seen.
+// cfg.keep_all (Engine) keeps every event; without it (In sight) only yours, what you see, ages, and cities you take
+// or lose; a switch to In sight drops the entries kept for Engine and the count of those lost before it.
+// The poll (spotted, citizen idle, resources) runs from the pump, on the game thread, once per cfg.poll_frames;
+// the spotted sweep tests at most cfg.slice objects per pump pass.
+const EVF = 11;
+const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
+             cap: 10, low: 11};
+const IDS = 32768;                    // per leader: object ids as shorts (SubObjectData +0x0A)
+const ev = {on: false, cfg: null, listeners: [], hooks: [], failed: {}, ring: null, cap: 0, head: 0, n: 0,
+            dropped: 0, lastHit: null, lastSpot: null, wasSeen: null, wasIdle: null, res: null, sweep: null,
+            lastPoll: -1};
+
+function evPush(k, who, id, x, y, type, a, b, seen) {
+  let slot;
+  if (ev.n < ev.cap) { slot = (ev.head + ev.n) % ev.cap; ev.n++; } else {
+    slot = ev.head; ev.head = (ev.head + 1) % ev.cap; ev.dropped++;
+  }
+  const r = ev.ring, i = slot * EVF;
+  r[i] = k; r[i + 1] = frame(); r[i + 2] = who; r[i + 3] = id; r[i + 4] = x; r[i + 5] = y; r[i + 6] = type;
+  r[i + 7] = a; r[i + 8] = b; r[i + 9] = seen; r[i + 10] = ev.cfg.me;
+}
+
+function evEntries() {
+  const out = [];
+  for (let j = 0; j < ev.n; j++) {
+    const i = ((ev.head + j) % ev.cap) * EVF;
+    out.push(Array.from(ev.ring.subarray(i, i + EVF)));
+  }
+  return out;
+}
+
+// In sight keeps: yours, what you saw, every player's age, cities you take or lose, objects that become yours
+function evKeep(e) {
+  const me = ev.cfg.me;
+  if (me < 0 || e[10] !== me) return e[0] === EVK.tech && e[6] >= ev.cfg.age_first && e[6] <= ev.cfg.age_last;
+  if (e[0] === EVK.city) return e[7] === me || e[8] === me;
+  if (e[0] === EVK.tech) return e[2] === me || (e[6] >= ev.cfg.age_first && e[6] <= ev.cfg.age_last);
+  if (e[0] === EVK.swapped && e[7] === me) return true;
+  return e[2] === me || (e[9] & 1) !== 0;
+}
+
+function evPurge() {
+  const kept = evEntries().filter(evKeep);
+  ev.head = 0; ev.n = 0; ev.dropped = 0;
+  for (const e of kept) { ev.ring.set(e, ev.n * EVF); ev.n++; }
+}
+
+function evObjects() { return va(ev.cfg.objects_ref).readPointer(); }
+function evObj(who, id) {
+  if (!(who >= 0 && who < 8) || !(id >= 0 && id < IDS)) return null;
+  const arr = evObjects().add(0x14 + 0x1C * who).readPointer();
+  if (arr.isNull()) return null;
+  const p = arr.add(4 * id).readPointer();
+  return p.isNull() ? null : p;
+}
+function evTile(p, off) { return Math.floor(((p.add(off).readU32() ^ 0x63637) >>> 0) / 192); }
+function evType(p) {
+  const t = p.add(0x18).readPointer();
+  return t.isNull() ? -1 : t.add(4).readS32();
+}
+
+// does your player see p (id) now: 1, else 0 (unknown counts as not)
+function evSeen(p, id) {
+  const c = ev.cfg;
+  if (p === null || !(c.me >= 0 && c.me < 8)) return 0;
+  try {
+    const vt = p.readPointer();
+    if (id >= c.building_first) {
+      const f = vt.add(0x17C).readPointer();
+      if (!sightAllowed(f, c.now_fns)) return 0;
+      return (sightFn(f, ['pointer', 'int'])(p, c.me) & 0xFF) !== 0 ? 1 : 0;
+    }
+    const f = vt.add(0x48).readPointer();
+    if (!sightAllowed(f, c.seen_fns)) return 0;
+    return (sightFn(f, ['pointer', 'int', 'int'])(p, c.me, 0) & 0xFF) !== 0 ? 1 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+// an object's fields as the call starts, or null for a free slot / a dead object
+function evRead(p) {
+  if ((p.add(8).readU8() & 1) === 0) return null;
+  const who = p.add(9).readU8();
+  const id = p.add(0xA).readS16();
+  if (who > 7 || id < 0) return null;
+  return {who: who, id: id, x: evTile(p, 0x10), y: evTile(p, 0x14), type: evType(p)};
+}
+
+function evSubject(o, p) { return o.who === ev.cfg.me ? 1 : evSeen(p, o.id); }
+
+function evWanted(who, seen) { return ev.cfg.keep_all || who === ev.cfg.me || (seen & 1) !== 0; }
+
+const evHooks = {
+  // Object::take_damage: victim ECX; attacker id and player the 7th and 8th stack arguments (-1: attrition)
+  take_damage: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      if ((p.add(8).readU8() & 1) === 0) return;
+      const who = p.add(9).readU8();
+      const id = p.add(0xA).readS16();
+      if (who > 7 || id < 0) return;
+      const f = frame() + 1;
+      const k = who * IDS + (id & (IDS - 1));
+      const last = ev.lastHit[k];
+      if (last !== 0 && f >= last && f - last < ev.cfg.hit_frames) return;
+      ev.lastHit[k] = f;
+      const aid = args[6].toInt32();
+      const awho = args[7].toInt32();
+      let seen = who === ev.cfg.me ? 1 : evSeen(p, id);
+      if (!evWanted(who, seen)) return;
+      if (awho === ev.cfg.me) seen |= 2;
+      else if (awho >= 0 && awho < 8 && aid >= 0) {
+        try { if (evSeen(evObj(awho, aid), aid)) seen |= 2; } catch (e) { /* not seen */ }
+      }
+      evPush(EVK.attacked, who, id, evTile(p, 0x10), evTile(p, 0x14), evType(p), awho, aid, seen);
+    } catch (e) { /* unreadable: no entry */ }
+  }},
+  // Object::die: victim ECX (Unit::die and Wall::die jump to it)
+  die: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      const seen = evSubject(o, p);
+      if (evWanted(o.who, seen)) evPush(EVK.died, o.who, o.id, o.x, o.y, o.type, -1, -1, seen);
+    } catch (e) { /* unreadable */ }
+  }},
+  // Build::train(TypeIndex): building ECX; the new unit's id the return (-1 failed)
+  train: {
+    onEnter(args) {
+      this.evb = null;
+      if (!ev.on || frame() <= 0) return;
+      try {
+        const o = evRead(this.context.ecx);
+        if (o !== null) { o.t = args[0].toInt32(); this.evb = o; }
+      } catch (e) { /* unreadable */ }
+    },
+    onLeave(rv) {
+      const o = this.evb;
+      if (!o || !ev.on) return;
+      try {
+        const nid = rv.toInt32();
+        if (nid < 0) return;
+        let seen = o.who === ev.cfg.me ? 1 : 0;
+        let x = o.x;
+        let y = o.y;
+        try {                                        // the new unit's own tile and sight, else the building's tile
+          const p = evObj(o.who, nid);
+          if (p !== null) {
+            x = evTile(p, 0x10); y = evTile(p, 0x14);
+            if (!seen) seen = evSeen(p, nid);
+          }
+        } catch (e) { /* the building's tile; not seen */ }
+        if (evWanted(o.who, seen)) evPush(EVK.trained, o.who, nid, x, y, o.t, -1, o.id, seen);
+      } catch (e) { /* unreadable */ }
+    },
+  },
+  // Build::activate(int, int, int): arg 1 = 0 is construction complete (captures and start cities pass 1)
+  activate: {onEnter(args) {
+    if (!ev.on || frame() <= 0 || args[0].toInt32() !== 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      const seen = evSubject(o, p);
+      if (evWanted(o.who, seen)) evPush(EVK.finished, o.who, o.id, o.x, o.y, o.type, -1, -1, seen);
+    } catch (e) { /* unreadable */ }
+  }},
+  // Leader::gain_tech(TypeIndex, ...): leader ECX (its index from the leader array), the tech arg 1
+  gain_tech: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const c = ev.cfg;
+      const v = toVa(this.context.ecx);
+      if (v === null) return;
+      const off = v - c.leaders_va;
+      if (off < 0 || off % c.leader_bytes !== 0 || off / c.leader_bytes > 7) return;
+      const who = off / c.leader_bytes;
+      const t = args[0].toInt32();
+      const age = t >= c.age_first && t <= c.age_last;
+      if (c.keep_all || who === c.me || age) evPush(EVK.tech, who, -1, -1, -1, t, -1, -1, who === c.me ? 1 : 0);
+    } catch (e) { /* unreadable */ }
+  }},
+  // Cities::capture_city(capturer, the city's index in the old owner's list, old owner)
+  capture_city: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    const cap = args[0].toInt32();
+    const i = args[1].toInt32();
+    const old = args[2].toInt32();
+    if (!(old >= 0 && old < 8)) return;
+    const me = ev.cfg.me;
+    if (ev.cfg.keep_all || cap === me || old === me) evPush(EVK.city, old, i, -1, -1, -1, cap, old, 0);
+  }},
+  // Unit::swap_team / Build::swap_team(new owner): object ECX (old owner before); the new id the return
+  unit_swap: null,
+  build_swap: null,
+};
+const evSwap = {
+  onEnter(args) {
+    this.evs = null;
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      o.to = args[0].toInt32();
+      o.seen = evSubject(o, p);
+      this.evs = o;
+    } catch (e) { /* unreadable */ }
+  },
+  onLeave(rv) {
+    const o = this.evs;
+    if (!o || !ev.on) return;
+    if (evWanted(o.who, o.seen) || o.to === ev.cfg.me) {
+      evPush(EVK.swapped, o.who, o.id, o.x, o.y, o.type, o.to, rv.toInt32(), o.seen);
+    }
+  },
+};
+evHooks.unit_swap = evSwap;
+evHooks.build_swap = evSwap;
+
+function evResetPoll() {
+  ev.lastSpot = new Int32Array(8 * IDS);
+  ev.wasSeen = new Uint8Array(8 * IDS);
+  ev.wasIdle = new Uint8Array(IDS);
+  ev.res = null;
+  ev.sweep = null;
+  ev.lastPoll = -1;
+}
+
+function evOff() {
+  for (const l of ev.listeners) { try { l.detach(); } catch (e) { /* gone */ } }
+  ev.listeners = []; ev.hooks = []; ev.failed = {};
+  ev.on = false; ev.head = 0; ev.n = 0; ev.dropped = 0; ev.sweep = null;
+}
+
+function evStatus() {
+  return {on: ev.on, hooks: ev.hooks.slice(), failed: Object.assign({}, ev.failed), kept: ev.n, dropped: ev.dropped,
+          keep_all: ev.cfg ? !!ev.cfg.keep_all : null, me: ev.cfg ? ev.cfg.me : null};
+}
+
+// on: attach the hooks (once), or detach them and empty the ring. A new configuration (a switch, your player)
+// keeps the hooks; a switch to In sight drops what it would hide. A hook that cannot attach is listed in failed.
+function evOn(on, cfg) {
+  if (!on) { evOff(); return evStatus(); }
+  const fresh = !ev.on;
+  const toInsight = !fresh && ev.cfg.keep_all && !cfg.keep_all;
+  if (fresh || ev.cfg.me !== cfg.me) evResetPoll();
+  if (fresh) {
+    ev.cap = cfg.ring; ev.ring = new Int32Array(cfg.ring * EVF); ev.head = 0; ev.n = 0; ev.dropped = 0;
+    if (!ev.lastHit) ev.lastHit = new Int32Array(8 * IDS);
+  }
+  ev.cfg = cfg;
+  if (toInsight) evPurge();
+  if (fresh) {
+    for (const name of Object.keys(cfg.fns)) {
+      const cbs = evHooks[name];
+      if (!cbs) { ev.failed[name] = 'no hook of that name'; continue; }
+      try {
+        ev.listeners.push(Interceptor.attach(va(cfg.fns[name]), cbs));
+        ev.hooks.push(name);
+      } catch (e) {
+        ev.failed[name] = e.message;
+      }
+    }
+    ev.on = true;
+  }
+  return evStatus();
+}
+
+function evDrain() {
+  const out = {events: ev.on ? evEntries() : [], dropped: ev.dropped, on: ev.on};
+  ev.head = 0; ev.n = 0; ev.dropped = 0;
+  return out;
+}
+
+function evLeader(who) { return va(ev.cfg.leaders_va + who * ev.cfg.leader_bytes); }
+
+// your citizens with no order, and your resources (low, at the commerce cap)
+function evPollOwn() {
+  const c = ev.cfg;
+  const me = c.me;
+  const objs = evObjects();
+  const arr = objs.add(0x14 + 0x1C * me).readPointer();
+  const end = Math.min(objs.add(0x15C + 4 * me).readS32(), c.building_first, IDS);
+  for (let id = 0; id < end && !arr.isNull(); id++) {
+    try {
+      const p = arr.add(4 * id).readPointer();
+      if (p.isNull()) { ev.wasIdle[id] = 0; continue; }
+      const o = evRead(p);
+      if (o === null || o.who !== me || o.type < c.citizen_first || o.type > c.citizen_last) {
+        ev.wasIdle[id] = 0;
+        continue;
+      }
+      const idle = p.add(c.idle_off).readPointer().isNull();
+      if (idle && !ev.wasIdle[id]) evPush(EVK.idle, me, id, o.x, o.y, o.type, -1, -1, 1);
+      ev.wasIdle[id] = idle ? 1 : 0;
+    } catch (e) { ev.wasIdle[id] = 0; }
+  }
+  try {
+    const blk = evLeader(me).add(c.leader_block).readPointer();
+    if (blk.isNull()) return;
+    const first = ev.res === null;
+    if (first) ev.res = {armed: [], cap: []};
+    for (let r = 0; r < 6; r++) {
+      const amount = (blk.add(4 * r).readU32() ^ c.treasury_key) | 0;
+      const atCap = ((blk.add(c.cap_off + 4 * r).readU32() ^ c.cap_key) >>> 0) !== 0;
+      if (first) { ev.res.armed[r] = amount >= c.rearm; ev.res.cap[r] = false; }
+      if (atCap && !ev.res.cap[r]) evPush(EVK.cap, me, -1, -1, -1, -1, r, amount, 1);
+      ev.res.cap[r] = atCap;
+      if (amount < c.low && ev.res.armed[r]) {
+        evPush(EVK.low, me, -1, -1, -1, -1, r, amount, 1);
+        ev.res.armed[r] = false;
+      }
+      if (amount >= c.rearm) ev.res.armed[r] = true;
+    }
+  } catch (e) { /* unreadable */ }
+}
+
+// one slice of the spotted sweep: other players' objects (not those whose sight you share) that came into sight
+function evSweepSlice() {
+  const c = ev.cfg;
+  const s = ev.sweep;
+  const f = frame() + 1;
+  let budget = c.slice;
+  while (budget > 0) {
+    if (s.who > 7) { s.done = true; return; }
+    if (s.ids === null) {
+      try {
+        const lead = evLeader(s.who);
+        const skip = s.who === c.me || (lead.readU32() & 1) === 0 || ((s.allies >> s.who) & 1) !== 0;
+        if (skip) { s.who++; continue; }
+        const objs = evObjects();
+        s.arr = objs.add(0x14 + 0x1C * s.who).readPointer();
+        s.uEnd = Math.min(objs.add(0x15C + 4 * s.who).readS32(), c.building_first);
+        s.bEnd = Math.min(objs.add(0x184 + 4 * s.who).readS32(), IDS);
+        s.ids = 0;
+      } catch (e) { s.who++; s.ids = null; continue; }
+      if (s.arr.isNull()) { s.who++; s.ids = null; continue; }
+    }
+    if (s.ids < c.building_first && s.ids >= s.uEnd) s.ids = c.building_first;
+    if (s.ids >= s.bEnd) { s.who++; s.ids = null; continue; }
+    const id = s.ids++;
+    budget--;
+    const k = s.who * IDS + id;
+    try {
+      const p = s.arr.add(4 * id).readPointer();
+      const o = p.isNull() ? null : evRead(p);
+      if (o === null || o.who !== s.who) { ev.wasSeen[k] = 0; continue; }
+      const seen = evSeen(p, id) === 1;
+      if (seen && !ev.wasSeen[k] && (ev.lastSpot[k] === 0 || f - ev.lastSpot[k] >= c.spot_frames)) {
+        ev.lastSpot[k] = f;
+        evPush(EVK.spotted, s.who, id, o.x, o.y, o.type, -1, -1, 1);
+      }
+      ev.wasSeen[k] = seen ? 1 : 0;
+    } catch (e) { ev.wasSeen[k] = 0; }
+  }
+}
+
+// from the pump: a sweep in slices, a new one (and your own poll) once per poll_frames of game time
+function evPoll() {
+  if (!ev.on || !ev.cfg || !(ev.cfg.me >= 0 && ev.cfg.me < 8)) return;
+  try {
+    const f = frame();
+    if (f <= 0 || !playing()) return;
+    if (ev.sweep === null || ev.sweep.done) {
+      if (ev.lastPoll >= 0 && f >= ev.lastPoll && f - ev.lastPoll < ev.cfg.poll_frames) return;
+      ev.lastPoll = f;
+      evPollOwn();
+      ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false,
+                  allies: evLeader(ev.cfg.me).add(ev.cfg.ally_mask).readU8()};
+    }
+    evSweepSlice();
+  } catch (e) { ev.sweep = null; }
+}
+// ---- end of Events
 
 // ---- Orders (Play-by-Wire; Python: orders.py, docs/research/orders.md)
 // One order = one player command, made as a click makes it but without the selection: a Group of our own (0x9D4

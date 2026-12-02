@@ -209,6 +209,9 @@ def build_parser():
     a.add_argument('--jump', action='store_true', help='jump instead of panning')
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
+    a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
+                                      'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
+    a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
     a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
@@ -405,6 +408,8 @@ def to_request(ns):
         return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
     if c == 'inbox':
         return 'inbox', {'wait': ns.wait, 'peek': ns.peek}, ns.wait + 30
+    if c == 'events':
+        return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
     if c == 'keys':

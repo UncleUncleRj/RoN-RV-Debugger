@@ -142,8 +142,9 @@ def mode_rule(op, args, play, sight):
     return cells[i]
 
 
-# the 'filtered' ops whose In sight filter is built (sight.py; PlayOps reads self._tl.mode): they run on In sight
-FILTER_BUILT = {'state', 'units', 'seen', 'tile'}
+# the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
+# sight
+FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events'}
 
 # the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
 # within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.

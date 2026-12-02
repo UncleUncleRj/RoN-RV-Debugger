@@ -453,17 +453,13 @@ class ReadersTest(unittest.TestCase):
 
 
 class SwitchTest(unittest.TestCase):
-    def test_filtered_reads_run_and_events_still_refused(self):
+    def test_filtered_reads_run(self):
         from rules import FILTER_BUILT
-        self.assertEqual(FILTER_BUILT, {'state', 'units', 'seen', 'tile'})
+        self.assertEqual(FILTER_BUILT, {'state', 'units', 'seen', 'tile', 'events'})    # events: test_events.py
         d = daemon(FakeGame())
         self.addCleanup(lambda: [p.stop() for p in d._patches])
         rep = d.handle({'op': 'state'})
         self.assertTrue(rep['ok'], rep.get('error'))
-        d.op_events = lambda **kw: {'lines': []}              # Task 7 builds it: until then In sight refuses it
-        rep = d.handle({'op': 'events'})
-        self.assertFalse(rep['ok'])
-        self.assertIn('not filtered yet', rep['error'])
 
     def test_lmh_insight_still_refuses_reads(self):
         d = daemon(FakeGame(), play_mode='lmh')
