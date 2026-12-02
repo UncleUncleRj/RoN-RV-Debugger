@@ -95,6 +95,10 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
   of `test_page_and_refusals`, which is now `test_refusals`). `test_old_page_routes_answer_404` checks
   the 404.
 - App mode: `appmode.py`, which has no upstream counterpart, and the lines marked `# app mode`. Below.
+- The tile query, which has no upstream counterpart: `tiles.py`, `tests/test_tiles.py` (16 tests),
+  `PlayOps.build_type_index` and `PlayOps.op_tile` in `play.py`, the `tile` entries in `rondbg.py` and
+  `mcp_tools.py`, and in `agent.js` the `tile` branch of `runJob` and the section at the end of the file
+  (README.md, Tile query). An upstream change near those places keeps them.
 
 ### App mode
 

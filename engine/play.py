@@ -1010,6 +1010,107 @@ class PlayOps:
             lines += units.group_lines(us, int(max))
         return {'units': data, 'me': me, 'lines': lines}
 
+    # -- one map tile in text (tiles.py) ------------------------------------------------------------
+    def build_type_index(self, g, name):
+        """A building type's index (0x19E..0x21E) from its shown or internal name, or a number."""
+        import tiles
+        s = str(name).strip()
+        if re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)', s):
+            i = int(s, 0)
+            if not tiles.BUILD_FIRST <= i <= tiles.BUILD_LAST:
+                raise ValueError('type %s is not a building type (0x%X..0x%X)' % (s, tiles.BUILD_FIRST, tiles.BUILD_LAST))
+            return i
+        rows = []
+        for i in range(tiles.BUILD_FIRST, tiles.BUILD_LAST + 1):
+            names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
+            rows.append((i, names))
+        want = s.lower()
+        exact = [i for i, ns in rows if any(n.lower() == want for n in ns)]
+        if exact:
+            return exact[0]
+        part = [(i, ns) for i, ns in rows if any(want in n.lower() for n in ns)]
+        if len(part) == 1:
+            return part[0][0]
+        if not part:
+            raise ValueError('no building type named %r' % s)
+        raise ValueError('%r names %d building types: %s' % (s, len(part), ', '.join(
+            sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def op_tile(self, x=None, y=None, px=None, py=None, build=None, who=None):
+        """What is on one map tile, from the game's own grids: terrain (land class, water), the territory owner,
+        the city it belongs to, the objects covering it, free or not, and with build= whether that building could
+        be placed there for who (default you) and the game's reason when not (BuildTypeData::blocked_site, the
+        placement ghost's check). The tile: x, y in tiles; or px, py in game client pixels through the game's
+        own mouse picking; default the virtual cursor. Reads hidden state (Play-by-Wire only in a match)."""
+        import tiles
+        from paths import string_text
+        g = self._game()
+        ctx = g.ctx()
+        if (x is None) != (y is None) or (px is None) != (py is None):
+            raise ValueError('give both x and y (tiles) or both px and py (pixels)')
+        r = tiles.Reader(g.read, g.base)
+        w = tiles.world_info(r)
+        if not w['wdata'] or not w['tmask'] or w['tiles_x'] <= 0:
+            raise RuntimeError('there is no map yet (no match is loaded)')
+        me = self._me(g)
+        player = int(who) if who is not None else me
+        args = {'console_ref': tiles.CONSOLE_REF, 'terrain_ref': tiles.TERRAIN_REF, 'cursor_off': tiles.CURSOR_OFF,
+                'fn': tiles.FN, 'leaders_va': tiles.LEADERS_VA, 'leader_bytes': tiles.LEADER_BYTES,
+                'city_mark_off': tiles.LEAD_CITY_MARK, 'cities_va': tiles.CITIES_VA,
+                'buildtypes_ref': tiles.BUILDTYPES_REF, 'find_scratch': tiles.OBJECTS_VA + 0x1FC,
+                'tiles_x': w['tiles_x'], 'tiles_y': w['tiles_y'], 'who': player - 1}
+        if x is not None:
+            args.update(tx=int(x), ty=int(y))
+            source = None
+        elif px is not None:
+            args.update(px=int(px), py=int(py))
+            source = 'under pixel (%d, %d)' % (int(px), int(py))
+        else:
+            args['cursor'] = True
+            source = 'under the virtual cursor'
+        btype = None
+        if build is not None:
+            btype = self.build_type_index(g, build)
+            args['build'] = btype
+        res = g.job('tile', args, 10000)
+        if x is not None:
+            tx, ty = int(x), int(y)
+        else:
+            tx, ty = tiles.tile_of(res['wx']), tiles.tile_of(res['wy'])
+            if res.get('from_game_cursor'):
+                source = "under the game's own cursor (its last mouse move; no virtual cursor in this run)"
+            elif source == 'under the virtual cursor':
+                source = 'under the virtual cursor (%d, %d)' % (res['px'], res['py'])
+        names = {}
+        for p in (self.players(g) or []):
+            names[p['player']] = p.get('name') or p.get('nation')
+        cache = {}
+
+        def type_name(ptype):
+            if ptype not in cache:
+                try:
+                    cache[ptype] = (string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME)
+                                    or '?')
+                except Exception:
+                    cache[ptype] = '?'
+            return cache[ptype]
+        info = tiles.read_tile(r, tx, ty, type_name, lambda a: string_text(ctx, a, 60), res.get('cities'))
+        placement = None
+        if btype is not None:
+            placement = {'type': self.type_name(g, btype) or 'type 0x%X' % btype, 'type_index': btype,
+                         'who': player - 1, 'code': res['blocked'], 'reason': tiles.blocked_name(res['blocked'])}
+            info['placement'] = placement
+        if res.get('px') is not None:
+            info['world'] = [res['wx'], res['wy']]
+            info['pixel'] = [res['px'], res['py']]
+        if res.get('game_cursor'):
+            info['game_cursor'] = res['game_cursor']
+        lines = tiles.lines_for(info, names, placement, source)
+        if info.get('game_cursor') and info.get('pixel'):
+            lines.append("the game's own cursor tile (its last mouse move): (%d, %d)" % tuple(info['game_cursor']))
+        lines.append('(hidden state: the whole map, seen or not; tiles as units, army and camera count them)')
+        return dict(info, lines=lines)
+
     def op_army(self, order, x, y, ids=None, who=None):
         """Order units through the game's script functions instead of clicks: move, attack-to, patrol or
         explore to tile (x, y) (as `units` prints them). ids: these unit ids (default every military unit of

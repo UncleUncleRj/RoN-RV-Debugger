@@ -1,6 +1,6 @@
 ---
 name: rvdbg-play
-description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its menus - starting a match or a Conquer the World campaign, reading state, panel, keys, units or modal, looking with zoom, clicking, pressing keys, ordering the army, moving the camera, pausing, and handing a long match to the ron-player agent.
+description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its menus - starting a match or a Conquer the World campaign, reading state, panel, keys, units, tile or modal, looking with zoom, clicking, pressing keys, ordering the army, moving the camera, pausing, and handing a long match to the ron-player agent.
 ---
 
 # Playing Rise of Nations through rvdbg
@@ -31,6 +31,7 @@ Tool calls below are written as `tool(argument=value)`.
 - `state`: frame and game time, paused or playing, a modal window, and each player's age, treasury, income, cities, military units and Library lines. In Conquer the World also the campaign: round, age, your territories, stances.
 - `panel`: interface mode (normal play, build menu ...), the selection, and every command button with its click point (dimmed = unavailable or unaffordable). Its points are wrong on the Library tech grid and on military buildings with "Units" headings: see `ronplay.md`.
 - `units`: every unit as text (type, tile, id, hurt). `units(enemies=true)` adds every other player, seen or not: knowledge a player would not have, so say so when you use it.
+- `tile`: one map tile as text: land or water, whose territory, which city and whether inside its radius, what stands on it, free or not. `tile(x=, y=, build="Farm")` says whether that building can go there and the game's reason when not (`BLOCKED_OUTSIDE_RADIUS`, `BLOCKED_WATER` ...), the same check as the placement ghost; `px`/`py` ask about a screen point, no position the virtual cursor. It reads the whole map, seen or not: say so when it tells you something you have not seen.
 - `modal`: the window that holds the input (a menu, dialog, pop-up, Battle Objectives, a battle's end), with its buttons' text and click points. `modal(press="OK")` clicks one by number, name or text and says which window is next. A one-button pop-up is one call. After a resign or a defeat with no window ("Game Over. Press F10 for menu."): `key(key="f10")`, then `modal`.
 - `log`, and `eval` for read-only script functions such as `eval(expr="population(1)")`.
 
