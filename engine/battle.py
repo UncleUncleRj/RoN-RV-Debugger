@@ -394,8 +394,17 @@ def overrides(setup, cat):
 
 # -- Random Quick Match: a whole setup rolled from the game's own lists ------------------------------------
 # Left out of a roll, as making the match pointless or ending it at once: battle.NOT_OFFERED, an ending age at or
-# below the starting age, the QUICK_SHORT_TIMES shortest time limits, and a map size too small for the players.
+# below the starting age, the QUICK_SHORT_TIMES shortest time limits, a map size too small for the players, and
+# any match where nobody may fight to the end: the Non Violent peace rule, a "Peace until X Age" with X at or after
+# the ending age, the Peaceful Tech Race game rules, and No Rush when the match ends by the Gunpowder Age.
+# The game's code reads the game rules and peace rules by their place in the list (Game::is_no_rush: game+0x32 not
+# 0; the rules byte game+0x2A), so these are places, not names, and hold in every language.
 QUICK_SHORT_TIMES = 2
+RULES_NO_RUSH = 2                   # gamerules: "No Rush" (help.xml: no attacks until someone reaches Gunpowder)
+RULES_PEACEFUL = 6                  # gamerules: "Peaceful Tech Race" (help.xml: players may not fight)
+NO_RUSH_UNTIL = 3                   # the Gunpowder Age
+PEACE_UNTIL = range(1, 8)           # rushrules 1-7: "Peace until Classical Age" (1) .. "Information Age" (7)
+NON_VIOLENT = 8                     # rushrules: "Non Violent"
 INFO_AGE = 7                        # startingtechs: Ancient 0 .. Information 7, All Technologies 8, Random Age! 9
 _SIZE_MARK = re.compile(r'\((\d+(?:\s*/\s*\d+)*)\D*\)')     # "Small (2/3-player)", "Huge (7/8-player)"
 
@@ -426,10 +435,17 @@ def _age_end(i):
     return min(i + 1, INFO_AGE)
 
 
+def _place(lists, key, opts):
+    """The rolled value's place in the catalog's list (the game's own index for places before any left-out
+    entry: NOT_OFFERED drops only entries past the ones quick_match reads by place)."""
+    return (lists.get(key) or []).index(opts[key]) if key in opts else -1
+
+
 def quick_match(cat, rng):
     """A Random Quick Match: a setup overrides() accepts, rolled with rng (random.Random: the same seed rolls
     the same setup). 2 to 8 players (the agent and 1 to 7 computers) on random nations and colours, a team
-    style where each player picks a team, every player on team 1-4 with at least two teams; map, size and
+    style where each player picks a team, every player on team 1-4 with at least two teams and, from 3 players
+    on, fewer teams than players (never everyone alone); map, size and
     every other rule random from the catalog's lists, leaving out what makes the match pointless (see above).
     Handicaps stay at the list's first entry (Standard); the agent plays on Play-by-Wire + Engine."""
     lists = cat['lists']
@@ -445,6 +461,8 @@ def quick_match(cat, rng):
             continue
         if key == 'gamestyles':
             opts[key] = rng.choice(picks)
+        elif key == 'gamerules':
+            opts[key] = rng.choice([x for i, x in enumerate(names) if i != RULES_PEACEFUL] or names[:1])
         elif key == 'mapsizes':
             limits = size_limits(names)
             opts[key] = rng.choice([x for x, lim in zip(names, limits) if lim is None or n <= lim] or names[-1:])
@@ -454,14 +472,20 @@ def quick_match(cat, rng):
             opts[key] = rng.choice([x for i, x in enumerate(names) if i < top] or names[:1])
         elif key == 'endingtechs':
             start = (lists.get('startingtechs') or []).index(opts['startingtechs']) if 'startingtechs' in opts else -1
+            if _place(lists, 'gamerules', opts) == RULES_NO_RUSH:
+                start = max(start, NO_RUSH_UNTIL)       # No Rush: the match must go on past the Gunpowder Age
             opts[key] = rng.choice([x for j, x in enumerate(names) if _age_end(j) > start] or names[-1:])
+        elif key == 'rushrules':
+            end = _age_end(_place(lists, 'endingtechs', opts)) if 'endingtechs' in opts else INFO_AGE
+            opts[key] = rng.choice([x for i, x in enumerate(names) if i != NON_VIOLENT and
+                                    not (i in PEACE_UNTIL and i >= end)] or names[:1])
         elif key == 'timelimits':
             opts[key] = rng.choice(names[QUICK_SHORT_TIMES:] or names[-1:])
         else:
             opts[key] = rng.choice(names)
     nations = [x for x in cat['nations'] if x.lower() != 'random'] or ['Random']
     colours = rng.sample(range(COLOURS), n)
-    k = rng.randint(2, min(TEAMS, n))
+    k = 2 if n == 2 else rng.randint(2, min(TEAMS, n - 1))    # fewer teams than players: someone has allies
     labels = rng.sample(range(1, TEAMS + 1), k)
     order = list(range(n))
     rng.shuffle(order)

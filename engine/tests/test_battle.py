@@ -282,7 +282,7 @@ class QuickMatchTest(unittest.TestCase):
     def test_quick_match_1000_rolls_valid(self):
         import random
         cat, lists = self.cat, self.cat['lists']
-        counts, sizes, team_counts = set(), set(), set()
+        counts, sizes, team_counts, peace_until = set(), set(), set(), set()
         for seed in range(1000):
             setup = battle.quick_match(cat, random.Random(seed))
             sets, s = battle.overrides(setup, cat)       # accepted as a New battle setup
@@ -296,7 +296,20 @@ class QuickMatchTest(unittest.TestCase):
             teams = [p['team'] for p in players]
             self.assertTrue(all(t in ('1', '2', '3', '4') for t in teams), teams)
             self.assertGreaterEqual(len(set(teams)), 2, teams)
+            if n >= 3:                                       # never every player alone: someone has allies
+                self.assertGreaterEqual(max(teams.count(t) for t in teams), 2, teams)
             team_counts.add(len(set(teams)))
+            # nobody may fight to the end: never rolled (places in the game's lists)
+            rules = lists['gamerules'].index(opts['gamerules'])
+            rush = lists['rushrules'].index(opts['rushrules'])
+            self.assertNotEqual(opts['gamerules'], 'Peaceful Tech Race')
+            self.assertNotEqual(opts['rushrules'], 'Non Violent')
+            _start, end_age = _age_values(cat, opts)
+            if 1 <= rush <= 7:                               # Peace until <age rush>
+                self.assertLess(rush, end_age, (opts['rushrules'], opts['endingtechs']))
+            if rules == 2:                                   # No Rush: peace until the Gunpowder Age (3)
+                self.assertGreater(end_age, 3, opts['endingtechs'])
+            peace_until.add(rush)
             self.assertEqual(['PLAYER%d_TEAM=%s' % (i, t) for i, t in enumerate(teams)],
                              [kv for kv in sets if '_TEAM=' in kv])
             start, end = _age_values(cat, opts)
@@ -315,6 +328,7 @@ class QuickMatchTest(unittest.TestCase):
         self.assertEqual(counts, set(range(2, 9)))               # every player count comes up
         self.assertEqual(sizes, set(range(len(lists['mapsizes']))))
         self.assertEqual(team_counts, {2, 3, 4})
+        self.assertTrue(set(range(1, 7)) <= peace_until)          # the peace rules still come up, where allowed
 
     def test_size_limits_from_the_names(self):
         self.assertEqual(battle.size_limits(battle._split(battle.STOCK['mapsizes'])), [3, 3, 3, 4, 6, 8, None])
