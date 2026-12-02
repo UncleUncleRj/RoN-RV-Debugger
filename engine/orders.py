@@ -157,6 +157,24 @@ def _target(verb, args, me, world, own=False, need=True):
     return who, oid
 
 
+def _attackable(target, me, world):
+    """What the interface checks before it sends an attack (Console::execute_at_cursor, 0x007C9D0A..): the target's
+    player is an enemy (LeaderData::is_enemy: either side's diplos stance is war) and your player sees the target
+    (its is_seen, vtable +0x48); otherwise the click becomes a move. The command itself checks neither: an attack
+    on an ally, or on what you do not see, is queued and dropped (no unit keeps an order)."""
+    who, oid = target
+    if who == me:
+        raise ValueError('attack: %d is your own; the game attacks only enemies' % oid)
+    if not world.is_enemy(who):
+        raise ValueError('attack: player %d is not at war with you (ally or at peace): the game attacks only '
+                         'enemies' % who)
+    if not world.sees(who, oid):
+        if world.insight:
+            raise ValueError(HIDDEN % ('%d:%d' % target))
+        raise ValueError('attack: target %d:%d is not in sight of your player, and the game attacks only what you '
+                         'see (attack-move to its tile instead)' % target)
+
+
 def _type(verb, args, world, kind):
     name = args.get('type')
     if name is None or str(name).strip() == '':
@@ -229,11 +247,16 @@ def plan(verb, me, args, world):
             tile = _tile(v, args, world)
             spec.update(SPECS['move'])
             values = list(world_xy(*tile)) + [q, 0, 0, ATTACK_TO, -1, -1, 0]
-        elif args.get('siege'):
-            spec.update(SIEGE)
-            values = [target[1], target[0] - 1, q]
         else:
-            values = [target[1], target[0] - 1, 0, q]
+            _attackable(target, me, world)
+            if args.get('siege'):
+                spec.update(SIEGE)
+                values = [target[1], target[0] - 1, q]
+            else:
+                # CommandManager::issue_attack(group, ox, whom, exclude, q): cmd+1 ox, +5 whom (leader index), +9
+                # exclude (the interface sends 0), +0xD QueuePos; process_attack -> Group::action_attack(ox, whom, 1,
+                # q, exclude)
+                values = [target[1], target[0] - 1, 0, q]
     elif v == 'patrol':
         tile = _tile(v, args, world)
         values = list(world_xy(*tile)) + [q]
@@ -370,8 +393,8 @@ def outcome_line(verb, reads):
     if verb == 'halt':
         return 'the engine: %d of %d halted (no orders left)' % (len(reads) - len(busy), len(reads))
     if not busy:
-        return 'the engine: nothing: none of the %d has an order now (a dead target, or units that cannot do it)' % (
-            len(reads))
+        return ('the engine: nothing: none of the %d has an order now (the game dropped it: units that cannot do it, '
+                'or a target they cannot attack)' % len(reads))
     kinds = {}
     for r in busy:
         kinds[r.get('first') or '?'] = kinds.get(r.get('first') or '?', 0) + 1
@@ -414,6 +437,23 @@ class GameWorld:
         if not w['wdata'] or w['tiles_x'] <= 0:
             raise RuntimeError('there is no map yet (no match is loaded)')
         return w['tiles_x'], w['tiles_y']
+
+    def is_enemy(self, who):
+        """LeaderData::is_enemy by pure reads (Atlas diplomacy.html): at war when either side's diplos word
+        (leader +0x74 + 4 * other) is 0 (DIPLO_WAR). Unreadable: not an enemy (no attack is sent)."""
+        import struct
+        from common import to_live
+        a, b = self.me - 1, int(who) - 1
+        if a == b or not 0 <= b < 8:
+            return False
+        try:
+            mine = struct.unpack('<i', self.g.read(to_live(LEADERS_VA + a * LEADER_BYTES + 0x74 + 4 * b,
+                                                           self.g.base), 4))[0]
+            theirs = struct.unpack('<i', self.g.read(to_live(LEADERS_VA + b * LEADER_BYTES + 0x74 + 4 * a,
+                                                             self.g.base), 4))[0]
+        except Exception:
+            return False
+        return mine == 0 or theirs == 0
 
     def blocked(self, index, x, y):
         return self.ops._placement(self.g, index, x, y, self.me)

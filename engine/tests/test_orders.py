@@ -41,8 +41,10 @@ def obj(who, oid, kind=None, x=10, y=10, military=True, name='Hoplite'):
 
 class FakeWorld:
     """What plan() asks the game: objects by (player, id), sight, type names, the map, the placement check."""
-    def __init__(self, objects=(), seen=(), insight=True, blocked=(0, 'BLOCKED_NONE'), tiles=(100, 100)):
+    def __init__(self, objects=(), seen=(), insight=True, blocked=(0, 'BLOCKED_NONE'), tiles=(100, 100),
+                 friends=()):
         self.objects = {(o['who'], o['id']): o for o in objects}
+        self.friends = set(friends)
         self.seen = set(seen)
         self.insight = insight
         self.blocked_verdict = blocked
@@ -51,6 +53,9 @@ class FakeWorld:
 
     def object(self, who, oid):
         return self.objects.get((who, oid))
+
+    def is_enemy(self, who):
+        return who != ME and who not in self.friends
 
     def sees(self, who, oid):
         self.asked.append((who, oid))
@@ -150,12 +155,53 @@ class PlanTest(unittest.TestCase):
                 orders.plan('attack', ME, {'ids': '1', 'target': target}, w)
             msgs.append(str(e.exception).replace(target, 'T'))
         self.assertEqual(msgs[0], msgs[1])
-        # on Engine the unseen target is fine, a missing one still refused with the same words
-        jobs = orders.plan('attack', ME, {'ids': '1', 'target': '2:5'}, world(insight=False))
+        # on Engine an unseen target may be named (guard), but the game attacks only what you see: an explicit
+        # refusal there; a missing one is refused with the same words as on In sight
+        jobs = orders.plan('guard', ME, {'ids': '1', 'target': '2:5'}, world(insight=False))
         self.assertEqual(jobs[0]['target'], (2, 5))
+        with self.assertRaises(ValueError) as e:
+            orders.plan('attack', ME, {'ids': '1', 'target': '2:5'}, world(insight=False))
+        self.assertIn('not in sight of your player', str(e.exception))
         with self.assertRaises(ValueError) as e:
             orders.plan('attack', ME, {'ids': '1', 'target': '2:7'}, world(insight=False))
         self.assertEqual(str(e.exception).replace('2:7', 'T'), msgs[0])
+
+    def test_attack_checks_like_the_interface(self):
+        # Console::execute_at_cursor sends an attack only on an enemy's object your player sees; the command itself
+        # checks neither (live 2026-12-02-009: an attack on player 3 was sent, and no unit kept an order)
+        w = world(seen={(2, 5)}, friends={2})
+        with self.assertRaises(ValueError) as e:
+            orders.plan('attack', ME, {'ids': '1', 'target': '2:5'}, w)
+        self.assertIn('not at war', str(e.exception))
+        with self.assertRaises(ValueError) as e:
+            orders.plan('attack', ME, {'ids': '1', 'target': '2:5', 'siege': True}, w)
+        self.assertIn('not at war', str(e.exception))
+        with self.assertRaises(ValueError) as e:
+            orders.plan('attack', ME, {'ids': '1', 'target': '2'}, w)                      # your own unit 2
+        self.assertIn('your own', str(e.exception))
+        # an ally's unit you do not see: In sight still says only "nothing there that you can see"
+        with self.assertRaises(ValueError) as e:
+            orders.plan('attack', ME, {'ids': '1', 'target': '2:5'}, world(seen=(), friends={2}))
+        self.assertEqual(str(e.exception), orders.HIDDEN % '2:5')
+        # attack-move to a tile is not limited by either
+        self.assertEqual(orders.plan('attack', ME, {'ids': '1', 'x': 30, 'y': 30}, w)[0]['code'], 0x07)
+
+    def test_is_enemy_reads_both_diplos(self):
+        mem = {}
+
+        class G:
+            base = 0x400000
+
+            def read(self, addr, n):
+                return mem.get(addr, 1).to_bytes(4, 'little', signed=True)[:n]
+        gw = orders.GameWorld(None, G(), 4, True)          # you: player 4 (leader 3)
+        lead = lambda a, b: orders.LEADERS_VA + a * orders.LEADER_BYTES + 0x74 + 4 * b    # noqa: E731
+        mem[lead(3, 2)], mem[lead(2, 3)] = 2, 2             # player 3: allied both ways
+        mem[lead(3, 0)], mem[lead(0, 3)] = 1, 0             # player 1: at war on their side
+        self.assertFalse(gw.is_enemy(3))
+        self.assertTrue(gw.is_enemy(1))
+        self.assertFalse(gw.is_enemy(2))                    # peace both ways (1)
+        self.assertFalse(gw.is_enemy(4))                    # yourself
 
     def test_own_only_targets_ask_no_sight(self):
         w = world()
@@ -364,6 +410,16 @@ class OpOrderTest(unittest.TestCase):
         self.addCleanup(lambda: [p.stop() for p in d._patches])
         return d
 
+    def test_nothing_says_the_package_verdict(self):
+        g = FakeGame()
+        d = self.make(g, sight='engine')
+        with mock.patch.object(Daemon, '_order_reads', lambda self, g, me, jobs, before=None:
+                               [{'id': 1, 'orders': 0, 'first': None}]):
+            rep = d.handle({'op': 'order', 'args': {'verb': 'move', 'ids': '1', 'x': 10, 'y': 12}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertIn('nothing', rep['data']['lines'][-1])
+        self.assertIn('[package: accepted, grew 27 bytes]', rep['data']['lines'][-1])
+
     def test_order_not_altered(self):
         g = FakeGame()
         d = self.make(g)
@@ -522,6 +578,13 @@ const fns = {
   0x9418D0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32()); },                 // halt: the group kept, command dropped
   0x941ED0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32() + 0xD + 3); },       // guard: 3 padding bytes after
   0x941800: (cm, g) => { grow(3 + 0xA); },                                       // patrol: a repeated group
+  // CommandManager::issue_attack as its machine code writes the command (0x009415E0): [ebp-0x14] = 4, then
+  // ox -> -0x13, whom -> -0xF, arg 4 -> -0xB, arg 5 -> -7: 0x11 bytes
+  0x9415E0: (cm, g, ox, whom, a4, a5) => {
+    const b = [4];
+    for (const v of [ox, whom, a4, a5]) for (let i = 0; i < 4; i++) b.push((v >>> (8 * i)) & 0xFF);
+    calls.push(['attack', b.map((x) => (x < 16 ? '0' : '') + x.toString(16)).join('')]);
+    grow(3 + 2 * g.add(0xC).readS32() + 0x11); },
   0x610AB0: (self) => { calls.push(['captain', self.v]); return self.v === 0x5300 ? 1 : -1; },
   0x667570: (t, who, a, b, c) => { calls.push(['pay', t.v, who, a, b, c]); return t.v === 0x7900 ? 0 : 1; },
   0x6DB510: (l, t, a, b, c) => { calls.push(['researching', l.v, t, a, b, c]); return 0; },
@@ -606,6 +669,11 @@ size = 0; put16(0xE8FF98, 0);
 out.guardMp = orderRun(Object.assign({}, A, two, {mp: true, fn_va: 0x941ED0, args: [1, 0, 2], len: 0xD,
   budget: 30}));
 out.patrolRepeat = orderRun(Object.assign({}, A, two, {fn_va: 0x941800, args: [1, 2, 2], len: 0xA, budget: 20}));
+calls.splice(0);
+size = 0; put16(0xE8FF98, 0);
+out.attack = orderRun(Object.assign({}, A, two, {fn_va: 0x9415E0, args: JSON.parse(process.argv[2]), len: 0x11,
+  budget: 40}));
+out.attackCalls = calls.splice(0);
 // nothing outside our own group buffer and the stubs' package size was written
 out.strayWrites = writes.filter((a) => !(a >= 0x90000 && a < 0xA0000) && !(a >= 0xE8FF98 && a < 0xE8FF9A)).length;
 console.log(JSON.stringify(out));
@@ -620,7 +688,12 @@ class AgentOrderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'order_harness.js'
             script.write_text(HARNESS.replace('/*BLOCK*/', src[begin:end]), encoding='utf-8')
-            out = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=60)
+            w = world(seen={(3, 33)})
+            w.objects[(3, 33)] = obj(3, 33)
+            attack = orders.plan('attack', ME, {'ids': '1', 'target': '3:33'}, w)[0]
+            self.assertEqual(attack['fn'], 0x009415E0)
+            out = subprocess.run(['node', str(script), json.dumps(attack['args'])], capture_output=True, text=True,
+                                 timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         r = json.loads(out.stdout)
         # the group: captains 1 and 2 (2 once), dead 4, another owner's 6 and 12 (past unit_mark) dropped
@@ -659,6 +732,10 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(r['guardSolo']['refused'], 'size_mismatch')
         self.assertTrue(r['guardMp']['accepted'], r['guardMp'])
         self.assertTrue(r['patrolRepeat']['accepted'], r['patrolRepeat'])
+        # attack 3:33 as plan() makes it: cmd 04, +1 ox 33, +5 whom 2 (player 3's leader index), +9 exclude 0,
+        # +0xD QueuePos 2 (what process_attack hands to Group::action_attack(ox, whom, 1, q, exclude))
+        self.assertTrue(r['attack']['accepted'], r['attack'])
+        self.assertEqual(r['attackCalls'][-1], ['attack', '04' + '21000000' + '02000000' + '00000000' + '02000000'])
 
 
 if __name__ == '__main__':

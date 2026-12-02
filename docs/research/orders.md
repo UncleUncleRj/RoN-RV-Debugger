@@ -73,6 +73,16 @@ Field notes, each with its evidence:
   target is alive (`flags & 1`) or either is negative. `exclude` (cmd+9) is a mask of members that do not
   attack: bit 1 units with attribute `0x3A`, bit 2 special units (`UnitData::is_special`), bit 4 those for which
   vtable `+0x10C` answers (Group::action_attack lines 339-361). The interface passes 0 (`0x007C71F7`).
+  Re-read 2026-12-02 (live run 2026-12-02-009: an attack on player 3 was sent, the package grew, and no unit kept
+  an order): the layout holds, two ways. `issue_attack` stores `[ebp+0xC]` at cmd+1, `[ebp+0x10]` at +5, `[ebp+0x14]`
+  at +9, `[ebp+0x18]` at +0xD (`0x00941608..0x0094161F`); `process_attack` logs them as
+  `logToMemory<int&,int&,int&,QueuePos&,int&>` (+1, +5, +9, +0xD, frame) and calls
+  `Group::action_attack(ox, whom, 1, [+0xD], [+9])` (`0x00949D56..0x00949D70`). What the direct call skips is the
+  interface's test before it (`Console::execute_at_cursor`, LAB `0x007C9D0A`): it sends the attack only when
+  `LeaderData::is_enemy` (either side's `diplos` word is 0, war) and the target's `is_seen` (vtable `+0x48`) are
+  true; an unseen enemy becomes a `GroupOut::issue_move_to` with feedback. The tool now refuses an attack on a
+  non-enemy or on a target your player does not see (hypothesis for the live miss: player 3 an ally or not in
+  sight; needs the live re-run).
 - **siege attack**, **guard**, **garrison**: `ox, whom` = the target building / unit and its player, as the log
   strings of `process_*` name them ("ox: %d whom: %d queued: %d").
 - **stance**: an index within the group's stance type (`GroupData::get_stance_type`): Combat 0..5

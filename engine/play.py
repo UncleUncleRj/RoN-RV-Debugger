@@ -1475,7 +1475,12 @@ class PlayOps:
             wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)
         else:
             self._settle(g)            # solo: the package runs in this pass's CommandManager::process_turn
-        lines.append(orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before)))
+        outcome = orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before))
+        if ': nothing' in outcome:
+            # the package's verdict, so a live failure tells "sent and dropped by the game" from "never sent"
+            outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
+                'accepted' if r.get('accepted') else r.get('refused'), r.get('grew')) for _j, r in results)
+        lines.append(outcome)
         if st.get('paused'):
             lines.append('  (the game is paused: the command ran; the units act after resume)')
         if wait:
