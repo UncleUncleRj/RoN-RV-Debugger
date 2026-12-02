@@ -1235,6 +1235,9 @@ def main():
     ap.add_argument('--ui', default=str(UI_DIR), help='the UI folder to serve (default: the repository\'s ui)')
     a = ap.parse_args()
     UI_DIR = Path(a.ui).resolve()
+    # a page opens its streams, events and API calls at once: Windows refuses connections past the listen
+    # queue (socketserver's default is 5), which showed as ERR_CONNECTION_REFUSED in the checks
+    ThreadingHTTPServer.request_queue_size = 128
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Handler)
     srv.daemon_threads = True
     print('fake backend on http://127.0.0.1:%d/?scenario=<%s>' % (a.port, '|'.join(SCENARIOS)), flush=True)

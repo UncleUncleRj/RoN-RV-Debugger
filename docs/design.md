@@ -13,7 +13,7 @@ Extended Edition, stock or with RON Revived installed through the RoN Plugin Loa
 - the game running headless: hidden, never on their screen, never touching their mouse or keyboard,
   with its picture and sound live in the window;
 - everything rondbg's browser viewer and CLI do today;
-- a Claude agent. This is their own Claude Code, started by the program in a terminal pane inside the
+- a Claude agent. This is their own Claude Code, started by the program in a terminal panel inside the
   window. It is already connected to the game through the program's tools and already knows how to
   play and debug, from its CLAUDE.md, play notes, keys and skills.
 
@@ -33,11 +33,11 @@ Goals:
    - The rest of the viewer: the Play-by-Wire | Play-by-LMH switch, online mode, Talk to Agent with
      numbered messages, the action feed, debug output and pop-ups, and status.
    - Around them: run folders, the settings backup and restore, headless play, and attach.
-2. **The agent inside the program.** Claude Code runs in a terminal pane in the window. The program
+2. **The agent inside the program.** Claude Code runs in a terminal panel in the window. The program
    starts it, it connects to the program's tools over MCP, and it gets its own CLAUDE.md and knowledge
    pack. The Talk box reaches it as it does today, through the engine's inbox.
 3. **A one-time setup.** It finds and checks the game, finds or installs Claude Code, writes the
-   agent's workspace and warms the symbol caches. Sign-in happens in the terminal pane with Claude
+   agent's workspace and warms the symbol caches. Sign-in happens in the terminal panel with Claude
    Code's own login, either a Claude plan or a Console account.
 4. **Easy to hand over.** One exe, with no Python, .NET or Node to install. It targets Windows 11, and
    Windows 10 where the WebView2 runtime is present.
@@ -61,7 +61,7 @@ Non-goals for this version:
 Anti-goals, which would make it a failure even if it works:
 - **Writing into the game folder.**
 - **Running Claude on someone's plan outside Claude Code's own interface.** Anthropic's terms do not
-  let a third-party app offer claude.ai login or rate limits. The terminal pane keeps the person in
+  let a third-party app offer claude.ai login or rate limits. The terminal panel keeps the person in
   Claude Code itself, the way VS Code's built-in terminal does.
 - **Changing the person's global Claude Code configuration without asking**, such as user-scope MCP
   servers or user settings. Everything goes in the workspace's project files.
@@ -108,7 +108,7 @@ Anti-goals, which would make it a failure even if it works:
   - For: self-contained, with our own chat UI.
   - Against: pay-per-use only, a 178 MB engine download, and we would hold credentials.
   - Not chosen.
-- **B. Chosen: the person's own Claude Code in a terminal pane inside our window.**
+- **B. Chosen: the person's own Claude Code in a terminal panel inside our window.**
   - The program starts it with a first prompt and connects it to our tools over MCP.
   - It works on any Claude Code login, plan or Console.
   - The person stays in Claude Code's own interface, our program holds no credentials, and there is
@@ -152,7 +152,7 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
   - It serves the UI and proxies the engine's routes without buffering (MJPEG, PCM, SSE). Since the
     page loads from it, WebView2 never carries a stream.
   - `--browser` serves the same UI to an ordinary browser, for development and tests. The terminal
-    pane works there too, over the WebSocket. It prints the address with the session's token
+    panel works there too, over the WebSocket. It prints the address with the session's token
     (`http://127.0.0.1:<port>/?t=<token>`), the way Jupyter does.
 - **The host API (`/host/*`)** covers:
   - setup status and actions;
@@ -278,14 +278,14 @@ touches the game folder.
    - Find `claude.exe`: on PATH, in `%USERPROFILE%\.local\bin`, among the WinGet links, or from npm.
      Show its version.
    - If it is missing, offer Install. That runs Anthropic's official installer
-     (`irm https://claude.ai/install.ps1 | iex`) in the terminal pane, then looks again.
+     (`irm https://claude.ai/install.ps1 | iex`) in the terminal panel, then looks again.
    - Git for Windows is optional.
 4. **The workspace.** This is the agent's folder, by default `Documents\RoN-RV-Debugger`. It is
    written from the template and updated with new versions, without overwriting what the person or
    the agent added (lines added to `ronplay.md`, reports).
 5. **Done.** The main window opens. The first agent start shows Claude Code's own trust prompt and
-   login in the pane, which completes the one-time setup. The trust prompt's highlighted answer is
-   "No, exit" (the workspace pre-approves tool permissions), so the pane and the README tell the
+   login in the panel, which completes the one-time setup. The trust prompt's highlighted answer is
+   "No, exit" (the workspace pre-approves tool permissions), so the panel and the README tell the
    person to choose "Yes, I trust this folder" (seen live 2026-12-01).
 
 ## 8. The agent
@@ -349,8 +349,8 @@ Documents\RoN-RV-Debugger\
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are
   appended to every tool reply, and the background `inbox --wait` wakes an idle agent. The person can
-  also type straight into the pane.
-- **When it starts.** The pane offers Start. Starting a game also starts the agent when "start the
+  also type straight into the panel.
+- **When it starts.** The panel offers Start. Starting a game also starts the agent when "start the
   agent with every game" is on (the default) and none is running.
 - **Cost.** It runs on the person's own Claude plan or Console account. CLAUDE.md keeps it frugal: text
   tools before pictures, and small zooms.
@@ -459,7 +459,7 @@ build.ps1            one command: capture DLL, payload, publish
   - New battle, Restart, End and New CtW from the window;
   - picture and sound in the window;
   - RON Revived's PLAY pressed (the live install has `play_button=1`);
-  - the agent pane starts Claude Code, connects, and answers one Talk message;
+  - the Claude Code panel starts Claude Code, connects, and answers one Talk message;
   - closing the window restores everything.
 
 ## 12. Risks
@@ -492,7 +492,7 @@ These are left to the builder:
 - setting names.
 
 Checked against Claude Code's docs on 2026-12-01:
-- **The trust prompt cannot be pre-accepted.** The person answers it once in the pane. A project's
+- **The trust prompt cannot be pre-accepted.** The person answers it once in the panel. A project's
   `.claude/settings.json` (allow rules, `enabledMcpjsonServers`) counts only once the folder is
   trusted. `--settings` and `--mcp-config` on the command line add rules and servers for the session.
 - **Permission rules:** `mcp__rvdbg__*` allows every tool of the server. `Bash(./rvdbg.cmd *)` and

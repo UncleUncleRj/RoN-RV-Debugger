@@ -390,26 +390,35 @@ export function startAgent({initial, viewer, onClaude}) {
     if (el.pane.dataset.tab !== 'claude') setTab('claude');
     if (el.pane.dataset.collapsed) setCollapsed(false);
   }
+  // the keyboard goes to Claude Code, or, with no session on the screen, to the panel's first button (Start)
+  function focusClaude() {
+    if (term && !el.term.dataset.blank) { term.focus(); return; }
+    const b = [...el.body.querySelectorAll('.pane-empty:not([hidden]) button')].find((x) => !x.disabled);
+    if (b) b.focus();
+  }
   async function openPane() {
     await viewer.leaveImmersive();
     reveal();
-    if (term) term.focus();
+    focusClaude();
   }
-  // Ctrl+` as in VS Code: open the panel on Claude Code and give it the keyboard, or collapse the panel when
-  // Claude Code has it. The keys never reach the terminal (this listener runs first, in the capture phase).
+  // Ctrl+` as in VS Code: open the panel on Claude Code and give it the keyboard (the terminal, or Start when no
+  // session runs); pressed again while the keyboard is in the panel, collapse it. The keys never reach the
+  // terminal (this listener runs first, in the capture phase).
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Backquote' || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
     e.stopPropagation();
     if (document.querySelector('dialog[open]')) return;
-    if (!A.inSetup && !el.pane.dataset.collapsed && el.term.contains(document.activeElement)) {
+    const inPanel = el.pane.contains(document.activeElement);
+    if (!A.inSetup && inPanel && !el.pane.dataset.collapsed && el.pane.dataset.tab === 'claude' &&
+        !viewer.isImmersive()) {
       setCollapsed(true);
       document.activeElement.blur();
       return;
     }
     if (viewer.isImmersive()) { openPane(); return; }
     reveal();
-    if (term) term.focus();
+    focusClaude();
   }, true);
   el.chip.addEventListener('click', openPane);
   el.bannerOpen.addEventListener('click', openPane);

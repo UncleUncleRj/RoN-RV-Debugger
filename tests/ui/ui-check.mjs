@@ -311,6 +311,15 @@ const CHECKS = {
     }],
   ],
   'ready': [
+    ['with no session, Ctrl+` gives Start the keyboard, and pressed again collapses the panel', async (p) => {
+      await p.blur();
+      await p.chord('`', 2);
+      await p.waitFor("document.activeElement && document.activeElement.id === 'agentStart'", 'Start focused');
+      await p.chord('`', 2);
+      await p.waitFor("!!document.querySelector('#agent-pane').dataset.collapsed", 'the panel collapsed');
+      await p.chord('`', 2);
+      await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed", 'the panel open again');
+    }],
     ['the pane offers Start', async (p) => {
       expect(await p.vis('#agentStart') === 'visible', 'Start agent is shown');
     }],

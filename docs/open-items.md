@@ -29,10 +29,10 @@ The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Impor
 
 ## UI (`ui/`)
 - **Links in the terminal do nothing** in the window, after a dialog.
-- **`idle_prompt` reopens a pane the person collapsed** every time the agent sits idle.
+- **`idle_prompt` reopens a panel the person collapsed** every time the agent sits idle.
 - **Settings Save writes back stale folder values.**
 - **Minimising stops the game sound.**
-- **Under 900 px with theater remembered**, the chip and banner show over the picture while the pane is also open.
+- **Under 900 px with theater remembered**, the chip and banner show over the picture while the panel is also open.
 - **`battle-options` is requested once a second** until it succeeds.
 - **Prefs are saved 300 ms after a change**: closing inside that time loses the change.
 - **Browser mode: a restarted host leaves the tab dead** (the per-start cookie changes).
@@ -40,7 +40,8 @@ The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Impor
 - **The UI is dark-only** (rondbg followed the system light or dark).
 
 ## Not yet seen live
-- The WebView2 window with a real game and the agent pane (the window's start was checked with `--verify-host`; everything else ran in `--browser` mode).
+- The WebView2 window with a real game and the Claude Code panel (the window's start was checked with `--verify-host`; everything else ran in `--browser` mode). The panel under the game, its tabs, Ctrl+` and the Guide (2026-12-01) were checked on the built exe's page in headless Edge.
+- Ctrl+` in the WebView2 window itself: headless Edge hands it to the page, but WebView2's own accelerator-key handling was not seen.
 - The native folder dialog (Browse).
 - Claude Code being closed by the pseudoconsole after the program crashes.
 - Ending an orphaned game at engine start, after an engine crash.
