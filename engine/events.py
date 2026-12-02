@@ -10,14 +10,20 @@ Hooks (stock VAs, rise_z.map names); every one reads only, copying the fields it
 - unit trained: Build::train 0x0062F9B0 (building ECX, type arg 1, the new unit's id its return; -1 failed); the
   tile is the new unit's
 - building finished: Build::activate 0x00623E20 with arg 1 = 0 (construction complete; captures pass 1)
-- research done / age reached: Leader::gain_tech 0x006DCB60 (leader ECX, tech arg 1; ages are techs 544..550)
+- research done / age reached / tech granted: Leader::gain_tech 0x006DCB60 (leader ECX, tech arg 1; ages are techs
+  544..550); researched when called from the research-finished path (RESEARCH_SITES), else granted (start techs,
+  bonuses, an age's free techs), the grants of one frame and player on one line
 - unit lost / building lost: Object::die 0x00647080 (victim ECX)
 - converted / captured: Unit::swap_team 0x006118D0, Build::swap_team 0x00628210 (object ECX, new owner arg 1,
   the new id the return)
 - city captured / lost: Cities::capture_city 0x00733380 (capturer arg 1, the city's index arg 2, old owner arg 3)
+Script damage (the scenario function damage_object) goes around Object::take_damage and Object::die (no call
+seen live), so it makes no events.
 Polled (no cheap engine hook; in the agent, on the game thread, not when `events` is read):
 - spotted: another player's unit or building that comes into your sight (the objects' own is_seen tests, as
-  sight.py asks them), at most once per object per 900 frames (60 s); players whose sight you share are left out
+  sight.py asks them), at most once per object per 900 frames (60 s); players whose sight you share are left out;
+  the first sweep after the hooks attach, or after a new match (the frame going backwards), only learns what is in
+  sight
 - citizen idle: your citizens (types 0x32..0x35) with no order (UnitData +0xDC, the order list's head, is 0)
 - resources low (below 100, again after rising to 150) and at the commerce cap (the leader block's flag)
 
@@ -40,6 +46,7 @@ KIND_NAMES = {v: k for k, v in KIND.items()}
 FIELDS = ('kind', 'frame', 'who', 'id', 'x', 'y', 'type', 'a', 'b', 'seen', 'me')
 # what a and b hold per kind
 KIND_FIELDS = {'attacked': ('by_who', 'by_id'), 'trained': (None, 'building'), 'swapped': ('to_who', 'new_id'),
+               'tech': (None, 'researched'),
                'city': ('capturer', 'old_owner'), 'cap': ('resource', 'amount'), 'low': ('resource', 'amount')}
 RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
 AGES = ('Ancient', 'Classical', 'Medieval', 'Gunpowder', 'Enlightenment', 'Industrial', 'Modern', 'Information')
@@ -48,6 +55,11 @@ FIRST_BUILDING_ID = 2000
 
 RING = 512                            # entries the agent keeps between two reads
 HIT_FRAMES = 75                       # under attack: one entry per victim per 5 s of game time
+HIT_RECHECK_FRAMES = 15               # ... and a hit not kept (not seen) asks the sight again after 1 s
+# the calls of Leader::gain_tech that are a research finishing (their return addresses): Build::finished+0xB8, and
+# Build::queue_up+0x37F (a tech given at once when queued, the last age in a no-war game); every other call (start
+# techs, bonus techs, an age's free techs, scripts) is a tech granted
+RESEARCH_SITES = (0x0062854D, 0x006212C4)
 SPOT_FRAMES = 900                     # spotted: once per object per 60 s of game time
 POLL_FRAMES = 15                      # the poll: once a second of game time
 SLICE = 200                           # objects the spotted sweep tests per pump pass (spreads its cost)
@@ -72,7 +84,9 @@ def hook_config(me, keep_all, fns):
     """The agent's eventsOn configuration. me: your leader (player - 1, -1 unknown); keep_all: Engine (the agent
     keeps every event) or In sight (only yours and what you see); fns: sight.allowed_functions(sym)."""
     return {'me': me if isinstance(me, int) and 0 <= me < 8 else -1, 'keep_all': bool(keep_all), 'ring': RING,
-            'hit_frames': HIT_FRAMES, 'spot_frames': SPOT_FRAMES, 'poll_frames': POLL_FRAMES, 'slice': SLICE,
+            'hit_frames': HIT_FRAMES, 'hit_recheck_frames': HIT_RECHECK_FRAMES,
+            'research_sites': list(RESEARCH_SITES), 'spot_frames': SPOT_FRAMES, 'poll_frames': POLL_FRAMES,
+            'slice': SLICE,
             'objects_ref': OBJECTS_REF, 'building_first': FIRST_BUILDING_ID, 'leaders_va': LEADERS_VA,
             'leader_bytes': LEADER_BYTES, 'ally_mask': ALLY_MASK, 'leader_block': LEADER_BLOCK,
             'treasury_key': TREASURY_KEY, 'cap_key': CAP_KEY, 'cap_off': CAP_OFF, 'low': LOW, 'rearm': REARM,
@@ -124,6 +138,8 @@ def _view(e, me, insight):
     for name, v in zip(names, (e['a'], e['b'])):
         if name:
             out[name] = v + 1 if name in ('by_who', 'to_who', 'capturer', 'old_owner') and v >= 0 else v
+    if k == 'tech':
+        out['researched'] = out.get('researched') == 1
     if k == 'attacked' and insight and e['a'] >= 0 and not (e['a'] == me or seen & 2):
         out.pop('by_who', None)                       # an attacker you did not see is not named
         out.pop('by_id', None)
@@ -194,7 +210,8 @@ def _parts(v, me, world):
         t = v.get('type', -1)
         if _is_age(t):
             return 'age reached', ('' if own else 'player %d:' % p), AGES[t - AGE_FIRST + 1]
-        return 'research done', ('' if own else 'player %d:' % p), _name(world, t)
+        return ('research done' if v.get('researched') else 'tech granted'), ('' if own else 'player %d:' % p), \
+            _name(world, t)
     if k == 'died':
         if own:
             return ('building lost' if building else 'unit lost'), 'your %s' % thing, ''
@@ -230,29 +247,51 @@ def _parts(v, me, world):
 def format(raw, me, sight, world):
     """One line per event, oldest first: "frame N (m:ss)  kind  subject #ids  tile (x, y)". me: your player (from
     1) or None; sight: 'insight' or 'engine'; world: has type_name(type index) -> name or None. Events of one frame
-    that differ only in their ids are one line (x3 #a, #b, #c)."""
+    that differ only in their ids are one line (x3 #a, #b, #c; each id with its tile when the tiles differ), and the
+    techs one player was granted in one frame are one line (techs granted: A, B, C (3))."""
     groups = []
     for v in select(raw, me, sight):
         label, subject, rest = _parts(v, me, world)
-        key = (v['frame'], label, subject, rest, v.get('engine', False))
-        if groups and groups[-1]['key'] == key and 'id' in v:
-            groups[-1]['ids'].append(v['id'])
+        engine = v.get('engine', False)
+        tile = tuple(v['tile']) if v.get('tile') else None
+        if label == 'tech granted':
+            key = (v['frame'], label, subject, None, engine)
+            if groups and groups[-1]['key'] == key:
+                groups[-1]['names'].append(rest)
+                continue
+            groups.append({'key': key, 'ids': [], 'tiles': [], 'names': [rest]})
             continue
-        groups.append({'key': key, 'ids': [v['id']] if 'id' in v and v['kind'] != 'tech' else [],
-                       'tile': v.get('tile')})
+        key = (v['frame'], label, subject, rest, engine)
+        if groups and groups[-1]['key'] == key and groups[-1]['ids'] and 'id' in v:
+            groups[-1]['ids'].append(v['id'])
+            groups[-1]['tiles'].append(tile)
+            continue
+        groups.append({'key': key, 'ids': [v['id']] if 'id' in v and v['kind'] != 'tech' else [], 'tiles': [tile],
+                       'names': None})
     lines = []
     for gr in groups:
         frame, label, subject, rest, engine = gr['key']
-        ids = gr['ids']
+        ids, tiles, names = gr['ids'], gr['tiles'], gr['names']
+        one_tile = len(set(tiles)) == 1 and tiles[0] is not None
         idtext = ''
-        if len(ids) == 1:
+        if names is not None:
+            if len(names) > 1:
+                label = 'techs granted'
+                shown = names[:8] + (['and %d more' % (len(names) - 8)] if len(names) > 8 else [])
+                rest = '%s (%d)' % (', '.join(shown), len(names))
+            else:
+                rest = names[0]
+        elif len(ids) == 1:
             idtext = ' #%d' % ids[0]
-        elif ids:
+        elif ids and one_tile:
             idtext = ' x%d %s' % (len(ids), ', '.join('#%d' % i for i in ids))
+        elif ids:
+            idtext = ' x%d %s' % (len(ids), ', '.join('#%d' % i + (' (%d, %d)' % t if t else '')
+                                                     for i, t in zip(ids, tiles)))
         what = ('%s%s %s' % (subject, idtext, rest)).strip()
         t = game_time(frame)
         ln = 'frame %d%s  %s  %s' % (frame, ' (%s)' % t if t else '', label, what)
-        if gr['tile']:
-            ln += '  tile (%d, %d)' % tuple(gr['tile'])
+        if one_tile:
+            ln += '  tile (%d, %d)' % tiles[0]
         lines.append((ENGINE if engine else '') + ln)
     return lines

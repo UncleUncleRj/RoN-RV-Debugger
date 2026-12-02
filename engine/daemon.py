@@ -865,7 +865,8 @@ class Daemon(PlayOps):
 
     def op_events(self, wait=0, max=50):
         """What happened in the match, from engine hooks: under attack, unit trained, building finished, research
-        done, age reached, unit or building lost, converted or captured, city captured or lost, and from the
+        done, techs granted (start, bonus and age techs, one line per player and frame), age reached, unit or building
+        lost, converted or captured, city captured or lost, and from the
         agent's poll: spotted, citizen idle, resources low or at the cap. One line each: frame, kind, ids, tile,
         oldest first; each event is handed out once. On In sight only your events and what your player saw of
         others (at the moment it happened); on Engine every player's, each line In sight would not show marked
@@ -876,7 +877,7 @@ class Daemon(PlayOps):
         most = int(max) if max else 50
         wait_s = float(wait or 0)
         end = time.time() + (wait_s if wait_s > 0 else 0)
-        raw, lost = [], 0
+        raw, lost, lost_engine = [], 0, 0      # overflow of drains made for In sight / for Engine
 
         def side_now():
             # the switches as they are now: everything drained is filtered by the side at the time it is handed out
@@ -887,9 +888,13 @@ class Daemon(PlayOps):
             st = self._ev
             if not st or not st['on']:
                 break
+            for_engine = st['keep_all']
             got = g.rpc.events_drain() or {}
             raw += got.get('events') or []
-            lost += int(got.get('dropped') or 0)
+            if for_engine or (self._ev or {}).get('keep_all'):
+                lost_engine += int(got.get('dropped') or 0)     # never told on In sight: it counts hidden events
+            else:
+                lost += int(got.get('dropped') or 0)
             _i, side, me = side_now()
             if events.select(raw, me, side) or time.time() >= end or self.exiting:
                 break
@@ -897,6 +902,8 @@ class Daemon(PlayOps):
         self.last = time.time()
         st = self._ev
         insight, side, me = side_now()
+        if not insight:
+            lost += lost_engine
         picked = events.select(raw, me, side)
         lines = events.format(raw, me, side, _TypeNames(self, g))
         head = []

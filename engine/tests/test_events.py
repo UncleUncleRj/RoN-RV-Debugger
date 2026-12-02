@@ -39,7 +39,7 @@ OWN = [E('attacked', 100, 0, 12, 30, 21, type=0x5A, a=1, b=40, seen=1),
        E('attacked', 101, 0, 13, 31, 21, type=0x5A, a=-1, b=-1, seen=1),
        E('trained', 102, 0, 45, 10, 11, type=0x32, b=2003, seen=1),
        E('finished', 103, 0, 2010, 12, 12, type=0x1A5, seen=1),
-       E('tech', 104, 0, type=600),
+       E('tech', 104, 0, type=600, b=1),
        E('tech', 105, 0, type=544),
        E('died', 106, 0, 12, 30, 21, type=0x5A, seen=1),
        E('idle', 107, 0, 45, 10, 11, type=0x32, seen=1),
@@ -49,7 +49,7 @@ OWN = [E('attacked', 100, 0, 12, 30, 21, type=0x5A, a=1, b=40, seen=1),
 SEEN_DEATH = E('died', 120, 1, 5, 40, 40, type=0x5A, seen=1)
 UNSEEN_DEATH = E('died', 121, 1, 6, 80, 80, type=0x5A, seen=0)
 UNSEEN_TRAIN = E('trained', 122, 1, 7, 81, 81, type=0x60, b=2001, seen=0)
-ENEMY_RESEARCH = E('tech', 123, 1, type=600)
+ENEMY_RESEARCH = E('tech', 123, 1, type=600, b=1)
 ENEMY_AGE = E('tech', 124, 1, type=544)
 OTHERS_CITY = E('city', 125, 1, 0, a=2, b=1)        # player 3 takes a city of player 2: not yours
 SPOTTED = E('spotted', 126, 1, 8, 50, 50, type=0x60, seen=1)
@@ -117,6 +117,26 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(len(lines), 1, lines)
         self.assertIn('x3', lines[0])
         self.assertIn('#20, #21, #22', lines[0])
+        self.assertTrue(lines[0].endswith('tile (30, 21)'))
+        # on different tiles: each id with its own tile, no shared one
+        raw = [E('died', 201, 0, i, 30 + i - 20, 21, type=0x5A, seen=1) for i in (20, 21, 22)]
+        line = events.format(raw, ME, 'insight', W)[0]
+        self.assertIn('#20 (30, 21), #21 (31, 21), #22 (32, 21)', line)
+        self.assertNotIn('tile (', line)
+
+    def test_granted_techs_one_line(self):
+        raw = [E('tech', 135, 2, type=t) for t in (600, 601, 602, 603, 604)] + [E('tech', 135, 0, type=600)]
+        names = {**NAMES, 601: 'Light Horse', 602: 'Catapult', 603: 'Merchant Fleet', 604: 'Fire Raft'}
+        w = World()
+        w.type_name = names.get
+        lines = events.format(raw, ME, 'engine', w)
+        self.assertEqual(len(lines), 2, lines)
+        self.assertTrue(lines[0].startswith(sight.ENGINE), lines[0])
+        self.assertIn('techs granted  player 3: Bronze Working, Light Horse, Catapult, Merchant Fleet, Fire Raft (5)',
+                      lines[0])
+        self.assertIn('tech granted  Bronze Working', lines[1])
+        self.assertNotIn('research done', '\n'.join(lines))
+        self.assertEqual(events.format(raw, ME, 'insight', w), [lines[1]])     # others' grants: hidden
 
     def test_swaps_and_cities(self):
         raw = [E('swapped', 300, 0, 12, 5, 5, type=0x5A, a=1, b=44, seen=1),       # yours, converted away
@@ -231,7 +251,8 @@ class OpTest(DaemonCase):
         t = text(data['lines'])
         self.assertNotIn(sight.ENGINE, t)
         self.assertNotIn('#6', t)
-        self.assertIs(data['dropped'], True)
+        self.assertIs(data['dropped'], False)                  # the overflow was the Engine side's: not told
+        self.assertNotIn('overflow', t)
 
     def test_engine_dropped_is_a_number(self):
         rpc = FakeRpc([{'events': [SEEN_DEATH], 'dropped': 7, 'on': True}])
@@ -349,8 +370,9 @@ function mk(v) {
   };
 }
 const calls = [];
+const seenSet = new Set([0x5000, 0x5100]);     // the units your player sees
 const fns = {
-  0x607A60: (self, who, flag) => { calls.push(['unit', self.v, who, flag]); return self.v === 0x5000 || self.v === 0x5100 ? 1 : 0; },
+  0x607A60: (self, who, flag) => { calls.push(['unit', self.v, who, flag]); return seenSet.has(self.v) ? 1 : 0; },
   0x62E130: (self, who) => { calls.push(['bnow', self.v, who]); return self.v === 0x8000 ? 1 : 0; },
 };
 function NativeFunction(addr, ret, args, conv) {
@@ -368,7 +390,11 @@ const Interceptor = {
   },
 };
 function arg(n) { return {toInt32() { return n | 0; }}; }
-function enter(fva, ecx, args) { const ctx = {context: {ecx: mk(ecx)}}; attached[fva].onEnter.call(ctx, args.map(arg)); return ctx; }
+function enter(fva, ecx, args, ra) {
+  const ctx = {context: {ecx: mk(ecx)}, returnAddress: mk(ra || 0)};
+  attached[fva].onEnter.call(ctx, args.map(arg));
+  return ctx;
+}
 function leave(fva, ctx, ret) { attached[fva].onLeave.call(ctx, arg(ret)); }
 /*BLOCK*/
 // objects: [0xC0618C] -> 0x100000; leader w's list at 0x200000 + w*0x10000; units end, buildings end
@@ -399,7 +425,8 @@ mem[0xE3A390 + 0x6929] = 1 | 4;                  // you share player 3's sight
 mem[0xE3A390 + 0x6EB8] = 0xA00000;
 const treasury = [300, 200, 160, 0, 0, 0];
 for (let r = 0; r < 6; r++) { mem[0xA00000 + 4 * r] = (treasury[r] ^ 0x8221) >>> 0; mem[0xA00000 + 0x4C + 4 * r] = 0x8932; }
-const cfg = {me: 0, keep_all: true, ring: 8, hit_frames: 75, spot_frames: 900, poll_frames: 15, slice: 1000,
+const cfg = {me: 0, keep_all: true, ring: 8, hit_frames: 75, hit_recheck_frames: 15, research_sites: [0x62854D],
+             spot_frames: 900, poll_frames: 15, slice: 1000,
              objects_ref: 0xC0618C, building_first: 2000, leaders_va: 0xE3A390, leader_bytes: 0x6EEC,
              ally_mask: 0x6929, leader_block: 0x6EB8, treasury_key: 0x8221, cap_key: 0x8932, cap_off: 0x4C,
              low: 100, rearm: 150, citizen_first: 0x32, citizen_last: 0x35, idle_off: 0xDC,
@@ -418,12 +445,17 @@ FRAME = 180; enter(TD, 0x4000, [1, 0, 0, 0, 0, 0, -1, -1]);       // 80 frames l
 const t = enter(0x62F9B0, 0x8000, [0x60]); leave(0x62F9B0, t, 6);  // player 2's Barracks trains #6
 enter(0x623E20, 0x8000, [0, 1, 1]);                                  // finished
 enter(0x623E20, 0x8000, [1, 1, 0]);                                  // a capture's activate: not "finished"
-enter(0x6DCB60, 0xE3A390 + 0x6EEC, [600]);                          // player 2 researches
+enter(0x6DCB60, 0xE3A390 + 0x6EEC, [600], 0x62854D);                // player 2 researches (Build::finished)
 enter(0x647080, 0x5000, [0, 0, 0]);                                  // player 2's #5 dies, seen
 out.drain1 = evDrain();
 // In sight: the agent keeps only yours and what you see
 evOn(true, Object.assign({}, cfg, {keep_all: false}));
-enter(TD, 0x6000, [1, 0, 0, 0, 0, 0, 12, 0]);
+enter(TD, 0x6000, [1, 0, 0, 0, 0, 0, 12, 0]);                       // not seen: not kept, asked again after 15
+seenSet.add(0x6000); FRAME = 190;
+enter(TD, 0x6000, [1, 0, 0, 0, 0, 0, 12, 0]);                       // 10 frames on: not asked yet
+FRAME = 200;
+enter(TD, 0x6000, [1, 0, 0, 0, 0, 0, 12, 0]);                       // 20 frames on, now seen: kept
+seenSet.delete(0x6000);
 enter(0x6DCB60, 0xE3A390 + 0x6EEC, [600]);
 enter(0x6DCB60, 0xE3A390 + 0x6EEC, [545]);                          // an age: shown to everyone
 enter(0x733380, 0x123, [2, 0, 1]);                                   // player 3 takes player 2's city: not you
@@ -444,10 +476,17 @@ FRAME = 5000;
 evPoll(); evPoll();
 out.drain5 = evDrain();
 FRAME = 5015; mem[0xA00000 + 8] = (40 ^ 0x8221) >>> 0; mem[0xA00000 + 0x4C] = (1 ^ 0x8932) >>> 0;
+seenSet.add(0x6000);                                                 // player 2's #6 walks into sight
 evPoll(); evPoll();
 out.drain6 = evDrain();
 FRAME = 5030; evPoll(); evPoll();
 out.drain7 = evDrain();
+// a new match in the same game: the frame goes back; the first sweep learns, then #6 comes into sight again
+FRAME = 30; evPoll(); evPoll();
+out.drain8 = evDrain();
+FRAME = 45; seenSet.delete(0x6000); evPoll(); evPoll();
+FRAME = 60; seenSet.add(0x6000); evPoll(); evPoll();
+out.drain9 = evDrain();
 out.statusOn = evStatus();
 out.off = evOn(false);
 out.detached = detached;
@@ -492,12 +531,15 @@ class AgentEventsTest(unittest.TestCase):
         self.assertEqual(d['events'][3][6:9], [0x60, -1, 2001])
         self.assertEqual(d['events'][3][4:6], [80, 80])          # the new unit's tile, not the building's
         self.assertEqual(d['events'][5][6], 600)
+        self.assertEqual(d['events'][5][8], 1)                  # researched: called from Build::finished
         self.assertEqual(d['events'][6][9], 1)
         self.assertEqual(d['dropped'], 0)
 
     def test_insight_keeps_yours_and_seen(self):
-        self.assertEqual(self.kinds(self.r['drain2']), [('tech', 1, -1), ('city', 1, 0)])
-        self.assertEqual(self.r['drain2']['events'][0][6], 545)
+        self.assertEqual(self.kinds(self.r['drain2']), [('attacked', 1, 6), ('tech', 1, -1), ('city', 1, 0)])
+        self.assertEqual(self.r['drain2']['events'][0][1], 200)  # a hit not kept held back only 15 frames
+        self.assertEqual(self.r['drain2']['events'][1][6], 545)
+        self.assertEqual(self.r['drain2']['events'][1][8], 0)    # granted: not from the research path
 
     def test_ring_overflow(self):
         d = self.r['drain3']
@@ -512,16 +554,18 @@ class AgentEventsTest(unittest.TestCase):
 
     def test_polls(self):
         d5 = self.kinds(self.r['drain5'])
-        self.assertIn(('spotted', 1, 5), d5)
-        self.assertIn(('spotted', 1, 2001), d5)
-        self.assertNotIn(('spotted', 1, 6), d5)
-        self.assertNotIn(('spotted', 2, 3), d5)                    # shared sight: an ally, not spotted
-        self.assertIn(('idle', 0, 45), d5)
-        self.assertNotIn(('idle', 0, 46), d5)
-        self.assertEqual(len(d5), 3, d5)                            # one sweep per poll_frames
+        self.assertEqual(d5, [('idle', 0, 45)])                    # the first sweep only learns (#5, #2001 in sight)
         d6 = self.r['drain6']['events']
-        self.assertCountEqual([(events.KIND_NAMES[e[0]], e[7], e[8]) for e in d6], [('low', 2, 40), ('cap', 0, 300)])
-        self.assertEqual(self.r['drain7']['events'], [])           # no new spotting within 60 s, no repeats
+        self.assertCountEqual([(events.KIND_NAMES[e[0]], e[2], e[3], e[7], e[8]) for e in d6],
+                              [('low', 0, -1, 2, 40), ('cap', 0, -1, 0, 300), ('spotted', 1, 6, -1, -1)])
+        self.assertEqual(self.r['drain7']['events'], [])           # no repeats
+        self.assertNotIn(('spotted', 2, 3), self.kinds(self.r['drain6']))     # shared sight: an ally, not spotted
+
+    def test_new_match(self):
+        self.assertNotIn('spotted', [k for k, _w, _i in self.kinds(self.r['drain8'])])
+        self.assertIn(('idle', 0, 45), self.kinds(self.r['drain8']))
+        # #6 was spotted at frame 5015 of the last match: in this one it is news again
+        self.assertEqual([k for k in self.kinds(self.r['drain9']) if k[0] == 'spotted'], [('spotted', 1, 6)])
 
     def test_off(self):
         self.assertFalse(self.r['off']['on'])

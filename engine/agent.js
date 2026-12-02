@@ -1332,7 +1332,8 @@ function seesQuery(a) {
 // cfg.keep_all (Engine) keeps every event; without it (In sight) only yours, what you see, ages, and cities you take
 // or lose; a switch to In sight drops the entries kept for Engine and the count of those lost before it.
 // The poll (spotted, citizen idle, resources) runs from the pump, on the game thread, once per cfg.poll_frames;
-// the spotted sweep tests at most cfg.slice objects per pump pass.
+// the spotted sweep tests at most cfg.slice objects per pump pass. The first sweep after the hooks attach (or after
+// a new match, seen as the frame going backwards) only learns what is in sight, so it reports nothing.
 const EVF = 11;
 const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
              cap: 10, low: 11};
@@ -1434,13 +1435,16 @@ const evHooks = {
       if (who > 7 || id < 0) return;
       const f = frame() + 1;
       const k = who * IDS + (id & (IDS - 1));
+      // the stamp: +frame once recorded (hit_frames), -frame when its sight said no (asked again after
+      // hit_recheck_frames, so a hit not kept never holds back a later one that is)
       const last = ev.lastHit[k];
-      if (last !== 0 && f >= last && f - last < ev.cfg.hit_frames) return;
-      ev.lastHit[k] = f;
+      if (last > 0 && f >= last && f - last < ev.cfg.hit_frames) return;
+      if (last < 0 && f >= -last && f + last < ev.cfg.hit_recheck_frames) return;
       const aid = args[6].toInt32();
       const awho = args[7].toInt32();
       let seen = who === ev.cfg.me ? 1 : evSeen(p, id);
-      if (!evWanted(who, seen)) return;
+      if (!evWanted(who, seen)) { ev.lastHit[k] = -f; return; }
+      ev.lastHit[k] = f;
       if (awho === ev.cfg.me) seen |= 2;
       else if (awho >= 0 && awho < 8 && aid >= 0) {
         try { if (evSeen(evObj(awho, aid), aid)) seen |= 2; } catch (e) { /* not seen */ }
@@ -1512,7 +1516,11 @@ const evHooks = {
       const who = off / c.leader_bytes;
       const t = args[0].toInt32();
       const age = t >= c.age_first && t <= c.age_last;
-      if (c.keep_all || who === c.me || age) evPush(EVK.tech, who, -1, -1, -1, t, -1, -1, who === c.me ? 1 : 0);
+      // researched: called from the research-finished path (its return address); else granted (start, bonus, script)
+      const researched = (c.research_sites || []).indexOf(toVa(this.returnAddress)) >= 0 ? 1 : 0;
+      if (c.keep_all || who === c.me || age) {
+        evPush(EVK.tech, who, -1, -1, -1, t, -1, researched, who === c.me ? 1 : 0);
+      }
     } catch (e) { /* unreadable */ }
   }},
   // Cities::capture_city(capturer, the city's index in the old owner's list, old owner)
@@ -1560,6 +1568,13 @@ function evResetPoll() {
   ev.res = null;
   ev.sweep = null;
   ev.lastPoll = -1;
+  ev.seeded = false;          // the first sweep only learns what is in sight (no burst of "spotted")
+}
+
+// the game frame went backwards: a new match in the same game; nothing of the last one's poll state holds
+function evNewMatch() {
+  evResetPoll();
+  if (ev.lastHit) ev.lastHit.fill(0);
 }
 
 function evOff() {
@@ -1658,7 +1673,7 @@ function evSweepSlice() {
   const f = frame() + 1;
   let budget = c.slice;
   while (budget > 0) {
-    if (s.who > 7) { s.done = true; return; }
+    if (s.who > 7) { s.done = true; ev.seeded = true; return; }
     if (s.ids === null) {
       try {
         const lead = evLeader(s.who);
@@ -1682,7 +1697,8 @@ function evSweepSlice() {
       const o = p.isNull() ? null : evRead(p);
       if (o === null || o.who !== s.who) { ev.wasSeen[k] = 0; continue; }
       const seen = evSeen(p, id) === 1;
-      if (seen && !ev.wasSeen[k] && (ev.lastSpot[k] === 0 || f - ev.lastSpot[k] >= c.spot_frames)) {
+      const last = ev.lastSpot[k];         // f < last: a stamp from an earlier match
+      if (seen && !ev.wasSeen[k] && !s.seed && (last === 0 || f < last || f - last >= c.spot_frames)) {
         ev.lastSpot[k] = f;
         evPush(EVK.spotted, s.who, id, o.x, o.y, o.type, -1, -1, 1);
       }
@@ -1697,11 +1713,12 @@ function evPoll() {
   try {
     const f = frame();
     if (f <= 0 || !playing()) return;
+    if (ev.lastPoll >= 0 && f < ev.lastPoll) evNewMatch();
     if (ev.sweep === null || ev.sweep.done) {
       if (ev.lastPoll >= 0 && f >= ev.lastPoll && f - ev.lastPoll < ev.cfg.poll_frames) return;
       ev.lastPoll = f;
       evPollOwn();
-      ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false,
+      ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false, seed: !ev.seeded,
                   allies: evLeader(ev.cfg.me).add(ev.cfg.ally_mask).readU8()};
     }
     evSweepSlice();
