@@ -125,6 +125,13 @@ objects in sight now, with tiles) pass through one knowledge filter:
   positions: **In sight** and **Engine** (anything in the game's memory). Wording and look by
   frontend-design. Route `POST /api/knowledge`, the person's only, like `/api/playmode`; the agent gets a
   message on each change; `status` names it.
+- **The switch decides what the engine gives the agent** (user, 2026-12-01: "a switch that enables the
+  engine to give more data to the agent"). The limit to what a player can see holds only while it is on
+  In sight. On **Engine** the same tools give the whole picture, each line marked as engine knowledge:
+  `state` every player's treasury, income, techs and queues; `units` and `seen` every player's units and
+  buildings, in the fog too; `events` also what happens to other players (their units trained, their
+  buildings finished, fights out of sight); `tile` what lies under the fog; and the raw engine tools
+  (`eval`, `get`, `set`, `call`, `console`, `watch`, `trace`) work again.
 - **Where the switch starts follows the kind of game** (user, 2026-12-01), as the play mode's default
   follows online or not: a single-player start (solo battle, CtW, New battle) begins on **Engine**; a
   multiplayer start (`--online`, and any match the game reports as multiplayer) begins on **In sight**.
@@ -168,9 +175,9 @@ or when the person asks.
 | Wire: information from the engine's hooks, not looking | `events` and the filtered reads (Information); the agent's instructions (Looking in Wire) |
 | LMH: look, mouse, hotkeys, the human way | kept as it is; `events` refused in LMH |
 | Orders by approach 1, the game's own player commands | Orders; approaches 2 and 3 not built |
-| Limit what the agent knows to what a player could see | the knowledge filter and the In sight refusals |
+| Limit what the agent knows to what a player could see, only when the switch says so | the knowledge filter and the refusals, on In sight only |
 | The interface sees what is shared today (the player slots) | the Players strip unchanged; the agent gets the same shared fields of other players |
-| A toolbar switch letting the agent know more from the engine | the knowledge switch, `/api/knowledge`, person only, agent told |
+| A toolbar switch that makes the engine give the agent more data | the knowledge switch: on Engine every read and event gives the whole picture; `/api/knowledge`, person only, agent told |
 | The switch made with frontend-design | the skill is used for its look, wording, the Guide overlay entry and the dimmed LMH state |
 | Where the switch starts depends on single player or multiplayer | Engine for single player, In sight for multiplayer |
 | All of it in the app, not rondbg | `engine/`, `ui/`, `agent/` only |
