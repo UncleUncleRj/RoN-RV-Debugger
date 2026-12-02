@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="rvdbg-mode" content="window">
+<title>RoN-RV-Debugger</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
+<link rel="stylesheet" href="styles.css">
+<script src="vendor/xterm/xterm.js" defer></script>
+<script src="vendor/xterm/addon-fit.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-screen="loading">
+<header class="bar" id="bar">
+  <div class="clock" title="Game time (frame / 15)">
+    <span class="clock-time" id="clock">--:--</span>
+    <span class="clock-frame" id="frameno">no game</span>
+  </div>
+  <div class="bar-rows">
+    <div class="bar-row bar-controls">
+      <div class="match" role="group" aria-label="The match">
+        <span class="newgame" id="newGame">
+          <button type="button" class="btn btn-new" id="newBtn" disabled aria-haspopup="menu" aria-expanded="false"
+            aria-controls="newMenu" title="Close any running game and start another: a battle or a Conquer the World campaign">
+            <span id="newLabel">Start new game</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="newgame-menu" id="newMenu" role="menu" aria-label="Start new game" hidden>
+            <button type="button" role="menuitem" class="ng-item" data-new="battle" tabindex="-1">
+              <span class="ng-title">New battle…</span>
+              <span class="ng-sub">A match on a map, set up as in the game's setup screen</span>
+            </button>
+            <button type="button" role="menuitem" class="ng-item" data-new="ctw" tabindex="-1">
+              <span class="ng-title">New Conquer the World campaign…</span>
+              <span class="ng-sub">The Entire World, as the nation you pick</span>
+            </button>
+          </div>
+        </span>
+        <button type="button" class="btn btn-quiet" id="restart" disabled
+          title="Start this same match again from the beginning: same settings, nations and map">Restart game</button>
+        <button type="button" class="btn btn-danger" id="end" disabled
+          title="Stop the game and close it">End game</button>
+      </div>
+      <div class="playmode" id="playmode" role="group" aria-label="How the agent plays" data-mode="wire">
+        <button type="button" class="pm-label" data-mode="wire" aria-pressed="true"
+          title="Play-by-Wire: the agent may use every command, including reading the game's state and giving orders through the game's own functions">Play-by-Wire</button>
+        <button type="button" class="pm-switch" id="pmSwitch" role="switch" aria-checked="false"
+          aria-label="Play-by-LMH: look, mouse and hotkeys only"><span class="pm-knob"></span></button>
+        <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
+          title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent plays only by the picture, the command panel, the mouse and the keys. The menus and the lobby take any command">Play-by-LMH</button>
+      </div>
+      <div class="tools">
+        <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
+          <svg class="snd-ico" viewBox="0 0 16 16" aria-hidden="true">
+            <path class="snd-cone" d="M2.4 6.1h2.5L8.7 3v10L4.9 9.9H2.4z"/>
+            <path class="snd-wave" d="M11 5.4a3.9 3.9 0 0 1 0 5.2M13 3.6a6.6 6.6 0 0 1 0 8.8"/>
+            <path class="snd-slash" d="M2.2 2.2l11.6 11.6"/>
+          </svg>
+          <span class="snd-meter" id="sndMeter" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="btn-label" id="muteLabel">Mute</span>
+        </button>
+        <button type="button" class="btn btn-quiet btn-icon" id="shot" disabled
+          title="Save the next frame as a picture in Pictures\RoN-RV-Debugger">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h2.3l1.3-2h3.8l1.3 2h2.3v7h-11z"/><circle cx="8" cy="9" r="2.2"/></svg>
+          <span class="btn-label">Save screenshot</span>
+        </button>
+        <button type="button" class="btn btn-quiet btn-icon" id="reports"
+          title="Open the folder with the bug reports the agent writes">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h4l1.4 1.5H14v7H2z"/><path d="M5 9.5h6"/></svg>
+          <span class="btn-label">Open reports</span>
+        </button>
+        <button type="button" class="btn btn-quiet btn-icon" id="settingsBtn" title="Settings" aria-haspopup="dialog">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle class="knob" cx="5.5" cy="4.5" r="1.5"/><circle class="knob" cx="10.5" cy="8" r="1.5"/><circle class="knob" cx="7" cy="11.5" r="1.5"/></svg>
+          <span class="btn-label">Settings</span>
+        </button>
+      </div>
+    </div>
+    <div class="bar-row bar-status">
+      <span class="state" id="state" data-kind="idle">Connecting</span>
+      <span class="exe" id="exe" data-kind="unknown" hidden>exe unknown</span>
+      <span class="exe" id="online" data-kind="online" hidden
+        title="Online multiplayer: Steam is on and the agent joins games through the game's own lobby">Online</span>
+      <dl class="facts" id="facts"></dl>
+      <span class="link" id="link" data-kind="connecting">Connecting</span>
+    </div>
+  </div>
+  <output class="shotmsg" id="shotmsg" aria-live="polite"></output>
+</header>
+
+<div class="engine-banner" id="engine-banner" role="alert" hidden>
+  <p class="eb-text"><strong>The engine stopped.</strong> <span id="engineError"></span>
+    <span class="eb-more">Until it runs again the picture is gone and the agent's game tools answer that the engine is not running.</span></p>
+  <button type="button" class="btn btn-go" id="engineRestart">Restart engine</button>
+  <button type="button" class="btn btn-quiet" id="engineLogs">Open logs</button>
+</div>
+
+<main class="desk" id="desk">
+  <div class="game" id="game">
+    <section class="picture" id="picture" aria-label="Game picture">
+      <div class="stage" id="stage">
+        <img id="pic" alt="Live picture of the game" decoding="async" draggable="false">
+        <svg class="trails" id="trails" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="fx" id="fx" aria-hidden="true"></div>
+        <div class="pointer" id="pointer" hidden aria-hidden="true"><span class="pointer-tag">agent</span></div>
+        <div class="caption" id="caption" aria-live="polite"></div>
+      </div>
+      <div class="placeholder" id="placeholder">
+        <p class="ph-title" id="phTitle">Connecting to the engine</p>
+        <p class="ph-sub" id="phSub"></p>
+      </div>
+      <p class="frozen" id="frozen" role="status" hidden></p>
+      <button type="button" class="agent-chip" id="agentChip" hidden title="Open the agent pane">
+        <span class="lamp" id="chipLamp" data-kind="off" aria-hidden="true"></span>
+        <span id="chipText">Claude Code</span>
+      </button>
+      <div class="agent-banner" id="agentBanner" role="alert" hidden>
+        <span class="lamp" data-kind="wait" aria-hidden="true"></span>
+        <p class="ab-text"><strong id="agentBannerTitle">Claude Code is waiting for you.</strong> <span id="agentBannerMsg"></span></p>
+        <button type="button" class="btn btn-go btn-small" id="agentBannerOpen">Open the agent pane</button>
+      </div>
+      <div class="transport" id="transport" role="group" aria-label="Play controls" hidden>
+        <button type="button" class="tp-btn tp-step" id="slower" aria-label="Slower" title="Game speed slower (−)" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.5 5 5.5 10l5 5M15.5 5l-5 5 5 5"/></svg>
+        </button>
+        <button type="button" class="tp-btn tp-play" id="play" aria-label="Pause" title="Pause (Space)" disabled data-state="running">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path class="ico-pause" d="M7 5v10M13 5v10"/>
+            <path class="ico-play" d="M7 4.6v10.8L15.6 10z"/>
+          </svg>
+        </button>
+        <button type="button" class="tp-btn tp-step" id="faster" aria-label="Faster" title="Game speed faster (=)" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9.5 5l5 5-5 5M4.5 5l5 5-5 5"/></svg>
+        </button>
+        <span class="tp-gauge" id="gauge">
+          <span class="tp-notches" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="tp-name" id="speedName" aria-live="polite">–</span>
+        </span>
+      </div>
+      <div class="corner" id="corner">
+        <button type="button" class="pic-btn" id="theater" aria-label="Theater mode" aria-pressed="false" title="Theater mode (T)">
+          <svg class="pic-ico" viewBox="0 0 16 16" aria-hidden="true">
+            <rect class="th-wide" x="1.5" y="4" width="13" height="8" rx="1"/>
+            <path class="th-narrow" d="M1.5 4.5h8.5v7H1.5zM12 4.5h2.5M12 8h2.5M12 11.5h2.5"/>
+          </svg>
+        </button>
+        <button type="button" class="pic-btn fs-btn" id="fs" aria-label="Full screen" aria-pressed="false" title="Full screen (F)">
+          <svg class="pic-ico" viewBox="0 0 16 16" aria-hidden="true">
+            <path class="fs-expand" d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
+            <path class="fs-exit" d="M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2"/>
+          </svg>
+        </button>
+      </div>
+    </section>
+    <details class="players" id="players" open>
+      <summary class="players-head"><span class="players-title">Players</span>
+        <span class="count" id="rosterCount">no game</span>
+        <span class="roster-toggle" aria-hidden="true"><span class="rt-hide">Hide</span><span class="rt-show">Show</span></span></summary>
+      <ol class="tiles" id="tiles"></ol>
+    </details>
+    <details class="output" id="output" open>
+      <summary class="feed-head">Game output <span class="count" id="logCount">0</span>
+        <span class="popcount" id="popCount" hidden></span></summary>
+      <ol class="logs" id="logs"></ol>
+      <p class="empty" id="logEmpty">No debug output or pop-ups yet.</p>
+    </details>
+  </div>
+
+  <section class="setup" id="setup" aria-labelledby="setupTitle" hidden>
+    <div class="setup-inner">
+      <header class="setup-intro">
+        <h1 class="setup-title" id="setupTitle">Set up RoN-RV-Debugger</h1>
+        <p class="setup-lede" id="setupLede">Five steps before the first game. Nothing here writes into the game folder.</p>
+        <button type="button" class="btn btn-quiet btn-small" id="setupCancel" hidden>Back to the game</button>
+      </header>
+      <ol class="steps">
+        <li class="step" id="stepGame" data-state="waiting">
+          <span class="step-mark" aria-hidden="true">1</span>
+          <div class="step-main"><h2 class="step-title">The game</h2><div class="step-body" id="stepGameBody"></div></div>
+        </li>
+        <li class="step" id="stepWarm" data-state="waiting">
+          <span class="step-mark" aria-hidden="true">2</span>
+          <div class="step-main"><h2 class="step-title">Warm-up</h2><div class="step-body" id="stepWarmBody"></div></div>
+        </li>
+        <li class="step" id="stepClaude" data-state="waiting">
+          <span class="step-mark" aria-hidden="true">3</span>
+          <div class="step-main"><h2 class="step-title">Claude Code</h2><div class="step-body" id="stepClaudeBody"></div></div>
+        </li>
+        <li class="step" id="stepWorkspace" data-state="waiting">
+          <span class="step-mark" aria-hidden="true">4</span>
+          <div class="step-main"><h2 class="step-title">The workspace</h2><div class="step-body" id="stepWorkspaceBody"></div></div>
+        </li>
+        <li class="step" id="stepDone" data-state="waiting">
+          <span class="step-mark" aria-hidden="true">5</span>
+          <div class="step-main"><h2 class="step-title">Done</h2><div class="step-body" id="stepDoneBody"></div></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-controls="side"
+    aria-label="Width of the agent's side" tabindex="0" title="Drag to resize the agent's side (double-click resets it)"></div>
+
+  <aside class="side" id="side" aria-label="The agent">
+    <section class="agent-pane" id="agent-pane" aria-labelledby="paneTitle">
+      <header class="pane-head">
+        <span class="lamp" id="agentLamp" data-kind="off" aria-hidden="true"></span>
+        <h2 class="pane-title" id="paneTitle">Claude Code</h2>
+        <span class="pane-state" id="agentState" aria-live="polite">Not started</span>
+        <span class="pane-actions">
+          <button type="button" class="btn btn-go btn-small" id="headStart" hidden>Start</button>
+          <button type="button" class="btn btn-quiet btn-small" id="headResume" hidden
+            title="Continue the last conversation in the workspace">Resume</button>
+          <button type="button" class="btn btn-quiet btn-small" id="agentRestart" hidden
+            title="End this session and start a new one">Restart</button>
+          <button type="button" class="btn btn-danger btn-small" id="agentStop" hidden
+            title="End this session">Stop</button>
+        </span>
+        <button type="button" class="pane-toggle" id="paneToggle" aria-expanded="true" aria-controls="paneBody"
+          title="Collapse the agent pane">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
+        </button>
+      </header>
+      <p class="pane-trust" id="agentTrust" role="status" hidden><span class="pt-if">If Claude Code asks whether
+        you trust this folder, choose</span><span class="pt-ask">Choose</span> <b>1. Yes, I trust this folder</b><span
+        class="pt-ask">: the marker starts on No, exit</span>.</p>
+      <div class="pane-body" id="paneBody">
+        <div class="term" id="term"></div>
+        <div class="pane-empty" id="paneEmpty" hidden>
+          <p class="pe-title">Your own Claude Code runs here.</p>
+          <p class="pe-text">It starts in the agent's workspace, already connected to the game, on your Claude
+            login. The first start asks whether you trust this folder: choose 1. Yes, I trust this folder (the
+            marker starts on No, exit). Then sign in if it asks.</p>
+          <p class="pe-actions">
+            <button type="button" class="btn btn-go" id="agentStart">Start the agent</button>
+            <button type="button" class="btn btn-quiet" id="agentResume">Resume the last session</button>
+          </p>
+        </div>
+        <div class="pane-empty" id="paneSetup" hidden>
+          <p class="pe-title">Claude Code starts here after the setup.</p>
+          <p class="pe-text">Finish the steps on the left first: the agent needs the game checked and its workspace
+            written. If Claude Code isn't installed yet, step 3 runs Anthropic's installer here in this pane.</p>
+        </div>
+        <div class="pane-empty" id="paneInstall" hidden>
+          <p class="pe-title">Claude Code isn't installed on this PC.</p>
+          <p class="pe-text">Install runs Anthropic's official installer here in the pane. You sign in to Claude
+            Code afterwards, with your Claude plan or a Console account; RoN-RV-Debugger never sees the login.</p>
+          <p class="pe-actions">
+            <button type="button" class="btn btn-go" id="agentInstall">Install Claude Code</button>
+            <button type="button" class="btn btn-quiet" id="agentDetect">Look again</button>
+          </p>
+        </div>
+      </div>
+      <p class="pane-msg" id="agentMsg" aria-live="polite"></p>
+    </section>
+    <form class="talk" id="talk" autocomplete="off">
+      <label class="talk-label" for="talkText">Talk to Agent</label>
+      <div class="talk-row">
+        <textarea id="talkText" rows="1" maxlength="2000" placeholder="For example: build a church"></textarea>
+        <button type="submit" class="btn btn-go" id="talkSend" disabled>Send</button>
+      </div>
+      <p class="talk-hint" id="talkHint" aria-live="polite">Enter sends, Shift+Enter starts a new line. The agent reads it with its next command.</p>
+    </form>
+    <section class="feed" id="feed" aria-labelledby="actHead">
+      <h2 class="feed-head" id="actHead">Agent actions <span class="count" id="actCount">0</span></h2>
+      <ol class="acts" id="acts"></ol>
+      <p class="empty" id="actEmpty">The agent hasn't done anything yet.</p>
+    </section>
+  </aside>
+</main>
+
+<dialog class="dlg" id="battleDlg" aria-labelledby="battleTitle">
+  <form class="dlg-form" id="battleForm" method="dialog" novalidate>
+    <header class="dlg-head">
+      <h2 class="dlg-title" id="battleTitle">New battle</h2>
+      <p class="dlg-sub">The game's own setup choices. The agent plays player 1, and the match starts unpaused.</p>
+    </header>
+    <div class="dlg-body" id="battleBody">
+      <section class="dlg-players" aria-labelledby="plHead">
+        <h3 class="dlg-h" id="plHead">Players <span class="count" id="plCount"></span></h3>
+        <table class="pl-table">
+          <thead><tr><th scope="col" class="pl-n"><span class="vh">Player</span></th><th scope="col">Name</th>
+            <th scope="col">Nation</th><th scope="col">Colour</th><th scope="col">Handicap</th>
+            <th scope="col"><span class="vh">Remove</span></th></tr></thead>
+          <tbody id="plRows"></tbody>
+        </table>
+        <button type="button" class="btn btn-quiet btn-small" id="plAdd">Add a computer player</button>
+        <p class="dlg-note">Teams follow Teams &amp; allies. Computer players take a leader's name in the game.</p>
+      </section>
+      <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
+    </div>
+    <footer class="dlg-foot">
+      <p class="dlg-msg" id="battleMsg" aria-live="polite"></p>
+      <button type="button" class="btn btn-link" id="battleReset"
+        title="Back to the settings in the game's autostart.ini">Reset</button>
+      <button type="button" class="btn btn-quiet" id="battleCancel">Cancel</button>
+      <button type="submit" class="btn btn-go" id="battleStart">Start battle</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="dlg dlg-small" id="ctwDlg" aria-labelledby="ctwTitle">
+  <form class="dlg-form" id="ctwForm" method="dialog" novalidate>
+    <header class="dlg-head">
+      <h2 class="dlg-title" id="ctwTitle">New Conquer the World campaign</h2>
+      <p class="dlg-sub">The Entire World, from the first turn. The agent plays the nation you pick.</p>
+    </header>
+    <div class="dlg-body">
+      <div class="rule-row">
+        <label class="rule-l" for="ctwNation">Nation</label>
+        <select class="rule-v" id="ctwNation"></select>
+      </div>
+    </div>
+    <footer class="dlg-foot">
+      <p class="dlg-msg" id="ctwMsg" aria-live="polite"></p>
+      <button type="button" class="btn btn-quiet" id="ctwCancel">Cancel</button>
+      <button type="submit" class="btn btn-go" id="ctwStart">Start campaign</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="dlg dlg-medium" id="settingsDlg" aria-labelledby="settingsTitle">
+  <form class="dlg-form" id="settingsForm" method="dialog" novalidate>
+    <header class="dlg-head">
+      <h2 class="dlg-title" id="settingsTitle">Settings</h2>
+      <p class="dlg-sub" id="aboutLine">RoN-RV-Debugger</p>
+    </header>
+    <div class="dlg-body set-body">
+      <fieldset class="set-group">
+        <legend class="dlg-h">The game</legend>
+        <div class="set-row"><span class="set-l">Game folder</span><code class="path" id="setGameDir">–</code></div>
+        <div class="set-row"><span class="set-l">Workspace</span><code class="path" id="setWorkspace">–</code></div>
+        <p class="set-hint">To change either folder, run the setup again; it checks the new one first.</p>
+        <p class="set-act"><button type="button" class="btn btn-quiet btn-small" id="setRerun">Run setup again</button></p>
+        <label class="set-check"><input type="checkbox" id="setAutoPlay">
+          <span>Press RON Revived's PLAY button by itself
+            <span class="set-hint">Off: the agent presses Enter itself. Applies from the next engine start.</span></span></label>
+      </fieldset>
+      <fieldset class="set-group">
+        <legend class="dlg-h">The agent</legend>
+        <label class="set-check"><input type="checkbox" id="setStartAgent">
+          <span>Start the agent with every game
+            <span class="set-hint">A new battle or campaign starts Claude Code too, when it isn't running.</span></span></label>
+        <div class="set-row"><label class="set-l" for="setModel">Agent model</label>
+          <select class="rule-v" id="setModel">
+            <option value="default">Claude Code's default</option>
+            <option value="sonnet">Sonnet</option>
+            <option value="opus">Opus</option>
+            <option value="haiku">Haiku</option>
+          </select></div>
+        <div class="set-row"><label class="set-l" for="setClaudePath">Claude Code</label>
+          <input class="rule-v" id="setClaudePath" type="text" spellcheck="false" placeholder="Found by itself"></div>
+        <label class="set-check"><input type="checkbox" id="setOwnSetup">
+          <span>Use my own Claude Code setup too
+            <span class="set-hint">Adds your own settings, hooks, plugins and MCP servers to the agent's session.
+              Off keeps the agent the same on every PC.</span></span></label>
+        <p class="set-hint">The model and the setup choice apply from the next agent start.</p>
+      </fieldset>
+      <fieldset class="set-group">
+        <legend class="dlg-h">The window</legend>
+        <label class="set-check"><input type="checkbox" id="setMuted"><span>Mute the game's sound</span></label>
+        <label class="set-check"><input type="checkbox" id="setTheater"><span>Theater mode
+          <span class="set-hint">The picture across the whole window; the agent's pane shows as a chip on it.</span></span></label>
+      </fieldset>
+      <fieldset class="set-group">
+        <legend class="dlg-h">Folders</legend>
+        <p class="set-buttons">
+          <button type="button" class="btn btn-quiet btn-small" data-open="workspace">Open the workspace</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="reports">Open reports</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="shots">Open screenshots</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="logs">Open logs</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="notices">Third-party notices</button>
+        </p>
+      </fieldset>
+    </div>
+    <footer class="dlg-foot">
+      <p class="dlg-msg" id="settingsMsg" aria-live="polite"></p>
+      <button type="button" class="btn btn-quiet" id="settingsCancel">Cancel</button>
+      <button type="submit" class="btn btn-go" id="settingsSave">Save settings</button>
+    </footer>
+  </form>
+</dialog>
+<noscript><p class="noscript">RoN-RV-Debugger's window needs JavaScript.</p></noscript>
+</body>
+</html>

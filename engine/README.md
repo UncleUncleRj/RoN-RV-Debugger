@@ -1,0 +1,301 @@
+# rondbg: run, watch and play Rise of Nations headless
+
+Starts the game hidden but drawing (headless), streams its picture and stereo sound to a loopback viewer and to
+screenshots, takes virtual mouse and keyboard input that never touches the user's own devices, reads
+state by the developers' own names from `rise.pdb` and `rise_z.map`, runs developer-console commands and
+script functions, traces, counts and watches, and puts every setting back afterwards. An MCP adapter gives
+an AI agent all of it. Design: `notes/headless-play.md` (headless, capture, input, viewer, MCP) and
+`notes/debug-interface.md` (the debugger underneath).
+
+- Target: stock `riseofnations.exe` (EE, TimeDateStamp `0x6674863F`, SHA-256 checked), or the same exe
+  with the 4 GB (LAA) flag, whatever its header checksum; anything else is refused. `status`, `run.json`
+  (`exe_variant`), the viewer and the MCP `status` say which: `stock` or `stock+4gb`.
+- Mods: anything the RoN Plugin Loader loads runs as usual (checked with RON Revived in a game mirror).
+- Never writes into the game folder. Test settings go into `%APPDATA%\Microsoft Games\Rise of Nations\`,
+  backed up first and restored byte for byte at `stop`, at daemon exit, or by the next `start` after a crash.
+- Here: Python 3.14 with the user-site `frida` 17.27.4, run with `python -P -E` (`-I` hides the user site).
+  For testers: `package.py` makes one zip with its own Python (below).
+
+## Use
+
+```
+python -P -E devtools/rondbg/rondbg.py start --autostart "--switch=-automation" --unpause
+python -P -E devtools/rondbg/rondbg.py view                 # live viewer as a Brave tab
+python -P -E devtools/rondbg/rondbg.py screenshot
+python -P -E devtools/rondbg/rondbg.py click 380 640        # client pixels, as in a screenshot
+python -P -E devtools/rondbg/rondbg.py state
+python -P -E devtools/rondbg/rondbg.py stop
+```
+
+The first command starts a background daemon (port in `%TEMP%\rondbg\port`, log in `%TEMP%\rondbg\daemon.log`,
+viewer address in `%TEMP%\rondbg\viewer.json`). It exits after an hour without requests, stopping a game it
+started. `shutdown` ends it at once and returns once the process is gone. After editing `agent.js` or the
+Python files, or changing `RON_DIR`, `shutdown` so the next command loads the new code and folder.
+
+Every command prints at most `--max` lines (default 20); `--json` prints the raw reply. Options go after
+the command name, `--max` and `--json` before it.
+
+| Command | Does |
+|---|---|
+| `start [--autostart] [--solo] [--set KEY=VALUE] [--switch=WORD] [--steam] [--loud] [--logs] [--reveal] [--trace FN] [--unpause] [--loads] [--visible] [--no-draw] [--activation pointer\|patch]` | Start the game, headless unless `--visible` or `--loud` (below) |
+| `start --online` | Online multiplayer: headless, Steam on, the main menu; Play-by-LMH during a match (below) |
+| `attach [pid]` | Attach to a running game (no settings touched, no headless) |
+| `stop`, `shutdown`, `restore [--kill]`, `status` | Stop and restore; stop the daemon too; restore after a crash; state, drawing and capture counters |
+| `look [--zoom PART] [--width W] [--quality Q]` | A picture of any part at any width (`minimap` is found where the game has it, also at the top right where RON Revived's folded interface puts it): `PART` is `minimap`, `commands`, `selection`, `resources`, `top`, `play` (the map above the bottom panel) or `x,y,w,h`; `W` resizes it (area average in the capture DLL; tokens follow pixels); the reply gives the arithmetic back to game pixels |
+| `units [--who P] [--enemies]` | A player's units as text, grouped by type: tile positions, ids, how many are hurt (the object table, Atlas objects.html); `--enemies` adds every other player, seen or not |
+| `army ORDER X Y [--ids ...]` | Orders without the mouse: `move`, `attack-to`, `patrol` or `explore` to tile (X, Y) for every military unit (or the ids) through the game's script functions (`unit_*_order`); marks the run altered |
+| `modal [--press N\|NAME\|TEXT] [--all]` | The window that holds the input now (Window::modal) in text: its class and caption, and its buttons with text and click points (rect_nonclient for a top-level window, else rect_client, added up the parent chain); `--press` clicks one by number, name or text and reports the next window |
+| `camera [X Y] [--unit ID] [--follow army\|off\|IDS] [--jump]` | Move the view, not the game, for a user watching the viewer: to tile (X, Y), onto a unit, or follow units every 5 s (`army` orders start following the units they send; a manual move pauses it). Script functions `move_camera`, `jump_camera`, `center_camera_on`; the run is not marked altered |
+| `ctw [--nation N]` | Close any game and start a new Conquer the World campaign of The Entire World as `N` (default Americans; any nation the game lists, or Random), on the strategic map in about 11 s: the game starts with the menu loop's next game set to Conquer the World (no main menu), the nation list and the nation's introduction are answered in the game, and two clicks remain. `state` then shows the campaign (round, age, your territories, nations not at peace). `restart` starts another new campaign. Needs a profile that has played before (else the game first offers a tutorial) |
+| `restart` | Stop and start the same match again: the last start's arguments with every setup option and nation pinned to what the match drew; says whether the map seed, nations and all 27 options came out equal |
+| `pause`, `resume`, `step [N]` | Stop game time while reading and deciding (clicks, keys, selection, menus and camera still work; orders wait); let it run; run N frames (default 15, one second) and pause again |
+| `inbox [--wait S] [--peek]`, `reply "TEXT" [--to N]` | What the user wrote in the viewer (below); answer them in the viewer's feed |
+| `view [--no-open]` | The live viewer: open it as a Brave tab (default browser without Brave) |
+| `look [--zoom minimap\|commands\|selection\|resources\|top\|X,Y,W,H]` | See the game now: one throwaway JPEG (`%TEMP%\rondbg\look.jpg`, overwritten each time), made after the call; it says OLD PICTURE when only an older one could be had. `--zoom`: that part at full resolution as `look-zoom.png` (small things such as the minimap's explored patch vanish when a whole picture is shown scaled down) |
+| `panel` | The command panel without a picture: interface mode (normal play, build menu ...), the selection by type, and each button with what it is for, whether it is dimmed, and where to click it |
+| `keys [WORD] [--mode normal\|build\|script]` | The hotkey rows (row name, key, the menu it works in, what must be selected), without pressing anything |
+| `clean-shots [--run R] [--keep WORD]` | Delete a run's saved screenshots, except names with WORD (the `look` picture goes at `stop`) |
+| `screenshot [--name W]` | Keep a picture: the next drawn frame as PNG, with a JSON sidecar, in the run's `shots\` (for evidence or a report, not for looking). The viewer's Save screenshot is the user's own: it goes to `<Pictures>\rondbg\` (`RONDBG_USER_SHOTS` overrides), named by date, time, run and frame |
+| `move X Y`, `click X Y [--right] [--double] [--shift] [--ctrl]`, `drag X1 Y1 X2 Y2 [--right] [--steps N] [--shift] [--ctrl]`, `wheel X Y N` | Virtual mouse (headless runs). `--shift` / `--ctrl` hold the key until the game has acted on the click (300 ms after it): Shift-clicks place several buildings in a row. A click on a window says which control it landed on, and when that control is disabled |
+| `key KEY [--ctrl --shift --alt --hold MS]`, `key --command NAME [--force]`, `type "TEXT"` | Virtual keyboard; `--command` presses a key-map row's key (`cycle_peasant`, `build` ...). A build-menu row outside the build menu, or a normal row whose key the open menu takes, is refused, not pressed (`--force` presses it). During a match a key is refused while a window holds the input (it would go to the window: Enter on the end of a battle pressed Quit), Esc excepted, `--force` presses it. A wrong row name is a lookup, not a failed action. `type` sends characters only (WM_CHAR): capitals and punctuation come through and letters never act as hotkeys; a newline presses Enter, `\b` Backspace |
+| `input-test` | Check from inside the game that its cursor and key queries answer only the virtual state |
+| `state` | Game time, pause, modal window, and each player's name, nation, age, treasury and income, cities, military units and the four Library lines (Atlas `players.html`) |
+| `atlas "QUERY"` | Search the Engine Atlas: page#section, evidence levels, matching text. Reads the local checkout when there is one, else the public site (riseofnations-dev.neocities.org, cached a day in `%LOCALAPPDATA%\rondbg\atlas-online.json`), else offline the package's copy; `RONDBG_ATLAS=online` forces the site |
+| `eval "EXPR" [--allow-sim]` | One script expression via console `eval`, checked against the Atlas's script-function table first |
+| `watch PATH [--rw] [--len 1\|2\|4] [--for S] [--n N]` | Hardware watchpoint on the main thread: who writes (reads) it |
+| `wait frame N \| playing \| menu \| pump [--timeout S]` | Wait for a state |
+| `unpause` | Wait for the match, then unpause it with console `go` if it is paused |
+| `get PATH`, `dump PATH` | Read state (paths below) |
+| `members CLASS`, `find-class RE`, `sym NAME\|RE` | Layouts, classes, symbols; no game needed |
+| `console "LINE" [--allow-sim]` | A developer-console line; prints the lines it adds to the console |
+| `trace FN [--n 20] [--for 10] [--ret] [--no-args]`, `count FN... [--for 5]`, `results [ID]`, `hooks`, `unhook` | Calls |
+| `log [--grep RE] [--tail 20] [--console]` | Captured debug output and answered pop-ups |
+| `set PATH VALUE --allow-write`, `call FN ARGS... --allow-write` | Write memory; call a game function on the main thread |
+| `window front\|back\|min\|restore` | Place the window of a `--visible` run (`front` takes focus) |
+
+### start
+
+- **Headless** (the default): the window is created hidden, DWM-cloaked (never shown, wherever it is),
+  `WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE` (off the taskbar and Alt+Tab), at the bottom of the z-order, and never
+  activated. It stays on a monitor: off every monitor the renderer stops with "Could not fetch active DXGI
+  output!". The game draws only while `d3dgl.dll`'s `MessageHandler::is_active` is set, so the agent holds it
+  at 1 by pointer (each pump pass and every 100 ms) and forces `MessageHandler::OnActivate` to "active";
+  `--activation patch` (and the automatic fallback when the pointer gives no frames within 15 s) instead
+  patches its two readers, `SGLSys::is_window_active` and the check in `D3D11GLSys::flip`, after checking
+  their bytes. `start` reports which one is drawing. `--no-draw` keeps the window headless but never
+  activated, so nothing is drawn (`devtools/unit-stress` uses it: drawing costs about 47 ms a frame).
+- Headless also stubs `ClipCursor`, `SetCursorPos`, `SendInput`, `mouse_event` and `keybd_event` in the game,
+  answers `GetCursorPos`, `GetKeyState`, `GetAsyncKeyState` and `GetKeyboardState` from the virtual state
+  only, and answers message boxes (logged as pop-ups: OK, Ignore for Abort/Retry/Ignore, No for yes/no)
+  instead of showing them.
+- Settings written (unless `--loud`): `rise2.ini` `Fullscreen=0`, `Windowed Width=1920`, `Windowed Height=1080` (`--size WxH` for another),
+  `Sound Enabled=1` when drawing with the capture DLL (`0` for `--no-draw` speed runs or without the DLL; WASAPI output is silenced on the host PC so only the viewer plays sound), and always `SkipIntroMovies=1`. `--reveal` adds `StartReveal=1`; `--logs` sets `rise.ini`
+  `AllowLogs=1` and copies new `Logs\` files into the run folder.
+- `--autostart` sets `autostart.ini` `[CONTROL] USEAUTOSTART=1`; `--set key=value` overrides options.
+  In a match rondbg starts, player 1 (the agent's) is named Agent Smith unless `--set PLAYER0_NAME=...`
+  says otherwise.
+  `--solo` starts a match with no opponent (`numberofplayers=0`, the count is stored from 0; implies
+  `--autostart`): the one player plays on with no victory screen, and `restart` replays it solo.
+  `--switch=-automation` passes the switch with its dash (write `--switch=` with `=`).
+- Steam is kept out by default (`SteamAPI_Init` returns 0); `--steam` lets it run. The agent calls
+  `BCryptGenRandom` once before the game's first instruction (the start-up deadlock fix).
+- `--unpause`: matches start paused when the profile option "Start Game Paused (solo only)" is on or
+  `rise2.ini` `StartPaused` is set; the tool unpauses with console `go` and never edits the profile.
+- `--loads`: logs every library load attempt from the first instruction (`log --grep ^load`).
+
+### Picture, input and the viewer
+
+- `capture/rondbg_cap.dll` (C, `pwsh -File devtools/rondbg/capture/build.ps1`, output git-ignored) is loaded
+  by the agent on entry to `System::init`, before graphics and sound start. At the top of `D3D11GLSys::flip`,
+  on the game thread, it copies the back buffer into one of three staging textures and maps finished ones
+  without waiting; a worker thread encodes JPEG (stream) or PNG (screenshots) with WIC into the shared memory
+  `Local\rondbg-frame-<pid>` (`framebuf.py`). The same DLL hooks WASAPI's `IAudioClient` / `IAudioRenderClient`
+  vtables (`Local\rondbg-audio-<pid>`): while a viewer listens it writes mixed stereo 16-bit PCM (`<= 48 kHz`)
+  into a 1 MiB ring, and unless `--loud` was given it passes `AUDCLNT_BUFFERFLAGS_SILENT` so the host PC's own
+  speakers stay silent (`SysMessageHandler::OnActivateApp` is also held active so `DSSLSys::on_focus` keeps
+  playing while hidden). Both video and audio copy only while someone listens.
+- Input is posted window messages to the game window plus the faked key and cursor queries; each action
+  waits a game pass or two between its parts and reports the frame, and whether a modal window was open
+  before (the game may have taken the input) or after it. The pointer starts at the window's centre: at
+  (0, 0) the game edge-scrolls the camera to the map corner.
+- After each input rondbg lets the message pump run four more passes, then reports what changed in the
+  interface: its mode (build menu), the local selection, a building being placed, and a camera move (the
+  "find idle citizen" keys move it, so points read from an older picture are off). A left click or drag
+  that changed none of these says so.
+- `look` waits up to 3 s for a picture encoded after the call. Without a viewer stream the DLL encodes
+  nothing, and the slot used to hand back the previous look's picture (frame 5894 at frame 6151, in 0 ms).
+  When none comes, or the picture is more than 15 frames behind, the reply starts with OLD PICTURE and says
+  whether the game drew meanwhile (capture problem) or not (the hidden window stopped drawing).
+- The viewer (`viewer.py`, page in `viewer/`) listens on `127.0.0.1:5185` (or the next free port). Every API
+  route answers this machine only: the `Host` must be this server, an `Origin` this server's, and
+  cross-site fetches are refused (no token, so the address never changes and an open tab reconnects to a new
+  daemon by itself). It shows the MJPEG stream, live Web Audio sound (`/audio.pcm`,
+  with a `Mute` / `Unmute` button and `M` shortcut; `Enable sound` if the browser pauses autoplay until your first
+  click), the agent's pointer and clicks, the action feed, the debug output and pop-ups, and status (exe variant, game time, drawing, capture and sound
+  counters, a warning when the picture is frozen 3 s behind the game). The picture pane is always 16:9 out of
+  full screen: its column is as wide as the window's height allows and the feeds take the rest of the width
+  (at least 340 px; narrow windows stack). Theater mode (the button beside full screen, `T`) spreads the pane
+  across the page, capped at the window's height, with the players and feeds below; the choice is remembered.
+  On the picture's bottom centre, the play controls: slower, play / pause, faster and the game speed as four
+  notches (`Space`, `-`, `=`; `POST /api/control`). They work in a solo match only (off in multiplayer and
+  online): pause and play are the console's `pause` and `go`, and each reaches the agent as a message (`THE
+  USER PAUSED THE MATCH`: leave it paused); the speed is the game's own Game Speed Slower / Faster keys, so
+  the game keeps its range, Very Slow to Fast (`TurnControl::speed`, +0x30, now in `status` as `speed`). The
+  user's own buttons are not the agent: Play-by-LMH does not limit them. They dim while the pointer rests.
+  Under the picture, a Players strip (Hide / Show, remembered) shows eight tiles, one per player number, refreshed every second: name,
+  nation, human, agent or computer (the agent's seat, the local player, reads Agent), age, score, treasury and
+  income, cities, military units (counted as the game's `num_military_units` counts them) and the four Library
+  lines; empty slots read N/A. In multiplayer (and any online run) the other players' tiles show only what the
+  game shows every player: name, nation, human, agent or computer, age (the Diplomacy window,
+  `IFaceDiplo::draw_player_age`), score (the score list) and defeated; their resources, army and research stay
+  private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
+  `Restart game` and `End game` (each needs a second click within 4 s), `Start new game` (a menu: New battle
+  or New Conquer the World campaign, each opening a setup window whose Start is the confirmation), theater and
+  full screen (`F`) in the lower-right corner of the picture pane, and the Talk to Agent box above the action
+  feed.
+
+### New battle: the setup screen in the viewer
+
+`Start new game` -> `New battle…` opens the settings of the game's single-player setup screen (`battle.py`,
+`GET /api/battle-options`, `POST /api/battle`): up to eight players (player 1 the agent, with its name; the
+others computers, each with nation, colour and handicap; one colour each, as the game gives), and the rules
+in four groups: Game (Teams & allies, map, map size, game rules, difficulty, game speed, map seed), Rules,
+Victory and Uneven teams. The lists are the ones the game writes into `autostart.ini`'s `[OPTIONS]` (its
+language, a mod's nations included; stock English lists without one), the starting point is the file's match
+section, and the last setup started is remembered in the browser. With Game rules on Standard the match start
+puts every rule from starting resources on back to its default except cannon times
+(`Game::init_rules_and_teams`), so the window shows those as "Set by Standard rules". Start closes any running
+game and runs `battle` (an autostart with `-automation`, unpaused); an empty map seed draws a new one, a
+number builds that map again (and Restart game replays it). The daemon checks every value against the game's
+lists before anything starts. Autostart cannot set the teams (they follow Teams & allies), the computers'
+names (the game gives each a leader's name) or the setup screen's check boxes, so the window leaves them out.
+
+### Talking with the agent
+
+The viewer's Talk to Agent box (Enter sends) and its End game / Restart game buttons post to the daemon
+(`talk.py`). End game stops the game at once and Restart game runs `restart`, without waiting for the agent;
+New battle runs `battle` (above), and New Conquer the World campaign runs `ctw` with the nation picked in its
+window (the game's own nation list: Random, then A to Z, so a mod's nations appear; remembered in the
+browser); each also leaves the agent a message, as do the play controls' pause and play. The agent gets the
+unread messages three ways: appended to the reply of whatever it runs next (CLI and MCP, lines starting
+`MESSAGE FROM THE USER`, `THE USER ENDED THE GAME`, `THE USER RESTARTED THE MATCH`, `THE USER STARTED A NEW
+BATTLE`, `THE USER STARTED A NEW CTW GAME`, `THE USER PAUSED THE MATCH`, `THE USER RESUMED THE MATCH`), from
+`inbox`, and from `inbox --wait S`, which blocks until one arrives: an
+agent that leaves it running in the background is woken when the user writes. `reply "TEXT"` shows the
+agent's answer in the feed. Each typed message has a number, shown in the feed and in what the agent gets
+(`MESSAGE FROM THE USER #12 ...`); the feed marks it "Read, no answer yet" once delivered and "Answered" once
+the agent replies to it: `reply "..." --to 12` (MCP `to`) answers that one, a plain `reply` every message read
+so far. Until then every reply the agent gets ends with `Please respond to message #12` (the number, not the
+text again: the user's idea); the buttons' messages need no answer. Both directions go into `actions.jsonl` as `say` and `reply`.
+
+### Online mode and play modes
+
+- **Play modes.** Play-by-Wire: every command. Play-by-LMH (Look, Mouse, Hotkeys): while a match plays, only
+  `look`, `frame`, `screenshot`, `modal`, `panel`, `keys`, `move`/`click`/`drag`/`wheel`/`key`/`type`,
+  `input-test`, `wait`, `status`, `view`, `inbox`/`reply`/`say`, the lifecycle and the static lookups run
+  (`rules.LMH_OPS`); everything else is refused with that list. At the menus and in the lobby every command
+  works. The viewer's header switch `Play-by-Wire | Play-by-LMH` (`POST /api/playmode`) is the only way to
+  change it, so the agent cannot; each change reaches the agent as a viewer message. `status` names the mode.
+- **`start --online`** (MCP `start` with `online`): headless and drawing, Steam on (the online service signs
+  in with Steam; the game folder's `steam_appid.txt` keeps it from relaunching through Steam), no autostart:
+  the agent joins through the game's own menus and lobby. It starts on Play-by-LMH; every other start on
+  Play-by-Wire. It refuses `--autostart`, `--solo`, `--set`, `--reveal`, `--trace`, `--unpause`, `--visible`,
+  `--no-draw` and `--loud`. `run.json` records `online`.
+- **Input in a multiplayer match** works only in online mode: clicks and keys become the game's own
+  commands, sent to every machine like any player's (Atlas `sync.html#commands`). `console`, `eval`, `set`
+  and `call` stay refused in multiplayer in every mode.
+- **The after-order wait.** Online an order runs a turn after the turn it was given in
+  (`CommandManager::process_turn` sends the local package at the turn's end; each machine runs a turn's
+  packages once all have arrived). So in online mode, after a click, drag, key or typed text in a match
+  (no modal window open before it, not paused), the input waits until the game has run two turns' worth of
+  frames (`TurnControl::turn_length`, +0x3C, read through `turn_control.turn_length`; 10 when unreadable),
+  at most 2.5 s, then reports: `order wait: ran N of M frames (two turns)`, or `the match did not move`
+  (waiting on another player). A solo turn is 1 frame; online the Atlas gives 6 to 15.
+- **The viewer** shows an Online badge, hides Restart game and Start new game (End game stays), turns the
+  play controls off, and
+  shows the other players in the Players strip only as the game shows them to every player (above). Switching to Play-by-Wire in online mode needs a second click within 4 s
+  after a warning; the switch then shows amber.
+- RON Revived's PLAY button on the loading screen counts input only while the game window is in front, which
+  a headless window never is. It appears only in single player, so online games are not affected; for
+  single-player runs with RON Revived set `[qol] play_button=0` in a mirror. With it on, every autostart
+  (start, restart, the viewer's New battle) waits at PLAY, and neither a virtual click nor Enter reaches it.
+
+### MCP
+
+`mcp_server.py` is a stdio MCP server (standard library only) over the same daemon, so CLI and agent share
+one game; `mcp_tools.py` lists its 42 tools (every command but `shutdown`, `restore`, `window`, plus `look`
+and `frame`, which return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
+
+### Paths
+
+`root ( .member | ->member | [index] )*`, where root is a data symbol from the map (`game`, `turn_control`,
+`MiscAccess::console_win`, `player_profile`), `va:0xE37EC0[:Type]` (a stock VA, rebased on the live exe),
+or `@0x12345678[:Type]` (a live address). A `.` through a pointer dereferences it.
+
+### Safety
+
+- The backup marker (`%TEMP%\rondbg\restore.json`) names its run and the game's pid; a run restores only
+  its own marker, and nothing restores while that game still runs. Lifecycle commands run one at a time,
+  and only one daemon runs at a time.
+- Multiplayer (`game+0x820 & 4`): `console`, `eval`, `set` and `call` refuse; input too, except in online mode.
+- Console commands outside a read/control list need `--allow-sim`; `eval` of anything but read-only script
+  functions (`get_`, `is_`, `num_`, `population`, `score`...) needs it too; `set`/`call` need `--allow-write`.
+  All of these mark the run `altered` in `run.json`. Input is ordinary play: it marks the run `played`.
+- A game function that raises an exception is abandoned and reported; the game carries on.
+- For agents: headless runs need no notification; send one before anything that shows a window, takes
+  focus or plays sound (`--visible`, `--loud`, `window front`, `view` opening a browser tab). User decision,
+  root `CLAUDE.md`.
+
+## Run folders
+
+In this project `decomp/ron-ee-6674863f/runs/<yyyy-mm-dd>-<nnn>/` (git-ignored); elsewhere
+`%LOCALAPPDATA%\rondbg\runs\` (`RONDBG_RUNS` overrides both): `run.json` (exe hash and variant, arguments,
+settings written, start attempts and drawing method, what was restored, whether the run was altered or
+played), `events.jsonl` (hook calls, debug output, pop-ups, agent errors), `actions.jsonl` (every action:
+time, frame, source, arguments, result), `shots/`, `original-*.ini`, `game-logs/`.
+
+## How it works
+
+`rondbg.py` (CLI) and `mcp_server.py` send JSON lines to `daemon.py` on 127.0.0.1. The daemon owns the
+Frida session (`game.py`), resolves names (`symbols.py`, `pdbtypes.py`), formats values (`paths.py`), keeps
+the rules (`rules.py`, `settings.py`), and runs the play operations (`play.py`: frames, input, viewer, Atlas,
+state, watch; `vinput.py` encodes input; `actions.py` logs actions and feeds the viewer; `atlas.py` indexes
+the Engine Atlas). `agent.js` runs in the game and knows addresses only; `d3dgl.dll` addresses come from
+its own map (`sbl\d3dgl.map`) as offsets from its load address.
+
+- Main-thread work runs from hooks on `System::modal_idle` (menus) and `Game::loop` (a match).
+- Frida does not fire other hooks on a thread inside a hook callback, so console replies are read from
+  `ConsoleWin::text`.
+- The game folder: `RON_DIR`, else `%LOCALAPPDATA%\rondbg\config.json` `{"game": ...}`, else the default
+  Steam path, else any Steam library with app 287450.
+
+## Tester package
+
+```
+pwsh -File devtools/rondbg/capture/build.ps1
+python -P -E devtools/rondbg/package.py          # -> devtools/rondbg/dist/rondbg-<version>.zip
+```
+
+The zip runs on a PC with only the game: Python's official embeddable build (downloaded once from
+python.org, the same version as this one) with Frida, the tool, the built DLL, `vendor/pdb_types.py`, a
+prebuilt Atlas index (only for when the online Atlas cannot be reached), `rondbg.cmd`, `rondbg-mcp.cmd`, `README.txt` (the testers' guide, from
+`package/README.txt`), `ronplay.md` (the agent's play tips: read before a match, grepped when an action fails, a
+`symptom -> fix` line added whenever a mechanic is worked out), `ronkeys.md` (every hotkey, grouped by
+what must be selected; rebuild it with a game running: `python -P -E devtools/rondbg/make_ronkeys.py`) and the Python and Frida licenses. The version is `VERSION` in `common.py`.
+
+## Tests
+
+```
+cd devtools/rondbg
+python -P -E -m unittest discover -s tests
+```
+
+180 tests, no game needed: symbol index, pdb types, paths, settings backup and crash recovery, console and
+input rules, daemon replies with a fake game, start flags, the d3dgl offsets and the bytes the patch
+fallback expects, the shared-memory reader against a fake writer, input encoding, the viewer's guard,
+framing and stream following, the MCP protocol and tool schemas, the inbox and the viewer's POST routes,
+key names, the interface-change report, zoom rectangles and the crop request, the play modes (LMH refusals in a
+match, any command at the menus, the switch route), online starts and the after-order wait. The live behaviour was checked in runs
+2026-11-29-072 to -080 and the talk, restart, panel and zoom work in -083 to -099 (ledger
+`decomp/ron-ee-6674863f/notes/2026-11-29-headless-play.txt`); online mode and the play modes in -045 to -048
+(2026-11-30).

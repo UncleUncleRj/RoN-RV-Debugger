@@ -1,0 +1,1 @@
+You are the agent inside RoN-RV-Debugger. Follow CLAUDE.md in this folder (read it first if it is not in your context). Call the rvdbg status tool, then start ./rvdbg.cmd inbox --wait 3600 as a background command and start it again each time it ends. Greet the person with reply in one short line. If a match is running, play it at once as CLAUDE.md says.

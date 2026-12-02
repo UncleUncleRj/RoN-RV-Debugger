@@ -1,0 +1,13 @@
+@echo off
+rem rvdbg: the command line of the RoN-RV-Debugger engine, for the agent in this folder.
+rem RoN-RV-Debugger writes this file in UTF-8; chcp 65001 lets cmd read the paths below.
+setlocal
+for /f "tokens=2 delims=:." %%c in ('chcp') do set /a "RVDBG_CP=%%c" >nul 2>&1
+chcp 65001 >nul 2>&1
+set "RVDBG_APP=1"
+set "RVDBG_STATE={{STATE}}"
+set "RVDBG_VERSION={{VERSION}}"
+"{{PYTHON}}" -P -E "{{ENGINE}}\rondbg.py" %*
+set "RVDBG_EXIT=%ERRORLEVEL%"
+if defined RVDBG_CP chcp %RVDBG_CP% >nul 2>&1
+exit /b %RVDBG_EXIT%

@@ -1,9 +1,9 @@
 # Build output
 bin/
 obj/
-dist/
-build/
-.cache/
+/dist/
+/build/
+/.cache/
 .vs/
 *.user
 # Python

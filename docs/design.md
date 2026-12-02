@@ -1,0 +1,494 @@
+# RoN-RV-Debugger: design
+
+Approach approved by the owner on 2026-11-30. This is the document a builder plans from. The research
+behind it is in `docs/research/`: engine operations, viewer, packaging, agent knowledge, the
+SC4-DevTools host, and the Agent SDK (the road not taken).
+
+## 1. What it is and why
+
+RoN-RV-Debugger is rondbg as a program you can hand to someone. A person who owns Rise of Nations:
+Extended Edition, stock or with RON Revived installed through the RoN Plugin Loader, runs one file,
+`RoN-RV-Debugger.exe`. After a one-time setup they get, in one window:
+
+- the game running headless: hidden, never on their screen, never touching their mouse or keyboard,
+  with its picture and sound live in the window;
+- everything rondbg's browser viewer and CLI do today;
+- a Claude agent. This is their own Claude Code, started by the program in a terminal pane inside the
+  window. It is already connected to the game through the program's tools and already knows how to
+  play and debug, from its CLAUDE.md, play notes, keys and skills.
+
+Why: today rondbg needs this workspace. That means Python 3.14 with Frida, a Claude Code session set
+up with the MCP server, the skill, and the rules spread over AGENTS.md and memory files. The goal is
+that anyone with the game can start the program and start debugging, with the same tools and the
+same agent behaviour.
+
+## 2. Goals, non-goals, anti-goals
+
+Goals:
+1. **Every rondbg 2.5.0 feature.**
+   - The 56 daemon operations: 51 reachable from the CLI, 47 from MCP. The table is in
+     `docs/research/engine-ops.md` §1.
+   - The viewer: picture, sound with Mute, the Players strip, the play controls, theater and full
+     screen, Save screenshot, and End / Restart / Start new game (New battle, New CtW campaign).
+   - The rest of the viewer: the Play-by-Wire | Play-by-LMH switch, online mode, Talk to Agent with
+     numbered messages, the action feed, debug output and pop-ups, and status.
+   - Around them: run folders, the settings backup and restore, headless play, and attach.
+2. **The agent inside the program.** Claude Code runs in a terminal pane in the window. The program
+   starts it, it connects to the program's tools over MCP, and it gets its own CLAUDE.md and knowledge
+   pack. The Talk box reaches it as it does today, through the engine's inbox.
+3. **A one-time setup.** It finds and checks the game, finds or installs Claude Code, writes the
+   agent's workspace and warms the symbol caches. Sign-in happens in the terminal pane with Claude
+   Code's own login, either a Claude plan or a Console account.
+4. **Easy to hand over.** One exe, with no Python, .NET or Node to install. It targets Windows 11, and
+   Windows 10 where the WebView2 runtime is present.
+5. **RON Revived works headless.** The debugger presses RON Revived's PLAY button itself.
+6. **One click from the window starts a game.**
+
+Non-goals for this version:
+- No Agent SDK, no API keys handled by the program, and no chat UI of our own driving a hidden Claude
+  Code.
+- No changes to `devtools/rondbg` in the RoN workspace (it stays intact; the engine is copied here)
+  or to RON Revived.
+- No installer, no auto-update, no code signing (see Risks).
+- No port of the engine to another language.
+- No patched exes (CBP). Like rondbg, it accepts only the stock exe or stock+4gb.
+- No mirrors in this version (owner, 2026-12-01). A mirror is a stand-in game folder for comparing a
+  run with RON Revived, or one of its features, off. It comes as the first follow-up. Until then the
+  agent asks the person to switch a plugin off in the loader's Plugins panel.
+- No command box or shell tab for the person in the window. `rvdbg.cmd` is the agent's. A person who
+  wants an engine command asks the agent.
+
+Anti-goals, which would make it a failure even if it works:
+- **Writing into the game folder.**
+- **Running Claude on someone's plan outside Claude Code's own interface.** Anthropic's terms do not
+  let a third-party app offer claude.ai login or rate limits. The terminal pane keeps the person in
+  Claude Code itself, the way VS Code's built-in terminal does.
+- **Changing the person's global Claude Code configuration without asking**, such as user-scope MCP
+  servers or user settings. Everything goes in the workspace's project files.
+- **Clashing with a developer's own rondbg**, for example two engines writing the game's settings at
+  once.
+- **Losing the person's game settings.** The backup must survive a crash and Windows' Storage Sense.
+
+## 3. Constraints
+
+- **The game.**
+  - `riseofnations.exe` must be the EE build `0x6674863F`, stock or stock+4gb, checked by SHA-256.
+    Anything else is refused.
+  - The symbols in `<game>\sbl\` are required: `rise_z.map`, `rise.pdb` and `d3dgl.map`. The engine
+    dies at start without the map, and every game start needs the parsed PDB (about 10 s once, then
+    cached).
+  - `rise2.ini` must exist, which means the game has been launched once.
+  - Conquer the World needs a profile that has played before.
+- **The game folder is never written.** Test settings go into
+  `%APPDATA%\Microsoft Games\Rise of Nations\` (`rise2.ini`, `autostart.ini`, `rise.ini`). They are
+  backed up first and restored byte for byte.
+- **Multiplayer.** console, eval, set and call are refused. Input works only in online mode, and online
+  matches default to LMH.
+- **The engine.**
+  - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
+  - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
+  - It needs real files on disk, so a PyInstaller one-file build is out.
+- **WebView2 cannot carry endless streams** through `WebResourceRequested`. The MJPEG picture, the PCM
+  sound and the SSE events must come over real HTTP from a loopback server.
+- **Claude Code on Windows.**
+  - Git for Windows is optional; without it the PowerShell tool replaces Bash.
+  - Claude Code has its own login and its own trust prompt for a new folder.
+  - Project `.mcp.json` servers need approval.
+- **Licenses.**
+  - This repository is MPL 2.0 (owner, 2026-11-30).
+  - SC4-DevTools code is reused with the owner's permission; it is the same owner, and the code is
+    LGPL-3.0 there.
+  - Third-party notices ship with the exe: Python (PSF), Frida (wxWindows Library Licence 3.1), the
+    WebView2 SDK (its license file), xterm.js (MIT) and .NET (MIT).
+
+## 4. Approaches considered
+
+**The agent:**
+- **A. The Agent SDK inside the program, with each person's Console API key.**
+  - For: self-contained, with our own chat UI.
+  - Against: pay-per-use only, a 178 MB engine download, and we would hold credentials.
+  - Not chosen.
+- **B. Chosen: the person's own Claude Code in a terminal pane inside our window.**
+  - The program starts it with a first prompt and connects it to our tools over MCP.
+  - It works on any Claude Code login, plan or Console.
+  - The person stays in Claude Code's own interface, our program holds no credentials, and there is
+    one path for everyone.
+- **C. A hidden Claude Code session on the person's plan, behind our own chat box.**
+  - Rejected because of Anthropic's terms for third-party apps. The Agent SDK is this same arrangement
+    underneath, and the rule names it.
+
+**Where the engine lives** (owner, 2026-11-30): rondbg 2.5.0 is copied into this repository and
+converted here, and `devtools/rondbg` stays as it is. The alternatives were moving it here, or
+building from `devtools/rondbg`.
+
+**The host:** .NET 10 and WebView2 on a raw Win32 window, as SC4-DevTools does. It is chosen because
+it is proven, makes one self-contained exe, and is the owner's own pattern. The alternatives:
+- PyInstaller and pywebview: they break the engine's file layout, and one-file builds trigger
+  antivirus.
+- Electron or Tauri: another runtime and a bigger download.
+
+**The PLAY button** (owner, 2026-11-30): the debugger presses PLAY itself. It does not write
+`play_button=0` into the install, and it does not change RON Revived.
+
+## 5. Architecture
+
+```
+RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
+ |- window: Win32 + WebView2 -> http://127.0.0.1:<host port>/       (the UI)
+ |- host server (Kestrel, loopback): UI files, /host/* API, /host/term WebSocket,
+ |     and a streaming reverse proxy for /api/*, /stream.mjpg, /audio.pcm, /events -> engine
+ |- child: engine     embedded Python 3.14 + Frida, daemon.py in app mode
+ |     |- TCP JSON-line port (CLI, MCP)     clients read port and token from the port file
+ |     |- HTTP viewer API + streams         loopback, only with the host's secret header
+ |     '- Frida -> riseofnations.exe (headless) + the capture DLL
+ '- child: Claude Code  the person's claude.exe in a ConPTY, working folder = the workspace
+       '- MCP stdio server "rvdbg" (embedded Python) -> engine TCP port
+```
+
+- **Start order.** The host starts first and serves the setup screens without the engine, because the
+  engine fixes the game folder when it loads and dies without `rise_z.map`. Once setup passes, the
+  host starts the engine and hands it the game folder, a home folder, the ports and a secret.
+- **One origin for the page: the host's loopback server.**
+  - It serves the UI and proxies the engine's routes without buffering (MJPEG, PCM, SSE). Since the
+    page loads from it, WebView2 never carries a stream.
+  - `--browser` serves the same UI to an ordinary browser, for development and tests. The terminal
+    pane works there too, over the WebSocket. It prints the address with the session's token
+    (`http://127.0.0.1:<port>/?t=<token>`), the way Jupyter does.
+- **The host API (`/host/*`)** covers:
+  - setup status and actions;
+  - finding, installing and running Claude Code (start, resume, restart, stop) and the terminal's
+    input and output (WebSocket);
+  - preferences, kept in the host's settings file rather than localStorage, because the origin's port
+    can change;
+  - program information.
+
+  It is guarded the way SC4-DevTools guards its server: Host and Origin checks (and Sec-Fetch-Site),
+  plus a token made at each start. The page gets the token as an HttpOnly, SameSite=Strict cookie only
+  through the token link `/?t=<token>`, which sets it and redirects to `/`: the window opens that
+  link, and `--browser` prints it. A plain `/` without the cookie gets a short page saying to open the
+  program from its own window, and no cookie, so another program or another Windows account on the PC
+  that asks for the page never learns the token. The `claudePath` setting accepts only a file named
+  `claude.exe` or `claude.cmd`, so a changed setting cannot start any other program.
+- **The engine in app mode.**
+  - Its own home folder (`%LOCALAPPDATA%\RoN-RV-Debugger\`), its own mutex and port file, and no idle
+    exit: the host owns its lifetime.
+  - Its version and a token go in the port file, and its HTTP server accepts only requests that carry
+    the host's secret.
+  - Clients never start a daemon; they report that the program is not running.
+- **Lifetime.**
+  - The host puts the engine (and with it the game) in a job object that kills them when the host
+    goes. Claude Code stays out of it: everything it starts would join the job, so closing the program
+    would also close a browser it opened for `/login`. The pseudoconsole ends Claude Code instead:
+    the orderly close stops the terminal first (close the console, then kill after 3 s), and when the
+    host dies its pseudoconsole closes with it, which closes the console programs attached to it.
+  - On close it offers to end a running game, sends `shutdown` to the engine (which stops the game and
+    restores the settings), ends the Claude Code session, and exits.
+  - A crash leaves the restore marker, and the next start restores the settings. That logic already
+    exists; it moves out of `%TEMP%`.
+- **One copy at a time.** A named mutex; a second launch brings the first window forward.
+
+## 6. The window
+
+The window is designed with the frontend-design skill and carries every viewer feature (the
+inventory is `docs/research/viewer.md` §1). The regions are below; the designer decides the details.
+
+```
++ header: Start v (New battle, New CtW campaign, Online, Main menu, Attach) . Restart . End .
+|         Wire | LMH . status (exe variant, game time, speed, drawing, sound) . Settings
++-------------------------------------+-------------------------------+
+| picture, 16:9, play controls on it  | Claude Code (terminal pane)   |
+| (slower . play/pause . faster)      | Start / Resume / Restart agent|
++-------------------------------------+ resizable, collapsible         |
+| Players strip (8 tiles)             |                               |
++-------------------------------------+                               |
+| Talk to Agent . action feed .       |                               |
+| debug output and pop-ups            |                               |
++-------------------------------------+-------------------------------+
+```
+
+- **What the viewer does stays:**
+  - theater mode, and full screen (the host handles `ContainsFullScreenElementChanged`);
+  - Mute (`M`) and the other shortcuts (`Space`, `-`, `=`, `T`, `F`);
+  - the second-click confirmations;
+  - the Online badge and its limits;
+  - the New battle and CtW windows;
+  - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
+- **New screens.**
+  - Setup, shown on first run and again from Settings.
+  - Settings: the game folder, the workspace folder, the Claude Code path, "start the agent with every
+    game", sound, and the window. The window's page does the start with a game; with no page open
+    (`--browser` and no browser tab), nothing starts it.
+- **The terminal pane** runs xterm.js (vendored, MIT) over the host's WebSocket to a ConPTY.
+- **A running session is never fully hidden.** The pane collapses to a strip that shows the agent's
+  state (working, waiting for you, idle). It opens again by itself when Claude Code waits for the
+  person: a permission prompt, the trust prompt, the login, or input. A `Notification` hook in the
+  session's settings reports these. It runs the engine's Python directly (exec form, no shell), so it
+  works whether Claude Code runs hooks in Git Bash or in PowerShell. In theater mode and full screen, an agent chip shows the state,
+  and a wait for the person brings up a banner that opens the pane.
+- **Viewer bugs from the research are fixed during the rebuild.** Answered marks survive a reconnect,
+  button messages no longer stay at "Read, no answer yet", and newlines typed with Shift+Enter are
+  kept.
+- **WebView2 setup.**
+  - Its user-data folder is in the home folder.
+  - It runs with `--autoplay-policy=no-user-gesture-required`, so sound plays without a first click.
+  - If the WebView2 runtime is missing, the program says so clearly and gives the link.
+
+## 7. Setup (first run)
+
+Setup runs before the engine. Each step shows what it found and what it will change, and nothing
+touches the game folder.
+
+1. **The game.**
+   - Find it, in this order: `RON_DIR`, the saved setting, the Steam default, every Steam library that
+     holds app 287450. Browse is always offered.
+   - Check the exe variant: stock, stock+4gb, or refused (patched or another build).
+   - Check `sbl\rise_z.map`, `rise.pdb`, `d3dgl.map`, and `rise2.ini` (if it is missing: "start the
+     game once").
+   - Report RON Revived (the version in `plugins\RON Revived.ini`), the plugin loader, and
+     `play_button`. That last one is for information only: the debugger presses PLAY.
+   - These checks run as an engine command (`setup-check --json`) in the embedded Python, so the
+     knowledge of the game stays in one place.
+2. **Warm-up.** Build the symbol and PDB caches, with progress shown.
+3. **Claude Code.**
+   - Find `claude.exe`: on PATH, in `%USERPROFILE%\.local\bin`, among the WinGet links, or from npm.
+     Show its version.
+   - If it is missing, offer Install. That runs Anthropic's official installer
+     (`irm https://claude.ai/install.ps1 | iex`) in the terminal pane, then looks again.
+   - Git for Windows is optional.
+4. **The workspace.** This is the agent's folder, by default `Documents\RoN-RV-Debugger`. It is
+   written from the template and updated with new versions, without overwriting what the person or
+   the agent added (lines added to `ronplay.md`, reports).
+5. **Done.** The main window opens. The first agent start shows Claude Code's own trust prompt and
+   login in the pane, which completes the one-time setup. The trust prompt's highlighted answer is
+   "No, exit" (the workspace pre-approves tool permissions), so the pane and the README tell the
+   person to choose "Yes, I trust this folder" (seen live 2026-12-01).
+
+## 8. The agent
+
+Setup writes the workspace, and the program refreshes it at every start:
+
+```
+Documents\RoN-RV-Debugger\
+  CLAUDE.md               the agent's instructions (under ~10 KB: it loads on every turn)
+  ronplay.md, ronkeys.md  play notes (ronplay.md grows: "symptom -> fix" lines), hotkeys
+  revived.md              RON Revived and loader debugging: logs, crash folder, settings, traps
+  rvdbg.cmd               the engine CLI (for the background `inbox --wait`)
+  .mcp.json               MCP server "rvdbg" -> the engine of this version
+  .claude\settings.json   allows the rvdbg tools and rvdbg.cmd; no auto mode
+  .claude\skills\         play (from the rondbg skill), online, debug, report
+  .claude\agents\         ron-player (long matches), ron-eyes (questions about the picture)
+  reports\                bug reports the agent writes
+```
+
+- **The CLAUDE.md outline:**
+  - The agent's role, and the person's four jobs: play, reproduce, debug, report.
+  - The rules that carry over, each with its source (`docs/research/agent-knowledge.md` §1.4):
+    - play a started match at once;
+    - answer every typed message by number first (`reply --to N`);
+    - the person's speed and pause are theirs, and only the person switches Wire/LMH;
+    - online: join only what the person names, and answer players who talk to the agent;
+    - the multiplayer limits;
+    - never write into the game folder;
+    - ask before set or call, or a visible or loud run;
+    - use state, panel, keys, units, modal and log before look, and take screenshots only with a
+      reason.
+  - The bug-report skeleton.
+  - Dropped: worktrees, Atlas editing, decomp, Brave, push notifications, and the owner's name.
+- **Their login, our settings** (owner, 2026-12-01). The session keeps the person's Claude Code login,
+  so there is no second sign-in, but loads only the workspace's settings, our MCP server and our
+  instructions. That way the agent behaves the same on every PC. The launch:
+  ```
+  claude --setting-sources project,local --strict-mcp-config --mcp-config <home>\claude\mcp.json
+         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger"
+         [--model <alias>] [--continue] "<first prompt>"
+  env: CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, ENABLE_CLAUDEAI_MCP_SERVERS=false, RVDBG_STATE=<state>
+  ```
+  - `--setting-sources project,local` leaves out the person's user settings: their hooks, plugins,
+    permission rules and env.
+  - `--strict-mcp-config` leaves out their other MCP servers and plugin servers.
+  - The two environment variables turn off auto memory and claude.ai connectors.
+  - `--settings` adds our permission rules and hooks for this session; lists merge.
+  - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
+    and the environment variables.
+  - Settings also has "Agent model": Claude Code's default (the default), Sonnet, Opus or Haiku,
+    passed as `--model`.
+  - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
+    The workspace CLAUDE.md states that it takes precedence for this work.
+- **The kickstart.** The host starts `claude` in the ConPTY, with the workspace as its folder and a
+  first prompt:
+  - read CLAUDE.md and check `status`;
+  - arm `rvdbg.cmd inbox --wait 3600` in the background;
+  - greet the person in the feed with `reply`;
+  - if a match is running, follow the play-on-start rule.
+
+  Resume uses `claude --continue`.
+- **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are
+  appended to every tool reply, and the background `inbox --wait` wakes an idle agent. The person can
+  also type straight into the pane.
+- **When it starts.** The pane offers Start. Starting a game also starts the agent when "start the
+  agent with every game" is on (the default) and none is running.
+- **Cost.** It runs on the person's own Claude plan or Console account. CLAUDE.md keeps it frugal: text
+  tools before pictures, and small zooms.
+- **Bug reports** are saved in `reports\`, and the window has an Open reports button. The report skill
+  tells the person to send the file to whoever gave them the program. The real destination (a
+  repository's issues, a Discord channel) is one line to fill in later.
+
+## 9. The engine (copied from rondbg 2.5.0)
+
+rondbg is copied into `engine/` from the RoN workspace's `devtools/rondbg` at root commit `3308b26`.
+That is version 2.5.0 plus the numbered Talk messages and `reply --to`. It is then converted. The
+copy stays portable, so later rondbg fixes can be ported the way RON-Revived ranges are ported into
+Revived-Mod:
+- the module and function structure stays;
+- the app-mode changes are kept in few places;
+- `engine/UPSTREAM.md` records the base commit and the port steps.
+
+The conversion:
+
+- **Names.** The user-facing name is `rvdbg`: the CLI wrapper `rvdbg.cmd`, the MCP server `rvdbg`, and
+  the messages. Module names stay.
+- **App mode** (`--app`, or the environment the host sets):
+  - The home folder is `%LOCALAPPDATA%\RoN-RV-Debugger`. It holds the port file, the logs, the restore
+    marker and the INI backups (moved out of `%TEMP%`), the caches, `runs\` and the pictures.
+  - The mutex is `Local\rvdbg-daemon`, and the ports come from the host.
+  - There is no idle exit.
+  - `view` reports the window instead of opening a browser.
+  - The port file carries the version and a token.
+  - The HTTP server accepts only the host's secret, and clients never start a daemon themselves.
+- **No walks up the folder tree.** No `decomp\...\runs` and no local Atlas checkout. The Atlas comes
+  from the public site, with the bundled index as fallback.
+- **Frida's temporary files.** The engine runs with TEMP and TMP in its home folder's `tmp\` and
+  clears stale folders there when it starts. Frida leaves about 15 MB per session; 4.65 GB had piled
+  up on the developer's PC.
+- **Coexistence.** This protection is one-way.
+  - The engine refuses to start a game while another rondbg-family engine owns the settings (rondbg's
+    restore marker with a live pid), or while a `riseofnations.exe` that it did not start is running.
+    It says why.
+  - The unchanged rondbg cannot see the app. The RoN workspace's AGENTS.md therefore tells agents not
+    to use rondbg while RoN-RV-Debugger has a game running. The engine never writes into rondbg's
+    state folder.
+- **PLAY.**
+  - In headless runs `GetForegroundWindow` answers with the game's own window. RON Revived's PLAY
+    checks that window together with `GetAsyncKeyState`, which rondbg already answers.
+  - The engine presses PLAY at every single-player match start in a headless run, whether the match
+    came from an autostart or from the menus.
+  - It acts only while RON Revived's wait loop is polling: `GetAsyncKeyState` calls for Space and Enter
+    whose caller is in RON Revived's module. Then it presses Enter once and logs it, so it never sends
+    a stray key.
+  - A setting turns this off (`RVDBG_AUTO_PLAY=0`), and the agent then presses Enter itself.
+  - The old RON Revived (a `winmm.dll` with `ron_camera.ini` in the game folder) runs the same wait
+    loop and is answered the same way; setup-check reports it with `kind: "winmm"`.
+  - RON Revived must load at all: the RoN Plugin Loader's safe start skips every plugin when the
+    last start never reached the menu, and loader 1.1.0 counted only a drawn menu, which an autostart
+    never shows. Loader 1.1.1 also counts a running match (checked live 2026-12-01: two battles in a
+    row both loaded RON Revived and both got PLAY pressed).
+- **Setup support.** `setup-check --json` (game folder, variant, files, RON Revived, loader,
+  `play_button`) and `warm` (build the caches). Both work before the daemon runs.
+- **Tests.** The 195 copied tests pass, plus tests for each change.
+
+## 10. Build and packaging
+
+The repository layout:
+
+```
+src/RoNRVDebugger/   the C# host
+ui/                  the window's page (html, css, js; vendor/xterm)
+engine/              the copied engine (+ capture/, vendor/, tests/)
+agent/               the workspace template (CLAUDE.md, notes, skills, agents, settings)
+tests/               host tests, UI checks (headless Edge over CDP, no npm)
+docs/                design, plans, research
+build.ps1            one command: capture DLL, payload, publish
+```
+
+- **`build.ps1`:**
+  1. Builds the capture DLL, with zig from Python's `ziglang`.
+  2. Assembles the payload into one zip: Python 3.14.8 embeddable from python.org (cached and checked
+     by hash), frida 17.27.4, the engine, vendor, the UI and the agent template.
+  3. Runs `dotnet publish` (single file, self-contained, compressed) with the payload as an embedded
+     resource.
+
+  The result is `dist\RoN-RV-Debugger-<version>.exe`, expected at about 120 MB: about 51 MB of .NET
+  and about 70 MB of payload.
+- **Unpacking.** At start, the exe unpacks the payload once per build into
+  `%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\`, and removes older builds except the previous one.
+- **Version.** It is set in one place, the host project's `Version`, and the engine's VERSION follows
+  it. The window and `status` show it.
+- **Notices.** `NOTICE.md` lists the third-party licenses, and the exe carries them (About).
+
+## 11. Testing
+
+- **Engine.** The copied unit tests, plus new ones for:
+  - the app-mode paths and names;
+  - the token checks;
+  - the PLAY logic, with a fake game;
+  - `setup-check` against a fake folder;
+  - the refusal when another engine owns the settings.
+- **Host.**
+  - Unit tests for finding things, writing and updating the workspace, and settings.
+  - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it
+    does not start or check the engine).
+- **UI.** Headless Edge checks every region and screen in `--browser` mode, with screenshots at desktop
+  and narrow widths.
+- **Live, on the developer's PC** (headless, settings restored):
+  - setup against the live install;
+  - New battle, Restart, End and New CtW from the window;
+  - picture and sound in the window;
+  - RON Revived's PLAY pressed (the live install has `play_button=1`);
+  - the agent pane starts Claude Code, connects, and answers one Talk message;
+  - closing the window restores everything.
+
+## 12. Risks
+
+- **Nothing is signed.** SmartScreen warns on first run. Smart App Control or antivirus may block
+  Frida's unsigned `.pyd`, its helper exes or the capture DLL. The README explains this; signing is a
+  later decision, because it costs money.
+- **Windows 10.**
+  - WebView2 may be missing.
+  - .NET 10 officially lists only some Windows 10 editions.
+  - Headless drawing has only been checked on Windows 11.
+- **About 120 MB.** It has to be shared by link, not as a chat attachment.
+- **The agent runs on the person's plan.** Long matches use their limits.
+- **Online chat from other players reaches the agent.** CLAUDE.md treats it as untrusted text, never
+  as instructions.
+- **A second Claude client takes the messages.** For example, a VS Code session with the same MCP
+  server consumes the viewer messages. CLAUDE.md and the README say one agent at a time.
+- **Long engine operations block a tool call** (start up to 420 s, restart up to 640 s). The window
+  shows progress.
+
+## 13. Left to the builder
+
+These are left to the builder:
+- the visual design (with frontend-design);
+- file and class names;
+- the proxy and the ConPTY wrapper;
+- how the payload is compressed and unpacked;
+- test tooling details;
+- the exact kickstart prompt, and the CLAUDE.md wording within the outline;
+- setting names.
+
+Checked against Claude Code's docs on 2026-12-01:
+- **The trust prompt cannot be pre-accepted.** The person answers it once in the pane. A project's
+  `.claude/settings.json` (allow rules, `enabledMcpjsonServers`) counts only once the folder is
+  trusted. `--settings` and `--mcp-config` on the command line add rules and servers for the session.
+- **Permission rules:** `mcp__rvdbg__*` allows every tool of the server. `Bash(./rvdbg.cmd *)` and
+  `PowerShell(./rvdbg.cmd *)` share one shape. Test the exact PowerShell form (`./` or `.\`) live.
+- **Auto mode** stays off with `permissions.disableAutoMode: "disable"`. `defaultMode` `auto` is
+  ignored in project settings.
+- **The CLI:** `claude "prompt"` starts an interactive session with a first prompt. `--continue`
+  loads the most recent conversation in the folder. `--name`, `--model`, `--effort`,
+  `--append-system-prompt`, `--setting-sources`, `--strict-mcp-config`, `--mcp-config` and
+  `--settings` all work in interactive mode.
+- **Hooks:**
+  - `Notification` fires with `notification_type` `permission_prompt`, `idle_prompt`,
+    `agent_needs_input` and others.
+  - A hook with `args` runs in exec form (the program directly, no shell); without it, the shell
+    form. On Windows a `.cmd` hook needs the shell form, which PowerShell cannot parse for a quoted
+    path plus arguments, so the session hook uses exec form.
+  - `shell` defaults to PowerShell when Git Bash is missing.
+- **The login** lives in `%USERPROFILE%\.claude\.credentials.json`, outside the settings files.
+
+Still to check live:
+- whether the PowerShell tool runs a command in the background and wakes the agent when it ends
+  (documented only for Bash; the timeouts section names both);
+- whether `--strict-mcp-config` also leaves out claude.ai connectors (the environment variable
+  covers it anyway).

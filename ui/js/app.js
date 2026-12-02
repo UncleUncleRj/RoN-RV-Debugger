@@ -1,0 +1,146 @@
+// RoN-RV-Debugger window: the wiring. It reads the host's state (/host/info, /host/settings, /host/prefs),
+// shows the setup on the first run and the game otherwise, follows the host's events (engine, setup, agent,
+// notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so.
+// The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press.
+import {prefs, request, hostEvents, openFolder, why} from './api.js';
+import {startViewer} from './view.js';
+import {startAgent} from './agent.js';
+import {startSetup} from './setup.js';
+import {startSettings} from './settings.js';
+
+const $ = (id) => document.getElementById(id);
+const meta = document.querySelector('meta[name="rvdbg-mode"]');
+document.documentElement.dataset.mode = (meta && meta.content) || 'window';
+
+function within(promise, ms) {
+  return Promise.race([promise, new Promise((ok) => setTimeout(ok, ms))]);
+}
+
+async function main() {
+  const [infoR, settingsR] = await Promise.all([
+    request('GET', '/host/info', undefined, 10000).catch((e) => ({ok: false, status: 0, data: {error: e.message}})),
+    request('GET', '/host/settings', undefined, 10000).catch(() => ({ok: false, data: null})),
+    prefs.load(),
+  ]);
+  if (!infoR.ok || !infoR.data) {
+    $('phTitle').textContent = 'The program did not answer';
+    $('phSub').textContent = why(infoR) + '. Close RoN-RV-Debugger and open it again.';
+    document.body.dataset.screen = 'main';
+    document.body.dataset.ready = '1';
+    return;
+  }
+  let info = infoR.data;
+  let settings = settingsR.ok && settingsR.data ? settingsR.data : {};
+  if (info.mode) document.documentElement.dataset.mode = info.mode;
+
+  let agent = null, setup = null;
+  const viewer = startViewer({
+    onAgentEvent: (ev) => { if (agent) agent.onAgentEvent(ev); },
+    // after New battle or New CtW started: the agent comes too, when Settings says so and none runs
+    onGameStarting: () => { if (agent && settings.startAgentWithGame !== false) agent.startWithGame(); },
+    onLayout: () => { if (agent) agent.onLayout(); },
+    isMainScreen: () => document.body.dataset.screen === 'main',
+  });
+  agent = startAgent({
+    initial: info.agent,
+    viewer,
+    onClaude: (c) => { if (setup) setup.onClaude(c); },
+  });
+
+  // ---- the engine: the banner when it failed, the picture's stream while it runs ----------------------------
+  const banner = $('engine-banner'), bannerErr = $('engineError'), restartBtn = $('engineRestart');
+  function applyEngine(e) {
+    const state = (e && e.state) || 'stopped';
+    info = Object.assign({}, info, {engine: {state, error: e && e.error || null}});
+    banner.hidden = state !== 'failed';
+    if (state === 'failed') {
+      bannerErr.textContent = e.error ? e.error.charAt(0).toUpperCase() + e.error.slice(1) + '.' : '';
+      restartBtn.disabled = false;
+      restartBtn.textContent = 'Restart engine';
+    }
+    viewer.setEngine(info.engine);
+    viewer.relayout();
+  }
+  restartBtn.addEventListener('click', async () => {
+    restartBtn.disabled = true;
+    restartBtn.textContent = 'Restarting…';
+    try {
+      const r = await request('POST', '/host/engine/restart', {}, 15000);
+      if (!r.ok) throw new Error(why(r));
+    } catch (e) {
+      restartBtn.disabled = false;
+      restartBtn.textContent = 'Restart engine';
+      bannerErr.textContent = 'The restart did not start: ' + e.message + '.';
+    }
+  });
+  $('engineLogs').addEventListener('click', () => {
+    openFolder('logs').catch((e) => { bannerErr.textContent = 'The logs did not open: ' + e.message + '.'; });
+  });
+
+  // ---- screens: the setup, or the game --------------------------------------------------------------------
+  function showMain() {
+    document.body.dataset.screen = 'main';
+    setup.hide();
+    agent.setSetup(false);
+    viewer.relayout();
+  }
+  function showSetup(rerun) {
+    document.body.dataset.screen = 'setup';
+    agent.setSetup(true);
+    return setup.show(rerun);
+  }
+  setup = startSetup({
+    onFinished: async () => {
+      settings = Object.assign({}, settings, {setupDone: true});
+      const s = await request('GET', '/host/settings', undefined, 10000).catch(() => null);
+      if (s && s.ok && s.data) settings = s.data;
+      showMain();
+    },
+    onCancel: showMain,
+  });
+  const settingsUi = startSettings({
+    getSettings: () => settings,
+    setSettings: (s) => { settings = s; },
+    info: () => info,
+    viewer,
+    openSetup: () => { showSetup(true); },
+  });
+  $('settingsBtn').addEventListener('click', () => settingsUi.open());
+  $('reports').addEventListener('click', async () => {
+    try {
+      await openFolder('reports');
+      viewer.say('Opened the reports folder in Explorer.', 'ok');
+    } catch (e) {
+      viewer.say('The reports folder did not open: ' + e.message, 'err');
+    }
+  });
+
+  // ---- the host's events -----------------------------------------------------------------------------------
+  hostEvents((evt) => {
+    if (evt.type === 'engine') applyEngine(evt);
+    else if (evt.type === 'agent') { agent.setState(evt); setup.onAgentState(evt); }
+    else if (evt.type === 'setup') setup.onEvent(evt);
+    else if (evt.type === 'notice') {
+      const text = evt.text || evt.message;
+      if (text) viewer.say(text, evt.kind === 'err' ? 'err' : 'ok');
+    }
+  });
+
+  applyEngine(info.engine);
+  const gates = [within(agent.helloSeen, 3000)];
+  if (!info.setupDone) gates.push(within(showSetup(false), 8000));
+  else {
+    showMain();
+    if (info.engine && info.engine.state === 'running') gates.push(within(viewer.firstStatus, 4000));
+  }
+  await Promise.all(gates);
+  await within(document.fonts.ready, 3000);
+  requestAnimationFrame(() => { document.body.dataset.ready = '1'; });
+}
+
+main().catch((e) => {
+  $('phTitle').textContent = 'The window did not start';
+  $('phSub').textContent = String(e && e.message || e);
+  document.body.dataset.ready = '1';
+  throw e;
+});
