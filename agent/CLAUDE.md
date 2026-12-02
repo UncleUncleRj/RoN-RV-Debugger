@@ -50,7 +50,7 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 | For | Tools |
 |---|---|
 | Is a game running | `status` |
-| Read the game (first) | `state` `panel` `units` `modal` `keys` `log` `eval` |
+| Read the game (first) | `state` `panel` `units` `tile` `modal` `keys` `log` `eval` |
 | See it (last, small) | `look` |
 | Act | `click` `move` `drag` `wheel` `key` `type` `army` `camera` |
 | Game time | `pause` `resume` `step` `wait` `unpause` |

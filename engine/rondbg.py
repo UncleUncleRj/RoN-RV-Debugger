@@ -163,6 +163,14 @@ def build_parser():
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too, seen or not")
+    a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
+                       '--build NAME: can it be placed (read-only)')
+    a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
+    a.add_argument('y', type=int, nargs='?', help='tile y')
+    a.add_argument('--px', type=int, help='client pixel x instead of a tile (the game\'s own mouse picking)')
+    a.add_argument('--py', type=int, help='client pixel y')
+    a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
+    a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
     a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
@@ -343,6 +351,9 @@ def to_request(ns):
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+    if c == 'tile':
+        return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
+                                          ('build', ns.build), ('who', ns.who)) if v is not None}, timeout
     if c == 'army':
         return 'army', {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}, timeout + 60
     if c == 'ctw':

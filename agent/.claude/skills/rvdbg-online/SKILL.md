@@ -16,7 +16,7 @@ description: Use for online multiplayer in RoN-RV-Debugger - starting online, jo
 ## Play-by-Wire and Play-by-LMH (rules from the rondbg skill)
 - The window's switch is the person's alone; you are told when it changes (a line starting `FROM THE USER`). Never try to switch it, and never stop and start a game to get out of LMH.
 - An online start begins on LMH (Look, Mouse, Hotkeys); every other start on Wire (every tool). `status` names the mode.
-- LMH limits only a playing match. While it plays, only `look`, `screenshot`, `panel`, `modal`, `keys`, `move`, `click`, `drag`, `wheel`, `key`, `type`, `wait`, `status`, `inbox`, `reply`, `start`, `stop` and the lookups (`atlas`, `sym`, `members`, `find_class`) run; the rest is refused. Move the camera with the minimap, the arrow keys or edge scrolling: no `pause`, `state`, `units`, `army`, `camera` or `eval`.
+- LMH limits only a playing match. While it plays, only `look`, `screenshot`, `panel`, `modal`, `keys`, `move`, `click`, `drag`, `wheel`, `key`, `type`, `wait`, `status`, `inbox`, `reply`, `start`, `stop` and the lookups (`atlas`, `sym`, `members`, `find_class`) run; the rest is refused. Move the camera with the minimap, the arrow keys or edge scrolling: no `pause`, `state`, `units`, `tile`, `army`, `camera` or `eval`.
 
 ## In the match
 - Orders land a turn later online: after a click, drag, key or typed text, rvdbg waits up to two turns (at most 2.5 s) before it reports, so the report and your next `look` show the result. "the match did not move" means the game is waiting for another player.

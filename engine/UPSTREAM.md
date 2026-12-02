@@ -99,6 +99,14 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
   `team_overrides`, `team_pins`; `daemon.op_start`, `_match_recipe`, `_fingerprint`), `game.py` `start(teams=)`,
   the "Battle teams" section and the `teams` export in `agent.js`, and `tests/test_teams.py` (12 tests). A
   port of upstream's `battle.py`, `daemon.py` or `agent.js` keeps them.
+- The tile query, which has no upstream counterpart: `tiles.py`, `tests/test_tiles.py` (16 tests),
+  `PlayOps.build_type_index` and `PlayOps.op_tile` in `play.py`, the `tile` entries in `rondbg.py` and
+  `mcp_tools.py`, and in `agent.js` the `tile` branch of `runJob` and the section at the end of the file
+  (README.md, Tile query). An upstream change near those places keeps them.
+- The toolbar's kind of game and which game (RoN-RV-Debugger only): `gamekind.py`, `mods.py`,
+  `tests/test_gamekind.py` (14 tests), `game_type` in `common.AGENT_SYMBOLS`, the `options` offset and
+  `Game.mod_paths` in `game.py`, `gameType`/`opts` in `agent.js` `status` and its `modpaths` export, and
+  `kind`/`mods` in `viewer.py` `snapshot`. A port of upstream's `status` or `snapshot` keeps them.
 
 ### App mode
 
