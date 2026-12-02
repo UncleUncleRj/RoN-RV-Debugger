@@ -14,6 +14,7 @@ import appmode  # app mode
 from actions import ActionLog, Hub
 from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
 from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
+import sight
 import vinput
 
 len_ = len      # op_watch has a parameter called len
@@ -989,26 +990,106 @@ class PlayOps:
         from paths import read_number
         return read_number(g.ctx(), 'MiscAccess::console.play') + 1
 
+    def _buildings_of(self, g, who):
+        """Player who's (from 1) live buildings, as _units_of gives the units."""
+        import units
+        from paths import string_text
+        ctx = g.ctx()
+
+        def type_name(ptype):
+            try:
+                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+            except Exception:
+                return '?'
+        return units.player_buildings(g, who - 1, type_name)
+
+    def _filtered(self):
+        """True when this request's answer is limited to what the player could see (Play-by-Wire + In sight during
+        a match; Daemon.handle sets the mode). A request with no mode set is filtered (fail closed)."""
+        return getattr(self._tl, 'mode', 'filtered') == 'filtered'
+
     def op_units(self, who=None, enemies=False, max=40):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
-        who: a player number (default yours); enemies: every other player's too, including units your side
-        has not seen (knowledge a player would not have; say so when you use it)."""
+        who: a player number (default yours); enemies: every other player's too. On In sight another player's
+        units only when your player sees them now (the game's own test); on Engine all of them, marked [engine]."""
         import units
         g = self._game()
         me = self._me(g)
+        filtered = self._filtered()
         whos = [int(who)] if who is not None else [me]
         if enemies:
             whos += [p['player'] for p in (self.players(g) or []) if p['player'] not in whos and not p['defeated']]
+        got = {w: self._units_of(g, w) for w in whos}
+        err = None
+        if filtered:
+            seen, _x, err = sight.check(g, me, [(w, u['id']) for w in whos if w != me for u in got[w]])
+            got = {w: us if w == me else [u for u in us if seen.get((w, u['id']))] for w, us in got.items()}
         lines, data = [], {}
         for w in whos:
-            us = self._units_of(g, w)
+            us = got[w]
             data[w] = us
             mil = [u for u in us if u['military']]
-            lines.append('player %d%s: %d units, %d military%s' % (
-                w, ' (you)' if w == me else '', len(us), len(mil),
-                '' if w == me or not enemies else ' (all of them, seen or not)'))
-            lines += units.group_lines(us, int(max))
+            if w == me:
+                lines.append('player %d (you): %d units, %d military' % (w, len(us), len(mil)))
+                lines += units.group_lines(us, int(max))
+            elif filtered:
+                lines.append('player %d: %s' % (w, '%d unit%s seen now, %d military' % (
+                    len(us), '' if len(us) == 1 else 's', len(mil)) if us else 'none seen now'))
+                lines += units.group_lines(us, int(max))
+            else:
+                lines.append(sight.ENGINE + 'player %d: %d units, %d military (all of them, seen or not)' % (
+                    w, len(us), len(mil)))
+                lines += [sight.ENGINE + ln for ln in units.group_lines(us, int(max))]
+        if err:
+            lines.append(sight.unreadable_line(err))
         return {'units': data, 'me': me, 'lines': lines}
+
+    def op_seen(self, who=None, max=40):
+        """The other players' units and buildings with their tiles: on In sight those your player sees now (units
+        in sight, buildings in sight now; the game's own tests, one job); on Engine all of them, each line your
+        player would not see marked [engine]. who: one player (default every other player still in the game)."""
+        import units
+        g = self._game()
+        me = self._me(g)
+        filtered = self._filtered()
+        rows = self.players(g) or []
+        if who is not None and not 1 <= int(who) <= 8:
+            raise ValueError('who: a player number, 1 to 8')
+        if who is not None and int(who) == me:
+            raise ValueError('seen lists the other players\' objects; "units" lists yours')
+        whos = [int(who)] if who is not None else [p['player'] for p in rows if p['player'] != me and not p['defeated']]
+        names = {p['player']: p.get('name') or p.get('nation') for p in rows}
+        objs = {}
+        for w in whos:
+            objs[w] = [dict(u, kind='unit') for u in self._units_of(g, w)] + \
+                [dict(b, kind='building') for b in self._buildings_of(g, w)]
+        seen, _x, err = sight.check(g, me, [(w, o['id']) for w in whos for o in objs[w]])
+        lines, data = [], {}
+        for w in whos:
+            for o in objs[w]:
+                o['seen'] = bool(seen.get((w, o['id'])))
+            shown = [o for o in objs[w] if o['seen']]
+            hidden = [o for o in objs[w] if not o['seen']]
+            data[w] = shown if filtered else objs[w]
+            su = [o for o in shown if o['kind'] == 'unit']
+            sb = [o for o in shown if o['kind'] == 'building']
+            lines.append('player %d%s: %s' % (w, ' (%s)' % names[w] if names.get(w) else '',
+                                             '%d unit%s and %d building%s seen now' % (
+                                                 len(su), '' if len(su) == 1 else 's', len(sb),
+                                                 '' if len(sb) == 1 else 's') if shown else 'nothing seen now'))
+            lines += units.group_lines(su, int(max)) + units.building_lines(sb, int(max))
+            if not filtered and hidden:
+                hu = [o for o in hidden if o['kind'] == 'unit']
+                hb = [o for o in hidden if o['kind'] == 'building']
+                lines.append(sight.ENGINE + 'player %d, not seen now: %d unit%s and %d building%s' % (
+                    w, len(hu), '' if len(hu) == 1 else 's', len(hb), '' if len(hb) == 1 else 's'))
+                lines += [sight.ENGINE + ln for ln in units.group_lines(hu, int(max)) +
+                          units.building_lines(hb, int(max))]
+        if not whos:
+            lines.append('no other players in the match')
+        if err:
+            lines.append(sight.unreadable_line(err, filtered))
+        return {'objects': data, 'me': me, 'lines': lines}
 
     # -- one map tile in text (tiles.py) ------------------------------------------------------------
     def build_type_index(self, g, name):
@@ -1041,7 +1122,9 @@ class PlayOps:
         the city it belongs to, the objects covering it, free or not, and with build= whether that building could
         be placed there for who (default you) and the game's reason when not (BuildTypeData::blocked_site, the
         placement ghost's check). The tile: x, y in tiles; or px, py in game client pixels through the game's
-        own mouse picking; default the virtual cursor. Reads hidden state (Play-by-Wire only in a match)."""
+        own mouse picking; default the virtual cursor. On In sight only what the player could know: an unexplored
+        tile says so and nothing else; others' objects only in sight now (sight.py); the build check for your
+        own player only. On Engine the whole tile, the lines In sight would hide marked [engine]."""
         import tiles
         from paths import string_text
         g = self._game()
@@ -1054,6 +1137,10 @@ class PlayOps:
             raise RuntimeError('there is no map yet (no match is loaded)')
         me = self._me(g)
         player = int(who) if who is not None else me
+        filtered = self._filtered()
+        if filtered and player != me:
+            # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
+            raise ValueError('on In sight a build check is for your own player only (leave out who)')
         args = {'console_ref': tiles.CONSOLE_REF, 'terrain_ref': tiles.TERRAIN_REF, 'cursor_off': tiles.CURSOR_OFF,
                 'fn': tiles.FN, 'leaders_va': tiles.LEADERS_VA, 'leader_bytes': tiles.LEADER_BYTES,
                 'city_mark_off': tiles.LEAD_CITY_MARK, 'cities_va': tiles.CITIES_VA,
@@ -1105,11 +1192,32 @@ class PlayOps:
             info['pixel'] = [res['px'], res['py']]
         if res.get('game_cursor'):
             info['game_cursor'] = res['game_cursor']
-        lines = tiles.lines_for(info, names, placement, source)
+        cursor = []
         if info.get('game_cursor') and info.get('pixel'):
-            lines.append("the game's own cursor tile (its last mouse move): (%d, %d)" % tuple(info['game_cursor']))
-        lines.append('(hidden state: the whole map, seen or not; tiles as units, army and camera count them)')
-        return dict(info, lines=lines)
+            cursor.append("the game's own cursor tile (its last mouse move): (%d, %d)" % tuple(info['game_cursor']))
+        # what the player could know of it (one sight job): the tile explored, others' objects seen, the city
+        # centres and the goods' tiles explored
+        mine = me - 1
+        others = [(o['who'] + 1, o['id']) for o in info['objects'] if o['kind'] != 'goods' and o['who'] != mine]
+        want = [(tx, ty)] + [(c['tx'], c['ty']) for c in (info['city'], info['nearest_city']) if c] + \
+            [(int(o['x']), int(o['y'])) for o in info['objects'] if o['kind'] == 'goods']
+        seen, explored, err = sight.check(g, me, others, want, bounds=tuple(info['map_tiles']))
+        view = tiles.insight_view(info, mine, lambda o: seen.get((o['who'] + 1, o['id']), False),
+                                  lambda t: explored.get(tuple(t), False))
+        if view is None:
+            head = 'tile (%d, %d)%s' % (tx, ty, ' ' + source if source else '')
+            shown = [head + (': unexplored' if not err else
+                             ': not shown, the sight could not be read (%s)' % err)]
+        else:
+            shown = tiles.lines_for(view, names, view.get('placement'), source) + cursor
+        if filtered:
+            if view is None:
+                return {'tile': [tx, ty], 'explored': False, 'lines': shown}
+            return dict(view, explored=True, lines=shown)
+        lines = sight.mark(tiles.lines_for(info, names, placement, source) + cursor, shown)
+        if err:
+            lines.append('(the sight could not be read (%s): every line is marked)' % err)
+        return dict(info, explored=view is not None, lines=lines)
 
     def op_army(self, order, x, y, ids=None, who=None):
         """Order units through the game's script functions instead of clicks: move, attack-to, patrol or
@@ -1221,6 +1329,9 @@ class PlayOps:
         frame = st.get('frame', 0)
         secs = max(frame, 0) // 15
         players = self.players(g) if st.get('playing') else []
+        filtered = self._filtered()
+        if filtered:
+            players = sight.filter_players(players, self._me(g)) if players else []
         state = {'frame': frame, 'game_time': '%d:%02d' % (secs // 60, secs % 60), 'playing': bool(st.get('playing')),
                  'paused': st.get('paused'), 'mp': st.get('mp'), 'modal': st.get('modal'), 'players': players}
         lines = ['frame %d (game time %s)  %s%s' % (frame, state['game_time'],
@@ -1237,19 +1348,26 @@ class PlayOps:
             who = ', '.join(x for x in (p['name'], p['nation'], 'human' if p['human'] else 'computer',
                                         'you' if p['you'] else '', 'DEFEATED' if p['defeated'] else '') if x)
             lines.append('player %d  %s' % (p['player'], who))
-            lines.append('   %s Age, %d %s, %d military unit%s; techs %s' % (
-                p['age'], p['cities'], 'city' if p['cities'] == 1 else 'cities', p['military'],
-                '' if p['military'] == 1 else 's', ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
-            lines.append('   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
-                                          for k, v in p['treasury'].items()))
+            lines.append('   %s Age, score %s' % (p['age'], p['score']))
+            if p.get('shared'):
+                continue                # In sight: another player's own records are not shown
+            mark = '' if p['you'] else sight.ENGINE     # what In sight would hide
+            lines.append(mark + '   %d %s, %s military unit%s; techs %s' % (
+                p['cities'], 'city' if p['cities'] == 1 else 'cities',
+                '?' if p['military'] is None else p['military'], '' if p['military'] == 1 else 's',
+                ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
+            lines.append(mark + '   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
+                                                 for k, v in p['treasury'].items()))
         try:
             import ctw
             camp = ctw.summary(g)
         except Exception:
             camp = None
         if camp:
-            state['ctw'] = camp
-            lines += ctw.summary_lines(camp)
+            shared = ctw.shared_summary(camp)
+            state['ctw'] = shared if filtered else camp
+            lines += (ctw.summary_lines(shared) if filtered
+                      else sight.mark(ctw.summary_lines(camp), ctw.summary_lines(shared)))
         return {'state': state, 'lines': lines}
 
     # -- the players, as the viewer's roster and state show them ------------------------------------

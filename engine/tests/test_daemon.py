@@ -260,10 +260,13 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)'}})
         self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
         self.assertIn('not classified yet', rep['error'])
-        rep = d.handle({'op': 'state'})                         # Wire + In sight: state is filtered, not built yet
+        self.assertEqual(d.game.rpc.jobs, [])
+        rep = d.handle({'op': 'state'})                         # Wire + In sight: state runs, filtered (sight.py)
+        self.assertNotIn('refused by', rep.get('error') or '')
+        d.op_events = lambda **kw: {'lines': []}                # events: its filter is not built yet
+        rep = d.handle({'op': 'events'})
         self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
         self.assertIn('not filtered yet', rep['error'])
-        self.assertEqual(d.game.rpc.jobs, [])
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)', '_source': 'viewer'}})
         self.assertNotIn('refused by', rep.get('error') or '')   # the person's own requests are not limited
 

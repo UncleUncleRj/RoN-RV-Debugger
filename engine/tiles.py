@@ -287,6 +287,45 @@ def read_tile(r, tx, ty, type_name, text, cities=None):
             'blocked_terrain': (mask & 3) in (1, 2) or (mask & 0x30) == 0x30 or bool(mask & 0x4000)}
 
 
+BUILDING_MARKS = ('building', 'foundation', 'second foundation')
+
+
+def insight_view(info, me, seen, explored):
+    """read_tile's info as your player may know it (Play-by-Wire + In sight), or None when the tile is not explored.
+    me: your leader index (from 0); seen(obj) -> bool for another player's unit or building on the tile (the game's
+    own test, sight.check); explored((x, y)) -> bool. Kept: the terrain and the territory owner of explored ground,
+    your own objects, others' objects in sight now, goods on explored ground, a city whose centre is explored.
+    Dropped: the runner-up claim (never shown), the raw mask and block bits, the block's building mark, and the
+    tile's building marks when an object on it is hidden (they would give the hidden building away)."""
+    if not explored(tuple(info['tile'])):
+        return None
+    out = dict(info)
+    objs, hidden = [], False
+    for o in info['objects']:
+        if o['kind'] == 'goods':
+            if explored((int(o['x']), int(o['y']))):
+                objs.append(o)
+        elif o['who'] == me or seen(o):
+            objs.append(o)
+        else:
+            hidden = True
+    out['objects'] = objs
+    t = {k: v for k, v in info['terrain'].items() if k not in ('mask', 'block_flags')}
+    t['block_marks'] = [m for m in t['block_marks'] if m != 'building']
+    if hidden:
+        t['tile_marks'] = [m for m in t['tile_marks'] if m not in BUILDING_MARKS]
+    out['terrain'] = t
+    out['territory'] = {'owner': info['territory']['owner'], 'runner_up': None}
+    for k in ('city', 'nearest_city'):
+        c = info.get(k)
+        if c and not explored((c['tx'], c['ty'])):
+            out[k] = None
+            out['city_hidden'] = True
+    mask = info['terrain']['mask']
+    out['occupied'] = bool(objs) or (not hidden and ((mask & 3) == 3 or (mask & 0xC0) != 0))
+    return out
+
+
 def player_text(who, names):
     """who: leader index from 0 (the game's), shown from 1 as state counts players."""
     if who is None:
@@ -313,7 +352,7 @@ def lines_for(info, names=None, placement=None, source=None):
     line = 'territory: %s' % player_text(owner, names)
     if owner == -2:
         line += ' (the closest claim is a captured city; the game stores -2)'
-    if ter['runner_up'] >= 0:
+    if ter['runner_up'] is not None and ter['runner_up'] >= 0:
         line += '; next claim %s' % player_text(ter['runner_up'], names)
     out.append(line)
     c = info['city']
@@ -323,7 +362,12 @@ def lines_for(info, names=None, placement=None, source=None):
             c['dist']))
     else:
         n = info['nearest_city']
-        why = 'not in a city radius' if not info['in_city_radius'] else 'in a city radius, but no city of the owner reaches it'
+        if not info['in_city_radius']:
+            why = 'not in a city radius'
+        elif info.get('city_hidden'):
+            why = 'in a city radius; no city centre you have explored reaches it'
+        else:
+            why = 'in a city radius, but no city of the owner reaches it'
         out.append('city: none (%s)%s' % (why, '; nearest %s of %s at (%d, %d), radius %d, %d away' % (
             n['name'] or '?', player_text(n['who'], names), n['tx'], n['ty'], n['radius'], n['dist']) if n else ''))
     if info['objects']:

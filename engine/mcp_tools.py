@@ -102,10 +102,18 @@ TOOLS = [
                                           '(Americans to Germans).', default='Americans')})},
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
-                    'positions, ids and how many are hurt. enemies=true adds every other player, seen or not '
-                    '(knowledge a player would not have).',
+                    'positions, ids and how many are hurt. enemies=true adds every other player. On In sight '
+                    'another player\'s units only when your player sees them now; on Engine all of them, the '
+                    'lines a player would not see marked [engine].',
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False)})},
+    {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
+                    'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '
+                    'allies\' when their sight is shared); on Engine all of them, each line your player would not '
+                    'see marked [engine].',
+     'inputSchema': _schema({'who': _i('One player (default every other player still in the game).'),
+                             'max': _i('Most lines per player.', default=40)})},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Order units through the script functions of the game instead of clicks: move, attack-to, '
                     'patrol or explore to tile (x, y) as units prints them. Default: all your military units. '
@@ -128,7 +136,9 @@ TOOLS = [
                     'build=NAME adds whether that building could be placed there and the game\'s reason when not '
                     '(the placement ghost\'s own check, BlockIndex names such as BLOCKED_OUTSIDE_RADIUS). The tile: '
                     'x, y in tiles; or px, py in game client pixels (the game\'s own mouse picking); default the '
-                    'virtual cursor. Reads the whole map, seen or not: Play-by-Wire only during a match.',
+                    'virtual cursor. On In sight: an unexplored tile says only "unexplored", others\' objects '
+                    'only in sight now, the build check for your own player; on Engine the whole tile, the lines '
+                    'In sight would hide marked [engine].',
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'px': _i('Client pixel x (instead of a tile). ' + XY), 'py': _i('Client pixel y.'),
                              'build': _s('A building type name (shown or internal) or type index: can it be '
@@ -210,7 +220,9 @@ TOOLS = [
     {'name': 'state', 'op': 'state', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Game-terms summary: game frame and game time, paused or playing, a modal window, and per '
                     'player (numbered as the game shows them) the name, nation, age, treasury and income of each '
-                    'resource, cities, military units and the four Library lines (techs 0-7).',
+                    'resource, cities, military units and the four Library lines (techs 0-7). On In sight the '
+                    'other players (allies too) show only what the game shows everyone: name, nation, age, score; '
+                    'on Engine everything, those lines marked [engine].',
      'inputSchema': _schema()},
     {'name': 'panel', 'op': 'panel', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The command panel without a picture: the interface mode (normal play, build menu ...), what '

@@ -171,6 +171,9 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
+                       'your player sees now; on Engine all, marked [engine]')
+    a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
@@ -351,6 +354,8 @@ def to_request(ns):
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+    if c == 'seen':
+        return 'seen', {'who': ns.who, 'max': max(ns.max, 40)}, timeout
     if c == 'tile':
         return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
                                           ('build', ns.build), ('who', ns.who)) if v is not None}, timeout

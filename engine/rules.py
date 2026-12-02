@@ -142,7 +142,11 @@ def mode_rule(op, args, play, sight):
     return cells[i]
 
 
-# until the In sight filter and limits are built, 'filtered' and 'limited' ops fail closed with these reasons
+# the 'filtered' ops whose In sight filter is built (sight.py; PlayOps reads self._tl.mode): they run on In sight
+FILTER_BUILT = {'state', 'units', 'seen', 'tile'}
+
+# until the In sight filter and limits are built, the other 'filtered' and the 'limited' ops fail closed with these
+# reasons
 NOT_BUILT = {'filtered': 'its In sight filter is not built yet: not filtered yet',
              'limited': 'its In sight limits are not classified yet'}
 

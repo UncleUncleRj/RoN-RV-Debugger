@@ -28,7 +28,7 @@ from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
 from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
-from rules import (COMBINATIONS, PLAY_MODES, SIGHT_MODES, console_allowed, decode_arg, mode_rule,  # noqa: E402
+from rules import (COMBINATIONS, FILTER_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed, decode_arg, mode_rule,  # noqa: E402
                    refusal, trace_spec)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
@@ -169,9 +169,9 @@ class Daemon(PlayOps):
             # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
             mode = self.mode_of(op, args)
-            # 'filtered' / 'limited' fail closed until the In sight filter and limits are built: on In sight
-            # nothing is let through that has not been made to keep to what the player could see
-            if mode in ('refused', 'filtered', 'limited'):
+            # 'limited' ops and 'filtered' ops without a built filter fail closed: on In sight nothing is let through
+            # that has not been made to keep to what the player could see (FILTER_BUILT: sight.py filters them)
+            if mode in ('refused', 'limited') or (mode == 'filtered' and op not in FILTER_BUILT):
                 return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
