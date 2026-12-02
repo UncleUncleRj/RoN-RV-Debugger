@@ -220,15 +220,16 @@ code, .path { font-family: var(--mono); }
 .playmode[data-warn] .pm-switch { background: var(--honey); }
 .playmode[data-armed] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
 .playmode button:disabled { cursor: default; opacity: 0.5; }
-/* Sight Engine | switch | In sight: the same control for the second question, set apart by a rule. The side
-   that gives the agent more (Wire, Engine) sits left on both, so both knobs to the right in the accent read
-   "plays as a person would"; online, a knob left is honey */
+/* Sight In sight | switch | Engine (the user's order): the same control for the second question, set apart by
+   a rule. As on Play, the accent marks the side where the agent is held to what a person has (here In sight,
+   the knob left); online, the side that gives more (Engine, the knob right) is honey */
 .sightmode { padding-left: 14px; border-left: 1px solid var(--rule); }
 .pm-name { margin-right: 4px; font: 400 13px/1 var(--ui); color: var(--vellum-3); }
 .sightmode[data-sight="insight"] .pm-label[data-sight="insight"] { color: var(--verdigris); }
 .sightmode[data-warn] .pm-label[data-sight="engine"] { color: var(--honey); }
 .sightmode[data-sight="insight"] .pm-switch { background: var(--verdigris); }
-.sightmode[data-sight="insight"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
+.sightmode[data-sight="insight"] .pm-knob { background: var(--on-accent); }
+.sightmode[data-sight="engine"] .pm-knob { transform: translateX(16px); }
 /* with the tool labels gone, the Sight switch's lead word goes too and the gaps close a little, so the controls
    keep one line down to ~1100 px with a game running */
 @media (max-width: 1380px) {

@@ -341,14 +341,32 @@ const CHECKS = {
       expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]')" +
         ".getAttribute('aria-pressed')") === 'true', 'Engine is on in a single-player window');
       expect((await p.text('#sightmode')).includes('In sight'), 'the switch names In sight');
-      const tip = await p.eval("document.querySelector('#sightmode').title");
-      expect(tip.startsWith('The agent is now a bot with the engine open.'), 'the switch names the combination (got "' + tip + '")');
+      // the user's order: In sight | Engine; the knob is right (checked) on Engine
+      const order = await p.eval("[...document.querySelectorAll('#sightmode .pm-label')].map((b) => b.dataset.sight).join()");
+      expect(order === 'insight,engine', 'the Sight labels read In sight | Engine (got ' + order + ')');
+      expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'true',
+        'the switch is checked (knob right) on Engine');
+      // every part of both switches names the combination, after its own text
+      const tips = await p.eval("[...document.querySelectorAll('#playmode, #playmode button, #sightmode, #sightmode button')]" +
+        ".map((b) => b.title)");
+      expect(tips.length === 8 && tips.every((t) => t.includes('The agent is now a bot with the engine open.')),
+        'every part of the switches names the combination (got ' + JSON.stringify(tips) + ')');
+      expect(tips[5].startsWith('In sight: ') && tips[7].startsWith('Engine: '), 'each label keeps its own text first');
+      // Play is how the agent acts; what it knows is Sight's
+      const wireTip = await p.eval("document.querySelector('.pm-label[data-mode=\"wire\"]').title");
+      expect(wireTip.includes('acts by orders') && !/read|every command/.test(wireTip.split('The agent is now')[0]),
+        'the Wire label is about acting, not reading (got "' + wireTip + '")');
+      const lmhTip = await p.eval("document.querySelector('.pm-label[data-mode=\"lmh\"]').title");
+      expect(!/picture|look,|only by the picture/.test(lmhTip.split('The agent is now')[0]),
+        'the LMH label leaves knowing to Sight (got "' + lmhTip + '")');
       await p.click('#smSwitch');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
         'POST /api/knowledge insight');
       await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'In sight shown');
-      await p.waitFor("document.querySelector('#sightmode').title.startsWith('The agent is now a bot playing fair.')",
-        'the tooltip follows');
+      await p.waitFor("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]').title" +
+        ".includes('The agent is now a bot playing fair.')", 'the tooltip follows');
+      expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
+        'the switch is unchecked (knob left) on In sight');
       expect((await p.text('#shotmsg')).includes('The agent is now a bot playing fair.'), 'the message names the combination');
       expect(!(await p.text('#shotmsg')).includes('online game'), 'no online warning in a single-player game');
       await p.shot(join(out, 'ready-1600-insight.png'));
@@ -639,7 +657,7 @@ const CHECKS = {
     ['online starts on In sight; Engine takes a second click after a warning, then shows amber', async (p, out) => {
       expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"insight\"]')" +
         ".getAttribute('aria-pressed')") === 'true', 'In sight is on');
-      expect((await p.eval("document.querySelector('#sightmode').title")).startsWith('The agent is now a person at the keyboard.'),
+      expect((await p.eval("document.querySelector('#sightmode').title")).includes('The agent is now a person at the keyboard.'),
         'LMH + In sight named');
       await p.click('#sightmode .pm-label[data-sight="engine"]');
       expect((await p.text('#shotmsg')).includes('online game'), 'the warning is shown');
@@ -659,10 +677,17 @@ const CHECKS = {
     }],
     ['Wire online takes a second click after a warning', async (p) => {
       await p.click('.pm-label[data-mode="wire"]');
-      expect((await p.text('#shotmsg')).includes('online game'), 'the warning is shown');
+      const warn = await p.text('#shotmsg');
+      expect(warn.includes('online game'), 'the warning is shown');
+      // Play is about acting by orders; what the agent may know is Sight's warning
+      expect(warn.includes('act by orders') && !warn.includes('read'), 'the Wire warning is about acting (got "' +
+        warn + '")');
       expect(!(await p.calls()).some((c) => c.path === '/api/playmode'), 'no request on the first click');
       await p.click('.pm-label[data-mode="wire"]');
       await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === 'wire', 'POST /api/playmode wire');
+      await p.waitFor("document.querySelector('#shotmsg').textContent.includes('acts by orders to the engine')",
+        'the message after the switch is about acting');
+      expect(!(await p.text('#shotmsg')).includes('every command'), 'no "every command" claim');
     }],
   ],
   'agent-waiting': [

@@ -50,20 +50,20 @@
       </div>
       <div class="playmode" id="playmode" role="group" aria-label="How the agent plays" data-mode="wire">
         <button type="button" class="pm-label" data-mode="wire" aria-pressed="true"
-          title="Play-by-Wire: the agent may use every command, including reading the game's state and giving orders through the game's own functions">Play-by-Wire</button>
+          title="Play-by-Wire: in a match the agent acts by orders to the engine. What it may know is set by Sight">Play-by-Wire</button>
         <button type="button" class="pm-switch" id="pmSwitch" role="switch" aria-checked="false"
-          aria-label="Play-by-LMH: look, mouse and hotkeys only"><span class="pm-knob"></span></button>
+          aria-label="Play-by-LMH: act by mouse and hotkeys"><span class="pm-knob"></span></button>
         <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
-          title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent plays only by the picture, the command panel, the mouse and the keys. The menus and the lobby take any command">Play-by-LMH</button>
+          title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command. What it may know is set by Sight">Play-by-LMH</button>
       </div>
       <div class="playmode sightmode" id="sightmode" role="group" aria-label="What the agent may know" data-sight="engine">
         <span class="pm-name" aria-hidden="true">Sight</span>
-        <button type="button" class="pm-label" data-sight="engine" aria-pressed="true"
-          title="Engine: in a match the agent may read everything the engine knows: the whole map and every player. For debugging and testing">Engine</button>
-        <button type="button" class="pm-switch" id="smSwitch" role="switch" aria-checked="false"
-          aria-label="In sight: only what the player could see"><span class="pm-knob"></span></button>
         <button type="button" class="pm-label" data-sight="insight" aria-pressed="false"
           title="In sight: in a match the agent knows only what the player could see in the game. The menus and the lobby are not limited">In sight</button>
+        <button type="button" class="pm-switch" id="smSwitch" role="switch" aria-checked="true"
+          aria-label="Engine: everything the engine knows"><span class="pm-knob"></span></button>
+        <button type="button" class="pm-label" data-sight="engine" aria-pressed="true"
+          title="Engine: in a match the agent may read everything the engine knows: the whole map and every player. For debugging and testing">Engine</button>
       </div>
       <div class="tools">
         <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
@@ -366,19 +366,19 @@
           <div class="rule-row">
             <span class="rule-l" id="agentPlayL">Play</span>
             <div class="seg" role="radiogroup" aria-labelledby="agentPlayL">
-              <label class="seg-opt" title="Play-by-Wire: the agent plays by orders to the engine">
+              <label class="seg-opt" title="Play-by-Wire: the agent acts by orders to the engine">
                 <input type="radio" name="agentPlay" value="wire" checked><span>Wire</span></label>
-              <label class="seg-opt" title="Play-by-LMH: the agent plays by look, mouse and hotkeys, as a person does">
+              <label class="seg-opt" title="Play-by-LMH: the agent acts by mouse and hotkeys, as a person does">
                 <input type="radio" name="agentPlay" value="lmh"><span>LMH</span></label>
             </div>
           </div>
           <div class="rule-row">
             <span class="rule-l" id="agentSightL">Sight</span>
             <div class="seg" role="radiogroup" aria-labelledby="agentSightL">
-              <label class="seg-opt" title="Engine: the agent may read everything the engine knows">
-                <input type="radio" name="agentSight" value="engine" checked><span>Engine</span></label>
               <label class="seg-opt" title="In sight: the agent knows only what the player could see">
                 <input type="radio" name="agentSight" value="insight"><span>In sight</span></label>
+              <label class="seg-opt" title="Engine: the agent may read everything the engine knows">
+                <input type="radio" name="agentSight" value="engine" checked><span>Engine</span></label>
             </div>
           </div>
           <p class="dlg-note" id="agentCombo">A bot with the engine open.</p>

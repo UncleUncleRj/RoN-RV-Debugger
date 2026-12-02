@@ -1263,11 +1263,12 @@ export function startViewer(host) {
     renderPicState();
   }
 
-  // ---- the two switches: Play (Play-by-Wire | Play-by-LMH) and Sight (Engine | In sight) ---------------------
-  // Only the person switches. Single-player starts are Wire + Engine, online starts LMH + In sight. Online,
-  // moving either switch toward more (Wire, Engine) takes a second click within ARM_MS after a warning, and the
-  // switch shows honey while it stays there. The left side of each switch is the one that gives more. The two
-  // together get a short name (COMBOS): in each switch's tooltip, in the message after a change, and in the New
+  // ---- the two switches: Play (Play-by-Wire | Play-by-LMH) and Sight (In sight | Engine) ---------------------
+  // Play is how the agent acts (orders to the engine, or mouse and hotkeys); Sight is what it may know. Only the
+  // person switches. Single-player starts are Wire + Engine, online starts LMH + In sight. Online, moving either
+  // switch toward more (Wire, Engine) takes a second click within ARM_MS after a warning, and the switch shows
+  // honey while it stays there; a game that stops being online disarms it. The two together get a short name
+  // (COMBOS): in the tooltip of every part of both switches, in the message after a change, and in the New
   // battle window (a chip in the toolbar would cost the status line a row once a game's facts show).
   const COMBOS = {
     'wire-insight': ['A bot playing fair', 'Play-by-Wire + In sight: in a match the agent plays by orders, and ' +
@@ -1279,15 +1280,21 @@ export function startViewer(host) {
     'lmh-engine': ['A person with a debugger beside them', 'Play-by-LMH + Engine: in a match the agent acts by ' +
       'mouse and hotkeys, and may read the engine. For reproducing a bug by hand.'],
   };
+  // o.right: the value the knob shows on the right (aria-checked); o.more: the side an online game guards
   function twoWay(o) {
     let armedT = 0, busy = false;
     const now = () => ((S.status || {})[o.field] === o.less ? o.less : o.more);
+    function disarm() {
+      clearTimeout(armedT); armedT = 0;
+      if (el.shotmsg.textContent === o.warn) say('', '');
+    }
     function render() {
-      const v = now();
+      const v = now(), online = !!(S.status || {}).online;
+      if (armedT && !online) disarm();
       o.group.dataset[o.key] = v;
-      if ((S.status || {}).online && v === o.more) o.group.dataset.warn = '1'; else delete o.group.dataset.warn;
+      if (online && v === o.more) o.group.dataset.warn = '1'; else delete o.group.dataset.warn;
       if (armedT) o.group.dataset.armed = '1'; else delete o.group.dataset.armed;
-      o.knob.setAttribute('aria-checked', v === o.less ? 'true' : 'false');
+      o.knob.setAttribute('aria-checked', v === o.right ? 'true' : 'false');
       for (const b of o.group.querySelectorAll('button')) {
         if (b.dataset[o.key]) b.setAttribute('aria-pressed', b.dataset[o.key] === v ? 'true' : 'false');
         b.disabled = busy || !S.connected;
@@ -1296,16 +1303,12 @@ export function startViewer(host) {
     async function set(want) {
       if (want === now() || busy) return;
       if (want === o.more && (S.status || {}).online && !armedT) {
-        armedT = setTimeout(() => {
-          armedT = 0;
-          if (el.shotmsg.textContent === o.warn) say('', '');
-          render();
-        }, ARM_MS);
+        armedT = setTimeout(() => { disarm(); render(); }, ARM_MS);
         say(o.warn, 'err');
         render();
         return;
       }
-      clearTimeout(armedT); armedT = 0;
+      clearTimeout(armedT); armedT = 0;      // the second click: the warning has done its work
       busy = true; render();
       try {
         const r = await post(o.path, {headers: {'Content-Type': 'application/json'},
@@ -1328,13 +1331,13 @@ export function startViewer(host) {
     return render;
   }
   const renderPlay = twoWay({group: el.playmode, knob: el.pmSwitch, key: 'mode', field: 'play_mode', send: 'mode',
-    path: 'api/playmode', more: 'wire', less: 'lmh', what: 'Play mode',
-    warn: 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
-      'Keep Play-by-LMH. Click again within 4 s to switch anyway.',
-    done: {lmh: 'Switched to Play-by-LMH: in a match the agent plays by look, mouse and hotkeys only.',
-      wire: 'Switched to Play-by-Wire: the agent may use every command.'}});
+    path: 'api/playmode', more: 'wire', less: 'lmh', right: 'lmh', what: 'Play mode',
+    warn: 'This is an online game: Play-by-Wire lets the agent act by orders to the engine, which the other ' +
+      'players cannot do. Keep Play-by-LMH. Click again within 4 s to switch anyway.',
+    done: {lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
+      wire: 'Switched to Play-by-Wire: in a match the agent acts by orders to the engine.'}});
   const renderSight = twoWay({group: el.sightmode, knob: el.smSwitch, key: 'sight', field: 'sight', send: 'sight',
-    path: 'api/knowledge', more: 'engine', less: 'insight', what: 'Sight',
+    path: 'api/knowledge', more: 'engine', less: 'insight', right: 'engine', what: 'Sight',
     warn: 'This is an online game: Engine lets the agent read what the other players cannot see. ' +
       'Keep In sight. Click again within 4 s to switch anyway.',
     done: {insight: 'Switched Sight to In sight: in a match the agent knows only what the player could see.',
@@ -1343,12 +1346,15 @@ export function startViewer(host) {
     const st = S.status || {};
     return COMBOS[(st.play_mode === 'lmh' ? 'lmh' : 'wire') + '-' + (st.sight === 'insight' ? 'insight' : 'engine')];
   }
+  // every part of both switches says what the two make together: its own text first, then the combination
+  const switchParts = [el.playmode, el.sightmode].flatMap((g) => [g, ...g.querySelectorAll('button')]);
+  for (const b of switchParts) b.dataset.tip = b.title || b.getAttribute('aria-label') || '';
   function renderPlayMode() {
     renderPlay();
     renderSight();
     const [name, about] = combo();
     const now = 'The agent is now ' + name.toLowerCase() + '. ' + about;
-    for (const g of [el.playmode, el.sightmode]) g.title = now;
+    for (const b of switchParts) b.title = b.dataset.tip ? b.dataset.tip + '. ' + now : now;
   }
 
   // ---- screenshot ------------------------------------------------------------------------------------------
@@ -1527,7 +1533,7 @@ export function startViewer(host) {
       if (d.error) say('Random Quick Match not started: ' + d.error, 'err');
       else {
         ok = true;
-        say('Starting a Random Quick Match. It takes about 20 s; the agent has been told.', 'busy');
+        say('Starting a Random Quick Match; the agent has been told.', 'busy');
         if (host.onGameStarting) host.onGameStarting('quick');
       }
     } catch (e) {
