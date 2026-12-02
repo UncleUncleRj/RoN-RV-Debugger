@@ -169,13 +169,10 @@ class Daemon(PlayOps):
             # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
             mode = self.mode_of(op, args)
-            if mode == 'refused':
-                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight)}
-            if mode == 'limited':
-                # fail closed until the In sight limits are built: nothing unclassified is let through
-                return {'id': rid, 'ok': False, 'error': (
-                    'refused by Sight: In sight (only what the player could see) during a match: %s (its In sight '
-                    'limits are not classified yet)' % op.replace('_', '-'))}
+            # 'filtered' / 'limited' fail closed until the In sight filter and limits are built: on In sight
+            # nothing is let through that has not been made to keep to what the player could see
+            if mode in ('refused', 'filtered', 'limited'):
+                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
@@ -228,7 +225,7 @@ class Daemon(PlayOps):
                 self._mp_match = False
                 return 'run'
             moved = False
-            if s.get('mp') and not self._mp_match:
+            if s.get('mp') and not self.online and not self._mp_match:    # an online start chose its own
                 self._mp_match = True
                 moved, self.sight = self.sight != 'insight', 'insight'
         if moved:

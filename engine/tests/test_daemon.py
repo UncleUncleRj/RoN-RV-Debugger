@@ -260,6 +260,9 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)'}})
         self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
         self.assertIn('not classified yet', rep['error'])
+        rep = d.handle({'op': 'state'})                         # Wire + In sight: state is filtered, not built yet
+        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertIn('not filtered yet', rep['error'])
         self.assertEqual(d.game.rpc.jobs, [])
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)', '_source': 'viewer'}})
         self.assertNotIn('refused by', rep.get('error') or '')   # the person's own requests are not limited
@@ -308,6 +311,16 @@ class DaemonTest(unittest.TestCase):
         self.assertTrue(message_lines(msgs)[0].startswith('NOTE FROM THE ENGINE'), message_lines(msgs))
         d.sight = 'engine'                                       # the person moves it back: it stays there
         self.assertEqual(d.mode_of('state', {}), 'run')
+        self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
+
+    def test_online_keeps_the_persons_sight(self):
+        d = Daemon(sym=S, types=P)
+        d.online, d.play_mode, d.sight = True, 'lmh', 'insight'  # an online start
+        d.set_sight('engine')                                    # the person's choice, in the lobby
+        d.handle({'op': 'inbox'})
+        d.game = FakeGame(mp=True, playing=True)                 # then the multiplayer match starts
+        self.assertEqual(d.mode_of('state', {}), 'run')
+        self.assertEqual(d.sight, 'engine')
         self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
 
     def test_set_sight_tells_agent(self):

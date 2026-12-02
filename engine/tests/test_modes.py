@@ -79,6 +79,8 @@ class ModeRuleTest(unittest.TestCase):
         self.assertTrue(refusal('frobnicate', 'wire', 'insight').startswith('refused by Sight: In sight'))
         self.assertTrue(refusal('camera', 'lmh', 'insight').startswith('refused by Play-by-LMH'))
         self.assertTrue(refusal('army', 'lmh', 'engine').startswith('refused by Play-by-LMH'))
+        self.assertIn('not filtered yet', refusal('state', 'wire', 'insight', 'filtered'))
+        self.assertIn('not classified yet', refusal('eval', 'wire', 'insight', 'limited'))
         for op, play, sight in (('eval', 'lmh', 'insight'), ('camera', 'lmh', 'engine')):
             text = refusal(op, play, sight)
             self.assertNotIn('\n', text)

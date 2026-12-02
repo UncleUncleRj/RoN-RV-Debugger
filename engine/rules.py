@@ -141,14 +141,22 @@ def mode_rule(op, args, play, sight):
     return cells[i]
 
 
-def refusal(op, play, sight):
-    """The one line for an op mode_rule refuses, naming the switch that refuses it: Sight when Engine would let it
-    run, else Play-by-LMH."""
+# until the In sight filter and limits are built, 'filtered' and 'limited' ops fail closed with these reasons
+NOT_BUILT = {'filtered': 'its In sight filter is not built yet: not filtered yet',
+             'limited': 'its In sight limits are not classified yet'}
+
+
+def refusal(op, play, sight, mode='refused'):
+    """The one line for an op the switches refuse, naming the switch that refuses it: Sight when Engine would let
+    it run, else Play-by-LMH. mode 'filtered' / 'limited': an In sight op whose filter or limits are not built."""
     name = op.replace('_', '-')
+    head = 'refused by Sight: In sight (only what the player could see) during a match: %s (%s)'
+    if mode in NOT_BUILT:
+        return head % (name, NOT_BUILT[mode])
     if sight == 'insight' and (play == 'wire' or mode_rule(op, {}, play, 'engine') != 'refused'):
         why = ('Play-by-LMH + In sight is the screen only: look, panel, modal, keys, and the mouse and hotkeys'
                if play == 'lmh' else 'not classified for In sight, so refused')
-        return 'refused by Sight: In sight (only what the player could see) during a match: %s (%s)' % (name, why)
+        return head % (name, why)
     return ('refused by Play-by-LMH (look, mouse, hotkeys) during a match: %s (act by look, panel, modal, keys, '
             'click, drag, key, type; the minimap and arrow keys move the view, the pause hotkey pauses)' % name)
 
