@@ -121,7 +121,7 @@ export function startViewer(host) {
     } else if (theaterOn) {
       L.style.setProperty('--theater-h', Math.floor(Math.min(L.clientWidth / PANE_AR, L.clientHeight)) + 'px');
       el.game.style.removeProperty('--pic-h');
-    } else {
+    } else if (el.game.clientWidth > 0) {      // (hidden under the maximized panel: keep the last height)
       const w = el.game.clientWidth, hAvail = el.game.clientHeight;
       let picH = Math.min(w / PANE_AR, hAvail - rosterNeed());
       picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));

@@ -5,7 +5,8 @@ and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and
 rondbg's viewer serves them, plus the C4 talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
-first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater or first-agent
+first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent or
+first-guide
 (default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
 later requests, so pages loaded one after another never share state.
@@ -36,7 +37,7 @@ UI_DIR = HERE.parent.parent / 'ui'
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
 STOP = threading.Event()
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater', 'first-agent')
+             'theater', 'first-agent', 'first-guide')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -384,6 +385,11 @@ class World:
         # the first agent start: in theater mode, with a workspace Claude Code has not been told to trust
         self.prefs = {'theater': True}
         self.trusted = False
+
+    def _scene_first_guide(self):
+        # the game screen for the first time after setup: the Guide shows by itself
+        self._scene_playing()
+        self.prefs = {'guideSeen': False}
 
     def _scene_engine_failed(self):
         self.engine = {'state': 'failed', 'error': 'engine exited (code 3)'}

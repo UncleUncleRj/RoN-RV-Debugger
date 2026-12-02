@@ -36,7 +36,40 @@ const SPEC = {
     hidden: ['#setup', '#engine-banner', '#paneSash', '#paneMax']},
   'first-agent': {visible: ['#picture', '#talk', '#feed', '#agentChip', '#agent-pane'], hidden: ['#setup',
     '#engine-banner', '#agentBanner']},
+  // the game screen for the first time: the Guide lies over it
+  'first-guide': {visible: [...MAIN, '#guide'], hidden: ['#setup', '#engine-banner'], layout: 'main',
+    settle: "!document.querySelector('#guide').hidden"},
 };
+// the Guide's frames: one per region shown, each frame and its tag inside the window, no two tags overlapping
+const GUIDE_REGIONS = ['toolbar', 'viewer', 'players', 'panel', 'talk', 'actions'];
+const guideLayout = `(() => {
+  const inside = (b) => b.left >= -1 && b.top >= -1 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1;
+  const out = {regions: [], bad: []}, tags = [];
+  for (const f of document.querySelectorAll('#guide .guide-frame')) {
+    const k = f.dataset.region, b = f.getBoundingClientRect(), t = f.querySelector('.guide-tag').getBoundingClientRect();
+    out.regions.push(k);
+    if (!inside(b)) out.bad.push(k + ' frame outside the window');
+    if (!inside(t)) out.bad.push(k + ' tag outside the window');
+    for (const [o, u] of tags) {
+      if (t.left < u.right - 1 && u.left < t.right - 1 && t.top < u.bottom - 1 && u.top < t.bottom - 1) {
+        out.bad.push(k + ' tag overlaps the ' + o + ' tag');
+      }
+    }
+    tags.push([k, t]);
+  }
+  const key = document.querySelector('#guide .guide-key').getBoundingClientRect();
+  if (!inside(key)) out.bad.push('the key outside the window');
+  for (const [o, u] of tags) {
+    if (key.left < u.right - 1 && u.left < key.right - 1 && key.top < u.bottom - 1 && u.top < key.bottom - 1) {
+      out.bad.push('the key overlaps the ' + o + ' tag');
+    }
+  }
+  return out; })()`;
+async function checkGuide(p) {
+  const g = await p.eval(guideLayout);
+  for (const k of GUIDE_REGIONS) expect(g.regions.includes(k), 'no frame for ' + k);
+  expect(!g.bad.length, g.bad.join('; '));
+}
 // where the regions sit: the panel under the game viewer and left of the agent's side, or right of the setup
 const LAYOUT = {
   main: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -367,7 +400,24 @@ const CHECKS = {
       await p.shot(join(out, 'ready-1600-maximized.png'));
       await p.click('#paneMax');
       await p.waitFor("!document.querySelector('#desk').dataset.panelMax", 'the panel restored');
-      await p.waitFor(visible('#picture'), 'the picture back');
+      await p.waitFor(visible('#picture') + " && document.querySelector('#picture').getBoundingClientRect().height > 100",
+        'the picture back at its height');
+    }],
+    ['Guide lays a frame on every region, Escape closes it and ? opens it again', async (p, out) => {
+      await p.blur();
+      await p.click('#guideBtn');
+      await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open');
+      await checkGuide(p);
+      await p.shot(join(out, 'ready-1600-guide.png'));
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'guideBtn'"),
+        'the focus went back to Guide');
+      await p.blur();
+      await p.key('?');
+      await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open again on ?');
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed again');
     }],
     ['the sash resizes the panel and the height is kept', async (p) => {
       const h = "document.querySelector('#agent-pane').getBoundingClientRect().height";
@@ -377,6 +427,17 @@ const CHECKS = {
       await p.waitFor(`${h} > ${h0} + 8`, 'the panel taller');
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body &&
         typeof c.body.panelHeight === 'number', 'PUT /host/prefs panelHeight');
+    }],
+  ],
+  'first-guide': [
+    ['the Guide shows by itself the first time, with a frame per region, and Got it keeps it closed', async (p) => {
+      await checkGuide(p);
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'guideClose'"),
+        'Got it has the focus');
+      await p.click('#guideClose');
+      await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.guideSeen === true,
+        'PUT /host/prefs guideSeen');
     }],
   ],
   'playing': [
