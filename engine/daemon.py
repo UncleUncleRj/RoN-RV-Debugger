@@ -1107,7 +1107,31 @@ class Daemon(PlayOps):
         if hidden:
             import sightlimits
             lines.append(sightlimits.hidden_line(hidden))
+        if limited:
+            evs = self._insight_events(evs, sig, params)
         return {'id': hid, 'calls': done['calls'] if done else None, 'events': evs, 'lines': lines}
+
+    def _ret_is_pointer(self, sig):
+        """Does the hooked function return a pointer (or is its return type unknown)? In sight masks it then."""
+        try:
+            return sig is None or self.types().from_text(sig.ret).kind in ('ptr', 'ref')
+        except Exception:
+            return True
+
+    def _insight_events(self, evs, sig, params):
+        """Hook events as In sight returns them in the reply's data: no this, edx or thread, pointer arguments and a
+        pointer return masked, as in the lines."""
+        ptr_slots = {slot for _text, t, slot in params if t.kind in ('ptr', 'ref')}
+        ret_ptr = self._ret_is_pointer(sig)
+        out = []
+        for e in evs:
+            c = {k: v for k, v in e.items() if k not in ('ecx', 'edx', 'tid')}
+            if 'args' in c:
+                c['args'] = ['(pointer)' if i in ptr_slots else w for i, w in enumerate(c['args'])]
+            if 'ret' in c and ret_ptr:
+                c['ret'] = '(pointer)'
+            out.append(c)
+        return out
 
     def _fmt_call(self, e, sig, params, insight=False):
         """One hooked call as a line. insight: no raw addresses (this, pointer arguments): In sight names no memory
@@ -1132,7 +1156,7 @@ class Daemon(PlayOps):
             parts.append(v + (' "%s"' % s if s is not None else ''))
         out = '#%d f%d (%s)' % (e['i'], e.get('frame', -1), ', '.join(parts))
         if 'ret' in e:
-            out += ' -> %s' % e['ret']
+            out += ' -> %s' % ('(pointer)' if insight and self._ret_is_pointer(sig) else e['ret'])
         return out + '  from ' + cs
 
     def op_count(self, fns, seconds=5):
@@ -1233,6 +1257,11 @@ class Daemon(PlayOps):
         arguments and no pointer coming back: -> the values with this as its address. Raises the refusal line."""
         import sightlimits
         t = self.types()
+        name = self.sym.name_at(va).split('(')[0]
+        if name not in sightlimits.D.CALL_METHODS:
+            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for In sight (only %s): a method may '
+                                                           "read the computer's planning or the other players"
+                                                   % (name, ', '.join(sorted(sightlimits.D.CALL_METHODS)))))
         if sig.conv != 'thiscall' or sig.static:
             raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; on In sight call a method '
                                                            'of your own record, this named by its path' % fn))
@@ -1240,8 +1269,8 @@ class Daemon(PlayOps):
         if not this or re.fullmatch(r'[-+]?(0[xX][0-9a-fA-F]+|\d+)', this):
             raise RuntimeError(sightlimits.refusal('call', 'this must be a named path of your own side (such as '
                                                            'leaders.list[N]), not a number'))
-        v = self._limit_target(g, this, 'call')
-        cls = self.sym.name_at(va).split('(')[0].rsplit('::', 1)[0]
+        v = self._limit_target(g, this, 'call', record_ok=True)
+        cls = name.rsplit('::', 1)[0]
         if v.t.kind != 'class' or not sightlimits.derives(t, v.t.cls, cls):
             raise RuntimeError(sightlimits.refusal('call', '%s is not a %s' % (this, cls)))
         for p in sig.params:

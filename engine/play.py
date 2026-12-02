@@ -851,8 +851,9 @@ class PlayOps:
             g.rpc.unwatch(wid)
             done = g.wait_event(lambda e: e.get('type') == 'watch-done' and e.get('id') == wid, 3)
         evs = [e for e in g.events_since(start, ('watch',))[0] if e.get('id') == wid]
-        lines = ['%s @0x%X (%d bytes, %s): %d hits, %d shown' % (path, v.addr, size, kind,
-                                                                 done['hits'] if done else -1, len_(evs))]
+        where = '' if self._limited() else ' @0x%X' % v.addr          # In sight names no memory of its own
+        lines = ['%s%s (%d bytes, %s): %d hits, %d shown' % (path, where, size, kind,
+                                                             done['hits'] if done else -1, len_(evs))]
         for e in evs:
             pc = e['pc']
             name = self.sym.name_at(pc) if isinstance(pc, int) else pc
@@ -1046,7 +1047,7 @@ class PlayOps:
         except Exception as e:
             raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
 
-    def _limit_target(self, g, path, op):
+    def _limit_target(self, g, path, op, record_ok=False):
         """A named path for get, dump, watch, set and call's this, held to In sight (sightlimits.check_target):
         -> its Value; raises the one-line refusal. Your player and your setup row from _seat."""
         import sightlimits
@@ -1054,7 +1055,7 @@ class PlayOps:
             slot, who = self._seat(g)
         except Exception as e:
             raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
-        why, v = sightlimits.check_target(g.ctx(), path, who + 1, slot, op)
+        why, v = sightlimits.check_target(g.ctx(), path, who + 1, slot, op, record_ok)
         if why:
             raise RuntimeError(why)
         return v

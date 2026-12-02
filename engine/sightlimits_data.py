@@ -900,9 +900,9 @@ TILE_ARG = {n: tuple(r[6] for r in rows) for n, rows in SCRIPT_FUNCTIONS.items()
 
 # -- named paths (get, dump, watch, set, call's this) -----------------------------------------------------------------
 # Roots that are your own side, the clock, the interface or the settings. 'any': every member below (as long as no
-# pointer is followed past the root itself); 'game' and 'leaders' have their own rules (GAME_MEMBERS, your leader's
-# record only). Not here, so refused: the world and its fog, the object tables, other access roots (the command
-# manager, statistics, the scenario), and raw addresses (va:, @).
+# pointer is followed past the root itself); 'game' and 'leaders' have their own rules (GAME_MEMBERS; your leader's
+# record, LEADER_MEMBERS only). Not here, so refused: the world and its fog, the object tables, other access roots
+# (the command manager, statistics, the scenario), and raw addresses (va:, @).
 OWN_ROOTS = {
     'game': 'game',
     'leaders': 'leaders',
@@ -942,6 +942,32 @@ GAMEINFO_MEMBERS = {
 # Player (the setup's row) members the setup screen shows for every seat.
 PLAYER_SHARED = {'flags', 'tribe', 'who', 'team', 'handicap', 'play', 'diff', 'name', 'elo'}
 LEADER_BYTES = 0x6EEC          # one Leader record (leaders.list[i])
+# Your Leader record (rise.pdb LeaderData) holds more than your own side: the computer player's planning about the
+# others (other_team_terr, invaders, incoming, attacked_by, strong, weak, aggression, agendas, dow, the reg_* region
+# tables written by Leader::plan_strategy) and per-player diplomacy memory. Only these members, read by name
+# (leaders.list[N].member), are your own side: identity, score, counts of your own units, buildings and queues, your
+# economy, statistics, techs and timers. The whole record (leaders.list[N]) and every other member are refused.
+LEADER_MEMBERS = {
+    'leader_flags', 'leader_flags2', 'who', 'tribe', 'gov', 'score', 'score_explored', 'score_territory',
+    'score_units', 'score_units_2', 'score_buildings', 'score_economy', 'score_pop', 'score_unit_upgrades',
+    'score_research', 'score_wonders', 'score_combat', 'cannon_time', 'handicap', 'city_num', 'village_num',
+    'lost_city_stamp', 'lost_capital_stamp', 'lost_capital_timer', 'popwin_stamp', 'popwin_timer', 'wonderwin_stamp',
+    'wonderwin_timer', 'base_rate', 'known_rares', 'rares_collected', 'nukes_used', 'missiles_used', 'tech_frame',
+    'victory_type', 'defeat_type', 'pop_cap', 'units_built', 'units_killed', 'units_lost', 'buildings_built',
+    'buildings_razed', 'buildings_lost', 'cities_built', 'cities_captured', 'cities_lost', 'army_high',
+    'peasant_high', 'scholar_high', 'caravan_high', 'merchant_high', 'city_high', 'village_high', 'population_high',
+    'city_pop_high', 'resources_controlled', 'wonders_built', 'wonders_held', 'senates_built', 'tribute_sent',
+    'tribute_received', 'goody_box_techs', 'goody_box_resources', 'goody_box_units', 'collected', 'supported',
+    'gather_slots', 'filled_gather_slots', 'gather_slots_high', 'trade_profit', 'forts_built', 'units_bribed',
+    'age_stamp', 'plunder_scale', 'bonus_cap', 'move_orders_issued', 'column_orders_issued', 'explored', 'territory',
+    'territory_high', 'num_buildings', 'high_buildings', 'num_units', 'num_queued', 'last_building_finished',
+    'last_unit_finished', 'ages_queued', 'epochs_queued', 'num_bonus_cards', 'num_ctw_rate_bonuses', 'team_color',
+    'ally_mask', 'tech', 'tech_at_start', 'rare', 'rare_owned', 'warn_cities_stamp', 'warn_caravans_stamp',
+    'warn_universities_stamp',
+}
+# Methods call may run on In sight (this = a checked path): reads of your own side only. Every other method,
+# of your Leader or any other record, may read the computer's planning or other players, so it is refused.
+CALL_METHODS = {'Leader::can_pay'}
 
 # -- console ----------------------------------------------------------------------------------------------------------
 # Console commands (Atlas devtools page) that run on In sight, as today (allow_sim where it is needed): the session,
@@ -951,9 +977,12 @@ CONSOLE_INSIGHT_OK = {
     'wheel', 'scale', 'colors', 'watercolor', 'textureusage', 'graphics', 'loglevel', 'helptext', 'interface',
     'sounds', 'jukebox', 'speak', 'voice',
     'ally', 'peace', 'war', 'meet', 'unmeet', 'human', 'computer', 'defeat', 'victory', 'diff', 'tech', 'resource',
-    'age', 'military', 'civic', 'commerce', 'science', 'library', 'die', 'damage', 'craft', 'move', 'insert', 'add',
-    'finish', 'hurry', 'anim', 'pack', 'deploy', 'bird', 'nuke', 'safe', 'weather',
+    'age', 'military', 'civic', 'commerce', 'science', 'library', 'weather',
 }
+# Object commands that run on In sight only in their "select" form: on the selection (your objects and the ones you
+# see), not on an id. ConsoleWin::run_cmd's usage: "( die [o[,who] | select] )", "( damage [o[,who] | select]
+# [+|-]damage )"; with an id they reach any object, seen or not, and their effect confirms that the id exists.
+CONSOLE_SELECT_ONLY = {'die', 'damage'}
 # Console commands refused on In sight with their reason. Anything in neither table is refused as not classified.
 REVEALING_CONSOLE = {
     'reveal': 'reveals the map', 'explore': 'explores the map', 'be': 'views the game as another player',
@@ -963,6 +992,13 @@ REVEALING_CONSOLE = {
     'object': 'shows any object by id', 'next': 'steps through every object, seen or not',
     'eval': 'runs a script expression: use the eval tool, which keeps to the In sight limits',
     'script': 'runs scripts unchecked', 'create_report': "copies the game's logs, every player's included",
+    # object commands whose arguments name any object or place, seen or not (grammar not classified for a check)
+    'craft': 'takes any object id, seen or not', 'move': 'takes any object id and place, seen or not',
+    'insert': 'places objects at any place, explored or not', 'add': 'places objects at any place, explored or not',
+    'finish': 'takes any object id, seen or not', 'hurry': 'takes any object id, seen or not',
+    'anim': 'takes any object id, seen or not', 'pack': 'takes any object id, seen or not',
+    'deploy': 'takes any object id, seen or not', 'bird': 'takes any object id or place, seen or not',
+    'nuke': 'strikes any place, explored or not', 'safe': "places machine guns at every human player's capital",
 }
 
 # -- debug output (log) -----------------------------------------------------------------------------------------------

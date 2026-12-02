@@ -1,6 +1,7 @@
 """The raw tools on In sight (sightlimits.py, docs/wire-play.md "The raw tools on In sight"): what goes into eval, get,
 watch, set, call, console, trace, results and log and what comes out stays within what the player could see; anything
 not classified is refused or hidden; on Engine every tool works as before."""
+import json
 import struct
 import sys
 import unittest
@@ -240,15 +241,24 @@ class EvalCheckTest(unittest.TestCase):
 
 class PathCheckTest(unittest.TestCase):
     def test_paths(self):
-        ok = ('leaders.list[0]', 'leaders.list[0].who', 'game.frame', 'game.info.map_size', 'game.info.player[3]',
+        ok = ('leaders.list[0].who', 'leaders.list[0].num_units[3]', 'leaders.list[0].score', 'game.frame',
+              'game.info.map_size', 'game.info.player[3]',
               'game.info.player[2].name', 'turn_control.turn_length', 'MiscAccess::console.play', 'Window::modal')
         for p in ok:
             self.assertIsNone(SL.check_path(p, 1, slot=3), p)
-        bad = ('leaders.list[1].who', 'leaders.list', 'leaders', 'game', 'game.info', 'game.info.seed',
+        bad = ('leaders.list[1].who', 'leaders.list', 'leaders', 'leaders.list[0]', 'leaders.list[0][1]',
+               'leaders.list[0].other_team_terr', 'leaders.list[0].invaders', 'leaders.list[0].incoming',
+               'leaders.list[0].attacked_by', 'leaders.list[0].reg_wars', 'leaders.list[0].strong',
+               'leaders.list[0].diplos', 'leaders.list[0].data_encrypted', 'game', 'game.info', 'game.info.seed',
                'game.info.player[2]', 'game.info.player[2].synced_clicks', 'game.on_team', 'game.balance',
                'GameAccess::obj_base', 'MiscAccess::command_manager', 'MiscAccess::stat_win', 'world')
         for p in bad:
             self.assertTrue(str(SL.check_path(p, 1, slot=3)).startswith('refused by Sight'), p)
+        self.assertIn('computer', SL.check_path('leaders.list[0].other_team_terr', 1))
+        self.assertIsNone(SL.check_path('leaders.list[0]', 1, record_ok=True))        # call's this only
+        self.assertIsNotNone(SL.check_path('leaders.list[1]', 1, record_ok=True))
+        self.assertEqual(sorted(m for m in D.LEADER_MEMBERS if not any(n == m for _o, n, _t, _w in
+                                                                         P.flat_members('LeaderData'))), [])
 
     def test_target_follows_no_pointer(self):
         g = RawGame()
@@ -277,6 +287,9 @@ class OpsTest(Case):
         d = self.daemon(RawGame())
         self.ok(d, 'get', {'path': 'leaders.list[0].who'})
         self.ok(d, 'dump', {'path': 'game.frame'})
+        self.refused(d, 'get', {'path': 'leaders.list[0]'}, 'name a member')                 # the whole record
+        self.refused(d, 'dump', {'path': 'leaders.list[0].other_team_terr'}, 'not classified')
+        self.refused(d, 'watch', {'path': 'leaders.list[0].attacked_by'}, 'not classified')
         self.refused(d, 'get', {'path': 'leaders.list[1].who'}, "another player's record")
         self.refused(d, 'get', {'path': 'game.info.seed'})
         self.refused(d, 'watch', {'path': 'leaders.list[1].who'}, "another player's record")
@@ -305,6 +318,10 @@ class OpsTest(Case):
                      'named path')
         self.refused(d, 'call', {'fn': 'Leader::can_pay', 'values': ['game.frame', '5'], 'allow_write': True},
                      'not a Leader')
+        self.refused(d, 'call', {'fn': 'Leader::make_this', 'values': ['leaders.list[0]', '5'], 'allow_write': True},
+                     'not classified')
+        self.refused(d, 'call', {'fn': 'Leader::can_pay', 'values': ['leaders.list[0].who', '5'],
+                                 'allow_write': True}, 'not a Leader')
 
     def test_console_reveal_refused_go_ok(self):
         d = self.daemon(RawGame())
@@ -314,6 +331,13 @@ class OpsTest(Case):
         self.refused(d, 'console', {'line': 'eval set_explored(1)', 'allow_sim': True}, 'eval tool')
         self.refused(d, 'console', {'line': 'frobnicate', 'allow_sim': True}, 'not classified')
         self.ok(d, 'console', {'line': 'tech on', 'allow_sim': True})
+        # object commands: an id reaches any object, seen or not; only the selection form runs
+        for line in ('die 6,2', 'die 1,1', 'die 6', 'damage 6,2 -50', 'die'):
+            self.refused(d, 'console', {'line': line, 'allow_sim': True}, 'select')
+        self.ok(d, 'console', {'line': 'die select', 'allow_sim': True})
+        self.ok(d, 'console', {'line': 'damage select -50', 'allow_sim': True})
+        for line in ('insert 3 4', 'move 6,2 10 10', 'nuke 30 30', 'craft 6,2', 'safe'):
+            self.refused(d, 'console', {'line': line, 'allow_sim': True})
         rep = self.call(d, 'console', {'line': 'tech on'})
         self.assertIn('allow-sim', rep['error'])                         # changes still need allow_sim
 
@@ -332,6 +356,24 @@ class OpsTest(Case):
         text = '\n'.join(data['lines'])
         self.assertIn('2 call(s) hidden', text)
         self.assertNotIn('this=', text)                                  # no raw addresses on In sight
+        self.assertNotIn('0x6000', json.dumps(data))                     # nor in the reply's data
+        self.assertTrue(all('ecx' not in e for e in data['events']))
+
+    def test_trace_data_masks_pointers(self):
+        from rules import trace_spec
+        d = self.daemon(RawGame())
+        sig = S.signature('ConsoleWin::parse_cmd')                       # (String const &, int, int) -> int
+        _spec, params = trace_spec(sig, P)
+        evs = [{'type': 'hook', 'id': 'h1', 'i': 1, 'frame': 1, 'ecx': '0x5000', 'tid': 7, 'caller': 0x401000,
+                'args': ['0x12345678', '0x3', '0x0'], 'ret': '0x1', 'own': [0, 4]}]
+        out = d._insight_events(evs, sig, params)[0]
+        self.assertEqual(out['args'], ['(pointer)', '0x3', '0x0'])
+        self.assertEqual(out['ret'], '0x1')                              # an int return stays
+        self.assertNotIn('ecx', out)
+        self.assertNotIn('tid', out)
+        self.assertIn('(pointer)', d._fmt_call(evs[0], sig, params, insight=True))
+        self.assertNotIn('0x12345678', d._fmt_call(evs[0], sig, params, insight=True))
+        self.assertIn('(pointer)', d._fmt_call(dict(evs[0], ret='0x777'), None, [], insight=True))
 
     def test_trace_unattributable_counts_only(self):
         evs = [{'type': 'hook', 'id': 'h1', 'i': 1, 'frame': 1, 'args': [], 'caller': 0x401000},
@@ -407,6 +449,10 @@ class OpsTest(Case):
         self.ok(d, 'eval', {'expr': 'num_military_units(2)'})
         self.ok(d, 'eval', {'expr': 'my_var + object_health(2, 6)', 'allow_sim': True})
         self.ok(d, 'get', {'path': 'leaders.list[1].who'})
+        self.ok(d, 'get', {'path': 'leaders.list[0]'})
+        self.ok(d, 'get', {'path': 'leaders.list[0].other_team_terr'})
+        self.ok(d, 'console', {'line': 'die 6,2', 'allow_sim': True})
+        self.ok(d, 'call', {'fn': 'Leader::make_this', 'values': ['0xE3A390', '5'], 'allow_write': True})
         self.ok(d, 'get', {'path': 'va:0xE38410'})
         self.ok(d, 'set', {'path': 'leaders.list[1].who', 'value': 2, 'allow_write': True})
         self.ok(d, 'console', {'line': 'reveal', 'allow_sim': True})

@@ -275,10 +275,11 @@ class SightWorld:
 
 
 # -- named paths ------------------------------------------------------------------------------------------------------
-def check_path(path, me, slot=None, op='get'):
+def check_path(path, me, slot=None, op='get', record_ok=False):
     """None when a state path names your own side, the clock, the interface or the settings, else the refusal line.
     me: your player (from 1; your leader is me - 1); slot: your row in the setup's game.info.player[] (None: no row
-    is yours). Static: the root and the names and indices of the steps (check_target also follows the types)."""
+    is yours). Static: the root and the names and indices of the steps (check_target also follows the types).
+    record_ok: your whole leader record may be named (call's this, for a method of CALL_METHODS)."""
     from paths import PathError, parse
     try:
         root, steps = parse(path)
@@ -297,6 +298,14 @@ def check_path(path, me, slot=None, op='get'):
         if steps[1][1] != int(me) - 1:
             return refusal(op, "leaders.list[%d] is another player's record; yours is leaders.list[%d]"
                            % (steps[1][1], int(me) - 1))
+        if len(steps) == 2 and record_ok:
+            return None
+        if len(steps) < 3 or steps[2][0] != 'm':
+            return refusal(op, 'leaders.list[%d]: name a member of your own side (.score, .num_units ...); the whole '
+                               "record also holds the computer's planning about the other players" % (int(me) - 1))
+        if steps[2][1] not in D.LEADER_MEMBERS:
+            return refusal(op, "leaders.list[%d].%s is not classified as your own side (the record also holds the "
+                               "computer's planning about the other players)" % (int(me) - 1, steps[2][1]))
         return None
     if rule == 'game':
         if not steps or steps[0][0] != 'm' or steps[0][1] not in D.GAME_MEMBERS:
@@ -318,11 +327,11 @@ def check_path(path, me, slot=None, op='get'):
     return refusal(op, '%s is not classified for In sight' % root)
 
 
-def check_target(ctx, path, me, slot=None, op='get'):
+def check_target(ctx, path, me, slot=None, op='get', record_ok=False):
     """check_path, then the path walked by its types (paths.evaluate's steps): a pointer may be followed only at the
     root itself (MiscAccess::console, Window::modal); past it, and any [i] on a pointer, lead to memory that cannot
     be attributed, so they are refused. -> (refusal line or None, the Value or None)."""
-    why = check_path(path, me, slot, op)
+    why = check_path(path, me, slot, op, record_ok)
     if why:
         return why, None
     from paths import PathError, deref, parse, root_value
@@ -384,6 +393,11 @@ def check_console(line):
     cmd = words[0].lower()
     if cmd in D.CONSOLE_INSIGHT_OK:
         return None
+    if cmd in D.CONSOLE_SELECT_ONLY:
+        if len(words) >= 2 and words[1].lower() == 'select':
+            return None
+        return refusal('console', '"%s" with an id reaches any object, seen or not: on In sight only "%s select"'
+                       % (cmd, cmd))
     if cmd in D.REVEALING_CONSOLE:
         return refusal('console', '"%s" %s' % (cmd, D.REVEALING_CONSOLE[cmd]))
     return refusal('console', '"%s" is not classified for In sight' % cmd)
