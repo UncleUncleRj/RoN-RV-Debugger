@@ -25,10 +25,15 @@ const SPEC = {
   'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
   'playing': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
   'online': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
-  'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner']},
+  // the region check waits for the pane to open on the permission prompt (and the terminal to fit) first
+  'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner'],
+    settle: "!document.querySelector('#agent-pane').dataset.collapsed && " +
+      "document.querySelector('#agentLamp').dataset.kind === 'wait'"},
   'engine-failed': {visible: [...MAIN, '#engine-banner'], hidden: ['#setup']},
   'theater': {visible: ['#picture', '#players', '#talk', '#feed', '#agentChip'], hidden: ['#setup', '#engine-banner',
     '#agent-pane']},
+  'first-agent': {visible: ['#picture', '#talk', '#feed', '#agentChip'], hidden: ['#setup', '#engine-banner',
+    '#agent-pane', '#agentBanner']},
 };
 
 // ---- CDP --------------------------------------------------------------------------------------------
@@ -164,6 +169,18 @@ class Page {
 
 const termText = "(document.querySelector('#term .xterm-rows') || {}).textContent || ''";
 const said = (id) => `(document.querySelector('#acts [data-msg="${id}"] .said-state') || {}).textContent || ''`;
+// the terminal's rendered screen fits inside its pane (true while the pane is hidden or collapsed)
+const termFits = `(() => { const t = document.querySelector('#term'), s = t && t.querySelector('.xterm-screen');
+  if (!t || !s) return true;
+  const a = t.getBoundingClientRect(), b = s.getBoundingClientRect();
+  if (a.width < 60 || a.height < 40) return true;
+  return b.width > 0 && b.width <= a.width + 0.5 && b.height <= a.height + 0.5; })()`;
+const termSize = `(() => { const t = document.querySelector('#term'), s = t && t.querySelector('.xterm-screen');
+  if (!t || !s) return 'no terminal';
+  const a = t.getBoundingClientRect(), b = s.getBoundingClientRect();
+  return 'a ' + Math.round(b.width) + ' px screen in a ' + Math.round(a.width) + ' px pane'; })()`;
+const visible = (sel) => `(() => { const e = document.querySelector('${sel}');
+  return !!e && e.checkVisibility() && e.getBoundingClientRect().width > 0; })()`;
 function expect(cond, what) { if (!cond) throw new Error(what); }
 
 // ---- behaviour checks, run once per scenario at 1600 px (they change the fake world) ------------------
@@ -323,6 +340,26 @@ const CHECKS = {
       await p.click('#end');
       await p.waitCall((c) => c.path === '/api/end', 'POST /api/end');
     }],
+    ['after Restart engine a new #1 starts unread', async (p) => {
+      // the new engine numbers its messages from 1 again; the old #1 was answered
+      expect((await p.eval(said(1))) === 'Answered', 'the old #1 is answered before the restart');
+      await p.eval("fetch('/host/engine/restart', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
+        "body: '{}'}).then((r) => r.status)");
+      await p.waitFor("document.querySelector('#phTitle').textContent.includes('No game running')", 'the new engine',
+        8000);
+      await p.eval("(() => { const t = document.querySelector('#talkText'); t.focus(); t.value = 'scout the east';" +
+        " t.dispatchEvent(new Event('input')); return true; })()");
+      await p.waitFor("!document.querySelector('#talkSend').disabled", 'Send enabled');
+      await p.key('Enter');
+      await p.waitCall((x) => x.path === '/api/say' && x.body && x.body.text === 'scout the east', 'POST /api/say');
+      const newest = "document.querySelector('#acts [data-msg=\"1\"] .said-text')";
+      await p.waitFor(`(${newest} || {}).textContent === 'scout the east'`, 'the new #1 in the feed');
+      const first = await p.eval(said(1));
+      expect(first === 'Not read yet', 'the new #1 reads "Not read yet" at first (got "' + first + '")');
+      expect(await p.eval("document.querySelectorAll('#acts [data-msg=\"1\"]').length") === 1,
+        'only the new line answers to #1');
+      await p.waitFor(`(${said(1)}) === 'Answered'`, 'the new #1 answered', 8000);
+    }],
   ],
   'online': [
     ['online limits: no Restart, no Start new game, LMH on', async (p) => {
@@ -366,12 +403,68 @@ const CHECKS = {
     }],
   ],
   'theater': [
+    ['leaving theater never widens the page, even before the first fit', async (p) => {
+      // the terminal was opened while the pane was hidden; show the pane and measure in the same task, before
+      // any animation frame can fit it
+      const over = await p.eval("document.querySelector('#theater').click(), " +
+        "document.documentElement.scrollWidth - window.innerWidth");
+      expect(over <= 0, 'the page scrolls sideways by ' + over + ' px as the pane shows');
+      try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
+        throw new Error('the terminal does not fit its pane (' + await p.eval(termSize) + ')');
+      }
+      await p.click('#theater');
+      await p.waitFor("document.querySelector('#desk').dataset.theater === '1'", 'theater mode on again');
+    }],
     ['the agent chip and the waiting banner, which opens the pane', async (p, out) => {
       await p.waitFor("!document.querySelector('#agentBanner').hidden", 'the waiting banner', 6000);
       await p.shot(join(out, 'theater-1600-waiting.png'));
       await p.click('#agentBannerOpen');
       await p.waitFor("!document.querySelector('#desk').dataset.theater", 'theater mode left');
       expect(await p.vis('#agent-pane') === 'visible', 'the pane is shown');
+      // the terminal was made while the pane was hidden: it must fit the pane once it shows
+      try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
+        throw new Error('the terminal does not fit its pane (' + await p.eval(termSize) + ')');
+      }
+    }],
+  ],
+  'first-agent': [
+    ['a New battle in theater starts the agent and the banner says to trust the folder', async (p, out) => {
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-new="battle"]');
+      await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
+        'the New battle window');
+      await p.click('#battleStart');
+      await p.waitCall((c) => c.path === '/host/agent/start', 'POST /host/agent/start');
+      expect(await p.eval("document.querySelector('#desk').dataset.theater === '1'"), 'still in theater mode');
+      await p.waitFor(visible('#agentBanner'), 'the banner over the picture');
+      await p.waitFor("document.querySelector('#agentBannerTitle').textContent.includes('trust this folder')",
+        'the banner names the trust question', 6000);
+      const chip = await p.text('#chipText');
+      expect(chip.includes('trust') && !chip.includes('idle'), 'the chip names the question (got "' + chip + '")');
+      expect((await p.text('#agentBannerMsg')).includes('1. Yes, I trust this folder'), 'the banner says what to choose');
+      await p.shot(join(out, 'first-agent-1600-trust.png'));
+    }],
+    ['the pane says what to choose, and Enter on No ends with a hint', async (p, out) => {
+      await p.click('#agentBannerOpen');
+      await p.waitFor("!document.querySelector('#desk').dataset.theater", 'theater mode left');
+      await p.waitFor(visible('#agentTrust') + " && document.querySelector('#agentTrust').dataset.kind === 'ask'",
+        'the trust line in the pane');
+      try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
+        throw new Error('the terminal does not fit its pane (' + await p.eval(termSize) + ')');
+      }
+      await p.shot(join(out, 'first-agent-1600-pane.png'));
+      await p.eval("document.querySelector('#term textarea').focus(), true");
+      await p.key('Enter');
+      await p.waitFor("document.querySelector('#agentMsg').textContent.includes('answered No')", 'the hint after No');
+      expect(await p.vis('#agentTrust') === 'hidden', 'the trust line is gone once the session ended');
+    }],
+    ['Start again and 1 trusts the folder', async (p) => {
+      await p.click('#headStart');
+      await p.waitFor("document.querySelector('#agentTrust').dataset.kind === 'ask'", 'the trust question again');
+      await p.eval("document.querySelector('#term textarea').focus(), true");
+      await p.key('1');
+      await p.waitFor(`(${termText}).includes('Welcome to Claude Code')`, 'the Claude Code banner');
+      await p.waitFor("document.querySelector('#agentTrust').hidden", 'the trust line gone');
     }],
   ],
 };
@@ -424,6 +517,14 @@ async function main() {
           await page.waitFor("document.body && document.body.dataset.ready === '1'", 'data-ready', 15000);
         } catch (e) { problems.push(e.message); }
         await sleep(900);
+        if (SPEC[scenario].settle) {
+          try { await page.waitFor(SPEC[scenario].settle, 'the scenario to settle', 6000); } catch (e) {
+            problems.push(e.message);
+          }
+        }
+        try { await page.waitFor(termFits, 'the terminal to fit its pane', 4000); } catch {
+          problems.push('the terminal does not fit its pane (' + await page.eval(termSize) + ')');
+        }
         for (const sel of REGIONS) if ((await page.vis(sel)) === 'missing') problems.push(sel + ' is missing');
         for (const sel of SPEC[scenario].visible) {
           const v = await page.vis(sel);

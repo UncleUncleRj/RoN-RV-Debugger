@@ -5,7 +5,8 @@ and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and
 rondbg's viewer serves them, plus the C4 talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
-first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed or theater (default ready);
+first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater or first-agent
+(default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
 later requests, so pages loaded one after another never share state.
 
@@ -35,7 +36,7 @@ UI_DIR = HERE.parent.parent / 'ui'
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
 STOP = threading.Event()
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater')
+             'theater', 'first-agent')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -322,6 +323,8 @@ class World:
         self.last_start = False
         self.frame0 = 0
         self.agent_event = None      # (delay, kind, message) sent after /events connects
+        self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
+        self.trust_pending = False   # the trust question is on the screen
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
 
     # the scenarios
@@ -376,6 +379,11 @@ class World:
         self.prefs = {'theater': True}
         self.agent_event = (1.0, 'permission_prompt', 'Claude needs your permission to use Bash')
 
+    def _scene_first_agent(self):
+        # the first agent start: in theater mode, with a workspace Claude Code has not been told to trust
+        self.prefs = {'theater': True}
+        self.trusted = False
+
     def _scene_engine_failed(self):
         self.engine = {'state': 'failed', 'error': 'engine exited (code 3)'}
         self._agent_running()
@@ -384,7 +392,7 @@ class World:
     def _agent_state(self, state, kind=None, code=None):
         running = state in ('starting', 'running')
         return {'state': state, 'pid': 4321 if running else None,
-                'startedAt': iso(self.t0) if state != 'none' else None,
+                'startedAt': iso(getattr(self, 'session_t', self.t0)) if state != 'none' else None,
                 'exitCode': code, 'kind': kind if state != 'none' else None, 'mode': 'isolated',
                 'claude': {'path': self.claude['path'], 'version': self.claude['version']} if self.claude else None}
 
@@ -543,6 +551,20 @@ class World:
     def term_input(self, data):
         if self.agent['state'] != 'running' or self.agent['kind'] != 'agent':
             return
+        if self.trust_pending:
+            # the trust question: 1 trusts the folder, 2 or Enter (the marker starts on No) ends Claude Code
+            for ch in data:
+                if ch == '1':
+                    self.trust_pending = False
+                    self.trusted = True
+                    self.term_write('\x1b[2J\x1b[H' + banner())
+                    return
+                if ch in '2\r':
+                    self.trust_pending = False
+                    self.term_write('\x1b[2J\x1b[H')
+                    self.end_session(1)
+                    return
+            return
         for ch in data:
             if ch in '\r\n':
                 said, self.line = self.line, ''
@@ -560,13 +582,17 @@ class World:
         self.push_host(dict(self.agent, type='agent'))
 
     def start_session(self, kind, resume=False):
+        self.session_t = time.time()
         self.set_agent('starting', kind=kind)
         self.scroll = ''
         self.term_send({'type': 'hello', 'state': self.agent})
 
         def run():
             self.set_agent('running', kind=kind)
-            if kind == 'agent':
+            if kind == 'agent' and not self.trusted:
+                self.trust_pending = True
+                self.term_write(trust_question())
+            elif kind == 'agent':
                 self.term_write(banner(resume))
             else:
                 self.term_write('Installing Claude Code (fake backend)...\r\n')
@@ -586,6 +612,19 @@ class World:
     def set_engine(self, state, error=None):
         self.engine = {'state': state, 'error': error}
         self.push_host({'type': 'engine', 'state': state, 'error': error})
+
+
+def trust_question():
+    """Claude Code's trust question for a new workspace (in its words), with the marker on No."""
+    c = '\x1b[38;2;227;179;90m'
+    r = '\x1b[0m'
+    return '\r\n'.join([
+        c + '\x1b[1mAccessing workspace:' + r, '', ' ' + WORKSPACE, '',
+        ' Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known',
+        ' open source project, or work from your team). If not, take a moment to review what\'s in this folder first.',
+        '', " Claude Code'll be able to read, edit, and execute files here.", '',
+        '   1. Yes, I trust this folder', c + ' \u276f 2. No, exit' + r, '',
+        ' \x1b[2mEnter to confirm \u00b7 Esc to cancel\x1b[0m', ''])
 
 
 def banner(resume=False):
@@ -1110,6 +1149,18 @@ def host_write(w, method, path, b):
         title = (b.get('title') or '').lower()
         return 200, {'path': PICKED_WORKSPACE if 'workspace' in title else PICKED_GAME}
     if path == '/host/engine/restart':
+        # as the host does: the old engine stops (its game closes), then a new engine process starts, whose
+        # message numbers begin at 1 again and whose event history is empty
+        was_running = w.engine['state'] == 'running'
+        w.game = None
+        w.players = None
+        w.busy = None
+        w.messages = {}
+        w.next_id = 1
+        w.backlog = []
+        w.agent_event = None
+        if was_running:
+            w.set_engine('stopped')
         w.set_engine('starting')
         w.later(1.2, w.set_engine, 'running')
         return 202, {'ok': True}

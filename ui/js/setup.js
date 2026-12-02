@@ -257,7 +257,8 @@ export function startSetup({onFinished, onCancel}) {
     const body = [];
     const can = gameOk() && wsOk() && !S.busy && !S.installing;
     body.push(h('p', null, 'The window opens with the game picture and the agent\u2019s pane. The first time you ' +
-      'start the agent, Claude Code asks you to trust the workspace folder and to sign in.'));
+      'start the agent, Claude Code asks whether you trust the workspace folder: choose \u201c1. Yes, I trust this ' +
+      'folder\u201d, because its marker starts on \u201cNo, exit\u201d. Then sign in if it asks.'));
     if (can && (S.data.warm || {}).state !== 'done') {
       body.push(h('p', 'step-note', 'The caches are not built yet: the first game start builds them instead ' +
         '(about 10 seconds).'));
