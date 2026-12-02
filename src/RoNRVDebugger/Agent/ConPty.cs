@@ -7,8 +7,9 @@ namespace RoNRVDebugger;
 
 /// <summary>
 /// A Windows pseudoconsole (ConPTY) with one process started in it: CreatePseudoConsole over two pipes, and CreateProcess
-/// with STARTUPINFOEX and PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE (as in Microsoft's MiniTerm sample). The process starts
-/// suspended, the caller's callback gets its handle (for a job object), and only then does it run.
+/// with STARTUPINFOEX and PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE (as in Microsoft's MiniTerm sample). The process is in no job
+/// object of the program: what it opens (a browser for Claude Code's /login) must outlive the program. Console programs
+/// attached to the pseudoconsole still end with it, since closing it (or the program's end) closes them.
 /// </summary>
 internal sealed class ConPty : IDisposable
 {
@@ -36,11 +37,10 @@ internal sealed class ConPty : IDisposable
 
     /// <summary>
     /// Starts <paramref name="commandLine"/> in a new pseudoconsole of <paramref name="cols"/> x <paramref name="rows"/>.
-    /// <paramref name="environment"/> is a whole environment block ("NAME=value\0...\0"). When the callback throws, the
-    /// process is ended and the exception goes to the caller. A failed CreateProcess is a Win32Exception.
+    /// <paramref name="environment"/> is a whole environment block ("NAME=value\0...\0"). A failed CreateProcess is a
+    /// Win32Exception.
     /// </summary>
-    public static ConPty Start(string commandLine, string workingDirectory, string environment, short cols, short rows,
-        Action<IntPtr>? onProcessStarted)
+    public static ConPty Start(string commandLine, string workingDirectory, string environment, short cols, short rows)
     {
         SafeFileHandle? inputRead = null, inputWrite = null, outputRead = null, outputWrite = null;
         IntPtr console = IntPtr.Zero, attributes = IntPtr.Zero, environmentBlock = IntPtr.Zero;
@@ -69,7 +69,7 @@ internal sealed class ConPty : IDisposable
             environmentBlock = Marshal.StringToHGlobalUni(environment);
             var line = new StringBuilder(commandLine, commandLine.Length + 1);
             if (!CreateProcessW(null, line, IntPtr.Zero, IntPtr.Zero, false,
-                    ExtendedStartupInfoPresent | CreateUnicodeEnvironment | CreateSuspended,
+                    ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
                     environmentBlock, workingDirectory, ref startup, out info))
             {
                 int error = Marshal.GetLastWin32Error();
@@ -77,24 +77,7 @@ internal sealed class ConPty : IDisposable
             }
 
             var process = new SafeProcessHandle(info.Process, ownsHandle: true);
-            using var thread = new SafeProcessHandle(info.Thread, ownsHandle: true); // a thread handle; closed the same way
-            try
-            {
-                onProcessStarted?.Invoke(info.Process);
-            }
-            catch
-            {
-                TerminateProcess(process, 1);
-                process.Dispose();
-                throw;
-            }
-            if (ResumeThread(thread) == uint.MaxValue)
-            {
-                int error = Marshal.GetLastWin32Error();
-                TerminateProcess(process, 1);
-                process.Dispose();
-                throw new Win32Exception(error, "The terminal's process could not be resumed.");
-            }
+            new SafeProcessHandle(info.Thread, ownsHandle: true).Dispose(); // the thread handle is not needed; closed the same way
             done = true;
             return new ConPty(console, inputWrite, outputRead, process, info.ProcessId);
         }
@@ -174,7 +157,7 @@ internal sealed class ConPty : IDisposable
         return block.Append('\0').ToString();
     }
 
-    private const uint ExtendedStartupInfoPresent = 0x00080000, CreateUnicodeEnvironment = 0x00000400, CreateSuspended = 0x00000004;
+    private const uint ExtendedStartupInfoPresent = 0x00080000, CreateUnicodeEnvironment = 0x00000400;
     private const int StartfUseStdHandles = 0x00000100;
     private const int ProcThreadAttributePseudoConsole = 0x00020016;
     private const uint Infinite = 0xFFFFFFFF, StillActive = 259;
@@ -236,9 +219,6 @@ internal sealed class ConPty : IDisposable
     private static extern bool CreateProcessW(string? application, StringBuilder commandLine, IntPtr processAttributes,
         IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string? directory,
         ref StartupInfoEx startup, out ProcessInformation information);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint ResumeThread(SafeProcessHandle thread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);

@@ -42,13 +42,12 @@ internal sealed class TerminalSession : IAsyncDisposable
 
     /// <summary>
     /// Starts <paramref name="spec"/> in a pseudoconsole. <paramref name="onOutput"/> gets the output text in order, on one
-    /// background thread. <paramref name="onProcessStarted"/> gets the process handle before the process runs (a job
-    /// object takes it there); null skips it. A program that cannot start is a Win32Exception.
+    /// background thread. A program that cannot start is a Win32Exception.
     /// </summary>
-    public static TerminalSession Start(LaunchSpec spec, int cols, int rows, Action<string> onOutput, Action<IntPtr>? onProcessStarted = null)
+    public static TerminalSession Start(LaunchSpec spec, int cols, int rows, Action<string> onOutput)
     {
         ConPty pty = ConPty.Start(spec.CommandLine, spec.WorkingDirectory, ConPty.EnvironmentBlock(spec.Env),
-            ClampCols(cols), ClampRows(rows), onProcessStarted);
+            ClampCols(cols), ClampRows(rows));
         var session = new TerminalSession(pty, onOutput);
         session.reader.Start();
         new Thread(session.WaitForEnd) { IsBackground = true, Name = "terminal exit" }.Start();

@@ -57,12 +57,11 @@ internal sealed partial class HostServer : IAsyncDisposable
     public string LaunchUrl => $"{Url}?{TokenParameter}={Token}";
 
     /// <summary>Starts the server on the port --port names (0 = any free one), otherwise on the first free one of 5280 to 5299.</summary>
-    /// <param name="onTerminalProcess">Gets each terminal session's process handle before it runs (the job object); null skips it.</param>
-    public static HostServer Start(Options o, HostContext ctx, Action<IntPtr>? onTerminalProcess = null) =>
-        Start(o, ctx, o.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)], onTerminalProcess);
+    public static HostServer Start(Options o, HostContext ctx) =>
+        Start(o, ctx, o.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)]);
 
     /// <summary>Starts the server on the first of <paramref name="ports"/> that is free (IOException when none is).</summary>
-    internal static HostServer Start(Options o, HostContext ctx, IReadOnlyList<int> ports, Action<IntPtr>? onTerminalProcess = null)
+    internal static HostServer Start(Options o, HostContext ctx, IReadOnlyList<int> ports)
     {
         string mode = o.Browser ? "browser" : "window";
         // Off the caller's thread: the window's thread (and a test runner) has a synchronization context of its own.
@@ -71,7 +70,7 @@ internal sealed partial class HostServer : IAsyncDisposable
             var refused = new List<string>();
             foreach (int port in ports)
             {
-                HostServer? server = await TryStartAsync(port, mode, ctx, refused, onTerminalProcess);
+                HostServer? server = await TryStartAsync(port, mode, ctx, refused);
                 if (server is not null) return server;
             }
             throw new IOException($"No free local port to listen on (tried {string.Join(", ", ports)}): {string.Join("; ", refused)}. " +
@@ -93,7 +92,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         }
     }
 
-    private static async Task<HostServer?> TryStartAsync(int port, string mode, HostContext ctx, List<string> refused, Action<IntPtr>? onTerminalProcess)
+    private static async Task<HostServer?> TryStartAsync(int port, string mode, HostContext ctx, List<string> refused)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -112,7 +111,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         WebApplication app = builder.Build();
         var files = new PhysicalFileProvider(ctx.Runtime.Ui);
         string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        var terminal = new TerminalHub(ctx.Events, () => ctx.Settings.UseOwnClaudeSetup ? "own" : "isolated", onTerminalProcess);
+        var terminal = new TerminalHub(ctx.Events, () => ctx.Settings.UseOwnClaudeSetup ? "own" : "isolated");
         Configure(app, ctx, files, token, mode, terminal);
         try
         {

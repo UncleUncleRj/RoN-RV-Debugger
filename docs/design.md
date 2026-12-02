@@ -152,7 +152,8 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
   - It serves the UI and proxies the engine's routes without buffering (MJPEG, PCM, SSE). Since the
     page loads from it, WebView2 never carries a stream.
   - `--browser` serves the same UI to an ordinary browser, for development and tests. The terminal
-    pane works there too, over the WebSocket.
+    pane works there too, over the WebSocket. It prints the address with the session's token
+    (`http://127.0.0.1:<port>/?t=<token>`), the way Jupyter does.
 - **The host API (`/host/*`)** covers:
   - setup status and actions;
   - finding, installing and running Claude Code (start, resume, restart, stop) and the terminal's
@@ -161,8 +162,13 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
     can change;
   - program information.
 
-  It is guarded the way SC4-DevTools guards its server: Host and Origin checks, plus a token made at
-  each start and injected into the page.
+  It is guarded the way SC4-DevTools guards its server: Host and Origin checks (and Sec-Fetch-Site),
+  plus a token made at each start. The page gets the token as an HttpOnly, SameSite=Strict cookie only
+  through the token link `/?t=<token>`, which sets it and redirects to `/`: the window opens that
+  link, and `--browser` prints it. A plain `/` without the cookie gets a short page saying to open the
+  program from its own window, and no cookie, so another program or another Windows account on the PC
+  that asks for the page never learns the token. The `claudePath` setting accepts only a file named
+  `claude.exe` or `claude.cmd`, so a changed setting cannot start any other program.
 - **The engine in app mode.**
   - Its own home folder (`%LOCALAPPDATA%\RoN-RV-Debugger\`), its own mutex and port file, and no idle
     exit: the host owns its lifetime.
@@ -170,7 +176,11 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
     the host's secret.
   - Clients never start a daemon; they report that the program is not running.
 - **Lifetime.**
-  - The host puts its children in a job object that kills them when the host goes.
+  - The host puts the engine (and with it the game) in a job object that kills them when the host
+    goes. Claude Code stays out of it: everything it starts would join the job, so closing the program
+    would also close a browser it opened for `/login`. The pseudoconsole ends Claude Code instead:
+    the orderly close stops the terminal first (close the console, then kill after 3 s), and when the
+    host dies its pseudoconsole closes with it, which closes the console programs attached to it.
   - On close it offers to end a running game, sends `shutdown` to the engine (which stops the game and
     restores the settings), ends the Claude Code session, and exits.
   - A crash leaves the restore marker, and the next start restores the settings. That logic already
