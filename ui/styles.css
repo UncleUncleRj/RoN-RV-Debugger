@@ -721,7 +721,17 @@ summary.feed-head::before {
 .pane-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
   stroke-linejoin: round; transition: rotate 0.15s ease; }
 .agent-pane[data-collapsed] .pane-toggle svg { rotate: 180deg; }
-.pane-body { position: relative; flex: 1 1 auto; min-height: 0; background: var(--term-bg); }
+.pane-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--term-bg); }
+/* a new session's first question: what to choose when Claude Code asks to trust the folder */
+.pane-trust {
+  flex: none; margin: 0; padding: 7px 14px 7px 11px;
+  font-size: 14px; line-height: 1.4; color: var(--vellum-2);
+  background: var(--term-bg); border-bottom: 1px solid var(--rule-2); border-left: 3px solid var(--rule-hi);
+}
+.pane-trust b { color: var(--vellum); font-weight: 700; }
+.pane-trust[data-kind="ask"] { color: var(--vellum); background: var(--honey-soft); border-left-color: var(--honey); }
+.pane-trust[data-kind="ask"] b { color: var(--honey); }
+.pane-trust:not([data-kind="ask"]) .pt-ask, .pane-trust[data-kind="ask"] .pt-if { display: none; }
 .term { position: absolute; inset: 8px 4px 4px 12px; }
 .term[data-blank] { visibility: hidden; }
 .pane-empty {

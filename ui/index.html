@@ -118,7 +118,7 @@
       </button>
       <div class="agent-banner" id="agentBanner" role="alert" hidden>
         <span class="lamp" data-kind="wait" aria-hidden="true"></span>
-        <p class="ab-text"><strong>Claude Code is waiting for you.</strong> <span id="agentBannerMsg"></span></p>
+        <p class="ab-text"><strong id="agentBannerTitle">Claude Code is waiting for you.</strong> <span id="agentBannerMsg"></span></p>
         <button type="button" class="btn btn-go btn-small" id="agentBannerOpen">Open the agent pane</button>
       </div>
       <div class="transport" id="transport" role="group" aria-label="Play controls" hidden>
@@ -223,12 +223,16 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>
         </button>
       </header>
+      <p class="pane-trust" id="agentTrust" role="status" hidden><span class="pt-if">If Claude Code asks whether
+        you trust this folder, choose</span><span class="pt-ask">Choose</span> <b>1. Yes, I trust this folder</b><span
+        class="pt-ask">: the marker starts on No, exit</span>.</p>
       <div class="pane-body" id="paneBody">
         <div class="term" id="term"></div>
         <div class="pane-empty" id="paneEmpty" hidden>
           <p class="pe-title">Your own Claude Code runs here.</p>
           <p class="pe-text">It starts in the agent's workspace, already connected to the game, on your Claude
-            login. The first start asks you to trust the workspace folder, and to sign in if you haven't yet.</p>
+            login. The first start asks whether you trust this folder: choose 1. Yes, I trust this folder (the
+            marker starts on No, exit). Then sign in if it asks.</p>
           <p class="pe-actions">
             <button type="button" class="btn btn-go" id="agentStart">Start the agent</button>
             <button type="button" class="btn btn-quiet" id="agentResume">Resume the last session</button>

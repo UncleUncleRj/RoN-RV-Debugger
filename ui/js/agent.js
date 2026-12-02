@@ -17,6 +17,11 @@ const WAITS = {
 const FRESH_S = 60;           // an older agent event (replayed after a reconnect) opens nothing
 const WORK_MS = 2500;         // output this recent means Claude Code is working
 const ARM_MS = 4000;          // Restart and Stop wait this long for the second click
+const FRESH_MS = 20000;       // a new session's trust hint shows this long unless the question is on the screen
+const SCAN_MS = 180000;       // the screen is searched for the trust question this long after a start
+const QUICK_END_MS = 60000;   // a session ending this soon, with no hook event, may have been told No
+// what to choose at Claude Code's trust question (its marker starts on "No, exit")
+const TRUST_CHOICE = 'choose “1. Yes, I trust this folder”';
 const SIDE_MIN = 320;
 const GAME_MIN = 440;
 
@@ -28,12 +33,15 @@ export function startAgent({initial, viewer, onClaude}) {
     start: $('agentStart'), resume: $('agentResume'), installBtn: $('agentInstall'), detect: $('agentDetect'),
     headStart: $('headStart'), headResume: $('headResume'), restart: $('agentRestart'), stop: $('agentStop'),
     chip: $('agentChip'), chipLamp: $('chipLamp'), chipText: $('chipText'),
-    banner: $('agentBanner'), bannerMsg: $('agentBannerMsg'), bannerOpen: $('agentBannerOpen'),
+    banner: $('agentBanner'), bannerTitle: $('agentBannerTitle'), bannerMsg: $('agentBannerMsg'),
+    bannerOpen: $('agentBannerOpen'), trust: $('agentTrust'),
     splitter: $('splitter'), desk: $('desk'),
   };
   const A = {
     s: normal(initial), wait: null, lastOut: 0, output: false, needInstall: false, busy: false, inSetup: false,
     ws: null, wsTimer: 0, armed: {restart: 0, stop: 0},
+    // a new session: began (ms), fresh (the trust hint shows), trustAsk (the question is on the screen)
+    began: 0, fresh: false, trustAsk: false, sawEvent: false, userStop: false, scanUntil: 0, freshTimer: 0,
   };
   let term = null, fit = null, gotHello;
   const helloSeen = new Promise((ok) => { gotHello = ok; });
@@ -64,15 +72,28 @@ export function startAgent({initial, viewer, onClaude}) {
     }
     return t;
   }
-  let fitQueued = 0;
-  function queueFit() {
+  // A terminal opened while its pane was collapsed or hidden (theater) stays at xterm's 80 x 24 until it is fitted.
+  // The fit add-on proposes nothing while the pane has no size or xterm has not measured its cell size yet, which
+  // can come a frame or more after the pane shows; so the fit is tried again every 50 ms (up to 3 s) until it
+  // proposes a real size. (.pane-body clips a terminal that is still too wide meanwhile.)
+  let fitQueued = 0, fitRetry = 0, fitTries = 0;
+  function queueFit(again) {
+    if (!again) { fitTries = 0; clearTimeout(fitRetry); fitRetry = 0; }
     if (fitQueued) return;
     fitQueued = requestAnimationFrame(() => {
       fitQueued = 0;
       if (!term || !fit) return;
       const r = el.term.getBoundingClientRect();
       if (r.width < 60 || r.height < 40) return;           // collapsed or hidden: fit when it shows again
-      try { fit.fit(); } catch (_) { /* the renderer is not ready yet */ }
+      let dims = null;
+      try { dims = fit.proposeDimensions(); } catch (_) { /* the renderer is not ready yet */ }
+      if (!dims || !(dims.cols > 0) || !(dims.rows > 0)) {
+        if (fitTries++ < 60) fitRetry = setTimeout(() => { fitRetry = 0; queueFit(true); }, 50);
+        return;
+      }
+      if (dims.cols !== term.cols || dims.rows !== term.rows) {
+        try { fit.fit(); } catch (_) { /* the renderer is not ready yet */ }
+      }
     });
   }
   async function makeTerm() {
@@ -101,11 +122,37 @@ export function startAgent({initial, viewer, onClaude}) {
     term.open(el.term);
     term.onData((data) => {
       send({type: 'input', data});
-      if (A.wait) { A.wait = null; render(); }        // the person answered in the pane
+      let changed = false;
+      if (A.wait) { A.wait = null; changed = true; }  // the person answered in the pane
+      // any key ends the new-session hint; Enter answers the trust question (a scan finds it again if it stays)
+      if (A.fresh) { A.fresh = false; changed = true; }
+      if (A.trustAsk && /[\r12]/.test(data)) { A.trustAsk = false; changed = true; }
+      if (changed) render();
     });
     term.onResize(({cols, rows}) => send({type: 'resize', cols, rows}));
-    new ResizeObserver(queueFit).observe(el.term);
+    new ResizeObserver(() => queueFit()).observe(el.term);
     queueFit();
+  }
+  // the trust question is found on the terminal's screen while a session is new (no hook fires before it)
+  const TRUST_RE = /trust this folder|trust the files in this folder|one you trust/i;
+  let scanQueued = 0;
+  function queueTrustScan() {
+    if (scanQueued || !term || Date.now() > A.scanUntil) return;
+    scanQueued = setTimeout(() => {
+      scanQueued = 0;
+      if (!term) return;
+      const buf = term.buffer.active;
+      let text = '';
+      for (let y = buf.viewportY, end = Math.min(buf.length, buf.viewportY + term.rows); y < end; y++) {
+        const line = buf.getLine(y);
+        if (line) text += line.translateToString(true) + '\n';
+      }
+      const ask = TRUST_RE.test(text) && (A.s.state === 'running' || A.s.state === 'starting');
+      if (ask === A.trustAsk) return;
+      A.trustAsk = ask;
+      if (ask && el.pane.dataset.collapsed) setCollapsed(false);
+      render();
+    }, 150);
   }
 
   // ---- the WebSocket (C8): hello, the scrollback as output, live output, exit; input and resize go back -------
@@ -141,7 +188,7 @@ export function startAgent({initial, viewer, onClaude}) {
       gotHello();
     } else if (m.type === 'output') {
       if (typeof m.data !== 'string' || !m.data) return;
-      if (term) term.write(m.data);
+      if (term) term.write(m.data, queueTrustScan);
       A.output = true;
       A.lastOut = Date.now();
       // Claude Code at its prompt printing again means it took the next turn by itself (a Talk message)
@@ -155,23 +202,61 @@ export function startAgent({initial, viewer, onClaude}) {
   }
 
   // ---- state ---------------------------------------------------------------------------------------------
+  const isActive = (s) => s.state === 'running' || s.state === 'starting';
   function setState(s) {
     const prev = A.s;
     A.s = normal(s);
     if (A.s.state !== 'running') A.wait = null;
     if (A.s.claude) A.needInstall = false;
-    const installerEnded = prev.kind === 'installer' && (prev.state === 'running' || prev.state === 'starting') &&
-      A.s.state === 'exited';
+    const installerEnded = prev.kind === 'installer' && isActive(prev) && A.s.state === 'exited';
+    if (isActive(A.s) && A.s.kind !== 'installer' && (!isActive(prev) || prev.kind === 'installer')) sessionBegan();
+    if (!isActive(A.s) && isActive(prev) && prev.kind !== 'installer') sessionEnded();
     render();
     if (installerEnded) afterInstall();
+  }
+  // A new Claude Code session: its first question may be whether to trust the workspace, which no hook reports
+  // and whose marker starts on "No, exit". The pane says what to choose, and in theater mode and full screen the
+  // banner shows over the picture, until the person types, a hook event arrives, or 20 s pass without the question.
+  function sessionBegan() {
+    const born = Date.parse(A.s.startedAt || '');
+    const age = Number.isFinite(born) ? Date.now() - born : 0;
+    if (age > FRESH_MS) return;                       // a session that ran before this page loaded
+    A.began = Date.now() - Math.max(0, age);
+    A.userStop = false;
+    A.fresh = true;
+    A.sawEvent = false;
+    A.trustAsk = false;
+    A.scanUntil = A.began + SCAN_MS;
+    clearTimeout(A.freshTimer);
+    const settle = () => {
+      if (!A.fresh) return;
+      if (A.trustAsk) { A.freshTimer = setTimeout(settle, 1000); return; }
+      A.fresh = false;
+      render();
+    };
+    A.freshTimer = setTimeout(settle, FRESH_MS - Math.max(0, age));
+    queueTrustScan();
+  }
+  function sessionEnded() {
+    const quick = A.began && !A.sawEvent && Date.now() - A.began < QUICK_END_MS;
+    clearTimeout(A.freshTimer);
+    A.fresh = false;
+    A.trustAsk = false;
+    A.began = 0;
+    if (quick && !A.userStop) {
+      setMsg('Claude Code ended right after it started. If you answered No to the trust question, press Start ' +
+        'and ' + TRUST_CHOICE + '.', 'err');
+    }
   }
   function describe() {
     const s = A.s.state;
     const active = s === 'running' || s === 'starting';
     if (active && A.s.kind === 'installer') return {lamp: 'work', text: 'Installing Claude Code'};
+    if (active && A.trustAsk) return {lamp: 'wait', text: 'Asks whether you trust this folder'};
     if (s === 'starting') return {lamp: 'work', text: 'Starting'};
     if (s === 'running') {
       if (A.wait) return {lamp: 'wait', text: WAITS[A.wait.kind] || 'Waiting for you', title: A.wait.message};
+      if (A.fresh) return {lamp: 'work', text: 'Starting'};
       if (Date.now() - A.lastOut < WORK_MS) return {lamp: 'work', text: 'Working'};
       return {lamp: 'idle', text: 'Idle'};
     }
@@ -196,6 +281,9 @@ export function startAgent({initial, viewer, onClaude}) {
     el.install.hidden = !showInstall;
     el.empty.hidden = !showEmpty;
     if (showSetup || showInstall || showEmpty) el.term.dataset.blank = '1'; else delete el.term.dataset.blank;
+    const newSession = active && A.s.kind !== 'installer' && (A.fresh || A.trustAsk);
+    el.trust.hidden = !newSession;
+    if (A.trustAsk) el.trust.dataset.kind = 'ask'; else delete el.trust.dataset.kind;
     el.headStart.hidden = el.headResume.hidden = !(s === 'exited' && !showInstall && !A.inSetup);
     el.restart.hidden = !(active && A.s.kind !== 'installer');
     el.stop.hidden = !active;
@@ -216,8 +304,23 @@ export function startAgent({initial, viewer, onClaude}) {
     el.chipLamp.dataset.kind = info.lamp;
     el.chipText.textContent = 'Claude Code: ' + info.text.charAt(0).toLowerCase() + info.text.slice(1);
     el.chip.dataset.kind = info.lamp;
-    el.banner.hidden = !(on && A.wait);
-    el.bannerMsg.textContent = A.wait ? (A.wait.message || WAITS[A.wait.kind] || '') : '';
+    // a wait from a hook, the trust question on the screen, or a session that has just started
+    const active = A.s.state === 'running' || A.s.state === 'starting';
+    const starting = active && A.s.kind !== 'installer' && A.fresh;
+    let title = '', msg = '';
+    if (A.wait) {
+      title = 'Claude Code is waiting for you.';
+      msg = A.wait.message || WAITS[A.wait.kind] || '';
+    } else if (active && A.trustAsk) {
+      title = 'Claude Code asks whether you trust this folder.';
+      msg = TRUST_CHOICE.charAt(0).toUpperCase() + TRUST_CHOICE.slice(1) + ': its marker starts on “No, exit”.';
+    } else if (starting) {
+      title = 'Claude Code is starting.';
+      msg = 'If it asks whether you trust this folder, ' + TRUST_CHOICE + '.';
+    }
+    el.banner.hidden = !(on && title);
+    el.bannerTitle.textContent = title;
+    el.bannerMsg.textContent = msg;
   }
   setInterval(() => { if (A.s.state === 'running' && !A.wait) render(); }, 1000);   // Working turns Idle
 
@@ -241,8 +344,16 @@ export function startAgent({initial, viewer, onClaude}) {
   el.bannerOpen.addEventListener('click', openPane);
   // a wait for the person (C4 agent event): open the pane, or bring up the banner over the picture
   function onAgentEvent(ev) {
-    if (!ev || !WAITS[ev.kind]) return;
+    if (!ev) return;
     if (typeof ev.t === 'number' && Date.now() / 1000 - ev.t > FRESH_S) return;
+    // a hook fired, so the workspace is trusted: the new-session hint has done its job
+    if (A.began && typeof ev.t === 'number' && ev.t * 1000 >= A.began) {
+      A.sawEvent = true;
+      A.fresh = false;
+      A.trustAsk = false;
+      clearTimeout(A.freshTimer);
+    }
+    if (!WAITS[ev.kind]) { render(); return; }
     A.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
     if (el.pane.dataset.collapsed) setCollapsed(false);
     render();
@@ -322,6 +433,7 @@ export function startAgent({initial, viewer, onClaude}) {
     }
   }
   async function stop() {
+    A.userStop = true;
     const r = await request('POST', '/host/agent/stop', {}, 20000);
     if (!r.ok) throw new Error(why(r));
     if (r.data && r.data.state) setState(r.data);

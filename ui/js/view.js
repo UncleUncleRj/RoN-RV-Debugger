@@ -751,14 +751,33 @@ export function startViewer(host) {
     m.answered = isNum(t) ? t : (m.answered || true);
     renderMsg(id);
   }
+  // The engine's talk-state lists every message it keeps, so it is the truth: a listed message takes its state
+  // from it (a read or answered mark from before does not outlive it), and a message it no longer lists is from
+  // an earlier engine run or too old to change, so its line keeps what it last showed.
   function applyTalkState(list) {
+    const listed = new Set();
     for (const x of Array.isArray(list) ? list : []) {
       if (!x || !isNum(x.n)) continue;
+      listed.add(x.n);
       const m = msgFor(x.n);
       if (x.kind) m.kind = x.kind;
       m.state = x.state;
+      if (x.state === 'unread') { m.read = null; m.answered = null; } else if (x.state === 'read') m.answered = null;
       renderMsg(x.n);
     }
+    for (const id of [...msgs.keys()]) if (!listed.has(id)) forgetMessage(id);
+  }
+  // message numbers start at 1 again in every engine process: an earlier run's lines stop answering to them
+  function forgetMessage(id) {
+    const m = msgs.get(id);
+    msgs.delete(id);
+    if (!m || !m.el) return;
+    const li = m.el.closest('li');
+    if (li) delete li.dataset.msg;
+    m.el.title = 'From an earlier engine run' + (m.el.title ? ' (' + m.el.title + ')' : '');
+  }
+  function forgetMessages() {
+    for (const id of [...msgs.keys()]) forgetMessage(id);
   }
 
   // the person's own play controls (pause, play, speed) are told by the message each one leaves for the agent
@@ -1167,6 +1186,7 @@ export function startViewer(host) {
     S.reconnecting = true;
     S.status = null; S.game = null; S.lastStatus = 0; S.runKey = null;
     el.pointer.hidden = true; S.pointer = null;
+    forgetMessages();             // the next engine numbers its messages from 1 again
     stopStream();
     stopAudioStream();
     renderRoster(null, null);
