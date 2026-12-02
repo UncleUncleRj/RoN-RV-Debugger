@@ -84,13 +84,14 @@ The switches answer two separate questions, so every combination means something
 
 | | **In sight** | **Engine** |
 |---|---|---|
-| **Play-by-Wire** | **A bot playing fair.** Orders; events and reads as text, limited to what the player could see. No memory reads. Looking allowed, seldom needed. | **A bot with the engine open.** Orders; events and reads give the whole picture, marked as engine knowledge; the raw engine tools and the script orders work. For debugging and testing. |
+| **Play-by-Wire** | **A bot playing fair.** Orders; events and reads as text, limited to what the player could see. The raw engine tools and the script orders work, limited the same way (below). Looking allowed, seldom needed. | **A bot with the engine open.** Orders; events and reads give the whole picture, marked as engine knowledge; the raw engine tools and the script orders work. For debugging and testing. |
 | **Play-by-LMH** | **A person at the keyboard.** Mouse and hotkeys; knows only what the screen shows (`look`, `panel`, `modal`, `keys`). No orders, events or text reads. This is LMH as it is today. | **A person with a debugger beside them.** Mouse and hotkeys to act, no orders; but the engine may be read: events, `state`, `units`, `seen`, `tile` with the whole picture, and the raw engine tools. For reproducing a bug by hand while watching memory. |
 
 ### Tool by tool, during a match
 
-Y = works, Filtered = works, limited to what the player could see, Whole = works, whole picture marked
-as engine knowledge, – = refused with a one-line reason naming the switch that refuses it.
+Y = works, Filtered = works, limited to what the player could see, Limited = works within the In sight
+limits below, Whole = works, whole picture marked as engine knowledge, – = refused with a one-line reason
+naming the switch that refuses it.
 
 | Tools | Wire + In sight | Wire + Engine | LMH + In sight | LMH + Engine |
 |---|---|---|---|---|
@@ -100,9 +101,9 @@ as engine knowledge, – = refused with a one-line reason naming the switch that
 | Reads: `state`, `units`, `seen`, `tile` | Filtered | Whole | – | Whole |
 | `events` (pushed) | Filtered | Whole | – | Whole |
 | The view and the clock: `camera`, `pause`, `resume`, `step`, `unpause` | Y | Y | – (minimap, arrow keys, the pause hotkey) | – |
-| Script orders: `army --who N`, `explore` | – | Y | – | – |
-| Raw engine: `eval`, `get`, `watch`, `trace`, `hooks`, `unhook`, `results`, `count`, `log` | – | Y | – | Y |
-| Engine writes: `set`, `call`, `console` | – | Y (with `allow_write` / `allow_sim` as today) | – | Y (same) |
+| Script orders: `army --who N`, `explore` | Limited | Y | – | – |
+| Raw engine: `eval`, `get`, `watch`, `trace`, `hooks`, `unhook`, `results`, `count`, `log` | Limited | Y | – | Y |
+| Engine writes: `set`, `call`, `console` (with `allow_write` / `allow_sim` as today) | Limited | Y | – | Y |
 | Always: lifecycle (`start`, `stop`, `restart`, `battle`, `ctw`, `status`, …), the window and talk (`view`, `inbox`, `reply`, `say`), `wait`, the documentation (`atlas`, `sym`, `members`, `find_class`) | Y | Y | Y | Y |
 
 Rules around the table:
@@ -112,7 +113,9 @@ Rules around the table:
   with game effects, `set`, `call`, `console`, the script orders and `camera` stay refused in a
   multiplayer game (they run on one machine and desync the others). Wire orders work in multiplayer,
   since they are player commands.
-- **Where the switches start:** a single-player start (solo battle, CtW, New battle) on **Wire + Engine**;
+- **Where the switches start:** a single-player start (solo battle, CtW, New battle, Random Quick Match)
+  on **Wire + Engine** (user, 2026-12-02: "default new single player games to Play-By-Wire and no sight
+  limit"), unless the New battle window's Agent options say otherwise;
   an online start on **LMH + In sight**. A single-player start that joins a multiplayer match from the
   menus moves to In sight when the match starts, and the agent is told. **Our call.**
 - **Online, moving either switch toward more** (to Wire, or to Engine) takes a second click within 4 s
@@ -123,12 +126,61 @@ Rules around the table:
   `ronplay.md`, the play skill, the ron-player agent) say to play by orders and events and look only to
   check something or when the person asks.
 - Event hooks run only while `events` may be used (Wire, or LMH + Engine); in LMH + In sight they are off.
+- LMH + In sight stays the screen only: no raw tools, limited or not (they are not a person's). **Our call.**
+
+### The raw tools on In sight (user, 2026-12-02: "should work in sight mode as well, but should be limited")
+
+The principle: **In sight limits what the agent learns, not what it may do.** Changing the game still
+needs `allow_sim` / `allow_write` as today and marks the run altered, and the multiplayer refusals apply
+on top. What goes into each tool and what comes out of it must stay within what the player could see:
+
+| Tool | Limit on In sight |
+|---|---|
+| `eval` (the game's script functions) | Each call is checked before it runs. Player arguments: the agent's own player, or another player only in functions that return what the game shares (age, score, name, nation, team, defeated). Unit and building ids: own, or seen now. Tiles: explored. Functions that reveal the map (`set_explored` and the like) are refused. |
+| Script orders (`army --who`, `explore`) | Own units only; ordering another seat is refused. |
+| `get`, `watch` (memory by name) | The agent's own side, the clock, the interface and the settings. Another player's records, objects not seen, and raw addresses are refused. |
+| `set`, `call` | The same targets as `get`: own side only. |
+| `console` | Commands that reveal the map (`reveal`, view all) refused; the rest as today. |
+| `trace`, `count`, `hooks`, `results` | Calls about own or seen objects come through; the rest show only as a count ("12 calls hidden"). |
+| `log` (the game's debug output) | The computer players' own lines are hidden (they give away the AI's plans). |
+
+The classification (which script functions return shared facts or reveal the map, which named paths are
+the player's own side, which log lines are the AI's) is a table in `engine/`, built from the Atlas's
+script-function reference and `rise.pdb` names; anything not classified is refused on In sight, not let
+through.
 
 ### In the window
 
 - The Sight switch sits beside the Play switch in the toolbar, the same kind of control; route
   `POST /api/knowledge`, the person's only, like `/api/playmode`. Look, wording (a short label for each
   combination), the warning, and the Guide overlay entry are made with the frontend-design skill.
+
+## Starting a game
+
+### New battle: the Agent options
+
+The New battle window gets an **Agent** group with two choices for that battle: **Play** (Wire or LMH)
+and **Sight** (In sight or Engine), starting on Wire and Engine. The battle starts with the switches set
+that way; the toolbar switches still change them during the match. Restart game keeps them. Made with the
+frontend-design skill, in the window's existing style.
+
+### Random Quick Match
+
+A third item in **Start new game**, beside New battle and New Conquer the World campaign. No window: it
+starts at once.
+
+- **Players:** 2 to 8 in all, the agent plus 1 to 7 computer players, each on a random nation.
+- **Teams:** fixed: every player is put on a team before the start and the teams are locked, the agent
+  sometimes with allies; never every player alone.
+- **Map type and size:** random from the game's own lists (`battle.catalog`).
+- **Settings:** every rule random from its list (difficulty, game rules, starting and ending age,
+  resources, victory conditions and the rest), leaving out choices that make the match pointless or end
+  it at once: an ending age at or below the starting age, the shortest time limits, Scenario rules and
+  Saved Game (`battle.NOT_OFFERED`). **Our call** for the exact exclusions.
+- **Agent:** Wire + Engine.
+- The toolbar's kind-of-game line names what was rolled (map, size, players, teams), and Restart game
+  replays the same roll (settings, nations, teams and map seed pinned, as Restart does today).
+- It goes through the same start path as New battle (`battle.overrides`), so the checks there apply.
 
 ## Orders
 
@@ -198,6 +250,9 @@ with tiles) pass through one sight filter:
 
 ## Done when
 
+- Random Quick Match starts a match from the menu with a different roll each time and Restart replays it;
+  the New battle Agent options start a battle on the chosen switches.
+
 - A solo match against the computer played start to end in Wire + In sight (the switch set by hand), with
   no `look` needed for the economy and army, and the run not marked altered by orders.
 - Each cell of the tool table checked by tests (`engine/tests`), and the four combinations tried once live.
@@ -218,12 +273,16 @@ with tiles) pass through one sight filter:
 | The switch made with frontend-design | the skill is used for both switches' look, wording, warning and Guide entry |
 | Where Sight starts depends on single player or multiplayer | Engine for single player, In sight for multiplayer |
 | Exactly what the Play and Sight switches do together | "The two switches": the four combinations and the tool table |
+| Raw engine tools and script orders work on In sight too, but limited | "The raw tools on In sight" |
+| Single-player games start on Play-by-Wire with no sight limit | Where the switches start: Wire + Engine |
+| Agent play and sight options in the new game setup window | New battle: the Agent options |
+| Random Quick Match: random map, size, 2 to 8 players, fixed teams, random settings | Random Quick Match |
 | All of it in the app, not rondbg | `engine/`, `ui/`, `agent/` only |
 | Update any documentation as needed | the list below |
 
 ### Documentation to update in the same task
 
-- RoN-RV-Debugger: `README.md` (players: the two switches and the four combinations), `docs/design.md`
+- RoN-RV-Debugger: `README.md` (players: the two switches and the four combinations, the Agent options, Random Quick Match), `docs/design.md`
   (§6 the window's toolbar, §8 the agent, §9 the engine, §11 testing), `docs/developers.md`,
   `docs/open-items.md`, `engine/README.md` (the new tools and refusals), `engine/UPSTREAM.md` (the engine
   now goes its own way: rondbg is no longer developed), the agent workspace: `agent/CLAUDE.md`,
