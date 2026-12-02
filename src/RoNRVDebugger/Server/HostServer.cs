@@ -45,7 +45,10 @@ internal sealed partial class HostServer : IAsyncDisposable
     /// <summary>The terminal session (the agent or the installer); stop it when the program closes.</summary>
     public TerminalHub Terminal { get; }
 
-    /// <summary>This start's secret: the page gets it as the rvdbg_host cookie, and every other request must bring it.</summary>
+    /// <summary>
+    /// This start's secret: the page gets it as the rvdbg_host cookie through <see cref="LaunchUrl"/> only, and every other
+    /// request must bring it.
+    /// </summary>
     public string Token { get; }
 
     public string Url => $"http://127.0.0.1:{Port}/";
