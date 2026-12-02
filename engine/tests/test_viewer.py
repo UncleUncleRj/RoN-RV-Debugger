@@ -201,6 +201,13 @@ class FakeDaemon:
         self.game = None
         self.streams = 0
         self.source = 'cli'
+        self.sight = 'engine'
+
+    def set_sight(self, mode):
+        if mode not in ('insight', 'engine'):
+            raise ValueError('sight must be one of insight, engine')
+        self.sight = mode
+        return {'sight': mode, 'name': {'insight': 'In sight', 'engine': 'Engine'}[mode]}
 
     def frames(self, need=True):
         return None
@@ -256,6 +263,25 @@ class ServerTest(unittest.TestCase):
 
     def test_url_has_no_token(self):
         self.assertEqual(self.v.url, 'http://127.0.0.1:%d/' % self.v.port)
+
+    def post(self, path, obj):
+        req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path), data=json.dumps(obj).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_knowledge_route(self):
+        code, body = self.post('/api/knowledge', {'sight': 'insight'})
+        self.assertEqual((code, body), (200, {'sight': 'insight', 'name': 'In sight'}))
+        self.assertEqual(self.v.daemon.sight, 'insight')
+        code, body = self.post('/api/knowledge', {'sight': 'blind'})
+        self.assertEqual(code, 200)
+        self.assertIn('error', body)
+        self.assertEqual(self.v.daemon.sight, 'insight')
 
 
 class AppModeHttpTest(unittest.TestCase):

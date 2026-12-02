@@ -8,26 +8,26 @@ from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
 from rondbg import build_parser, format_reply, to_request  # noqa: E402
-from rules import (classify_start, console_allowed, decode_arg, lmh_allowed, order_wait_frames,  # noqa: E402
-                   trace_spec)
+from rules import classify_start, console_allowed, decode_arg, order_wait_frames, trace_spec  # noqa: E402
 from symbols import Symbols  # noqa: E402
+from talk import message_lines  # noqa: E402
 
 S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
 
 
 class FakeRpc:
-    def __init__(self, mp=False):
-        self.mp = mp
+    def __init__(self, mp=False, playing=False):
+        self.mp, self.playing = mp, playing
         self.jobs = []
 
     def status(self):
-        return {'mp': self.mp, 'frames': 0}
+        return {'mp': self.mp, 'playing': self.playing, 'frames': 0}
 
 
 class FakeGame:
-    def __init__(self, mp=False, job_error=None):
-        self.rpc = FakeRpc(mp)
+    def __init__(self, mp=False, job_error=None, playing=False):
+        self.rpc = FakeRpc(mp, playing)
         self.job_error = job_error
         self.altered = []
         self.pid = 1
@@ -66,16 +66,6 @@ class RulesTest(unittest.TestCase):
         spec, params = trace_spec(S.signature('ConsoleWin::parse_cmd'), P)
         self.assertEqual((spec['conv'], spec['nargs'], spec['strs']), ('thiscall', 3, {'0': 'String'}))
         self.assertEqual([p[2] for p in params], [0, 1, 2])
-
-    def test_lmh_ops(self):
-        for op in ('look', 'click', 'panel', 'modal', 'keys', 'say', 'inbox', 'stop', 'type', 'wait'):
-            self.assertTrue(lmh_allowed(op)[0], op)
-        for op in ('state', 'units', 'army', 'camera', 'eval', 'console', 'get', 'pause', 'step', 'restart',
-                   'ctw', 'log', 'attach', 'set', 'call', 'trace', 'watch', 'unpause', 'window'):
-            ok, why = lmh_allowed(op)
-            self.assertFalse(ok, op)
-            self.assertIn('Play-by-LMH', why)
-            self.assertIn('look', why)
 
     def test_order_wait_frames(self):
         self.assertEqual(order_wait_frames(8), 16)
@@ -247,15 +237,97 @@ class DaemonTest(unittest.TestCase):
 
     def test_lmh_refuses_in_a_match(self):
         d = Daemon(sym=S, types=P)
-        self.assertEqual(d.play_mode, 'wire')
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
         d.play_mode = 'lmh'
         d.game = FakeGame()
         d.game.rpc.status = lambda: {'mp': True, 'playing': True, 'frame': 5}
-        for op, args in (('state', {}), ('eval', {'expr': 'get_age(1)'}), ('restart', {}), ('units', {})):
+        for op, args in (('state', {}), ('eval', {'expr': 'get_age(1)'}), ('units', {}), ('camera', {})):
             rep = d.handle({'op': op, 'args': args})
             self.assertFalse(rep['ok'], op)
-            self.assertIn('Play-by-LMH', rep['error'])
+            self.assertIn('refused by', rep['error'])
         self.assertEqual(d.game.rpc.jobs, [])
+
+    def test_refusal_names_switch(self):
+        d = Daemon(sym=S, types=P)
+        d.game = FakeGame(playing=True)
+        d.play_mode = 'lmh'                                     # LMH + Engine: camera is the Play switch's
+        rep = d.handle({'op': 'camera', 'args': {'x': 1, 'y': 1}})
+        self.assertTrue(rep['error'].startswith('refused by Play-by-LMH'), rep['error'])
+        d.sight = 'insight'                                     # LMH + In sight: state is the Sight switch's
+        rep = d.handle({'op': 'state'})
+        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        d.play_mode = 'wire'                                    # Wire + In sight: eval is limited, not built yet
+        rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)'}})
+        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertIn('not classified yet', rep['error'])
+        self.assertEqual(d.game.rpc.jobs, [])
+        rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)', '_source': 'viewer'}})
+        self.assertNotIn('refused by', rep.get('error') or '')   # the person's own requests are not limited
+
+    def test_mode_of(self):
+        d = Daemon(sym=S, types=P)
+        d.sight = 'insight'
+        self.assertEqual(d.mode_of('eval', {}), 'run')            # no game: outside a match
+        d.game = FakeGame(playing=False)
+        self.assertEqual(d.mode_of('eval', {}), 'run')            # menus and setup
+        d.game = FakeGame(playing=True)
+        self.assertEqual(d.mode_of('eval', {}), 'limited')
+        self.assertEqual(d.mode_of('state', {}), 'filtered')
+        self.assertEqual(d.mode_of('army', {'who': 2}), 'limited')
+
+    def test_start_defaults(self):
+        class Stops:
+            rpc, pid = None, 1
+
+            def needs_stop(self):
+                return False
+
+            def alive(self):
+                return False
+
+            def start(self, **kw):
+                raise RuntimeError('fake: no game')
+        d = Daemon(sym=S, types=P, game_factory=lambda dd: Stops())
+        d.play_mode, d.sight = 'lmh', 'insight'
+        self.assertIn('fake: no game', d.handle({'op': 'start', 'args': {'autostart': True}})['error'])
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertIn('fake: no game', d.handle({'op': 'start', 'args': {'online': True}})['error'])
+        self.assertEqual((d.play_mode, d.sight), ('lmh', 'insight'))
+
+    def test_mp_match_forces_insight(self):
+        d = Daemon(sym=S, types=P)
+        d.game = FakeGame(mp=True, playing=False)                # a solo start at the menus: Engine
+        self.assertEqual(d.mode_of('state', {}), 'run')
+        self.assertEqual(d.sight, 'engine')
+        d.game.rpc.playing = True                                # the match it joined is multiplayer
+        msgs = d.handle({'op': 'inbox'})['data']['messages']
+        self.assertEqual(d.sight, 'insight')
+        self.assertEqual(len(msgs), 1)
+        self.assertIn('In sight', msgs[0]['text'])
+        self.assertIn('multiplayer', msgs[0]['text'])
+        self.assertTrue(message_lines(msgs)[0].startswith('NOTE FROM THE ENGINE'), message_lines(msgs))
+        d.sight = 'engine'                                       # the person moves it back: it stays there
+        self.assertEqual(d.mode_of('state', {}), 'run')
+        self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
+
+    def test_set_sight_tells_agent(self):
+        d = Daemon(sym=S, types=P)
+        with self.assertRaises(ValueError):
+            d.set_sight('blind')
+        self.assertEqual(d.set_sight('insight'), {'sight': 'insight', 'name': 'In sight'})
+        self.assertEqual(d.set_sight('engine'), {'sight': 'engine', 'name': 'Engine'})
+        msgs = d.handle({'op': 'inbox'})['data']['messages']
+        self.assertEqual(len(msgs), 2)
+        self.assertIn('Play-by-Wire + In sight', msgs[0]['text'])
+        self.assertIn('Play-by-Wire + Engine', msgs[1]['text'])
+        d.set_sight('engine')                                    # no change: no message
+        self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
+        d.set_play_mode('lmh')                                   # the Play switch names the combination too
+        self.assertIn('Play-by-LMH + Engine', d.handle({'op': 'inbox'})['data']['messages'][0]['text'])
+
+    def test_status_names_both_switches(self):
+        d = Daemon(sym=S, types=P)
+        self.assertIn('play: Play-by-Wire, sight: Engine', d.handle({'op': 'status'})['data']['lines'])
 
     def test_lmh_menus_take_any_command(self):
         d = Daemon(sym=S, types=P)
@@ -265,13 +337,12 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'get', 'args': {'path': 'game.frame'}})
         self.assertNotIn('Play-by-LMH', rep.get('error') or '')
 
-    def test_wire_takes_any_command_in_a_match(self):
+    def test_wire_engine_takes_any_command_in_a_match(self):
         d = Daemon(sym=S, types=P)
-        d.online = True
         d.game = FakeGame()
-        d.game.rpc.status = lambda: {'mp': True, 'playing': True, 'frame': 5}
+        d.game.rpc.status = lambda: {'mp': False, 'playing': True, 'frame': 5}
         rep = d.handle({'op': 'get', 'args': {'path': 'game.frame'}})
-        self.assertNotIn('Play-by-LMH', rep.get('error') or '')
+        self.assertNotIn('refused by', rep.get('error') or '')
 
     def test_set_play_mode(self):
         d = Daemon(sym=S, types=P)

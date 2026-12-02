@@ -13,7 +13,7 @@ from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
 import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
-from rules import lmh_allowed  # noqa: E402
+from rules import mode_rule  # noqa: E402
 from symbols import Symbols  # noqa: E402
 import tiles  # noqa: E402
 
@@ -297,13 +297,14 @@ class TileOpTest(unittest.TestCase):
         rep = self.daemon({'cities': []}).handle({'op': 'tile', 'args': {'x': 1}})
         self.assertFalse(rep['ok'])
 
-    def test_lmh_refuses_tile_in_a_match(self):
-        self.assertFalse(lmh_allowed('tile')[0])
+    def test_lmh_insight_refuses_tile_in_a_match(self):
+        self.assertEqual(mode_rule('tile', {}, 'lmh', 'insight'), 'refused')
+        self.assertEqual(mode_rule('tile', {}, 'lmh', 'engine'), 'run')
         d = self.daemon({'cities': []})
-        d.play_mode = 'lmh'
+        d.play_mode, d.sight = 'lmh', 'insight'
         rep = d.handle({'op': 'tile', 'args': {'x': 1, 'y': 1}})
         self.assertFalse(rep['ok'])
-        self.assertIn('Play-by-LMH', rep['error'])
+        self.assertIn('refused by Sight', rep['error'])
         self.assertEqual(d.game.jobs, [])
 
 

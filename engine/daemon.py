@@ -28,7 +28,8 @@ from battle import TEAM_KEY, team_pins  # noqa: E402
 from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
-from rules import PLAY_MODES, console_allowed, decode_arg, lmh_allowed, trace_spec  # noqa: E402
+from rules import (COMBINATIONS, PLAY_MODES, SIGHT_MODES, console_allowed, decode_arg, mode_rule,  # noqa: E402
+                   refusal, trace_spec)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -90,6 +91,9 @@ class Daemon(PlayOps):
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
         self.play_mode = 'wire'     # 'wire' or 'lmh' (rules.PLAY_MODES); each start sets its default
+        self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
+        self._mp_match = False      # the multiplayer match now playing has had its move to In sight
+        self._modes_lock = threading.Lock()
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
 
     def _recover_settings(self):     # app mode
@@ -160,12 +164,19 @@ class Daemon(PlayOps):
             # would start a game that the exit then stops
             return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
         args = dict(req.get('args') or {})
-        if self.play_mode == 'lmh' and args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
-            # Play-by-LMH limits the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
+        mode = 'run'
+        if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
+            # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
-            ok, why = lmh_allowed(op)
-            if not ok and self._in_match():
-                return {'id': rid, 'ok': False, 'error': why}
+            mode = self.mode_of(op, args)
+            if mode == 'refused':
+                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight)}
+            if mode == 'limited':
+                # fail closed until the In sight limits are built: nothing unclassified is let through
+                return {'id': rid, 'ok': False, 'error': (
+                    'refused by Sight: In sight (only what the player could see) during a match: %s (its In sight '
+                    'limits are not classified yet)' % op.replace('_', '-'))}
+        self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
         t0 = time.time()
@@ -195,17 +206,41 @@ class Daemon(PlayOps):
         return rep
 
     def _in_match(self):
-        """True while a match plays (Play-by-LMH applies then; the menus and the lobby take any command).
-        A game whose state cannot be read counts as in a match."""
+        """The game's status while a match plays, else None (the switches apply only then; the menus and the lobby
+        take any command). A game whose state cannot be read counts as in a match: {'playing': True}."""
         g = self.game
         if not g or not g.rpc:
-            return False
+            return None
         try:
             if not g.alive():
-                return False
-            return bool(g.rpc.status().get('playing'))
+                return None
+            s = g.rpc.status()
+            return s if s.get('playing') else None
         except Exception:
-            return True
+            return {'playing': True}
+
+    def mode_of(self, op, args=None):
+        """What the switches let op do now (rules.mode_rule): 'run' outside a match. A match that turns out
+        multiplayer moves Sight to In sight once, as it starts, and the agent is told."""
+        s = self._in_match()
+        with self._modes_lock:
+            if not s:
+                self._mp_match = False
+                return 'run'
+            moved = False
+            if s.get('mp') and not self._mp_match:
+                self._mp_match = True
+                moved, self.sight = self.sight != 'insight', 'insight'
+        if moved:
+            self._tell_modes('notice', 'This match is multiplayer: Sight moved to In sight.')
+        return mode_rule(op.replace('-', '_'), args or {}, self.play_mode, self.sight)
+
+    def _tell_modes(self, kind, head):
+        """The agent's message on a switch: what changed, then the combination and what it may use."""
+        text = '%s Now %s' % (head, COMBINATIONS[(self.play_mode, self.sight)])
+        if self.online and (self.play_mode == 'wire' or self.sight == 'engine'):
+            text += ' This is an online game: do not read anything the other players cannot see.'
+        self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': kind, 'text': text}})
 
     def set_play_mode(self, mode):
         """The viewer's Play-by-Wire / Play-by-LMH switch (only the user switches; the agent is told)."""
@@ -213,13 +248,17 @@ class Daemon(PlayOps):
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
         before, self.play_mode = self.play_mode, mode
         if mode != before:
-            text = ('Switched to Play-by-Wire: every command works again.' if mode == 'wire' else
-                    'Switched to Play-by-LMH: during a match play only by look, mouse and hotkeys (look, panel, '
-                    'modal, keys, click, drag, key, type); everything else is refused until the match ends.')
-            if mode == 'wire' and self.online:
-                text += ' This is an online game: do not read anything the other players cannot see.'
-            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'playmode', 'text': text}})
+            self._tell_modes('playmode', 'Switched Play to %s.' % PLAY_MODES[mode])
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
+
+    def set_sight(self, mode):
+        """The viewer's In sight / Engine switch (only the user switches; the agent is told)."""
+        if mode not in SIGHT_MODES:
+            raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
+        before, self.sight = self.sight, mode
+        if mode != before:
+            self._tell_modes('sight', 'Switched Sight to %s.' % SIGHT_MODES[mode])
+        return {'sight': mode, 'name': SIGHT_MODES[mode]}
 
     def _game(self):
         if not self.game or not self.game.alive() or not self.game.rpc:
@@ -231,7 +270,8 @@ class Daemon(PlayOps):
         s = self.game.status() if self.game else None
         if not s:
             last = self.game.run.name if self.game and self.game.run else None
-            return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else '')]}
+            return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else ''),
+                                                              self._modes_line()]}
         lines = ['pid %d  run %s  exe %s  frame %d  %s  pump %s  hooks %d' % (
             s['pid'], s['run'], s.get('exe_variant') or '?', s['frame'],
             ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else 'menu/setup',
@@ -273,10 +313,12 @@ class Daemon(PlayOps):
                                             ('%d Hz' % a['sample_rate']) if a.get('sample_rate') else 'no format yet',
                                             ', streaming' if a.get('wanted') else ', idle',
                                             a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
-        lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'],
-                                                                   PLAY_MODES[self.play_mode],
+        lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
         return {'game': s, 'lines': lines}
+
+    def _modes_line(self):
+        return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
 
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
@@ -296,7 +338,8 @@ class Daemon(PlayOps):
         if self.game and self.game.needs_stop():
             raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
         self.online = bool(online)
-        self.play_mode = 'lmh' if self.online else 'wire'
+        self.play_mode, self.sight = ('lmh', 'insight') if self.online else ('wire', 'engine')
+        self._mp_match = False
         autostart = autostart or solo           # solo is a match: restart must see it as one
         self.last_start = {'autostart': autostart, 'set': list(set or []), 'switches': list(switches or []),
                            'steam': steam, 'loud': loud, 'logs': logs, 'reveal': reveal, 'deadline': deadline,
@@ -375,8 +418,8 @@ class Daemon(PlayOps):
                          'shows what the game made of them' % ', '.join(
                              'player %d %s' % (n + 1, name.get(b, 'team %d' % (b + 1))) for n, b in sorted(teams.items())))
         if self.online:
-            lines.append('online mode, Play-by-LMH: Steam on; at the menus and in the lobby every command works; '
-                         'in a match only look, panel, modal, keys and input (the user can switch modes in the '
+            lines.append('online mode, Play-by-LMH + In sight: Steam on; at the menus and in the lobby every command '
+                         'works; in a match only look, panel, modal, keys and input (the user can switch modes in the '
                          'viewer). Join only a game the user names; after an order in a match each input waits '
                          'two turns (at most 2.5 s) before it reports')
         if unpause:
