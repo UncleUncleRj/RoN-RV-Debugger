@@ -24,7 +24,7 @@
       <div class="match" role="group" aria-label="The match">
         <span class="newgame" id="newGame">
           <button type="button" class="btn btn-new" id="newBtn" disabled aria-haspopup="menu" aria-expanded="false"
-            aria-controls="newMenu" title="Close any running game and start another: a battle or a Conquer the World campaign">
+            aria-controls="newMenu" title="Close any running game and start another: a battle, a Random Quick Match or a Conquer the World campaign">
             <span id="newLabel">Start new game</span>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
           </button>
@@ -36,6 +36,10 @@
             <button type="button" role="menuitem" class="ng-item" data-new="ctw" tabindex="-1">
               <span class="ng-title">New Conquer the World campaign…</span>
               <span class="ng-sub">The Entire World, as the nation you pick</span>
+            </button>
+            <button type="button" role="menuitem" class="ng-item" data-new="quick" tabindex="-1">
+              <span class="ng-title">Random Quick Match</span>
+              <span class="ng-sub">A random map and size, 2 to 8 players on fixed teams, random rules. Starts at once</span>
             </button>
           </div>
         </span>
@@ -51,6 +55,15 @@
           aria-label="Play-by-LMH: look, mouse and hotkeys only"><span class="pm-knob"></span></button>
         <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
           title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent plays only by the picture, the command panel, the mouse and the keys. The menus and the lobby take any command">Play-by-LMH</button>
+      </div>
+      <div class="playmode sightmode" id="sightmode" role="group" aria-label="What the agent may know" data-sight="engine">
+        <span class="pm-name" aria-hidden="true">Sight</span>
+        <button type="button" class="pm-label" data-sight="engine" aria-pressed="true"
+          title="Engine: in a match the agent may read everything the engine knows: the whole map and every player. For debugging and testing">Engine</button>
+        <button type="button" class="pm-switch" id="smSwitch" role="switch" aria-checked="false"
+          aria-label="In sight: only what the player could see"><span class="pm-knob"></span></button>
+        <button type="button" class="pm-label" data-sight="insight" aria-pressed="false"
+          title="In sight: in a match the agent knows only what the player could see in the game. The menus and the lobby are not limited">In sight</button>
       </div>
       <div class="tools">
         <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
@@ -348,6 +361,28 @@
         </table>
         <button type="button" class="btn btn-quiet btn-small" id="plAdd">Add a computer player</button>
         <p class="dlg-note" id="plNote">Computer players take a leader's name in the game.</p>
+        <fieldset class="agent-group" id="agentGroup">
+          <legend class="dlg-h">Agent</legend>
+          <div class="rule-row">
+            <span class="rule-l" id="agentPlayL">Play</span>
+            <div class="seg" role="radiogroup" aria-labelledby="agentPlayL">
+              <label class="seg-opt" title="Play-by-Wire: the agent plays by orders to the engine">
+                <input type="radio" name="agentPlay" value="wire" checked><span>Wire</span></label>
+              <label class="seg-opt" title="Play-by-LMH: the agent plays by look, mouse and hotkeys, as a person does">
+                <input type="radio" name="agentPlay" value="lmh"><span>LMH</span></label>
+            </div>
+          </div>
+          <div class="rule-row">
+            <span class="rule-l" id="agentSightL">Sight</span>
+            <div class="seg" role="radiogroup" aria-labelledby="agentSightL">
+              <label class="seg-opt" title="Engine: the agent may read everything the engine knows">
+                <input type="radio" name="agentSight" value="engine" checked><span>Engine</span></label>
+              <label class="seg-opt" title="In sight: the agent knows only what the player could see">
+                <input type="radio" name="agentSight" value="insight"><span>In sight</span></label>
+            </div>
+          </div>
+          <p class="dlg-note" id="agentCombo">A bot with the engine open.</p>
+        </fieldset>
       </section>
       <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
     </div>

@@ -6,8 +6,9 @@ import {prefs} from './api.js';
 
 const REGIONS = [
   {key: 'toolbar', sel: '#bar', name: 'Toolbar',
-    text: 'Start, restart or end a game, choose how the agent may play (Play-by-Wire or Play-by-LMH), and see ' +
-      'what the engine is doing.'},
+    text: 'Start, restart or end a game, choose how the agent may play (Play-by-Wire or Play-by-LMH) and what ' +
+      'it may know (Sight: everything the Engine knows, or only what is In sight), and see what the engine is ' +
+      'doing.'},
   {key: 'viewer', sel: '#picture', name: 'Game viewer',
     text: 'The game, live. It runs hidden from your desktop; you watch it here while the agent plays. Space ' +
       'pauses a solo game, T is theater mode, F is full screen.'},

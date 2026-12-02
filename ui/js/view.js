@@ -16,7 +16,7 @@ export function startViewer(host) {
   const MAX_LOG = 300;
   const STALE_MS = 3000;
   const LAG_FRAMES = 45;        // a picture 3 s of game time behind the game is called frozen
-  const ARM_MS = 4000;          // End game / Restart game wait this long for the second click
+  const ARM_MS = 4000;          // End game / Restart game and an online switch toward more wait this long for the second click
   const RETRY_MS = 2000;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const api = (path, q) => '/' + path + (q ? '?' + q : '');
@@ -27,7 +27,7 @@ export function startViewer(host) {
     clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), facts: $('facts'),
     kind: $('kind'), kindWhere: $('kindWhere'), kindWhat: $('kindWhat'), modBtn: $('modBtn'), modName: $('modName'),
     modCount: $('modCount'), modPop: $('modPop'), modPopSub: $('modPopSub'), modPopList: $('modPopList'),
-    playmode: $('playmode'), pmSwitch: $('pmSwitch'),
+    playmode: $('playmode'), pmSwitch: $('pmSwitch'), sightmode: $('sightmode'), smSwitch: $('smSwitch'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
     shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
@@ -43,6 +43,7 @@ export function startViewer(host) {
     speedName: $('speedName'),
     battleDlg: $('battleDlg'), battleForm: $('battleForm'), battleBody: $('battleBody'), plRows: $('plRows'),
     plCount: $('plCount'), plAdd: $('plAdd'), plTable: $('plTable'), plTeamHead: $('plTeamHead'), plNote: $('plNote'), ruleGroups: $('ruleGroups'), battleMsg: $('battleMsg'),
+    agentGroup: $('agentGroup'), agentCombo: $('agentCombo'),
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
@@ -682,8 +683,9 @@ export function startViewer(host) {
   // Pause...) need no answer: they read "Not read yet", then "Read".
   const SAY_KIND = {end: 'You pressed End game', restart: 'You pressed Restart game',
     ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
+    quick: 'You started a Random Quick Match',
     pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
-    playmode: 'You switched the play mode'};
+    playmode: 'You switched the play mode', sight: 'You switched Sight'};
   const msgs = new Map();       // message number -> {kind, state, read, answered, el}
   function msgFor(id) {
     let m = msgs.get(id);
@@ -1261,58 +1263,93 @@ export function startViewer(host) {
     renderPicState();
   }
 
-  // ---- play mode: Play-by-Wire | Play-by-LMH -----------------------------------------------------------------
-  // Only the person switches. Online games start on LMH; leaving it there takes a second click.
-  let pmArmed = 0, pmBusy = false;
-  const PM_WARN = 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
-    'Keep Play-by-LMH. Click again within 4 s to switch anyway.';
-  function pmMode() { return (S.status || {}).play_mode === 'lmh' ? 'lmh' : 'wire'; }
-  function renderPlayMode() {
-    const mode = pmMode();
-    el.playmode.dataset.mode = mode;
-    if ((S.status || {}).online && mode === 'wire') el.playmode.dataset.warn = '1'; else delete el.playmode.dataset.warn;
-    if (pmArmed) el.playmode.dataset.armed = '1'; else delete el.playmode.dataset.armed;
-    el.pmSwitch.setAttribute('aria-checked', mode === 'lmh' ? 'true' : 'false');
-    for (const b of el.playmode.querySelectorAll('button')) {
-      if (b.dataset.mode) b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
-      b.disabled = pmBusy || !S.connected;
-    }
-  }
-  function pmSay(text, kind) { say(text, kind); }
-  async function setPlayMode(want) {
-    if (want === pmMode() || pmBusy) return;
-    if (want === 'wire' && (S.status || {}).online && !pmArmed) {
-      pmArmed = setTimeout(() => {
-        pmArmed = 0;
-        if (el.shotmsg.textContent === PM_WARN) pmSay('', '');
-        renderPlayMode();
-      }, 4000);
-      pmSay(PM_WARN, 'err');
-      renderPlayMode();
-      return;
-    }
-    clearTimeout(pmArmed); pmArmed = 0;
-    pmBusy = true; renderPlayMode();
-    try {
-      const r = await post('api/playmode', {headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({mode: want})}, 10000);
-      let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
-      if (d.error) pmSay('Play mode not changed: ' + d.error, 'err');
-      else {
-        S.status = Object.assign({}, S.status, {play_mode: d.play_mode});
-        pmSay(d.play_mode === 'lmh'
-          ? 'Switched to Play-by-LMH: in a match the agent plays by look, mouse and hotkeys only.'
-          : 'Switched to Play-by-Wire: the agent may use every command.', 'ok');
+  // ---- the two switches: Play (Play-by-Wire | Play-by-LMH) and Sight (Engine | In sight) ---------------------
+  // Only the person switches. Single-player starts are Wire + Engine, online starts LMH + In sight. Online,
+  // moving either switch toward more (Wire, Engine) takes a second click within ARM_MS after a warning, and the
+  // switch shows honey while it stays there. The left side of each switch is the one that gives more. The two
+  // together get a short name (COMBOS): in each switch's tooltip, in the message after a change, and in the New
+  // battle window (a chip in the toolbar would cost the status line a row once a game's facts show).
+  const COMBOS = {
+    'wire-insight': ['A bot playing fair', 'Play-by-Wire + In sight: in a match the agent plays by orders, and ' +
+      'what it reads and hears is limited to what the player could see.'],
+    'wire-engine': ['A bot with the engine open', 'Play-by-Wire + Engine: in a match the agent plays by orders, ' +
+      'and reads the whole picture the engine has. For debugging and testing.'],
+    'lmh-insight': ['A person at the keyboard', 'Play-by-LMH + In sight: in a match the agent plays by mouse and ' +
+      'hotkeys and knows only what the screen shows.'],
+    'lmh-engine': ['A person with a debugger beside them', 'Play-by-LMH + Engine: in a match the agent acts by ' +
+      'mouse and hotkeys, and may read the engine. For reproducing a bug by hand.'],
+  };
+  function twoWay(o) {
+    let armedT = 0, busy = false;
+    const now = () => ((S.status || {})[o.field] === o.less ? o.less : o.more);
+    function render() {
+      const v = now();
+      o.group.dataset[o.key] = v;
+      if ((S.status || {}).online && v === o.more) o.group.dataset.warn = '1'; else delete o.group.dataset.warn;
+      if (armedT) o.group.dataset.armed = '1'; else delete o.group.dataset.armed;
+      o.knob.setAttribute('aria-checked', v === o.less ? 'true' : 'false');
+      for (const b of o.group.querySelectorAll('button')) {
+        if (b.dataset[o.key]) b.setAttribute('aria-pressed', b.dataset[o.key] === v ? 'true' : 'false');
+        b.disabled = busy || !S.connected;
       }
-    } catch (e) {
-      pmSay('Play mode not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
-    } finally {
-      pmBusy = false; renderPlayMode();
     }
+    async function set(want) {
+      if (want === now() || busy) return;
+      if (want === o.more && (S.status || {}).online && !armedT) {
+        armedT = setTimeout(() => {
+          armedT = 0;
+          if (el.shotmsg.textContent === o.warn) say('', '');
+          render();
+        }, ARM_MS);
+        say(o.warn, 'err');
+        render();
+        return;
+      }
+      clearTimeout(armedT); armedT = 0;
+      busy = true; render();
+      try {
+        const r = await post(o.path, {headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({[o.send]: want})}, 10000);
+        let d = null;
+        try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+        if (d.error) say(o.what + ' not changed: ' + d.error, 'err');
+        else {
+          S.status = Object.assign({}, S.status, {[o.field]: d[o.field]});
+          say((o.done[d[o.field]] || '') + ' The agent is now ' + combo()[0].toLowerCase() + '.', 'ok');
+        }
+      } catch (e) {
+        say(o.what + ' not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+      } finally {
+        busy = false; renderPlayMode();
+      }
+    }
+    o.knob.addEventListener('click', () => set(now() === o.less ? o.more : o.less));
+    for (const b of o.group.querySelectorAll('.pm-label')) b.addEventListener('click', () => set(b.dataset[o.key]));
+    return render;
   }
-  el.pmSwitch.addEventListener('click', () => setPlayMode(pmMode() === 'lmh' ? 'wire' : 'lmh'));
-  for (const b of el.playmode.querySelectorAll('.pm-label')) b.addEventListener('click', () => setPlayMode(b.dataset.mode));
+  const renderPlay = twoWay({group: el.playmode, knob: el.pmSwitch, key: 'mode', field: 'play_mode', send: 'mode',
+    path: 'api/playmode', more: 'wire', less: 'lmh', what: 'Play mode',
+    warn: 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
+      'Keep Play-by-LMH. Click again within 4 s to switch anyway.',
+    done: {lmh: 'Switched to Play-by-LMH: in a match the agent plays by look, mouse and hotkeys only.',
+      wire: 'Switched to Play-by-Wire: the agent may use every command.'}});
+  const renderSight = twoWay({group: el.sightmode, knob: el.smSwitch, key: 'sight', field: 'sight', send: 'sight',
+    path: 'api/knowledge', more: 'engine', less: 'insight', what: 'Sight',
+    warn: 'This is an online game: Engine lets the agent read what the other players cannot see. ' +
+      'Keep In sight. Click again within 4 s to switch anyway.',
+    done: {insight: 'Switched Sight to In sight: in a match the agent knows only what the player could see.',
+      engine: 'Switched Sight to Engine: the agent may read everything the engine knows.'}});
+  function combo() {
+    const st = S.status || {};
+    return COMBOS[(st.play_mode === 'lmh' ? 'lmh' : 'wire') + '-' + (st.sight === 'insight' ? 'insight' : 'engine')];
+  }
+  function renderPlayMode() {
+    renderPlay();
+    renderSight();
+    const [name, about] = combo();
+    const now = 'The agent is now ' + name.toLowerCase() + '. ' + about;
+    for (const g of [el.playmode, el.sightmode]) g.title = now;
+  }
 
   // ---- screenshot ------------------------------------------------------------------------------------------
   let shotBusy = false;
@@ -1365,11 +1402,10 @@ export function startViewer(host) {
       if (isArmed) b.dataset.armed = '1'; else delete b.dataset.armed;
       b.setAttribute('aria-busy', busy === k ? 'true' : 'false');
     }
-    const starting = busy === 'battle' || busy === 'ctw';
+    const starting = busy === 'battle' || busy === 'ctw' || busy === 'quick';
     el.newBtn.disabled = !!busy || !S.connected;
     el.newBtn.setAttribute('aria-busy', starting ? 'true' : 'false');
-    setText(el.newLabel, starting ? (busy === 'battle' ? 'Starting the battle…' : 'Starting the campaign…')
-      : 'Start new game');
+    setText(el.newLabel, starting ? WAIT_WHAT[busy] : 'Start new game');
     if (el.newBtn.disabled) setNewMenu(false);
     renderWait();
   }
@@ -1377,7 +1413,7 @@ export function startViewer(host) {
   // The engine's busy flag decides; a click's own request (and the moment before the next status names the
   // engine's work) holds it up too, so the overlay never blinks off in between.
   const WAIT_WHAT = {end: 'Ending the game…', restart: 'Restarting the game…', battle: 'Starting the battle…',
-    ctw: 'Starting the campaign…'};
+    ctw: 'Starting the campaign…', quick: 'Starting the match…'};
   const WAIT_HOLD_MS = 4000;
   let waitHold = null, waitTimer = 0;
   function holdWait(kind) {
@@ -1429,7 +1465,7 @@ export function startViewer(host) {
   el.end.addEventListener('click', () => press('end'));
   el.restart.addEventListener('click', () => press('restart'));
 
-  // ---- Start new game: a menu of two, each opening its setup window ------------------------------------------
+  // ---- Start new game: a menu of three: two open a setup window, Random Quick Match starts at once ------------
   const menuItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
   function setNewMenu(open) {
     if (!open) {
@@ -1469,10 +1505,39 @@ export function startViewer(host) {
   for (const b of menuItems()) {
     b.addEventListener('click', () => {
       setNewMenu(false);
-      if (b.dataset.new === 'battle') openBattle(); else openCtw();
+      if (b.dataset.new === 'battle') openBattle();
+      else if (b.dataset.new === 'quick') startQuick();
+      else openCtw();
     });
   }
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
+
+  // ---- Random Quick Match: no window; the engine rolls the match (Wire + Engine) and the agent is told ---------
+  async function startQuick() {
+    if (posting) return;
+    posting = 'quick';
+    holdWait('quick');
+    renderButtons();
+    say('Starting a Random Quick Match…', 'busy');
+    let ok = false;
+    try {
+      const r = await post('api/quick', null, 15000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) say('Random Quick Match not started: ' + d.error, 'err');
+      else {
+        ok = true;
+        say('Starting a Random Quick Match. It takes about 20 s; the agent has been told.', 'busy');
+        if (host.onGameStarting) host.onGameStarting('quick');
+      }
+    } catch (e) {
+      say('Random Quick Match not started: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      posting = null;
+      if (!ok) waitHold = null;
+      renderButtons();
+    }
+  }
 
   // ---- the setup windows (shared) -----------------------------------------------------------------------------
   function openDialog(dlg) {
@@ -1503,7 +1568,7 @@ export function startViewer(host) {
 
   // ---- New battle: the game's setup screen, as autostart keys ----------------------------------------------------
   const showName = (v) => String(v).replace(/^#ICON\d+/, '');          // map names carry their icon code
-  const B = {cat: null, setup: null, busy: false, loading: false};
+  const B = {cat: null, setup: null, busy: false, loading: false, agent: null};
   async function battleCatalog(force) {
     if (B.cat && !force) return B.cat;
     B.loading = true;
@@ -1707,13 +1772,30 @@ export function startViewer(host) {
     });
     el.ruleGroups.replaceChildren(...groups);
   }
+  // the Agent group: Play and Sight for this battle, Wire + Engine at every opening (the single-player default)
+  const AGENT_DEFAULT = {play: 'wire', sight: 'engine'};
+  function renderAgent() {
+    const ag = B.agent;
+    for (const i of el.agentGroup.querySelectorAll('input[name="agentPlay"]')) i.checked = i.value === ag.play;
+    for (const i of el.agentGroup.querySelectorAll('input[name="agentSight"]')) i.checked = i.value === ag.sight;
+    setText(el.agentCombo, COMBOS[ag.play + '-' + ag.sight][0] +
+      '. The toolbar’s switches still change both during the match.');
+  }
+  el.agentGroup.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'agentPlay') B.agent.play = t.value;
+    else if (t.name === 'agentSight') B.agent.sight = t.value;
+    renderAgent();
+  });
   function renderBattle() {
     renderPlayers();
     renderRules();
+    renderAgent();
     dlgMsg(el.battleMsg, runningNote());
     el.battleStart.disabled = B.busy;
   }
   async function openBattle() {
+    B.agent = Object.assign({}, AGENT_DEFAULT);
     openDialog(el.battleDlg);
     if (!B.cat) {
       el.battleDlg.dataset.loading = '1';
@@ -1735,6 +1817,7 @@ export function startViewer(host) {
     try {
       const cat = await battleCatalog(true);
       B.setup = freshSetup(cat);
+      B.agent = Object.assign({}, AGENT_DEFAULT);
       renderBattle();
       dlgMsg(el.battleMsg, 'Back to the settings in autostart.ini.');
     } catch (e) {
@@ -1748,7 +1831,8 @@ export function startViewer(host) {
     const st = B.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
-      handicap: p.handicap, team: p.team || 'Random', name: i === 0 ? p.name : undefined})), seed: st.seed || null};
+      handicap: p.handicap, team: p.team || 'Random', name: i === 0 ? p.name : undefined})), seed: st.seed || null,
+      agent: {play: B.agent.play, sight: B.agent.sight}};
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
