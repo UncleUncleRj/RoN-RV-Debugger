@@ -55,14 +55,13 @@ Two switches in the window, the person's alone: **Play** (how you act) and **Sig
 12. Before calling anything a visual bug, `look` with zoom on it (the "black minimap" was the shroud). (rule from rondbg's developers)
 13. Root cause first: if unsure, call it a hypothesis and add one focused probe. Never claim a runtime result from source or old logs. (rule from rondbg's developers)
 14. Keep moving in a match: act every few game seconds; never end on a setback. (rule from the rondbg skill)
-15. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works, never saved for the end. A person's message is an order, not a correction, except a lesson (`learn`, `correction`, `remember`): write it under `## the person's lessons` at once. (rule from ronplay.md)
+15. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works. A person's message is an order, not a correction, except a lesson (`learn`, `correction`, `remember`, `from now on`): write it under `## the person's lessons` at once. Use the Edit tool: a shell append asks permission and stops the match. (rule from ronplay.md)
 
 ## Tools
 The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such as `mcp__rvdbg__state`.
 
 | For | Tools |
 |---|---|
-| Is a game running | `status` |
 | Read the game (first) | `events` `state` `units` `can` `seen` `tile` `panel` `modal` `keys` `log` `eval` |
 | See it (last, small) | `look` |
 | Act by orders (Wire) | `order` `army` |
@@ -75,7 +74,7 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 | Change memory (ask first) | `set` `call` |
 
 ## Cost
-It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 960 ~690; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let the game run with `events(wait=5)` or `wait` rather than looking to see whether time passed. Hand long matches to `ron-player` (skill `rvdbg-play`).
+It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let time pass with `events(wait=5)` or `wait`, not by looking. Hand long matches to `ron-player` (skill `rvdbg-play`).
 
 ## Bug report skeleton
 Steps: skill `rvdbg-report`. Save as `reports\YYYY-MM-DD-<slug>.md`.

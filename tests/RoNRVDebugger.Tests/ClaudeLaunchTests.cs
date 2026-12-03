@@ -29,7 +29,6 @@ public class ClaudeLaunchTests
             "--mcp-config", Path.Combine(home, "claude", "mcp.json"),
             "--settings", Path.Combine(home, "claude", "session-settings.json"),
             "--name", "RoN-RV-Debugger",
-            "--permission-mode", "auto",
             "Read CLAUDE.md and begin."
         ], spec.Args);
         Assert.Equal("1", spec.Env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]);
