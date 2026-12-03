@@ -44,9 +44,10 @@ class Inbox:
         self.msgs = []          # {'id', 't', 'frame', 'kind', 'text', 'read', 'answered'}
         self.seq = 0
 
-    def post(self, text, kind='say', frame=None):
+    def post(self, text, kind='say', frame=None, extra=None):
         """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
-        sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match)."""
+        sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
+        chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer)."""
         text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
@@ -54,6 +55,8 @@ class Inbox:
             self.seq += 1
             m = {'id': self.seq, 't': round(time.time(), 3), 'frame': frame, 'kind': kind, 'text': text,
                  'read': None, 'answered': None}
+            if extra:
+                m.update(extra)
             self.msgs.append(m)
             del self.msgs[:-KEEP]
             self.cond.notify_all()
@@ -137,6 +140,10 @@ def message_lines(msgs):
     """The lines an agent sees for unread messages (appended to any reply)."""
     out = []
     for m in msgs:
+        if m['kind'] == 'chat':
+            from gametext import chat_text
+            out.append(chat_text(m))
+            continue
         when = game_time(m.get('frame'))
         head = {'say': 'MESSAGE FROM THE USER', 'end': 'THE USER ENDED THE GAME',
                 'restart': 'THE USER RESTARTED THE MATCH',

@@ -248,6 +248,18 @@ TOOLS = [
      'inputSchema': _schema({'text': _s('What to tell the user.'),
                              'to': _s('The message number(s) this answers, such as "12" or "12,14"; empty: every '
                                       'message read so far.')}, ['text'])},
+    {'name': 'chat', 'op': 'chat', 'timeout': DEFAULT_TIMEOUT,
+     'description': "Say a line in the game's chat, to answer a CHAT FROM line. Play-by-Wire in a match: the game's "
+                    'own chat command; Play-by-LMH: the chat hotkey, the text typed, Enter; the setup room: typed '
+                    'into its chat line. At most 128 characters.',
+     'inputSchema': _schema({'text': _s('The line to say.'),
+                             'to': _s('all, allies or enemies (a match; the setup room goes to everyone).',
+                                      default='all')}, ['text'])},
+    {'name': 'notices', 'op': 'notices', 'timeout': DEFAULT_TIMEOUT,
+     'description': "The game's latest lines for the player again (red warnings such as POPULATION LIMIT REACHED, "
+                    'the message log, instructions, centre notices), repeats folded. New ones arrive at the top of '
+                    'every reply as GAME NOTICE lines.',
+     'inputSchema': _schema({'max': _i('How many.', default=20)})},
     {'name': 'unpause', 'op': 'unpause', 'timeout': lambda a: float(a.get('timeout', 180)) + 30,
      'description': 'Wait for the match to play, then unpause it if it started paused.' + WIRE_ONLY,
      'inputSchema': _schema({'timeout': _n('Seconds to wait for the match.', default=180)})},

@@ -2,6 +2,23 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Notices and chat (2026-12-02, `docs/notices-and-chat.md`)
+
+Seen live (a headless single-player battle): the log, red warnings and their folding (POPULATION LIMIT REACHED,
+the 30 s "You are at your population limit!" reminder, "Citizen created." x4), the `train` reply's cap line, and
+`chat` on Wire to everyone and to allies (the lines show in the game's log, accented letters included; no echo to
+the agent). Not yet seen live:
+- **Other players' chat arriving** (`Leader::receive_chat` for your leader; a computer player's taunts may come the
+  same way) and its `to you` / `to N players` audience: needs a second human or an online match.
+- **The setup room**: its lines (`SetupWin::add_chat`, the sender's name by `NetPlayer::get_name`), its system
+  lines as notices, and `chat` there by typing (is the room's chat line focused for `type`? Does the room echo your
+  own line, which is dropped for 15 s by its text?).
+- **`chat` on Play-by-LMH** (the CHAT_ALL / CHAT_ALLIES / CHAT_ENEMIES hotkey, `type`, Enter): unit-tested only;
+  the Play switch is the person's to flip.
+- **Centre notices** (`IFaceMainBase::do_notice`) and scenario / instruction lines: hooked, not yet seen.
+- Lines the agent's own jobs cause on the pump thread (an order's immediate refusal) are not seen by the hooks; the
+  order replies carry those.
+
 ## Wire play and Sight (0.2.0)
 
 Not yet seen live:

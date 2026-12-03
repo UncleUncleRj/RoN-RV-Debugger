@@ -138,6 +138,14 @@ list of what is seen (`seen`). Every order is a real player command: online it r
 click, it is in the replay, it can do nothing a player could not, and it never moves your selection or
 the camera. Each order's reply says what the game did with it, and **Agent actions** shows them all.
 
+### What the game tells the agent
+
+Whatever the game shows the player in words reaches the agent as text, in every mode: the red warnings
+(POPULATION LIMIT REACHED, not enough resources), the message log, instructions and the big centre notices. It
+reads them before its next move, so it stops repeating an order the game is refusing. Other players' chat, in the
+setup room and in a match, reaches it too, and it answers in the game's chat (by the game's chat command on
+Play-by-Wire, by the keyboard on Play-by-LMH). The browser's Global Chat room is left out.
+
 ## One agent at a time
 
 Use one Claude agent with the program at a time. Do not open the workspace folder in another Claude Code

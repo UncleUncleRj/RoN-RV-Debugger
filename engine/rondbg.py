@@ -221,6 +221,12 @@ def build_parser():
     a = sub.add_parser('reply', help="answer the user: the text appears in the viewer's feed")
     a.add_argument('text')
     a.add_argument('--to', help='the message number(s) this answers (12 or 12,14); default: every one read')
+    a = sub.add_parser('chat', help="say a line in the game's chat (Wire: the chat command; LMH and the setup room: "
+                                    'the keys)')
+    a.add_argument('text')
+    a.add_argument('--to', default='all', choices=['all', 'allies', 'enemies'], help='who hears it (a match)')
+    a = sub.add_parser('notices', help="the game's latest lines for the player again (GAME NOTICE)")
+    a.add_argument('--max', type=int, default=20)
     a = sub.add_parser('keys', help='list the hotkey rows (name, key, menu, selection) without pressing anything')
     a.add_argument('word', nargs='?', help='part of a row name or its hotkey-screen name (farm, idle, wonder)')
     a.add_argument('--mode', choices=['normal', 'build', 'script'], help='only the rows of one menu')
@@ -417,6 +423,10 @@ def to_request(ns):
         return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
+    if c == 'chat':
+        return 'chat', {'text': ns.text, 'to': ns.to}, timeout
+    if c == 'notices':
+        return 'notices', {'max': ns.max}, timeout
     if c == 'keys':
         return 'keys', {'word': ns.word, 'mode': ns.mode, 'max': max(ns.max, 40)}, timeout
     if c == 'wait':

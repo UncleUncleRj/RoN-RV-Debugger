@@ -62,18 +62,20 @@ class ActionLog:
     def bind(self, run_dir):
         self.path = (run_dir / 'actions.jsonl') if run_dir else None
 
-    def record(self, source, op, args, result, ms, frame=None):
+    def record(self, source, op, args, result, ms, frame=None, quiet=False):
+        """quiet: only into actions.jsonl (the game's notices): not the last action, not to the viewer."""
         rec = {'t': round(time.time(), 3), 'frame': frame, 'source': source, 'op': op,
                'args': {k: v for k, v in (args or {}).items() if not k.startswith('_')}, 'result': result,
                'ms': int(ms)}
         with self.lock:
-            self.last = rec
+            if not quiet:
+                self.last = rec
             if self.path:
                 try:
                     with open(self.path, 'a', encoding='utf-8', newline='\r\n') as f:
                         f.write(json.dumps(rec, default=str) + '\n')
                 except OSError:
                     pass
-        if self.hub:
+        if self.hub and not quiet:
             self.hub.publish(dict(rec, type='action'))
         return rec

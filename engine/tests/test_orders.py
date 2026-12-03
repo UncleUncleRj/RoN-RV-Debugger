@@ -856,5 +856,15 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(r['attackCalls'][-1], ['attack', '04' + '21000000' + '02000000' + '00000000' + '02000000'])
 
 
+class CapLineTest(unittest.TestCase):
+    def test_cap_line(self):
+        from play import cap_line
+        self.assertIsNone(cap_line(30, 35, 200))
+        self.assertIsNone(cap_line(30, 0, 200))
+        self.assertIn('Military research at the Library', cap_line(35, 35, 200))
+        self.assertIn('35 of 35', cap_line(35, 35, None))
+        self.assertIn("the game's population limit", cap_line(200, 200, 200))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -32,6 +32,22 @@ TECH_LINES, TECH_OFF, TECH_KEY = ('military', 'civic', 'commerce', 'science'), 0
 # 50 + i of the unit-type list ([[0x00C061FC] + 0x10]), skipping types whose category (TypeData::cat, +0x14) is 5.
 LEAD_FLAGS, LEAD_TRIBE, LEAD_CITIES, LEAD_COUNTS = 0x0, 0xC, 0x3F8, 0x5762
 LEAD_POP_CAP, LEAD_POP = 0x7E4, 0x940    # LeaderData::pop_cap, the population (plain ints; check_population)
+# the game's population limit: GameInfo::pop_limit (game+0x31) indexes pop_limits (its data pointer at 0x00E80030,
+# 0x58-byte entries, the number at +0x3C), as Build::do_queue and Leader::end_process read it
+POP_LIMIT_INDEX, POP_LIMITS_DATA, POP_LIMIT_BYTES, POP_LIMIT_VALUE = 0x31, 0x00E80030, 0x58, 0x3C
+
+
+def cap_line(pop, cap, game_max=None):
+    """The train reply's line at the population cap, or None below it."""
+    if not cap or pop is None or pop < cap:
+        return None
+    if game_max is not None and cap >= game_max:
+        return ("  at the population cap (%d of %d), the game's population limit: nothing more trains; "
+                'the order stays queued' % (pop, cap))
+    return ('  at the population cap (%d of %d): nothing trains until it rises (Military research at the Library); '
+            'the order stays queued' % (pop, cap))
+
+
 UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
 GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
 KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
@@ -1554,6 +1570,10 @@ class PlayOps:
             outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
                 'accepted' if r.get('accepted') else r.get('refused'), r.get('grew')) for _j, r in results)
         lines.append(outcome)
+        if jobs[0]['verb'] == 'train':
+            cap = self._cap_line(g, me)
+            if cap:
+                lines.append(cap)
         if st.get('paused'):
             lines.append('  (the game is paused: the command ran; the units act after resume)')
         if wait:
@@ -1569,6 +1589,26 @@ class PlayOps:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
+
+    def _cap_line(self, g, me):
+        """After a train order: at the population cap the queue takes the order and trains nothing (Atlas players.html
+        #pop-warnings), so say it. The game's limit: pop_limits (an Array at 0x00E80030 - 0x10, 0x58-byte entries,
+        +0x3C the number) at GameInfo::pop_limit (game+0x31), as Build::do_queue reads it."""
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            raw = g.read(live(LEADERS_VA + (me - 1) * LEADER_BYTES) + LEAD_POP_CAP, LEAD_POP + 4 - LEAD_POP_CAP)
+            cap = struct.unpack_from('<i', raw, 0)[0]
+            pop = struct.unpack_from('<i', raw, LEAD_POP - LEAD_POP_CAP)[0]
+        except Exception:
+            return None
+        game_max = None
+        try:
+            idx = g.read(live(g.sym.addr('?game@@3VGame@@A')) + POP_LIMIT_INDEX, 1)[0]
+            arr = struct.unpack('<I', g.read(live(POP_LIMITS_DATA), 4))[0]
+            game_max = struct.unpack('<i', g.read(arr + idx * POP_LIMIT_BYTES + POP_LIMIT_VALUE, 4))[0]
+        except Exception:
+            pass
+        return cap_line(pop, cap, game_max)
 
     # -- what your buildings can queue now (the 'can' job, agent.js section Orders) -----------------------------------
     def _queue_name(self, g, t, kind):
