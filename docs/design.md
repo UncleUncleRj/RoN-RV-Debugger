@@ -259,6 +259,19 @@ goes back to the old viewer's Talk to Agent and feed.
   - A button maximizes the panel over the whole game column, and the same button restores it.
   - In setup the panel stands on the right, where the installer runs, as before. In theater mode it
     takes the old Game output place, beside Talk to Agent and the feed.
+- **The window is filled, whatever its shape** (owner, 2026-12-02). One layout pass shares the room,
+  so the 16:9 picture meets its box on every side:
+  - the side (Talk to Agent, Agent actions) takes the width the picture cannot use. A wide window
+    widens it. A tall one narrows it, down to a quarter of the window (320 to 420 px), so the picture
+    grows. Dragging the splitter sets a floor: the side never goes narrower, and still widens rather
+    than leave bars. A double-click on the splitter goes back to fitting.
+  - height still left over goes to the open panel, or to the Players strip when the panel is collapsed.
+  - a wide window, where a picture as tall as the column still leaves the side 420 px (two seats),
+    moves the Players strip under Agent actions. The picture then takes the column's whole height, and
+    Talk to Agent stays at the top of the side.
+  - where bars remain (theater mode, full screen, a game column at its narrowest), the well behind the
+    picture is dressed rather than black: the picture's own colours, sampled small and blurred, under a
+    faint chart graticule.
 - **A running session is never fully hidden.** The panel collapses to its tab strip, which keeps the
   agent's state (working, waiting for you, idle). It starts collapsed at every program start (owner,
   2026-12-01); within a run it stays as the person leaves it. When Claude Code waits for the person (a

@@ -31,6 +31,10 @@ const SIDE_MIN = 320;          // the agent's side (Talk to Agent and its action
 const GAME_MIN = 440;          // and the game column this one
 const PANEL_MIN = 150;         // the open panel keeps this height
 const PIC_MIN = 220;           // and leaves the picture this much above it, besides the Players strip
+const WIDE_SIDE = 420;         // a window this much wider than its full-height picture (two seats of the Players
+                               // strip) moves the players to the side
+const SIDE_ROOM = 300;         // and only when the side keeps this height for Talk to Agent and its actions
+const SIDE_FIT = 420;          // the most a tall window keeps for the side before the picture grows
 // what each tab is for, in the panel's head
 const ABOUT = {
   claude: 'Watch the agent work, answer its questions, or type to it directly.',
@@ -48,7 +52,7 @@ export function startAgent({initial, viewer, onClaude}) {
     chip: $('agentChip'), chipLamp: $('chipLamp'), chipText: $('chipText'),
     banner: $('agentBanner'), bannerTitle: $('agentBannerTitle'), bannerMsg: $('agentBannerMsg'),
     bannerOpen: $('agentBannerOpen'), trust: $('agentTrust'),
-    splitter: $('splitter'), desk: $('desk'), players: $('players'),
+    splitter: $('splitter'), desk: $('desk'), players: $('players'), game: $('game'), side: $('side'),
   };
   const A = {
     s: normal(initial), wait: null, lastOut: 0, output: false, needInstall: false, busy: false, inSetup: false,
@@ -352,6 +356,7 @@ export function startAgent({initial, viewer, onClaude}) {
     el.toggle.setAttribute('aria-expanded', on ? 'false' : 'true');
     el.toggle.setAttribute('aria-label', on ? 'Open the panel' : 'Collapse the panel');
     if (save) keepCollapsed = on;
+    queueDesk();
     queueFit();
     viewer.relayout();
     render();
@@ -391,6 +396,7 @@ export function startAgent({initial, viewer, onClaude}) {
     el.max.setAttribute('aria-pressed', on ? 'true' : 'false');
     el.max.title = el.max.ariaLabel = on ? 'Restore the panel' : 'Maximize the panel';
     if (on && el.pane.dataset.collapsed) setCollapsed(false);
+    queueDesk();
     queueFit();
     viewer.relayout();
   }
@@ -448,19 +454,77 @@ export function startAgent({initial, viewer, onClaude}) {
     render();
   }
 
-  // ---- the panel's height, from its top edge, kept in the prefs (0: a share of the window) ------------------------
+  // ---- the desk fills the window ------------------------------------------------------------------------------
+  // The picture is 16:9 and meets its column on every side: no bars beside it, no empty band under the players.
+  // One pass shares the room. The open panel keeps the height the person chose (0: a share of the window). The
+  // side then takes the width the picture cannot use: a wide window widens it, a tall one narrows it (down to a
+  // quarter of the window, at least SIDE_MIN) so the picture grows. A width the person set with the splitter is a floor: the side never goes
+  // narrower, and grows past it rather than leave bars. Height still left over goes to the open panel; with the
+  // panel collapsed, the Players strip takes it (styles.css). Both kept in the prefs: panelHeight, sideFloor.
+  // A wide window (the side would keep WIDE_SIDE beside a picture as tall as the column) moves the Players strip
+  // under Agent actions, so the picture takes the column's whole height; Talk to Agent stays where it is.
+  const PANE_AR = 16 / 9;
+  const NARROW = window.matchMedia('(max-width: 900px)');
+  // the desk's own layout: not setup, the maximized panel, theater, full screen or the one-column page
+  const deskFits = () => !A.inSetup && !el.desk.dataset.panelMax && !viewer.isImmersive() && !NARROW.matches;
   const defaultHeight = () => Math.round(Math.max(PANEL_MIN, el.desk.clientHeight * 0.4));
-  const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - el.players.offsetHeight);
-  let height = Number(prefs.get('panelHeight', 0)) || 0;
-  function applyHeight(h, save) {
-    if (h !== undefined) height = Math.round(h);
-    const shown = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
-    el.desk.style.setProperty('--panel-h', shown + 'px');
+  const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - viewer.rosterHeight());
+  const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
+  let height = Number(prefs.get('panelHeight', 0)) || 0;   // 0: a share of the window
+  let floor = Number(prefs.get('sideFloor', 0)) || 0;      // 0: the side fits the picture alone
+  const D = {panel: 0, side: 0};                            // what the last pass showed
+  function layoutDesk() {
+    const open = !el.pane.dataset.collapsed;
+    const chosen = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
+    const deskW = el.desk.clientWidth, deskH = el.desk.clientHeight, split = el.splitter.offsetWidth;
+    const above = Math.max(0, deskH - (open ? chosen : el.pane.offsetHeight));   // the room above the panel
+    const wideSide = deskW - split - Math.floor(above * PANE_AR);
+    const wide = deskFits() && wideSide >= Math.max(WIDE_SIDE, floor) &&
+      deskH >= viewer.rosterHeight() + SIDE_ROOM;
+    if (wide !== (el.players.parentElement === el.side)) {
+      if (wide) el.side.append(el.players); else el.game.append(el.players);
+      if (wide) el.desk.dataset.wide = '1'; else delete el.desk.dataset.wide;
+      viewer.relayout();
+    }
+    const roster = wide ? 0 : viewer.rosterHeight();
+    // the width the picture takes with all the height between the panel and the players
+    const picW = Math.floor(Math.max(0, above - roster) * PANE_AR);
+    // fitting alone, the side keeps a quarter of the window (SIDE_MIN to SIDE_FIT): a few percent more picture is
+    // not worth a cramped list of actions
+    const least = floor || Math.max(SIDE_MIN, Math.min(SIDE_FIT, deskW * 0.25));
+    const side = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), Math.max(least, deskW - split - picW))));
+    let panel = chosen;
+    if (open && deskFits()) panel = Math.max(chosen, Math.floor(deskH - roster - (deskW - split - side) / PANE_AR));
+    D.panel = panel; D.side = side;
+    el.desk.style.setProperty('--panel-h', panel + 'px');
+    el.desk.style.setProperty('--side-w', side + 'px');
     el.sash.setAttribute('aria-valuemin', String(PANEL_MIN));
     el.sash.setAttribute('aria-valuemax', String(Math.round(maxHeight())));
-    el.sash.setAttribute('aria-valuenow', String(shown));
-    if (save) { height = height ? shown : 0; prefs.set('panelHeight', height); }
+    el.sash.setAttribute('aria-valuenow', String(panel));
+    el.splitter.setAttribute('aria-valuemin', String(SIDE_MIN));
+    el.splitter.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
+    el.splitter.setAttribute('aria-valuenow', String(side));
   }
+  let deskQueued = 0;
+  function queueDesk() {
+    if (deskQueued) return;
+    deskQueued = requestAnimationFrame(() => { deskQueued = 0; layoutDesk(); });
+  }
+  function applyHeight(h, save) {
+    if (h !== undefined) height = Math.round(h);
+    layoutDesk();
+    if (save) {
+      if (height) height = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height)));
+      prefs.set('panelHeight', height);
+    }
+  }
+  function applyWidth(w, save) {
+    if (w !== undefined) floor = w ? Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), w))) : 0;
+    layoutDesk();
+    if (save) prefs.set('sideFloor', floor);
+  }
+
+  // the panel's top edge: drag it, or focus it and use the arrow keys; a double click gives the window's share back
   el.sash.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -482,7 +546,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.sash.addEventListener('dblclick', () => applyHeight(0, true));
   el.sash.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 96 : 32;
-    const now = Number(el.sash.getAttribute('aria-valuenow')) || defaultHeight();
+    const now = D.panel || defaultHeight();
     let h = null;
     if (e.key === 'ArrowUp') h = now + step;            // the panel grows upwards
     else if (e.key === 'ArrowDown') h = now - step;
@@ -493,24 +557,9 @@ export function startAgent({initial, viewer, onClaude}) {
     e.preventDefault();
     applyHeight(h, true);
   });
-  const heightObserver = new ResizeObserver(() => applyHeight(undefined, false));
-  heightObserver.observe(el.desk);
-  heightObserver.observe(el.players);             // Hide and Show on the Players strip change the room
 
-  // ---- the agent's side: its width, from the splitter, kept in the prefs ------------------------------------------
-  // (Talk to Agent and its actions only, since Claude Code moved into the panel: narrower than the old pane's side)
-  const defaultWidth = () => Math.round(Math.min(520, Math.max(360, window.innerWidth * 0.28)));
-  const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
-  let width = Number(prefs.get('sideWidth', 0)) || defaultWidth();
-  function applyWidth(w, save) {
-    width = Math.round(w);
-    const shown = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), width)));
-    el.desk.style.setProperty('--side-w', shown + 'px');
-    el.splitter.setAttribute('aria-valuemin', String(SIDE_MIN));
-    el.splitter.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
-    el.splitter.setAttribute('aria-valuenow', String(shown));
-    if (save) prefs.set('sideWidth', shown);
-  }
+  // the splitter between the game column and the side: drag it for a wider side (a floor; it widens by itself
+  // in a wide window), or use the arrow keys; a double click or Enter goes back to fitting the picture
   el.splitter.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -523,28 +572,31 @@ export function startAgent({initial, viewer, onClaude}) {
       el.splitter.removeEventListener('pointermove', move);
       el.splitter.removeEventListener('pointerup', up);
       el.splitter.removeEventListener('pointercancel', up);
-      applyWidth(width, true);
+      applyWidth(undefined, true);
     };
     el.splitter.addEventListener('pointermove', move);
     el.splitter.addEventListener('pointerup', up);
     el.splitter.addEventListener('pointercancel', up);
   });
-  el.splitter.addEventListener('dblclick', () => applyWidth(defaultWidth(), true));
+  el.splitter.addEventListener('dblclick', () => applyWidth(0, true));
   el.splitter.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 96 : 24;
-    const now = Number(el.splitter.getAttribute('aria-valuenow')) || width;
+    const now = D.side || SIDE_MIN;
     let w = null;
     if (e.key === 'ArrowLeft') w = now + step;          // the side grows to the left
-    else if (e.key === 'ArrowRight') w = now - step;
+    else if (e.key === 'ArrowRight') w = Math.max(SIDE_MIN, now - step);
     else if (e.key === 'Home') w = maxWidth();
     else if (e.key === 'End') w = SIDE_MIN;
-    else if (e.key === 'Enter') w = defaultWidth();
+    else if (e.key === 'Enter') w = 0;
     if (w === null) return;
     e.preventDefault();
     applyWidth(w, true);
   });
-  window.addEventListener('resize', () => applyWidth(width, false));
-  applyWidth(width, false);
+  const deskObserver = new ResizeObserver(queueDesk);
+  deskObserver.observe(el.desk);
+  deskObserver.observe(el.players);               // Hide and Show on the Players strip change the room
+  NARROW.addEventListener('change', queueDesk);
+  layoutDesk();
 
   // ---- start, resume, restart, stop, install ---------------------------------------------------------------
   async function start(resume, quiet) {
@@ -659,7 +711,7 @@ export function startAgent({initial, viewer, onClaude}) {
     helloSeen,
     setState,
     onAgentEvent,
-    onLayout: () => { renderImmersive(); queueFit(); },
+    onLayout: () => { renderImmersive(); queueDesk(); queueFit(); },
     state: () => A.s,
     install,
     // app.js: the setup screen is shown (on) or the game is (off)
@@ -668,6 +720,7 @@ export function startAgent({initial, viewer, onClaude}) {
       A.inSetup = !!on;
       if (on) { setMax(false); setTab('claude', false); setCollapsed(false, false); }
       else { setTab(prefs.get('panelTab', 'claude'), false); setCollapsed(keepCollapsed, false); }
+      queueDesk();
       render();
     },
     // a new game from the window starts the agent too when it isn't running (the setting is checked by app.js)
