@@ -202,6 +202,7 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 | Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
 | In sight limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
 | Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
+| Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
 | `can` | `PlayOps.op_can`, `orders.WHY` and the cost helpers | the `can` job (`canQuery`, in the Orders section) |
 | Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
 

@@ -56,6 +56,9 @@ while a match or the setup screen exists.
   building's owner with `console+0x298`), so what passes is what that player's screen shows.
 - Chat lines also land in `add_message`; those are taken from the chat hooks (below) and the copy from the
   log is dropped (the hook knows it runs inside the chat path).
+- Built: only the `do_notice` form with a texture is hooked (the other form and the clocks call it); the match
+  chat hook is `Leader::receive_chat` (once per recipient leader; only the local player's, not its own lines),
+  with `process_chat`'s recipient bits.
 
 **Chat capture.**
 - Match: `CommandPackage::process_chat` 0x009454F0 (every machine runs it; sender, audience, text; a line
@@ -82,6 +85,9 @@ while a match or the setup screen exists.
 - LMH: the hands: the chat hotkey from `keys`, `type`, Enter (what a person does); the existing rule against
   typing in the last seconds of the countdown applies.
 - 128 characters per line, as the chat box allows; longer text is refused with the limit.
+- Built: `String(wchar_t const*)` only borrows its text, and a borrowed String given to `issue_chat` reached the
+  package with its first 8 bytes and last character overwritten (live); the job hands it an owned copy made by
+  `String::dup_string`, as `NetPlayer::get_name` makes its result.
 
 **Order reply at the cap.** `train` checks `LeaderData::check_population` (as `Build::do_queue` does) and, at
 the cap, sends anyway but answers `sent, but at the population cap (N of N): nothing trains until it rises

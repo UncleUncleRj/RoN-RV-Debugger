@@ -28,7 +28,8 @@ Tool calls below are written as `tool(argument=value)`.
 - Wire: `order`, `army`, `events`, `camera`, `pause`, `resume`, `step`; `state`, `units`, `seen`, `tile` filtered on In sight; the raw engine tools limited on In sight.
 - LMH + In sight: only the screen (`look`, `panel`, `modal`, `keys`, `screenshot`) and the hands (`click`, `move`, `drag`, `wheel`, `key`, `type`); move the view with the minimap or the arrow keys, pause with the pause hotkey.
 - LMH + Engine: the hands to act; `events`, the reads and the raw engine tools give the whole picture.
-- `wait`, `status`, `inbox`, `reply` and the lookups (`atlas`, `sym`, `members`, `find_class`) work under every switch, and so does everything at the menus.
+- `wait`, `status`, `inbox`, `reply`, `chat`, `notices` and the lookups (`atlas`, `sym`, `members`, `find_class`) work under every switch, and so does everything at the menus.
+- `GAME NOTICE: ...` at the top of a reply is what the game just showed the player (a red warning, the log, a centre notice): act on it before the next order, never repeat an order the game is warning about. `CHAT FROM ...` is another player: answer with `chat`.
 - A refusal names its switch (`refused by Sight: ...`, `refused by Play-by-LMH ...`). Take it as the answer: never work around it with another tool, a stop or restart, or the window's routes. If you need more, ask the person to flip the switch. (rule from RoN-RV-Debugger)
 
 ## Play at once (rules from the rondbg skill)

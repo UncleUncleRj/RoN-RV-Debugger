@@ -132,6 +132,26 @@ class DaemonTest(unittest.TestCase):
         d._on_gametext({'kind': 'chat', 'text': 'go', 'room': 'setup', 'name': 'Bob'})
         self.assertEqual(message_lines(d.inbox.take()), ['CHAT FROM Bob (setup room): go'])
 
+    def _keys(self, playing):
+        from unittest import mock
+        d = self.d
+        calls = []
+        d.play_mode = 'lmh'
+        with mock.patch.object(type(d), '_game', lambda self: object()),                 mock.patch.object(type(d), '_in_match', lambda self: {'playing': True} if playing else None),                 mock.patch.object(type(d), '_frame_now', lambda self: 5),                 mock.patch.object(type(d), 'op_key', lambda self, **k: calls.append(('key', k))),                 mock.patch.object(type(d), 'op_type', lambda self, text: calls.append(('type', text))):
+            res = d.op_chat(';hello', to='allies')
+        return res, calls
+
+    def test_lmh_chat_is_the_hotkey_the_text_and_enter(self):
+        res, calls = self._keys(True)
+        self.assertEqual(res['how'], 'keys')
+        self.assertEqual(calls, [('key', {'command': 'CHAT_ALLIES'}), ('type', ' ;hello'), ('key', {'key': 'Enter'})])
+
+    def test_setup_room_chat_is_typed_and_its_echo_kept_out(self):
+        res, calls = self._keys(False)
+        self.assertEqual(calls, [('type', ' ;hello'), ('key', {'key': 'Enter'})])
+        self.d._on_gametext({'kind': 'chat', 'text': ';hello', 'room': 'setup', 'name': 'Me'})
+        self.assertEqual(self.d.inbox.take(), [])
+
     def test_chat_refusals_before_the_game(self):
         for args in ({'text': ''}, {'text': 'x' * 129}, {'text': 'hi', 'to': 'bob'}):
             rep = self.d.handle({'op': 'chat', 'args': args})

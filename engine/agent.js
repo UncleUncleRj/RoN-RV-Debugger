@@ -2095,13 +2095,22 @@ function chatRun(a) {
   if (orderFn(va(a.check_accept), 'int', ['pointer'])(cm) === 0) { out.refused = 'not_accepted'; return out; }
   const size = va(a.package_size);
   const before = size.readS16();
+  // String(wchar_t const*) only borrows the text (it stores the pointer, +0xA = 1), and a borrowed String handed to
+  // issue_chat arrived in the package with its first 8 bytes and last character overwritten (live, 2026-12-02): the
+  // chat box hands it a String that owns its text. So: borrow ours (kept alive), dup_string it into a String of the
+  // game's own heap (as NetPlayer::get_name makes its result), pass that, and close both.
+  const w = Memory.allocUtf16String(a.text);
+  const b = Memory.alloc(0x40);
   const s = Memory.alloc(0x40);
-  new NativeFunction(va(a.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(s, Memory.allocUtf16String(a.text));
+  new NativeFunction(va(a.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(b, w);
+  new NativeFunction(va(a.string_default), 'pointer', ['pointer'], 'thiscall')(s);
+  new NativeFunction(va(a.string_dup), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(b, s, 0, -1);
   try {
     new NativeFunction(va(a.issue_chat), 'void', ['pointer', 'pointer', 'int'], 'thiscall')(
       va(a.leaders_va + a.who * a.leader_bytes), s, a.mode);
   } finally {
     F.dtor(s);
+    F.dtor(b);
   }
   out.grew = size.readS16() - before;
   out.sent = out.grew > 0;

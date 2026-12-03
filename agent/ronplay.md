@@ -26,6 +26,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 
 ## wire (Play-by-Wire: orders and events, few pictures)
 - the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
+- ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order; POPULATION LIMIT REACHED -> stop training, research Military at the Library (or build), the queued orders wait
 - ids: own units and buildings -> `units` (units grouped by type; your buildings with `#id`, tile and queue); other players' -> `seen`
 - what a building can train or research now -> `can --ids 2000 2003` (each type with its cost, yes or why not); the names it prints are what `order train/research --type` takes; never guess a tech name
 - Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile)

@@ -28,7 +28,9 @@ SYMBOLS = {
     'setup_add_chat': '?add_chat@SetupWin@@QAEXABVString@@0PBVNetPlayer@@@Z',
     'netplayer_name': '?get_name@NetPlayer@@QBE?AVString@@XZ',
     'issue_chat': '?issue_chat@LeaderOut@@QBEXABVString@@H@Z',
-    'string_wctor': '??0String@@QAE@PB_W@Z',
+    'string_wctor': '??0String@@QAE@PB_W@Z',        # borrows the text (String +0xA = 1)
+    'string_default': '??0String@@QAE@XZ',
+    'string_dup': '?dup_string@String@@QBEXPAV1@HH@Z',   # an owned copy, as NetPlayer::get_name makes its result
 }
 # Fixed facts the hooks use (Atlas hud.html#message-entries, online.html#match-chat, players.html#local-player).
 MSGWIN_TELL = 0x604             # MessageWin::tell: every add does nothing while it is 0

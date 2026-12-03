@@ -973,7 +973,9 @@ class Daemon(PlayOps):
                                  'package_size': orders.PACKAGE_SIZE, 'leaders_va': gametext.LEADERS_VA,
                                  'leader_bytes': gametext.LEADER_BYTES,
                                  'issue_chat': g.sym.addr(gametext.SYMBOLS['issue_chat']),
-                                 'string_wctor': g.sym.addr(gametext.SYMBOLS['string_wctor'])}, 5000) or {}
+                                 'string_wctor': g.sym.addr(gametext.SYMBOLS['string_wctor']),
+                                 'string_default': g.sym.addr(gametext.SYMBOLS['string_default']),
+                                 'string_dup': g.sym.addr(gametext.SYMBOLS['string_dup'])}, 5000) or {}
             if not res.get('sent'):
                 why = {'not_accepted': 'the game takes no commands now (a replay, or not playing)',
                        'not_sent': 'the game did not send it (its flood check: wait a few seconds; or a chat '
