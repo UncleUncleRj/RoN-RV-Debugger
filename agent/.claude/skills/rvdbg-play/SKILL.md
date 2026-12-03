@@ -39,7 +39,7 @@ Tool calls below are written as `tool(argument=value)`.
 ## Play-by-Wire: orders and events
 Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; look only to check something or when the person asks.
 1. `events(wait=5)`: what happened since the last call, one line each (under attack, unit trained, building finished, research done, age reached, citizen idle, unit lost or killed, spotted, city captured or lost, resources low or at the cap). Each event is handed out once.
-2. Read what the decision needs: `state` (treasury, income, techs), `units` (your units by type with ids), `seen` (the other players' units and buildings with ids and tiles), `tile` (a tile, its objects with ids, `build=` placement).
+2. Read what the decision needs: `state` (treasury, income, techs), `units` (your units by type with ids, and your buildings with ids, tiles and queues), `can` (what each of your buildings can train or research now, with costs and why not), `seen` (the other players' units and buildings with ids and tiles), `tile` (a tile, its objects with ids, `build=` placement).
 3. Order, then back to 1. The reply says what was sent and what the engine did after the turn ran; "the engine: nothing ..." means the game dropped it.
 
 | Order | Call |
@@ -53,7 +53,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 | Rally point, garrison, eject | `order(verb="rally", ids=, x=, y=)`, `verb="garrison"` with `target`, `verb="eject"` |
 | Stance, halt, guard, repair | `verb="stance"` with `stance`, `verb="halt"`, `verb="guard"` / `verb="repair"` with `target` |
 
-- Ids come from `units`, `seen` and `tile` (your buildings: `tile` on one, or the events that name them). A target is an id of yours or `PLAYER:ID`. Unit types, buildings and techs go by the game's own names (as its buttons and tooltips show them); a refusal says when a name is unknown or not available yet.
+- Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building can train or research now: `can --ids <building ids>` (each unit type and tech with its cost, and yes or why not); train and research with the names `can` prints. Building types go by the game's own names (as its buttons and tooltips show them); a refusal says when a name is unknown or not available yet.
 - Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.
 - `army` with `who` (another seat's units) or `order="explore"` goes through script functions instead: Wire + Engine and single player only, and it marks the run altered.
 

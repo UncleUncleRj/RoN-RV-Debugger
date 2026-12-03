@@ -41,6 +41,11 @@ FN = {'researching': 0x006DB510,    # LeaderData::researching(TypeIndex, int, in
 PAY_FNS = (0x00667570,)             # TypeData::can_pay_cost(who, -1, -1, 1): the one implementation of vtable +0x84
 CAPTAIN_FNS = (0x00610AB0, 0x00472400)   # UnitData / ObjectData::get_captain: the implementations of vtable +0xE4
 SELF_FNS = (0x0041C000,)            # a building's vtable +0x3C (its BuildData *): mov eax, ecx; ret (returns this)
+MAKE_FNS = (0x0062DB10,)            # BuildData::can_make(TypeIndex, int): a building's vtable +0x198 (the menus' test)
+COST_FNS = (0x00664090,)            # TypeData::get_cost(r, who, -1, -1, 0, 1, -1): vtable +0x78, as can_pay_cost asks
+QUEUE_FAIL = 0x00CAB3A4             # BuildData::queue_fail: can_queue's reason (1 cannot make, 2 queue full, 5 pay)
+RES_LETTERS = ('f', 't', 'g', 'k', 'm', 'o')     # food timber wealth knowledge metal oil (Type::load_cost's letters)
+RES_NAMES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
 JOB = 'order'
 JOB_MS = 5000
 RETRY_S = 3.0                       # a package with no room is retried on the next passes for this long
@@ -100,6 +105,40 @@ REFUSED = {
     'dropped': 'the game kept the group but dropped the command (the package was full)',
     'size_mismatch': 'the package grew by a size no layout explains, so the order is not called sent',
 }
+
+
+# why a building cannot queue a type now (the read `can`), in the words the order refusals use
+WHY = {'avail': 'not available to you yet', 'researching': 'already researched or being researched',
+       'pay': 'too few resources', 'full': "the building's queue is full", 'here': 'not available here now',
+       'other': 'cannot be queued now'}
+
+
+def queue_why(it):
+    """One 'can' job item -> None (can be queued now) or the reason, checked in the order refusals check."""
+    if it.get('avail') != 4:
+        return WHY['avail']
+    if it.get('researching'):
+        return WHY['researching']
+    if it.get('pay') is False:
+        return WHY['pay']
+    if not it.get('can_queue'):
+        return {1: WHY['here'], 2: WHY['full'], 5: WHY['pay']}.get(it.get('queue_fail'), WHY['other'])
+    return None
+
+
+def cost_dict(cost):
+    """[6 amounts] -> {'food': 50, ...} without the zeros; None when not read."""
+    if not cost:
+        return None
+    return {RES_NAMES[i]: int(v) for i, v in enumerate(cost[:6]) if v}
+
+
+def cost_text(cost):
+    if cost is None:
+        return 'cost not read'
+    if not cost:
+        return 'free'
+    return ' '.join('%d%s' % (v, RES_LETTERS[RES_NAMES.index(k)]) for k, v in cost.items())
 
 
 def refusal(code, type_name=None, obj=None):

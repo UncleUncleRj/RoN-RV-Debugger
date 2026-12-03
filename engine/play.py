@@ -1015,6 +1015,19 @@ class PlayOps:
         (ScenarioFuncSet orders index their tables with who - 1)."""
         return self._seat(g)[1] + 1
 
+    def _own_buildings(self, g, me):
+        """Your (me, from 1) live buildings with their queue length ('queued')."""
+        import units
+        from paths import string_text
+        ctx = g.ctx()
+
+        def type_name(ptype):
+            try:
+                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+            except Exception:
+                return '?'
+        return units.player_buildings(g, me - 1, type_name, queue=True)
+
     def _buildings_of(self, g, who):
         """Player who's (from 1) live buildings, as _units_of gives the units."""
         import units
@@ -1080,8 +1093,13 @@ class PlayOps:
             if w == me:
                 mil = [u for u in us if u['military']]
                 data[w] = us
-                lines.append('player %d (you): %d units, %d military' % (w, len(us), len(mil)))
+                own = self._own_buildings(g, me)
+                lines.append('player %d (you): %d units, %d military; %d building%s' % (
+                    w, len(us), len(mil), len(own), '' if len(own) == 1 else 's'))
                 lines += units.group_lines(us, int(max))
+                if own:
+                    lines.append('your buildings (ids for order train / research / rally / eject and can):')
+                    lines += units.building_lines(own, int(max))
                 continue
             for u in us:
                 u['seen'] = bool(seen.get((w, u['id'])))
@@ -1098,7 +1116,10 @@ class PlayOps:
                 lines += [sight.ENGINE + ln for ln in units.group_lines(hidden, int(max))]
         if err:
             lines.append(sight.unreadable_line(err, filtered))
-        return {'units': data, 'me': me, 'lines': lines}
+        out = {'units': data, 'me': me, 'lines': lines}
+        if me in whos:
+            out['buildings'] = own
+        return out
 
     def op_seen(self, who=None, max=40):
         """The other players' units and buildings with their tiles: on In sight those your player sees now (units
@@ -1359,16 +1380,21 @@ class PlayOps:
         import orders
         return orders.GameWorld(self, g, me, insight)
 
+    def _type_count(self, g):
+        """How many types the game has (types+0x08, the count of the TypeIndex list); 0 when unreadable."""
+        import orders
+        try:
+            return struct.unpack('<i', g.read(orders.TYPES_REF - 0xC - 0x400000 + g.base, 4))[0]
+        except Exception:
+            return 0
+
     def order_type_index(self, g, name, kind):
         """A unit, building or tech type's index from its shown or internal name, or a number (TypeIndex)."""
         import orders
         ranges = {'unit': (orders.UNIT_FIRST, orders.UNIT_LAST), 'building': (orders.BUILD_FIRST, orders.BUILD_LAST)}
         s = str(name).strip()
         if kind == 'tech':
-            try:
-                count = struct.unpack('<i', g.read(orders.TYPES_REF - 0xC - 0x400000 + g.base, 4))[0]
-            except Exception:
-                count = 0
+            count = self._type_count(g)
             lo, hi = orders.BUILD_LAST + 1, max(orders.BUILD_LAST + 1, min(count, 2000) - 1)
         else:
             lo, hi = ranges[kind]
@@ -1497,12 +1523,82 @@ class PlayOps:
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
 
+    # -- what your buildings can queue now (the 'can' job, agent.js section Orders) -----------------------------------
+    def _queue_name(self, g, t, kind):
+        """t's name as order --type takes it back to the same index: the shown name, else the internal one, else
+        the index."""
+        for shown in (True, False):
+            n = self.type_name(g, t, shown=shown)
+            if not n:
+                continue
+            try:
+                if self.order_type_index(g, n, kind) == t:
+                    return n
+            except ValueError:
+                pass
+        return '0x%X' % t
+
+    def op_can(self, ids):
+        """What each of your buildings (ids as units lists them) can queue now: unit types and techs, each with its
+        cost and yes, or why not (not available to you yet, already researched or being researched, too few
+        resources, the queue full), from the engine's own checks (BuildData::can_make for what the building makes,
+        then type_avail, researching, can_pay_cost, can_queue). Names as order train / research --type takes them.
+        Your own buildings only: any other id gets the same words as one that is not there."""
+        import orders
+        g = self._game()
+        me = self._me(g)
+        rs = orders.refs(ids, me)
+        if not rs:
+            raise ValueError('can: name your buildings by id (units lists them)')
+        own = {b['id']: b for b in self._own_buildings(g, me)}
+        for who, oid in rs:
+            if who != me or oid not in own:
+                raise ValueError(orders.HIDDEN % ('%d:%d' % (who, oid)))
+        count = self._type_count(g)
+        types = list(range(orders.UNIT_FIRST, orders.UNIT_LAST + 1)) + \
+            list(range(orders.BUILD_LAST + 1, max(orders.BUILD_LAST + 1, min(count, 2000))))
+        args = {'who': me - 1, 'ids': [oid for _w, oid in rs], 'types': types, 'tech_first': orders.BUILD_LAST + 1,
+                'objects_va': orders.OBJECTS_VA, 'building_first': orders.FIRST_BUILDING_ID,
+                'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
+                'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
+                'make_fns': list(orders.MAKE_FNS), 'cost_fns': list(orders.COST_FNS),
+                'fn': {k: orders.FN[k] for k in ('researching', 'type_avail', 'can_queue')}}
+        res = g.job('can', args, 15000)
+        lines, data = [], []
+        for rec in res.get('buildings') or []:
+            b = own.get(rec['id'], {})
+            if rec.get('error'):
+                lines.append('building #%d: %s' % (rec['id'], 'not there' if rec['error'] == 'missing' else
+                                                   'could not be checked (an unknown function in its place)'))
+                continue
+            items = []
+            for it in rec['items']:
+                kind = 'unit' if orders.UNIT_FIRST <= it['type'] <= orders.UNIT_LAST else 'tech'
+                why = orders.queue_why(it)
+                items.append({'type': it['type'], 'name': self._queue_name(g, it['type'], kind), 'kind': kind,
+                              'ok': why is None, 'why': why, 'cost': orders.cost_dict(it.get('cost'))})
+            items.sort(key=lambda i: (not i['ok'], i['kind'] != 'unit', i['name']))
+            data.append({'id': rec['id'], 'type': b.get('type'), 'queued': rec.get('queued'),
+                         'queue_max': rec.get('queue_max'), 'items': items})
+            lines.append('building #%d %s at (%d, %d), queue %s/%s: %d of %d can be queued now' % (
+                rec['id'], b.get('type', '?'), b.get('x', 0), b.get('y', 0), rec.get('queued'), rec.get('queue_max'),
+                len([i for i in items if i['ok']]), len(items)))
+            for i in items:
+                cost = orders.cost_text(i['cost'])
+                lines.append('  %s: %s' % (i['name'], 'yes, %s' % cost if i['ok'] else
+                                           'no, %s%s' % (i['why'], ' (%s)' % cost if i['why'] == orders.WHY['pay']
+                                                         else '')))
+            if not items:
+                lines.append('  nothing (this building queues nothing)')
+        return {'buildings': data, 'lines': lines}
+
     # -- the camera: where the user watching the viewer looks -------------------------------------------
     def op_camera(self, x=None, y=None, unit=None, who=None, follow=None, jump=False):
         """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
         seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
         the agent needs no picture for it. Through the script functions move_camera / jump_camera /
-        center_camera_on, which change only the view."""
+        center_camera_on, which change only the view. Only script army orders (army --who, army explore) start or
+        restart the follow; orders (order, army move / attack-to / patrol) never move the camera."""
         g = self._game()
         me = self._me(g) if who is None else int(who)
         lines = []
@@ -1511,7 +1607,7 @@ class PlayOps:
             if f in ('off', 'none', 'stop'):
                 self._follow = None
                 self._follow_auto = False
-                lines.append('camera follow off (army orders no longer start it; "camera --follow army" again)')
+                lines.append('camera follow off (script army orders no longer start it; "camera --follow army" again)')
             else:
                 self._follow_auto = True
                 if f in ('army', 'military', 'on'):
@@ -1523,9 +1619,9 @@ class PlayOps:
                 self._set_follow(me, ids)
                 lines.append('the camera follows %d unit(s) every %g s' % (len(ids), FOLLOW_S))
         if (unit is not None or x is not None) and follow is None and getattr(self, '_follow', None):
-            # looking somewhere on purpose: the follow pauses until the next army order (or --follow)
+            # looking somewhere on purpose: the follow pauses until the next script army order (or --follow)
             self._follow = None
-            lines.append('camera follow paused (the next army order, or --follow army, starts it again)')
+            lines.append('camera follow paused (the next script army order, or --follow army, starts it again)')
         if unit is not None:
             self.op_eval('center_camera_on(%d, %d)' % (me, int(unit)))
             lines.append('camera on unit %d of player %d' % (int(unit), me))

@@ -146,6 +146,8 @@ function runJob(j) {
       finish(j, seesQuery(a));                      // the Sight section at the end of this file
     } else if (j.kind === 'order') {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
+    } else if (j.kind === 'can') {
+      finish(j, canQuery(a));                       // the Orders section: what a building can queue now
     } else if (j.kind === 'read') {
       finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
     } else if (j.kind === 'write') {
@@ -1891,6 +1893,52 @@ function orderRun(a) {
   out.accepted = orderSizeVerdict(a, out.sent.length, out.grew) === 'accepted';
   if (!out.accepted) out.refused = orderSizeVerdict(a, out.sent.length, out.grew);
   out.ok = out.accepted;
+  return out;
+}
+// What a building of yours can queue now (the read `can`; Python: PlayOps.op_can). Only calls the engine's own
+// const checks, each when its slot holds the named function, and writes nothing but what can_queue itself writes
+// (BuildData::queue_fail, its reason scratch). Per building: BuildData::can_make(t, 1) (vtable +0x198, the test the
+// command buttons use: the building type makes t, and type_avail is not 0); then for each such type type_avail(t, 1)
+// (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1, 1), can_queue(t) with
+// queue_fail (1 cannot make here, 2 queue full, 5 cannot pay) and the cost: TypeData::get_cost(r, who, -1, -1, 0,
+// 1, -1) (vtable +0x78) per resource, as can_pay_cost asks it. A building that is not this leader's: 'missing'.
+function canQuery(a) {
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  const typeList = va(a.types_ref).readPointer();
+  const avail = orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int']);
+  const researching = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int']);
+  const canQueue = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
+  const qfail = va(a.queue_fail_va);
+  const out = {buildings: []};
+  for (const id of a.ids) {
+    const p = id >= a.building_first ? orderObject(a, a.who, id) : null;
+    if (p === null) { out.buildings.push({id: id, error: 'missing'}); continue; }
+    const b = orderBuildData(a, p);
+    const makeFn = p.readPointer().add(0x198).readPointer();
+    if (b === null || !orderNamed(makeFn, a.make_fns)) { out.buildings.push({id: id, error: 'unchecked'}); continue; }
+    const make = orderFn(makeFn, 'int', ['pointer', 'int', 'int']);
+    const rec = {id: id, queued: p.add(0x82).readU8(), queue_max: p.add(0x88).readS32(), items: []};
+    for (const t of a.types) {
+      const tp = typeList.add(4 * t).readPointer();
+      if (tp.isNull() || make(p, t, 1) === 0) continue;
+      const it = {type: t, avail: avail(leader, t, 1), researching: null, pay: null, cost: null};
+      if (t >= a.tech_first) it.researching = researching(leader, t, -1, 0, 0) !== 0;
+      const vt = tp.readPointer();
+      const payFn = vt.add(0x84).readPointer();
+      if (orderNamed(payFn, a.pay_fns)) {
+        it.pay = orderFn(payFn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(tp, a.who, -1, -1, 1) !== 0;
+      }
+      const costFn = vt.add(0x78).readPointer();
+      if (orderNamed(costFn, a.cost_fns)) {
+        const f = orderFn(costFn, 'int', ['pointer', 'int', 'int', 'int', 'int', 'int', 'int', 'int']);
+        it.cost = [0, 1, 2, 3, 4, 5].map((r) => f(tp, r, a.who, -1, -1, 0, 1, -1));
+      }
+      it.can_queue = canQueue(b, t) !== 0;
+      it.queue_fail = qfail.readS32();
+      rec.items.push(it);
+    }
+    out.buildings.push(rec);
+  }
   return out;
 }
 // ---- end of Orders

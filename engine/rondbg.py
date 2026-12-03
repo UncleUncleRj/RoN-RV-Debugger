@@ -191,6 +191,9 @@ def build_parser():
     a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
+    a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
+                   '2000,2001)')
     a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
                        '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
@@ -391,6 +394,8 @@ def to_request(ns):
         if ns.who is not None:
             args['who'] = ns.who
         return 'army', args, timeout + 60
+    if c == 'can':
+        return 'can', {'ids': _ids(ns.ids)}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
         for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):

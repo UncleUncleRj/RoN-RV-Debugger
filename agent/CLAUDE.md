@@ -35,7 +35,7 @@ Two switches in the window, the person's alone: **Play** (how you act) and **Sig
 | Play-by-Wire (orders) | `order` `army` `events`; reads filtered; raw tools limited | the same, whole: what In sight hides marked `[engine]` |
 | Play-by-LMH (mouse, hotkeys) | only the screen (`look` `panel` `modal` `keys`) and the hands | the hands; reads, `events`, raw tools whole |
 
-- In Wire play by `order` and `events`; read with `state`, `units`, `seen`, `tile`. Look only to check something or when the person asks.
+- In Wire play by `order` and `events`; read with `state`, `units`, `seen`, `tile`, `can`. Look only to check something or when the person asks.
 - LMH has no orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead.
 - Online with Wire or Engine on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
 
@@ -62,7 +62,7 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 | For | Tools |
 |---|---|
 | Is a game running | `status` |
-| Read the game (first) | `events` `state` `units` `seen` `tile` `panel` `modal` `keys` `log` `eval` |
+| Read the game (first) | `events` `state` `units` `can` `seen` `tile` `panel` `modal` `keys` `log` `eval` |
 | See it (last, small) | `look` |
 | Act by orders (Wire) | `order` `army` |
 | Act by hand | `click` `move` `drag` `wheel` `key` `type` |

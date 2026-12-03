@@ -118,12 +118,22 @@ TOOLS = [
                                           '(Americans to Germans).', default='Americans')})},
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
-                    'positions, ids and how many are hurt. enemies=true adds every other player. On In sight '
+                    'positions, ids and how many are hurt; for you also your buildings (type, id, tile, queue '
+                    'length): the ids order train / research / rally / eject and can take. enemies=true adds every '
+                    'other player (their buildings: seen). On In sight '
                     'another player\'s units only when your player sees them now; on Engine all of them: the seen '
                     'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
                     'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False)})},
+    {'name': 'can', 'op': 'can', 'timeout': DEFAULT_TIMEOUT,
+     'description': "What your buildings can queue now, without selecting them: for each building (ids from units) "
+                    "the unit types and techs it makes, each with its cost and yes, or why not (not available to you "
+                    "yet, already researched or being researched, too few resources, the building's queue full), "
+                    "from the game's own checks. Names exactly as order train / research --type takes them. Your "
+                    "own buildings only." + READS,
+     'inputSchema': _schema({'ids': _s('Your building ids, space-separated (as units lists them).')},
+                            required=['ids'])},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '

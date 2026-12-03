@@ -25,7 +25,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 
 ## wire (Play-by-Wire: orders and events, few pictures)
 - the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
-- ids: own units -> `units` (grouped by type); other players' -> `seen`; own buildings -> `tile X Y` on one (`#id`; its city line names the city's building id), or the `building finished` / `unit trained ... at building #id` events
+- ids: own units and buildings -> `units` (units grouped by type; your buildings with `#id`, tile and queue); other players' -> `seen`
+- what a building can train or research now -> `can --ids 2000 2003` (each type with its cost, yes or why not); the names it prints are what `order train/research --type` takes; never guess a tech name
 - Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile)
 - build -> `tile 40 52 --build Farm` first (the placement ghost's own check), then `order build 40 52 --ids 12 --type Farm`; a BLOCKED_... verdict -> another tile
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`

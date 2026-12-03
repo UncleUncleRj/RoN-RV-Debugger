@@ -14,6 +14,7 @@ FIRST_BUILDING_ID = 2000
 POS_XOR = 0x63637
 WORLD_PER_TILE = 192
 O_FLAGS, O_OWNER, O_X, O_Y, O_TYPE, O_HP, O_DAMAGE = 0x08, 0x09, 0x10, 0x14, 0x18, 0x20, 0x24
+O_QUEUED = 0x82                     # BuildData::queued: the length of a building's queue
 ORDERS = {'move': 'unit_move_order', 'attack-to': 'unit_attack_to_order', 'patrol': 'unit_patrol_order',
           'explore': 'unit_explore_order'}
 
@@ -31,10 +32,20 @@ def player_units(g, who, type_name, military_mask=None, mil_first=50):
     return _objects(g, who, 0x15C, 0, type_name, military_mask, mil_first)
 
 
-def player_buildings(g, who, type_name):
+def player_buildings(g, who, type_name, queue=False):
     """The same for player who's live buildings (cities and wonders too): ids 2000 to [objects + 0x184 + 4 who] - 1
-    (Atlas objects.html#object-table); military is False."""
-    return _objects(g, who, 0x184, FIRST_BUILDING_ID, type_name)
+    (Atlas objects.html#object-table); military is False. queue: also 'queued', the queue length
+    (BuildData::queued, +0x82): for your own buildings only (another player's queue is not shown to a player)."""
+    out = _objects(g, who, 0x184, FIRST_BUILDING_ID, type_name)
+    if queue:
+        objs = _u32(g.read(OBJECTS_REF - 0x400000 + g.base, 4))
+        arr = _u32(g.read(objs + 0x14 + 0x1C * who, 4))
+        for b in out:
+            try:
+                b['queued'] = g.read(_u32(g.read(arr + 4 * b['id'], 4)) + O_QUEUED, 1)[0]
+            except Exception:
+                b['queued'] = None
+    return out
 
 
 def _objects(g, who, end_off, first, type_name, military_mask=None, mil_first=50):
@@ -92,7 +103,8 @@ def building_lines(buildings, max_lines=40):
         by.setdefault(b['type'], []).append(b)
     lines = []
     for t, bs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        items = ', '.join('#%d at (%d, %d)%s' % (b['id'], b['x'], b['y'], ' hurt' if b['hp'] < b['max_hp'] else '')
+        items = ', '.join('#%d at (%d, %d)%s%s' % (b['id'], b['x'], b['y'], ' hurt' if b['hp'] < b['max_hp'] else '',
+                                                ', queue %d' % b['queued'] if b.get('queued') else '')
                           for b in bs[:6])
         lines.append('  %d %s: %s%s' % (len(bs), t, items, ' ...' if len(bs) > 6 else ''))
         if len(lines) >= max_lines:
