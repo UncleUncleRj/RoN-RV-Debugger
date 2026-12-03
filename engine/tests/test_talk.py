@@ -2,6 +2,7 @@
 key names, interface changes after input, zoom rectangles, the crop request."""
 import io
 import json
+import os
 import sys
 import threading
 import time
@@ -63,7 +64,10 @@ class DaemonTalkTest(unittest.TestCase):
         self.assertNotIn('messages', rep)               # the viewer's own request does not take it
         rep = d.handle({'op': 'status'})
         self.assertEqual(rep['messages'], ['MESSAGE FROM THE USER #1 (viewer): Build a church'])
-        # delivered once; until the agent replies, a reminder names it by number (not the text again)
+        # delivered once; until the agent replies, a reminder names it by number, with the text only the first time
+        # (a stopped background wait may have taken it and printed it to nobody)
+        self.assertEqual(d.handle({'op': 'status'})['messages'],
+                         ['Please respond to message #1 (reply --to 1)', 'Message #1 said: Build a church'])
         self.assertEqual(d.handle({'op': 'status'})['messages'], ['Please respond to message #1 (reply --to 1)'])
         self.assertNotIn('messages', d.handle({'op': 'reply', 'args': {'text': 'On it'}}))
         self.assertNotIn('messages', d.handle({'op': 'status'}))
@@ -100,6 +104,39 @@ class DaemonTalkTest(unittest.TestCase):
         self.assertEqual(len(d.inbox.pending()), 1)
         d.handle({'op': 'reply', 'args': {'text': 'Sending the Scout'}})
         self.assertEqual(d.inbox.pending(), [])
+
+    def test_a_wait_whose_shell_is_gone_takes_nothing(self):
+        import subprocess
+        import winproc
+        self.assertEqual(winproc.ancestors(os.getpid(), 1), [os.getppid()])
+        d = Daemon(sym=S, types=P)
+        shell = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        try:
+            threading.Timer(0.3, shell.kill).start()
+            threading.Timer(0.8, lambda: d.inbox.post('learn: queue buildings')).start()
+            t0 = time.time()
+            rep = d.handle({'op': 'inbox', 'args': {'wait': 10, 'watch': [shell.pid]}})
+            self.assertLess(time.time() - t0, 5)
+            self.assertEqual(rep['data']['messages'], [])
+        finally:
+            shell.kill()
+            shell.wait()
+        time.sleep(0.8)
+        self.assertEqual([m['text'] for m in d.inbox.unread()], ['learn: queue buildings'])     # still unread
+        # a live shell: the wait takes the message as before
+        rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [os.getpid()]}})
+        self.assertEqual(len(rep['data']['messages']), 1)
+        # a pid that is gone before the wait starts: nothing taken
+        d.inbox.post('second')
+        rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [shell.pid]}})
+        self.assertEqual(rep['data']['messages'], [])
+
+    def test_cli_wait_sends_its_shells(self):
+        ns = rondbg.build_parser().parse_args(['inbox', '--wait', '60'])
+        op, args, _ = rondbg.to_request(ns)
+        self.assertEqual(args['watch'][0], os.getppid())
+        ns = rondbg.build_parser().parse_args(['inbox'])
+        self.assertNotIn('watch', rondbg.to_request(ns)[1])
 
     def test_inbox_op_and_reply(self):
         d = Daemon(sym=S, types=P)

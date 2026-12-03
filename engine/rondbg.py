@@ -418,7 +418,13 @@ def to_request(ns):
     if c == 'step':
         return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
     if c == 'inbox':
-        return 'inbox', {'wait': ns.wait, 'peek': ns.peek}, ns.wait + 30
+        args = {'wait': ns.wait, 'peek': ns.peek}
+        if ns.wait and not ns.peek:
+            # the shells above this wait: the engine ends it, taking nothing, once one is gone (a stopped
+            # background command can lose its shell and leave this process running)
+            import winproc
+            args['watch'] = winproc.ancestors(os.getpid())
+        return 'inbox', args, ns.wait + 30
     if c == 'events':
         return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
     if c == 'reply':

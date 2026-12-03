@@ -237,7 +237,7 @@ class Daemon(PlayOps):
             # and what it read but has not answered comes back until it does (user, 2026-11-30)
             if op != 'reply':
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
-                lines += reminder_lines([m for m in self.inbox.pending() if m['id'] not in fresh])
+                lines += reminder_lines(self.inbox.remind(skip=fresh))
             if lines:
                 rep['messages'] = lines
         return rep
@@ -1075,13 +1075,21 @@ class Daemon(PlayOps):
         return {'events': picked, 'lines': head + lines, 'dropped': bool(lost) if insight else lost}
 
     # -- talking with the user --------------------------------------------------------------------
-    def op_inbox(self, wait=0, peek=False):
+    def op_inbox(self, wait=0, peek=False, watch=None):
         """Messages the user wrote in the viewer (and the buttons they pressed). wait: block up to that many
-        seconds for one, so `rondbg inbox --wait 3600` run in the background wakes the agent when they write."""
-        if peek:
-            msgs = self.inbox.unread()
-        else:
-            msgs = self.inbox.take(float(wait or 0), stop=lambda: self.exiting)
+        seconds for one, so `rondbg inbox --wait 3600` run in the background wakes the agent when they write.
+        watch: the waiting client's parent processes (rondbg.py sends them). Once one is gone the wait ends and
+        takes nothing: stopping a background command can kill its shell and leave this client running, which
+        would take the next message and print it to nobody."""
+        handles = winproc.watch(watch) if watch and wait and not peek else []
+        try:
+            if peek:
+                msgs = self.inbox.unread()
+            else:
+                msgs = self.inbox.take(float(wait or 0), stop=lambda: self.exiting,
+                                       abandon=(lambda: winproc.any_exited(handles)) if handles else None)
+        finally:
+            winproc.close(handles)
         self.last = time.time()
         if not msgs:
             return {'messages': [], 'lines': ['no messages from the user' + (' within %g s' % float(wait)

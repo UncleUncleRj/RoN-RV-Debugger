@@ -363,7 +363,7 @@ Documents\RoN-RV-Debugger\
   revived.md              RON Revived and loader debugging: logs, crash folder, settings, traps
   rvdbg.cmd               the engine CLI (for the background `inbox --wait`)
   .mcp.json               MCP server "rvdbg" -> the engine of this version
-  .claude\settings.json   allows the rvdbg tools and rvdbg.cmd; no auto mode
+  .claude\settings.json   allows the rvdbg tools, rvdbg.cmd and notebook/report edits
   .claude\skills\         play (from the rondbg skill), online, debug, report
   .claude\agents\         ron-player (long matches), ron-eyes (questions about the picture)
   reports\                bug reports the agent writes
@@ -388,7 +388,7 @@ Documents\RoN-RV-Debugger\
   instructions. That way the agent behaves the same on every PC. The launch:
   ```
   claude --setting-sources project,local --strict-mcp-config --mcp-config <home>\claude\mcp.json
-         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger"
+         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger" --permission-mode auto
          [--model <alias>] [--continue] "<first prompt>"
   env: CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, ENABLE_CLAUDEAI_MCP_SERVERS=false, RVDBG_STATE=<state>
   ```
@@ -641,8 +641,10 @@ Checked against Claude Code's docs on 2026-12-01:
   trusted. `--settings` and `--mcp-config` on the command line add rules and servers for the session.
 - **Permission rules:** `mcp__rvdbg__*` allows every tool of the server. `Bash(./rvdbg.cmd *)` and
   `PowerShell(./rvdbg.cmd *)` share one shape. Test the exact PowerShell form (`./` or `.\`) live.
-- **Auto mode** stays off with `permissions.disableAutoMode: "disable"`. `defaultMode` `auto` is
-  ignored in project settings.
+- **Auto mode** is on (owner, 2026-12-02, after a permission prompt on a `ronplay.md` edit stopped a match):
+  the launch passes `--permission-mode auto`, because `defaultMode` `auto` is ignored in project settings.
+  The allow rules (rvdbg tools, `rvdbg.cmd`, edits of `ronplay.md` and `reports\`) still cover the
+  usual calls where auto mode is not available.
 - **The CLI:** `claude "prompt"` starts an interactive session with a first prompt. `--continue`
   loads the most recent conversation in the folder. `--name`, `--model`, `--effort`,
   `--append-system-prompt`, `--setting-sources`, `--strict-mcp-config`, `--mcp-config` and

@@ -36,7 +36,7 @@ SEEDED = ('ronplay.md', 'reports/README.md')
 RENDERED = {'rvdbg.cmd': 'templates/rvdbg.cmd.tmpl', '.mcp.json': 'templates/mcp.json.tmpl'}
 SESSION_TEMPLATES = ('session-settings.json.tmpl', 'kickstart.txt', 'resume.txt')
 ALLOW = ('mcp__rvdbg__*', 'Bash(./rvdbg.cmd *)', 'PowerShell(./rvdbg.cmd *)', 'PowerShell(.\\rvdbg.cmd *)',
-         'Read(./**)', 'Glob', 'Grep')
+         'Read(./**)', 'Glob', 'Grep', 'Edit(./ronplay.md)', 'Edit(./reports/**)', 'Write(./reports/**)')
 RESUME = ('The program restarted this session: check `status`, re-arm `inbox --wait 3600` in the background, '
           'then carry on.')
 # Text that belongs to the developer's own workspace, never to a pack someone else gets.
@@ -262,7 +262,7 @@ class PackTest(unittest.TestCase):
         data = json.loads(render(read(TEMPLATES / 'session-settings.json.tmpl'), SAMPLE, json_escape=True))
         for rule in ALLOW:
             self.assertIn(rule, data['permissions']['allow'])
-        self.assertEqual(data['permissions']['disableAutoMode'], 'disable')
+        self.assertNotIn('disableAutoMode', data['permissions'])     # the session runs in auto mode
         entries = data['hooks']['Notification']
         self.assertEqual(len(entries), 1)
         self.assertEqual(len(entries[0]['hooks']), 1)
@@ -279,7 +279,7 @@ class PackTest(unittest.TestCase):
         data = json.loads(read(AGENT / '.claude' / 'settings.json'))
         for rule in ALLOW:
             self.assertIn(rule, data['permissions']['allow'])
-        self.assertEqual(data['permissions']['disableAutoMode'], 'disable')
+        self.assertNotIn('disableAutoMode', data['permissions'])     # the session runs in auto mode
         self.assertEqual(data['enabledMcpjsonServers'], ['rvdbg'])
 
     def test_kickstart_mentions_steps(self):
