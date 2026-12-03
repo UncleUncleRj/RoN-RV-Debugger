@@ -149,7 +149,8 @@ TOOLS = [
                     'low or at the cap. On In sight only your events and what your player saw of others; on Engine '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
                     'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH + In sight '
-                    'during a match (its hooks are off there). Script damage (damage_object) makes no event.',
+                    'during a match (its hooks are off there). Script damage (damage_object) goes through '
+                    'take_damage, so it should make under attack events (one live test saw none: unexplained).',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
                              'max': _i('Most lines (the newest are kept).', default=50)})},
     {'name': 'order', 'op': 'order', 'timeout': 60,

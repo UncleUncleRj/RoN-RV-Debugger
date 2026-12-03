@@ -22,7 +22,7 @@ Known gaps and bugs:
 - **No `rvdbg quick` CLI command**: Random Quick Match is reachable from MCP (`quick_match`) and the window only.
 - On In sight, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
 - On In sight, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
-- Script damage (`damage_object`) goes around `take_damage` and `die`: it makes no events.
+- **Re-probe: `damage_object` made no events in one live test though it calls `take_damage`** (`ScenarioFuncSet::damage_object` calls vtable +0x16C at `0x009F5C94`, `Object::take_damage` in all 13 vtables; the live "0 calls" was run 2026-12-02-009).
 - With the unit-ceiling plugin (ids past 32767, or past 2000 units) the events' fixed per-player arrays and the units/buildings split by id are wrong, as in `units.py`.
 
 Deferred minors (from the reviews):

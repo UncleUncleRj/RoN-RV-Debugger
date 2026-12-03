@@ -17,8 +17,8 @@ Hooks (stock VAs, rise_z.map names); every one reads only, copying the fields it
 - converted / captured: Unit::swap_team 0x006118D0, Build::swap_team 0x00628210 (object ECX, new owner arg 1,
   the new id the return)
 - city captured / lost: Cities::capture_city 0x00733380 (capturer arg 1, the city's index arg 2, old owner arg 3)
-Script damage (the scenario function damage_object) goes around Object::take_damage and Object::die (no call
-seen live), so it makes no events.
+Script damage (the scenario function damage_object) calls Object::take_damage (vtable +0x16C, at 0x009F5C94), so
+it should make "under attack" events; one live test saw none, which is unexplained (to be probed again).
 Polled (no cheap engine hook; in the agent, on the game thread, not when `events` is read):
 - spotted: another player's unit or building that comes into your sight (the objects' own is_seen tests, as
   sight.py asks them), at most once per object per 900 frames (60 s); players whose sight you share are left out;

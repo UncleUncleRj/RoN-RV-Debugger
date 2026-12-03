@@ -213,8 +213,9 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
   in, as input does today (`rules.order_wait_frames`).
 - Orders do not touch the person's selection, camera or interface mode.
 - `army` stays as a short form of `order` for the agent's own military (move, attack-to, patrol).
-  `army --who N` (another seat's units) and `explore` (no command code) remain script functions: Wire +
-  Engine only, single player only, and they mark the run altered as today. **Our call.**
+  `army --who N` (another seat's units) and `explore` (no command code) remain script functions: single
+  player only, and they mark the run altered as today; on In sight own units only (explore with your own
+  units, another seat refused), as the Sight table says. **Our call.**
 
 ## Information
 
