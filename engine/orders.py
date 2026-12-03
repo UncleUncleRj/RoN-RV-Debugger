@@ -44,6 +44,10 @@ SELF_FNS = (0x0041C000,)            # a building's vtable +0x3C (its BuildData *
 MAKE_FNS = (0x0062DB10,)            # BuildData::can_make(TypeIndex, int): a building's vtable +0x198 (the menus' test)
 COST_FNS = (0x00664090,)            # TypeData::get_cost(r, who, -1, -1, 0, 1, -1): vtable +0x78, as can_pay_cost asks
 QUEUE_FAIL = 0x00CAB3A4             # BuildData::queue_fail: can_queue's reason (1 cannot make, 2 queue full, 5 pay)
+CITY_FNS = (0x00472BC0,)            # BuildTypeData::is_city: a building type's vtable +0x64 (Options::picked_spot)
+AT_CITY_LIMIT = 0x006E0D30          # LeaderData::at_city_limit (thiscall on the leader): get_total_cities >= limit
+CITY_EXEMPT = 0x213                 # the Forbidden City: picked_spot skips the city limit for it
+STOCK_OFF, STOCK_KEY = 0x6EB8, 0x8221   # leader +0x6EB8 -> the stock, each word xor 0x8221 (as can_pay_cost reads it)
 RES_LETTERS = ('f', 't', 'g', 'k', 'm', 'o')     # food timber wealth knowledge metal oil (Type::load_cost's letters)
 RES_NAMES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
 JOB = 'order'
@@ -99,6 +103,8 @@ REFUSED = {
     'researching': '{t} is already researched or being researched',
     'can_queue': 'none of these buildings can queue {t} now (wrong building, queue full, or too few resources)',
     'full': 'building {o} is full: no room for more gatherers',
+    'city_limit': '{t}: you are at your city limit (LeaderData::at_city_limit), as the interface checks: Civic '
+                  'research (City State first) raises the limit',
     'no_type': 'type {t} does not exist',
     'unchecked': 'the check for {t} could not be made (an unknown function in its place), so nothing was sent',
     'package_full': 'this turn\'s command package stayed full (0x200 bytes) for %g s: try again' % RETRY_S,
@@ -141,8 +147,29 @@ def cost_text(cost):
     return ' '.join('%d%s' % (v, RES_LETTERS[RES_NAMES.index(k)]) for k, v in cost.items())
 
 
-def refusal(code, type_name=None, obj=None):
-    return 'refused: ' + REFUSED.get(code, 'the order job said %s' % code).format(t=type_name or '?', o=obj)
+def refusal(code, type_name=None, obj=None, res=None):
+    """One refusal line. res: the job's result; for 'pay' its cost and stock say what is short (unit and building
+    costs rise with how many you have, so a cost is never guessed from a list)."""
+    line = 'refused: ' + REFUSED.get(code, 'the order job said %s' % code).format(t=type_name or '?', o=obj)
+    if code == 'pay' and res:
+        line += pay_detail(res.get('cost'), res.get('stock'))
+    return line
+
+
+def pay_detail(cost, stock):
+    """': costs 135f, you have 120f (short 15f)' from the job's cost and stock (6 amounts each); '' when unread."""
+    if not cost:
+        return ''
+    need = [(i, int(v)) for i, v in enumerate(cost[:6]) if v]
+    if not need:
+        return ''
+    text = ': costs %s' % ' '.join('%d%s' % (v, RES_LETTERS[i]) for i, v in need)
+    if stock:
+        text += ', you have %s' % ' '.join('%d%s' % (int(stock[i]), RES_LETTERS[i]) for i, _v in need)
+        short = [(i, v - int(stock[i])) for i, v in need if int(stock[i]) < v]
+        if short:
+            text += ' (short %s)' % ' '.join('%d%s' % (d, RES_LETTERS[i]) for i, d in short)
+    return text
 
 
 def _ref(text, me):
@@ -240,7 +267,9 @@ def _stance(args):
 
 
 def _own_objects(verb, acts, me, args, world):
-    """The ids the order acts on, each checked: yours, there, and units or buildings as the verb takes."""
+    """The ids the order acts on, each checked: yours, and units or buildings as the verb takes. -> (ids, missing):
+    an id of yours that is not there (dead since the last read) is left out, as a selection loses a dead unit, and
+    named in the sent line; the order is refused only when none is left."""
     rs = refs(args.get('ids'), me)
     if not rs:
         raise ValueError('%s: name your %s by id (ids as units prints them)' % (
@@ -248,19 +277,24 @@ def _own_objects(verb, acts, me, args, world):
     for who, oid in rs:
         if who != me:
             raise ValueError('not your unit: %d:%d (orders move only your own units and buildings)' % (who, oid))
-    ids = []
+    ids, missing = [], []
     for _who, oid in rs:
         o = world.object(me, oid)
         if o is None:
-            raise ValueError('%s %d: not there (dead, or no such id of yours)' % (
-                'building' if oid >= FIRST_BUILDING_ID else 'unit', oid))
+            missing.append(oid)
+            continue
         if o.get('who', me) != me:
             raise ValueError('not your unit: %d (it belongs to player %s)' % (oid, o.get('who')))
         kind = o.get('kind') or ('building' if oid >= FIRST_BUILDING_ID else 'unit')
         if kind != acts:
             raise ValueError('%s takes %s; %d is a %s' % (verb, 'units' if acts == 'unit' else 'buildings', oid, kind))
         ids.append(oid)
-    return ids
+    if not ids:
+        oid = missing[0]
+        raise ValueError('%s %d: not there (dead, or no such id of yours)%s' % (
+            'building' if oid >= FIRST_BUILDING_ID else 'unit', oid,
+            '' if len(missing) == 1 else '; none of the %d ids is there' % len(missing)))
+    return ids, missing
 
 
 def plan(verb, me, args, world):
@@ -274,7 +308,7 @@ def plan(verb, me, args, world):
     spec = dict(SPECS[v])
     me = int(me)
     q = QUEUE_LAST if args.get('queue') else QUEUE_NEW
-    ids = _own_objects(v, spec['acts'], me, args, world)
+    ids, missing = _own_objects(v, spec['acts'], me, args, world)
     target = tile = t = obj = None
     checks = []
     if v == 'move':
@@ -329,7 +363,7 @@ def plan(verb, me, args, world):
                 world.type_name(t) or 'type 0x%X' % t, tile[0], tile[1], why))
         x, y = world_xy(*tile)
         values = [x, y, x, y, t, q]
-        checks = [{'check': 'avail', 'type': t}, {'check': 'pay', 'type': t}]
+        checks = [{'check': 'avail', 'type': t}, {'check': 'city', 'type': t}, {'check': 'pay', 'type': t}]
     elif v == 'train':
         t = _type(v, args, world, 'unit')
         n = int(args.get('count') or 1)
@@ -362,7 +396,8 @@ def plan(verb, me, args, world):
         budget = (3 + 2 * len(chunk) + 2 if group else 0) + spec['len'] + 2
         jobs.append({'verb': v, 'code': spec['code'], 'len': spec['len'], 'fn': spec['fn'], 'group': group,
                      'kind': spec['acts'], 'ids': chunk, 'args': list(values), 'checks': [dict(c) for c in checks],
-                     'target': target, 'tile': tile, 'type': t, 'object': obj, 'budget': budget})
+                     'target': target, 'tile': tile, 'type': t, 'object': obj, 'budget': budget,
+                     'missing': missing if not jobs else []})
     return jobs
 
 
@@ -375,7 +410,8 @@ def job_args(job, leader, mp=False):
              leader_bytes=LEADER_BYTES, types_ref=TYPES_REF, size_va=PACKAGE_SIZE, package_max=PACKAGE_MAX,
              command_manager=COMMAND_MANAGER, check_accept=CHECK_ACCEPT, group_vtable=GROUP_VTABLE,
              group_bytes=GROUP_BYTES, captain_fns=list(CAPTAIN_FNS), pay_fns=list(PAY_FNS), self_fns=list(SELF_FNS),
-             fn=dict(FN))
+             cost_fns=list(COST_FNS), city_fns=list(CITY_FNS), city_exempt=CITY_EXEMPT, stock_off=STOCK_OFF,
+             stock_key=STOCK_KEY, fn=dict(FN, at_city_limit=AT_CITY_LIMIT))
     return a
 
 
@@ -392,10 +428,17 @@ def sent_line(job, res, type_name=None):
     if job['type'] is not None:
         where += ' %s' % (type_name or 'type 0x%X' % job['type'])
     ids = res.get('sent') or ([job['object']] if job['object'] is not None else [])
-    dropped = res.get('dropped') or []
-    return '%s%s sent at frame %s: command 0x%02X, %s %s%s' % (
+    dropped = [list(d) for d in res.get('dropped') or []] + [[i, 'not there: dead'] for i in job.get('missing') or []]
+    # soldiers of a squad are ordered through its captain (add_group skips the others): say so, or the ids given
+    # and the ids sent look like a loss
+    squads = ''
+    folded = len(job['ids']) - len(ids) - len(res.get('dropped') or [])
+    if job['kind'] == 'unit' and job['group'] and folded > 0:
+        squads = ' (%d units in %d squads: the game orders a squad through its captain, the whole squad acts)' % (
+            len(job['ids']) - len(res.get('dropped') or []), len(ids))
+    return '%s%s sent at frame %s: command 0x%02X, %s %s%s%s' % (
         what, where, res.get('frame'), job['code'], 'buildings' if job['kind'] == 'building' else 'units',
-        ' '.join(str(i) for i in ids[:30]) + (' ...' if len(ids) > 30 else ''),
+        ' '.join(str(i) for i in ids[:30]) + (' ...' if len(ids) > 30 else ''), squads,
         '; left out: %s' % ', '.join('%s (%s)' % (d[0], d[1]) for d in dropped[:8]) if dropped else '')
 
 
@@ -431,14 +474,42 @@ def outcome_line(verb, reads):
     busy = [r for r in reads if r.get('orders')]
     if verb == 'halt':
         return 'the engine: %d of %d halted (no orders left)' % (len(reads) - len(busy), len(reads))
+
+    def kinds_of(rs):
+        kinds = {}
+        for r in rs:
+            k = (r.get('first') or '?') if r.get('orders') else 'idle'
+            kinds[k] = kinds.get(k, 0) + 1
+        return ', '.join('%s %d' % kv for kv in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    if any('was' in r for r in reads):
+        # read before and after: a unit took the order when its first order is a new one, or its list grew (a
+        # queued order); one still on the order it had (or idle) did not, whatever that order is
+        took = [r for r in reads if took_order(r)]
+        kept = [r for r in reads if not took_order(r)]
+        if not took:
+            return ('the engine: nothing: none of the %d took the order (the game dropped it: units that cannot do '
+                    'it, a site or target the command refused, or a limit); they still have: %s' % (
+                        len(reads), kinds_of(kept)))
+        line = 'the engine: %d of %d took the order (%s)' % (len(took), len(reads), kinds_of(took))
+        if kept:
+            line += '; %d did not (still: %s)' % (len(kept), kinds_of(kept))
+        return line
     if not busy:
         return ('the engine: nothing: none of the %d has an order now (the game dropped it: units that cannot do it, '
                 'or a target they cannot attack)' % len(reads))
-    kinds = {}
-    for r in busy:
-        kinds[r.get('first') or '?'] = kinds.get(r.get('first') or '?', 0) + 1
-    return 'the engine: %d of %d have an order now (%s)' % (len(busy), len(reads), ', '.join(
-        '%s %d' % kv for kv in sorted(kinds.items(), key=lambda kv: -kv[1])))
+    return 'the engine: %d of %d have an order now (%s)' % (len(busy), len(reads), kinds_of(busy))
+
+
+def took_order(r):
+    """A unit read before ('was': {'orders', 'ptr', 'first'}) and after the command: did it take the order? Yes when
+    its first order is another object or class (a freed order's address can be reused), or its list grew."""
+    was = r.get('was')
+    if not r.get('orders'):
+        return False
+    if not was or not was.get('orders'):
+        return True
+    return (r.get('ptr') != was.get('ptr') or ('first' in was and r.get('first') != was.get('first')) or
+            r['orders'] > was['orders'])
 
 
 class GameWorld:

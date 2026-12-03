@@ -216,8 +216,9 @@ TOOLS = [
                              'who': _i('Player number for build and the city (default yours).')})},
     {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
-                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). Script army orders (who, '
-                    'explore) start following the units they send; player orders (order, army) leave it alone. No '
+                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). Script army orders for another '
+                    'seat (who) start following the units they send; explore and player orders (order, army) leave '
+                    'it alone. No '
                     'picture needed.' + WIRE_ONLY,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'), 'unit': _i('Centre on this unit id.'),
                              'follow': _s('army (your military units), off, or space-separated unit ids.'),

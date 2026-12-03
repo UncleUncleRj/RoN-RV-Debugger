@@ -31,6 +31,7 @@ TECH_LINES, TECH_OFF, TECH_KEY = ('military', 'civic', 'commerce', 'science'), 0
 # (0x009E9EF0) counts them: the words at leader+0x5762 + 2i for 0x160 unit types, the i-th type being entry
 # 50 + i of the unit-type list ([[0x00C061FC] + 0x10]), skipping types whose category (TypeData::cat, +0x14) is 5.
 LEAD_FLAGS, LEAD_TRIBE, LEAD_CITIES, LEAD_COUNTS = 0x0, 0xC, 0x3F8, 0x5762
+LEAD_POP_CAP, LEAD_POP = 0x7E4, 0x940    # LeaderData::pop_cap, the population (plain ints; check_population)
 UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
 GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
 KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
@@ -1405,8 +1406,9 @@ class PlayOps:
             self._tl.orders_checked = False
         lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
             order, int(x), int(y), done, '; failed: ' + ', '.join(failed[:5]) if failed else '')]
-        if done and getattr(self, '_follow_auto', True):
-            # what was just sent is where the action is: the camera follows these units (camera --follow off)
+        if done and order != 'explore' and getattr(self, '_follow_auto', True):
+            # what was just sent is where the action is: the camera follows these units (camera --follow off); not
+            # a scout sent exploring, which the person does not want followed around the map
             self._set_follow(me, pick)
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
         return {'ordered': done, 'failed': failed, 'lines': lines}
@@ -1479,12 +1481,15 @@ class PlayOps:
                         out.append({'id': oid, 'queued_before': (before or {}).get(oid), 'queued': q})
                         continue
                     n, head = struct.unpack('<iI', g.read(p + 0xD8, 8))
-                    first = None
+                    first = order = None
                     if n > 0 and head:
                         order = struct.unpack('<I', g.read(head + 8, 4))[0]
                         vt = struct.unpack('<I', g.read(order, 4))[0] if order else 0
                         first = self.sym.vtable_class(to_va(vt, g.base)) if vt else None
-                    out.append({'id': oid, 'orders': max(n, 0), 'first': first})
+                    rec = {'id': oid, 'orders': max(n, 0), 'first': first, 'ptr': order}
+                    if before is not None and job['kind'] == 'unit':
+                        rec['was'] = before.get(oid)        # the same read before the command (took_order)
+                    out.append(rec)
                 except Exception:
                     continue
         return out
@@ -1511,6 +1516,11 @@ class PlayOps:
         before = {}
         if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
             before = {r['id']: r['queued'] for r in self._order_reads(g, me, jobs)}
+        elif jobs[0]['kind'] == 'unit' and jobs[0]['verb'] not in orders.NOT_READ_BACK:
+            # each unit's order list before: after the turn, a unit still on the same first order did not take it
+            # (a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before)
+            before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
+                      for r in self._order_reads(g, me, jobs)}
         tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
         lines, results = [], []
         for job in jobs:
@@ -1523,7 +1533,8 @@ class PlayOps:
             job['sent'] = res.get('sent') or []
             if not res.get('accepted'):
                 full = [c['target'] for c in job['checks'] if c['check'] == 'full']
-                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'])
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'],
+                                     res)
                 if not results:
                     raise RuntimeError(why)
                 lines.append('%s (the rest was sent: %d of %d commands)' % (why, len(results), len(jobs)))
@@ -1633,8 +1644,9 @@ class PlayOps:
         """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
         seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
         the agent needs no picture for it. Through the script functions move_camera / jump_camera /
-        center_camera_on, which change only the view. Only script army orders (army --who, army explore) start or
-        restart the follow; orders (order, army move / attack-to / patrol) never move the camera."""
+        center_camera_on, which change only the view. Only script army orders for another seat (army --who) start
+        or restart the follow (army explore does not); orders (order, army move / attack-to / patrol) never move
+        the camera."""
         g = self._game()
         me = self._me(g) if who is None else int(who)
         lines = []
@@ -1735,6 +1747,13 @@ class PlayOps:
                 p['cities'], 'city' if p['cities'] == 1 else 'cities',
                 '?' if p['military'] is None else p['military'], '' if p['military'] == 1 else 's',
                 ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
+            if p.get('pop_cap'):
+                # the population against its cap (LeaderData::check_population): at the cap a queue takes orders
+                # but trains nothing, which reads like "too few resources" without this line
+                lines.append(mark + '   population %d of %d%s' % (p['pop'], p['pop_cap'], (
+                    ': AT THE CAP, nothing more trains until it rises (Military research at the Library, '
+                    "up to the game's Population limit)"
+                    if p['pop'] >= p['pop_cap'] else '')))
             lines.append(mark + '   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
                                                  for k, v in p['treasury'].items()))
         try:
@@ -1809,6 +1828,11 @@ class PlayOps:
                 except MemoryError:
                     military = None
             tribe = u32(head, LEAD_TRIBE)
+            try:
+                pops = g.read(lead + LEAD_POP_CAP, LEAD_POP + 4 - LEAD_POP_CAP)
+                pop, pop_cap = s32(u32(pops, LEAD_POP - LEAD_POP_CAP)), s32(u32(pops, 0))
+            except MemoryError:
+                pop = pop_cap = None
             nations = cache['nations'] or []
             # leader record 0 is the game's (and the scripts') player 1: population(1) = its population
             out.append({'player': who + 1, 'leader': who, 'name': self._player_name(g, ctx, slots, who, cache),
@@ -1816,7 +1840,8 @@ class PlayOps:
                         'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
                         'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
                         'treasury': treasury, 'rate': rate,
-                        'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs})
+                        'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs,
+                        'pop': pop, 'pop_cap': pop_cap})
         return out
 
     def _military_types(self, g):

@@ -61,6 +61,10 @@ def match_memory():
     for i, v in enumerate((1, 2, 3, 0)):
         struct.pack_into('<I', blk, 0xE8 + 4 * i, v ^ TECH_KEY)
     m.put(0x100000, blk)
+    pops = bytearray(play.LEAD_POP + 4 - play.LEAD_POP_CAP)           # LeaderData::pop_cap 50, the population 48
+    struct.pack_into('<i', pops, 0, 50)
+    struct.pack_into('<i', pops, play.LEAD_POP - play.LEAD_POP_CAP, 48)
+    m.put(LEADERS_VA + play.LEAD_POP_CAP, pops)
     m.put(LEADERS_VA + play.LEADER_BYTES, bytes(LEAD_CITIES + 4))   # leader 1: flags 0
     # the unit-type list: entry 50 + i is type i of the military walk; type 0 is civilian (category 5)
     m.put(UNITTYPES_REF, struct.pack('<I', 0x200000))
@@ -92,6 +96,7 @@ class PlayersTest(unittest.TestCase):
         self.assertEqual((p['player'], p['nation'], p['human'], p['defeated'], p['age']),
                          (1, 'Chinese', True, False, 'Medieval'))
         self.assertEqual((p['cities'], p['military']), (3, 9))
+        self.assertEqual((p['pop'], p['pop_cap']), (48, 50))
         self.assertEqual(p['techs'], {'military': 1, 'civic': 2, 'commerce': 3, 'science': 0})
         self.assertEqual((p['treasury']['food'], p['treasury']['timber'], p['rate']['food']), (500, -3, 40))
         self.assertIsNone(p['name'])

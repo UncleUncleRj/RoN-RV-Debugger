@@ -54,7 +54,7 @@ Two switches in the window, the person's alone: **Play** (how you act) and **Sig
 12. Before calling anything a visual bug, `look` with zoom on it (the "black minimap" was the shroud). (rule from rondbg's developers)
 13. Root cause first: if unsure, call it a hypothesis and add one focused probe. Never claim a runtime result from source or old logs. (rule from rondbg's developers)
 14. Keep moving in a match: act every few game seconds; never end on a setback. (rule from the rondbg skill)
-15. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works. A person's message is an order or preference, not a correction. (rule from ronplay.md)
+15. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works, never saved for the end. A person's message is an order, not a correction, except a lesson (`learn`, `correction`, `remember`): write it under `## the person's lessons` at once. (rule from ronplay.md)
 
 ## Tools
 The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such as `mcp__rvdbg__state`.

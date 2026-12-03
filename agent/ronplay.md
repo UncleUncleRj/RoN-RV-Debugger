@@ -2,6 +2,7 @@
 Read before a match. Mid-game: action failed / did nothing / stuck -> grep here first.
 Add a line the moment a fix works. Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven.
 User msgs = orders/preferences, not corrections; `!` only when user says "wrong" or game shows a failure.
+User msgs starting `learn` / `correction` / `remember` / `from now on` = lessons: write each under `## the person's lessons` at once.
 Gameplay only (no engine internals). One line each; edit a line rather than add a twin.
 `(web)` = from strategy guides, unproven here: a match that confirms one drops its `?`; one that fails gets `!`.
 Every hotkey, by what must be selected: ronkeys.md (beside this file). Look a key up there, never guess.
@@ -175,3 +176,5 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! War Party (21 units vs 22 soldiers + 36 Citizens) lost again after the rally: the enemy soldiers moved off and met us piecemeal -> keep the army one group, re-aim attack-to at their soldiers each ~5 s, fight beside our own units; peace territories need the diplomacy flag (declare war, costs tribute) before Start appears
 - user rule (focus fire): kill their farms and builders (Citizens) first, then generals and artillery; losing a fight -> retreat or flank (`army move` away, come back from the side), don't feed units in
 - ! War Party again lost (20 vs 22 soldiers + city training Phalanx): army fought on at 50% losses -> retreat (army move back) at half strength; kill their city's trained units near it only with a full group
+
+## the person's lessons (their `learn` / `correction` messages, terse, in their words; newest last)
