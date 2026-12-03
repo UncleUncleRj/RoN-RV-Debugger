@@ -163,7 +163,7 @@ the engine routes with canned data.
 
 | Suite | Command | What |
 |---|---|---|
-| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can` (461 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
+| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can`, game text and chat (499 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
