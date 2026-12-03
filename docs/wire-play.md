@@ -205,11 +205,17 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
 - Units and buildings are named by the ids `units` prints; unit types and techs by their game names.
 - An order a player could not give is refused before it is sent, with the reason in one line: not our
   object, a target we do not see (on In sight), an unknown type, a site where the building cannot stand
-  (`tile --build`'s verdict, `BuildTypeData::blocked_site`), too few resources, a tech not available.
+  (`tile --build`'s verdict, `BuildTypeData::blocked_site`), a city at the city limit
+  (`LeaderData::at_city_limit`, which `Options::picked_spot` asks for a city type other than the Forbidden City), too few
+  resources (the line gives the cost, `TypeData::get_cost` as `can_pay_cost` asks it, and the stock), a tech
+  not available. An id of ours that is gone is left out and named, not a refusal of the whole order.
 - `CommandManager::check_accept_issue` is asked first, as the interface does. A package holds 0x200
   bytes; an order too big for one turn is split over turns (Atlas: 128 single units do not fit one).
 - The reply says what was sent (frame, command, ids) and, after the turn ran, what the engine did with
-  it (moving, queued, or nothing and why when readable). Online it waits for the turn the command lands
+  it (moving, queued, or nothing and why when readable). Units are read before and after: one took the order
+  when its first order is a new object or class, or its list grew; one still on its old order did not, so a
+  build the game dropped reads `nothing` even while the units gather (it read "1 of 4 have an order now
+  (GatherOrder 1)" before). Online it waits for the turn the command lands
   in, as input does today (`rules.order_wait_frames`).
 - Orders do not touch the person's selection, camera or interface mode.
 - `army` stays as a short form of `order` for the agent's own military (move, attack-to, patrol).

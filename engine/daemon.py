@@ -53,6 +53,20 @@ BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a Ne
                 'battle': 'Start a New Battle', 'quick': 'Random Quick Match'}
 
 
+GAME_GONE = ('the game closed or restarted during this call (the person may have started a new game, restarted or '
+             'ended this one): call status, then go on')
+_GONE_CLASSES = ('InvalidOperationError', 'ProcessNotFoundError', 'TransportError')
+_GONE_WORDS = ('script has been destroyed', 'script is destroyed', 'session is gone', 'process not found')
+
+
+def game_gone(e):
+    """A Frida error that only says the game process went away under the call (its script destroyed, the session
+    detached): one plain line instead of a Python trace."""
+    text = str(e).lower()
+    return type(e).__name__ in _GONE_CLASSES and any(w in text for w in _GONE_WORDS) or \
+        'script has been destroyed' in text
+
+
 def _log(line):
     """A line for daemon.log (the daemon's stderr)."""
     print(line, file=sys.stderr, flush=True)
@@ -192,8 +206,11 @@ class Daemon(PlayOps):
             msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
             rep = {'id': rid, 'ok': False, 'error': str(msg)}
         except Exception as e:  # pragma: no cover - reported, not raised
-            rep = {'id': rid, 'ok': False, 'error': '%s: %s' % (type(e).__name__, e),
-                   'trace': traceback.format_exc(limit=4)}
+            if game_gone(e):
+                rep = {'id': rid, 'ok': False, 'error': GAME_GONE}
+            else:
+                rep = {'id': rid, 'ok': False, 'error': '%s: %s' % (type(e).__name__, e),
+                       'trace': traceback.format_exc(limit=4)}
         try:
             self.after_op(op, args, rep.get('data'), rep.get('error'), t0)
         except Exception:
@@ -1497,8 +1514,11 @@ class _Handler(socketserver.StreamRequestHandler):
                 rep = {'id': req.get('id'), 'ok': False, 'error': 'bad token'}
             else:
                 rep = d.handle(req)
-            self.wfile.write((json.dumps(rep) + '\n').encode('utf-8'))
-            self.wfile.flush()
+            try:
+                self.wfile.write((json.dumps(rep) + '\n').encode('utf-8'))
+                self.wfile.flush()
+            except OSError:
+                return              # the caller hung up before the answer (a cancelled call): nothing to tell it
 
 
 class _Server(socketserver.ThreadingTCPServer):

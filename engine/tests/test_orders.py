@@ -224,6 +224,35 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(j['budget'], 3 + 2 * len(j['ids']) + 2 + j['len'] + 2)
             self.assertLessEqual(j['budget'], orders.PACKAGE_MAX // 2)
 
+    def test_dead_ids_are_left_out(self):
+        # a unit that died since the last read is left out (named in the sent line), as a selection loses it; the
+        # order is refused only when none of the ids is there
+        jobs = orders.plan('move', ME, {'ids': '1 11 2', 'x': 10, 'y': 12}, world())
+        self.assertEqual(jobs[0]['ids'], [1, 2])
+        self.assertEqual(jobs[0]['missing'], [11])
+        line = orders.sent_line(jobs[0], {'sent': [1, 2], 'frame': 5})
+        self.assertIn('left out: 11 (not there: dead)', line)
+        with self.assertRaises(ValueError) as e:
+            orders.plan('move', ME, {'ids': '11 12', 'x': 10, 'y': 12}, world())
+        self.assertIn('not there', str(e.exception))
+        self.assertIn('none of the 2', str(e.exception))
+
+    def test_squads_are_named(self):
+        # 6 soldiers sent as 2 squad captains: the line says so instead of looking like 4 lost ids
+        job = {'verb': 'move', 'code': 0x07, 'kind': 'unit', 'group': True, 'ids': [29, 30, 31, 32, 33, 34],
+               'tile': (10, 12), 'target': None, 'type': None, 'object': None, 'missing': []}
+        line = orders.sent_line(job, {'sent': [29, 32], 'frame': 5})
+        self.assertIn('6 units in 2 squads', line)
+        self.assertNotIn('squads', orders.sent_line(dict(job, ids=[29, 32]), {'sent': [29, 32], 'frame': 5}))
+
+    def test_build_checks_the_city_limit(self):
+        jobs = orders.plan('build', ME, {'ids': '3', 'type': 'Farm', 'x': 10, 'y': 12}, world())
+        self.assertEqual([c['check'] for c in jobs[0]['checks']], ['avail', 'city', 'pay'])
+        a = orders.job_args(jobs[0], 0)
+        self.assertEqual((a['fn']['at_city_limit'], a['city_fns'], a['city_exempt']),
+                         (0x006E0D30, [0x00472BC0], 0x213))
+        self.assertIn('city limit', orders.refusal('city_limit', 'Small City'))
+
     def test_build_refuses_blocked_site(self):
         w = world(blocked=(31, 'BLOCKED_OUTSIDE_RADIUS'))
         with self.assertRaises(ValueError) as e:
@@ -232,7 +261,7 @@ class PlanTest(unittest.TestCase):
         j = orders.plan('build', ME, {'ids': '3', 'type': 'Barracks', 'x': 12, 'y': 14}, world())[0]
         x, y = 12 * 192 + 96, 14 * 192 + 96
         self.assertEqual((j['code'], j['len'], j['args']), (0x19, 0x19, [x, y, x, y, 0x1A0, 2]))
-        self.assertEqual([c['check'] for c in j['checks']], ['avail', 'pay'])
+        self.assertEqual([c['check'] for c in j['checks']], ['avail', 'city', 'pay'])
 
     def test_types_must_fit_the_verb(self):
         with self.assertRaises(ValueError):
@@ -293,6 +322,33 @@ class PlanTest(unittest.TestCase):
 
 
 class OutcomeTest(unittest.TestCase):
+    def test_pay_refusal_shows_cost_and_stock(self):
+        res = {'cost': [135, 0, 0, 0, 0, 0], 'stock': [120, 300, 50, 0, 0, 0]}
+        line = orders.refusal('pay', 'Citizen', None, res)
+        self.assertIn('too few resources for Citizen: costs 135f, you have 120f (short 15f)', line)
+        self.assertEqual(orders.refusal('pay', 'Citizen'), 'refused: too few resources for Citizen')
+        self.assertEqual(orders.refusal('pay', 'Citizen', None, {'cost': None}), 'refused: too few resources for '
+                         'Citizen')
+
+    def test_outcome_reads_what_each_unit_took(self):
+        # read before and after: a unit still on its old first order (same object) or still idle did not take it;
+        # a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before
+        reads = [{'id': 13, 'orders': 1, 'first': 'GatherOrder', 'ptr': 0x500,
+                  'was': {'orders': 1, 'ptr': 0x500, 'first': 'GatherOrder'}}]
+        reads += [{'id': i, 'orders': 0, 'first': None, 'ptr': None, 'was': {'orders': 0, 'ptr': None}}
+                  for i in (14, 15, 16)]
+        line = orders.outcome_line('build', reads)
+        self.assertIn('nothing: none of the 4 took the order', line)
+        self.assertIn('GatherOrder 1', line)
+        self.assertIn('idle 3', line)
+        took = [{'id': 1, 'orders': 1, 'first': 'BuildOrder', 'ptr': 0x700, 'was': {'orders': 1, 'ptr': 0x500}},
+                {'id': 2, 'orders': 1, 'first': 'BuildOrder', 'ptr': 0x710, 'was': None},
+                {'id': 3, 'orders': 2, 'first': 'GatherOrder', 'ptr': 0x500, 'was': {'orders': 1, 'ptr': 0x500}},
+                {'id': 4, 'orders': 1, 'first': 'GatherOrder', 'ptr': 0x600, 'was': {'orders': 1, 'ptr': 0x600}}]
+        line = orders.outcome_line('build', took)
+        self.assertIn('3 of 4 took the order', line)
+        self.assertIn('1 did not (still: GatherOrder 1)', line)
+
     def test_outcome_lines(self):
         self.assertIn('2 of 2', orders.outcome_line('move', [{'id': 1, 'orders': 1, 'first': 'MoveOrder'},
                                                              {'id': 2, 'orders': 1, 'first': 'MoveOrder'}]))
@@ -482,6 +538,30 @@ class OpOrderTest(unittest.TestCase):
         d.handle({'op': 'army', 'args': {'order': 'attack-to', 'x': 10, 'y': 12, 'ids': '1'}})
         self.assertEqual(g.jobs[-1][1]['args'][5], 2)                # attack-move (ATTACK_TO)
 
+    def test_explore_leaves_the_camera(self):
+        # a scout sent exploring is not followed around the map (the person's correction); --who orders still are
+        g = FakeGame()
+        d = self.make(g, sight='engine')
+        rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertIn('unit_explore_order(1, 1, 10, 12)', g.jobs[0][1]['line'])
+        self.assertNotIn('camera follows', ' '.join(rep['data']['lines']))
+        self.assertIsNone(getattr(d, '_follow', None))
+
+    def test_a_game_gone_mid_call_is_one_line(self):
+        import daemon
+
+        class InvalidOperationError(Exception):
+            pass
+        self.assertTrue(daemon.game_gone(InvalidOperationError('script has been destroyed')))
+        self.assertFalse(daemon.game_gone(ValueError('bad id')))
+        d = self.make(FakeGame(), sight='engine')
+        with mock.patch.object(d, 'op_status', side_effect=InvalidOperationError('script has been destroyed')):
+            rep = d.handle({'op': 'status', 'args': {}})
+        self.assertFalse(rep['ok'])
+        self.assertEqual(rep['error'], daemon.GAME_GONE)
+        self.assertNotIn('trace', rep)
+
     def test_army_who_is_script(self):
         g = FakeGame()
         d = self.make(g, sight='engine')
@@ -591,7 +671,12 @@ const fns = {
   0x6E33A0: (l, t, a) => { calls.push(['avail', l.v, t, a]); return 4; },
   0x62DA00: (b, t) => { calls.push(['can_queue', b.v, t]); return b.v === 0x6000 ? 1 : 0; },
   0x630450: (b, a, c) => { calls.push(['gatherers', b.v, a, c]); return 5; },
+  0x472BC0: (t) => { calls.push(['is_city', t.v]); return 1; },
+  0x6E0D30: (l) => { calls.push(['at_city_limit', l.v]); return atLimit; },
+  0x664090: (t, r, who, a, b, c, d, e) => {
+    calls.push(['cost', t.v, r, who, a, b, c, d, e]); return r === 0 ? 135 : 0; },
 };
+let atLimit = 1;
 function NativeFunction(addr, ret, args, conv) {
   const f = fns[addr.v];
   if (!f) throw new Error('no function at ' + addr);
@@ -619,14 +704,25 @@ mem[0x6100 + 0x80] = 5;               // building 2001: room for 5 gatherers
 for (let i = 0; i < 0x200; i++) mem[0x50000 + i] = 0;
 put32(0x50000 + 0xE4, 0x610AB0); put32(0x50000 + 0x3C, 0x41C000);
 put32(0xE85DDC, 0x7000); put32(0x7000 + 4 * 0x40, 0x7800); put32(0x7000 + 4 * 0x41, 0x7900);
+for (let i = 0; i < 0x100; i++) mem[0x71000 + i] = 0;
 put32(0x7800, 0x71000); put32(0x7900, 0x71000); put32(0x71000 + 0x84, 0x667570);
+put32(0x71000 + 0x78, 0x664090);
+// type 0x42: a city type (vtable +0x64 = BuildTypeData::is_city)
+put32(0x7000 + 4 * 0x42, 0x7A00); put32(0x7A00, 0x72000);
+for (let i = 0; i < 0x100; i++) mem[0x72000 + i] = 0;
+put32(0x72000 + 0x64, 0x472BC0); put32(0x72000 + 0x84, 0x667570);
 for (let i = 0; i < 0x80; i++) mem[0xE3A390 + i] = 0;
+// leader 0's stock (+0x6EB8 -> words xor 0x8221): 120 food, 300 timber
+put32(0xE3A390 + 0x6EB8, 0x8000);
+for (let r = 0; r < 6; r++) put32(0x8000 + 4 * r, [120, 300, 0, 0, 0, 0][r] ^ 0x8221);
 put16(0xE8FF98, 0);
 const A = {who: 0, objects_va: 0xC0AB84, unit_mark_va: 0xC0ACCC, building_first: 2000, leaders_va: 0xE3A390,
            leader_bytes: 0x6EEC, types_ref: 0xE85DDC, size_va: 0xE8FF98, package_max: 0x200,
            command_manager: 0xE8FF60, check_accept: 0x940A70, group_vtable: 0xB47C34, group_bytes: 0x9D4,
-           captain_fns: [0x610AB0], pay_fns: [0x667570], self_fns: [0x41C000],
-           fn: {researching: 0x6DB510, type_avail: 0x6E33A0, can_queue: 0x62DA00, num_gatherers: 0x630450}};
+           captain_fns: [0x610AB0], pay_fns: [0x667570], self_fns: [0x41C000], cost_fns: [0x664090],
+           city_fns: [0x472BC0], city_exempt: 0x213, stock_off: 0x6EB8, stock_key: 0x8221,
+           fn: {researching: 0x6DB510, type_avail: 0x6E33A0, can_queue: 0x62DA00, num_gatherers: 0x630450,
+                at_city_limit: 0x6E0D30}};
 const out = {};
 out.move = orderRun(Object.assign({}, A, {kind: 'unit', group: true, ids: [1, 2, 4, 6, 12, 2], fn_va: 0x941720,
   args: [2016, 2400, 2, 0, 0, 1, -1, -1, 0], len: 0x16, budget: 40, checks: []}));
@@ -648,7 +744,17 @@ out.train = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [
 out.trainCalls = calls.splice(0);
 out.poor = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0,
   args: [0x41, 1], len: 9, budget: 20, checks: [{check: 'pay', type: 0x41}]}));
+out.poorCalls = calls.splice(0);
+const cityJob = {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0, args: [0x42, 1], len: 9, budget: 20,
+  checks: [{check: 'city', type: 0x42}]};
+out.city = orderRun(Object.assign({}, A, cityJob));
+out.cityCalls = calls.splice(0);
+out.cityExempt = orderRun(Object.assign({}, A, cityJob, {city_exempt: 0x42}));
+atLimit = 0;
+out.cityRoom = orderRun(Object.assign({}, A, cityJob));
+out.notCity = orderRun(Object.assign({}, A, cityJob, {args: [0x40, 1], checks: [{check: 'city', type: 0x40}]}));
 calls.splice(0);
+size = 0; put16(0xE8FF98, 0);
 out.cannot = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2002], fn_va: 0x941BE0,
   args: [0x40, 1], len: 9, budget: 20, checks: [{check: 'can_queue', type: 0x40}]}));
 calls.splice(0);
@@ -718,6 +824,18 @@ class AgentOrderTest(unittest.TestCase):
         self.assertIn(['can_queue', 0x6000, 0x40], r['trainCalls'])
         self.assertEqual(r['trainCalls'][-1], ['queue_up', 2, 0x40, 2])
         self.assertEqual(r['poor']['refused'], 'pay')
+        # a 'pay' refusal carries the cost (get_cost(r, who, -1, -1, 0, 1, -1), as can_pay_cost asks) and the stock
+        self.assertEqual(r['poor']['cost'], [135, 0, 0, 0, 0, 0])
+        self.assertEqual(r['poor']['stock'], [120, 300, 0, 0, 0, 0])
+        self.assertIn(['cost', 0x7900, 0, 0, -1, -1, 0, 1, -1], r['poorCalls'])
+        self.assertIn('short 15f', orders.refusal('pay', 'Citizen', None, r['poor']))
+        # the city limit, as Options::picked_spot checks it: a city type at the limit is refused; the exempt type
+        # (the Forbidden City) and a type whose +0x64 is not is_city are not checked; under the limit it passes
+        self.assertEqual(r['city']['refused'], 'city_limit')
+        self.assertIn(['at_city_limit', 0xE3A390], r['cityCalls'])
+        self.assertTrue(r['cityExempt']['accepted'], r['cityExempt'])
+        self.assertTrue(r['cityRoom']['accepted'], r['cityRoom'])
+        self.assertTrue(r['notCity']['accepted'], r['notCity'])
         self.assertEqual(r['cannot']['refused'], 'can_queue')
         self.assertEqual(r['gatherFull']['refused'], 'full')
         self.assertIn(['gatherers', 0x6100, 0, 0], r['gatherCalls'])

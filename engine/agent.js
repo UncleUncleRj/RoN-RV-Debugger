@@ -1805,6 +1805,16 @@ function orderCheck(a, c, ptrs) {
   if (c.check === 'avail') {
     return orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, c.type, 1) === 4 ? null : 'avail';
   }
+  if (c.check === 'city') {
+    // Options::picked_spot: a city type (BuildTypeData::is_city, vtable +0x64) other than the Forbidden City is
+    // refused at the city limit (LeaderData::at_city_limit); a type whose slot holds another function: no check
+    const t = va(a.types_ref).readPointer().add(4 * c.type).readPointer();
+    if (t.isNull()) return 'no_type';
+    const fn = t.readPointer().add(0x64).readPointer();
+    if (!orderNamed(fn, a.city_fns) || c.type === a.city_exempt) return null;
+    if (orderFn(fn, 'int', ['pointer'])(t) === 0) return null;
+    return orderFn(va(a.fn.at_city_limit), 'int', ['pointer'])(leader) !== 0 ? 'city_limit' : null;
+  }
   if (c.check === 'researching') {
     const r = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, c.type, -1, 0, 0);
     return r !== 0 ? 'researching' : null;
@@ -1826,6 +1836,28 @@ function orderCheck(a, c, ptrs) {
     return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
   }
   return 'unchecked';
+}
+
+// A 'pay' refusal's numbers, read as can_pay_cost(who, -1, -1, 1) reads them: the cost per resource from
+// TypeData::get_cost(r, who, -1, -1, 0, 1, -1) (vtable +0x78, only the named one) and the stock, the leader's
+// +0x6EB8 words xor 0x8221. Costs rise with how many you own, so the refusal shows them instead of a guess.
+function orderCostStock(a, type) {
+  const out = {cost: null, stock: null};
+  try {
+    const t = va(a.types_ref).readPointer().add(4 * type).readPointer();
+    if (!t.isNull()) {
+      const costFn = t.readPointer().add(0x78).readPointer();
+      if (orderNamed(costFn, a.cost_fns)) {
+        const f = orderFn(costFn, 'int', ['pointer', 'int', 'int', 'int', 'int', 'int', 'int', 'int']);
+        out.cost = [0, 1, 2, 3, 4, 5].map((r) => f(t, r, a.who, -1, -1, 0, 1, -1));
+      }
+    }
+    const s = va(a.leaders_va + a.who * a.leader_bytes).add(a.stock_off).readPointer();
+    if (!s.isNull()) out.stock = [0, 1, 2, 3, 4, 5].map((r) => s.add(4 * r).readS32() ^ a.stock_key);
+  } catch (e) {
+    out.cost_error = String(e);
+  }
+  return out;
 }
 
 // What the package's growth says: the group is 3 + 2n bytes, or 3 when it repeats the last group sent
@@ -1866,7 +1898,11 @@ function orderRun(a) {
   }
   for (const c of a.checks || []) {
     const r = orderCheck(a, c, ptrs);
-    if (r) { out.refused = r; return out; }
+    if (r) {
+      out.refused = r;
+      if (r === 'pay') Object.assign(out, orderCostStock(a, c.type));
+      return out;
+    }
   }
   const sizeAt = va(a.size_va);
   const size0 = sizeAt.readS16();

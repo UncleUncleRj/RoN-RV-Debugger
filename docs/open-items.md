@@ -14,7 +14,18 @@ Not yet seen live:
 - **Orders arriving on another machine** online, with no desync: needs a second player.
 - **An enemy at the edge of sight** walking in and out of `seen` on In sight, compared with the picture.
 
+Fixed from the logs of match 2026-12-02-003 (not yet seen live): the city-limit check, the cost and stock on
+a "too few resources" refusal, the population line in `state`, dead ids left out of an order, the before/after
+read of what units took, the squad note, `army explore` no longer moving the camera, a game closed under a
+call answered in one line, and the person's `learn` / `correction` messages kept in `ronplay.md`.
+
 Known gaps and bugs:
+- **Garrison into a building that holds no such units** (citizens into a University or Temple) is sent and
+  dropped by the game; no pre-check reads the building's garrison room or the units it takes.
+- **No market buy or sell order:** `CommandManager::issue_buy` / `issue_sell` (`0x00942A30`, `0x00942A80`)
+  exist; their layouts are not read yet. The person asked the agent to use the Market.
+- **Explore is a script order** (`unit_explore_order`, the run marked altered); the Scout's own auto-explore
+  (`Options::do_auto_explore`) has no player-command path here yet.
 - **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).
 - **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity on In sight.** The spec's table allows these ops on In sight, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
 - **Fogged enemy buildings are hidden on In sight.** The game draws a building seen once in its last known state; In sight shows another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
