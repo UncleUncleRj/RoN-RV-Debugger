@@ -55,7 +55,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 
 - Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building can train or research now: `can --ids <building ids>` (each unit type and tech with its cost, and yes or why not); train and research with the names `can` prints. Building types go by the game's own names (as its buttons and tooltips show them); a refusal says when a name is unknown or not available yet.
 - Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.
-- `army` with `who` (another seat's units) or `order="explore"` goes through script functions instead: Wire + Engine and single player only, and it marks the run altered.
+- `army` moves your own units as player commands (on Wire, In sight or Engine; `who` set to your own seat is the same). `army` with `who` naming another seat, or `order="explore"`, goes through script functions instead: single player only, and it marks the run altered. Another seat's units only on Wire + Engine (In sight refuses them); explore on In sight with your own units only.
 
 ## Read the game, don't look at it
 - `state`: frame and game time, paused or playing, a modal window, and each player's age, treasury, income, cities, military units and Library lines. On In sight other players show only what the game shows everyone (name, nation, age, score). In Conquer the World also the campaign: round, age, your territories, stances.

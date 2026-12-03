@@ -433,8 +433,10 @@ class OpsTest(Case):
         self.refused(d, 'army', {'order': 'move', 'x': 5, 'y': 5, 'who': 2}, 'another seat')
         data = self.ok(d, 'army', {'order': 'explore', 'x': 60, 'y': 60, 'ids': [1]})   # unexplored: still yours
         self.assertEqual(data['ordered'], 1)
-        data = self.ok(d, 'army', {'order': 'move', 'x': 9, 'y': 9, 'ids': [1], 'who': 1})
-        self.assertEqual(data['ordered'], 1)
+        sent = []                                   # who = your own seat: the player commands, as without who
+        d.op_order = lambda verb, ids=None, x=None, y=None: sent.append((verb, ids)) or {'lines': ['sent']}
+        self.ok(d, 'army', {'order': 'move', 'x': 9, 'y': 9, 'ids': [1], 'who': 1})
+        self.assertEqual(sent, [('move', [1])])
 
     def test_count_and_hooks_run(self):
         d = self.daemon(RawGame())

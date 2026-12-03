@@ -183,9 +183,9 @@ TOOLS = [
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
                     'form of order; the run is not altered, the camera not moved). Default: all your military '
-                    "units. who (another seat's units) and explore go through the game's script functions "
-                    'instead: single player only, they mark the run altered, and on In sight only your own units '
-                    '(who refused).' + WIRE_ONLY,
+                    "units. who (another seat's units; your own seat is the same as none) and explore go through "
+                    "the game's script functions instead: single player only, they mark the run altered, and on "
+                    'In sight only your own units (another seat refused).' + WIRE_ONLY,
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),

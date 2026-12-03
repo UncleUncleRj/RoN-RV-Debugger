@@ -403,6 +403,13 @@ class DaemonTest(unittest.TestCase):
             self.assertIn(word, rep['error'])
         self.assertEqual(started, [])
 
+    def test_online_refuses_agent_options_by_their_name(self):
+        d = Daemon(sym=S, types=P, game_factory=lambda dd: FakeGame())
+        rep = d.handle({'op': 'start', 'args': {'online': True, 'agent': {'play': 'wire'}}})
+        self.assertFalse(rep['ok'])
+        self.assertIn('Agent options (a New battle window setting', rep['error'])
+        self.assertNotIn('--agent', rep['error'])
+
     def test_viewer_buttons_online(self):
         d = Daemon(sym=S, types=P)
         d.online = True
@@ -522,6 +529,62 @@ class QuickMatchTest(unittest.TestCase):
         self.assertTrue(0 <= d.last_start['quick']['roll'] <= battle.SEED_MAX)
         self.assertFalse(d.handle({'op': 'quick_match', 'args': {'seed': 'x'}})['ok'])
 
+    def test_restart_keeps_the_switches(self):
+        # the switches as they are at Restart, not the start's defaults; the reply names the combination
+        d = self.daemon()
+        self.assertTrue(d.handle({'op': 'start', 'args': {'autostart': True, 'solo': True}})['ok'])
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        d.set_sight('insight')                                   # the person flips Sight during the match
+        d.handle({'op': 'inbox'})
+        rep = d.handle({'op': 'restart'})
+        self.assertTrue(rep['ok'], rep)
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'insight'))
+        text = '\n'.join(rep['data']['lines'])
+        self.assertIn('kept as they were at Restart: Play-by-Wire + In sight', text)
+        self.assertNotIn("the start's Agent options", text)
+        self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])    # no "switched" message
+
+    def test_restart_keeps_switches_over_agent_options(self):
+        # a battle started on Agent options LMH + Engine, flipped to Wire: Restart keeps Wire + Engine
+        import random
+        import battle
+        d = self.daemon()
+        setup = dict(battle.quick_match(battle.catalog(), random.Random(5)), agent={'play': 'lmh', 'sight': 'engine'})
+        self.assertTrue(d.handle({'op': 'battle', 'args': {'setup': setup}})['ok'])
+        self.assertEqual((d.play_mode, d.sight), ('lmh', 'engine'))
+        d.set_play_mode('wire')
+        rep = d.handle({'op': 'restart'})
+        self.assertTrue(rep['ok'], rep)
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertIn('Play-by-Wire + Engine', '\n'.join(rep['data']['lines']))
+        self.assertEqual(d.last_start['setup'], setup)           # the battle's setup still replays
+        self.assertEqual(QuickMatchTest.G.seen[0]['overrides'], QuickMatchTest.G.seen[1]['overrides'])
+
+    def test_restart_online_keeps_its_own_rules(self):
+        d = Daemon(sym=S, types=P)
+        got = {}
+        d.op_start = lambda **kw: got.update(kw) or {'lines': []}
+        d.last_start = {'autostart': False, 'online': True, 'agent': None}
+        d.play_mode, d.sight = 'wire', 'engine'
+        self.assertTrue(d.handle({'op': 'restart'})['ok'])
+        self.assertIsNone(got['agent'])                          # an online start's own defaults, not the switches
+
+    def test_restart_button_names_the_switches(self):
+        d = self.daemon()
+        d.last_start = {'autostart': True}
+        d.play_mode, d.sight = 'wire', 'insight'
+        d.op_restart = lambda: {'lines': ['ok']}
+        self.assertEqual(d.viewer_button('restart'), {'started': 'restart'})
+        import time
+        for _ in range(100):
+            if d.busy is None:
+                break
+            time.sleep(0.05)
+        msgs = d.handle({'op': 'inbox'})['data']['messages']
+        self.assertEqual(len(msgs), 1)
+        self.assertIn('Pressed Restart game', msgs[0]['text'])
+        self.assertIn('on Play-by-Wire + In sight', msgs[0]['text'])
+
     def test_quick_route(self):
         # the viewer's button: refused online and while busy, else started in the background and told
         d = Daemon(sym=S, types=P)
@@ -542,6 +605,131 @@ class QuickMatchTest(unittest.TestCase):
         msgs = d.handle({'op': 'inbox'})['data']['lines']
         self.assertTrue(msgs[0].startswith('THE USER STARTED A RANDOM QUICK MATCH'), msgs)
         self.assertIn('roll %d' % got[0], msgs[0])
+
+
+class HookGame(FakeGame):
+    """A game for the long raw ops (trace, watch, count) whose switches flip while they wait (flip())."""
+    def __init__(self, d, flip):
+        super().__init__(playing=True)
+        self.d, self.flip = d, flip
+        self.rpc.hook = lambda hid, va, spec: None
+        self.rpc.hookcounts = lambda: (self.flip(), {})[1]
+        self.rpc.unhook = lambda which: 0
+        self.rpc.watch = lambda *a: None
+        self.rpc.unwatch = lambda *a: None
+
+    def ctx(self):
+        return None
+
+    def events_since(self, i, kinds=None):
+        hid = 'h%d' % self.d.hook_seq
+        return [{'type': 'hook', 'id': hid, 'i': n, 'frame': 3, 'ecx': '0x1234', 'args': [], 'caller': 'here'}
+                for n in range(2)] if kinds == ('hook',) else [], 0
+
+    def wait_event(self, pred, timeout):
+        self.flip()
+        return {'id': 'h%d' % self.d.hook_seq, 'calls': 2, 'why': 'time', 'hits': 0}
+
+
+class LongOpSwitchTest(unittest.TestCase):
+    def daemon(self, flip_to):
+        d = Daemon(sym=S, types=P)
+
+        def flip():
+            d.play_mode, d.sight = flip_to
+        d.game = HookGame(d, flip)
+        d._limit_calls = lambda g, evs, va: (evs[:1], len(evs) - 1)     # In sight: one call attributed, one hidden
+        return d
+
+    def test_trace_switch_to_insight_limits_the_reply(self):
+        d = self.daemon(('wire', 'engine'))                     # no switch: the whole reply
+        rep = d.handle({'op': 'trace', 'args': {'fn': 'Game::loop', 'seconds': 0}})
+        self.assertTrue(rep['ok'], rep)
+        self.assertIn('this=0x1234', '\n'.join(rep['data']['lines']))
+        d = self.daemon(('wire', 'insight'))                    # Sight flipped to In sight while it waited
+        rep = d.handle({'op': 'trace', 'args': {'fn': 'Game::loop', 'seconds': 0}})
+        self.assertTrue(rep['ok'], rep)
+        text = '\n'.join(rep['data']['lines'])
+        self.assertNotIn('this=', text)
+        self.assertIn('1 shown', text)
+        self.assertNotIn('ecx', rep['data']['events'][0])
+        d = self.daemon(('lmh', 'insight'))                     # to a combination that refuses trace: refused
+        rep = d.handle({'op': 'trace', 'args': {'fn': 'Game::loop', 'seconds': 0}})
+        self.assertTrue(rep['error'].startswith('refused by'), rep)
+
+    def test_trace_multiplayer_move_while_waiting(self):
+        # a single-player start whose match turns out multiplayer while trace waits: Sight moves, the reply is limited
+        d = self.daemon(('wire', 'engine'))
+        d.game.flip = lambda: setattr(d.game.rpc, 'mp', True)
+        rep = d.handle({'op': 'trace', 'args': {'fn': 'Game::loop', 'seconds': 0}})
+        self.assertTrue(rep['ok'], rep)
+        self.assertEqual(d.sight, 'insight')
+        self.assertNotIn('this=', '\n'.join(rep['data']['lines']))
+        self.assertIn('multiplayer', '\n'.join(rep.get('messages') or []))
+
+    def test_watch_switch_to_insight_limits_the_reply(self):
+        class V:
+            addr = 0x500
+        checked = []
+        d = self.daemon(('wire', 'insight'))
+        d._limit_target = lambda g, path, op: checked.append((path, op)) or V()
+        with mock.patch('paths.evaluate', lambda ctx, path: V()):
+            rep = d.handle({'op': 'watch', 'args': {'path': 'game.frame', 'seconds': 0}})
+        self.assertTrue(rep['ok'], rep)
+        self.assertNotIn('@0x', rep['data']['lines'][0])
+        self.assertEqual(checked, [('game.frame', 'watch')])     # the target checked as In sight would have
+        d = self.daemon(('wire', 'engine'))
+        with mock.patch('paths.evaluate', lambda ctx, path: V()):
+            rep = d.handle({'op': 'watch', 'args': {'path': 'game.frame', 'seconds': 0}})
+        self.assertIn('@0x500', rep['data']['lines'][0])
+
+    def test_count_switch_rechecked(self):
+        d = self.daemon(('lmh', 'insight'))
+        rep = d.handle({'op': 'count', 'args': {'fns': ['Game::loop'], 'seconds': 0}})
+        self.assertFalse(rep['ok'])
+        self.assertTrue(rep['error'].startswith('refused by'), rep['error'])
+        d = self.daemon(('wire', 'insight'))
+        self.assertTrue(d.handle({'op': 'count', 'args': {'fns': ['Game::loop'], 'seconds': 0}})['ok'])
+
+
+class PlayOpsTest(unittest.TestCase):
+    def test_type_name_cache_keeps_shown_and_internal(self):
+        import struct
+        from play import TYPE_NAME, TYPE_SHOWN
+        idx, t = 0x40, 0x5000
+
+        class G:
+            pid, base = 1, 0x400000
+
+            def read(self, addr, n):
+                if n == 0x10:
+                    return struct.pack('<iihxxI', 1000, 4, 0, 0x1000)
+                return struct.pack('<I', t if addr == 0x1000 + 4 * idx else 0)
+
+            def ctx(self):
+                return None
+        names = {t + TYPE_SHOWN: 'Hoplite', t + TYPE_NAME: 'hoplite_internal'}
+        d = Daemon(sym=S, types=P)
+        g = G()
+        with mock.patch('paths.string_text', lambda ctx, a: names.get(a, '')):
+            self.assertEqual(d.type_name(g, idx), 'Hoplite')
+            self.assertEqual(d.type_name(g, idx, shown=False), 'hoplite_internal')
+            self.assertEqual(d.order_type_index(g, 'hoplite_internal', 'unit'), idx)
+            self.assertEqual(d.order_type_index(g, 'Hoplite', 'unit'), idx)
+
+    def test_army_who_is_your_own_seat(self):
+        d = Daemon(sym=S, types=P)
+        d.game = FakeGame(playing=True)
+        d._me = lambda g: 2
+        got = []
+        d.op_order = lambda verb, ids=None, x=None, y=None: got.append((verb, ids, x, y)) or {'lines': ['sent']}
+        d._army_script = lambda o, x, y, ids, who: got.append(('script', who)) or {'lines': []}
+        rep = d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 6, 'ids': [7], 'who': 2}})
+        self.assertTrue(rep['ok'], rep)
+        self.assertEqual(got, [('move', [7], 5, 6)])             # the player command, not the script path
+        self.assertEqual(d.game.altered, [])
+        d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 6, 'who': 3}})
+        self.assertEqual(got[-1], ('script', 3))                 # another seat: the script path
 
 
 class CliTest(unittest.TestCase):

@@ -841,7 +841,8 @@ class PlayOps:
             raise ValueError('kind must be write or rw')
         from paths import evaluate
         g = self._game()
-        v = self._limit_target(g, path, 'watch') if self._limited() else evaluate(g.ctx(), path)
+        started_limited = self._limited()
+        v = self._limit_target(g, path, 'watch') if started_limited else evaluate(g.ctx(), path)
         self.hook_seq += 1
         wid = 'w%d' % self.hook_seq
         _e, start = g.events_since(0)
@@ -851,7 +852,10 @@ class PlayOps:
             g.rpc.unwatch(wid)
             done = g.wait_event(lambda e: e.get('type') == 'watch-done' and e.get('id') == wid, 3)
         evs = [e for e in g.events_since(start, ('watch',))[0] if e.get('id') == wid]
-        where = '' if self._limited() else ' @0x%X' % v.addr          # In sight names no memory of its own
+        limited = self._limit_now()             # a switch to In sight while it waited limits the reply
+        if limited and not started_limited:
+            self._limit_target(g, path, 'watch')    # the target as In sight would have checked it: else refused
+        where = '' if limited else ' @0x%X' % v.addr          # In sight names no memory of its own
         lines = ['%s%s (%d bytes, %s): %d hits, %d shown' % (path, where, size, kind,
                                                              done['hits'] if done else -1, len_(evs))]
         for e in evs:
@@ -1050,6 +1054,26 @@ class PlayOps:
         """True when this request runs within the In sight limits on what goes in and comes out (the raw tools and
         script orders on Play-by-Wire + In sight during a match; Daemon.handle sets the mode, sightlimits.py)."""
         return getattr(self._tl, 'mode', None) == 'limited'
+
+    def _limit_now(self):
+        """_limited() for a long raw op (trace, watch, count) about to answer: the switches are read again, as the
+        person may have flipped them while it waited. A switch to In sight limits the reply (never the other way:
+        an op that started limited stays limited); a switch to a combination that refuses the op refuses the
+        reply. Only the agent's requests are re-read (Daemon.handle sets _tl.recheck)."""
+        rc = getattr(self._tl, 'recheck', None)
+        if rc:
+            op, args = rc
+            mode, source = getattr(self._tl, 'mode', None), getattr(self, 'source', None)
+            try:
+                now = self.mode_of(op, args)
+            finally:        # mode_of can tell the agent (a nested handle on this thread): this request's state stays
+                self._tl.mode, self._tl.recheck, self.source = mode, rc, source
+            if now == 'refused':
+                from rules import refusal
+                raise RuntimeError(refusal(op, self.play_mode, self.sight, now))
+            if now == 'limited':
+                self._tl.mode = 'limited'
+        return self._limited()
 
     def _limit_me(self, g, op):
         """Your player (from 1) for an In sight limit; raises the one-line refusal when it cannot be read (nothing can
@@ -1317,13 +1341,25 @@ class PlayOps:
     def op_army(self, order, x, y, ids=None, who=None):
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
         order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
-        (default every military unit of yours). who (another seat's units) and explore have no player command: they
+        (default every military unit of yours; who = your own seat is the same). who (another seat's units) and
+        explore have no player command: they
         go through the game's script functions (unit_*_order), only on Play-by-Wire (on In sight your own units
         only) and in single player, and mark the run altered."""
         import units
         o = str(order).lower()
         if o not in units.ORDERS:
             raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        if who is not None:
+            try:
+                seat = int(who)
+            except (ValueError, TypeError):
+                raise ValueError('who is a player number, not %r' % (who,))
+            try:
+                mine = self._me(self._game())
+            except Exception:
+                mine = None         # your player unknown: the script path decides (and refuses on In sight)
+            if seat == mine:
+                who = None          # your own seat: the player commands (the run not altered), as without who
         if who is None and o != 'explore':
             verb = {'move': 'move', 'attack-to': 'attack', 'patrol': 'patrol'}[o]
             if not ids:
@@ -1936,12 +1972,14 @@ class PlayOps:
         return '  [condition %d]' % needs
 
     def type_name(self, g, index, shown=True):
-        """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one."""
+        """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one
+        (shown=False: the internal one). Cached per game by (index, shown)."""
         cache = getattr(self, '_type_names', None)
         if not cache or cache[0] != g.pid:
             cache = self._type_names = (g.pid, {})
-        if index in cache[1]:
-            return cache[1][index]
+        key = (index, bool(shown))
+        if key in cache[1]:
+            return cache[1][key]
         from paths import string_text
         name = None
         try:
@@ -1957,7 +1995,7 @@ class PlayOps:
                 name = (string_text(ctx, t + TYPE_SHOWN) if shown else '') or string_text(ctx, t + TYPE_NAME) or None
         except Exception:
             name = None
-        cache[1][index] = name
+        cache[1][key] = name
         return name
 
     # -- what the interface shows -------------------------------------------------------------------

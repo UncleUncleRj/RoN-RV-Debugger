@@ -1,7 +1,7 @@
 # Play-by-Wire: orders and events instead of looking
 
-Design, 2026-12-01 (switches reworked 2026-12-02). Status: under review with the user; plan and build
-follow. Applies to RoN-RV-Debugger only (its `engine/`, `ui/`, `agent/`); rondbg is no longer developed
+Design, 2026-12-01 (switches reworked 2026-12-02). Status: approved by the user 2026-12-02 and built.
+Applies to RoN-RV-Debugger only (its `engine/`, `ui/`, `agent/`); rondbg is no longer developed
 and is not changed.
 
 ## Intent
@@ -161,7 +161,9 @@ through.
 
 The New battle window gets an **Agent** group with two choices for that battle: **Play** (Wire or LMH)
 and **Sight** (In sight or Engine), starting on Wire and Engine. The battle starts with the switches set
-that way; the toolbar switches still change them during the match. Restart game keeps them. Made with the
+that way; the toolbar switches still change them during the match. Restart game keeps them as they are
+when it is pressed (a switch flipped during the match stays flipped), and the agent's message names
+them. Made with the
 frontend-design skill, in the window's existing style.
 
 ### Random Quick Match

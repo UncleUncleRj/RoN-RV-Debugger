@@ -169,6 +169,7 @@ class Daemon(PlayOps):
             return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
         args = dict(req.get('args') or {})
         mode = 'run'
+        self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
             # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
@@ -179,6 +180,7 @@ class Daemon(PlayOps):
             unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
             if mode == 'refused' or unbuilt:
                 return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
+            self._tl.recheck = (op, args)
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
@@ -338,18 +340,20 @@ class Daemon(PlayOps):
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
                  activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None):
         """agent: the start's Agent options {'play', 'sight'} (battle.agent_options); without them a single-player
-        start is on Play-by-Wire + Engine and an online one on Play-by-LMH + In sight. Restart passes them on."""
+        start is on Play-by-Wire + Engine and an online one on Play-by-LMH + In sight. Restart passes the switches
+        as they are at Restart (op_restart)."""
         if online:
             # online play starts at the main menu, headless and drawing, and joins through the game's own lobby
-            bad = [w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
-                                   ('trace', trace), ('unpause', unpause), ('visible', not headless),
-                                   ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None),
-                                   ('agent', agent is not None))
+            bad = ['--' + w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
+                                          ('trace', trace), ('unpause', unpause), ('visible', not headless),
+                                          ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
                    if on]
+            if agent is not None:       # not a flag: the New battle window's setting (battle.agent_options)
+                bad.append('Agent options (a New battle window setting; an online start is on Play-by-LMH + In '
+                           'sight, and the user switches in the viewer)')
             if bad:
                 raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
-                                 'and drawing, and joins a game through the game\'s own lobby'
-                                 % ', '.join('--' + w for w in bad))
+                                 'and drawing, and joins a game through the game\'s own lobby' % ', '.join(bad))
             steam = True                        # the online service signs in with Steam
         if self.game and self.game.needs_stop():
             raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
@@ -581,11 +585,23 @@ class Daemon(PlayOps):
         option and nation pinned to what the running match resolved, so a Random nation stays the same."""
         if not self.last_start:
             raise RuntimeError('nothing to restart: this daemon has not started a game yet')
+        # the switches stay as they are at Restart (the person may have flipped them on purpose), not the start's
+        # defaults or the battle's Agent options; an online start keeps its own rules
+        keep = None if self.last_start.get('online') else {'play': self.play_mode, 'sight': self.sight}
+        kept = ('the switches kept as they were at Restart: %s' % agent_text(keep)) if keep else None
         if self.last_start.get('ctw'):
-            out = self.op_ctw(nation=self.last_start['ctw'])
+            try:
+                out = self.op_ctw(nation=self.last_start['ctw'])
+            finally:
+                if keep:            # a campaign's start sets the defaults: put the switches back, without a message
+                    self.play_mode, self.sight = keep['play'], keep['sight']
             out['lines'].insert(0, 'restart of a Conquer the World run: a new campaign from the start')
+            if kept:
+                out['lines'].insert(1, kept)
             return out
         args = dict(self.last_start)
+        if keep:
+            args['agent'] = keep        # op_start sets them as the start's own: no "switched" message
         extras = {k: args.pop(k) for k in ('setup', 'quick') if k in args}    # a battle's setup and roll
         lines = []
         before = None
@@ -610,7 +626,8 @@ class Daemon(PlayOps):
         finally:
             if self.last_start is not None and extras:
                 self.last_start.update(extras)
-        lines += out['lines']
+        started_on = 'the agent on %s (the start\'s Agent options)' % agent_text(keep) if keep else None
+        lines += [kept if ln == started_on else ln for ln in out['lines']]
         if before:
             try:
                 g2 = self.game
@@ -1059,8 +1076,11 @@ class Daemon(PlayOps):
                 else:
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'restart',
                                                        'text': 'Pressed Restart game: the same match is starting '
-                                                               'again from the beginning. Wait for it (rvdbg '
-                                                               'status), then carry on from the start.'}})  # app mode
+                                                               'again from the beginning, on %s (the switches as '
+                                                               'they are now). Wait for it (rvdbg status), then '
+                                                               'carry on from the start.' % agent_text(
+                                                                   {'play': self.play_mode, 'sight': self.sight})}})
+                    # app mode: the message names the switches the restart keeps
                     rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
                 if not rep.get('ok'):
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': which,
@@ -1227,7 +1247,7 @@ class Daemon(PlayOps):
         done = g.wait_event(lambda e: e.get('type') == 'hook-done' and e.get('id') == hid, seconds + 5)
         evs, _ = g.events_since(start_idx, ('hook',))
         evs = [e for e in evs if e.get('id') == hid]
-        limited = self._limited()
+        limited = self._limit_now()             # a switch to In sight while it waited limits the reply
         hidden = 0
         if limited:
             evs, hidden = self._limit_calls(g, evs, va)
@@ -1304,6 +1324,7 @@ class Daemon(PlayOps):
         counts = g.rpc.hookcounts()
         frames = g.rpc.status()['frames'] - f0
         g.rpc.unhook('all')
+        self._limit_now()                       # a switch while it counted that refuses count refuses the reply
         lines = ['%d sim frames in %.1f s' % (frames, seconds)]
         out = {}
         for hid, (fn, va) in ids.items():

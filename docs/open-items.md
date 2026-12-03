@@ -5,7 +5,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 ## Wire play and Sight (0.2.0)
 
 Not yet seen live:
-- **An own unit hit by a real attacker.** The `take_damage` attacker arguments (stack args 7 and 8, the attacker's id and player) were seen only through attrition; spawned enemies fled. The "under attack ... by" part of the line is static.
+- **The acceptance match was not played to a win.** Run 2026-12-02-012 played 33 game minutes on Wire + In sight by orders and events alone, but the match did not end: its Custom rules had no time-limit victory, and the scripted decision loop stayed in the Ancient Age.
 - **City captured or lost events** (`Cities::capture_city`, its argument order from its messages only). They also carry no tile or name yet (the `Cities` list layout was not read).
 - **Resources at the cap** (the leader block's `^ 0x8932` flag decoding). Resources low was seen.
 - **The research/grant split.** `Leader::gain_tech` is "research done" only when called from `Build::finished` or `Build::queue_up` (`events.RESEARCH_SITES`, return addresses from the disassembly); everything else is "techs granted". Static only. The addresses are the stock exe's: a patched exe (CBP) may differ.
@@ -15,12 +15,13 @@ Not yet seen live:
 - **An enemy at the edge of sight** walking in and out of `seen` on In sight, compared with the picture.
 
 Known gaps and bugs:
-- **The type name cache ignores `shown`.** `PlayOps.type_name` (`engine/play.py`) caches by type index only, so the first call for an index (shown or internal name) decides what later calls with the other `shown` get. Key it by `(index, shown)`.
+- **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).
+- **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity on In sight.** The spec's table allows these ops on In sight, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
 - **Fogged enemy buildings are hidden on In sight.** The game draws a building seen once in its last known state; In sight shows another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
 - **`ronplay.md` is seeded, not owned:** an existing workspace keeps its old copy, so it never gets the new `## wire` section. Only a new workspace has it.
 - **No `rvdbg quick` CLI command**: Random Quick Match is reachable from MCP (`quick_match`) and the window only.
 - On In sight, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
-- On In sight, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `count` and `hooks` give totals over all players; `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
+- On In sight, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
 - Script damage (`damage_object`) goes around `take_damage` and `die`: it makes no events.
 - With the unit-ceiling plugin (ids past 32767, or past 2000 units) the events' fixed per-player arrays and the units/buildings split by id are wrong, as in `units.py`.
 
@@ -29,9 +30,9 @@ Deferred minors (from the reviews):
 - `mode_of` asks the game's status once per agent request, in every mode.
 - `window` is in the Always row, so on LMH the agent may bring the game window forward or minimise it.
 - After a single-player start reaches a multiplayer match, the window shows Engine until the agent's next request moves Sight to In sight.
-- `op_start` sets `online` before it validates the Agent options; the online refusal names an `--agent` flag that does not exist.
+- `op_start` sets `online` before it validates the Agent options.
 - The toolbar's Random Quick Match label can stay on a later Quick Battle started from the game's menus.
-- `orders`: `order_type_index` duplicates a name resolver; `army` with `--who` your own seat goes the script way; `gather_max` is read as a signed byte; `orderSizeVerdict` can be ambiguous online when 2n is near the command length; `--ids` before `x y` needs `--`; `takes()` swallows read errors; the outcome check matches the substring ": nothing"; an unreadable `is_enemy` reads "not at war".
+- `orders`: `order_type_index` duplicates a name resolver; `gather_max` is read as a signed byte; `orderSizeVerdict` can be ambiguous online when 2n is near the command length; `--ids` before `x y` needs `--`; `takes()` swallows read errors; the outcome check matches the substring ": nothing"; an unreadable `is_enemy` reads "not at war".
 - Granted techs coalesce into one line only when their entries are adjacent in the ring.
 - `can`: the "already researched" reason can come before a more useful one.
 - UI: no test for the switch's arming running out, and the Random Quick Match check does not see the agent start (`/host/agent/start`). Below about 1090 px the toolbar's tools wrap to a second line.

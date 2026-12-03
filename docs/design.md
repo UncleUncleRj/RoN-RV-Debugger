@@ -578,8 +578,11 @@ build.ps1            one command: capture DLL, payload, publish
   - the Claude Code panel starts Claude Code, connects, and answers one Talk message;
   - closing the window restores everything;
   - Wire play: the order verbs (all but repair and an attack on an enemy at war), events, `seen`, `can`, the In sight limits, two Random Quick Matches and
-    a Restart of one, and a solo match played in Wire + In sight by orders and events alone (what was
-    not reached yet is in `docs/open-items.md`).
+    a Restart of one. The Wire + In sight acceptance match (run 2026-12-02-012, 1v1): 33 game minutes
+    played by 1,884 orders through `units`, `can`, `events` and `state`, with no `look`, `click` or
+    `eval`, and the run not marked altered; the army fought. The match did not end: its Custom rules had
+    no time-limit victory and the scripted decision loop stayed in the Ancient Age, so it was not played
+    to a win (what was not reached yet is in `docs/open-items.md`).
 
 ## 12. Risks
 

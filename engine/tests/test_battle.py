@@ -244,7 +244,7 @@ class AgentOptionsTest(unittest.TestCase):
         self.assertEqual(d.last_start['agent'], {'play': 'lmh', 'sight': 'insight'})
         self.assertEqual(d.last_start['setup'], setup)
 
-    def test_restart_keeps_agent_options(self):
+    def test_restart_keeps_the_switches_not_the_agent_options(self):
         d = self.daemon()
         setup = {'players': self.TWO, 'agent': {'play': 'lmh', 'sight': 'insight'}}
         self.assertTrue(d.handle({'op': 'battle', 'args': {'setup': setup}})['ok'])
@@ -253,7 +253,7 @@ class AgentOptionsTest(unittest.TestCase):
         d.handle({'op': 'inbox'})
         rep = d.handle({'op': 'restart'})
         self.assertTrue(rep['ok'], rep)
-        self.assertEqual((d.play_mode, d.sight), ('lmh', 'insight'))      # as the battle started
+        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))      # as they were at Restart
         self.assertEqual(d.last_start['setup'], setup)
         self.assertEqual(StartGame.seen[0]['overrides'], StartGame.seen[1]['overrides'])
 
@@ -264,7 +264,8 @@ class AgentOptionsTest(unittest.TestCase):
         self.assertEqual((d.play_mode, d.sight), ('lmh', 'engine'))
         rep = d.handle({'op': 'start', 'args': {'online': True, 'agent': {'play': 'wire'}}})
         self.assertFalse(rep['ok'])
-        self.assertIn('agent', rep['error'])
+        self.assertIn('Agent options', rep['error'])
+        self.assertNotIn('--agent', rep['error'])           # a window setting, not a flag
 
 
 def _age_values(cat, opts):
