@@ -38,6 +38,20 @@ INPUT = ' Input goes to the game window only; refused in multiplayer.'
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
+# What the two switches (Play: Wire | LMH; Sight: In sight | Engine) do to a tool during a match; outside a match
+# neither limits anything (rules.MODE_TABLE).
+WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'
+READS = ' Refused on Play-by-LMH + In sight during a match.'
+
+
+def _raw(limit):
+    """The switch sentence of a raw engine tool: in full on Engine, limited on In sight, refused on LMH + In sight."""
+    return ' During a match: in full on Sight Engine; on In sight %s; refused on Play-by-LMH + In sight.' % limit
+
+
+PATHS = ('named paths of your own side, the clock, the interface and the settings only (another player\'s records, '
+         'objects not seen now and raw addresses refused)')
+CALLS = 'calls about your own or seen objects shown, the rest only counted as hidden'
 
 
 def _start_timeout(a):
@@ -52,7 +66,8 @@ TOOLS = [
     {'name': 'start', 'op': 'start', 'timeout': _start_timeout,
      'description': 'Start the stock game with test settings (headless and drawing by default; settings files '
                     'backed up and restored by stop). autostart=true goes straight into a match. Returns when '
-                    'the game window is up or the start fails. Then call screenshot to see it.',
+                    'the game window is up or the start fails. A single-player start plays on Play-by-Wire + '
+                    'Engine; only the user flips the switches.',
      'inputSchema': _schema({
          'autostart': _b('autostart.ini USEAUTOSTART=1: start a match directly, no menus.', default=False),
          'solo': _b('A match with no opponent, the player alone on the map (numberofplayers=0; implies '
@@ -60,9 +75,9 @@ TOOLS = [
          'set': _strs('Autostart option overrides, each "KEY=VALUE" (option names in the game\'s language).'),
          'switches': _strs('Command-line words for the game, e.g. "-automation" (removes blocking pop-ups).'),
          'steam': _b('Let SteamAPI_Init run (default: Steam kept out).', default=False),
-         'online': _b('Online multiplayer, sight only: Steam on, starts at the main menu; afterwards only '
-                      'look, panel, modal, keys and input work (everything else is refused). Join only a game '
-                      'the user names.', default=False),
+         'online': _b('Online multiplayer: Steam on, starts at the main menu, on Play-by-LMH + In sight (in a '
+                      'match only the screen, the mouse and the hotkeys until the user flips a switch). Join only '
+                      'a game the user names.', default=False),
          'loud': _b('No quiet settings: own window mode, sound, focus. Avoid unless asked.', default=False),
          'logs': _b('rise.ini AllowLogs=1 and copy Logs\\ into the run folder.', default=False),
          'reveal': _b('rise2.ini StartReveal=1 (whole map visible).', default=False),
@@ -91,7 +106,7 @@ TOOLS = [
                     'players) on random nations, every player on a fixed team (at least two teams), a random map, '
                     "map size and rules from the game's own lists (never an ending age at or below the starting "
                     'age, the shortest time limits or a map too small for the players); you play on Play-by-Wire + '
-                    "Engine. The reply names the roll; restart replays the same match. The viewer's Random Quick "
+                    "Engine (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
                     'Match does the same.',
      'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.')})},
     {'name': 'ctw', 'op': 'ctw', 'timeout': 400,
@@ -106,14 +121,14 @@ TOOLS = [
                     'positions, ids and how many are hurt. enemies=true adds every other player. On In sight '
                     'another player\'s units only when your player sees them now; on Engine all of them: the seen '
                     'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
-                    'marked).',
+                    'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False)})},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '
                     'allies\' when their sight is shared); on Engine all of them, each line your player would not '
-                    'see marked [engine].',
+                    'see marked [engine].' + READS,
      'inputSchema': _schema({'who': _i('One player (default every other player still in the game).'),
                              'max': _i('Most lines per player.', default=40)})},
     {'name': 'events', 'op': 'events', 'timeout': lambda a: float(a.get('wait', 0) or 0) + 30,
@@ -123,7 +138,8 @@ TOOLS = [
                     'building lost, converted or captured, city captured or lost, spotted, citizen idle, resources '
                     'low or at the cap. On In sight only your events and what your player saw of others; on Engine '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
-                    'the first event comes (run it in the background, like inbox).',
+                    'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH + In sight '
+                    'during a match (its hooks are off there). Script damage (damage_object) makes no event.',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
                              'max': _i('Most lines (the newest are kept).', default=50)})},
     {'name': 'order', 'op': 'order', 'timeout': 60,
@@ -138,8 +154,9 @@ TOOLS = [
                     '(buildings, x, y); garrison (ids, target = your building); eject (buildings). ids as units '
                     'prints them; a target is an id of yours or PLAYER:ID; types by name. Refused in one line when a '
                     'player could not give it (not yours, a target not there or not seen on In sight, a blocked '
-                    'site, too few resources, not available, already researching, queue or building full). The '
-                    'reply says what was sent and what the engine did after the turn ran.',
+                    'site, too few resources, not available, already researching, queue or building full). attack on '
+                    'a target needs an enemy at war that your player sees now (otherwise attack-move to its tile). '
+                    'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
                              'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
@@ -157,7 +174,8 @@ TOOLS = [
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
                     'form of order; the run is not altered, the camera not moved). Default: all your military '
                     "units. who (another seat's units) and explore go through the game's script functions "
-                    'instead: Wire + Engine and single player only, and they mark the run altered.',
+                    'instead: single player only, they mark the run altered, and on In sight only your own units '
+                    '(who refused).' + WIRE_ONLY,
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
@@ -179,7 +197,7 @@ TOOLS = [
                     'x, y in tiles; or px, py in game client pixels (the game\'s own mouse picking); default the '
                     'virtual cursor. On In sight: an unexplored tile says only "unexplored", others\' objects '
                     'only in sight now, the build check for your own player; on Engine the whole tile, the lines '
-                    'In sight would hide marked [engine].',
+                    'In sight would hide marked [engine].' + READS,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'px': _i('Client pixel x (instead of a tile). ' + XY), 'py': _i('Client pixel y.'),
                              'build': _s('A building type name (shown or internal) or type index: can it be '
@@ -188,19 +206,22 @@ TOOLS = [
     {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
                     'of yours, or follow units every 5 s (follow: army, off, or unit ids). Script army orders (who, '
-                    'explore) start following the units they send. No picture needed.',
+                    'explore) start following the units they send; player orders (order, army) leave it alone. No '
+                    'picture needed.' + WIRE_ONLY,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'), 'unit': _i('Centre on this unit id.'),
                              'follow': _s('army (your military units), off, or space-separated unit ids.'),
                              'jump': _b('Jump instead of panning.', default=False)})},
     {'name': 'pause', 'op': 'pause', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Pause the match so no game time passes while you read and decide. Clicks, keys, the '
-                    'selection, menus and the camera still work while paused; orders are carried out after resume.',
+                    'selection, menus and the camera still work while paused; orders are carried out after resume.'
+                    + WIRE_ONLY,
      'inputSchema': _schema()},
     {'name': 'resume', 'op': 'resume', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Let a paused match run again.',
+     'description': 'Let a paused match run again.' + WIRE_ONLY,
      'inputSchema': _schema()},
     {'name': 'step', 'op': 'step', 'timeout': lambda a: int(a.get('frames', 15)) / 15.0 + 90,
-     'description': 'Run a paused match for some game frames (15 = one second of game time), then pause it again.',
+     'description': 'Run a paused match for some game frames (15 = one second of game time), then pause it again.'
+                    + WIRE_ONLY,
      'inputSchema': _schema({'frames': _i('Game frames to run.', default=15)})},
     {'name': 'inbox', 'op': 'inbox', 'timeout': lambda a: float(a.get('wait', 0)) + 30,
      'description': "Messages the user wrote in the viewer's Talk to Agent box, and the End game / Restart game "
@@ -216,7 +237,7 @@ TOOLS = [
                              'to': _s('The message number(s) this answers, such as "12" or "12,14"; empty: every '
                                       'message read so far.')}, ['text'])},
     {'name': 'unpause', 'op': 'unpause', 'timeout': lambda a: float(a.get('timeout', 180)) + 30,
-     'description': 'Wait for the match to play, then unpause it if it started paused.',
+     'description': 'Wait for the match to play, then unpause it if it started paused.' + WIRE_ONLY,
      'inputSchema': _schema({'timeout': _n('Seconds to wait for the match.', default=180)})},
     {'name': 'wait', 'op': 'wait', 'timeout': lambda a: float(a.get('timeout', 60)) + 30,
      'description': 'Wait until game frame N (frame), a running match (playing), or the main menu (menu). '
@@ -228,7 +249,7 @@ TOOLS = [
          'timeout': _n('Seconds to wait.', default=60),
      })},
     {'name': 'results', 'op': 'results', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Calls recorded by start\'s trace list (all, or one trace id).',
+     'description': 'Calls recorded by start\'s trace list (all, or one trace id).' + _raw(CALLS),
      'inputSchema': _schema({'id': _s('Trace id (omit for all).')})},
 
     # -- seeing the game ---------------------------------------------------------------------------
@@ -263,7 +284,7 @@ TOOLS = [
                     'player (numbered as the game shows them) the name, nation, age, treasury and income of each '
                     'resource, cities, military units and the four Library lines (techs 0-7). On In sight the '
                     'other players (allies too) show only what the game shows everyone: name, nation, age, score; '
-                    'on Engine everything, those lines marked [engine].',
+                    'on Engine everything, those lines marked [engine].' + READS,
      'inputSchema': _schema()},
     {'name': 'panel', 'op': 'panel', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The command panel without a picture: the interface mode (normal play, build menu ...), what '
@@ -328,27 +349,35 @@ TOOLS = [
     # -- console and scripts -----------------------------------------------------------------------
     {'name': 'console', 'op': 'console', 'timeout': lambda a: float(a.get('timeout', 10)) + 30,
      'description': 'Run a developer-console line and return its reply. Commands that change the game need '
-                    'allow_sim=true; refused in multiplayer.',
+                    'allow_sim=true; refused in multiplayer.'
+                    + _raw('only the commands cleared for it (map-revealing ones refused; object commands only in '
+                           'their "select" form)'),
      'inputSchema': _schema({'line': _s('Console line.'),
                              'allow_sim': _b('Allow commands that change the game.', default=False),
                              'timeout': _n('Seconds to wait for the reply.', default=10)}, ['line'])},
     {'name': 'eval', 'op': 'eval', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Evaluate a script expression through the console (e.g. "get_game_time()"). Function names '
-                    'and argument counts are checked first. Expressions that change the game need allow_sim.',
+                    'and argument counts are checked first. Expressions that change the game need allow_sim; refused '
+                    'in multiplayer.'
+                    + _raw('each call is checked first: your own player, or another only where the function returns '
+                           'what the game shares (age, score, name, nation, team, defeated); ids your own or seen now; '
+                           'tiles explored; map-revealing functions refused'),
      'inputSchema': _schema({'expr': _s('Script expression.'),
                              'allow_sim': _b('Allow expressions that change the game.', default=False)}, ['expr'])},
     {'name': 'log', 'op': 'log', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Captured OutputDebugString lines (script errors, compiler output), or console replies.',
+     'description': 'Captured OutputDebugString lines (script errors, compiler output), or console replies.'
+                    + _raw('lines from writers not cleared for it (the computer players\' own lines) hidden and '
+                           'counted, console=true refused'),
      'inputSchema': _schema({'grep': _s('Regex filter.'), 'tail': _i('Last N lines.', default=20),
                              'console': _b('Show console replies instead.', default=False)})},
 
     # -- memory and symbols ------------------------------------------------------------------------
     {'name': 'get', 'op': 'get', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Read a state path by rise.pdb names, e.g. "game.frame", "MiscAccess::console_win", '
-                    '"va:0x...:Type".',
+                    '"va:0x...:Type".' + _raw(PATHS),
      'inputSchema': _schema({'path': _s('State path.'), 'max': MAX}, ['path'])},
     {'name': 'dump', 'op': 'dump', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Same as get (an alias): an object path prints its members.',
+     'description': 'Same as get (an alias): an object path prints its members.' + _raw(PATHS),
      'inputSchema': _schema({'path': _s('State path.'), 'max': MAX}, ['path'])},
     {'name': 'members', 'op': 'members', 'timeout': 180,
      'description': 'Class layout from rise.pdb (offsets, names, types). No game needed.',
@@ -367,38 +396,41 @@ TOOLS = [
 
     # -- hooks -------------------------------------------------------------------------------------
     {'name': 'trace', 'op': 'trace', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
-     'description': 'Log calls of a game function for a while (arguments, optionally return values).',
+     'description': 'Log calls of a game function for a while (arguments, optionally return values).'
+                    + _raw(CALLS),
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'n': _i('Calls to record.', default=20),
                              'seconds': _n('Seconds to listen.', default=10),
                              'ret': _b('Also log the return value.', default=False),
                              'args': _b('Log the arguments.', default=True)}, ['fn'])},
     {'name': 'count', 'op': 'count', 'timeout': lambda a: float(a.get('seconds', 5)) + 60,
-     'description': 'Count calls of functions for a while.',
+     'description': 'Count calls of functions for a while.' + _raw('counts only, as always'),
      'inputSchema': _schema({'fns': _strs('Function names or addresses.'),
                              'seconds': _n('Seconds to count.', default=5)}, ['fns'])},
     {'name': 'watch', 'op': 'watch', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
-     'description': 'Log the code that writes (or reads and writes) a memory location given as a state path.',
+     'description': 'Log the code that writes (or reads and writes) a memory location given as a state path.'
+                    + _raw(PATHS),
      'inputSchema': _schema({'path': _s('State path of the location.'),
                              'kind': _s('Access to catch.', enum=['write', 'rw'], default='write'),
                              'len': _i('Bytes watched.', enum=[1, 2, 4], default=4),
                              'seconds': _n('Seconds to watch.', default=10),
                              'n': _i('Hits to record.', default=20)}, ['path'])},
     {'name': 'hooks', 'op': 'hooks', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'List active hooks (traces, counts, watches).',
+     'description': 'List active hooks (traces, counts, watches).' + _raw('counts only'),
      'inputSchema': _schema()},
     {'name': 'unhook', 'op': 'unhook', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Remove a hook by id, or all.',
+     'description': 'Remove a hook by id, or all.' + _raw('as on Engine'),
      'inputSchema': _schema({'id': _s('Hook id or "all".', default='all')})},
 
     # -- writes ------------------------------------------------------------------------------------
     {'name': 'set', 'op': 'set', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Write a number to a state path. Needs allow_write=true. Changes the game; refused in '
-                    'multiplayer.',
+                    'multiplayer.' + _raw('the same targets as get: ' + PATHS),
      'inputSchema': _schema({'path': _s('State path.'), 'value': _s('Value (decimal or 0x hex).'),
                              'allow_write': WRITE}, ['path', 'value', 'allow_write'])},
     {'name': 'call', 'op': 'call', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Call a game function on the main thread. Needs allow_write=true. Changes the game; refused '
-                    'in multiplayer.',
+                    'in multiplayer.' + _raw('only the few methods cleared for it (Leader::can_pay), this a named path of your own '
+                                         'side'),
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'values': _strs('Arguments, in order.'),
                              'allow_write': WRITE}, ['fn', 'allow_write'])},
 ]

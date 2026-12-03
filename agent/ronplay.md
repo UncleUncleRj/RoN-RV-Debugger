@@ -23,6 +23,20 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - after `restart` all `key --command` rows say "has no key" (tool) -> press raw keys from tooltips (Citizen = V) or click panel buttons
 - ! Citizens from the first second, each straight to work (user): city selected -> city_woodcutter_gather (95,1015) / farm (32,1015) / mine (158,1015), so they leave the city centre gathering
 
+## wire (Play-by-Wire: orders and events, few pictures)
+- the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
+- ids: own units -> `units` (grouped by type); other players' -> `seen`; own buildings -> `tile X Y` on one (`#id`; its city line names the city's building id), or the `building finished` / `unit trained ... at building #id` events
+- Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile)
+- build -> `tile 40 52 --build Farm` first (the placement ghost's own check), then `order build 40 52 --ids 12 --type Farm`; a BLOCKED_... verdict -> another tile
+- train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
+- unit and tech names -> the game's own, as its buttons and tooltips name them; a refusal names an unknown or unavailable one
+- army -> `army attack-to X Y` (every military unit) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there
+- reply "the engine: nothing ..." -> the game dropped it: read the reason, check `tile --build`, resources, the queue; don't resend blindly
+- `refused by Sight` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
+- attack refused: not at war -> the match is at peace (peace rules): build up; attack-move later, or wait for war
+- `order attack` "not in sight" / "nothing there that you can see" -> scout first, or attack-move to the tile (`order attack X Y --ids ...`, `army attack-to X Y`)
+- ! `--ids` before x y ate the tile numbers as ids -> x y first (`order move 40 50 --ids 1 2`), or end the ids with `--` (`--ids 1 2 -- 40 50`)
+
 ## online (multiplayer)
 - both players need the same RON Revived version, the same gameplay settings in ron_camera.ini and the same plugins in the same order, else "Out of Sync" on turn 6
 - setup: nation changed -> the Ready box stays disabled until `modal --press apply`, then `modal --press ready1`
