@@ -1,0 +1,157 @@
+"""Game text: what the game tells the player in words, and other players' chat (docs/notices-and-chat.md).
+
+The agent (agent.js, the Game text section) hooks the places every line for the player enters (Atlas hud.html
+#message-entries): the message window's four adds (MessageWin::add_message, the log; add_feedback, the red scroll;
+add_instructions; add_scen_message) and the centre notices (IFaceMainBase::do_notice, the form with a texture, which
+the other form and the clocks call). Chat: in a match CommandPackage::process_chat (the command's recipient bits)
+and Leader::receive_chat (once per recipient leader; the sender's setup row); in the setup room SetupWin::add_chat
+(the lobby callback and NetDaemon both end there; a line with no NetPlayer is the room's own, such as a player
+joining). Every hook reads only; each line is one message {type: 'gametext', kind, text, frame, from, to, bits}.
+
+Notices are kept here and handed to the agent with its next reply (never waking `inbox --wait`); chat goes into the
+inbox as kind 'chat' (talk.py), which wakes the agent like the person's messages but asks for no answer.
+"""
+import threading
+import time
+
+from talk import game_time
+
+# Map names of the hooked functions and the ones the hooks or the chat job call (resolved by Symbols at start-up).
+SYMBOLS = {
+    'add_message': '?add_message@MessageWin@@QAEXABVString@@VCoord@@1HAAVColor@@HHHPAVTextBubble@@H@Z',
+    'add_feedback': '?add_feedback@MessageWin@@QAEXVString@@HAAVColor@@@Z',
+    'add_instructions': '?add_instructions@MessageWin@@QAEXVString@@@Z',
+    'add_scen_message': '?add_scen_message@MessageWin@@QAEXVString@@HAAVColor@@@Z',
+    'do_notice': '?do_notice@IFaceMainBase@@QAEXPAUIFaceTex@@PBU?$RectTemplate@F@@ABVString@@VColor@@@Z',
+    'process_chat': '?process_chat@CommandPackage@@QAEHPAUChatCommand@@@Z',
+    'receive_chat': '?receive_chat@Leader@@QAEXABVString@@HHH@Z',
+    'setup_add_chat': '?add_chat@SetupWin@@QAEXABVString@@0PBVNetPlayer@@@Z',
+    'netplayer_name': '?get_name@NetPlayer@@QBE?AVString@@XZ',
+    'issue_chat': '?issue_chat@LeaderOut@@QBEXABVString@@H@Z',
+    'string_wctor': '??0String@@QAE@PB_W@Z',
+}
+# Fixed facts the hooks use (Atlas hud.html#message-entries, online.html#match-chat, players.html#local-player).
+MSGWIN_TELL = 0x604             # MessageWin::tell: every add does nothing while it is 0
+CHATCMD_BITS = 0x1              # ChatCommand::bits: the recipients' leader bits, -1 = everyone
+GAME_PLAYER_BYTES = 0x8C        # GameInfo::player records (the setup's rows), from game + 0x44
+GAME_PLAYER_WHO = 0x77          # game + row * 0x8C + 0x77: Player::who (+0x33), the row's leader index
+LEADERS_VA, LEADER_BYTES = 0x00E3A390, 0x6EEC
+
+# LeaderOut::issue_chat's mode (the chat box's): 1 everyone, 2 allies, 3 enemies (the line's first character
+# '*'/'!', ';', ':' picks the same; 5 observers)
+CHAT_MODES = {'all': 1, 'allies': 2, 'enemies': 3}
+CHAT_KEYS = {'all': 'Shift+Enter', 'allies': 'Ctrl+Enter', 'enemies': 'Alt+Enter'}     # ronkeys.md: CHAT_ALL ...
+CHAT_MAX = 128                  # ChatBox: a line takes up to 128 characters
+
+NOTICE_KINDS = ('feedback', 'log', 'instructions', 'scenario', 'notice', 'setup')
+WINDOW_S = 30.0
+
+
+def clean(text):
+    return ' '.join(str(text or '').split())
+
+
+class Notices:
+    """The game's lines for the player, deduplicated: the same kind and text within window_s of its first showing
+    is one entry with a count. drain() hands out what came since the last drain (an entry that grows after it was
+    handed out comes again with its new count); recent() reads without handing out."""
+
+    def __init__(self, window_s=WINDOW_S, keep=200):
+        self.window_s = float(window_s)
+        self.keep = keep
+        self.lock = threading.Lock()
+        self.items = []         # {'kind', 'text', 'frame', 'count', 'first', 'last', 'new'}
+
+    def add(self, kind, text, frame=None, now=None):
+        text = clean(text)
+        if not text:
+            return None
+        now = time.time() if now is None else now
+        with self.lock:
+            for it in reversed(self.items):
+                if now - it['first'] > self.window_s:
+                    break
+                if it['kind'] == kind and it['text'] == text:
+                    it['count'] += 1
+                    it['last'] = now
+                    it['frame'] = frame if frame is not None else it['frame']
+                    it['new'] = True
+                    return dict(it)
+            it = {'kind': kind, 'text': text, 'frame': frame, 'count': 1, 'first': now, 'last': now, 'new': True}
+            self.items.append(it)
+            del self.items[:-self.keep]
+            return dict(it)
+
+    def drain(self):
+        with self.lock:
+            out = [dict(it) for it in self.items if it['new']]
+            for it in self.items:
+                it['new'] = False
+        return out
+
+    def recent(self, n=20):
+        with self.lock:
+            return [dict(it) for it in self.items[-max(0, int(n)):]] if n else []
+
+    def clear(self):
+        with self.lock:
+            self.items = []
+
+
+def notice_lines(entries):
+    out = []
+    for e in entries:
+        when = game_time(e.get('frame'))
+        line = 'GAME NOTICE%s: %s' % (' (game time %s)' % when if when else '', e['text'])
+        if e.get('count', 1) > 1:
+            line += ' (x%d in %d s)' % (e['count'], max(1, round(e['last'] - e['first'])))
+        out.append(line)
+    return out
+
+
+def audience(bits, me, sender=None):
+    """Who a match line went to, as the agent should read it. bits: the command's recipient leaders (-1 everyone)."""
+    if bits is None:
+        return 'to you'
+    bits &= 0xFFFFFFFF
+    if bits == 0xFFFFFFFF:
+        return 'to everyone'
+    others = [i for i in range(8) if bits >> i & 1 and i != sender]
+    if others == [me] or not others:
+        return 'to you'
+    return 'to %d players' % len(others)
+
+
+def chat_text(m):
+    """The agent's line for an inbox chat message (talk.message_lines)."""
+    x = m.get('chat') or {}
+    name = x.get('name') or ('player %d' % (x['from'] + 1) if isinstance(x.get('from'), int) else 'a player')
+    if x.get('room') == 'setup':
+        where = 'setup room'
+    else:
+        where = audience(x.get('bits'), x.get('me'), x.get('from'))
+        when = game_time(m.get('frame'))
+        if when:
+            where += ', game time ' + when
+    return 'CHAT FROM %s (%s): %s' % (name, where, m['text'])
+
+
+def chat_check(text, to):
+    """-> (text, to) for the chat op, or ValueError."""
+    text = clean(text)
+    if not text:
+        raise ValueError('chat needs text')
+    if len(text) > CHAT_MAX:
+        raise ValueError('chat: at most %d characters per line (the chat box\'s limit); this one has %d'
+                         % (CHAT_MAX, len(text)))
+    to = str(to or 'all').strip().lower()
+    if to not in CHAT_MODES:
+        raise ValueError('chat --to takes all, allies or enemies, not %r' % to)
+    return text, to
+
+
+def agent_config(sym):
+    """The Game text section's configuration: every address by its map name, plus the fixed offsets."""
+    return {'fns': {k: sym.addr(v) for k, v in SYMBOLS.items()}, 'tell': MSGWIN_TELL, 'bits': CHATCMD_BITS,
+            'player_bytes': GAME_PLAYER_BYTES, 'player_who': GAME_PLAYER_WHO, 'leaders_va': LEADERS_VA,
+            'leader_bytes': LEADER_BYTES}

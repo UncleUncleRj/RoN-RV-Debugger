@@ -1,0 +1,109 @@
+"""Game text: notices folded and handed out once, chat lines, the chat op's checks, the hooks' map names."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import gametext  # noqa: E402
+from common import MAP  # noqa: E402
+from gametext import Notices, audience, chat_check, chat_text, notice_lines  # noqa: E402
+from symbols import Symbols  # noqa: E402
+from talk import Inbox, message_lines, message_state  # noqa: E402
+
+POP = 'POPULATION LIMIT REACHED! Research Military at the Library.'
+
+
+class NoticesTest(unittest.TestCase):
+    def test_repeats_fold_within_the_window(self):
+        n = Notices()
+        for t in (0, 5, 29):
+            n.add('feedback', POP, frame=900, now=1000 + t)
+        out = n.drain()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]['count'], 3)
+        self.assertEqual(notice_lines(out), ['GAME NOTICE (game time 1:00): %s (x3 in 29 s)' % POP])
+
+    def test_after_the_window_a_new_entry(self):
+        n = Notices()
+        n.add('feedback', POP, now=1000)
+        n.add('feedback', POP, now=1031)
+        self.assertEqual([e['count'] for e in n.drain()], [1, 1])
+
+    def test_kinds_and_texts_apart(self):
+        n = Notices()
+        n.add('feedback', POP, now=1)
+        n.add('log', POP, now=2)
+        n.add('feedback', 'Not enough resources.', now=3)
+        self.assertEqual(len(n.drain()), 3)
+
+    def test_drained_once_and_again_when_it_grows(self):
+        n = Notices()
+        n.add('feedback', POP, now=1)
+        self.assertEqual(len(n.drain()), 1)
+        self.assertEqual(n.drain(), [])
+        n.add('feedback', POP, now=2)
+        again = n.drain()
+        self.assertEqual(again[0]['count'], 2)
+        self.assertEqual(len(n.recent(5)), 1)
+
+    def test_empty_text_ignored(self):
+        n = Notices()
+        self.assertIsNone(n.add('log', '   '))
+        self.assertEqual(n.drain(), [])
+
+    def test_line_without_frame(self):
+        self.assertEqual(notice_lines([{'text': 'x', 'count': 1}]), ['GAME NOTICE: x'])
+
+
+class ChatTest(unittest.TestCase):
+    def test_audience(self):
+        self.assertEqual(audience(-1, 0, 1), 'to everyone')
+        self.assertEqual(audience(0xFFFFFFFF, 0, 1), 'to everyone')
+        self.assertEqual(audience(0b11, 0, 1), 'to you')          # sender and you
+        self.assertEqual(audience(0b1, 0, 1), 'to you')
+        self.assertEqual(audience(0b1101, 0, 1), 'to 3 players')
+
+    def test_chat_text(self):
+        m = {'text': 'gg', 'frame': 1800, 'chat': {'from': 1, 'name': 'Bob', 'bits': -1, 'me': 0}}
+        self.assertEqual(chat_text(m), 'CHAT FROM Bob (to everyone, game time 2:00): gg')
+        m = {'text': 'ready?', 'frame': None, 'chat': {'room': 'setup', 'name': 'Bob'}}
+        self.assertEqual(chat_text(m), 'CHAT FROM Bob (setup room): ready?')
+        m = {'text': 'hi', 'frame': None, 'chat': {'from': 2, 'bits': 0b101, 'me': 0}}
+        self.assertEqual(chat_text(m), 'CHAT FROM player 3 (to you): hi')
+
+    def test_chat_check(self):
+        self.assertEqual(chat_check('  hello   there ', None), ('hello there', 'all'))
+        self.assertEqual(chat_check('x', 'Allies'), ('x', 'allies'))
+        with self.assertRaises(ValueError):
+            chat_check('   ', 'all')
+        with self.assertRaises(ValueError):
+            chat_check('x' * 129, 'all')
+        chat_check('x' * 128, 'all')
+        with self.assertRaises(ValueError):
+            chat_check('x', 'bob')
+
+    def test_inbox_chat_wakes_and_asks_no_answer(self):
+        box = Inbox()
+        box.post('gg', kind='chat', frame=30, extra={'chat': {'from': 1, 'name': 'Bob', 'bits': -1, 'me': 0}})
+        got = box.take(wait=0.5)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(message_state(got[0]), 'no-answer-needed')
+        self.assertEqual(box.pending(), [])
+        self.assertEqual(message_lines(got), ['CHAT FROM Bob (to everyone, game time 0:02): gg'])
+
+
+class SymbolsTest(unittest.TestCase):
+    def test_every_hook_name_is_in_the_map(self):
+        s = Symbols.load(MAP)
+        cfg = gametext.agent_config(s)
+        self.assertEqual(set(cfg['fns']), set(gametext.SYMBOLS))
+        self.assertEqual(cfg['fns']['add_feedback'], 0x007E9AB0)
+        self.assertEqual(cfg['fns']['receive_chat'], 0x006B8AB0)
+        self.assertEqual(cfg['fns']['setup_add_chat'], 0x005C8C40)
+        self.assertEqual(cfg['fns']['do_notice'], 0x0080D8C0)
+        self.assertEqual(cfg['fns']['issue_chat'], 0x006D2C50)
+
+
+if __name__ == '__main__':
+    unittest.main()
