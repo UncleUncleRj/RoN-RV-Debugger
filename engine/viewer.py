@@ -31,9 +31,9 @@ PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
 OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo')
 OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
-       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/control')
-POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/battle',
-         '/api/control')
+       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control')
+POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
+         '/api/battle', '/api/quick', '/api/control')
 MAX_BODY = 8192
 DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 413, so the client sees the answer
 
@@ -226,7 +226,8 @@ class ViewerServer:
         import mods      # fixes the game folder when imported)
         from common import GAME
         try:
-            kind = gamekind.describe(g, online=online) if g else None
+            quick = (getattr(d, 'last_start', None) or {}).get('quick')     # a Random Quick Match's roll
+            kind = gamekind.describe(g, online=online, quick=quick) if g else None
         except Exception:
             kind = None
         try:
@@ -238,7 +239,7 @@ class ViewerServer:
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),
                 'can_restart': bool(getattr(d, 'last_start', None)) and not online, 'online': online,
-                'play_mode': getattr(d, 'play_mode', 'wire'),
+                'play_mode': getattr(d, 'play_mode', 'wire'), 'sight': getattr(d, 'sight', 'engine'),
                 'page': page_version(),
                 'unread': len(d.inbox.unread()) if getattr(d, 'inbox', None) else 0}
 
@@ -371,6 +372,15 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(400, {'error': 'the request must be JSON {"mode": "wire" | "lmh"}'})
             try:
                 return self._json(200, d.set_play_mode(mode))
+            except Exception as e:
+                return self._json(200, {'error': str(e)})
+        if path == '/api/knowledge':        # the Sight switch, the person's only (like /api/playmode)
+            try:
+                sight = (json.loads(body.decode('utf-8') or '{}') or {}).get('sight')
+            except (ValueError, AttributeError):
+                return self._json(400, {'error': 'the request must be JSON {"sight": "insight" | "engine"}'})
+            try:
+                return self._json(200, d.set_sight(sight))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
         try:

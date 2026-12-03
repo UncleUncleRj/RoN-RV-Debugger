@@ -24,11 +24,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
-from battle import TEAM_KEY, team_pins  # noqa: E402
-from common import MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
+from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
+from common import IMAGE_BASE, MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
-from rules import PLAY_MODES, console_allowed, decode_arg, lmh_allowed, trace_spec  # noqa: E402
+import events  # noqa: E402
+import sight  # noqa: E402
+from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed,  # noqa: E402
+                   decode_arg, mode_rule, refusal, trace_spec)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -47,7 +50,7 @@ PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.
 PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 VIEWER_FILE = TMP / 'viewer.json'
 BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a New CtW Game',
-                'battle': 'Start a New Battle'}
+                'battle': 'Start a New Battle', 'quick': 'Random Quick Match'}
 
 
 def _log(line):
@@ -90,6 +93,11 @@ class Daemon(PlayOps):
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
         self.play_mode = 'wire'     # 'wire' or 'lmh' (rules.PLAY_MODES); each start sets its default
+        self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
+        self._mp_match = False      # the multiplayer match now playing has had its move to In sight
+        self._modes_lock = threading.Lock()
+        self._ev = None             # the agent's event hooks as last set (_events_sync)
+        self._ev_lock = threading.Lock()
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
 
     def _recover_settings(self):     # app mode
@@ -160,12 +168,20 @@ class Daemon(PlayOps):
             # would start a game that the exit then stops
             return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
         args = dict(req.get('args') or {})
-        if self.play_mode == 'lmh' and args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
-            # Play-by-LMH limits the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
+        mode = 'run'
+        self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
+        if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
+            # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
-            ok, why = lmh_allowed(op)
-            if not ok and self._in_match():
-                return {'id': rid, 'ok': False, 'error': why}
+            mode = self.mode_of(op, args)
+            # 'filtered' and 'limited' ops without a built filter or limits fail closed: on In sight nothing is let
+            # through that has not been made to keep to what the player could see (FILTER_BUILT: sight.py filters
+            # them; LIMITS_BUILT: sightlimits.py limits them, the op checks what goes in and comes out)
+            unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
+            if mode == 'refused' or unbuilt:
+                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
+            self._tl.recheck = (op, args)
+        self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
         t0 = time.time()
@@ -182,6 +198,10 @@ class Daemon(PlayOps):
             self.after_op(op, args, rep.get('data'), rep.get('error'), t0)
         except Exception:
             pass
+        try:
+            self._events_sync()         # a new game, a switch: the event hooks follow (no call when nothing changed)
+        except Exception:
+            pass
         if self.source in AGENT_SOURCES and op not in ('shutdown',):
             # what the user wrote in the viewer reaches the agent with whatever it does next
             unread = self.inbox.take() if op != 'inbox' else []
@@ -195,17 +215,41 @@ class Daemon(PlayOps):
         return rep
 
     def _in_match(self):
-        """True while a match plays (Play-by-LMH applies then; the menus and the lobby take any command).
-        A game whose state cannot be read counts as in a match."""
+        """The game's status while a match plays, else None (the switches apply only then; the menus and the lobby
+        take any command). A game whose state cannot be read counts as in a match: {'playing': True}."""
         g = self.game
         if not g or not g.rpc:
-            return False
+            return None
         try:
             if not g.alive():
-                return False
-            return bool(g.rpc.status().get('playing'))
+                return None
+            s = g.rpc.status()
+            return s if s.get('playing') else None
         except Exception:
-            return True
+            return {'playing': True}
+
+    def mode_of(self, op, args=None):
+        """What the switches let op do now (rules.mode_rule): 'run' outside a match. A match that turns out
+        multiplayer moves Sight to In sight once, as it starts, and the agent is told."""
+        s = self._in_match()
+        with self._modes_lock:
+            if not s:
+                self._mp_match = False
+                return 'run'
+            moved = False
+            if s.get('mp') and not self.online and not self._mp_match:    # an online start chose its own
+                self._mp_match = True
+                moved, self.sight = self.sight != 'insight', 'insight'
+        if moved:
+            self._tell_modes('notice', 'This match is multiplayer: Sight moved to In sight.')
+        return mode_rule(op.replace('-', '_'), args or {}, self.play_mode, self.sight)
+
+    def _tell_modes(self, kind, head):
+        """The agent's message on a switch: what changed, then the combination and what it may use."""
+        text = '%s Now %s' % (head, COMBINATIONS[(self.play_mode, self.sight)])
+        if self.online and (self.play_mode == 'wire' or self.sight == 'engine'):
+            text += ' This is an online game: do not read anything the other players cannot see.'
+        self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': kind, 'text': text}})
 
     def set_play_mode(self, mode):
         """The viewer's Play-by-Wire / Play-by-LMH switch (only the user switches; the agent is told)."""
@@ -213,13 +257,19 @@ class Daemon(PlayOps):
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
         before, self.play_mode = self.play_mode, mode
         if mode != before:
-            text = ('Switched to Play-by-Wire: every command works again.' if mode == 'wire' else
-                    'Switched to Play-by-LMH: during a match play only by look, mouse and hotkeys (look, panel, '
-                    'modal, keys, click, drag, key, type); everything else is refused until the match ends.')
-            if mode == 'wire' and self.online:
-                text += ' This is an online game: do not read anything the other players cannot see.'
-            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'playmode', 'text': text}})
+            self._events_sync_quiet()
+            self._tell_modes('playmode', 'Switched Play to %s.' % PLAY_MODES[mode])
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
+
+    def set_sight(self, mode):
+        """The viewer's In sight / Engine switch (only the user switches; the agent is told)."""
+        if mode not in SIGHT_MODES:
+            raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
+        before, self.sight = self.sight, mode
+        if mode != before:
+            self._events_sync_quiet()
+            self._tell_modes('sight', 'Switched Sight to %s.' % SIGHT_MODES[mode])
+        return {'sight': mode, 'name': SIGHT_MODES[mode]}
 
     def _game(self):
         if not self.game or not self.game.alive() or not self.game.rpc:
@@ -231,7 +281,8 @@ class Daemon(PlayOps):
         s = self.game.status() if self.game else None
         if not s:
             last = self.game.run.name if self.game and self.game.run else None
-            return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else '')]}
+            return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else ''),
+                                                              self._modes_line()]}
         lines = ['pid %d  run %s  exe %s  frame %d  %s  pump %s  hooks %d' % (
             s['pid'], s['run'], s.get('exe_variant') or '?', s['frame'],
             ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else 'menu/setup',
@@ -273,42 +324,59 @@ class Daemon(PlayOps):
                                             ('%d Hz' % a['sample_rate']) if a.get('sample_rate') else 'no format yet',
                                             ', streaming' if a.get('wanted') else ', idle',
                                             a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
-        lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'],
-                                                                   PLAY_MODES[self.play_mode],
+        lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
+        ev = self._ev
+        if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
+            s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
+            lines.append(self._events_line(ev))
         return {'game': s, 'lines': lines}
+
+    def _modes_line(self):
+        return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
 
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
-                 activation='pointer', size='1920x1080', solo=False, next_game=None, online=False):
+                 activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None):
+        """agent: the start's Agent options {'play', 'sight'} (battle.agent_options); without them a single-player
+        start is on Play-by-Wire + Engine and an online one on Play-by-LMH + In sight. Restart passes the switches
+        as they are at Restart (op_restart)."""
         if online:
             # online play starts at the main menu, headless and drawing, and joins through the game's own lobby
-            bad = [w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
-                                   ('trace', trace), ('unpause', unpause), ('visible', not headless),
-                                   ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
+            bad = ['--' + w for w, on in (('autostart', autostart), ('solo', solo), ('set', set), ('reveal', reveal),
+                                          ('trace', trace), ('unpause', unpause), ('visible', not headless),
+                                          ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
                    if on]
+            if agent is not None:       # not a flag: the New battle window's setting (battle.agent_options)
+                bad.append('Agent options (a New battle window setting; an online start is on Play-by-LMH + In '
+                           'sight, and the user switches in the viewer)')
             if bad:
                 raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
-                                 'and drawing, and joins a game through the game\'s own lobby'
-                                 % ', '.join('--' + w for w in bad))
+                                 'and drawing, and joins a game through the game\'s own lobby' % ', '.join(bad))
             steam = True                        # the online service signs in with Steam
         if self.game and self.game.needs_stop():
             raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
         self.online = bool(online)
-        self.play_mode = 'lmh' if self.online else 'wire'
+        agent = agent_options({'agent': agent}) if agent is not None else None     # a wrong one fails here
+        self.play_mode, self.sight = ('lmh', 'insight') if self.online else ('wire', 'engine')
+        if agent:               # set as the start's own: no "switched" message, the reply names them
+            self.play_mode, self.sight = agent['play'], agent['sight']
+        self._mp_match = False
         autostart = autostart or solo           # solo is a match: restart must see it as one
         self.last_start = {'autostart': autostart, 'set': list(set or []), 'switches': list(switches or []),
                            'steam': steam, 'loud': loud, 'logs': logs, 'reveal': reveal, 'deadline': deadline,
                            'trace': list(trace or []), 'n': n, 'unpause': unpause, 'loads': loads,
                            'headless': headless, 'draw': draw, 'activation': activation, 'size': size,
-                           'solo': solo, 'online': self.online}
+                           'solo': solo, 'online': self.online, 'agent': agent}
         early = []
         self.traced = {}
         for fn in trace or []:
             va, sig = self._resolve_fn(fn)
             spec, params = trace_spec(sig, self.types())
             spec.update({'n': int(n), 'ms': 0, 'ret': False})
+            if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
+                spec['owner'] = True            # results on In sight attributes each call to its object
             self.hook_seq += 1
             hid = 'h%d' % self.hook_seq
             early.append((hid, va, spec))
@@ -375,10 +443,12 @@ class Daemon(PlayOps):
                          'shows what the game made of them' % ', '.join(
                              'player %d %s' % (n + 1, name.get(b, 'team %d' % (b + 1))) for n, b in sorted(teams.items())))
         if self.online:
-            lines.append('online mode, Play-by-LMH: Steam on; at the menus and in the lobby every command works; '
-                         'in a match only look, panel, modal, keys and input (the user can switch modes in the '
+            lines.append('online mode, Play-by-LMH + In sight: Steam on; at the menus and in the lobby every command '
+                         'works; in a match only look, panel, modal, keys and input (the user can switch modes in the '
                          'viewer). Join only a game the user names; after an order in a match each input waits '
                          'two turns (at most 2.5 s) before it reports')
+        if agent:
+            lines.append('the agent on %s (the start\'s Agent options)' % agent_text(agent))
         if unpause:
             try:
                 lines += self.op_unpause(timeout=deadline * 6)['lines']
@@ -415,11 +485,18 @@ class Daemon(PlayOps):
             return {'lines': ['no start-up traces; use start --trace FN']}
         evs, _ = g.events_since(0, ('hook',))
         lines = []
+        limited = self._limited()
         for hid in ids:
             fn, va, sig, params = self.traced.get(hid, (hid, 0, None, []))
             mine = [e for e in evs if e.get('id') == hid]
-            lines.append('%s (%s): %d call(s) recorded' % (fn, hid, len(mine)))
-            lines += ['  ' + self._fmt_call(e, sig, params) for e in mine]
+            hidden = 0
+            if limited:
+                mine, hidden = self._limit_calls(g, mine, va)
+            lines.append('%s (%s): %d call(s) recorded' % (fn, hid, len(mine) + hidden))
+            lines += ['  ' + self._fmt_call(e, sig, params, limited) for e in mine]
+            if hidden:
+                import sightlimits
+                lines.append('  ' + sightlimits.hidden_line(hidden))
         return {'lines': lines}
 
     @_lifecycle
@@ -508,11 +585,24 @@ class Daemon(PlayOps):
         option and nation pinned to what the running match resolved, so a Random nation stays the same."""
         if not self.last_start:
             raise RuntimeError('nothing to restart: this daemon has not started a game yet')
+        # the switches stay as they are at Restart (the person may have flipped them on purpose), not the start's
+        # defaults or the battle's Agent options; an online start keeps its own rules
+        keep = None if self.last_start.get('online') else {'play': self.play_mode, 'sight': self.sight}
+        kept = ('the switches kept as they were at Restart: %s' % agent_text(keep)) if keep else None
         if self.last_start.get('ctw'):
-            out = self.op_ctw(nation=self.last_start['ctw'])
+            try:
+                out = self.op_ctw(nation=self.last_start['ctw'])
+            finally:
+                if keep:            # a campaign's start sets the defaults: put the switches back, without a message
+                    self.play_mode, self.sight = keep['play'], keep['sight']
             out['lines'].insert(0, 'restart of a Conquer the World run: a new campaign from the start')
+            if kept:
+                out['lines'].insert(1, kept)
             return out
         args = dict(self.last_start)
+        if keep:
+            args['agent'] = keep        # op_start sets them as the start's own: no "switched" message
+        extras = {k: args.pop(k) for k in ('setup', 'quick') if k in args}    # a battle's setup and roll
         lines = []
         before = None
         g = self.game
@@ -531,8 +621,13 @@ class Daemon(PlayOps):
             lines.append('the last start had no autostart: the game starts again at its menus')
         if self.game and self.game.needs_stop():
             lines += self.op_stop()['lines']
-        out = self.op_start(**args)
-        lines += out['lines']
+        try:
+            out = self.op_start(**args)
+        finally:
+            if self.last_start is not None and extras:
+                self.last_start.update(extras)
+        started_on = 'the agent on %s (the start\'s Agent options)' % agent_text(keep) if keep else None
+        lines += [kept if ln == started_on else ln for ln in out['lines']]
         if before:
             try:
                 g2 = self.game
@@ -636,16 +731,44 @@ class Daemon(PlayOps):
     @_lifecycle
     def op_battle(self, setup):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
-        (battle.overrides checks every value against the game's lists), unpaused, with -automation."""
+        (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
+        on the window's Agent options (setup['agent']; default Play-by-Wire + Engine)."""
         import battle
-        sets, summary = battle.overrides(setup, battle.catalog())
+        return self._battle(setup, battle.catalog(), 'new battle: ')
+
+    def _battle(self, setup, cat, head, quick=None):
+        import battle
+        import copy
+        sets, summary = battle.overrides(setup, cat)
         lines = []
         if self.game and self.game.needs_stop():
             lines += self.op_stop()['lines']
-        out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
-                            solo=summary['solo'])
-        out['lines'] = ['new battle: ' + summary['text']] + lines + out['lines']
+        before = self.last_start
+        try:
+            out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
+                                solo=summary['solo'], agent=summary['agent'])
+        finally:
+            if self.last_start is not None and self.last_start is not before:     # this start's own record
+                self.last_start['setup'] = copy.deepcopy(setup)        # restart replays it (op_restart)
+                if quick:
+                    self.last_start['quick'] = quick
+        out['lines'] = [head + summary['text']] + lines + out['lines']
         out['battle'] = summary
+        return out
+
+    @_lifecycle
+    def op_quick_match(self, seed=None):
+        """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
+        a random map, size and rules (battle.quick_match), the agent on Play-by-Wire + Engine. seed: the roll
+        (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
+        import battle
+        import random
+        roll = battle.parse_roll(seed)
+        cat = battle.catalog()
+        setup = battle.quick_match(cat, random.Random(roll))
+        quick = battle.quick_summary(roll, setup)
+        out = self._battle(setup, cat, 'Random Quick Match, roll %d: ' % roll, quick=quick)
+        out['quick'] = quick
         return out
 
     # -- the viewer's play controls: pause / resume and the game speed ----------------------------------
@@ -700,6 +823,123 @@ class Daemon(PlayOps):
                 'Pressed %s: the user set the game speed %s. Keep the speed they set: do not change it.' % (
                     'Faster' if action == 'faster' else 'Slower', where))}})
         return {'done': action, 'paused': bool(st.get('paused')), 'speed': st.get('speed')}
+
+    # -- events (events.py; the agent's Events section) ----------------------------------------------
+    events_poll_s = 0.25        # how often events --wait asks the agent for new entries
+    EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
+
+    def _events_sync(self, force=False):
+        """The agent's event hooks follow the switches: on while events may be used (Wire, or LMH + Engine), off on
+        LMH + In sight (the agent detaches them and empties its ring). On In sight the agent keeps only your events
+        and what you see, and a switch to it drops what was kept for Engine. No call to the game when nothing
+        changed; force: read your player again (events does, a new match may seat you elsewhere). -> the state."""
+        g = self.game
+        rpc = getattr(g, 'rpc', None) if g is not None else None
+        with self._ev_lock:
+            if rpc is None:
+                self._ev = None
+                return None
+            on = (self.play_mode, self.sight) != ('lmh', 'insight')
+            keep_all = self.sight == 'engine'
+            st = self._ev
+            same = st is not None and st['rpc'] is rpc and st['on'] == on and st['keep_all'] == keep_all
+            if same and (not on or (not force and (st['me'] >= 0 or
+                                                   time.time() - st['asked'] < self.EVENTS_ME_RETRY_S))):
+                return st
+            me = -1
+            if on and self._types_ready.is_set():      # never wait here for rise.pdb (every op passes by)
+                try:
+                    me = self._me(g) - 1
+                except Exception:
+                    me = -1
+            if same and me == st['me']:
+                st['asked'] = time.time()
+                return st
+            if on:
+                fns = sight.allowed_functions(getattr(g, 'sym', None) or self.sym)
+                res = rpc.events_on(True, events.hook_config(me, keep_all, fns)) or {}
+            else:
+                res = rpc.events_on(False) or {}
+            self._ev = {'rpc': rpc, 'on': on, 'keep_all': keep_all, 'me': me, 'asked': time.time(),
+                        'hooks': list(res.get('hooks') or []), 'failed': dict(res.get('failed') or {})}
+            return self._ev
+
+    def _events_sync_quiet(self):
+        try:
+            self._events_sync()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _events_line(ev):
+        if not ev['on']:
+            return 'events: hooks off (Play-by-LMH + In sight)'
+        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (Engine)' if ev['keep_all'] else
+                                             'yours and what you see (In sight)')
+        if ev['failed']:
+            line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
+        return line
+
+    def op_events(self, wait=0, max=50):
+        """What happened in the match, from engine hooks: under attack, unit trained, building finished, research
+        done, techs granted (start, bonus and age techs, one line per player and frame), age reached, unit or building
+        lost, converted or captured, city captured or lost, and from the
+        agent's poll: spotted, citizen idle, resources low or at the cap. One line each: frame, kind, ids, tile,
+        oldest first; each event is handed out once. On In sight only your events and what your player saw of
+        others (at the moment it happened); on Engine every player's, each line In sight would not show marked
+        [engine]. wait: block up to that many seconds for the first event that may be shown (like inbox --wait);
+        max: the newest lines kept."""
+        g = self._game()
+        st = self._events_sync(force=True)
+        most = int(max) if max else 50
+        wait_s = float(wait or 0)
+        end = time.time() + (wait_s if wait_s > 0 else 0)
+        raw, lost, lost_engine = [], 0, 0      # overflow of drains made for In sight / for Engine
+
+        def side_now():
+            # the switches as they are now: everything drained is filtered by the side at the time it is handed out
+            insight = self.sight == 'insight' or getattr(self._tl, 'mode', 'filtered') == 'filtered'
+            st = self._ev
+            return insight, ('insight' if insight else 'engine'), (st['me'] + 1 if st and st['me'] >= 0 else None)
+        while True:
+            st = self._ev
+            if not st or not st['on']:
+                break
+            for_engine = st['keep_all']
+            got = g.rpc.events_drain() or {}
+            raw += got.get('events') or []
+            if for_engine or (self._ev or {}).get('keep_all'):
+                lost_engine += int(got.get('dropped') or 0)     # never told on In sight: it counts hidden events
+            else:
+                lost += int(got.get('dropped') or 0)
+            _i, side, me = side_now()
+            if events.select(raw, me, side) or time.time() >= end or self.exiting:
+                break
+            time.sleep(self.events_poll_s)
+        self.last = time.time()
+        st = self._ev
+        insight, side, me = side_now()
+        if not insight:
+            lost += lost_engine
+        picked = events.select(raw, me, side)
+        lines = events.format(raw, me, side, _TypeNames(self, g))
+        head = []
+        if not st or not st['on']:
+            head.append('events: the hooks are off: ' + refusal('events', self.play_mode, self.sight))
+        else:
+            if st['failed']:
+                head.append(self._events_line(st))
+            if st['me'] < 0:
+                head.append('(your player cannot be read yet: no events of yours or of what you see are shown)')
+        if lost:
+            head.append('(the event ring overflowed: some events were lost; read events more often)' if insight else
+                        '(the event ring overflowed: %d events lost; read events more often)' % lost)
+        if len(lines) > most:
+            head.append('(%d earlier event lines left out: max %d)' % (len(lines) - most, most))
+            lines = lines[-most:]
+        if not lines:
+            lines = ['no events' + (' within %g s' % wait_s if wait_s > 0 else '')]
+        return {'events': picked, 'lines': head + lines, 'dropped': bool(lost) if insight else lost}
 
     # -- talking with the user --------------------------------------------------------------------
     def op_inbox(self, wait=0, peek=False):
@@ -776,9 +1016,9 @@ class Daemon(PlayOps):
         """End game / Restart game / a new CtW campaign / a new battle from the viewer: done at once (the agent
         may be busy), and told to the agent as a message. The work runs in the background; the viewer follows
         it through status."""
-        if which not in ('end', 'restart', 'ctw', 'battle'):
+        if which not in ('end', 'restart', 'ctw', 'battle', 'quick'):
             raise ValueError('unknown button %r' % which)
-        if which in ('restart', 'ctw', 'battle') and self.online:
+        if which in ('restart', 'ctw', 'battle', 'quick') and self.online:
             raise RuntimeError('refused in online mode: %s (End game still works)' % BUTTON_NAMES[which])
         if self.busy:
             raise RuntimeError('still busy with %s' % self.busy)
@@ -793,6 +1033,13 @@ class Daemon(PlayOps):
         if which == 'battle':
             import battle
             _sets, summary = battle.overrides(setup, battle.catalog())  # a wrong setting fails here, at once
+        roll = None
+        if which == 'quick':                # rolled here, so the agent's message names the match
+            import battle
+            import random
+            roll = battle.new_roll()
+            cat = battle.catalog()
+            _sets, summary = battle.overrides(battle.quick_match(cat, random.Random(roll)), cat)
         self.busy = which
 
         def work():
@@ -819,11 +1066,21 @@ class Daemon(PlayOps):
                                                                '(rvdbg status, then state), then play the match.'
                                                                % summary['text']}})     # app mode
                     rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
+                elif which == 'quick':
+                    self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'quick',
+                                                       'text': 'Pressed Random Quick Match: a new random match is '
+                                                               'starting (any running game is closed), roll %d: %s. '
+                                                               'Wait for it (rvdbg status, then state), then play '
+                                                               'the match.' % (roll, summary['text'])}})  # app mode
+                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll}})
                 else:
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'restart',
                                                        'text': 'Pressed Restart game: the same match is starting '
-                                                               'again from the beginning. Wait for it (rvdbg '
-                                                               'status), then carry on from the start.'}})  # app mode
+                                                               'again from the beginning, on %s (the switches as '
+                                                               'they are now). Wait for it (rvdbg status), then '
+                                                               'carry on from the start.' % agent_text(
+                                                                   {'play': self.play_mode, 'sight': self.sight})}})
+                    # app mode: the message names the switches the restart keeps
                     rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
                 if not rep.get('ok'):
                     self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': which,
@@ -886,7 +1143,8 @@ class Daemon(PlayOps):
     def op_get(self, path, max=20):
         g = self._game()
         ctx = g.ctx()
-        return {'lines': format_value(ctx, evaluate(ctx, path), max_lines=max)}
+        v = self._limit_target(g, path, 'get') if self._limited() else evaluate(ctx, path)
+        return {'lines': format_value(ctx, v, max_lines=max)}
 
     op_dump = op_get
 
@@ -930,6 +1188,11 @@ class Daemon(PlayOps):
     def op_console(self, line, allow_sim=False, timeout=10):
         g = self._game()
         st = g.rpc.status()
+        if self._limited():
+            import sightlimits
+            refused = sightlimits.check_console(line)
+            if refused:
+                raise RuntimeError(refused)
         ok, why = console_allowed(line, st['mp'], allow_sim)
         if not ok:
             raise RuntimeError(why)
@@ -944,6 +1207,30 @@ class Daemon(PlayOps):
         va = self.sym.addr(fn)
         return va, self.sym.signature(fn)
 
+    def _hook_kind(self, va):
+        """What a hooked function's calls are about (sightlimits.hook_kind): 'object', 'leader' or None."""
+        import sightlimits
+        try:
+            types = self.types()
+        except Exception:
+            types = None
+        return sightlimits.hook_kind(self.sym.name_at(va), types)
+
+    def _limit_calls(self, g, evs, va):
+        """In sight: the hooked calls about your own or seen objects (or your own leader), and how many are hidden.
+        A call that cannot be attributed is hidden."""
+        import sightlimits
+        try:
+            me = self._me(g)
+        except Exception:
+            return [], len(evs)                 # your player unknown: nothing is attributed
+        base = None
+        try:
+            base = self.sym.addr('leaders') - IMAGE_BASE + g.base
+        except Exception:
+            pass
+        return sightlimits.filter_calls(evs, me, self._hook_kind(va), sightlimits.SightWorld(g, me), base)
+
     def op_trace(self, fn, n=20, seconds=10, args=True, ret=False):
         g = self._game()
         va, sig = self._resolve_fn(fn)
@@ -951,6 +1238,8 @@ class Daemon(PlayOps):
         if not args:
             spec['nargs'], params, spec['strs'] = 0, [], {}
         spec.update({'n': int(n), 'ms': int(seconds * 1000), 'ret': bool(ret)})
+        if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
+            spec['owner'] = True                # the hook reads this's owner and id at the call (+0x09, +0x0A)
         self.hook_seq += 1
         hid = 'h%d' % self.hook_seq
         _evs, start_idx = g.events_since(0)
@@ -958,29 +1247,67 @@ class Daemon(PlayOps):
         done = g.wait_event(lambda e: e.get('type') == 'hook-done' and e.get('id') == hid, seconds + 5)
         evs, _ = g.events_since(start_idx, ('hook',))
         evs = [e for e in evs if e.get('id') == hid]
+        limited = self._limit_now()             # a switch to In sight while it waited limits the reply
+        hidden = 0
+        if limited:
+            evs, hidden = self._limit_calls(g, evs, va)
         lines = ['%s @0x%X: %d calls seen, %d shown (%s)' % (
             self.sym.name_at(va), va, done['calls'] if done else -1, len(evs), done['why'] if done else 'no end event')]
         for e in evs:
-            lines.append(self._fmt_call(e, sig, params))
+            lines.append(self._fmt_call(e, sig, params, limited))
+        if hidden:
+            import sightlimits
+            lines.append(sightlimits.hidden_line(hidden))
+        if limited:
+            evs = self._insight_events(evs, sig, params)
         return {'id': hid, 'calls': done['calls'] if done else None, 'events': evs, 'lines': lines}
 
-    def _fmt_call(self, e, sig, params):
+    def _ret_is_pointer(self, sig):
+        """Does the hooked function return a pointer (or is its return type unknown)? In sight masks it then."""
+        try:
+            return sig is None or self.types().from_text(sig.ret).kind in ('ptr', 'ref')
+        except Exception:
+            return True
+
+    def _insight_events(self, evs, sig, params):
+        """Hook events as In sight returns them in the reply's data: no this, edx or thread, pointer arguments and a
+        pointer return masked, as in the lines."""
+        ptr_slots = {slot for _text, t, slot in params if t.kind in ('ptr', 'ref')}
+        ret_ptr = self._ret_is_pointer(sig)
+        out = []
+        for e in evs:
+            c = {k: v for k, v in e.items() if k not in ('ecx', 'edx', 'tid')}
+            if 'args' in c:
+                c['args'] = ['(pointer)' if i in ptr_slots else w for i, w in enumerate(c['args'])]
+            if 'ret' in c and ret_ptr:
+                c['ret'] = '(pointer)'
+            out.append(c)
+        return out
+
+    def _fmt_call(self, e, sig, params, insight=False):
+        """One hooked call as a line. insight: no raw addresses (this, pointer arguments): In sight names no memory
+        of its own."""
         caller = e.get('caller')
         cs = self.sym.name_at(caller) if isinstance(caller, int) else str(caller)
         parts = []
-        if 'ecx' in e:
+        if insight and isinstance(e.get('own'), (list, tuple)) and len(e['own']) == 2:
+            parts.append('object %d of player %d' % (e['own'][1], e['own'][0] + 1))
+        elif 'ecx' in e and not insight:
             parts.append('this=%s' % e['ecx'])
         strs = e.get('strs') or {}
         for text, t, slot in params:
             words = e['args'][slot:slot + 2]
             if not words:
                 break
+            if insight and t.kind in ('ptr', 'ref') and str(slot) not in strs:
+                parts.append('(pointer)')
+                continue
             v = decode_arg(t, words)
             s = strs.get(str(slot))
             parts.append(v + (' "%s"' % s if s is not None else ''))
         out = '#%d f%d (%s)' % (e['i'], e.get('frame', -1), ', '.join(parts))
         if 'ret' in e:
-            out += ' -> %s' % e['ret']
+            out += ' -> %s' % ('(pointer)' if insight and self._ret_is_pointer(sig) else e['ret'])
         return out + '  from ' + cs
 
     def op_count(self, fns, seconds=5):
@@ -997,6 +1324,7 @@ class Daemon(PlayOps):
         counts = g.rpc.hookcounts()
         frames = g.rpc.status()['frames'] - f0
         g.rpc.unhook('all')
+        self._limit_now()                       # a switch while it counted that refuses count refuses the reply
         lines = ['%d sim frames in %.1f s' % (frames, seconds)]
         out = {}
         for hid, (fn, va) in ids.items():
@@ -1021,15 +1349,29 @@ class Daemon(PlayOps):
     def op_log(self, grep=None, tail=20, console=False):
         if not self.game:
             raise RuntimeError('no game this session')
+        if console and self._limited():
+            import sightlimits
+            raise RuntimeError(sightlimits.refusal('log', "the console's lines name no writer, so they cannot be held "
+                                                          'to what the player could see; console answers its own '
+                                                          'commands'))
         kinds = ('console',) if console else ('log', 'agent-error', 'detached')
         evs, _ = self.game.events_since(0, kinds)
         evs = [e for e in evs if e['type'] != 'log' or (e.get('text') or '').strip()]   # bare newlines
+        hidden = 0
+        if self._limited() and not console:
+            # In sight: only lines from the writers classified as showing nothing of the other players; the count
+            # is taken before grep, so a pattern cannot probe the hidden lines
+            import sightlimits
+            evs, hidden = sightlimits.filter_log(evs, sightlimits.class_of_function(self.sym))
         if grep:
             r = re.compile(grep, re.I)
             evs = [e for e in evs if r.search(e.get('text', '') or '')]
         sel = evs[-int(tail):] if tail else evs
         lines = ['%d %s lines%s' % (len(evs), 'console' if console else 'debug-output',
                                     ', last %d:' % len(sel) if len(sel) < len(evs) else ':')]
+        if hidden:
+            lines.append('  (%d line(s) hidden by Sight: In sight hides the game log, the command manager, script '
+                         'output and any writer not classified)' % hidden)
         for e in sel:
             if e['type'] == 'detached':
                 lines.append('  [detached: %s %s]' % (e.get('reason'), e.get('crash') or ''))
@@ -1048,7 +1390,7 @@ class Daemon(PlayOps):
         if g.rpc.status().get('mp'):
             raise RuntimeError('refused: this is a multiplayer game (a memory write on one machine desyncs the others)')
         ctx = g.ctx()
-        v = evaluate(ctx, path)
+        v = self._limit_target(g, path, 'set') if self._limited() else evaluate(ctx, path)
         t = v.t
         if t.kind == 'float':
             raw = struct.pack('<f' if t.size == 4 else '<d', float(value))
@@ -1062,6 +1404,35 @@ class Daemon(PlayOps):
         g.altered.append('set %s = %s' % (path, value))
         return {'lines': ['before: ' + old, 'after:  ' + format_value(ctx, v)[0]]}
 
+    def _limit_call(self, g, fn, va, sig, given):
+        """In sight: call only a method of your own side's record, named by its path (this), with plain number
+        arguments and no pointer coming back: -> the values with this as its address. Raises the refusal line."""
+        import sightlimits
+        t = self.types()
+        name = self.sym.name_at(va).split('(')[0]
+        if name not in sightlimits.D.CALL_METHODS:
+            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for In sight (only %s): a method may '
+                                                           "read the computer's planning or the other players"
+                                                   % (name, ', '.join(sorted(sightlimits.D.CALL_METHODS)))))
+        if sig.conv != 'thiscall' or sig.static:
+            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; on In sight call a method '
+                                                           'of your own record, this named by its path' % fn))
+        this = str(given[0]).strip() if given else ''
+        if not this or re.fullmatch(r'[-+]?(0[xX][0-9a-fA-F]+|\d+)', this):
+            raise RuntimeError(sightlimits.refusal('call', 'this must be a named path of your own side (such as '
+                                                           'leaders.list[N]), not a number'))
+        v = self._limit_target(g, this, 'call', record_ok=True)
+        cls = name.rsplit('::', 1)[0]
+        if v.t.kind != 'class' or not sightlimits.derives(t, v.t.cls, cls):
+            raise RuntimeError(sightlimits.refusal('call', '%s is not a %s' % (this, cls)))
+        for p in sig.params:
+            if t.from_text(p).kind in ('ptr', 'ref'):
+                raise RuntimeError(sightlimits.refusal('call', '%s takes a pointer (%s), which cannot be attributed'
+                                                       % (fn, p)))
+        if t.from_text(sig.ret).kind in ('ptr', 'ref'):
+            raise RuntimeError(sightlimits.refusal('call', '%s returns a pointer, which cannot be attributed' % fn))
+        return ['0x%X' % v.addr] + list(given[1:])
+
     def op_call(self, fn, values=None, allow_write=False):
         if not allow_write:
             raise RuntimeError('call runs game code; pass --allow-write (the run is then marked altered)')
@@ -1074,6 +1445,8 @@ class Daemon(PlayOps):
         t = self.types()
         types, vals = [], []
         given = list(values or [])
+        if self._limited():
+            given = self._limit_call(g, fn, va, sig, given)
         if sig.conv in ('thiscall',) and not sig.static:
             types.append('pointer')
             vals.append(given.pop(0) if given else '0')
@@ -1101,6 +1474,15 @@ class Daemon(PlayOps):
 
 
 # -- server ---------------------------------------------------------------------------------------
+class _TypeNames:
+    """events.format's world: type names by type index, read once per game (PlayOps.type_name)."""
+    def __init__(self, d, g):
+        self.d, self.g = d, g
+
+    def type_name(self, i):
+        return self.d.type_name(self.g, i)
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         d = self.server.daemon_obj

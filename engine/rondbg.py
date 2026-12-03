@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
+from orders import VERBS as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
@@ -162,7 +163,8 @@ def build_parser():
     a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too, seen or not")
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
+                   'those your player sees now; on Engine all, the unseen under a line marked [engine]')
     a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
                        '--build NAME: can it be placed (read-only)')
     a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
@@ -171,11 +173,34 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
-    a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
+                       'your player sees now; on Engine all, marked [engine]')
+    a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
+    a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
+                       'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
+                       'rally, garrison, eject')
+    a.add_argument('verb', choices=list(ORDER_VERBS))
+    a.add_argument('x', type=int, nargs='?', help='tile x')
+    a.add_argument('y', type=int, nargs='?', help='tile y')
+    a.add_argument('--ids', nargs='+', help='your unit or building ids, as units prints them (1 2 3 or 1,2,3)')
+    a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
+    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
+    a.add_argument('--count', type=int, help='how many to train (1 to 20)')
+    a.add_argument('--stance', help='aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: gather, '
+                   'build-and-gather, build, stand')
+    a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
+    a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
+    a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
+    a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
+                   '2000,2001)')
+    a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
+                       '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
-    a.add_argument('--ids', help='unit ids (default all your military units)')
+    a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -187,6 +212,9 @@ def build_parser():
     a.add_argument('--jump', action='store_true', help='jump instead of panning')
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
+    a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
+                                      'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
+    a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
     a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
@@ -322,6 +350,11 @@ def hook_event(raw):    # app mode
     return (str(kind) if kind else None), str(ev.get('message') or '')
 
 
+def _ids(words):
+    """--ids as given (nargs: '1 2', or '1,2', or both) -> one space-separated string, every id kept."""
+    return ' '.join(w for word in words for w in str(word).replace(',', ' ').split()) if words else None
+
+
 def to_request(ns):
     c = ns.cmd
     timeout = 60
@@ -351,17 +384,37 @@ def to_request(ns):
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+    if c == 'seen':
+        return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':
         return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
                                           ('build', ns.build), ('who', ns.who)) if v is not None}, timeout
     if c == 'army':
-        return 'army', {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}, timeout + 60
+        args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': _ids(ns.ids)}
+        if ns.who is not None:
+            args['who'] = ns.who
+        return 'army', args, timeout + 60
+    if c == 'can':
+        return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'order':
+        args = {'verb': ns.verb}
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):
+            if getattr(ns, k) is not None:
+                args[k] = getattr(ns, k)
+        if ns.ids:
+            args['ids'] = _ids(ns.ids)
+        for k in ('queue', 'siege'):
+            if getattr(ns, k):
+                args[k] = True
+        return 'order', args, timeout
     if c == 'ctw':
         return 'ctw', {'nation': ns.nation}, 400
     if c == 'step':
         return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
     if c == 'inbox':
         return 'inbox', {'wait': ns.wait, 'peek': ns.peek}, ns.wait + 30
+    if c == 'events':
+        return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
     if c == 'keys':

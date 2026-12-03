@@ -45,8 +45,8 @@ class Inbox:
         self.seq = 0
 
     def post(self, text, kind='say', frame=None):
-        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode
-        (the viewer's buttons)."""
+        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
+        sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match)."""
         text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
@@ -141,8 +141,9 @@ def message_lines(msgs):
         head = {'say': 'MESSAGE FROM THE USER', 'end': 'THE USER ENDED THE GAME',
                 'restart': 'THE USER RESTARTED THE MATCH',
                 'ctw': 'THE USER STARTED A NEW CTW GAME', 'battle': 'THE USER STARTED A NEW BATTLE',
+                'quick': 'THE USER STARTED A RANDOM QUICK MATCH',
                 'pause': 'THE USER PAUSED THE MATCH', 'resume': 'THE USER RESUMED THE MATCH',
-                'speed': 'THE USER CHANGED THE GAME SPEED'}.get(
+                'speed': 'THE USER CHANGED THE GAME SPEED', 'notice': 'NOTE FROM THE ENGINE'}.get(
                     m['kind'], 'FROM THE USER')
         num = ' #%d' % m['id'] if m['kind'] == 'say' and m.get('id') is not None else ''
         out.append('%s%s (viewer%s): %s' % (head, num, ', game time ' + when if when else '', m['text']))

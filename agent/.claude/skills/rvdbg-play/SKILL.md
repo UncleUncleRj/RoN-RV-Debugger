@@ -1,6 +1,6 @@
 ---
 name: rvdbg-play
-description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its menus - starting a match or a Conquer the World campaign, reading state, panel, keys, units, tile or modal, looking with zoom, clicking, pressing keys, ordering the army, moving the camera, pausing, and handing a long match to the ron-player agent.
+description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its menus - starting a match, a Random Quick Match or a Conquer the World campaign, playing by orders and events (Play-by-Wire) or by look, mouse and hotkeys (Play-by-LMH), reading state, units, seen, tile, panel, keys or modal, looking with zoom, moving the camera, pausing, and handing a long match to the ron-player agent.
 ---
 
 # Playing Rise of Nations through rvdbg
@@ -9,39 +9,71 @@ Tool calls below are written as `tool(argument=value)`.
 
 ## Before a match
 - Read `ronplay.md` (play tips). Mid-game, when an action fails or does nothing, grep it before retrying.
-- Look keys up in `ronkeys.md` or with `keys(word="farm")`; never guess. Research by hotkey, build with the mouse. (rule from the rondbg skill)
+- Look keys up in `ronkeys.md` or with `keys(word="farm")`; never guess. In LMH research by hotkey, build with the mouse. (rule from the rondbg skill)
 - When you work out a mechanic or a fix, add one terse `symptom -> fix` line to `ronplay.md` (gameplay only; no names, no paths). Mark it `!` only when the person says outright that you did something wrong, or the game shows a failure.
 
 ## Starting (only when the person asks; the window's Start does the same)
 - Random match: `start(autostart=true, switches=["-automation"], unpause=true)`.
 - Solo match (no opponent, nothing attacks): `solo=true` instead of `autostart`.
+- Random Quick Match: `quick_match()`: 2 to 8 players on fixed teams, a random map and rules; the reply names the roll, `restart` replays it.
 - Conquer the World: `ctw(nation="Americans")`, any nation or Random; about 11 s to the strategic map. Never with `-automation`.
 - Options: `set=["PLAYER0_TRIBE=Americans", ...]` (option names in the game's language).
 - Steam stays out (the default) except online (skill `rvdbg-online`). Ask before `headless=false` or `loud=true`.
 - The reply must say `drawing`. If it says `NOT drawing`, stop and check `status`.
-- When the person starts a game from the window you get `THE USER STARTED A NEW BATTLE`, `THE USER STARTED A NEW CTW GAME` or `THE USER RESTARTED THE MATCH`: wait for `status`, then play.
+- When the person starts a game from the window you get `THE USER STARTED A NEW BATTLE`, `THE USER STARTED A RANDOM QUICK MATCH`, `THE USER STARTED A NEW CTW GAME` or `THE USER RESTARTED THE MATCH`: wait for `status`, then play.
+
+## The two switches (the person's alone)
+`status` names both. **Play**: Play-by-Wire (you act by `order` and `army`) or Play-by-LMH (you act by mouse and hotkeys, as a person). **Sight**: In sight (you know only what the player could see) or Engine (everything the engine knows; lines In sight would hide are marked `[engine]`). Single-player starts begin on Wire + Engine unless New battle's Agent options say otherwise; online starts on LMH + In sight. During a match:
+- Wire: `order`, `army`, `events`, `camera`, `pause`, `resume`, `step`; `state`, `units`, `seen`, `tile` filtered on In sight; the raw engine tools limited on In sight.
+- LMH + In sight: only the screen (`look`, `panel`, `modal`, `keys`, `screenshot`) and the hands (`click`, `move`, `drag`, `wheel`, `key`, `type`); move the view with the minimap or the arrow keys, pause with the pause hotkey.
+- LMH + Engine: the hands to act; `events`, the reads and the raw engine tools give the whole picture.
+- `wait`, `status`, `inbox`, `reply` and the lookups (`atlas`, `sym`, `members`, `find_class`) work under every switch, and so does everything at the menus.
+- A refusal names its switch (`refused by Sight: ...`, `refused by Play-by-LMH ...`). Take it as the answer: never work around it with another tool, a stop or restart, or the window's routes. If you need more, ask the person to flip the switch. (rule from RoN-RV-Debugger)
 
 ## Play at once (rules from the rondbg skill)
-- Begin with `state` and `panel`, then play: gather, build, research. Don't wait for an order.
-- Keep moving: act every few game seconds. Between steps wait only `wait(frame=<printed frame + 45 to 75>)` (3 to 5 s); never a long wait while something can be done (gather, build, train, research, scout, regroup). Think briefly; pause the game for anything longer, unless the person paused it.
-- Move the camera for the person about every 5 s; it needs no picture. `army` orders make the camera follow the units they send. Otherwise `camera(x=, y=)` (tiles) or `camera(unit=ID)` to where the action is: a fight, an alert, what you just built or sent. `camera(follow="army")` watches the whole army; a manual `camera` pauses the follow until the next `army` order.
+- Begin with `state` and `units` (Wire) or `panel` (LMH), then play: gather, build, research. Don't wait for an order.
+- Keep moving: act every few game seconds. Between decisions wait only 3 to 5 s: `events(wait=5)` in Wire, `wait(frame=<printed frame + 45 to 75>)` otherwise; never a long wait while something can be done (gather, build, train, research, scout, regroup). Think briefly; pause the game for anything longer, unless the person paused it.
+- In Wire, move the camera for the person about every 5 s; it needs no picture: `camera(x=, y=)` (tiles) or `camera(unit=ID)` to where the action is (a fight, an alert, what you just built or sent), or `camera(follow="army")` to watch the whole army (a manual `camera` pauses the follow). Orders never move the camera.
 - Never end on a setback: a lost battle, a stall, or a refused or failed command is not the end. `reply` one line about it, try another route (`modal` then `modal(press=...)`, `key(key="f10")`), and keep listening. In Conquer the World a lost battle only returns you to the strategic map.
 
+## Play-by-Wire: orders and events
+Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; look only to check something or when the person asks.
+1. `events(wait=5)`: what happened since the last call, one line each (under attack, unit trained, building finished, research done, age reached, citizen idle, unit lost or killed, spotted, city captured or lost, resources low or at the cap). Each event is handed out once.
+2. Read what the decision needs: `state` (treasury, income, techs), `units` (your units by type with ids, and your buildings with ids, tiles and queues), `can` (what each of your buildings can train or research now, with costs and why not), `seen` (the other players' units and buildings with ids and tiles), `tile` (a tile, its objects with ids, `build=` placement).
+3. Order, then back to 1. The reply says what was sent and what the engine did after the turn ran; "the engine: nothing ..." means the game dropped it.
+
+| Order | Call |
+|---|---|
+| Move, attack-move, patrol (your military) | `army(order="move", x=, y=)`, `order="attack-to"`, `order="patrol"`; `ids="31 32"` for some |
+| Move some units; add a waypoint | `order(verb="move", ids="31 32", x=, y=)`; `queue=true` |
+| Attack a target you see; attack-move | `order(verb="attack", ids=, target="2:15")`; `order(verb="attack", ids=, x=, y=)` |
+| Citizens to work | `order(verb="gather", ids=, target="<your farm, camp or mine>")` or `x=, y=` |
+| Build (check the site first) | `tile(x=, y=, build="Farm")`, then `order(verb="build", ids=, type="Farm", x=, y=)` |
+| Train, research, cancel | `order(verb="train", ids="<building>", type="Citizen", count=5)`, `verb="research"` with a tech, `verb="unqueue"` with `slot` |
+| Rally point, garrison, eject | `order(verb="rally", ids=, x=, y=)`, `verb="garrison"` with `target`, `verb="eject"` |
+| Stance, halt, guard, repair | `verb="stance"` with `stance`, `verb="halt"`, `verb="guard"` / `verb="repair"` with `target` |
+
+- Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building can train or research now: `can --ids <building ids>` (each unit type and tech with its cost, and yes or why not); train and research with the names `can` prints. Building types go by the game's own names (as its buttons and tooltips show them); a refusal says when a name is unknown or not available yet.
+- Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.
+- `army` moves your own units as player commands (on Wire, In sight or Engine; `who` set to your own seat is the same). `army` with `who` naming another seat, or `order="explore"`, goes through script functions instead: single player only, and it marks the run altered. Another seat's units only on Wire + Engine (In sight refuses them); explore on In sight with your own units only.
+
 ## Read the game, don't look at it
-- `state`: frame and game time, paused or playing, a modal window, and each player's age, treasury, income, cities, military units and Library lines. In Conquer the World also the campaign: round, age, your territories, stances.
+- `state`: frame and game time, paused or playing, a modal window, and each player's age, treasury, income, cities, military units and Library lines. On In sight other players show only what the game shows everyone (name, nation, age, score). In Conquer the World also the campaign: round, age, your territories, stances.
 - `panel`: interface mode (normal play, build menu ...), the selection, and every command button with its click point (dimmed = unavailable or unaffordable). Its points are wrong on the Library tech grid and on military buildings with "Units" headings: see `ronplay.md`.
-- `units`: every unit as text (type, tile, id, hurt). `units(enemies=true)` adds every other player, seen or not: knowledge a player would not have, so say so when you use it.
-- `tile`: one map tile as text: land or water, whose territory, which city and whether inside its radius, what stands on it, free or not. `tile(x=, y=, build="Farm")` says whether that building can go there and the game's reason when not (`BLOCKED_OUTSIDE_RADIUS`, `BLOCKED_WATER` ...), the same check as the placement ghost; `px`/`py` ask about a screen point, no position the virtual cursor. It reads the whole map, seen or not: say so when it tells you something you have not seen.
+- `units`: your units as text (type, tile, id, hurt). `units(enemies=true)` adds every other player: on In sight only what your player sees now; on Engine all, the unseen under `[engine]` (knowledge a player would not have: say so when you use it).
+- `seen`: the other players' units and buildings with ids and tiles, by the same rule.
+- `tile`: one map tile as text: land or water, whose territory, which city and whether inside its radius, what stands on it, free or not. `tile(x=, y=, build="Farm")` says whether that building can go there and the game's reason when not (`BLOCKED_OUTSIDE_RADIUS`, `BLOCKED_WATER` ...), the same check as the placement ghost; `px`/`py` ask about a screen point, no position the virtual cursor. On In sight an unexplored tile says only "unexplored"; on Engine the hidden lines are marked `[engine]`.
 - `modal`: the window that holds the input (a menu, dialog, pop-up, Battle Objectives, a battle's end), with its buttons' text and click points. `modal(press="OK")` clicks one by number, name or text and says which window is next. A one-button pop-up is one call. After a resign or a defeat with no window ("Game Over. Press F10 for menu."): `key(key="f10")`, then `modal`.
-- `log`, and `eval` for read-only script functions such as `eval(expr="population(1)")`.
+- `log`, and `eval` for read-only script functions such as `eval(expr="population(1)")` (on In sight: your own player, or what the game shares).
 
 ## Looking
+- In Wire, look only to check something or when the person asks. In LMH + In sight the picture, `panel`, `modal` and `keys` are all you have.
 - `look` makes a picture after the call. A reply that starts with `OLD PICTURE` is stale: don't act on it.
 - Tokens follow pixels, about width x height / 750: the whole 1920x1080 ~1,850; `width=960` ~690; `width=640` ~310; `zoom="play", width=960` (the map above the bottom panel) ~570; `zoom="minimap"` ~90; a 260x120 crop ~40. Crop to the part (`zoom` = minimap, commands, selection, resources, top, play, or "x,y,w,h"), then shrink (`width`); the reply says how to turn a point back into game pixels. Full width only for small text and numbers.
 - Coordinates are game client pixels: 1920x1080 unless the start set `size`.
 - The `ron-eyes` agent takes one small picture and answers your question in under 80 words with click points, so the picture never enters your context. Use it to find your way; look yourself only for exact pixels.
 
-## Acting
+## Acting by hand (Play-by-LMH, and the menus)
 | Action | Call |
 |---|---|
 | Click: left selects and presses, right orders | `click(x=, y=, button="left", double=false)` |
@@ -52,7 +84,6 @@ Tool calls below are written as `tool(argument=value)`.
 | A key, with modifiers or a hold | `key(key="e", ctrl=false, shift=false, alt=false, hold_ms=0)` |
 | The key of a hotkey row | `key(command="ROW")` |
 | Chat and name boxes (characters only; a newline presses Enter) | `type(text="...")` |
-| Army orders by tile: move, attack-to, patrol, explore | `army(order="move", x=, y=)` |
 | Wait for a frame, a playing match or the menu | `wait(frame=N)`, `wait(playing=true)`, `wait(menu=true)` |
 
 - Never send dependent inputs in parallel: one after another.
@@ -61,10 +92,10 @@ Tool calls below are written as `tool(argument=value)`.
 - Build-menu keys work only with the build menu open (Citizen selected, then `b`). `key(command=...)` refuses a row outside its menu instead of pressing the wrong command.
 - In a match a key is refused while a window holds the input: press the window's button with `modal(press=...)`, or `force=true`.
 - Let the game react before judging: `wait(frame=<printed frame + 15>)` (one game second), then read again.
-- `army` and script functions through `eval` with `allow_sim=true` (`train_unit_with_cost`, `research_tech_with_cost`, `place_building_with_cost`, `unit_stance_order`, `unit_garrison_order`; `atlas` finds more) mark the run altered; ask the person before `eval` with `allow_sim`.
+- Script functions through `eval` with `allow_sim=true` (`train_unit_with_cost`, `research_tech_with_cost`, `place_building_with_cost`; `atlas` finds more) mark the run altered; ask the person first. `order` does the same as a player, unaltered.
 
-## Pausing
-`pause`, read and queue actions (clicks, keys, selection, menus and the camera work while paused; orders run on `resume`), then `resume`; or `step(frames=15)`, one game second at a time. Keep pauses short while the person watches. A match the person paused is theirs: leave it paused.
+## Pausing (Wire)
+`pause`, read and queue actions (orders, clicks, keys, selection, menus and the camera work while paused; they run on `resume`), then `resume`; or `step(frames=15)`, one game second at a time. Keep pauses short while the person watches. A match the person paused is theirs: leave it paused. In LMH the pause hotkey does it.
 
 ## Conquer the World
 `state` shows the campaign each turn; read it instead of looking. Battles start paused behind Battle Objectives: `modal(press="Begin")`, then `resume`. A battle's end: `modal(press="QUIT_CTW")`, then the news pop-up `modal(press="ok")`. Details and click points: `ronplay.md`, section `ctw`.
@@ -72,6 +103,6 @@ Tool calls below are written as `tool(argument=value)`.
 ## Long matches: the ron-player agent
 Every `state`, `panel`, picture and wake-up stays in your context. For a match that will run long (the person watches it or plays against it), hand play to the `ron-player` agent; play a short check of a few inputs yourself.
 1. Stop your background `inbox --wait` first: it would take the person's messages away from the player.
-2. Start `ron-player` in the background with a brief: what was started (match or campaign, our nation, stock or RON Revived), what the person asked for this run, and what to watch for.
+2. Start `ron-player` in the background with a brief: what was started (match or campaign, our nation, stock or RON Revived), the switches `status` names, what the person asked for this run, and what to watch for.
 3. Hands off while it runs: no rvdbg tool and no `rvdbg.cmd` at all, since every reply takes the person's unread messages. Pass on what the person tells you here if you can message the running agent; otherwise ask them to write it in the Talk box.
 4. When it ends, start the background `./rvdbg.cmd inbox --wait 3600` again, then act on its report: it handed over a request -> do it, then start a new player if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.

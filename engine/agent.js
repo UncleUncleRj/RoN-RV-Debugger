@@ -142,6 +142,12 @@ function runJob(j) {
       return;                                        // inputTick finishes it over the next passes
     } else if (j.kind === 'tile') {
       finish(j, tileQuery(a));                      // the tile query section at the end of this file
+    } else if (j.kind === 'sees') {
+      finish(j, seesQuery(a));                      // the Sight section at the end of this file
+    } else if (j.kind === 'order') {
+      finish(j, orderRun(a));                       // the Orders section at the end of this file
+    } else if (j.kind === 'can') {
+      finish(j, canQuery(a));                       // the Orders section: what a building can queue now
     } else if (j.kind === 'read') {
       finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
     } else if (j.kind === 'write') {
@@ -171,6 +177,7 @@ function pump() {
   sendActivateOnce();
   loadCap();
   inputTick();
+  evPoll();                                          // the Events section: spotted, idle citizens, resources
   if (!st.draining && st.queue.length) {
     st.draining = true;
     const t0 = Date.now();
@@ -935,7 +942,10 @@ rpc.exports = {
           if (wide) st.odsInW[tid] = true; else if (st.odsInW[tid]) return;
           let t = '';
           try { t = wide ? args[0].readUtf16String() : args[0].readAnsiString(); } catch (e) { t = '<unreadable>'; }
-          send({type: 'log', src: wide ? 'W' : 'A', text: t, frame: frame(), tid: tid});
+          const rec = {type: 'log', src: wide ? 'W' : 'A', text: t, frame: frame(), tid: tid};
+          const c = toVa(this.returnAddress);       // the writer: In sight shows only lines of classified writers
+          if (c !== null) rec.caller = c;
+          send(rec);
         },
         onLeave() { if (wide) delete st.odsInW[this.threadId]; },
       }));
@@ -1018,6 +1028,14 @@ rpc.exports = {
         if (rec.caller === null) rec.caller = ra.toString();
         if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
         if (conv === 'fastcall') rec.edx = this.context.edx.toString();
+        if (spec.owner && conv === 'thiscall') {
+          // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
+          // sight can show the calls about the player's own or seen objects only
+          try {
+            const o = this.context.ecx;
+            if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
+          } catch (e) { /* unreadable: the call is not attributed */ }
+        }
         const a = [];
         for (let i = 0; i < nargs; i++) a.push(args[i].toString());
         rec.args = a;
@@ -1083,6 +1101,7 @@ rpc.exports = {
       input: vi.on ? {x: vi.x, y: vi.y, posted: vi.posted, busy: !!vi.job} : null,
       gameType: st.gameTypeAddr ? st.gameTypeAddr.readS32() : null,
       opts: st.optAddr ? Array.from(new Uint8Array(st.optAddr.readByteArray(OPT_BYTES))) : null,
+      events: evStatus(),
     };
   },
 
@@ -1143,6 +1162,10 @@ rpc.exports = {
 
   // a New battle's teams, written as the match starts (the "Battle teams" section above)
   teams(opts) { return teamsArm(opts); },
+
+  // the Events section (Python: events.py): hooks on or off, and the ring drained
+  eventsOn(on, cfg) { return evOn(on, cfg); },
+  eventsDrain() { return evDrain(); },
 };
 
 // == tile query (job 'tile', tiles.py) ====================================================================
@@ -1218,3 +1241,704 @@ function tileQuery(a) {
   }
   return out;
 }
+
+// ---- Sight (Play-by-Wire + In sight; Python: sight.py)
+// Read-only answers to "does the player see this": one job for a whole read, on the main thread.
+//   Objects: [[0x00C0AB84 + 0x1C * who] + 4 * id] (Atlas objects.html#object-table). Each object answers through
+//   its own virtual is_seen(int who, int flag) at vtable +0x48 (UnitData::is_seen 0x00607A60: in sight now;
+//   flag 0 keeps the stealth test; BuildData::is_seen 0x0062E1A0: seen once) and, for buildings (ids from 2000),
+//   is_now_seen(int who) at +0x17C (BuildData::is_now_seen 0x0062E130, introduced by WallData). Both thiscall,
+//   reading only; the answer is in AL (bool), so only the low byte counts. A slot is called only when it holds
+//   one of the implementations Python names from the map (a.seen_fns, a.now_fns: stock VAs); any other function
+//   is never called and the object counts as not seen.
+//   Tiles: WorldData::was_seen(FCoord const &fx, FCoord const &fy, int who) 0x006B53F0 (explored) and
+//   WorldData::is_seen 0x006B55C0 (in sight now), thiscall on the world ([0x00C061D0], GameAccessConst::worldc),
+//   the fog cell (tile / 2) by pointer; yes when AL is not 0.
+// An object or tile it cannot answer (a free slot, another owner in the slot, a function not on the list, a read
+// that fails, a tile off the map) gives null: Python counts that as not seen.
+const sightFns = {};
+function sightFn(addr, args) {
+  const k = addr.toString() + '/' + args.length;
+  if (!sightFns[k]) sightFns[k] = new NativeFunction(addr, 'int', args, 'thiscall');
+  return sightFns[k];
+}
+
+function sightAllowed(fn, list) {
+  const v = toVa(fn);
+  return v !== null && (list || []).indexOf(v) >= 0;
+}
+
+function seesQuery(a) {
+  const me = a.me;
+  if (!(me >= 0 && me < 8)) throw new Error('no player to see for: ' + me);
+  const out = {objects: [], tiles: []};
+  for (const o of a.objects || []) {
+    let r = null;
+    try {
+      const who = o[0];
+      const id = o[1];
+      const arr = va(a.objects_va + who * 0x1C).readPointer();
+      const p = arr.isNull() ? null : arr.add(4 * id).readPointer();
+      if (p !== null && !p.isNull() && (p.add(8).readU8() & 1) && p.add(9).readU8() === who) {
+        const vt = p.readPointer();
+        const seenFn = vt.add(0x48).readPointer();
+        if (sightAllowed(seenFn, a.seen_fns)) {
+          const seen = (sightFn(seenFn, ['pointer', 'int', 'int'])(p, me, 0) & 0xFF) !== 0;
+          let now = null;
+          if (id >= a.building_first) {
+            const nowFn = vt.add(0x17C).readPointer();
+            if (sightAllowed(nowFn, a.now_fns)) now = (sightFn(nowFn, ['pointer', 'int'])(p, me) & 0xFF) !== 0;
+          }
+          r = [seen, now];
+        }
+      }
+    } catch (e) {
+      r = null;
+    }
+    out.objects.push(r);
+  }
+  const tiles = a.tiles || [];
+  if (tiles.length) {
+    const world = va(a.worldc_ref).readPointer();
+    const wasSeen = sightFn(va(a.was_seen), ['pointer', 'pointer', 'pointer', 'int']);
+    const isSeen = sightFn(va(a.tile_seen), ['pointer', 'pointer', 'pointer', 'int']);
+    const cell = Memory.alloc(8);
+    for (const t of tiles) {
+      let r = null;
+      try {
+        if (!world.isNull() && t[0] >= 0 && t[1] >= 0 && t[0] < a.tiles_x && t[1] < a.tiles_y) {
+          cell.writeS32(t[0] >> 1);
+          cell.add(4).writeS32(t[1] >> 1);
+          const explored = (wasSeen(world, cell, cell.add(4), me) & 0xFF) !== 0;
+          cell.writeS32(t[0] >> 1);
+          cell.add(4).writeS32(t[1] >> 1);
+          r = [explored, explored && (isSeen(world, cell, cell.add(4), me) & 0xFF) !== 0];
+        }
+      } catch (e) {
+        r = null;
+      }
+      out.tiles.push(r);
+    }
+  }
+  return out;
+}
+// ---- end of Sight
+
+// ---- Events (Python: events.py; docs/research/events-sight.md (b))
+// Hooks on engine functions record what happens into a ring (cfg.ring entries, Int32Array); events drains it.
+// Every hook only reads: it copies the fields it needs as the call starts (the object may be freed after) and
+// calls nothing but the named is_seen / is_now_seen functions the Sight section calls (sightAllowed), for your
+// player (cfg.me), so each entry carries what your player saw at that moment. Python passes every address.
+// Entry: kind, frame, who, id, x, y, type, a, b, seen, me (events.py FIELDS). seen: bit 0 the subject, bit 1 the
+// other object (the attacker); a hook never records an unknown answer as seen.
+// cfg.keep_all (Engine) keeps every event; without it (In sight) only yours, what you see, ages, and cities you take
+// or lose; a switch to In sight drops the entries kept for Engine and the count of those lost before it.
+// The poll (spotted, citizen idle, resources) runs from the pump, on the game thread, once per cfg.poll_frames;
+// the spotted sweep tests at most cfg.slice objects per pump pass. The first sweep after the hooks attach (or after
+// a new match, seen as the frame going backwards) only learns what is in sight, so it reports nothing.
+const EVF = 11;
+const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
+             cap: 10, low: 11};
+const IDS = 32768;                    // per leader: object ids as shorts (SubObjectData +0x0A)
+const ev = {on: false, cfg: null, listeners: [], hooks: [], failed: {}, ring: null, cap: 0, head: 0, n: 0,
+            dropped: 0, lastHit: null, lastSpot: null, wasSeen: null, wasIdle: null, res: null, sweep: null,
+            lastPoll: -1};
+
+function evPush(k, who, id, x, y, type, a, b, seen) {
+  let slot;
+  if (ev.n < ev.cap) { slot = (ev.head + ev.n) % ev.cap; ev.n++; } else {
+    slot = ev.head; ev.head = (ev.head + 1) % ev.cap; ev.dropped++;
+  }
+  const r = ev.ring, i = slot * EVF;
+  r[i] = k; r[i + 1] = frame(); r[i + 2] = who; r[i + 3] = id; r[i + 4] = x; r[i + 5] = y; r[i + 6] = type;
+  r[i + 7] = a; r[i + 8] = b; r[i + 9] = seen; r[i + 10] = ev.cfg.me;
+}
+
+function evEntries() {
+  const out = [];
+  for (let j = 0; j < ev.n; j++) {
+    const i = ((ev.head + j) % ev.cap) * EVF;
+    out.push(Array.from(ev.ring.subarray(i, i + EVF)));
+  }
+  return out;
+}
+
+// In sight keeps: yours, what you saw, every player's age, cities you take or lose, objects that become yours
+function evKeep(e) {
+  const me = ev.cfg.me;
+  if (me < 0 || e[10] !== me) return e[0] === EVK.tech && e[6] >= ev.cfg.age_first && e[6] <= ev.cfg.age_last;
+  if (e[0] === EVK.city) return e[7] === me || e[8] === me;
+  if (e[0] === EVK.tech) return e[2] === me || (e[6] >= ev.cfg.age_first && e[6] <= ev.cfg.age_last);
+  if (e[0] === EVK.swapped && e[7] === me) return true;
+  return e[2] === me || (e[9] & 1) !== 0;
+}
+
+function evPurge() {
+  const kept = evEntries().filter(evKeep);
+  ev.head = 0; ev.n = 0; ev.dropped = 0;
+  for (const e of kept) { ev.ring.set(e, ev.n * EVF); ev.n++; }
+}
+
+function evObjects() { return va(ev.cfg.objects_ref).readPointer(); }
+function evObj(who, id) {
+  if (!(who >= 0 && who < 8) || !(id >= 0 && id < IDS)) return null;
+  const arr = evObjects().add(0x14 + 0x1C * who).readPointer();
+  if (arr.isNull()) return null;
+  const p = arr.add(4 * id).readPointer();
+  return p.isNull() ? null : p;
+}
+function evTile(p, off) { return Math.floor(((p.add(off).readU32() ^ 0x63637) >>> 0) / 192); }
+function evType(p) {
+  const t = p.add(0x18).readPointer();
+  return t.isNull() ? -1 : t.add(4).readS32();
+}
+
+// does your player see p (id) now: 1, else 0 (unknown counts as not)
+function evSeen(p, id) {
+  const c = ev.cfg;
+  if (p === null || !(c.me >= 0 && c.me < 8)) return 0;
+  try {
+    const vt = p.readPointer();
+    if (id >= c.building_first) {
+      const f = vt.add(0x17C).readPointer();
+      if (!sightAllowed(f, c.now_fns)) return 0;
+      return (sightFn(f, ['pointer', 'int'])(p, c.me) & 0xFF) !== 0 ? 1 : 0;
+    }
+    const f = vt.add(0x48).readPointer();
+    if (!sightAllowed(f, c.seen_fns)) return 0;
+    return (sightFn(f, ['pointer', 'int', 'int'])(p, c.me, 0) & 0xFF) !== 0 ? 1 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+// an object's fields as the call starts, or null for a free slot / a dead object
+function evRead(p) {
+  if ((p.add(8).readU8() & 1) === 0) return null;
+  const who = p.add(9).readU8();
+  const id = p.add(0xA).readS16();
+  if (who > 7 || id < 0) return null;
+  return {who: who, id: id, x: evTile(p, 0x10), y: evTile(p, 0x14), type: evType(p)};
+}
+
+function evSubject(o, p) { return o.who === ev.cfg.me ? 1 : evSeen(p, o.id); }
+
+function evWanted(who, seen) { return ev.cfg.keep_all || who === ev.cfg.me || (seen & 1) !== 0; }
+
+const evHooks = {
+  // Object::take_damage: victim ECX; attacker id and player the 7th and 8th stack arguments (-1: attrition)
+  take_damage: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      if ((p.add(8).readU8() & 1) === 0) return;
+      const who = p.add(9).readU8();
+      const id = p.add(0xA).readS16();
+      if (who > 7 || id < 0) return;
+      const f = frame() + 1;
+      const k = who * IDS + (id & (IDS - 1));
+      // the stamp: +frame once recorded (hit_frames), -frame when its sight said no (asked again after
+      // hit_recheck_frames, so a hit not kept never holds back a later one that is)
+      const last = ev.lastHit[k];
+      if (last > 0 && f >= last && f - last < ev.cfg.hit_frames) return;
+      if (last < 0 && f >= -last && f + last < ev.cfg.hit_recheck_frames) return;
+      const aid = args[6].toInt32();
+      const awho = args[7].toInt32();
+      let seen = who === ev.cfg.me ? 1 : evSeen(p, id);
+      if (!evWanted(who, seen)) { ev.lastHit[k] = -f; return; }
+      ev.lastHit[k] = f;
+      if (awho === ev.cfg.me) seen |= 2;
+      else if (awho >= 0 && awho < 8 && aid >= 0) {
+        try { if (evSeen(evObj(awho, aid), aid)) seen |= 2; } catch (e) { /* not seen */ }
+      }
+      evPush(EVK.attacked, who, id, evTile(p, 0x10), evTile(p, 0x14), evType(p), awho, aid, seen);
+    } catch (e) { /* unreadable: no entry */ }
+  }},
+  // Object::die: victim ECX (Unit::die and Wall::die jump to it)
+  die: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      const seen = evSubject(o, p);
+      if (evWanted(o.who, seen)) evPush(EVK.died, o.who, o.id, o.x, o.y, o.type, -1, -1, seen);
+    } catch (e) { /* unreadable */ }
+  }},
+  // Build::train(TypeIndex): building ECX; the new unit's id the return (-1 failed)
+  train: {
+    onEnter(args) {
+      this.evb = null;
+      if (!ev.on || frame() <= 0) return;
+      try {
+        const o = evRead(this.context.ecx);
+        if (o !== null) { o.t = args[0].toInt32(); this.evb = o; }
+      } catch (e) { /* unreadable */ }
+    },
+    onLeave(rv) {
+      const o = this.evb;
+      if (!o || !ev.on) return;
+      try {
+        const nid = rv.toInt32();
+        if (nid < 0) return;
+        let seen = o.who === ev.cfg.me ? 1 : 0;
+        let x = o.x;
+        let y = o.y;
+        try {                                        // the new unit's own tile and sight, else the building's tile
+          const p = evObj(o.who, nid);
+          if (p !== null) {
+            x = evTile(p, 0x10); y = evTile(p, 0x14);
+            if (!seen) seen = evSeen(p, nid);
+          }
+        } catch (e) { /* the building's tile; not seen */ }
+        if (evWanted(o.who, seen)) evPush(EVK.trained, o.who, nid, x, y, o.t, -1, o.id, seen);
+      } catch (e) { /* unreadable */ }
+    },
+  },
+  // Build::activate(int, int, int): arg 1 = 0 is construction complete (captures and start cities pass 1)
+  activate: {onEnter(args) {
+    if (!ev.on || frame() <= 0 || args[0].toInt32() !== 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      const seen = evSubject(o, p);
+      if (evWanted(o.who, seen)) evPush(EVK.finished, o.who, o.id, o.x, o.y, o.type, -1, -1, seen);
+    } catch (e) { /* unreadable */ }
+  }},
+  // Leader::gain_tech(TypeIndex, ...): leader ECX (its index from the leader array), the tech arg 1
+  gain_tech: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const c = ev.cfg;
+      const v = toVa(this.context.ecx);
+      if (v === null) return;
+      const off = v - c.leaders_va;
+      if (off < 0 || off % c.leader_bytes !== 0 || off / c.leader_bytes > 7) return;
+      const who = off / c.leader_bytes;
+      const t = args[0].toInt32();
+      const age = t >= c.age_first && t <= c.age_last;
+      // researched: called from the research-finished path (its return address); else granted (start, bonus, script)
+      const researched = (c.research_sites || []).indexOf(toVa(this.returnAddress)) >= 0 ? 1 : 0;
+      if (c.keep_all || who === c.me || age) {
+        evPush(EVK.tech, who, -1, -1, -1, t, -1, researched, who === c.me ? 1 : 0);
+      }
+    } catch (e) { /* unreadable */ }
+  }},
+  // Cities::capture_city(capturer, the city's index in the old owner's list, old owner)
+  capture_city: {onEnter(args) {
+    if (!ev.on || frame() <= 0) return;
+    const cap = args[0].toInt32();
+    const i = args[1].toInt32();
+    const old = args[2].toInt32();
+    if (!(old >= 0 && old < 8)) return;
+    const me = ev.cfg.me;
+    if (ev.cfg.keep_all || cap === me || old === me) evPush(EVK.city, old, i, -1, -1, -1, cap, old, 0);
+  }},
+  // Unit::swap_team / Build::swap_team(new owner): object ECX (old owner before); the new id the return
+  unit_swap: null,
+  build_swap: null,
+};
+const evSwap = {
+  onEnter(args) {
+    this.evs = null;
+    if (!ev.on || frame() <= 0) return;
+    try {
+      const p = this.context.ecx;
+      const o = evRead(p);
+      if (o === null) return;
+      o.to = args[0].toInt32();
+      o.seen = evSubject(o, p);
+      this.evs = o;
+    } catch (e) { /* unreadable */ }
+  },
+  onLeave(rv) {
+    const o = this.evs;
+    if (!o || !ev.on) return;
+    if (evWanted(o.who, o.seen) || o.to === ev.cfg.me) {
+      evPush(EVK.swapped, o.who, o.id, o.x, o.y, o.type, o.to, rv.toInt32(), o.seen);
+    }
+  },
+};
+evHooks.unit_swap = evSwap;
+evHooks.build_swap = evSwap;
+
+function evResetPoll() {
+  ev.lastSpot = new Int32Array(8 * IDS);
+  ev.wasSeen = new Uint8Array(8 * IDS);
+  ev.wasIdle = new Uint8Array(IDS);
+  ev.res = null;
+  ev.sweep = null;
+  ev.lastPoll = -1;
+  ev.seeded = false;          // the first sweep only learns what is in sight (no burst of "spotted")
+}
+
+// the game frame went backwards: a new match in the same game; nothing of the last one's poll state holds
+function evNewMatch() {
+  evResetPoll();
+  if (ev.lastHit) ev.lastHit.fill(0);
+}
+
+function evOff() {
+  for (const l of ev.listeners) { try { l.detach(); } catch (e) { /* gone */ } }
+  ev.listeners = []; ev.hooks = []; ev.failed = {};
+  ev.on = false; ev.head = 0; ev.n = 0; ev.dropped = 0; ev.sweep = null;
+}
+
+function evStatus() {
+  return {on: ev.on, hooks: ev.hooks.slice(), failed: Object.assign({}, ev.failed), kept: ev.n, dropped: ev.dropped,
+          keep_all: ev.cfg ? !!ev.cfg.keep_all : null, me: ev.cfg ? ev.cfg.me : null};
+}
+
+// on: attach the hooks (once), or detach them and empty the ring. A new configuration (a switch, your player)
+// keeps the hooks; a switch to In sight drops what it would hide. A hook that cannot attach is listed in failed.
+function evOn(on, cfg) {
+  if (!on) { evOff(); return evStatus(); }
+  const fresh = !ev.on;
+  const toInsight = !fresh && ev.cfg.keep_all && !cfg.keep_all;
+  if (fresh || ev.cfg.me !== cfg.me) evResetPoll();
+  if (fresh) {
+    ev.cap = cfg.ring; ev.ring = new Int32Array(cfg.ring * EVF); ev.head = 0; ev.n = 0; ev.dropped = 0;
+    if (!ev.lastHit) ev.lastHit = new Int32Array(8 * IDS);
+  }
+  ev.cfg = cfg;
+  if (toInsight) evPurge();
+  if (fresh) {
+    for (const name of Object.keys(cfg.fns)) {
+      const cbs = evHooks[name];
+      if (!cbs) { ev.failed[name] = 'no hook of that name'; continue; }
+      try {
+        ev.listeners.push(Interceptor.attach(va(cfg.fns[name]), cbs));
+        ev.hooks.push(name);
+      } catch (e) {
+        ev.failed[name] = e.message;
+      }
+    }
+    ev.on = true;
+  }
+  return evStatus();
+}
+
+function evDrain() {
+  const out = {events: ev.on ? evEntries() : [], dropped: ev.dropped, on: ev.on};
+  ev.head = 0; ev.n = 0; ev.dropped = 0;
+  return out;
+}
+
+function evLeader(who) { return va(ev.cfg.leaders_va + who * ev.cfg.leader_bytes); }
+
+// your citizens with no order, and your resources (low, at the commerce cap)
+function evPollOwn() {
+  const c = ev.cfg;
+  const me = c.me;
+  const objs = evObjects();
+  const arr = objs.add(0x14 + 0x1C * me).readPointer();
+  const end = Math.min(objs.add(0x15C + 4 * me).readS32(), c.building_first, IDS);
+  for (let id = 0; id < end && !arr.isNull(); id++) {
+    try {
+      const p = arr.add(4 * id).readPointer();
+      if (p.isNull()) { ev.wasIdle[id] = 0; continue; }
+      const o = evRead(p);
+      if (o === null || o.who !== me || o.type < c.citizen_first || o.type > c.citizen_last) {
+        ev.wasIdle[id] = 0;
+        continue;
+      }
+      const idle = p.add(c.idle_off).readPointer().isNull();
+      if (idle && !ev.wasIdle[id]) evPush(EVK.idle, me, id, o.x, o.y, o.type, -1, -1, 1);
+      ev.wasIdle[id] = idle ? 1 : 0;
+    } catch (e) { ev.wasIdle[id] = 0; }
+  }
+  try {
+    const blk = evLeader(me).add(c.leader_block).readPointer();
+    if (blk.isNull()) return;
+    const first = ev.res === null;
+    if (first) ev.res = {armed: [], cap: []};
+    for (let r = 0; r < 6; r++) {
+      const amount = (blk.add(4 * r).readU32() ^ c.treasury_key) | 0;
+      const atCap = ((blk.add(c.cap_off + 4 * r).readU32() ^ c.cap_key) >>> 0) !== 0;
+      if (first) { ev.res.armed[r] = amount >= c.rearm; ev.res.cap[r] = false; }
+      if (atCap && !ev.res.cap[r]) evPush(EVK.cap, me, -1, -1, -1, -1, r, amount, 1);
+      ev.res.cap[r] = atCap;
+      if (amount < c.low && ev.res.armed[r]) {
+        evPush(EVK.low, me, -1, -1, -1, -1, r, amount, 1);
+        ev.res.armed[r] = false;
+      }
+      if (amount >= c.rearm) ev.res.armed[r] = true;
+    }
+  } catch (e) { /* unreadable */ }
+}
+
+// one slice of the spotted sweep: other players' objects (not those whose sight you share) that came into sight
+function evSweepSlice() {
+  const c = ev.cfg;
+  const s = ev.sweep;
+  const f = frame() + 1;
+  let budget = c.slice;
+  while (budget > 0) {
+    if (s.who > 7) { s.done = true; ev.seeded = true; return; }
+    if (s.ids === null) {
+      try {
+        const lead = evLeader(s.who);
+        const skip = s.who === c.me || (lead.readU32() & 1) === 0 || ((s.allies >> s.who) & 1) !== 0;
+        if (skip) { s.who++; continue; }
+        const objs = evObjects();
+        s.arr = objs.add(0x14 + 0x1C * s.who).readPointer();
+        s.uEnd = Math.min(objs.add(0x15C + 4 * s.who).readS32(), c.building_first);
+        s.bEnd = Math.min(objs.add(0x184 + 4 * s.who).readS32(), IDS);
+        s.ids = 0;
+      } catch (e) { s.who++; s.ids = null; continue; }
+      if (s.arr.isNull()) { s.who++; s.ids = null; continue; }
+    }
+    if (s.ids < c.building_first && s.ids >= s.uEnd) s.ids = c.building_first;
+    if (s.ids >= s.bEnd) { s.who++; s.ids = null; continue; }
+    const id = s.ids++;
+    budget--;
+    const k = s.who * IDS + id;
+    try {
+      const p = s.arr.add(4 * id).readPointer();
+      const o = p.isNull() ? null : evRead(p);
+      if (o === null || o.who !== s.who) { ev.wasSeen[k] = 0; continue; }
+      const seen = evSeen(p, id) === 1;
+      const last = ev.lastSpot[k];         // f < last: a stamp from an earlier match
+      if (seen && !ev.wasSeen[k] && !s.seed && (last === 0 || f < last || f - last >= c.spot_frames)) {
+        ev.lastSpot[k] = f;
+        evPush(EVK.spotted, s.who, id, o.x, o.y, o.type, -1, -1, 1);
+      }
+      ev.wasSeen[k] = seen ? 1 : 0;
+    } catch (e) { ev.wasSeen[k] = 0; }
+  }
+}
+
+// from the pump: a sweep in slices, a new one (and your own poll) once per poll_frames of game time
+function evPoll() {
+  if (!ev.on || !ev.cfg || !(ev.cfg.me >= 0 && ev.cfg.me < 8)) return;
+  try {
+    const f = frame();
+    if (f <= 0 || !playing()) return;
+    if (ev.lastPoll >= 0 && f < ev.lastPoll) evNewMatch();
+    if (ev.sweep === null || ev.sweep.done) {
+      if (ev.lastPoll >= 0 && f >= ev.lastPoll && f - ev.lastPoll < ev.cfg.poll_frames) return;
+      ev.lastPoll = f;
+      evPollOwn();
+      ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false, seed: !ev.seeded,
+                  allies: evLeader(ev.cfg.me).add(ev.cfg.ally_mask).readU8()};
+    }
+    evSweepSlice();
+  } catch (e) { ev.sweep = null; }
+}
+// ---- end of Events
+
+// ---- Orders (Play-by-Wire; Python: orders.py, docs/research/orders.md)
+// One order = one player command, made as a click makes it but without the selection: a Group of our own (0x9D4
+// bytes, zeroed: +0x00 Group::vftable, +0x04 / +0x08 -1, +0x0C count, +0x4A the leader index, +0x8CC the ids as
+// shorts; the only fields CommandPackage::add_group reads are +0x0C, +0x4A and +0x8CC), then the verb's
+// CommandManager::issue_* (thiscall; it loads command_manager and the package itself, asks check_accept_issue, and
+// calls add_group + add_command). Unqueue takes the building's object pointer instead of a group.
+// Before the call, as the interface does: check_accept_issue; the ids filtered as add_group would (alive, this
+// leader's, units below ObjectsData::unit_mark[who], since add_group reports any other id in an error dialog; a
+// soldier replaced by its squad captain through the named get_captain, as add_group skips non-captains); the checks
+// of GroupOut::issue_queue_up and issue_gather (can_pay_cost, type_avail, researching, can_queue, gather_max), each
+// called only when its function is the named one. Then the room: the order's budget must fit what is left of the
+// package's 0x200 bytes this pass (else 'package_full': Python retries next pass).
+// Accepted when the package grew by the command (CommandPackage::size, a short): the issue_* functions return
+// nothing. Nothing here writes into the game but the issue function; the group buffer is our own.
+const orderFns = {};
+let orderGroup = null;
+function orderFn(addr, ret, args) {
+  const k = addr.toString() + '/' + ret + '/' + args.length;
+  if (!orderFns[k]) orderFns[k] = new NativeFunction(addr, ret, args, 'thiscall');
+  return orderFns[k];
+}
+
+function orderNamed(fn, list) {
+  const v = toVa(fn);
+  return v !== null && (list || []).indexOf(v) >= 0;
+}
+
+function orderObject(a, who, id) {
+  if (!(id >= 0)) return null;
+  const arr = va(a.objects_va + who * 0x1C).readPointer();
+  if (arr.isNull()) return null;
+  const p = arr.add(4 * id).readPointer();
+  if (p.isNull() || !(p.add(8).readU8() & 1) || p.add(9).readU8() !== who) return null;
+  return p;
+}
+
+function orderIds(a) {
+  const who = a.who;
+  const mark = va(a.unit_mark_va + 4 * who).readS32();
+  const ids = [];
+  const ptrs = [];
+  const dropped = [];
+  for (const id of a.ids) {
+    const unit = id < a.building_first;
+    if (unit !== (a.kind === 'unit')) { dropped.push([id, a.kind === 'unit' ? 'a building' : 'a unit']); continue; }
+    if (unit && id >= mark) { dropped.push([id, 'no such unit']); continue; }
+    let p = orderObject(a, who, id);
+    if (p === null) { dropped.push([id, 'gone']); continue; }
+    let c = id;
+    if (unit && p.add(0x8E).readS16() >= 0) {             // UnitData::is_captain: bit 15 of o_up
+      const fn = p.readPointer().add(0xE4).readPointer();
+      c = orderNamed(fn, a.captain_fns) ? orderFn(fn, 'int', ['pointer'])(p) : -1;
+      p = c >= 0 && c < mark ? orderObject(a, who, c) : null;
+      if (p === null || p.add(0x8E).readS16() >= 0) { dropped.push([id, 'no squad captain']); continue; }
+    }
+    if (ids.indexOf(c) < 0) { ids.push(c); ptrs.push(p); }
+  }
+  return {ids: ids, ptrs: ptrs, dropped: dropped};
+}
+
+function orderBuildData(a, p) {
+  // a building's BuildData: its vtable +0x3C, which for buildings returns this; only that function is accepted
+  return orderNamed(p.readPointer().add(0x3C).readPointer(), a.self_fns) ? p : null;
+}
+
+function orderCheck(a, c, ptrs) {
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  if (c.check === 'pay') {
+    const t = va(a.types_ref).readPointer().add(4 * c.type).readPointer();
+    if (t.isNull()) return 'no_type';
+    const fn = t.readPointer().add(0x84).readPointer();
+    if (!orderNamed(fn, a.pay_fns)) return 'unchecked';
+    return orderFn(fn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(t, a.who, -1, -1, 1) !== 0 ? null : 'pay';
+  }
+  if (c.check === 'avail') {
+    return orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, c.type, 1) === 4 ? null : 'avail';
+  }
+  if (c.check === 'researching') {
+    const r = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, c.type, -1, 0, 0);
+    return r !== 0 ? 'researching' : null;
+  }
+  if (c.check === 'can_queue') {
+    const f = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
+    let n = 0;
+    for (const p of ptrs) {
+      const b = orderBuildData(a, p);
+      if (b !== null && f(b, c.type) !== 0) n++;
+    }
+    return n ? null : 'can_queue';
+  }
+  if (c.check === 'full') {
+    const p = orderObject(a, a.who, c.target);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) return 'no_valid';
+    const n = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int'])(b, 0, 0);
+    return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
+  }
+  return 'unchecked';
+}
+
+// What the package's growth says: the group is 3 + 2n bytes, or 3 when it repeats the last group sent
+// (CommandPackage::add_group), then the command's len; online each add is followed by 0..2 padding bytes (solo none).
+// 'accepted' when it grew by group + command; 'dropped' when by a group alone (add_command refused: the package was
+// full); 'not_accepted' when not at all; 'size_mismatch' otherwise (an unknown layout: reported, not called sent).
+function orderSizeVerdict(a, n, grew) {
+  const pad = a.mp ? 2 : 0;
+  const near = (want, adds) => grew >= want && grew <= want + pad * adds;
+  if (!a.group) {
+    if (near(a.len, 1)) return 'accepted';
+    return grew === 0 ? 'not_accepted' : 'size_mismatch';
+  }
+  if (near(3 + 2 * n + a.len, 2) || near(3 + a.len, 2)) return 'accepted';
+  if (grew === 0) return 'not_accepted';
+  if (near(3 + 2 * n, 1) || near(3, 1)) return 'dropped';
+  return 'size_mismatch';
+}
+
+function orderRun(a) {
+  const out = {ok: false, frame: frame(), accepted: false, refused: null, sent: [], dropped: []};
+  if (!(a.who >= 0 && a.who < 8)) throw new Error('no player to order for: ' + a.who);
+  const cm = va(a.command_manager);
+  if (orderFn(va(a.check_accept), 'int', ['pointer'])(cm) === 0) { out.refused = 'not_accepted'; return out; }
+  let first;
+  let ptrs = [];
+  if (a.group) {
+    const g = orderIds(a);
+    out.dropped = g.dropped;
+    if (!g.ids.length) { out.refused = 'no_valid'; return out; }
+    out.sent = g.ids;
+    ptrs = g.ptrs;
+  } else {
+    first = orderObject(a, a.who, a.object);
+    if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }
+    out.sent = [a.object];
+    ptrs = [first];
+  }
+  for (const c of a.checks || []) {
+    const r = orderCheck(a, c, ptrs);
+    if (r) { out.refused = r; return out; }
+  }
+  const sizeAt = va(a.size_va);
+  const size0 = sizeAt.readS16();
+  const budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  if (size0 + budget > a.package_max) { out.refused = 'package_full'; return out; }
+  if (a.group) {
+    if (orderGroup === null) { orderGroup = Memory.alloc(a.group_bytes); keep.push(orderGroup); }
+    const g = orderGroup;
+    for (let i = 0; i < a.group_bytes; i += 4) g.add(i).writeS32(0);
+    g.writePointer(va(a.group_vtable));
+    g.add(0x4).writeS32(-1);
+    g.add(0x8).writeS32(-1);
+    g.add(0xC).writeS32(out.sent.length);
+    g.add(0x4A).writeU8(a.who);
+    out.sent.forEach((id, i) => g.add(0x8CC + 2 * i).writeS16(id));
+    first = g;
+  }
+  const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
+  orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));
+  const size1 = sizeAt.readS16();
+  out.size0 = size0;
+  out.size1 = size1;
+  out.grew = size1 - size0;
+  out.accepted = orderSizeVerdict(a, out.sent.length, out.grew) === 'accepted';
+  if (!out.accepted) out.refused = orderSizeVerdict(a, out.sent.length, out.grew);
+  out.ok = out.accepted;
+  return out;
+}
+// What a building of yours can queue now (the read `can`; Python: PlayOps.op_can). Only calls the engine's own
+// const checks, each when its slot holds the named function, and writes nothing but what can_queue itself writes
+// (BuildData::queue_fail, its reason scratch). Per building: BuildData::can_make(t, 1) (vtable +0x198, the test the
+// command buttons use: the building type makes t, and type_avail is not 0); then for each such type type_avail(t, 1)
+// (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1, 1), can_queue(t) with
+// queue_fail (1 cannot make here, 2 queue full, 5 cannot pay) and the cost: TypeData::get_cost(r, who, -1, -1, 0,
+// 1, -1) (vtable +0x78) per resource, as can_pay_cost asks it. A building that is not this leader's: 'missing'.
+function canQuery(a) {
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  const typeList = va(a.types_ref).readPointer();
+  const avail = orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int']);
+  const researching = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int']);
+  const canQueue = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
+  const qfail = va(a.queue_fail_va);
+  const out = {buildings: []};
+  for (const id of a.ids) {
+    const p = id >= a.building_first ? orderObject(a, a.who, id) : null;
+    if (p === null) { out.buildings.push({id: id, error: 'missing'}); continue; }
+    const b = orderBuildData(a, p);
+    const makeFn = p.readPointer().add(0x198).readPointer();
+    if (b === null || !orderNamed(makeFn, a.make_fns)) { out.buildings.push({id: id, error: 'unchecked'}); continue; }
+    const make = orderFn(makeFn, 'int', ['pointer', 'int', 'int']);
+    const rec = {id: id, queued: p.add(0x82).readU8(), queue_max: p.add(0x88).readS32(), items: []};
+    for (const t of a.types) {
+      const tp = typeList.add(4 * t).readPointer();
+      if (tp.isNull() || make(p, t, 1) === 0) continue;
+      const it = {type: t, avail: avail(leader, t, 1), researching: null, pay: null, cost: null};
+      if (t >= a.tech_first) it.researching = researching(leader, t, -1, 0, 0) !== 0;
+      const vt = tp.readPointer();
+      const payFn = vt.add(0x84).readPointer();
+      if (orderNamed(payFn, a.pay_fns)) {
+        it.pay = orderFn(payFn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(tp, a.who, -1, -1, 1) !== 0;
+      }
+      const costFn = vt.add(0x78).readPointer();
+      if (orderNamed(costFn, a.cost_fns)) {
+        const f = orderFn(costFn, 'int', ['pointer', 'int', 'int', 'int', 'int', 'int', 'int', 'int']);
+        it.cost = [0, 1, 2, 3, 4, 5].map((r) => f(tp, r, a.who, -1, -1, 0, 1, -1));
+      }
+      it.can_queue = canQueue(b, t) !== 0;
+      it.queue_fail = qfail.readS32();
+      rec.items.push(it);
+    }
+    out.buildings.push(rec);
+  }
+  return out;
+}
+// ---- end of Orders

@@ -82,8 +82,9 @@ Anti-goals, which would make it a failure even if it works:
 - **The game folder is never written.** Test settings go into
   `%APPDATA%\Microsoft Games\Rise of Nations\` (`rise2.ini`, `autostart.ini`, `rise.ini`). They are
   backed up first and restored byte for byte.
-- **Multiplayer.** console, eval, set and call are refused. Input works only in online mode, and online
-  matches default to LMH.
+- **Multiplayer.** console, eval, set, call, the script orders (`army --who`, `explore`) and `camera`
+  are refused. Input works only in online mode; Wire orders work, since they are player commands. Online
+  matches default to Play-by-LMH + In sight (§6, `docs/wire-play.md`).
 - **The engine.**
   - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
   - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
@@ -193,8 +194,8 @@ The window is designed with the frontend-design skill and carries every viewer f
 inventory is `docs/research/viewer.md` §1). The regions are below; the designer decides the details.
 
 ```
-+ toolbar: Start new game v . Restart . End . Wire | LMH . Mute . Screenshot . Reports . Guide .
-|          Settings; status row (state, exe variant, kind of game, which game (mods), speed, drawing,
++ toolbar: Start new game v . Restart . End . Wire | LMH . Sight: In sight | Engine . Mute .
+|          Screenshot . Reports . Guide . Settings; status row (state, exe variant, kind of game, which game (mods), speed, drawing,
 |          sound)
 +---------------------------------------------+---------------------------+
 | game viewer: the picture, 16:9, play        | Talk to Agent             |
@@ -222,6 +223,27 @@ goes back to the old viewer's Talk to Agent and feed.
     styles, which plain autostart cannot set: the engine writes them as the match starts, `engine/README.md`
     "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
+- **The two switches** (owner, 2026-12-02; design `docs/wire-play.md`, "The two switches").
+  - Play, `Play-by-Wire | Play-by-LMH`: how the agent acts (orders to the engine, or mouse and hotkeys).
+    Sight, `In sight | Engine`: what it may know (what the player could see, or everything the engine
+    knows). They sit side by side in the toolbar as the same kind of control (`twoWay()` in
+    `ui/js/view.js`), with a hairline between them; Sight carries a quiet "Sight" lead word that hides
+    below 1380 px.
+  - Both are the person's alone: `POST /api/playmode` and `POST /api/knowledge`, the window's routes.
+    Each change reaches the agent as a message naming the new combination.
+  - Each combination has a short name ("A bot playing fair", "A bot with the engine open", "A person at
+    the keyboard", "A person with a debugger beside them"), shown in every part's tooltip, in the message
+    line after a change and in New battle's Agent note. No status-row chip: it cost a row (67 px at
+    1600 px).
+  - Online, moving either switch toward more (Wire, Engine) arms it first: a warning, a second click
+    within 4 s, then the switch shows honey while it stays there. Toward less is at once.
+  - The Guide's toolbar entry names both.
+- **New battle's Agent group** under the player table: Play (Wire | LMH) and Sight (In sight | Engine),
+  preselected Wire + Engine each time the window opens and on Reset (not remembered), sent as
+  `setup.agent: {play, sight}`. Restart game keeps the start's choice.
+- **Start new game's third item, Random Quick Match**: no window; it posts `/api/quick`, shows Please wait
+  and starts the agent with the game. The status row's kind of game then reads Random Quick Match with
+  the roll (map, size, players, teams).
 - **New screens.**
   - Setup, shown on first run and again from Settings.
   - Settings: the game folder, the workspace folder, the Claude Code path, "start the agent with every
@@ -330,7 +352,7 @@ Documents\RoN-RV-Debugger\
   - The rules that carry over, each with its source (`docs/research/agent-knowledge.md` §1.4):
     - play a started match at once;
     - answer every typed message by number first (`reply --to N`);
-    - the person's speed and pause are theirs, and only the person switches Wire/LMH;
+    - the person's speed and pause are theirs, and only the person switches Play and Sight;
     - online: join only what the person names, and answer players who talk to the agent;
     - the multiplayer limits;
     - never write into the game folder;
@@ -359,6 +381,13 @@ Documents\RoN-RV-Debugger\
     passed as `--model`.
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
     The workspace CLAUDE.md states that it takes precedence for this work.
+- **How it plays** (2026-12-02, `docs/wire-play.md`). In Play-by-Wire the agent plays by orders and
+  events: `units` (its units and buildings with ids), `can` (what a building can queue now, with costs),
+  `order`, `events --wait`, `state`, `seen` and `tile`; it looks only to check something or when the
+  person asks. In Play-by-LMH it plays by picture, mouse and hotkeys. CLAUDE.md's "Play and Sight"
+  section, `ronplay.md`'s `## wire`, the play, online and debug skills and the ron-player agent say so.
+  The switches are the person's: a refusal names its switch, and the agent asks rather than working
+  around it (another tool, a stop or restart, the window's routes).
 - **The kickstart.** The host starts `claude` in the ConPTY, with the workspace as its folder and a
   first prompt:
   - read CLAUDE.md and check `status`;
@@ -381,12 +410,16 @@ Documents\RoN-RV-Debugger\
 ## 9. The engine (copied from rondbg 2.5.0)
 
 rondbg is copied into `engine/` from the RoN workspace's `devtools/rondbg` at root commit `3308b26`.
-That is version 2.5.0 plus the numbered Talk messages and `reply --to`. It is then converted. The
-copy stays portable, so later rondbg fixes can be ported the way RON-Revived ranges are ported into
-Revived-Mod:
+That is version 2.5.0 plus the numbered Talk messages and `reply --to`. It is then converted. At
+first the copy stayed portable, so later rondbg fixes could be ported the way RON-Revived ranges are
+ported into Revived-Mod:
 - the module and function structure stays;
 - the app-mode changes are kept in few places;
 - `engine/UPSTREAM.md` records the base commit and the port steps.
+
+**Since 2026-12-02 the engine goes its own way** (owner): rondbg is no longer developed, and nothing is
+ported in either direction. `engine/UPSTREAM.md` keeps the copy's history; the module structure stays
+only because it works, not for ports.
 
 The conversion:
 
@@ -430,6 +463,51 @@ The conversion:
 - **Setup support.** `setup-check --json` (game folder, variant, files, RON Revived, loader,
   `play_button`) and `warm` (build the caches). Both work before the daemon runs.
 - **Tests.** The 195 copied tests pass, plus tests for each change.
+- **Wire play and Sight** (2026-12-02, version 0.2.0; the design and its reasons are `docs/wire-play.md`,
+  the engine facts `docs/research/orders.md` and `docs/research/events-sight.md`):
+  - **The switches** (`rules.py`): `MODE_TABLE` is the spec's tool table as data, op -> one cell per
+    combination (`MODE_CELLS`: Wire + In sight, Wire + Engine, LMH + In sight, LMH + Engine), each
+    `run`, `filtered`, `limited` or `refused`; `mode_rule` and `refusal` (one line naming the switch).
+    An op missing from the table is refused on In sight (a test checks every `op_*` has a row).
+    `Daemon.mode_of` applies it to every agent request during a match (outside a match everything
+    runs; the viewer's own requests are never limited) and puts the mode in `self._tl.mode` for the op.
+    A single-player start that reaches a multiplayer match moves Sight to In sight once, with a
+    `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
+    `LIMITS_BUILT`.
+  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `agent.js`'s Orders section): 15
+    verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
+    0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
+    what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
+    a tech not available) and splits big groups (64 ids per command); the job repeats the interface's
+    checks (`check_accept_issue`, pay, `type_avail`, `can_queue`, a full building) and judges
+    acceptance by the `CommandPackage` growth. The reply names what was sent, then what the engine did
+    (order class or queue length, read back after the turn; online after `rules.order_wait_frames`).
+    Orders mark the run played, never altered. `army` move / attack-to / patrol is a short form of
+    `order` for the agent's own military; `army --who N` and `explore` stay script functions (Wire
+    only, single player, marking the run altered; on In sight own units only).
+  - **Sight** (`sight.py`, the `sees` job): one job per read asks the game's own named `is_seen` /
+    `is_now_seen` virtuals and `WorldData::was_seen` / `is_seen` for the objects and tiles at hand;
+    anything unanswered counts as not seen. `state`, `units`, `seen`, `tile` and `can` filter through
+    it on In sight (other players by the shared fields only; their objects only while seen now; tiles
+    only explored, `tiles.insight_view` an allowlist); on Engine they give the whole picture and mark
+    what In sight would hide `[engine] `.
+  - **The In sight limits** (`sightlimits.py`, `sightlimits_data.py`): `eval` checked call by call
+    against the 873 classified script functions (the generated block, `make_sightlimits_data.py` from
+    `docs/research/script-functions-sight.tsv`), `get`/`dump`/`watch`/`set` paths against own-side
+    allowlists, `call` (only `Leader::can_pay`), `console` (an allowlist), `trace`/`results` (calls on
+    unseen objects only counted), `log` (only named writers shown).
+  - **Events** (`events.py`, the Events section of `agent.js`): hooks on `Object::take_damage`,
+    `Object::die`, `Build::train`, `Build::activate`, `Leader::gain_tech`, `Cities::capture_city`,
+    `Unit::swap_team` and `Build::swap_team`, and a poll from the pump (spotted, citizen idle,
+    resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
+    carries whether your player saw it at that moment; In sight keeps only yours and what was seen.
+    The hooks are attached only while `events` may be used (off on LMH + In sight;
+    `Daemon._events_sync`).
+  - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
+    the reason when not; `units` now also lists your buildings with ids, tiles and queues.
+  - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
+    Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). A single-player
+    start begins on Wire + Engine, an online one on LMH + In sight; `restart` keeps the start's choice.
 
 ## 10. Build and packaging
 
@@ -468,6 +546,24 @@ build.ps1            one command: capture DLL, payload, publish
   - the PLAY logic, with a fake game;
   - `setup-check` against a fake folder;
   - the refusal when another engine owns the settings.
+- **Engine, Wire play and Sight** (2026-12-02; 461 engine tests in all):
+  - `test_modes.py`: every row of the tool table in all four cells, the refusal wording, and that
+    every daemon op is classified;
+  - `test_orders.py`: each verb's byte layout against the map's `issue_*` addresses, the refusals
+    (hidden and missing targets read the same), splitting, the online wait, `army` on orders and its
+    script form, and a Node harness that runs the real Orders section of `agent.js` on fake memory;
+  - `test_sight.py`: the filtered reads on both Sight settings, the tile allowlist, and the `sees` job
+    in the Node harness;
+  - `test_sightlimits.py`: the limits of each raw tool, the masking of pointers, and that the
+    generated script-function block is current;
+  - `test_events.py`: filtering, coalescing, the research/grant split, a new match, and the Events
+    section in the Node harness (attach failures, ring overflow, the polls);
+  - `test_can.py`: your buildings in `units`, `can`'s reasons and refusals, and its job in the harness;
+  - additions to `test_battle.py` (Agent options; 1,000 Random Quick Match rolls each checked),
+    `test_daemon.py` (start defaults, the multiplayer move to In sight, the switch messages),
+    `test_viewer.py` (`/api/knowledge`, `/api/quick`) and `test_gamekind.py`.
+- **UI, the switches:** `tests/ui/ui-check.mjs` checks both switches (order, tooltips, the online
+  arming), the New battle Agent group reaching `/api/battle`, and Random Quick Match posting `/api/quick`.
 - **Host.**
   - Unit tests for finding things, writing and updating the workspace, and settings.
   - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it
@@ -480,7 +576,13 @@ build.ps1            one command: capture DLL, payload, publish
   - picture and sound in the window;
   - RON Revived's PLAY pressed (the live install has `play_button=1`);
   - the Claude Code panel starts Claude Code, connects, and answers one Talk message;
-  - closing the window restores everything.
+  - closing the window restores everything;
+  - Wire play: the order verbs (all but repair and an attack on an enemy at war), events, `seen`, `can`, the In sight limits, two Random Quick Matches and
+    a Restart of one. The Wire + In sight acceptance match (run 2026-12-02-012, 1v1): 33 game minutes
+    played by 1,884 orders through `units`, `can`, `events` and `state`, with no `look`, `click` or
+    `eval`, and the run not marked altered; the army fought. The match did not end: its Custom rules had
+    no time-limit victory and the scripted decision loop stayed in the Ancient Age, so it was not played
+    to a win (what was not reached yet is in `docs/open-items.md`).
 
 ## 12. Risks
 

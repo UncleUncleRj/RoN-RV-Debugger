@@ -1,16 +1,22 @@
 ---
 name: rvdbg-debug
-description: Use when something in Rise of Nations or RON Revived looks wrong and you need evidence - logs and events, run folders, RON Revived and plugin loader files, reading game memory by rise.pdb names, tracing, counting or watching game functions and fields, the Engine Atlas, and reproducing a bug with restart.
+description: Use when something in Rise of Nations or RON Revived looks wrong and you need evidence - logs and the events tool, run folders, RON Revived and plugin loader files, reading game memory by rise.pdb names, tracing, counting or watching game functions and fields, the Engine Atlas, and reproducing a bug with restart.
 ---
 
 # Debugging with rvdbg
 
 The game's own behaviour outranks any note, source or guess. Name a root cause only when a run showed it; otherwise call it a hypothesis and add one focused probe. Never claim a runtime result from source or an old log. (rule from rondbg's developers)
 
+## The Sight switch
+During a match the raw engine tools (`eval`, `get`, `dump`, `watch`, `trace`, `count`, `hooks`, `results`, `log`, `console`, `set`, `call`) need Sight on Engine to work in full. On In sight they are limited to what the player could see: your own side, the clock, the interface and the settings; another player's records, objects not seen now and raw addresses are refused, calls about them only counted ("N calls hidden"), the computer players' own log lines hidden, map-revealing functions and console commands refused. On Play-by-LMH + In sight they are refused outright. Outside a match nothing limits them.
+- A refusal names its switch (`refused by Sight: ...`). For a debugging job, ask the person to flip Sight to Engine; only they flip it, and never work around it (another tool, a stop or restart, the window's routes). (rule from RoN-RV-Debugger)
+- On Engine, `state`, `units`, `seen`, `tile` and `events` give the whole picture; each line In sight would hide is marked `[engine]`. Quote those marks in a report: they are engine knowledge, not what the player saw.
+- `events` comes from engine hooks (taking damage, dying, training, finishing, research, ages, cities, conversion). Script damage (`damage_object` through `eval`) goes through `take_damage`, so it should make under attack events, but one live test saw none (unexplained): check with `units` or `state` after it.
+
 ## Order
 1. `log(grep="...", tail=20)`: the captured debug output (script errors, compiler output), answered pop-ups, the plugin loader's lines and `play:` lines. `log(console=true)` shows console replies instead. More logging needs a new run, so ask the person first: `start(logs=true)` turns on the game's own log (copied into the run's `game-logs\`), and `start(loads=true)` logs every library load attempt from the first instruction (`log(grep="^load")`: a plugin that never loads). `console(line="loglevel <CATEGORY> x")` raises one game-log category in a running game; each of its lines also floods `log`.
 2. Files: the run folder (below) and, for RON Revived and the loader, `revived.md` (logs, the crash folder, settings, traps).
-3. State: `state`, `panel`, `units`, `tile`, `modal`, `get`.
+3. State: `events`, `state`, `panel`, `units`, `seen`, `tile`, `modal`, `get`.
 4. Hooks: `trace`, `count`, `watch` (below).
 5. A picture last. Before calling anything a visual bug, `look` with zoom on it: the "black minimap" was the shroud.
 
@@ -45,7 +51,7 @@ Paths: `root ( .member | ->member | [index] )*`, where root is a data symbol fro
 3. Count: reproduced N of M. Then the same with the feature off (its key in `ron_camera.ini`) and with RON Revived off (`revived.md`), each switched by the person.
 
 ## Changing the game
-`set`, `call`, and `eval` or `console` with `allow_sim=true` change the game: ask the person first, and say that the run is now marked altered. All of them are refused in multiplayer.
+`set`, `call`, and `eval` or `console` with `allow_sim=true` change the game: ask the person first, and say that the run is now marked altered. All of them are refused in multiplayer under every switch, and on In sight they reach only your own side. `order` changes the game as a player does and leaves the run unaltered.
 
 ## Write it up
 Skill `rvdbg-report`.

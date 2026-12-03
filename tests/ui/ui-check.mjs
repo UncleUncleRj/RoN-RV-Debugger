@@ -336,11 +336,58 @@ const CHECKS = {
       await p.click('#settingsCancel');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
     }],
+    ['the Sight switch: Engine on, In sight at once, and the combination named', async (p, out) => {
+      expect(await p.vis('#sightmode') === 'visible', 'the Sight switch is in the toolbar');
+      expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]')" +
+        ".getAttribute('aria-pressed')") === 'true', 'Engine is on in a single-player window');
+      expect((await p.text('#sightmode')).includes('In sight'), 'the switch names In sight');
+      // the user's order: In sight | Engine; the knob is right (checked) on Engine
+      const order = await p.eval("[...document.querySelectorAll('#sightmode .pm-label')].map((b) => b.dataset.sight).join()");
+      expect(order === 'insight,engine', 'the Sight labels read In sight | Engine (got ' + order + ')');
+      expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'true',
+        'the switch is checked (knob right) on Engine');
+      // every part of both switches names the combination, after its own text
+      const tips = await p.eval("[...document.querySelectorAll('#playmode, #playmode button, #sightmode, #sightmode button')]" +
+        ".map((b) => b.title)");
+      expect(tips.length === 8 && tips.every((t) => t.includes('The agent is now a bot with the engine open.')),
+        'every part of the switches names the combination (got ' + JSON.stringify(tips) + ')');
+      expect(tips[5].startsWith('In sight: ') && tips[7].startsWith('Engine: '), 'each label keeps its own text first');
+      // Play is how the agent acts; what it knows is Sight's
+      const wireTip = await p.eval("document.querySelector('.pm-label[data-mode=\"wire\"]').title");
+      expect(wireTip.includes('acts by orders') && !/read|every command/.test(wireTip.split('The agent is now')[0]),
+        'the Wire label is about acting, not reading (got "' + wireTip + '")');
+      const lmhTip = await p.eval("document.querySelector('.pm-label[data-mode=\"lmh\"]').title");
+      expect(!/picture|look,|only by the picture/.test(lmhTip.split('The agent is now')[0]),
+        'the LMH label leaves knowing to Sight (got "' + lmhTip + '")');
+      await p.click('#smSwitch');
+      await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
+        'POST /api/knowledge insight');
+      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'In sight shown');
+      await p.waitFor("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]').title" +
+        ".includes('The agent is now a bot playing fair.')", 'the tooltip follows');
+      expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
+        'the switch is unchecked (knob left) on In sight');
+      expect((await p.text('#shotmsg')).includes('The agent is now a bot playing fair.'), 'the message names the combination');
+      expect(!(await p.text('#shotmsg')).includes('online game'), 'no online warning in a single-player game');
+      await p.shot(join(out, 'ready-1600-insight.png'));
+      await p.click('#sightmode .pm-label[data-sight="engine"]');
+      await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'engine',
+        'POST /api/knowledge engine at once (not online)');
+      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'engine'", 'Engine shown again');
+    }],
     ['New battle starts the game and the agent with it', async (p, out) => {
       await p.click('#newBtn');
       await p.click('#newMenu [data-new="battle"]');
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window with its players');
+      // the Agent group: Play and Sight, Wire and Engine preselected
+      expect(await p.vis('#agentGroup') === 'visible', 'the Agent group in the New battle window');
+      expect(await p.eval("document.querySelector('input[name=\"agentPlay\"][value=\"wire\"]').checked && " +
+        "document.querySelector('input[name=\"agentSight\"][value=\"engine\"]').checked"),
+        'Wire and Engine preselected');
+      await p.click('input[name="agentPlay"][value="lmh"]');
+      await p.click('input[name="agentSight"][value="insight"]');
+      expect((await p.text('#agentCombo')).includes('A person at the keyboard'), 'the group names the combination');
       // Survival of the Fittest: everyone alone, no Team column
       expect(await p.eval("document.querySelector('#plTeamHead').hidden && !document.querySelector('#plRows .pl-team')"),
         'no Team column for a style without teams');
@@ -374,6 +421,11 @@ const CHECKS = {
       const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
       expect(sent.body && sent.body.setup && sent.body.setup.players.map((x) => x.team).join() === '1,2,1,2',
         'the picked teams are sent');
+      const ag = sent.body.setup.agent || {};
+      expect(ag.play === 'lmh' && ag.sight === 'insight', 'the Agent choices are sent (got ' + JSON.stringify(ag) + ')');
+      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'lmh' && " +
+        "document.querySelector('#sightmode').dataset.sight === 'insight'",
+        'the toolbar follows the battle\'s Agent choices', 8000);
       await p.waitCall((c) => c.path === '/host/agent/start' && c.body && c.body.resume === false,
         'POST /host/agent/start {"resume":false}');
       await p.waitFor(`(${termText}).includes('Welcome to Claude Code')`, 'the Claude Code banner in the pane');
@@ -386,6 +438,23 @@ const CHECKS = {
         'the CtW window with nations');
       await p.shot(join(out, 'ready-1600-ctw.png'));
       await p.click('#ctwCancel');
+    }],
+    ['Random Quick Match starts at once', async (p, out) => {
+      await p.click('#newBtn');
+      await p.waitFor("!document.querySelector('#newMenu').hidden", 'the menu open');
+      expect((await p.text('#newMenu [data-new="quick"]')).includes('Random Quick Match'), 'the menu offers it');
+      await sleep(250);
+      await p.shot(join(out, 'ready-1600-newmenu.png'));
+      const before = (await p.calls()).length;
+      await p.click('#newMenu [data-new="quick"]');
+      await p.waitCall((c) => c.path === '/api/quick' && c.method === 'POST', 'POST /api/quick');
+      expect(!(await p.eval("document.querySelector('dialog[open]')")), 'no window opens');
+      await p.waitFor("!document.querySelector('#waitover').hidden", 'Please wait over the picture');
+      expect((await p.text('#waitWhat')) === 'Starting the match…', 'it says the match is starting');
+      expect((await p.calls()).slice(before).filter((c) => c.path === '/api/quick').length === 1, 'one request');
+      await p.waitFor("document.querySelector('#waitover').hidden", 'the overlay gone once the match runs', 8000);
+      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'wire' && " +
+        "document.querySelector('#sightmode').dataset.sight === 'engine'", 'a quick match plays Wire + Engine', 4000);
     }],
     ['Open reports asks the host to open the folder', async (p) => {
       await p.click('#reports');
@@ -452,6 +521,8 @@ const CHECKS = {
       await p.click('#guideBtn');
       await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open');
       await checkGuide(p);
+      const tag = await p.text('#guide .guide-frame[data-region="toolbar"] .guide-text');
+      expect(tag.includes('In sight') && tag.includes('Engine'), 'the Guide names the Sight switch (got "' + tag + '")');
       await p.shot(join(out, 'ready-1600-guide.png'));
       await p.key('Escape');
       await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
@@ -583,12 +654,40 @@ const CHECKS = {
       expect(await p.text('#speedName') === 'Multiplayer', 'the play controls say Multiplayer');
       expect(await p.eval("!!document.querySelector('#tiles .tile[data-shared]')"), 'the other player is private');
     }],
+    ['online starts on In sight; Engine takes a second click after a warning, then shows amber', async (p, out) => {
+      expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"insight\"]')" +
+        ".getAttribute('aria-pressed')") === 'true', 'In sight is on');
+      expect((await p.eval("document.querySelector('#sightmode').title")).includes('The agent is now a person at the keyboard.'),
+        'LMH + In sight named');
+      await p.click('#sightmode .pm-label[data-sight="engine"]');
+      expect((await p.text('#shotmsg')).includes('online game'), 'the warning is shown');
+      expect(!!(await p.eval("document.querySelector('#sightmode').dataset.armed")), 'the switch is armed');
+      expect(!(await p.calls()).some((c) => c.path === '/api/knowledge'), 'no request on the first click');
+      await p.shot(join(out, 'online-1600-sight-armed.png'));
+      await p.click('#smSwitch');
+      await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'engine',
+        'POST /api/knowledge engine');
+      await p.waitFor("!!document.querySelector('#sightmode').dataset.warn", 'Engine online shows amber');
+      expect((await p.text('#shotmsg')).includes('The agent is now a person with a debugger beside them.'), 'LMH + Engine named');
+      await p.shot(join(out, 'online-1600-sight-engine.png'));
+      // back to In sight: toward less, at once
+      await p.click('#sightmode .pm-label[data-sight="insight"]');
+      await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
+        'POST /api/knowledge insight at once');
+    }],
     ['Wire online takes a second click after a warning', async (p) => {
       await p.click('.pm-label[data-mode="wire"]');
-      expect((await p.text('#shotmsg')).includes('online game'), 'the warning is shown');
+      const warn = await p.text('#shotmsg');
+      expect(warn.includes('online game'), 'the warning is shown');
+      // Play is about acting by orders; what the agent may know is Sight's warning
+      expect(warn.includes('act by orders') && !warn.includes('read'), 'the Wire warning is about acting (got "' +
+        warn + '")');
       expect(!(await p.calls()).some((c) => c.path === '/api/playmode'), 'no request on the first click');
       await p.click('.pm-label[data-mode="wire"]');
       await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === 'wire', 'POST /api/playmode wire');
+      await p.waitFor("document.querySelector('#shotmsg').textContent.includes('acts by orders to the engine')",
+        'the message after the switch is about acting');
+      expect(!(await p.text('#shotmsg')).includes('every command'), 'no "every command" claim');
     }],
   ],
   'agent-waiting': [
@@ -654,6 +753,9 @@ const CHECKS = {
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window');
       await p.click('#battleStart');
+      const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
+      const ag = sent.body && sent.body.setup && sent.body.setup.agent || {};
+      expect(ag.play === 'wire' && ag.sight === 'engine', 'Wire + Engine sent by default (got ' + JSON.stringify(ag) + ')');
       await p.waitCall((c) => c.path === '/host/agent/start', 'POST /host/agent/start');
       expect(await p.eval("document.querySelector('#desk').dataset.theater === '1'"), 'still in theater mode');
       await p.waitFor(visible('#agentBanner'), 'the banner over the picture');

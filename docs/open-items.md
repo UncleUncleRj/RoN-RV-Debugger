@@ -1,6 +1,42 @@
-# Open items after 0.1.0
+# Open items
 
-The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. These Minor findings were left for later, most likely to matter first.
+Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
+
+## Wire play and Sight (0.2.0)
+
+Not yet seen live:
+- **The acceptance match was not played to a win.** Run 2026-12-02-012 played 33 game minutes on Wire + In sight by orders and events alone, but the match did not end: its Custom rules had no time-limit victory, and the scripted decision loop stayed in the Ancient Age.
+- **City captured or lost events** (`Cities::capture_city`, its argument order from its messages only). They also carry no tile or name yet (the `Cities` list layout was not read).
+- **Resources at the cap** (the leader block's `^ 0x8932` flag decoding). Resources low was seen.
+- **The research/grant split.** `Leader::gain_tech` is "research done" only when called from `Build::finished` or `Build::queue_up` (`events.RESEARCH_SITES`, return addresses from the disassembly); everything else is "techs granted". Static only. The addresses are the stock exe's: a patched exe (CBP) may differ.
+- **An attack order on an enemy at war** (command 0x04), and **repair** (sent as swarm-around with order 13, as the interface does). Attack on a player at peace is refused, as the interface refuses it.
+- **`can`'s cost per call:** about 600 `can_make` calls per building in one job on the game thread, unmeasured. There is no cap on the ids per call.
+- **Orders arriving on another machine** online, with no desync: needs a second player.
+- **An enemy at the edge of sight** walking in and out of `seen` on In sight, compared with the picture.
+
+Known gaps and bugs:
+- **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).
+- **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity on In sight.** The spec's table allows these ops on In sight, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
+- **Fogged enemy buildings are hidden on In sight.** The game draws a building seen once in its last known state; In sight shows another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
+- **`ronplay.md` is seeded, not owned:** an existing workspace keeps its old copy, so it never gets the new `## wire` section. Only a new workspace has it.
+- **No `rvdbg quick` CLI command**: Random Quick Match is reachable from MCP (`quick_match`) and the window only.
+- On In sight, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
+- On In sight, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
+- **Re-probe: `damage_object` made no events in one live test though it calls `take_damage`** (`ScenarioFuncSet::damage_object` calls vtable +0x16C at `0x009F5C94`, `Object::take_damage` in all 13 vtables; the live "0 calls" was run 2026-12-02-009).
+- With the unit-ceiling plugin (ids past 32767, or past 2000 units) the events' fixed per-player arrays and the units/buildings split by id are wrong, as in `units.py`.
+
+Deferred minors (from the reviews):
+- `rules._ROWS` has an `explore` row that names no op (explore is an `army` argument; `mode_rule` handles it).
+- `mode_of` asks the game's status once per agent request, in every mode.
+- `window` is in the Always row, so on LMH the agent may bring the game window forward or minimise it.
+- After a single-player start reaches a multiplayer match, the window shows Engine until the agent's next request moves Sight to In sight.
+- `op_start` sets `online` before it validates the Agent options.
+- The toolbar's Random Quick Match label can stay on a later Quick Battle started from the game's menus.
+- `orders`: `order_type_index` duplicates a name resolver; `gather_max` is read as a signed byte; `orderSizeVerdict` can be ambiguous online when 2n is near the command length; `--ids` before `x y` needs `--`; `takes()` swallows read errors; the outcome check matches the substring ": nothing"; an unreadable `is_enemy` reads "not at war".
+- Granted techs coalesce into one line only when their entries are adjacent in the ring.
+- `can`: the "already researched" reason can come before a more useful one.
+- UI: no test for the switch's arming running out, and the Random Quick Match check does not see the agent start (`/host/agent/start`). Below about 1090 px the toolbar's tools wrap to a second line.
+- Agent pack: `agent/CLAUDE.md` lost its short CLI-form note (size); `mcp_tools._raw()` wording and some long lines; `look`'s description could name `events` and `seen` and say Wire looks only to check.
 
 ## Host (`src/`)
 - **Workspace in a chosen folder as it is.** Picking Documents, Desktop or an existing project writes the template straight into it and makes the whole folder the agent's working folder. Write into `<dir>\RoN-RV-Debugger` when the folder is not empty and has no `.rvdbg\written.json`.
@@ -25,7 +61,7 @@ The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Impor
 - **`tools/payload.py` copies the working tree**, not `git ls-files`.
 - **`NOTICE.md` covers Frida only through its wheel's `COPYING`.**
 - **The README's uninstall** leaves Claude Code's own traces of the workspace (its project entry and history).
-- `engine/UPSTREAM.md` gives an old test count; `engine/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
+- `engine/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
 
 ## UI (`ui/`)
 - **Links in the terminal do nothing** in the window, after a dialog.

@@ -77,7 +77,7 @@ public sealed class WorkspaceWriterTests
         WorkspaceWriter.Write(template, ws, v);
         File.WriteAllText(Path.Combine(ws, "CLAUDE.md"), "My own instructions.\r\n");
 
-        BumpVersion(template, "0.2.0");
+        BumpVersion(template, "9.9.0");
         File.WriteAllText(Path.Combine(template, "CLAUDE.md"), "The new template's instructions.\r\n");
         File.WriteAllText(Path.Combine(template, "ronkeys.md"), "New hotkeys.\r\n");
         Assert.Equal("outdated", WorkspaceWriter.Inspect(template, ws, v));
@@ -91,7 +91,7 @@ public sealed class WorkspaceWriterTests
         Assert.Contains("CLAUDE.md", report.Kept);
         Assert.Equal(new[] { "CLAUDE.md.new" }, report.New);
         Assert.Contains("ronkeys.md", report.Written);
-        Assert.Equal("0.2.0", Written(ws).GetProperty("version").GetString());
+        Assert.Equal("9.9.0", Written(ws).GetProperty("version").GetString());
         Assert.Equal("ok", WorkspaceWriter.Inspect(template, ws, v));
 
         // Once the person takes our version over, the next update overwrites it again.
@@ -113,7 +113,7 @@ public sealed class WorkspaceWriterTests
         File.WriteAllText(ronplay, edited);
         File.Delete(Path.Combine(ws, "reports", "README.md"));
 
-        BumpVersion(template, "0.2.0");
+        BumpVersion(template, "9.9.0");
         File.WriteAllText(Path.Combine(template, "ronplay.md"), "The new template's play notes.\r\n");
         WorkspaceReport report = WorkspaceWriter.Write(template, ws, v);
 
@@ -246,7 +246,11 @@ public sealed class WorkspaceWriterTests
     private static void BumpVersion(string template, string version)
     {
         string manifest = Path.Combine(template, "manifest.json");
-        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"version\": \"0.1.0\"", $"\"version\": \"{version}\""));
+        // whatever version the template has now (agent/manifest.json), replaced by a later one
+        string text = File.ReadAllText(manifest);
+        string bumped = System.Text.RegularExpressions.Regex.Replace(text, "\"version\": \"[^\"]*\"", $"\"version\": \"{version}\"");
+        Assert.NotEqual(text, bumped);
+        File.WriteAllText(manifest, bumped);
     }
 
     private static JsonElement McpServer(string ws) =>

@@ -92,26 +92,99 @@ def input_allowed(mp, online=False):
     return True, ''
 
 
-# Play modes. Play-by-Wire: every command. Play-by-LMH (Look, Mouse, Hotkeys): during a match the agent
-# plays by sight, as a person at the keyboard does, and only these ops run (names as Daemon.handle sees
-# them, '-' as '_'); at the menus and in the lobby every command still works. start --online defaults to
-# LMH, every other start to Wire; the user switches in the viewer.
+# The two switches (docs/wire-play.md, "The two switches"). Play: how the agent acts, by orders (Play-by-Wire) or
+# by look, mouse and hotkeys as a person (Play-by-LMH). Sight: what the agent may know, what the player could see
+# (In sight) or everything the engine knows (Engine). A single-player start sets Wire + Engine, an online start
+# LMH + In sight; only the user switches, in the viewer. Outside a match neither switch limits anything; the
+# multiplayer refusals in the ops apply on top in every combination.
 PLAY_MODES = {'wire': 'Play-by-Wire', 'lmh': 'Play-by-LMH'}
-LMH_OPS = frozenset({
-    'start', 'stop', 'shutdown', 'restore', 'status',                       # lifecycle
-    'look', 'frame', 'screenshot', 'clean_shots', 'modal', 'panel', 'keys',  # what is on the screen
-    'move', 'click', 'drag', 'wheel', 'key', 'type', 'input_test',          # the player's hands
-    'wait', 'view', 'inbox', 'reply', 'say',                                # pacing and the viewer
-    'atlas', 'sym', 'members', 'find_class',                                # documentation, no game read
-})
+SIGHT_MODES = {'insight': 'In sight', 'engine': 'Engine'}
+
+# What an op may do during a match in each combination: 'run'; 'filtered' (runs, its answer limited to what the
+# player could see); 'limited' (runs within the In sight limits on what goes in and comes out); 'refused'.
+# Engine cells are 'run': the op gives the whole picture. Cells in the order of MODE_CELLS.
+MODE_CELLS = (('wire', 'insight'), ('wire', 'engine'), ('lmh', 'insight'), ('lmh', 'engine'))
+_ROWS = (
+    # the screen and the hands
+    (('run', 'run', 'run', 'run'), ('look', 'frame', 'modal', 'panel', 'keys', 'screenshot', 'clean_shots',
+                                    'move', 'click', 'drag', 'wheel', 'key', 'type', 'input_test')),
+    # orders: own units, as player commands
+    (('run', 'run', 'refused', 'refused'), ('order', 'army')),
+    # reads and events
+    (('filtered', 'run', 'refused', 'run'), ('state', 'units', 'seen', 'tile', 'events', 'can')),
+    # the view and the clock (LMH: the minimap, the arrow keys, the pause hotkey)
+    (('run', 'run', 'refused', 'refused'), ('camera', 'pause', 'resume', 'step', 'unpause')),
+    # script orders (army with who: mode_rule)
+    (('limited', 'run', 'refused', 'refused'), ('explore',)),
+    # the raw engine and engine writes
+    (('limited', 'run', 'refused', 'run'), ('eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results',
+                                            'count', 'log', 'set', 'call', 'console')),
+    # always: lifecycle, the windows and talk, pacing, the documentation (no game read)
+    (('run', 'run', 'run', 'run'), ('start', 'stop', 'restart', 'battle', 'battle_options', 'quick_match', 'ctw',
+                                    'ctw_nations',
+                                    'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
+                                    'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class')),
+)
+MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
+_SCRIPT_ORDER = ('limited', 'run', 'refused', 'refused')
 
 
-def lmh_allowed(op):
-    """-> (ok, reason) for an op during a match in Play-by-LMH."""
-    if op in LMH_OPS:
-        return True, ''
-    return False, ('refused in Play-by-LMH (look, mouse, hotkeys) during a match: %s. Allowed: %s' % (
-        op.replace('_', '-'), ', '.join(sorted(o.replace('_', '-') for o in LMH_OPS))))
+def mode_rule(op, args, play, sight):
+    """-> 'run' | 'filtered' | 'limited' | 'refused' for an op during a match (names as Daemon.handle sees them,
+    '-' as '_'). An op not in MODE_TABLE is refused on In sight (fail closed) and runs on Engine."""
+    op = op.replace('-', '_')
+    cells = MODE_TABLE.get(op)
+    if op == 'army' and ((args or {}).get('who') is not None or str((args or {}).get('order', '')).lower() == 'explore'):
+        cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
+    i = MODE_CELLS.index((play, sight))
+    if cells is None:
+        return 'refused' if sight == 'insight' else 'run'
+    return cells[i]
+
+
+# the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
+# sight
+FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can'}     # can: your own buildings only
+
+# the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
+# within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.
+LIMITS_BUILT = {'eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results', 'count', 'log', 'set', 'call',
+                'console', 'army', 'explore'}
+
+# until the In sight filter and limits are built, the other 'filtered' and 'limited' ops fail closed with these
+# reasons
+NOT_BUILT = {'filtered': 'its In sight filter is not built yet: not filtered yet',
+             'limited': 'its In sight limits are not classified yet'}
+
+
+def refusal(op, play, sight, mode='refused'):
+    """The one line for an op the switches refuse, naming the switch that refuses it: Sight when Engine would let
+    it run, else Play-by-LMH. mode 'filtered' / 'limited': an In sight op whose filter or limits are not built."""
+    name = op.replace('_', '-')
+    head = 'refused by Sight: In sight (only what the player could see) during a match: %s (%s)'
+    if mode in NOT_BUILT:
+        return head % (name, NOT_BUILT[mode])
+    if sight == 'insight' and (play == 'wire' or mode_rule(op, {}, play, 'engine') != 'refused'):
+        why = ('Play-by-LMH + In sight is the screen only: look, panel, modal, keys, and the mouse and hotkeys'
+               if play == 'lmh' else 'not classified for In sight, so refused')
+        return head % (name, why)
+    return ('refused by Play-by-LMH (look, mouse, hotkeys) during a match: %s (act by look, panel, modal, keys, '
+            'click, drag, key, type; the minimap and arrow keys move the view, the pause hotkey pauses)' % name)
+
+
+COMBINATIONS = {
+    ('wire', 'insight'): 'Play-by-Wire + In sight (a bot playing fair): play by orders; reads and events show only '
+                         'what the player could see; the raw engine tools and script orders work within the In '
+                         'sight limits.',
+    ('wire', 'engine'): 'Play-by-Wire + Engine (a bot with the engine open): orders, and reads and events with the '
+                        'whole picture (engine knowledge); every tool works.',
+    ('lmh', 'insight'): 'Play-by-LMH + In sight (a person at the keyboard): during a match only the screen, mouse '
+                        'and hotkeys (look, panel, modal, keys, click, drag, key, type); no orders, reads, events, '
+                        'camera, clock or raw engine tools.',
+    ('lmh', 'engine'): 'Play-by-LMH + Engine (a person with a debugger): act only by mouse and hotkeys (no orders, '
+                       'camera or clock); state, units, seen, tile, events and the raw engine tools give the whole '
+                       'picture.',
+}
 
 
 ORDER_WAIT_S = 2.5        # longest wait after an order online, seconds

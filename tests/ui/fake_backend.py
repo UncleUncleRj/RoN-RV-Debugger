@@ -337,6 +337,7 @@ class World:
         self.players = None
         self.online = False
         self.play_mode = 'wire'
+        self.sight = 'engine'        # the Sight switch: 'insight' or 'engine'
         self.busy = None
         self.last_start = False
         self.frame0 = 0
@@ -382,6 +383,7 @@ class World:
         self._start_game(players=[me, other], mp=True)
         self.online = True
         self.play_mode = 'lmh'
+        self.sight = 'insight'
         self.last_start = False
         self._agent_running()
         self._backlog_playing(online=True)
@@ -563,7 +565,7 @@ class World:
                     'kind': self.kind(g), 'mods': self.mods(g),
                     'streams': 1 if g else 0, 'audio_streams': 1 if g else 0, 'url': '', 't': round(time.time(), 3),
                     'busy': self.busy, 'can_restart': bool(self.last_start) and not self.online,
-                    'online': self.online, 'play_mode': self.play_mode,
+                    'online': self.online, 'play_mode': self.play_mode, 'sight': self.sight,
                     'unread': sum(1 for m in self.messages.values() if not m['read'])}
 
     # event fan-out
@@ -1128,13 +1130,22 @@ def engine_post(w, path, b):
             w._say('Switched to Play-by-%s.' % ('Wire' if mode == 'wire' else 'LMH'), time.time(),
                    w.frame_now(), kind='playmode', live=True)
         return 200, {'play_mode': mode, 'name': 'Play-by-Wire' if mode == 'wire' else 'Play-by-LMH'}
+    if path == '/api/knowledge':
+        sight = b.get('sight')
+        if sight not in ('insight', 'engine'):
+            return 200, {'error': 'sight must be one of insight, engine'}
+        if sight != w.sight:
+            w.sight = sight
+            w._say('Switched Sight to %s.' % ('In sight' if sight == 'insight' else 'Engine'), time.time(),
+                   w.frame_now(), kind='sight', live=True)
+        return 200, {'sight': sight, 'name': 'In sight' if sight == 'insight' else 'Engine'}
     if path == '/api/screenshot':
         if not w.game:
             return 200, {'error': 'no game is running'}
         return 200, {'path': USER + '\\Pictures\\RoN-RV-Debugger\\viewer-0001.png', 'width': 1280, 'height': 720,
                      'game_frame': w.frame_now()}
     which = path.rsplit('/', 1)[1]
-    if which in ('end', 'restart', 'ctw', 'battle'):
+    if which in ('end', 'restart', 'ctw', 'battle', 'quick'):
         if w.busy:
             return 200, {'error': 'still busy with %s' % w.busy}
         if which != 'end' and w.online:
@@ -1145,12 +1156,19 @@ def engine_post(w, path, b):
             return 200, {'error': 'nothing to restart: this engine has not started a game yet'}
         if which == 'battle' and not isinstance(b.get('setup'), dict):
             return 200, {'error': 'the request must carry a setup'}
+        # the switches each start sets (engine: battle.overrides' agent, default Wire + Engine)
+        agent = {'play': 'wire', 'sight': 'engine'}
+        if which == 'battle':
+            agent.update(b['setup'].get('agent') or {})
+            if agent['play'] not in ('wire', 'lmh') or agent['sight'] not in ('insight', 'engine'):
+                return 200, {'error': 'Agent: play must be wire or lmh, sight insight or engine'}
         w.busy = which
         texts = {'end': 'Pressed End game: the game is stopped and closed. Do not start another unless asked.',
                  'restart': 'Pressed Restart game: the same match is starting again from the beginning.',
                  'ctw': 'Pressed Start a New CtW Game: a new Conquer the World campaign as the %s is starting.'
                         % (b.get('nation') or 'Americans'),
-                 'battle': 'Pressed Start a New Battle: a new match is starting.'}
+                 'battle': 'Pressed Start a New Battle: a new match is starting.',
+                 'quick': 'Pressed Random Quick Match: a new random match is starting, roll 4242.'}
         w._say(texts[which], time.time(), w.frame_now(), kind=which, live=True)
 
         def done():
@@ -1164,6 +1182,8 @@ def engine_post(w, path, b):
                 w._start_game(players=players, ctw=which == 'ctw')
                 w.game['frame'] = 0
                 w.frame0 = 0
+                if which != 'restart':
+                    w.play_mode, w.sight = agent['play'], agent['sight']
         w.later(1.5, done)
         return 200, {'started': True}
     return 404, {'error': 'not found'}
