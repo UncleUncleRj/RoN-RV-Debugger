@@ -50,8 +50,16 @@ match for you.
 - **Start new game** opens a menu (it closes a game that is running):
   - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
     screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
-    each player, or leave it on Random and the game deals the teams.
+    each player, or leave it on Random and the game deals the teams. The **Agent** group sets how the
+    agent plays this battle: **Play** (Wire or LMH) and **Sight** (In sight or Engine), the two switches
+    below. It starts on Wire and Engine each time the window opens, and Restart game keeps what you chose.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick.
+  - **Random Quick Match:** starts at once, with no window. A random map and size; 2 to 8 players (the
+    agent and 1 to 7 computer players, each on a random nation) on fixed teams, so the agent sometimes
+    has allies and never is every player on their own; and every rule random, except the ones that would
+    make the match pointless (an ending age at or below the starting age, the shortest time limits, rules
+    that forbid fighting for the whole match). The status row names what was rolled (map, size, players,
+    teams), and Restart game plays the same roll again.
 - **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
 - **Restart game** plays the same match again from the beginning, with the same settings, nations and
@@ -59,10 +67,9 @@ match for you.
   click to confirm.
 - **The play controls** on the picture slow the game down, pause it and speed it up (keys `-`, `Space`
   and `=`) in single-player matches. The speed and pause you set are yours: the agent leaves them alone.
-- **Play-by-Wire | Play-by-LMH** sets how the agent may play. In Play-by-Wire it may use every tool,
-  including reading the game's state directly. In Play-by-LMH (look, mouse, hotkeys), while a match is
-  running, it only looks at the picture and uses the mouse and the hotkeys, like a person at the keyboard.
-  Online matches start in Play-by-LMH. Only you can switch; the agent cannot.
+- **Play** (`Play-by-Wire | Play-by-LMH`) and **Sight** (`In sight | Engine`), the two switches in the
+  toolbar, set how the agent acts and what it may know during a match (next section). Only you can
+  switch them; the agent cannot.
 - **Talk to Agent** (on the right) sends the agent a message about the match: `Enter` sends,
   `Shift+Enter` starts a new line. The agent reads it with its next command, even in the middle of a
   move. Messages are numbered, and **Agent actions** below shows when the agent has read and answered
@@ -83,8 +90,48 @@ match for you.
   screen, and **Mute** (`M`) turns the game's sound off and on.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.
 
-The picture is for watching: the agent plays with its own virtual mouse and keyboard, and yours never
-reach the game. You steer with the buttons, the play controls and your messages.
+The picture is for watching: the agent plays with its own virtual mouse and keyboard, or by orders to
+the game, and yours never reach the game. You steer with the buttons, the play controls and your
+messages.
+
+## How the agent plays: the two switches
+
+- **Play: how the agent acts.** In **Play-by-Wire** it gives the game orders directly, by unit and
+  building number: the same player commands a click ends in. In **Play-by-LMH** (look, mouse, hotkeys)
+  it acts only with its virtual mouse and keyboard, as a person does.
+- **Sight: what the agent may know.** On **In sight** it knows only what your player could see in the
+  game: its own side whole; the other players only as the game shows them to everyone (name, nation,
+  age, score); their units and buildings only while your side sees them; the map only where it has been
+  explored. On **Engine** it may know everything the engine knows: the whole map and every player, in
+  the fog too. Whatever In sight would hide comes marked as engine knowledge. Engine is for debugging
+  and testing.
+
+Together:
+
+| | **In sight** | **Engine** |
+|---|---|---|
+| **Play-by-Wire** | A bot playing fair: orders, and what happens told as text, limited to what your player sees | A bot with the engine open: orders, and the whole picture as text; every tool works |
+| **Play-by-LMH** | A person at the keyboard: only the picture, the mouse and the hotkeys | A person with a debugger beside them: acts by mouse and hotkeys, but may read the whole engine |
+
+- **Where they start:** single-player games (New battle, Conquer the World, Random Quick Match) on
+  Play-by-Wire + Engine, unless New battle's Agent group says otherwise; online games on Play-by-LMH +
+  In sight. A single-player start that ends up in a multiplayer match moves to In sight when the match
+  starts, and the agent is told.
+- **A change takes effect at once,** and the agent is told what it may now use. A tool a switch does
+  not allow is refused with the switch's name; the agent then asks you rather than working around it.
+- **Online,** moving either switch toward more (to Play-by-Wire, or to Engine) needs a second click
+  after a warning, and the switch stays marked while it is on.
+- **Outside a match** (the menus, setup, the lobby) neither switch limits anything.
+
+**What Play-by-Wire looks like.** The agent plays mostly from text and seldom looks at the picture. It
+lists its units and its buildings with their numbers (`units`), asks a building what it can train or
+research now and at what cost (`can`), gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build, repair, train,
+research, cancel a queue item, rally point, garrison, eject), and reads what happens as short lines (`events`):
+under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
+building lost, enemy spotted, resources low. Other players' units and buildings come from a separate
+list of what is seen (`seen`). Every order is a real player command: online it reaches the other players like a
+click, it is in the replay, it can do nothing a player could not, and it never moves your selection or
+the camera. Each order's reply says what the game did with it, and **Agent actions** shows them all.
 
 ## One agent at a time
 

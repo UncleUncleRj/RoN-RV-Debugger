@@ -7,6 +7,12 @@ script functions, traces, counts and watches, and puts every setting back afterw
 an AI agent all of it. Design: `notes/headless-play.md` (headless, capture, input, viewer, MCP) and
 `notes/debug-interface.md` (the debugger underneath).
 
+This copy is RoN-RV-Debugger's engine. It began as rondbg 2.5.0 and now goes its own way (`UPSTREAM.md`):
+rondbg is no longer developed. Much of the text below is still rondbg's (its paths, `%TEMP%\rondbg`, the
+viewer tab, the tester package); in the program the CLI is `rvdbg` and the state folder is the program's
+(`UPSTREAM.md`, App mode). What only this engine has: Wire play and Sight (the `order`, `can`, `events`,
+`seen` and `quick_match` tools, the two switches and their limits, below; design `../docs/wire-play.md`).
+
 - Target: stock `riseofnations.exe` (EE, TimeDateStamp `0x6674863F`, SHA-256 checked), or the same exe
   with the 4 GB (LAA) flag, whatever its header checksum; anything else is refused. `status`, `run.json`
   (`exe_variant`), the viewer and the MCP `status` say which: `stock` or `stock+4gb`.
@@ -46,11 +52,14 @@ the command name, `--max` and `--json` before it.
 | `seen [--who P]` | The other players' units and buildings as text, with ids and tiles: on In sight only what your player sees now (units in sight, buildings in sight now, allies' when their sight is shared; one `sees` job on the game thread); on Engine all of them, the lines your player would not see marked `[engine] ` |
 | `events [--wait S]` | What happened in the match, one line each (frame, kind, ids, tile), oldest first, each handed out once (`events.py`, the agent's Events section): engine hooks for under attack (`Object::take_damage`, one entry per victim per 5 s), unit trained, building finished, research done (called from the research-finished path) or techs granted (start, bonus and age techs: one line per player and frame), age reached, unit or building lost, converted or captured, city captured or lost (script damage, `damage_object`, goes around these hooks and makes none), and the agent's poll once a game second for spotted (another player's object coming into your sight, once per object per 60 s; players whose sight you share left out; the first sweep after the hooks attach or a new match only learns what is in sight), citizen idle and resources low or at the cap. A ring of 512 entries between reads (an overflow is reported; on In sight without a number). On In sight only your events and what your player saw of others at that moment; on Engine every player's, each line In sight would not show marked `[engine] `. The hooks are off on Play-by-LMH + In sight; `status` lists them and any that could not attach. `--wait` blocks for the first event that may be shown, like `inbox --wait` |
 | `tile [X Y] [--px PX --py PY] [--build NAME] [--who P]` | One map tile as text, read-only: land class and water, the territory owner and the runner-up claim, the city it belongs to and whether it is inside a city radius, the objects whose footprint covers it (units, buildings, goods) with type and owner, free or not; `--build` adds whether that building could be placed there for player P and the game's reason (`BlockIndex`); default position the virtual cursor (below, Tile query). On In sight: an unexplored tile says only `unexplored`; others' objects only in sight now, no runner-up claim, a city (and the city-radius mark) only when its centre is explored, marks of what changes (roads, trees, goodies, resources, docks) only while the tile is in sight now, building marks only under a shown building, nothing unnamed (an allowlist, `tiles.insight_view`), `--build` for your own player only; on Engine the whole tile, the lines In sight would hide marked `[engine] ` |
-| `army ORDER X Y [--ids ...]` | Orders without the mouse: `move`, `attack-to`, `patrol` or `explore` to tile (X, Y) for every military unit (or the ids) through the game's script functions (`unit_*_order`); marks the run altered |
+| `order VERB [X Y] [--ids ...] [--target [P:]ID] [--type NAME] [--count N] [--stance S] [--slot N] [--queue] [--siege]` | Play-by-Wire: your units or buildings by the game's own player commands (`CommandManager::issue_*`, `orders.py`, the `order` job in `agent.js`), the same in single player and online, the run not altered, the selection and camera untouched. Verbs: `move`, `attack` (a target, or attack-move to a tile), `patrol`, `guard`, `halt`, `stance`, `gather`, `build`, `repair`, `train`, `research`, `unqueue`, `rally`, `garrison`, `eject`. Ids as `units` prints them (several words or commas; `x y` before `--ids`, or after `--`). Refused in one line before anything is sent: not yours, a target your player does not see (on In sight the same words as a missing one), a player not at war (attack), an unknown or unfitting type, a blocked site (`tile --build`'s verdict), too few resources, a tech not available, a full building or queue. The reply: what was sent (frame, command, ids), then after the turn what the engine did (the units' first order class, or the queue before and after; stance, rally and eject are not read back). 64 ids per command; more are split. Online it waits for the turn as input does |
+| `can --ids B [B...]` | Your buildings: what each can queue now (unit types and techs), with cost and yes, or why not (not available yet, already researched or being researched, too few resources, queue full, not here now). Names as `order --type` takes them back. Own side only, so it runs on In sight; another player's id or a unit id is refused as missing |
+| `army ORDER X Y [--ids ...] [--who P]` | A short form of `order` for your military: `move`, `attack-to` or `patrol` to tile (X, Y) for every military unit of yours (or the ids), as player commands (Play-by-Wire, the run not altered, no camera follow). `--who P` (another seat's units) and `explore` have no player command: they go through the game's script functions (`unit_*_order`), single player only, mark the run altered and start the camera follow; on In sight your own units only, on LMH refused |
 | `modal [--press N\|NAME\|TEXT] [--all]` | The window that holds the input now (Window::modal) in text: its class and caption, and its buttons with text and click points (rect_nonclient for a top-level window, else rect_client, added up the parent chain); `--press` clicks one by number, name or text and reports the next window |
-| `camera [X Y] [--unit ID] [--follow army\|off\|IDS] [--jump]` | Move the view, not the game, for a user watching the viewer: to tile (X, Y), onto a unit, or follow units every 5 s (`army` orders start following the units they send; a manual move pauses it). Script functions `move_camera`, `jump_camera`, `center_camera_on`; the run is not marked altered |
+| `camera [X Y] [--unit ID] [--follow army\|off\|IDS] [--jump]` | Move the view, not the game, for a user watching the viewer: to tile (X, Y), onto a unit, or follow units every 5 s (the script `army` orders, `--who` and `explore`, start following the units they send; `order` and the player-command `army` leave the camera alone; a manual move pauses it). Script functions `move_camera`, `jump_camera`, `center_camera_on`; the run is not marked altered |
 | `ctw [--nation N]` | Close any game and start a new Conquer the World campaign of The Entire World as `N` (default Americans; any nation the game lists, or Random), on the strategic map in about 11 s: the game starts with the menu loop's next game set to Conquer the World (no main menu), the nation list and the nation's introduction are answered in the game, and two clicks remain. `state` then shows the campaign (round, age, your territories, nations not at peace). `restart` starts another new campaign. Needs a profile that has played before (else the game first offers a tutorial) |
 | `restart` | Stop and start the same match again: the last start's arguments with every setup option and nation pinned to what the match drew; says whether the map seed, nations and all 27 options came out equal |
+| MCP `quick_match [seed]` (no CLI command) | Close any game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer players on random nations), fixed teams (2 to 4, never every player alone), a random map and size that fits the players, every rule random except `battle.NOT_OFFERED`, the shortest time limits, an ending age at or below the start and rules that forbid fighting the whole match (`battle.quick_match`). The roll is the seed (given, or new); the reply and the status row's kind of game name the roll, and `restart` replays it. Starts on Play-by-Wire + Engine. The window's Start new game menu calls it (`POST /api/quick`); refused online |
 | `pause`, `resume`, `step [N]` | Stop game time while reading and deciding (clicks, keys, selection, menus and camera still work; orders wait); let it run; run N frames (default 15, one second) and pause again |
 | `inbox [--wait S] [--peek]`, `reply "TEXT" [--to N]` | What the user wrote in the viewer (below); answer them in the viewer's feed |
 | `view [--no-open]` | The live viewer: open it as a Brave tab (default browser without Brave) |
@@ -186,6 +195,11 @@ the game's player slots on entry to `Game::init_rules_and_teams` (`Player::team`
 `Game::init_teams` reads them; `log --grep teams` shows the result and `num_teams`/`num_sides`. Restart pins
 each team as the match dealt it, so a Random team stays the same.
 
+Agent options: the window's Agent group sends `setup.agent: {"play": "wire"|"lmh", "sight":
+"insight"|"engine"}` (`battle.agent_options`; default Wire + Engine; anything else refused). The battle
+starts on those switches with no "switched" message, the reply names them, and Restart game starts on
+them again (the start's choice, not a later flip). Online starts refuse Agent options.
+
 ### Talking with the agent
 
 The viewer's Talk to Agent box (Enter sends) and its End game / Restart game buttons post to the daemon
@@ -206,20 +220,52 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
 
 ### Online mode and play modes
 
-- **Play modes.** Play-by-Wire: every command. Play-by-LMH (Look, Mouse, Hotkeys): while a match plays, only
-  `look`, `frame`, `screenshot`, `modal`, `panel`, `keys`, `move`/`click`/`drag`/`wheel`/`key`/`type`,
-  `input-test`, `wait`, `status`, `view`, `inbox`/`reply`/`say`, the lifecycle and the static lookups run
-  (`rules.LMH_OPS`); everything else is refused with that list. At the menus and in the lobby every command
-  works. The viewer's header switch `Play-by-Wire | Play-by-LMH` (`POST /api/playmode`) is the only way to
-  change it, so the agent cannot; each change reaches the agent as a viewer message. `status` names the mode.
+- **The two switches.** Play (`Play-by-Wire | Play-by-LMH`): how the agent acts, by orders to the engine
+  or by mouse and hotkeys. Sight (`In sight | Engine`): what it may know, what the player could see or
+  everything the engine knows. During a match each agent request is looked up in `rules.MODE_TABLE`
+  (`Daemon.mode_of`); outside a match (menus, setup, lobby) everything runs, and the viewer's own requests
+  are never limited. A refusal is one line naming the switch that refuses it (`rules.refusal`). Only the
+  window changes them (`POST /api/playmode`, `POST /api/knowledge`), so the agent cannot; each change
+  reaches the agent as a message naming the new combination and what it may use. `status` names both.
+
+  | Tools | Wire + In sight | Wire + Engine | LMH + In sight | LMH + Engine |
+  |---|---|---|---|---|
+  | the screen and the hands (`look`, `frame`, `modal`, `panel`, `keys`, `screenshot`, `move`, `click`, `drag`, `wheel`, `key`, `type`) | yes | yes | yes | yes |
+  | orders: `order`, `army` (player commands) | yes | yes | refused | refused |
+  | reads: `state`, `units`, `seen`, `tile`, `can`, `events` | filtered | whole, marked `[engine] ` | refused | whole |
+  | view and clock: `camera`, `pause`, `resume`, `step`, `unpause` | yes | yes | refused | refused |
+  | script orders: `army --who`, `army explore` | own units only | yes | refused | refused |
+  | raw engine: `eval`, `get`, `dump`, `watch`, `trace`, `hooks`, `unhook`, `results`, `count`, `log`, `set`, `call`, `console` | limited | yes | refused | yes |
+  | lifecycle, talk, `wait`, `status`, the documentation | yes | yes | yes | yes |
+
+  An op missing from the table is refused on In sight. Where they start: a single-player start (`start`,
+  `battle`, `ctw`, `quick_match`) on Wire + Engine, unless the New battle Agent options say otherwise;
+  `start --online` on LMH + In sight. A single-player start that reaches a multiplayer match moves to In
+  sight once, when the agent's first request in it arrives, with a `NOTE FROM THE ENGINE` (`talk.py` kind
+  `notice`). `restart` keeps the start's switches.
+- **The In sight limits** (`sightlimits.py`, tables in `sightlimits_data.py`) change what goes in and comes
+  out, not what may be done: `allow_sim` / `allow_write` and the multiplayer refusals still apply.
+  - `eval`: every call checked before it runs against the 873 classified script functions: players yours,
+    or any for what the game shares (age, score, name, nation, defeated); objects yours or seen now; tiles
+    explored; functions that reveal the map, return others' facts or are unclassified are refused; no
+    bare names, `;` or line breaks.
+  - `get`, `dump`, `watch`, `set`: your own side (an allowlist of your `leaders.list` record's members and
+    your `game.info.player` slot), the clock, the interface and the settings; other players' records,
+    the seed, raw `va:`/`@` addresses and pointer walks refused.
+  - `call`: only `Leader::can_pay`, `this` a named path of your own. `console`: an allowlist (reveal,
+    explore and the object commands refused; `die`/`damage` only on the selection).
+  - `trace`, `results`: calls on your own or seen objects shown, the rest counted ("N calls hidden");
+    pointers masked. `log`: only named writers' lines; `log --console` refused.
+  - `army --who` another seat refused; `explore` for your own units.
 - **`start --online`** (MCP `start` with `online`): headless and drawing, Steam on (the online service signs
   in with Steam; the game folder's `steam_appid.txt` keeps it from relaunching through Steam), no autostart:
-  the agent joins through the game's own menus and lobby. It starts on Play-by-LMH; every other start on
-  Play-by-Wire. It refuses `--autostart`, `--solo`, `--set`, `--reveal`, `--trace`, `--unpause`, `--visible`,
+  the agent joins through the game's own menus and lobby. It starts on Play-by-LMH + In sight; every other
+  start on Play-by-Wire + Engine. It refuses `--autostart`, `--solo`, `--set`, `--reveal`, `--trace`, `--unpause`, `--visible`,
   `--no-draw` and `--loud`. `run.json` records `online`.
 - **Input in a multiplayer match** works only in online mode: clicks and keys become the game's own
-  commands, sent to every machine like any player's (Atlas `sync.html#commands`). `console`, `eval`, `set`
-  and `call` stay refused in multiplayer in every mode.
+  commands, sent to every machine like any player's (Atlas `sync.html#commands`). `order` and the
+  player-command `army` work in multiplayer the same way. `console`, `eval`, `set`, `call`, the script
+  orders and `camera` stay refused in multiplayer whatever the switches say.
 - **The after-order wait.** Online an order runs a turn after the turn it was given in
   (`CommandManager::process_turn` sends the local package at the turn's end; each machine runs a turn's
   packages once all have arrived). So in online mode, after a click, drag, key or typed text in a match
@@ -229,8 +275,10 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   (waiting on another player). A solo turn is 1 frame; online the Atlas gives 6 to 15.
 - **The viewer** says Online multiplayer in the status row's kind of game, hides Restart game and Start new game (End game stays), turns the
   play controls off, and
-  shows the other players in the Players strip only as the game shows them to every player (above). Switching to Play-by-Wire in online mode needs a second click within 4 s
-  after a warning; the switch then shows amber.
+  shows the other players in the Players strip only as the game shows them to every player (above). In
+  online mode, moving either switch toward more (to Play-by-Wire, or to Engine) needs a second click within
+  4 s after a warning; the switch then shows amber. An online start keeps the person's Sight when the
+  match starts.
 - RON Revived's PLAY button on the loading screen counts input only while the game window is in front, which
   a headless window never is. It appears only in single player, so online games are not affected; for
   single-player runs with RON Revived set `[qol] play_button=0` in a mirror. With it on, every autostart
@@ -264,14 +312,15 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   stops at `+0x1FC`); the job copies those 8 bytes before the call and writes them back after, inside the
   same main-thread job, so the game's memory ends as it was. No random numbers, no
   allocation. The cursor itself first snaps the point (`BuildTypeData::snap_center`); `tile` does not.
-- It reads the whole map, seen or not: hidden state, so it is not in `rules.LMH_OPS` (Play-by-Wire only while
-  a match plays). It is allowed in multiplayer (Wire): it changes no game state.
+- It reads the whole map, seen or not, so it is a read in `rules.MODE_TABLE`: on In sight filtered to what
+  the player could see (the `tile` row of the command table), on Engine whole with the hidden lines marked
+  `[engine] `, refused on Play-by-LMH + In sight. It is allowed in multiplayer: it changes no game state.
 
 ### MCP
 
 `mcp_server.py` is a stdio MCP server (standard library only) over the same daemon, so CLI and agent share
-one game; `mcp_tools.py` lists its 48 tools (every command but `shutdown`, `restore`, `window`, plus `look`
-and `frame`, which return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
+one game; `mcp_tools.py` lists its 53 tools (most commands, plus `quick_match`, which has no CLI command; each
+tool's description names what the two switches allow it; `look` and `frame` return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
 
 ### Paths
 
@@ -287,7 +336,8 @@ or `@0x12345678[:Type]` (a live address). A `.` through a pointer dereferences i
 - Multiplayer (`game+0x820 & 4`): `console`, `eval`, `set` and `call` refuse; input too, except in online mode.
 - Console commands outside a read/control list need `--allow-sim`; `eval` of anything but read-only script
   functions (`get_`, `is_`, `num_`, `population`, `score`...) needs it too; `set`/`call` need `--allow-write`.
-  All of these mark the run `altered` in `run.json`. Input is ordinary play: it marks the run `played`.
+  All of these mark the run `altered` in `run.json`, as do the script orders (`army --who`, `explore`).
+  Input and `order` (with the player-command `army`) are ordinary play: they mark the run `played`.
 - A game function that raises an exception is abandoned and reported; the game carries on.
 - For agents: headless runs need no notification; send one before anything that shows a window, takes
   focus or plays sound (`--visible`, `--loud`, `window front`, `view` opening a browser tab). User decision,
@@ -346,3 +396,9 @@ match, any command at the menus, the switch route), online starts and the after-
 2026-11-29-072 to -080 and the talk, restart, panel and zoom work in -083 to -099 (ledger
 `decomp/ron-ee-6674863f/notes/2026-11-29-headless-play.txt`); online mode and the play modes in -045 to -048
 (2026-11-30).
+
+In this engine (`cd engine`, same command): 461 tests, adding app mode, setup-check, teams, tiles, the kind of
+game, and Wire play and Sight: `test_modes` (the switch table, every op classified), `test_orders`,
+`test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and Random Quick Match in
+`test_battle`. The Orders, Sight and Events sections of `agent.js` run in Node against fake memory (skipped
+without Node).

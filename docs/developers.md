@@ -9,7 +9,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
 | `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
-| `engine/` | the engine, copied from rondbg (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
+| `engine/` | the engine, begun as a copy of rondbg and now its own (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
 | `tools/payload.py` | assembles the payload that the exe carries |
 | `notices/`, `NOTICE.md` | the third-party licences |
@@ -163,7 +163,7 @@ the engine routes with canned data.
 
 | Suite | Command | What |
 |---|---|---|
-| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes |
+| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can` (461 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
@@ -178,18 +178,59 @@ holds exactly the folder's files with `payload.build` as the start of its SHA-25
 None of the suites starts the game. Live checks with the game (setup against a real install, New battle,
 Restart, End, CtW, picture and sound, the Claude Code panel) are done by hand on a PC with the game.
 
-## Bringing rondbg changes into the engine
+## The engine and rondbg
 
-`engine/` is a copy of rondbg 2.5.0 (plus numbered Talk messages and `reply --to`). It keeps rondbg's
-module and function structure, and the app-mode changes sit in few places (`engine/appmode.py` and
-marked call sites), so later rondbg fixes can be ported. `engine/UPSTREAM.md` records the base commit,
-the commit it is synced to, and the steps:
+`engine/` began as a copy of rondbg 2.5.0 (plus numbered Talk messages and `reply --to`), and the
+app-mode changes sit in few places (`engine/appmode.py` and marked call sites). Since 2026-12-02 it
+goes its own way: rondbg is no longer developed, and nothing is ported in either direction. Change the
+engine here directly. `engine/UPSTREAM.md` keeps the copy's history and what differs from rondbg.
 
-1. list rondbg's commits since the synced one;
-2. apply each commit's diff with the paths mapped from rondbg's folder to `engine/`;
-3. keep the app-mode lines;
-4. run the engine tests;
-5. update "synced to".
+## Wire play and Sight: how the pieces fit
+
+The design is `docs/wire-play.md`; the engine facts behind it are in `docs/research/orders.md` (each
+order's command byte, argument layout and `issue_*` address, the group, the 0x200-byte package, where
+in the loop) and `docs/research/events-sight.md` (the sight tests, the hooks behind each event, the
+debug-output writers, the script-function classes). The same facts are on the Engine Atlas.
+
+A request from the agent goes: `Daemon.handle` -> `mode_of(op, args)` (`rules.MODE_TABLE`, only during a
+match) -> refused with `rules.refusal`, or the op runs with the mode in `self._tl.mode`. Then:
+
+| Piece | Python | In the game (`agent.js`) |
+|---|---|---|
+| The switches | `rules.py` (`MODE_TABLE`, `COMBINATIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `viewer.py` (`/api/playmode`, `/api/knowledge`) | none |
+| Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, section `// ---- Orders` |
+| Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
+| In sight limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
+| Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
+| `can` | `PlayOps.op_can`, `orders.WHY` and the cost helpers | the `can` job (`canQuery`, in the Orders section) |
+| Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
+
+Rules that hold across them:
+
+- **Fail closed on In sight.** A read the sight job did not answer is not seen; an unclassified script
+  function, path, console command, hook class or log writer is refused or hidden. A new op needs a row
+  in `MODE_TABLE` (`test_modes` fails otherwise), and a new filtered or limited op stays refused until it
+  is added to `rules.FILTER_BUILT` or `LIMITS_BUILT`.
+- **The same words for hidden and missing** (`orders.HIDDEN`), so a refusal tells nothing of the fog.
+- **Orders write only their own Group buffer** and call the game's `issue_*`; never a script function or
+  a memory write, and never the selection or the camera.
+- **Call only named functions.** The jobs call a virtual slot only when it holds the function the map
+  names (`sight.allowed_functions`, the cost and pay slots), else they answer null.
+
+### The sight-limits table
+
+`engine/sightlimits_data.py` holds hand-made tables plus a generated block: the 873 script functions with
+their player, object and tile argument positions and their class. The block comes from
+`docs/research/script-functions-sight.tsv`:
+
+```
+python -P -E engine/make_sightlimits_data.py           # rewrite the block between its markers
+python -P -E engine/make_sightlimits_data.py --check   # exit 1 when the block is not current
+```
+
+Change the classification in the `.tsv` (its header says how it was made), never in the block; the
+hand tables around the block (`SEEN_OBJECT_OK`, `OWN_ROOTS`, `LEADER_MEMBERS`, the console and log
+lists) are edited in place, each with its reason. `test_sightlimits` fails when the block is stale.
 
 ## Notices
 

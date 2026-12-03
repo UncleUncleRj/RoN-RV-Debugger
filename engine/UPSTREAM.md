@@ -1,16 +1,21 @@
 # Upstream: rondbg
 
 `engine/` is rondbg, the debugger in the RoN workspace's `devtools/rondbg`, copied here and converted
-into RoN-RV-Debugger's engine. rondbg itself is never changed for this program. Its later fixes are
-ported here one upstream commit at a time (below).
+into RoN-RV-Debugger's engine. rondbg itself was never changed for this program.
+
+**The engine now goes its own way** (owner, 2026-12-02). rondbg is no longer developed, and nothing is
+ported in either direction: no rondbg commits come here, and the engine's changes (Wire play and Sight,
+`docs/wire-play.md`) do not go back. Change `engine/` directly. This file keeps the copy's history and
+records what differs from rondbg; the port steps at the end were used until then and are kept only as
+history.
 
 | | |
 |---|---|
-| Upstream | the RoN workspace's root repository, folder `devtools/rondbg` |
+| Upstream | the RoN workspace's root repository, folder `devtools/rondbg` (no longer developed) |
 | Base | `3308b26` (rondbg 2.5.0 plus the numbered Talk messages and `reply --to`) |
-| Synced to | `3308b26` |
+| Synced to | `3308b26`, final: no more ports |
 | Files copied | 50 of the 56 tracked files, plus `vendor/pdb_types.py` (below) |
-| Tests | 195 at the copy; 225 with app mode (30 more: 20 in `tests/test_appmode.py`, 4 in `test_talk.py`, 6 in `test_viewer.py`), all passing |
+| Tests | 195 at the copy; 225 with app mode (30 more: 20 in `tests/test_appmode.py`, 4 in `test_talk.py`, 6 in `test_viewer.py`); 461 with Wire play and Sight (0.2.0), all passing |
 
 `<RoN>` below is the RoN workspace folder, the checkout of that root repository.
 
@@ -84,8 +89,11 @@ Left out (6 files):
 - `viewer/index.html`, `viewer/view.js`, `viewer/view.css` and `viewer/demo.html`: rondbg's browser page.
   The RoN-RV-Debugger window has its own page (`ui/`).
 
-`README.md`, `ronplay.md` and `ronkeys.md` are upstream's documents, kept unchanged so that ports stay
-simple. The README describes rondbg as a tool of the RoN workspace, including the parts left out here.
+`README.md`, `ronplay.md` and `ronkeys.md` were upstream's documents, kept unchanged so that ports stayed
+simple. The README describes rondbg as a tool of the RoN workspace, including the parts left out here;
+since the engine went its own way it also describes this engine's own tools (Wire play and Sight).
+`ronplay.md` and `ronkeys.md` here are still upstream's; the agent's workspace has its own
+`agent/ronplay.md`.
 
 ## Changes from upstream
 
@@ -107,6 +115,11 @@ simple. The README describes rondbg as a tool of the RoN workspace, including th
   `tests/test_gamekind.py` (14 tests), `game_type` in `common.AGENT_SYMBOLS`, the `options` offset and
   `Game.mod_paths` in `game.py`, `gameType`/`opts` in `agent.js` `status` and its `modpaths` export, and
   `kind`/`mods` in `viewer.py` `snapshot`. A port of upstream's `status` or `snapshot` keeps them.
+- Wire play and Sight (0.2.0, after which the engine went its own way; `docs/wire-play.md`): the
+  switches as a table (`rules.MODE_TABLE`, replacing `rules.LMH_OPS`), `orders.py`, `sight.py`,
+  `sightlimits.py`, `sightlimits_data.py` and `make_sightlimits_data.py`, `events.py`, the Agent options
+  and Random Quick Match in `battle.py`, the `order`, `sees` and `can` jobs and the Events section in
+  `agent.js`, and `army` on player commands. rondbg has none of these.
 
 ### App mode
 
@@ -195,9 +208,10 @@ The RoN-RV-Debugger host owns the engine: it starts it, hands it its ports and a
 One module: `python -P -E -m unittest discover -s tests -p test_appmode.py -v`. The dotted form
 (`-m unittest tests.test_appmode`) cannot work here, because `-P` keeps the current folder off `sys.path`.
 
-## Porting upstream fixes
+## Porting upstream fixes (history)
 
-Run these from this repository's root. `<tmp>` is an absolute path to a folder outside both repositories.
+No longer done: rondbg is not developed any more (top of this file). The steps below were run
+from this repository's root; `<tmp>` is an absolute path to a folder outside both repositories.
 
 1. List the upstream commits that are not ported yet, oldest first:
    `git -C <RoN> log --oneline --reverse 3308b26..main -- devtools/rondbg`.

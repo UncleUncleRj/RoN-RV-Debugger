@@ -1318,8 +1318,8 @@ class PlayOps:
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
         order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
         (default every military unit of yours). who (another seat's units) and explore have no player command: they
-        go through the game's script functions (unit_*_order), only on Wire + Engine and in single player, and mark
-        the run altered."""
+        go through the game's script functions (unit_*_order), only on Play-by-Wire (on In sight your own units
+        only) and in single player, and mark the run altered."""
         import units
         o = str(order).lower()
         if o not in units.ORDERS:
