@@ -90,7 +90,9 @@ match for you.
   which game it is, from the plugins the game loaded; click RoN: Revived or Modded Game to see the plugins.
 - While **End game**, **Restart game** or a new game is under way, *Please wait* covers the picture.
 - **Theater** (`T`) makes the picture as large as the window allows, **Full screen** (`F`) fills the
-  screen, and **Mute** (`M`) turns the game's sound off and on.
+  screen, and **Mute** (`M`) turns the game's sound off and on. In both, the agent's actions lie on the
+  picture's top right corner: the two newest clearly, older ones fading. Point at them to read the
+  whole list. In theater, Talk to Agent is a slim bar above the picture; full screen has no input.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.
 
 The picture is for watching: the agent plays with its own virtual mouse and keyboard, or by orders to

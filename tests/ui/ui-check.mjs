@@ -33,9 +33,10 @@ const SPEC = {
       "document.querySelector('#agentLamp').dataset.kind === 'wait'"},
   'engine-failed': {visible: [...MAIN, '#engine-banner'], hidden: ['#setup'], layout: 'main'},
   'theater': {visible: ['#picture', '#players', '#talk', '#feed', '#agentChip', '#agent-pane'],
-    hidden: ['#setup', '#engine-banner', '#paneSash', '#paneMax']},
-  'first-agent': {visible: ['#picture', '#talk', '#feed', '#agentChip', '#agent-pane'], hidden: ['#setup',
-    '#engine-banner', '#agentBanner']},
+    hidden: ['#setup', '#engine-banner', '#paneSash', '#paneMax'], layout: 'theater'},
+  // no game yet: the actions overlay has nothing to show
+  'first-agent': {visible: ['#picture', '#talk', '#agentChip', '#agent-pane'], hidden: ['#setup',
+    '#engine-banner', '#agentBanner', '#feed']},
   // the game screen for the first time: the Guide lies over it
   'first-guide': {visible: [...MAIN, '#guide'], hidden: ['#setup', '#engine-banner'], layout: 'main',
     settle: "!document.querySelector('#guide').hidden"},
@@ -89,6 +90,21 @@ const LAYOUT = {
     if (Math.abs(talk.top - desk.top) > 2) bad.push('Talk to Agent is not at the top of the side');
     if (pic.height < 200) bad.push('the picture is only ' + Math.round(pic.height) + ' px tall');
     if (pane.bottom > desk.bottom + 1) bad.push('the panel runs past the bottom of the window');
+    return bad.join('; '); })()`,
+  // theater: Talk to Agent a bar above the picture with its input on the right; the agent's actions on the
+  // picture's top right corner; the picture under the bar, inside the window
+  theater: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const talk = r('#talk'), row = r('.talk-row'), pic = r('#picture'), desk = r('#desk'), feed = r('#feed');
+    const stage = r('#stage');
+    const bad = [];
+    if (talk.bottom > pic.top + 1) bad.push('Talk to Agent is not above the picture');
+    if (talk.height > 60) bad.push('Talk to Agent is ' + Math.round(talk.height) + ' px tall, not a slim bar');
+    if (desk.right - row.right > 40 || row.left < desk.left + desk.width * 0.4) bad.push('the input is not on the right');
+    if (pic.bottom > desk.bottom + 1) bad.push('the picture runs past the bottom of the window');
+    if (document.querySelector('#feed').parentElement.id !== 'stage') bad.push('the actions are not on the picture');
+    else if (feed.top - stage.top > 20 || stage.right - feed.right > 20 || feed.width > stage.width * 0.4) {
+      bad.push('the actions are not a compact overlay in the top right corner');
+    }
     return bad.join('; '); })()`,
   setup: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
     const pane = r('#agent-pane'), setup = r('#setup'), desk = r('#desk');
@@ -214,6 +230,13 @@ class Page {
     await this.send('Input.dispatchKeyEvent', {type: 'keyUp', modifiers, key, code, windowsVirtualKeyCode});
   }
   async type(text) { for (const ch of text) await this.key(ch); }
+  // the mouse to an element's centre, or to a point
+  async hover(sel) {
+    const at = typeof sel === 'string' ? await this.eval(`(() => {
+      const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+      return {x: b.left + b.width / 2, y: b.top + b.height / 2}; })()`) : sel;
+    await this.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: at.x, y: at.y});
+  }
   async blur() { await this.eval('document.activeElement && document.activeElement.blur(), true'); }
   async calls() { return (await this.eval("fetch('/__fake/calls').then((r) => r.json())")).calls; }
   async waitCall(pred, what, ms = 6000) {
@@ -765,6 +788,46 @@ const CHECKS = {
     }],
   ],
   'theater': [
+    ['the actions overlay fades at rest, opens on hover, and stays in full screen without the input', async (p, out) => {
+      const op = (n) => `+getComputedStyle(document.querySelectorAll('#feed .act')[${n}]).opacity`;
+      const glass = "getComputedStyle(document.querySelector('#feed')).backgroundColor !== 'rgba(0, 0, 0, 0)'";
+      expect(await p.eval("document.querySelectorAll('#feed .act').length") >= 4, 'at least four entries to fade');
+      await p.hover({x: 4, y: 4});
+      await p.waitFor(`${op(0)} === 1 && ${op(1)} === 1 && ${op(2)} < 0.9 && ${op(3)} < ${op(2)}`,
+        'the two newest entries at full strength, older ones fading');
+      expect(!(await p.eval(glass)), 'no glass behind the list at rest');
+      await p.shot(join(out, 'theater-1600-overlay.png'));
+      await p.hover('#feed');
+      await p.waitFor(`${op(2)} === 1 && ${op(3)} === 1 && ${glass} && ` +
+        "getComputedStyle(document.querySelector('#acts')).overflowY === 'auto'", 'every entry on glass, scrolling');
+      expect(await p.vis('#actHead') === 'visible', 'the list names itself on hover');
+      await p.shot(join(out, 'theater-1600-overlay-hover.png'));
+      await p.hover({x: 4, y: 4});
+      await p.waitFor(`${op(2)} < 0.9`, 'the list at rest again');
+      await p.blur();
+      await p.key('f');
+      await p.waitFor("!!document.querySelector('#picture').dataset.fullscreen", 'full screen');
+      const fs = await p.eval(`(() => { const pic = document.querySelector('#picture').getBoundingClientRect();
+        const talk = document.querySelector('#talk'), t = talk.getBoundingClientRect();
+        const top = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2);
+        return {feedIn: document.querySelector('#feed').parentElement.id === 'stage',
+          talkIn: document.querySelector('#picture').contains(talk), talkShows: !!top && talk.contains(top),
+          fills: pic.width >= innerWidth - 1 && pic.height >= innerHeight - 1}; })()`);
+      expect(fs.fills, 'the picture fills the window');
+      expect(fs.feedIn, 'the actions stay on the picture in full screen');
+      expect(!fs.talkIn && !fs.talkShows, 'no input in full screen');
+      await p.shot(join(out, 'theater-1600-fullscreen.png'));
+      await p.key('f');
+      await p.waitFor("!document.querySelector('#picture').dataset.fullscreen", 'full screen left');
+      expect(await p.eval("document.querySelector('#feed').parentElement.id === 'stage'"), 'back in theater, on the picture');
+      await p.key('t');
+      await p.waitFor("!document.querySelector('#desk').dataset.theater && " +
+        "document.querySelector('#feed').parentElement.id === 'side' && !document.querySelector('#feed').dataset.overlay",
+        'the default view puts the actions back in the side');
+      expect(await p.eval("document.querySelector('#talk').nextElementSibling.id === 'feed'"), 'under Talk to Agent');
+      await p.key('t');
+      await p.waitFor("document.querySelector('#desk').dataset.theater === '1'", 'theater mode on again');
+    }],
     ['leaving theater never widens the page, even before the first fit', async (p) => {
       // the terminal was opened while the pane was hidden; show the pane and measure in the same task, before
       // any animation frame can fit it

@@ -258,7 +258,16 @@ goes back to the old viewer's Talk to Agent and feed.
     the arrow keys move the edge too.
   - A button maximizes the panel over the whole game column, and the same button restores it.
   - In setup the panel stands on the right, where the installer runs, as before. In theater mode it
-    takes the old Game output place, beside Talk to Agent and the feed.
+    spans the window under the picture and the Players strip.
+- **Theater mode and full screen have no side** (owner, 2026-12-02). The feed of agent actions moves
+  onto the game picture's top right corner (the same list, so message states keep updating) as a
+  compact, transparent overlay: the two newest entries at full opacity, each older one fainter, gone by
+  the seventh. Hovering or focusing it puts every entry at full opacity on dark glass, shows its name,
+  and scrolls through the whole history; leaving it scrolls back to the newest. With no actions yet it
+  is not shown. In theater mode, Talk to Agent is a one-row bar above the picture with the input on
+  the right (its hint to the left of its name); full screen has no input. The viewer's name tag gives
+  the corner up, and the frozen note moves to the bottom left. A one-column window (900 px and under)
+  keeps theater's stacked page, so there the feed moves only for full screen.
 - **The window is filled, whatever its shape** (owner, 2026-12-02). One layout pass shares the room,
   so the 16:9 picture meets its box on every side:
   - the side (Talk to Agent, Agent actions) takes the width the picture cannot use. A wide window
