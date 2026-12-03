@@ -52,6 +52,8 @@ internal static class ClaudeLaunch
         var args = new List<string>();
         if (!o.OwnSetup) args.AddRange(["--setting-sources", "project,local", "--strict-mcp-config"]);
         args.AddRange(["--mcp-config", SessionFiles.McpConfig(o.Home), "--settings", SessionFiles.Settings(o.Home), "--name", SessionName]);
+        // Auto mode (owner, 2026-12-02): a permission prompt stops the match until the person answers it in the panel.
+        args.AddRange(["--permission-mode", "auto"]);
         if (o.Model != "default") args.AddRange(["--model", o.Model]);
         if (o.Resume) args.Add("--continue");
         args.Add(prompt);

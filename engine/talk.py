@@ -71,12 +71,15 @@ class Inbox:
         with self.cond:
             return [{'n': m['id'], 'kind': m['kind'], 'state': message_state(m)} for m in self.msgs]
 
-    def take(self, wait=0.0, stop=None):
+    def take(self, wait=0.0, stop=None, abandon=None):
         """The unread messages, marked read; with wait, blocks until at least one arrives (or the time is
-        up, or stop() is true). Returns [] when nothing came."""
+        up, or stop() is true). Returns [] when nothing came. abandon(): checked before each look, true when
+        nobody would read the answer (the wait's shell is gone): returns [] and leaves every message unread."""
         end = time.time() + max(0.0, float(wait or 0))
         with self.cond:
             while True:
+                if abandon and abandon():
+                    return []
                 fresh = [m for m in self.msgs if m['read'] is None]
                 if fresh or time.time() >= end or (stop and stop()):
                     break
@@ -94,6 +97,17 @@ class Inbox:
         with self.cond:
             return [dict(m) for m in self.msgs if m['kind'] == 'say' and m['read'] is not None
                     and m.get('answered') is None]
+
+    def remind(self, skip=()):
+        """pending() without the ids in skip, for reminder_lines. A message's first reminder has 'first' set (and
+        carries its text); every later one only its number."""
+        with self.cond:
+            out = []
+            for m in self.msgs:
+                if m['kind'] == 'say' and m['read'] is not None and m.get('answered') is None and m['id'] not in skip:
+                    out.append(dict(m, first=not m.get('reminded')))
+                    m['reminded'] = True
+            return out
 
     def answer(self, ids=None):
         """The agent replied: the typed messages it names (ids), or every one it has read, count as answered.
@@ -127,13 +141,18 @@ def game_time(frame):
 
 
 def reminder_lines(msgs):
-    """One line naming the read but unanswered messages by number, until the agent replies."""
+    """One line naming the read but unanswered messages by number, until the agent replies. A message's first
+    reminder (Inbox.remind sets 'first') adds a line with its text: a reader stopped while it waited may have taken
+    the message and printed it to nobody (2026-12-02: a lesson lost that way got a blind answer)."""
     ids = ['#%d' % m['id'] for m in msgs]
     if not ids:
         return []
     if len(ids) == 1:
-        return ['Please respond to message %s (reply --to %s)' % (ids[0], ids[0][1:])]
-    return ['Please respond to messages %s (reply --to N for each, or one reply for all)' % ', '.join(ids)]
+        out = ['Please respond to message %s (reply --to %s)' % (ids[0], ids[0][1:])]
+    else:
+        out = ['Please respond to messages %s (reply --to N for each, or one reply for all)' % ', '.join(ids)]
+    out += ['Message #%d said: %s' % (m['id'], ' / '.join(m['text'].split('\n'))) for m in msgs if m.get('first')]
+    return out
 
 
 def message_lines(msgs):

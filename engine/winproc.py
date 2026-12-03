@@ -97,6 +97,75 @@ def alive(pid):
         kernel32.CloseHandle(h)
 
 
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD), ('th32ProcessID', wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wintypes.DWORD),
+                ('cntThreads', wintypes.DWORD), ('th32ParentProcessID', wintypes.DWORD),
+                ('pcPriClassBase', ctypes.c_long), ('dwFlags', wintypes.DWORD), ('szExeFile', wintypes.WCHAR * 260)]
+
+
+TH32CS_SNAPPROCESS = 0x2
+SYNCHRONIZE = 0x00100000
+WAIT_OBJECT_0 = 0
+kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel32.WaitForSingleObject.restype = wintypes.DWORD
+
+
+def ancestors(pid, depth=3):
+    """The parent, grandparent, ... of pid (up to depth), nearest first; stops where the chain ends."""
+    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return []
+    parent = {}
+    try:
+        e = PROCESSENTRY32W()
+        e.dwSize = ctypes.sizeof(e)
+        ok = kernel32.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            parent[e.th32ProcessID] = e.th32ParentProcessID
+            ok = kernel32.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        kernel32.CloseHandle(snap)
+    out = []
+    while len(out) < depth:
+        pid = parent.get(pid)
+        if not pid or pid in out or pid not in parent:     # a parent that has exited is not in the list
+            break
+        out.append(pid)
+    return out
+
+
+def watch(pids):
+    """Handles to the processes in pids, so a later any_exited() cannot be fooled by a reused pid. A pid that
+    cannot be opened (gone already) gets None, which counts as exited; access denied is left out."""
+    out = []
+    for pid in pids or []:
+        try:
+            pid = int(pid)
+        except (TypeError, ValueError):
+            continue
+        h = kernel32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if h:
+            out.append(h)
+        elif ctypes.get_last_error() != 5:      # ERROR_ACCESS_DENIED: alive, not ours to watch
+            out.append(None)
+    return out
+
+
+def any_exited(handles):
+    return any(h is None or kernel32.WaitForSingleObject(h, 0) == WAIT_OBJECT_0 for h in handles)
+
+
+def close(handles):
+    for h in handles:
+        if h:
+            kernel32.CloseHandle(h)
+
+
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                 ctypes.POINTER(wintypes.DWORD)]
 
