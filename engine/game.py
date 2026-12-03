@@ -139,6 +139,15 @@ class Game:
         else:
             ev = {'type': 'agent-error', 'text': msg.get('description', ''), 'stack': msg.get('stack', '')[:2000]}
         ev['t'] = round(time.time(), 3)
+        if ev.get('type') == 'gametext':
+            # the game's text for the player and other players' chat (gametext.py): the daemon keeps and records them
+            cb = getattr(self, 'on_gametext', None)
+            if cb:
+                try:
+                    cb(ev)
+                except Exception:
+                    pass
+            return
         hub = getattr(self, 'hub', None)
         if ev.get('type') == 'play':
             # the agent pressed RON Revived's PLAY: a line of the game's log, and an entry in the action feed

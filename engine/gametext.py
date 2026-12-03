@@ -36,12 +36,15 @@ CHATCMD_BITS = 0x1              # ChatCommand::bits: the recipients' leader bits
 GAME_PLAYER_BYTES = 0x8C        # GameInfo::player records (the setup's rows), from game + 0x44
 GAME_PLAYER_WHO = 0x77          # game + row * 0x8C + 0x77: Player::who (+0x33), the row's leader index
 LEADERS_VA, LEADER_BYTES = 0x00E3A390, 0x6EEC
+CONSOLE_REF, CONSOLE_WHO = 0x00C06210, 0x298     # MiscAccess::console (a pointer); Console::who, the leader index
 
 # LeaderOut::issue_chat's mode (the chat box's): 1 everyone, 2 allies, 3 enemies (the line's first character
 # '*'/'!', ';', ':' picks the same; 5 observers)
 CHAT_MODES = {'all': 1, 'allies': 2, 'enemies': 3}
-CHAT_KEYS = {'all': 'Shift+Enter', 'allies': 'Ctrl+Enter', 'enemies': 'Alt+Enter'}     # ronkeys.md: CHAT_ALL ...
 CHAT_MAX = 128                  # ChatBox: a line takes up to 128 characters
+CHAT_COMMANDS = {'all': 'CHAT_ALL', 'allies': 'CHAT_ALLIES', 'enemies': 'CHAT_ENEMIES'}   # the hotkey rows
+AUDIENCE_WORDS = {'all': 'everyone', 'allies': 'your allies', 'enemies': 'your enemies'}
+CHAT_PREFIXES = '*!;:@/'        # a first character the game reads as the audience or a chat command
 
 NOTICE_KINDS = ('feedback', 'log', 'instructions', 'scenario', 'notice', 'setup')
 WINDOW_S = 30.0
@@ -152,6 +155,7 @@ def chat_check(text, to):
 
 def agent_config(sym):
     """The Game text section's configuration: every address by its map name, plus the fixed offsets."""
-    return {'fns': {k: sym.addr(v) for k, v in SYMBOLS.items()}, 'tell': MSGWIN_TELL, 'bits': CHATCMD_BITS,
+    return {'fns': {k: sym.addr(v) for k, v in SYMBOLS.items()}, 'game': sym.addr('?game@@3VGame@@A'),
+            'tell': MSGWIN_TELL, 'bits': CHATCMD_BITS,
             'player_bytes': GAME_PLAYER_BYTES, 'player_who': GAME_PLAYER_WHO, 'leaders_va': LEADERS_VA,
-            'leader_bytes': LEADER_BYTES}
+            'leader_bytes': LEADER_BYTES, 'console': CONSOLE_REF, 'console_who': CONSOLE_WHO}

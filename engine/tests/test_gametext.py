@@ -93,6 +93,51 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(message_lines(got), ['CHAT FROM Bob (to everyone, game time 0:02): gg'])
 
 
+class DaemonTest(unittest.TestCase):
+    def setUp(self):
+        from daemon import Daemon
+        from pdbtypes import PdbTypes
+        from common import PDB
+        self.d = Daemon(sym=Symbols.load(MAP), types=PdbTypes.load(PDB))
+
+    def test_notices_come_with_the_next_reply_once(self):
+        d = self.d
+        for _ in range(3):
+            d._on_gametext({'type': 'gametext', 'kind': 'feedback', 'text': POP, 'frame': 450})
+        rep = d.handle({'op': 'status'})
+        self.assertEqual(len(rep['messages']), 1)
+        self.assertTrue(rep['messages'][0].startswith('GAME NOTICE (game time 0:30): ' + POP + ' (x3 in '))
+        self.assertNotIn('messages', d.handle({'op': 'status'}))
+        self.assertEqual(len(d.handle({'op': 'notices'})['data']['notices']), 1)
+
+    def test_notices_never_wake_the_inbox(self):
+        self.d._on_gametext({'kind': 'log', 'text': 'Bob has entered the Classical Age', 'frame': 9})
+        self.assertEqual(self.d.inbox.take(wait=0.2), [])
+
+    def test_unknown_kind_and_empty_text_dropped(self):
+        self.d._on_gametext({'kind': 'feedback', 'text': '  '})
+        self.d._on_gametext({'kind': 'bogus', 'text': 'x'})
+        self.assertEqual(self.d.notices.recent(5), [])
+
+    def test_chat_wakes_and_reads_as_chat(self):
+        d = self.d
+        d._on_gametext({'kind': 'chat', 'text': 'gg', 'frame': 30, 'from': 1, 'me': 0, 'bits': -1})
+        got = d.inbox.take(wait=0.5)
+        self.assertEqual(message_lines(got), ['CHAT FROM player 2 (to everyone, game time 0:02): gg'])
+
+    def test_setup_room_echo_of_own_line_dropped(self):
+        d = self.d
+        d._gt_sent.append((__import__('time').time(), 'ready when you are'))
+        d._on_gametext({'kind': 'chat', 'text': 'ready when you are', 'room': 'setup', 'name': 'Me'})
+        d._on_gametext({'kind': 'chat', 'text': 'go', 'room': 'setup', 'name': 'Bob'})
+        self.assertEqual(message_lines(d.inbox.take()), ['CHAT FROM Bob (setup room): go'])
+
+    def test_chat_refusals_before_the_game(self):
+        for args in ({'text': ''}, {'text': 'x' * 129}, {'text': 'hi', 'to': 'bob'}):
+            rep = self.d.handle({'op': 'chat', 'args': args})
+            self.assertFalse(rep['ok'], args)
+
+
 class SymbolsTest(unittest.TestCase):
     def test_every_hook_name_is_in_the_map(self):
         s = Symbols.load(MAP)
