@@ -32,7 +32,7 @@ export function startViewer(host) {
     shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), ambient: $('ambient'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
     placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
-    acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'),
+    acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'), feed: $('feed'),
     end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
     newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
     talkHint: $('talkHint'),
@@ -100,7 +100,7 @@ export function startViewer(host) {
   // ---- picture: letterbox and stream ---------------------------------------------------------------------
   // The picture is 16:9 and as tall as the game column allows once the players have their room (view.js sets
   // --pic-h); the panel under the column (agent.js) and the agent's side take the rest. In theater mode the
-  // picture spans the window, capped at its height (--theater-h).
+  // picture spans the window, capped at the height left under Talk to Agent's bar (--theater-h).
   const PANE_AR = 16 / 9;
   const PIC_MIN = 220;          // the picture keeps at least this height when the width allows
   const NARROW = window.matchMedia('(max-width: 900px)');
@@ -133,7 +133,8 @@ export function startViewer(host) {
       el.game.style.removeProperty('--pic-h');
       L.style.removeProperty('--theater-h');
     } else if (theaterOn) {
-      L.style.setProperty('--theater-h', Math.floor(Math.min(L.clientWidth / PANE_AR, L.clientHeight)) + 'px');
+      const room = L.clientHeight - el.talk.offsetHeight;     // Talk to Agent's bar sits above the picture
+      L.style.setProperty('--theater-h', Math.floor(Math.max(0, Math.min(L.clientWidth / PANE_AR, room))) + 'px');
       el.game.style.removeProperty('--pic-h');
     } else if (el.game.clientWidth > 0) {      // (hidden under the maximized panel: keep the last height)
       const w = el.game.clientWidth, hAvail = el.game.clientHeight;
@@ -164,7 +165,8 @@ export function startViewer(host) {
   new ResizeObserver(queueLayout).observe(el.layout);
   new ResizeObserver(queueLayout).observe(el.game);
   new ResizeObserver(queueLayout).observe(el.tiles);
-  NARROW.addEventListener('change', queueLayout);
+  new ResizeObserver(queueLayout).observe(el.talk);
+  NARROW.addEventListener('change', () => { placeFeed(); queueLayout(); });
   el.trails.setAttribute('viewBox', `0 0 ${S.capW} ${S.capH}`);
 
   // ---- theater mode and the player bar: the person's choice, kept in the prefs ----------------------------
@@ -175,6 +177,7 @@ export function startViewer(host) {
     const label = theaterOn ? 'Default view' : 'Theater mode';
     el.theater.setAttribute('aria-label', label);
     el.theater.title = label + ' (T)';
+    placeFeed();
     layoutPage();
   }
   function setTheater(on) {
@@ -189,6 +192,34 @@ export function startViewer(host) {
     setTheater(!theaterOn);
   }
   el.theater.addEventListener('click', toggleTheater);
+
+  // ---- the agent's actions on the picture, in theater mode and full screen ------------------------------------
+  // The feed itself moves onto the game picture's top-right corner (so its message states keep updating), and back to
+  // the side when both end. Resting, it shows the two newest entries and fades the older ones; hovered or focused
+  // it lies on glass and scrolls through the whole list (styles.css). A one-column window keeps theater's page as
+  // it is, so there it moves only for full screen.
+  function placeFeed() {
+    const over = isFullscreen() || (theaterOn && !NARROW.matches);
+    if (over === (el.feed.parentElement === el.stage)) return;
+    if (over) {
+      el.stage.append(el.feed);
+      el.feed.dataset.overlay = '1';
+      el.acts.tabIndex = 0;
+      el.acts.setAttribute('aria-label', 'Agent actions, newest first');
+    } else {
+      el.talk.after(el.feed);
+      delete el.feed.dataset.overlay;
+      el.acts.removeAttribute('tabindex');
+      el.acts.removeAttribute('aria-label');
+    }
+    el.acts.scrollTop = 0;
+  }
+  // back to the newest entries once the pointer and the keyboard leave it
+  const feedRest = () => { if (el.feed.dataset.overlay && !el.feed.matches(':focus-within')) el.acts.scrollTop = 0; };
+  el.feed.addEventListener('pointerleave', feedRest);
+  el.feed.addEventListener('focusout', () => requestAnimationFrame(() => {
+    if (!el.feed.matches(':hover')) feedRest();
+  }));
   if (prefs.get('players', true) === false) el.roster.open = false;
   el.roster.addEventListener('toggle', () => { prefs.set('players', el.roster.open); queueLayout(); });
 
@@ -227,6 +258,7 @@ export function startViewer(host) {
     if (el.fs.getAttribute('aria-label') !== label) el.fs.setAttribute('aria-label', label);
     if (el.fs.title !== tip) el.fs.title = tip;
     el.theater.hidden = full;
+    placeFeed();
     armFsIdle();
     layoutPage();
   }
