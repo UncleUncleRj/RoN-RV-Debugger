@@ -1,6 +1,6 @@
 # ronplay: RoN play tips (agent's own, terse)
 Read before a match. Mid-game: action failed / did nothing / stuck -> grep here first.
-Add a line the moment a fix works. Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven.
+Add a line the moment a fix works, with the Edit tool (a shell append asks permission and stops the match). Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven.
 User msgs = orders/preferences, not corrections; `!` only when user says "wrong" or game shows a failure.
 User msgs starting `learn` / `correction` / `remember` / `from now on` = lessons: write each under `## the person's lessons` at once.
 Gameplay only (no engine internals). One line each; edit a line rather than add a twin.

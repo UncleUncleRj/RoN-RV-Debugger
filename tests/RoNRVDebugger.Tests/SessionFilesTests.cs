@@ -29,7 +29,7 @@ public class SessionFilesTests
 
         string settingsText = File.ReadAllText(Path.Combine(claude, "session-settings.json"));
         Assert.Contains("\"mcp__rvdbg__*\"", settingsText);
-        Assert.DoesNotContain("disableAutoMode", settingsText);     // the session runs in auto mode
+        Assert.Contains("\"disableAutoMode\": \"disable\"", settingsText);
         JsonElement settings = TestJson.Parse(settingsText);
         JsonElement notification = settings.GetProperty("hooks").GetProperty("Notification");
         Assert.Equal(1, notification.GetArrayLength());

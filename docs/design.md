@@ -388,7 +388,7 @@ Documents\RoN-RV-Debugger\
   instructions. That way the agent behaves the same on every PC. The launch:
   ```
   claude --setting-sources project,local --strict-mcp-config --mcp-config <home>\claude\mcp.json
-         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger" --permission-mode auto
+         --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger"
          [--model <alias>] [--continue] "<first prompt>"
   env: CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, ENABLE_CLAUDEAI_MCP_SERVERS=false, RVDBG_STATE=<state>
   ```
@@ -641,10 +641,11 @@ Checked against Claude Code's docs on 2026-12-01:
   trusted. `--settings` and `--mcp-config` on the command line add rules and servers for the session.
 - **Permission rules:** `mcp__rvdbg__*` allows every tool of the server. `Bash(./rvdbg.cmd *)` and
   `PowerShell(./rvdbg.cmd *)` share one shape. Test the exact PowerShell form (`./` or `.\`) live.
-- **Auto mode** is on (owner, 2026-12-02, after a permission prompt on a `ronplay.md` edit stopped a match):
-  the launch passes `--permission-mode auto`, because `defaultMode` `auto` is ignored in project settings.
-  The allow rules (rvdbg tools, `rvdbg.cmd`, edits of `ronplay.md` and `reports\`) still cover the
-  usual calls where auto mode is not available.
+- **Auto mode** stays off with `permissions.disableAutoMode: "disable"`. `defaultMode` `auto` is
+  ignored in project settings. The allow rules cover the rvdbg tools, `rvdbg.cmd`, and Edit/Write of
+  `ronplay.md` and `reports\`; anything else asks, and a prompt stops the match until the person answers
+  it. 2026-12-02: lessons appended with a shell command (`cat >>`, a python heredoc) stopped two matches;
+  the agent files now say to use the Edit tool (owner: no auto mode needed for that).
 - **The CLI:** `claude "prompt"` starts an interactive session with a first prompt. `--continue`
   loads the most recent conversation in the folder. `--name`, `--model`, `--effort`,
   `--append-system-prompt`, `--setting-sources`, `--strict-mcp-config`, `--mcp-config` and

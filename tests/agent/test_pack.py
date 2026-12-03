@@ -262,7 +262,7 @@ class PackTest(unittest.TestCase):
         data = json.loads(render(read(TEMPLATES / 'session-settings.json.tmpl'), SAMPLE, json_escape=True))
         for rule in ALLOW:
             self.assertIn(rule, data['permissions']['allow'])
-        self.assertNotIn('disableAutoMode', data['permissions'])     # the session runs in auto mode
+        self.assertEqual(data['permissions']['disableAutoMode'], 'disable')
         entries = data['hooks']['Notification']
         self.assertEqual(len(entries), 1)
         self.assertEqual(len(entries[0]['hooks']), 1)
@@ -279,7 +279,7 @@ class PackTest(unittest.TestCase):
         data = json.loads(read(AGENT / '.claude' / 'settings.json'))
         for rule in ALLOW:
             self.assertIn(rule, data['permissions']['allow'])
-        self.assertNotIn('disableAutoMode', data['permissions'])     # the session runs in auto mode
+        self.assertEqual(data['permissions']['disableAutoMode'], 'disable')
         self.assertEqual(data['enabledMcpjsonServers'], ['rvdbg'])
 
     def test_kickstart_mentions_steps(self):

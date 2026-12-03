@@ -268,7 +268,7 @@ internal static class SessionTemplates
             """);
         File.WriteAllText(Path.Combine(templates, "session-settings.json.tmpl"), """
             {
-              "permissions": {"allow": ["mcp__rvdbg__*"]},
+              "permissions": {"allow": ["mcp__rvdbg__*"], "disableAutoMode": "disable"},
               "hooks": {
                 "Notification": [
                   {"hooks": [{"type": "command", "command": "{{PYTHON}}", "args": ["-P", "-E", "{{ENGINE}}\\rondbg.py", "agent-event", "--stdin"]}]}
