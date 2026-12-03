@@ -74,8 +74,17 @@ async function checkGuide(p) {
 const LAYOUT = {
   main: `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
     const pane = r('#agent-pane'), players = r('#players'), talk = r('#talk'), desk = r('#desk'), pic = r('#picture');
+    const stage = r('#stage');
     const bad = [];
-    if (pane.top < players.bottom - 1) bad.push('the panel is not under the players');
+    // a wide window moves the players under Agent actions; otherwise they sit between the picture and the panel
+    const inSide = !!document.querySelector('#side > #players');
+    if (inSide && players.left < talk.left - 1) bad.push('the players moved to the side but are not in it');
+    if (!inSide && pane.top < players.bottom - 1) bad.push('the panel is not under the players');
+    // the desk fills the window: the 16:9 picture meets its box on every side (no bars)
+    if (pic.width - stage.width > 4 || pic.height - stage.height > 4) {
+      bad.push('the picture has bars: ' + Math.round(stage.width) + ' x ' + Math.round(stage.height) + ' in a ' +
+        Math.round(pic.width) + ' x ' + Math.round(pic.height) + ' box');
+    }
     if (pane.right > talk.left + 1) bad.push('the panel is not left of Talk to Agent');
     if (Math.abs(talk.top - desk.top) > 2) bad.push('Talk to Agent is not at the top of the side');
     if (pic.height < 200) bad.push('the picture is only ' + Math.round(pic.height) + ' px tall');
@@ -569,6 +578,40 @@ const CHECKS = {
       expect(widths.length === 8 && widths.every((x) => Math.abs(x - widths[1]) <= 1),
         'all eight seats one width (got ' + widths.join(', ') + ')');
       expect((await p.text('#tiles .tile[data-empty] .tile-name')) === 'No player', 'an empty seat says No player');
+    }],
+    ['the desk fills windows of every shape: no bars, no empty band, the players beside a wide picture', async (p, out) => {
+      const fill = `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+        const pic = r('#picture'), stage = r('#stage'), pane = r('#agent-pane'), players = r('#players'), desk = r('#desk');
+        return {bars: Math.round(Math.max(pic.width - stage.width, pic.height - stage.height)),
+          inSide: !!document.querySelector('#side > #players'), picH: Math.round(pic.height),
+          above: Math.round(pane.top - desk.top), gap: Math.round(pane.top - Math.max(pic.bottom, players.bottom)),
+          paneBottom: Math.round(desk.bottom - pane.bottom)}; })()`;
+      const at = async (w, h) => {
+        await p.size(w, h);
+        await sleep(700);
+        return p.eval(fill);
+      };
+      try {
+        let f = await at(2560, 1080);           // wide: the players go under Agent actions, the picture fills the column
+        await p.shot(join(out, 'playing-2560-wide.png'));
+        expect(f.inSide, 'a 2560 x 1080 window moves the players to the side');
+        expect(f.bars <= 4, 'no bars in a wide window (' + f.bars + ' px)');
+        expect(Math.abs(f.picH - f.above) <= 3, 'the picture is as tall as the room above the panel (' + f.picH +
+          ' of ' + f.above + ')');
+        f = await at(1600, 1200);               // tall: the players under the picture, no bars
+        await p.shot(join(out, 'playing-1600x1200-tall.png'));
+        expect(!f.inSide && f.bars <= 4 && f.paneBottom <= 1, 'a tall window keeps the players under the picture, ' +
+          'with no bars (' + JSON.stringify(f) + ')');
+        await p.click('#paneToggle');           // the open panel takes the height the picture cannot use
+        f = await at(1600, 1200);
+        expect(f.bars <= 4 && Math.abs(f.gap) <= 2, 'the open panel meets the players or the picture (' +
+          JSON.stringify(f) + ')');
+        await p.click('#paneToggle');
+        f = await at(1600, 900);
+        expect(!f.inSide && f.bars <= 4, 'back at 1600 x 900: the standard layout (' + JSON.stringify(f) + ')');
+      } finally {
+        await p.size(1600, 900);
+      }
     }],
     ['the toolbar names the kind of game and the plugins', async (p, out) => {
       expect((await p.text('#kindWhere')) === 'Single player', 'single player');

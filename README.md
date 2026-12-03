@@ -78,7 +78,10 @@ match for you.
   answer its questions, or type to it directly; its buttons start, resume, restart or stop it. **Game
   output** is what the game reports: its debug messages and pop-ups. ``Ctrl+` `` opens the panel on Claude
   Code, or collapses it from there; drag its top edge to resize it, and the button beside the arrow
-  makes it fill the left side. The panel starts collapsed: when Claude Code asks you something, its tab
+  makes it fill the left side. The window fills itself whatever its shape: the picture stays 16:9 and
+  the side beside it widens or narrows to match (drag the line between them to keep the side wider;
+  double-click it to go back), and in a wide window the Players strip moves under Agent actions so the
+  picture can be taller. The panel starts collapsed: when Claude Code asks you something, its tab
   turns yellow until you open it (click the tab, or ``Ctrl+` ``). By default the agent also starts with
   every game (Settings can turn that off, choose the agent's model, and more).
 - **The status row** under the toolbar says what kind of game runs: single player or online

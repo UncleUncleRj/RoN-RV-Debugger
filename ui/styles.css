@@ -356,8 +356,10 @@ code, .path { font-family: var(--mono); }
 .eb-more { color: var(--vellum-2); }
 
 /* ---- the desk: the game viewer and the panel under it on the left, the agent's side on the right ------- */
-/* view.js sets --pic-h from the height the game column has left after the players; agent.js sets --side-w
-   from the splitter and --panel-h from the panel's top edge (both kept in the prefs). Theater mode: the
+/* The desk fills the window: agent.js shares the room in one pass, so the 16:9 picture meets its column on every
+   side. --panel-h is the open panel's chosen height, grown by any height the picture cannot use; --side-w is the
+   width the picture cannot use (never under SIDE_MIN or the person's splitter floor). view.js then sets --pic-h
+   from the height the game column has left after the players. Theater mode: the
    picture spans the window, capped at its height (--theater-h); the players, Talk to Agent, the agent's
    actions and the panel follow below, and the agent shows as a chip on the picture. */
 .desk {
@@ -389,6 +391,24 @@ code, .path { font-family: var(--mono); }
   display: grid;
   place-items: center;
   overflow: hidden;
+}
+/* the well behind the picture shows where the box is not 16:9 (theater, full screen, a narrow game column): the
+   picture's own colours thrown softly into it (view.js samples the stream into a 32 x 18 canvas), under a chart's
+   graticule etched in the glass, darkening towards the edges */
+.well { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ambient {
+  position: absolute; inset: -6%; width: 112%; height: 112%;
+  filter: blur(48px) saturate(1.35) brightness(0.5);
+  opacity: 0; transition: opacity 0.8s ease;
+}
+.picture[data-ambient] .ambient { opacity: 0.75; }
+.well::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 75% 85% at 50% 50%, transparent 45%, rgb(8 6 4 / 0.7) 100%),
+    repeating-linear-gradient(90deg, rgb(236 227 210 / 0.05) 0 1px, transparent 1px 72px),
+    repeating-linear-gradient(0deg, rgb(236 227 210 / 0.05) 0 1px, transparent 1px 72px);
+  background-position: center;
 }
 .stage { position: relative; width: 100%; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
 .stage img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
@@ -546,7 +566,7 @@ code, .path { font-family: var(--mono); }
 
 /* full screen: the host makes the window borderless; a blocked request fills the page instead */
 .picture:fullscreen,
-body[data-fs-fallback="1"] .picture { width: 100vw; height: 100dvh; background: #0b0907; }
+body[data-fs-fallback="1"] .picture { width: 100vw; height: 100dvh; background-color: #0b0907; }
 body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 /* resting: the controls step back so the picture shows; any movement over the picture brings them back */
 .picture[data-idle] .transport:not(:hover):not(:focus-within) { opacity: 0.42; }
@@ -625,7 +645,10 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 .caption q { quotes: "\201C" "\201D"; }
 
 /* ---- the players: the muster roll under the picture, one column per seat --------------------------------- */
-.players { flex: none; border-top: 1px solid var(--rule); }
+/* it grows into the height the picture cannot use (a tall window with the panel collapsed), never shrinks */
+.players { flex: 1 0 auto; border-top: 1px solid var(--rule); }
+/* a wide window: the strip sits under Agent actions (agent.js moves it), its seats still scrolling sideways */
+.side > .players { flex: none; }
 .players-head {
   display: flex; align-items: center; gap: 8px;
   height: 30px; padding: 0 12px 0 16px;

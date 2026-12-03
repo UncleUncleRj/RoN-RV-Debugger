@@ -29,7 +29,7 @@ export function startViewer(host) {
     modCount: $('modCount'), modPop: $('modPop'), modPopSub: $('modPopSub'), modPopList: $('modPopList'),
     playmode: $('playmode'), pmSwitch: $('pmSwitch'), sightmode: $('sightmode'), smSwitch: $('smSwitch'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
-    shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), fs: $('fs'),
+    shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), ambient: $('ambient'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
     placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
     acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'),
@@ -111,7 +111,17 @@ export function startViewer(host) {
     if (hgt > box.height) { hgt = box.height; w = hgt * ar; }
     el.stage.style.width = Math.floor(w) + 'px';
     el.stage.style.height = Math.floor(hgt) + 'px';
+    S.bars = box.width - w > 6 || box.height - hgt > 6;
   }
+  // ---- the well: the picture's colours, sampled small, light the bars beside it (styles.css blurs them) -------
+  const ambientCtx = el.ambient.getContext('2d', {alpha: false});
+  setInterval(() => {
+    const on = S.bars && S.hasFrame && !document.hidden && !el.stage.classList.contains('blank');
+    if (on) {
+      try { ambientCtx.drawImage(el.pic, 0, 0, el.ambient.width, el.ambient.height); } catch { return; }
+    }
+    if (on) el.screen.dataset.ambient = '1'; else delete el.screen.dataset.ambient;
+  }, 500);
   function rosterNeed() {
     // the player bar's own height (its tiles scroll sideways, so this cannot feed back into the width)
     const head = el.roster.querySelector('summary');
@@ -127,7 +137,9 @@ export function startViewer(host) {
       el.game.style.removeProperty('--pic-h');
     } else if (el.game.clientWidth > 0) {      // (hidden under the maximized panel: keep the last height)
       const w = el.game.clientWidth, hAvail = el.game.clientHeight;
-      let picH = Math.min(w / PANE_AR, hAvail - rosterNeed());
+      // (a wide window has the players in the side, agent.js: the picture takes the column's whole height)
+      const roster = el.roster.parentElement === el.game ? rosterNeed() : 0;
+      let picH = Math.min(w / PANE_AR, hAvail - roster);
       picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));
       el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
       L.style.removeProperty('--theater-h');
@@ -2019,6 +2031,7 @@ export function startViewer(host) {
     firstStatus,
     say,
     relayout: queueLayout,
+    rosterHeight: rosterNeed,       // the Players strip's own height (agent.js shares the desk's room by it)
     holdWait,
     isTheater: () => theaterOn,
     setTheater,
