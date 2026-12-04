@@ -8,7 +8,7 @@ description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its 
 Tool calls below are written as `tool(argument=value)`.
 
 ## Before a match
-- Read `ronplay.md` (play tips). Mid-game, when an action fails or does nothing, grep it before retrying.
+- Read `rules/play.md` (the game rules) and `ronplay.md` (play tips). Mid-game, when an action fails or does nothing, grep it before retrying.
 - Look keys up in `ronkeys.md` or with `keys(word="farm")`; never guess. In LMH research by hotkey, build with the mouse. (rule from the rondbg skill)
 - When you work out a mechanic or a fix, add one terse `symptom -> fix` line to `ronplay.md` with the Edit tool, never a shell command, which asks permission and stops the match (gameplay only; no names, no paths). Mark it `!` only when the person says outright that you did something wrong, or the game shows a failure.
 - A message that starts `learn`, `correction`, `remember` or `from now on` is a lesson: write it under `## the person's lessons` in `ronplay.md` (add that heading at the end if it is missing) before your next game action, a `correction` with `!`; `reply` that it is saved; follow it in every match after. Write every line at once, never at the end: the session can close first.
