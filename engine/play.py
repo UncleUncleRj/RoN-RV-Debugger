@@ -1334,6 +1334,84 @@ class PlayOps:
                 'city': {k: c[k] for k in ('index', 'name', 'tx', 'ty', 'radius')} if c else None,
                 'free': len(free), 'tiles': len(cands), 'lines': lines}
 
+    def _city_buildings(self, g, me):
+        """Your buildings with their city (BuildData::city) and type index."""
+        return self._own_buildings(g, me)
+
+    def _citizen_ids(self, g, me):
+        """Your Citizens' ids (types 0x32..0x35, the Citizen line)."""
+        import events
+        return [u['id'] for u in self._units_of(g, me)
+                if events.CITIZEN_FIRST <= u.get('type_index', -1) <= events.CITIZEN_LAST]
+
+    def op_cities(self):
+        """Each of your cities: what stands in it, and what it can still have, one of each building: the types your
+        Citizens' build menu offers now (the game's own menu, pages build and military) that the city has none of,
+        each with the nearest free spot to its centre (the placement check), or no room. Wonders and buildings not
+        available yet are listed apart. Build one with order build --type X --city N."""
+        import cityplan
+        import tiles
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        citizens = self._citizen_ids(g, me)
+        if not citizens:
+            raise ValueError('cities: you have no Citizen, so the build menu cannot be read')
+        groups = [{'ids': citizens[:1], 'buildings': False}]
+        menu = {}
+        for page in (0, 1, cityplan.WONDER_PAGE):
+            res = self._options_job(g, me, groups, 1, page)
+            menu[page] = ((res.get('groups') or [{}])[0]).get('entries') or []
+        offer = cityplan.offered(menu, lambda t: self._button_name(g, t))
+        w, cities = self._site_world(g, me)
+        own = sorted([c for c in cities if c['who'] == me - 1], key=lambda c: c['index'])
+        blds = self._city_buildings(g, me)
+        lines, data = [], []
+        for c in own:
+            plan = cityplan.city_plan(c, blds, offer)
+            first = {}
+            cands = tiles.site_candidates(c['tx'], c['ty'], c['radius'], (w['tiles_x'], w['tiles_y']))
+            # camps, mills, mines, smelters: ranked as sites ranks them (the trees or mountains near), else the
+            # nearest free tile to the centre (one job for all of them)
+            ranked = [m for m in plan['missing'] if tiles.site_kind(m['name']) != 'centre']
+            plain = [m for m in plan['missing'] if m not in ranked]
+            if plain:
+                res = g.job('sites', dict(self._tile_args(w, me), builds=[m['type'] for m in plain],
+                                          first_only=True, tiles=[list(t) for t in cands]), 30000)
+                first = res.get('first') or {}
+            for m in ranked:
+                res = g.job('sites', dict(self._tile_args(w, me), build=m['type'], tiles=[list(t) for t in cands]),
+                            30000)
+                free = [t for t, code in zip(cands, res.get('codes') or []) if code == 0]
+                if free:
+                    r = c['radius'] + tiles.NEAR_COUNT
+                    masks = self._site_masks(g, w, (c['tx'] - r, c['ty'] - r, c['tx'] + r, c['ty'] + r))
+                    best = tiles.rank_sites(free, tiles.site_kind(m['name']), masks, (c['tx'], c['ty']))[0]
+                    first[str(m['type'])] = list(best['tile'])
+            missing = [dict(m, spot=list(first[str(m['type'])]) if first.get(str(m['type'])) else None)
+                       for m in plan['missing']]
+            lines.append('%s (city %d) at (%d, %d), radius %d' % (c.get('name') or '?', c['index'], c['tx'], c['ty'],
+                                                                  c['radius']))
+            lines.append('  has: ' + (cityplan.has_text(plan['has']) or 'nothing'))
+            if missing:
+                lines.append('  missing (build with order build --type X --city %d --ids CITIZENS):' % c['index'])
+                for m in missing:
+                    lines.append('    %s' % ('%s at (%d, %d)' % ((m['name'],) + tuple(m['spot'])) if m['spot'] else
+                                             '%s: no room' % m['name']))
+            else:
+                lines.append('  missing: nothing it can have now')
+            if plan['not_yet']:
+                lines.append('  not yet: ' + ', '.join(plan['not_yet']))
+            data.append({'index': c['index'], 'name': c.get('name'), 'tile': [c['tx'], c['ty']],
+                         'radius': c['radius'], 'has': plan['has'], 'missing': missing, 'not_yet': plan['not_yet']})
+        can, later = cityplan.wonders(offer)
+        if can:
+            lines.append('Wonders you can build: ' + ', '.join(can))
+        if not own:
+            lines.append('you have no city')
+        return {'cities': data, 'wonders': can, 'wonders_later': later, 'lines': lines}
+
     def _placement(self, g, btype, x, y, player):
         """(code, BlockIndex name) of building type btype at tile (x, y) for player (from 1): the placement ghost's
         own check (BuildTypeData::blocked_site, through the tile job). 0 = it can stand there."""

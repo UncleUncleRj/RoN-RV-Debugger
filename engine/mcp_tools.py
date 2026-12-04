@@ -134,6 +134,12 @@ TOOLS = [
                     "own buildings only." + READS,
      'inputSchema': _schema({'ids': _s('Your building ids, space-separated (as units lists them).')},
                             required=['ids'])},
+    {'name': 'cities', 'op': 'cities', 'timeout': 120,
+     'description': "Each of your cities in one call: the buildings in it, and what it can still have, one of each "
+                    "building: the types your Citizens' build menu offers now that the city has none of, each with "
+                    "the nearest free spot to the city centre (or no room); buildings not available yet and the "
+                    "Wonders you can build listed apart. Build one with order build (type, city, ids)." + READS,
+     'inputSchema': _schema({})},
     {'name': 'sites', 'op': 'sites', 'timeout': DEFAULT_TIMEOUT,
      'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
                     "city's radius asked with the game's own placement check, the free spots best first (camps and "

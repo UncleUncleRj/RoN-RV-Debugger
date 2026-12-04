@@ -1252,13 +1252,31 @@ function tileQuery(a) {
 // The sites job (Python: PlayOps.op_sites): blocked_site for each tile of a list, as tileQuery asks it for one, with
 // the finds' scratch saved once around the loop and written back. A tile off the map gets null, and no call.
 function sitesQuery(a) {
-  const bt = va(a.buildtypes_ref).readPointer().add(4 * a.build).readPointer();
-  if (bt.isNull()) throw new Error('no building type ' + a.build);
+  const bt = a.first_only ? NULL : va(a.buildtypes_ref).readPointer().add(4 * a.build).readPointer();
+  if (!a.first_only && bt.isNull()) throw new Error('no building type ' + a.build);
   const blocked = new NativeFunction(va(a.fn.blocked_site), 'int', ['pointer', 'int', 'int', 'int', 'int', 'pointer'],
                                      'thiscall');
   const scratch = va(a.find_scratch);
   const saved = scratch.readByteArray(8);
   const codes = [];
+  if (a.first_only) {
+    // cities: for each building type, the first tile of the list (nearest first) where it can stand, or null
+    const first = {};
+    try {
+      for (const b of a.builds) {
+        const bt2 = va(a.buildtypes_ref).readPointer().add(4 * b).readPointer();
+        first[String(b)] = null;
+        if (bt2.isNull()) continue;
+        for (const t of a.tiles) {
+          if (!(t[0] >= 0 && t[1] >= 0 && t[0] < a.tiles_x && t[1] < a.tiles_y)) continue;
+          if (blocked(bt2, t[0] * 192 + 96, t[1] * 192 + 96, a.who, -1, NULL) === 0) { first[String(b)] = t; break; }
+        }
+      }
+    } finally {
+      scratch.writeByteArray(saved);
+    }
+    return {first: first};
+  }
   try {
     for (const t of a.tiles) {
       const tx = t[0];

@@ -198,6 +198,8 @@ def build_parser():
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
+    sub.add_parser('cities', help='each of your cities: what stands in it, what it can still have (one of each '
+                   'building) with the nearest free spot')
     a = sub.add_parser('sites', help='where a building of yours can stand in a city (the placement check over the '
                        'city radius), best spots first')
     a.add_argument('type', help='the building, as options --page build names it')
@@ -417,6 +419,8 @@ def to_request(ns):
         return 'army', args, timeout + 60
     if c == 'can':
         return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'cities':
+        return 'cities', {}, timeout
     if c == 'sites':
         args = {'type': ns.type}
         if ns.city is not None:

@@ -161,6 +161,7 @@ class UnitsBuildingsTest(Case):
         rec[0x20:0x24] = (100).to_bytes(4, 'little')
         mem[p] = bytes(rec)
         mem[p + 0x82] = bytes([3])
+        mem[p + 0x72] = (1).to_bytes(2, 'little')                 # BuildData::city
         mem[0x40004] = (0x19F).to_bytes(4, 'little')
 
         class G:
@@ -169,7 +170,7 @@ class UnitsBuildingsTest(Case):
             def read(self, addr, n):
                 return mem[addr][:n]
         got = units.player_buildings(G(), 0, lambda t: 'Small City', queue=True)
-        self.assertEqual((got[0]['id'], got[0]['queued']), (2000, 3))
+        self.assertEqual((got[0]['id'], got[0]['queued'], got[0]['city']), (2000, 3, 1))
         self.assertNotIn('queued', units.player_buildings(G(), 0, lambda t: 'Small City')[0])
 
 
