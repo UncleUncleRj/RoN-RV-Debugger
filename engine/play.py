@@ -93,6 +93,41 @@ MOUSE_NAMES = {1: 'Wheel Up', 2: 'Wheel Down', 3: 'Middle'}
 SHARED_FIELDS = ('player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age', 'age_index', 'score')
 
 
+# income per minute (docs/research/buttons.md, "Income per minute": Options::describe's resource tooltip)
+INCOME_OFF, INCOME_KEY = 0x94, 0x90236          # LeaderData::income_get: the stock block +0x94 + 4r, xor 0x90236
+GATHER_RATE_OFF = 0x27C                          # Constants +0x27C GATHER_RATE (frames): the gather period
+CONSTANTS_REF, GAMEC_REF = 0x00C061E4, 0x00C061E8   # GameAccessConst::constantsc, gamec (pointers)
+GAME_SPEED_OFF = 0x2F                            # Game +0x2F: the game speed byte the tooltip reads for knowledge
+GATHER_HANDICAP, TURBO_RESOURCES = 0x006D66A0, 0x0043ECB0   # LeaderData::get_gather_handicap, Game::is_turbo_resources
+
+
+def income_per_minute(word, gather_rate, handicap, turbo, speed, r):
+    """The tooltip's "+N every S seconds" as a per-minute number, in the game's own integer arithmetic: N =
+    (word + 8) >> 4 (rounded sixteenths); S = GATHER_RATE / 15 * 100 / (handicap + 100), 2/3 of that under turbo
+    resources, and for knowledge (r = 3) times 4/3 at game speed 5..6 or 2 at 7 and above. None when S is 0."""
+    def idiv(a, b):
+        q = abs(a) // abs(b)
+        return q if (a >= 0) == (b > 0) else -q
+    if handicap + 100 == 0:
+        return None
+    period = idiv(idiv(gather_rate, 15) * 100, handicap + 100)
+    if turbo:
+        period = idiv(period * 2, 3)
+    if r == 3 and 1 < speed and 4 < speed:
+        period = idiv(period * 4, 3) if speed < 7 else period * 2
+    if period <= 0:
+        return None
+    n = idiv(word + 8, 16)                      # the tooltip's (x + 8) / 16, truncated as C does
+    return round(n * 60 / period)
+
+
+def treasury_line(p):
+    """'food 100 (+180/min)  timber 50': the stock, and the income per minute where it is not 0."""
+    per = p.get('per_min') or {}
+    return '  '.join('%s %d%s' % (k, v, ' (+%d/min)' % per[k] if per.get(k) else '')
+                     for k, v in p['treasury'].items())
+
+
 def shared_view(rows):
     """players() rows as a multiplayer game shares them: our own seat whole, the others' public fields only."""
     return [r if r.get('you') else dict({k: r.get(k) for k in SHARED_FIELDS}, shared=True) for r in rows]
@@ -2296,8 +2331,7 @@ class PlayOps:
                     ': AT THE CAP, nothing more trains until it rises (Military research at the Library, '
                     "up to the game's Population limit)"
                     if p['pop'] >= p['pop_cap'] else '')))
-            lines.append(mark + '   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
-                                                 for k, v in p['treasury'].items()))
+            lines.append(mark + '   ' + treasury_line(p))
         try:
             import ctw
             camp = ctw.summary(g)
@@ -2319,6 +2353,35 @@ class PlayOps:
         (shared_view), for a multiplayer game."""
         rows = self._players(g)
         return shared_view(rows) if shared else rows
+
+    def _income_terms(self, g):
+        """(GATHER_RATE, {leader: gather handicap}, turbo, speed) for this match, asked once per run (the 'income'
+        job calls LeaderData::get_gather_handicap and Game::is_turbo_resources), or None when they cannot be read."""
+        key = (g.pid, str(g.run))
+        cache = getattr(self, '_income_cache', None)
+        if cache and cache[0] == key:
+            return cache[1]
+        terms = None
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            consts = struct.unpack('<I', g.read(live(CONSTANTS_REF), 4))[0]
+            game = struct.unpack('<I', g.read(live(GAMEC_REF), 4))[0]
+            rate = struct.unpack('<i', g.read(consts + GATHER_RATE_OFF, 4))[0]
+            speed = g.read(game + GAME_SPEED_OFF, 1)[0]
+            res = g.job('income', {'leaders_va': LEADERS_VA, 'leader_bytes': LEADER_BYTES, 'gamec_ref': GAMEC_REF,
+                                   'fn': {'handicap': GATHER_HANDICAP, 'turbo': TURBO_RESOURCES}}, 5000)
+            terms = (rate, {int(k): v for k, v in (res.get('handicap') or {}).items()}, bool(res.get('turbo')), speed)
+        except Exception:
+            terms = None
+        self._income_cache = (key, terms)
+        return terms
+
+    def _per_minute(self, g, who, words):
+        terms = self._income_terms(g)
+        if not terms or who not in terms[1]:
+            return None
+        rate, hcap, turbo, speed = terms
+        return {RES[r]: income_per_minute(words[r], rate, hcap[who], turbo, speed, r) for r in range(6)}
 
     def _players(self, g):
         u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
@@ -2361,6 +2424,7 @@ class PlayOps:
                 continue
             treasury = {RES[r]: s32(u32(raw, 4 * r) ^ TREASURY_KEY) for r in range(6)}
             rate = {RES[r]: round(s32(u32(raw, 0x64 + 4 * r) ^ RATE_KEY) / 16) for r in range(6)}
+            per_min = self._per_minute(g, who, [s32(u32(raw, INCOME_OFF + 4 * r) ^ INCOME_KEY) for r in range(6)])
             techs = {TECH_LINES[i]: s32(u32(raw, TECH_OFF + 4 * i) ^ TECH_KEY) for i in range(4)}
             military = None
             if mil:
@@ -2381,7 +2445,7 @@ class PlayOps:
                         'nation': nations[tribe] if 0 <= tribe < len(nations) else None,
                         'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
                         'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
-                        'treasury': treasury, 'rate': rate,
+                        'treasury': treasury, 'rate': rate, 'per_min': per_min,
                         'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs,
                         'pop': pop, 'pop_cap': pop_cap})
         return out

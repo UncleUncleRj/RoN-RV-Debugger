@@ -94,3 +94,8 @@ $NUMBER1 seconds.": NUMBER0 = `LeaderData::income_get(r)` (stock +0x94 + 4r, xor
 `Game::is_turbo_resources`, and for knowledge (r = 3) times 4/3 or 2 by the game speed byte `game+0x2F` (5..6 or 7+).
 Per minute = NUMBER0 * 60 / NUMBER1. (The `+0x64` word that `state` showed as "+N" is `resources_get`, the per-tick
 gather accumulator `Leader::gather` 0x006CE280 rewrites, not the income.)
+
+The resource panel's own number (`IFaceResources::draw_resource` 0x00818840) is the same income word, `(word + 8) >>
+4`, with no time unit: the amount per gather period. Seen live (run 2026-12-03-007, standard settings): the panel
+showed food +40, timber +20, knowledge +10 while the formula gave +80, +40, +20 a minute, so the period was 30 s
+(`GATHER_RATE` 450 frames).

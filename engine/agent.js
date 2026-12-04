@@ -150,6 +150,8 @@ function runJob(j) {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
     } else if (j.kind === 'chat') {
       finish(j, chatRun(a));                        // the Game text section at the end of this file
+    } else if (j.kind === 'income') {
+      finish(j, incomeQuery(a));                    // the Orders section: the income period's terms
     } else if (j.kind === 'working') {
       finish(j, workingQuery(a));                   // the Orders section: gatherers per gathering building
     } else if (j.kind === 'options') {
@@ -1983,6 +1985,18 @@ function orderRun(a) {
   out.ok = out.accepted;
   return out;
 }
+// The income job (Python: PlayOps._income_terms): each live leader's LeaderData::get_gather_handicap (fastcall on the
+// leader, a read) and Game::is_turbo_resources (fastcall on the game): the terms of the resource tooltip's period.
+function incomeQuery(a) {
+  const hcap = orderFn(va(a.fn.handicap), 'int', ['pointer']);
+  const out = {handicap: {}, turbo: orderFn(va(a.fn.turbo), 'int', ['pointer'])(va(a.gamec_ref).readPointer()) !== 0};
+  for (let who = 0; who < 8; who++) {
+    const lead = va(a.leaders_va + who * a.leader_bytes);
+    if (lead.readU8() & 1) out.handicap[String(who)] = hcap(lead);
+  }
+  return out;
+}
+
 // The working job (Python: units' working counts): for each building of yours that takes gatherers
 // (BuildData::gather_max +0x80 above 0), BuildData::num_gatherers(0, 0) (the named function, as order gather's 'full'
 // check asks it) and the room: {id: [n, max]}.

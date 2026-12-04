@@ -1265,12 +1265,55 @@ class Daemon(PlayOps):
         if self.server:
             self.server.shutdown()
 
-    def op_wait(self, frame=None, playing=False, menu=False, timeout=60):
+    WAIT_CAP_S = 120
+    WAIT_SLICE = 30             # frames per wait job: a message from the person is noticed within 2 s of game time
+
+    def op_wait(self, frame=None, playing=False, menu=False, timeout=60, seconds=None):
         g = self._game()
+        if seconds is not None:
+            return self._wait_seconds(g, float(seconds))
         cond = {'frame': int(frame)} if frame is not None else {'playing': True} if playing else \
             {'menu': True} if menu else {'pump': True}
         r = g.job('wait', cond, int(timeout * 1000))
         return dict(r, lines=['reached %s: frame %d, %s' % (cond, r['frame'], 'playing' if r['playing'] else 'not playing')])
+
+    def _wait_seconds(self, g, seconds):
+        """wait --seconds: that much game time (15 frames a second), no game event ending it, at most WAIT_CAP_S;
+        a message from the person in the window ends it at once (the agent answers every message first); paused:
+        returns at once (the pause is the person's). Then one status line: time, treasury, population."""
+        from play import treasury_line
+        lines = []
+        if seconds > self.WAIT_CAP_S:
+            lines.append('(wait is at most %d s at a time)' % self.WAIT_CAP_S)
+            seconds = self.WAIT_CAP_S
+        st = g.rpc.status()
+        if not st.get('playing'):
+            raise RuntimeError('no match is playing')
+        f0 = cur = st['frame']
+        target = f0 + int(round(seconds * 15))
+        why = None
+        if st.get('paused'):
+            why = 'the game is paused (the pause is the person\'s): nothing waited'
+        while why is None and cur < target:
+            if self.inbox.unread():
+                why = 'a message from the person came: read it and answer first'
+                break
+            r = g.job('wait', {'frame': min(target, cur + self.WAIT_SLICE)}, 60000)
+            cur = r['frame']
+            if not r.get('playing'):
+                why = 'the match ended'
+        head = 'waited %d s of game time: frame %d' % (round((cur - f0) / 15.0), cur)
+        if why:
+            head += ' (%s)' % why
+        lines.append(head)
+        try:
+            me = [p for p in self.players(g) if p.get('you')][0]
+            lines.append('  ' + treasury_line(me))
+            if me.get('pop_cap'):
+                lines.append('  population %d of %d' % (me['pop'], me['pop_cap']))
+        except Exception:
+            pass
+        return {'frame': cur, 'waited_frames': cur - f0, 'lines': lines}
 
     def op_window(self, action):
         g = self._game()

@@ -257,8 +257,8 @@ def build_parser():
     a.add_argument('--mode', choices=['normal', 'build', 'script'], help='only the rows of one menu')
     a = sub.add_parser('restore', help='restore settings left by a crash')
     a.add_argument('--kill', action='store_true', help='first end a game an earlier run left running')
-    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump')
-    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump'])
+    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump | seconds N (game time, at most 120)')
+    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump', 'seconds'])
     a.add_argument('n', nargs='?', type=int)
     a.add_argument('--timeout', type=float, default=60)
     for name in ('get', 'dump'):
@@ -485,6 +485,10 @@ def to_request(ns):
         return 'notices', {'max': ns.max}, timeout
     if c == 'keys':
         return 'keys', {'word': ns.word, 'mode': ns.mode, 'max': max(ns.max, 40)}, timeout
+    if c == 'wait' and ns.what == 'seconds':
+        if ns.n is None:
+            raise SystemExit('error: wait seconds needs a number')
+        return 'wait', {'seconds': ns.n}, ns.n * 2 + 60
     if c == 'wait':
         args = {'timeout': ns.timeout}
         if ns.what == 'frame':

@@ -315,10 +315,14 @@ TOOLS = [
     {'name': 'unpause', 'op': 'unpause', 'timeout': lambda a: float(a.get('timeout', 180)) + 30,
      'description': 'Wait for the match to play, then unpause it if it started paused.' + WIRE_ONLY,
      'inputSchema': _schema({'timeout': _n('Seconds to wait for the match.', default=180)})},
-    {'name': 'wait', 'op': 'wait', 'timeout': lambda a: float(a.get('timeout', 60)) + 30,
-     'description': 'Wait until game frame N (frame), a running match (playing), or the main menu (menu). '
-                    'With none of them, waits for one pass of the game\'s message pump.',
+    {'name': 'wait', 'op': 'wait',
+     'timeout': lambda a: (float(a['seconds']) * 2 + 60) if a.get('seconds') else float(a.get('timeout', 60)) + 30,
+     'description': 'seconds: let that much game time pass (at most 120), no game event ending it, then one status '
+                    'line (time, treasury with income per minute, population); a message from the person ends it '
+                    'at once; when paused it returns at once. Or wait until game frame N (frame), a running match '
+                    '(playing), or the main menu (menu); with none of them, one pass of the game\'s message pump.',
      'inputSchema': _schema({
+         'seconds': _n('Game seconds to let pass (at most 120).'),
          'frame': _i('Game frame to reach (the sim runs 15 frames per second).'),
          'playing': _b('Wait for a running match.'),
          'menu': _b('Wait for the main menu.'),
