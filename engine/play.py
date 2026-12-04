@@ -1713,8 +1713,9 @@ class PlayOps:
             else:
                 head = '%d unit(s) %s' % (len(grp['ids']), ' '.join(str(i) for i in grp['ids'][:12]))
             lines.append('%s: %d button(s)%s' % (head, len(named), '' if named else ' (none)'))
+            idtext = ' '.join(str(i) for i in grp['ids'][:12])
             for e in named:
-                lines.append('  ' + buttons.line(e))
+                lines.append('  ' + buttons.line(e).replace(' ID ', ' %s ' % idtext))
             if grp.get('endless') is not None:
                 lines.append('  ' + buttons.endless_line(grp['endless']).replace('ID', str(grp['ids'][0])))
             if named:

@@ -131,6 +131,16 @@ class LineTest(unittest.TestCase):
         self.assertEqual(self.one(E(4, 0x134, craft=False, domain=2)), 'build aircraft Fighter Bomber: '
                                                                        'not by wire yet')
 
+    def test_build_menu_openers_point_to_the_page(self):
+        named = buttons.name_entries([E(0), E(1), E(2)], OPT, tn)
+        self.assertEqual([e['name'] for e in named], ['build menu', 'military build menu', 'wonder build menu'])
+        self.assertEqual(buttons.line(named[1]), 'military build menu: see options ID --page military')
+
+    def test_page_navigation_is_left_out(self):
+        names = OPT | {65: 'OPTION_NEXT', 66: 'OPTION_BACK', 68: 'OPTION_CANCEL'}
+        named = buttons.name_entries([E(47, 0x40), E(65), E(66), E(68)], names, tn)
+        self.assertEqual([e['name'] for e in named], ['train Hoplite'])
+
     def test_endless_line(self):
         self.assertEqual(buttons.endless_line(True), 'endless queue: on (order use ID endless --off stops it)')
         self.assertEqual(buttons.endless_line(False), 'endless queue: off (order use ID endless --on starts it)')

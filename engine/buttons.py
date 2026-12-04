@@ -68,12 +68,23 @@ def _type_word(entry, type_name):
     return type_name(t) or 'type %d' % t
 
 
+MENU_OPENERS = {0: ('build menu', 'build'), 1: ('military build menu', 'military'),
+                2: ('wonder build menu', 'wonders')}      # a Citizen's main-panel buttons that open a build page
+NAVIGATION = {'next', 'back', 'cancel'}                     # a build page's paging buttons: left out
+
+
 def name_entries(entries, names, type_name):
-    """Each entry with 'label' and 'name' (label + the type's word); clashing names get ' 2', ' 3', ..."""
+    """Each entry with 'label' and 'name' (label + the type's word); clashing names get ' 2', ' 3', ...
+    A build page's paging buttons are left out."""
     out, seen = [], {}
     for e in entries:
         e = dict(e)
         e['label'] = label(e['code'], names, e)
+        if e['label'] in NAVIGATION:
+            continue
+        if e['code'] in MENU_OPENERS and e.get('type', -1) < 0:
+            e['label'] = MENU_OPENERS[e['code']][0]
+            e['page'] = MENU_OPENERS[e['code']][1]
         word = _type_word(e, type_name)
         base = ('%s %s' % (e['label'], word)) if word else e['label']
         n = seen.get(base, 0) + 1
@@ -190,6 +201,8 @@ def line(e):
     if code in BUY_CODES and ok:
         res = RES_NAMES[e['type']] if 0 <= e.get('type', -1) < len(RES_NAMES) else 'resource'
         return '%s: yes, 100 %s for %s wealth' % (name, res, e.get('price', '?'))
+    if e.get('page'):
+        return '%s: see options ID --page %s' % (name, e['page'])
     if code in BUILD_CODES:
         return '%s: %s' % (name, 'no, not available to you now' if e.get('disabled') else
                            'yes (order build --type "%s")' % name.split(' ', 1)[-1])
