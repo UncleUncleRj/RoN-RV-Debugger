@@ -239,6 +239,7 @@ def build_parser():
     a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
                                       'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
+    a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
     a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
@@ -472,7 +473,10 @@ def to_request(ns):
             args['watch'] = winproc.ancestors(os.getpid())
         return 'inbox', args, ns.wait + 30
     if c == 'events':
-        return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
+        args = {'wait': ns.wait, 'max': ns.max}
+        if ns.raw:
+            args['raw'] = True
+        return 'events', args, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
     if c == 'chat':

@@ -1013,7 +1013,7 @@ class Daemon(PlayOps):
             line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
         return line
 
-    def op_events(self, wait=0, max=50):
+    def op_events(self, wait=0, max=50, raw=False):
         """What happened in the match, from engine hooks: under attack, unit trained, building finished, research
         done, techs granted (start, bonus and age techs, one line per player and frame), age reached, unit or building
         lost, converted or captured, city captured or lost, and from the
@@ -1027,6 +1027,7 @@ class Daemon(PlayOps):
         most = int(max) if max else 50
         wait_s = float(wait or 0)
         end = time.time() + (wait_s if wait_s > 0 else 0)
+        raw_lines = raw                         # events --raw: one line per hit, as before the merging
         raw, lost, lost_engine = [], 0, 0      # overflow of drains made for In sight / for Engine
 
         def side_now():
@@ -1055,7 +1056,7 @@ class Daemon(PlayOps):
         if not insight:
             lost += lost_engine
         picked = events.select(raw, me, side)
-        lines = events.format(raw, me, side, _TypeNames(self, g))
+        lines = events.format(raw, me, side, _TypeNames(self, g), raw_lines=bool(raw_lines))
         head = []
         if not st or not st['on']:
             head.append('events: the hooks are off: ' + refusal('events', self.play_mode, self.sight))

@@ -181,13 +181,17 @@ TOOLS = [
                     'out once: under attack, unit trained, building finished, research done, techs granted, age '
                     'reached, unit or '
                     'building lost, converted or captured, city captured or lost, spotted, citizen idle, resources '
-                    'low or at the cap. On In sight only your events and what your player saw of others; on Engine '
+                    'low or at the cap. Hits on your side within 10 s and 4 tiles are one line (near, what, by whom, '
+                    'how many hits); your attrition one line per 30 s; other players' attrition is left out (raw=true: '
+                    'every hit). On In sight only your events and what your player saw of others; on Engine '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
                     'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH + In sight '
                     'during a match (its hooks are off there). Script damage (damage_object) goes through '
                     'take_damage, so it should make under attack events (one live test saw none: unexplained).',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
-                             'max': _i('Most lines (the newest are kept).', default=50)})},
+                             'max': _i('Most lines (the newest are kept).', default=50),
+                             'raw': _b('One line per hit, as recorded: no merging of hits on your side and other '
+                                       "players' attrition kept.", default=False)})},
     {'name': 'order', 'op': 'order', 'timeout': 60,
      'description': "Order your units or buildings by the game's own player commands (the bytes a click sends; "
                     'Play-by-Wire only, solo and online; the run is not marked altered; your selection, camera and '
