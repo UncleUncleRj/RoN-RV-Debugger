@@ -1267,6 +1267,7 @@ class Daemon(PlayOps):
 
     WAIT_CAP_S = 120
     WAIT_SLICE = 30             # frames per wait job: a message from the person is noticed within 2 s of game time
+    WAIT_SLICE_MS = 5000        # a slice's deadline: a pause in the middle is noticed within 5 s
 
     def op_wait(self, frame=None, playing=False, menu=False, timeout=60, seconds=None):
         g = self._game()
@@ -1292,13 +1293,24 @@ class Daemon(PlayOps):
         f0 = cur = st['frame']
         target = f0 + int(round(seconds * 15))
         why = None
-        if st.get('paused'):
-            why = 'the game is paused (the pause is the person\'s): nothing waited'
         while why is None and cur < target:
             if self.inbox.unread():
                 why = 'a message from the person came: read it and answer first'
                 break
-            r = g.job('wait', {'frame': min(target, cur + self.WAIT_SLICE)}, 60000)
+            st = g.rpc.status()
+            if st.get('paused'):
+                why = 'the game is paused (the pause is the person\'s)%s' % ('' if cur > f0 else ': nothing waited')
+                break
+            if not st.get('playing'):
+                why = 'the match ended'
+                break
+            try:
+                r = g.job('wait', {'frame': min(target, cur + self.WAIT_SLICE)}, self.WAIT_SLICE_MS)
+            except RuntimeError as e:
+                if 'not reached' not in str(e):
+                    raise
+                cur = g.rpc.status().get('frame', cur)      # a slow or paused game: look again
+                continue
             cur = r['frame']
             if not r.get('playing'):
                 why = 'the match ended'

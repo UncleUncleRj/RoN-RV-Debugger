@@ -80,6 +80,24 @@ class FakeSitesGame(FakeGame):
         return super().job(kind, args, deadline_ms)
 
 
+class InSightMasksTest(unittest.TestCase):
+    def test_unexplored_tiles_count_as_nothing_on_in_sight(self):
+        d = daemon(FakeGame())
+        self.addCleanup(lambda: [p.stop() for p in d._patches])
+        for p in (mock.patch.object(tiles, 'mask_box', lambda r, w, *box: (lambda x, y: TREE)),
+                  mock.patch.object(Daemon, '_explored_tiles', lambda self, g, box: {(1, 1)})):
+            p.start()
+            self.addCleanup(p.stop)
+        g = d.game
+        g.read, g.base = (lambda a, n: b''), 0x400000
+        with mock.patch.object(Daemon, '_filtered', lambda self: True):
+            masks = d._site_masks(g, {'tiles_x': 10, 'tiles_y': 10}, (0, 0, 3, 3))
+            self.assertEqual((masks(1, 1), masks(2, 2)), (TREE, 0))
+        with mock.patch.object(Daemon, '_filtered', lambda self: False):
+            masks = d._site_masks(g, {'tiles_x': 10, 'tiles_y': 10}, (0, 0, 3, 3))
+            self.assertEqual(masks(2, 2), TREE)                # on Engine the whole map
+
+
 class OpSitesTest(unittest.TestCase):
     def make(self, g, masks=None):
         d = daemon(g)

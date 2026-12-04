@@ -100,6 +100,8 @@ USE_SPECS = {
     'endless': {'fn': 0x00941F80, 'code': 0x21, 'len': 0x09, 'acts': 'building'},  # issue_buildmask(group, mask, _)
 }
 INFINITE_MASK = 0x40                # WallData::build_masks: the endless queue bit (Group::action_buildmask)
+VALIDATE_SPELL = 0x007095E0         # GroupOut::validate_spell(type, id, who, x, y) on the group, 0 = valid: the click's
+                                    # own check (Options::target_spell); a refusal adds the game's feedback line
 MARKET_FLAGS = {57: 0, 58: 1, 59: 2, 60: 0, 61: 1, 62: 2}   # Options::exec's pushes: one lot, five, all
 
 # the one line for a target that is not there, or (In sight) not seen: the same words, so a refusal never tells
@@ -122,6 +124,8 @@ REFUSED = {
     'unchecked': 'the check for {t} could not be made (an unknown function in its place), so nothing was sent',
     'package_full': 'this turn\'s command package stayed full (0x200 bytes) for %g s: try again' % RETRY_S,
     'dropped': 'the game kept the group but dropped the command (the package was full)',
+    'spell_invalid': '{t}: the game would not cast it now (GroupOut::validate_spell said no, as on a click: the '
+                     "target's kind, side or place; the game's reason is in its message log)",
     'size_mismatch': 'the package grew by a size no layout explains, so the order is not called sent',
 }
 
@@ -459,7 +463,8 @@ def plan_use(entry, me, args, world):
                 name, buttons.target_words(flags)))
         else:
             values = [t, -1, -1, 0, 0]
-        return _jobs('spell', USE_SPECS['spell'], ids, values, [], target, tile, t, None, missing)
+        return [dict(j, validate=VALIDATE_SPELL)
+                for j in _jobs('spell', USE_SPECS['spell'], ids, values, [], target, tile, t, None, missing)]
     if code in buttons.BUY_CODES | buttons.SELL_CODES:
         verb = 'buy' if code in buttons.BUY_CODES else 'sell'
         return _jobs(verb, USE_SPECS[verb], [], [t, MARKET_FLAGS[code]], [], t=t, group=False)
@@ -486,7 +491,7 @@ def job_args(job, leader, mp=False):
              command_manager=COMMAND_MANAGER, check_accept=CHECK_ACCEPT, group_vtable=GROUP_VTABLE,
              group_bytes=GROUP_BYTES, captain_fns=list(CAPTAIN_FNS), pay_fns=list(PAY_FNS), self_fns=list(SELF_FNS),
              cost_fns=list(COST_FNS), city_fns=list(CITY_FNS), city_exempt=CITY_EXEMPT, stock_off=STOCK_OFF,
-             stock_key=STOCK_KEY, fn=dict(FN, at_city_limit=AT_CITY_LIMIT))
+             stock_key=STOCK_KEY, fn=dict(FN, at_city_limit=AT_CITY_LIMIT), validate_va=job.get('validate'))
     return a
 
 
@@ -546,6 +551,10 @@ def outcome_line(verb, reads):
     buildings' queue counts. reads: [{'id', 'orders', 'first'}] or [{'id', 'queued_before', 'queued'}]."""
     if verb in NOT_READ_BACK:
         return 'the engine: sent (%s is not read back)' % verb
+    if verb == 'spell' and reads and not any(took_order(r) for r in reads if 'was' in r):
+        # an ability that acts at once (Forced March) leaves no cast order; one that walks or aims leaves a CastOrder
+        return ('the engine: sent; no cast order on the caster (an ability that acts at once leaves none): its effect '
+                "or the game's refusal shows in the notices and events")
     if not reads:
         return 'the engine: (nothing read back)'
     if 'queued' in reads[0]:

@@ -1404,8 +1404,25 @@ class PlayOps:
         return w, tiles.cities_info(r, res.get('cities'), lambda a: string_text(ctx, a, 60))
 
     def _site_masks(self, g, w, box):
+        """mask_at(x, y) over the box; on In sight a tile the player has not explored counts as nothing (the trees
+        and mountains a ranking counts would tell what lies under the fog)."""
         import tiles
-        return tiles.mask_box(tiles.Reader(g.read, g.base), w, *box)
+        masks = tiles.mask_box(tiles.Reader(g.read, g.base), w, *box)
+        if not self._filtered():
+            return masks
+        explored = self._explored_tiles(g, box)
+        return lambda x, y: masks(x, y) if (x, y) in explored else 0
+
+    def _explored_tiles(self, g, box):
+        """The tiles of the box your player has explored (one sight job), as a set."""
+        import tiles
+        w = tiles.world_info(tiles.Reader(g.read, g.base))
+        x0, y0 = max(0, box[0]), max(0, box[1])
+        x1, y1 = min(w['tiles_x'] - 1, box[2]), min(w['tiles_y'] - 1, box[3])
+        want = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        _seen, explored, _now, _err = sight.check_all(g, self._me(g), [], want,
+                                                      bounds=(w['tiles_x'], w['tiles_y']))
+        return {t for t in want if explored.get(t)}
 
     @staticmethod
     def _pick_city(own, city):
@@ -1696,7 +1713,11 @@ class PlayOps:
                 me = self._me(g)
                 pool = self._units_of(g, me)
                 if ids:
-                    want = {oid for _w, oid in orders.refs(self._expand_ids(g, ids), me)}
+                    rs = orders.refs(self._expand_ids(g, ids), me)
+                    foreign = ['%d:%d' % r for r in rs if r[0] != me]
+                    if foreign:
+                        raise ValueError('not your unit: %s (army orders only your own units)' % ', '.join(foreign))
+                    want = {oid for _w, oid in rs}
                     pool = [u for u in pool if u['id'] in want]
                 elif not type:
                     pool = [u for u in pool if u['military']]
@@ -2373,7 +2394,8 @@ class PlayOps:
             terms = (rate, {int(k): v for k, v in (res.get('handicap') or {}).items()}, bool(res.get('turbo')), speed)
         except Exception:
             terms = None
-        self._income_cache = (key, terms)
+        if terms and terms[1]:
+            self._income_cache = (key, terms)       # a failed or empty read is asked again next time
         return terms
 
     def _per_minute(self, g, who, words):

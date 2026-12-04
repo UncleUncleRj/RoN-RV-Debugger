@@ -1974,6 +1974,14 @@ function orderRun(a) {
     out.sent.forEach((id, i) => g.add(0x8CC + 2 * i).writeS16(id));
     first = g;
   }
+  if (a.validate_va) {
+    // a cast: the click's own check on our group first (Options::target_spell), 0 = valid
+    const vtypes = ['pointer'].concat(a.args.map(() => 'int'));
+    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [first].concat(a.args)) !== 0) {
+      out.refused = 'spell_invalid';
+      return out;
+    }
+  }
   const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
   orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));
   const size1 = sizeAt.readS16();

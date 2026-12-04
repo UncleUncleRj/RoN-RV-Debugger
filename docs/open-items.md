@@ -27,8 +27,9 @@ upgrade (Elite Pikemen), Market sell and buy (one lot of 100), the endless queue
 Center's idle-Citizen button, a General's Create Decoys (a cast order taken); `sites` and `order build --city`; `cities`;
 `units --idle`, working counts, `group` and `@NAME`; income per minute against the resource panel; `wait seconds`.
 Not yet seen live:
-- **An ability that aims** (a unit or a tile): sent with `target` or x, y as `Options::target_spell` passes them; only
-  a no-target cast was seen.
+- **An ability that aims** (a unit or a tile): sent with `target` or x, y as `Options::target_spell` passes them, after
+  `GroupOut::validate_spell` on the group as the click does; only no-target casts were seen (Create Decoys left a cast
+  order; Forced March acted at once and left none, so its reply says to check the notices).
 - **Market `_500` and `_ALL`**: their flags (1, 2) come from the code order in `Options::exec`; the panel shows only
   the plain buttons, so `use` presses those.
 - **`options` on a mixed or large unit group** (Generals first, `Options::purge`), and on another player's object (it
@@ -44,6 +45,18 @@ Known gaps:
   first one.
 - **`step` over 900 frames** hits its 60 s wall-clock limit (older than this work); `wait seconds` slices its wait.
 - The seeded `ronplay.md` reaches only a new workspace: an existing one keeps its notes (see below).
+
+Deferred minors from the 0.3.0 review:
+- `options`' `restored` flag compares the bytes it has just written, so it cannot catch a field outside the saved
+  ranges; and only `options` reports it (`can`, `use`, `cities` ignore it).
+- `queue_fail` (the global `can_queue` writes) is read but not put back by the options job.
+- More than 64 units in `options` or `use` are cut to 64 without a word.
+- `@NAME` is not expanded on `army`'s script path (`explore`, `who`): a raw error; `--type`/`--idle` are ignored there.
+- A merged hit line takes its `[engine]` mark from its first hit only.
+- `cities` and `sites` run long placement loops on the game thread (a full radius per type with no room); online that
+  holds every player's frame for that time.
+- `sites`' type is the bare building name; the MCP text's "as options page build names it" reads like "build Granary".
+- `units --idle` ignores `who` and `enemies` without saying so.
 
 ## Wire play and Sight (0.2.0)
 

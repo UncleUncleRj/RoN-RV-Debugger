@@ -41,6 +41,39 @@ class IncomeTest(unittest.TestCase):
         self.assertEqual(play.treasury_line(p), 'food 100 (+180/min)  timber 50')
 
 
+class IncomeCacheTest(unittest.TestCase):
+    def test_a_failed_read_is_tried_again(self):
+        class G:
+            pid, run, base = 3, 'run', 0x400000
+            reads = 0
+
+            def read(self, addr, n):
+                G.reads += 1
+                raise MemoryError('not yet')
+        ops = Daemon.__new__(Daemon)
+        g = G()
+        self.assertIsNone(ops._income_terms(g))
+        self.assertIsNone(ops._income_terms(g))
+        self.assertEqual(G.reads, 2)                       # asked again, not the cached failure
+
+    def test_no_live_leader_is_not_kept(self):
+        class G:
+            pid, run, base = 3, 'run', 0x400000
+            jobs = 0
+
+            def read(self, addr, n):
+                return (0x1000).to_bytes(4, 'little') if n == 4 else bytes([2])
+
+            def job(self, kind, args, ms):
+                G.jobs += 1
+                return {'handicap': {}, 'turbo': False}
+        ops = Daemon.__new__(Daemon)
+        g = G()
+        ops._income_terms(g)
+        ops._income_terms(g)
+        self.assertEqual(G.jobs, 2)
+
+
 class WaitGame(FakeGame):
     def __init__(self, paused=False):
         super().__init__()
@@ -93,6 +126,30 @@ class WaitSecondsTest(unittest.TestCase):
         rep = d.handle({'op': 'wait', 'args': {'seconds': 30}})
         self.assertEqual([k for k, a in g.jobs if k == 'wait'], [])
         self.assertIn('paused', '\n'.join(rep['data']['lines']))
+
+    def test_a_pause_in_the_middle_ends_it_at_once(self):
+        g = WaitGame()
+        state = {'paused': False, 'calls': 0}
+        g.rpc.status = lambda: {'mp': False, 'playing': True, 'frame': g.frame, 'paused': state['paused'],
+                                'pumpCalls': 1}
+
+        def job(kind, args, deadline_ms):
+            if kind != 'wait':
+                return FakeGame.job(g, kind, args, deadline_ms)
+            g.jobs.append((kind, args, deadline_ms))
+            state['calls'] += 1
+            if state['calls'] == 2:          # the person pauses: the frame stops, the slice times out
+                state['paused'] = True
+                raise RuntimeError('wait {"frame": 960} not reached within %d ms' % deadline_ms)
+            g.frame = args['frame']
+            return {'frame': g.frame, 'playing': True}
+        g.job = job
+        d = self.make(g)
+        rep = d.handle({'op': 'wait', 'args': {'seconds': 60}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertIn('paused', '\n'.join(rep['data']['lines']))
+        self.assertEqual(state['calls'], 2)
+        self.assertTrue(all(ms <= 5000 for _k, _a, ms in g.jobs if _k == 'wait'))   # short slices: noticed soon
 
     def test_a_message_from_the_person_ends_it(self):
         g = WaitGame()

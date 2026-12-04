@@ -58,6 +58,10 @@ class PlanUseTest(unittest.TestCase):
         self.assertEqual((j['verb'], j['fn'], j['code'], j['len'], j['kind'], j['group'], j['ids']),
                          ('spell', 0x00941B80, 0x17, 0x15, 'unit', True, [1, 2]))
         self.assertEqual(j['args'], [0x281, -1, -1, 0, 0])
+        # the click's own check first (Options::target_spell): GroupOut::validate_spell on the group, 0 = valid
+        self.assertEqual(j['validate'], 0x007095E0)
+        self.assertEqual(orders.job_args(j, ME - 1)['validate_va'], 0x007095E0)
+        self.assertIn('validate_spell', orders.refusal('spell_invalid', 'Forced March', None, {}))
 
     def test_ability_at_a_tile_or_a_unit(self):
         e = E(4, 0x282, craft=True, caster=1, valid=1, target=8 | 2)
@@ -72,6 +76,13 @@ class PlanUseTest(unittest.TestCase):
     def test_ability_refused_when_no_caster_can(self):
         with self.assertRaisesRegex(ValueError, 'cannot be cast now'):
             self.plan(E(4, 0x281, craft=True, caster=1, valid=-1, target=0), ids='1')
+
+    def test_an_instant_ability_is_not_called_nothing(self):
+        # seen live: Forced March acts at once and leaves no cast order, yet it spent the craft points
+        reads = [{'id': 11, 'orders': 0, 'first': None, 'was': {'orders': 0, 'ptr': None, 'first': None}}]
+        line = orders.outcome_line('spell', reads)
+        self.assertNotIn('nothing', line)
+        self.assertIn('notices', line)
 
     def test_market(self):
         j = self.plan(E(60, 1, price=87))[0]

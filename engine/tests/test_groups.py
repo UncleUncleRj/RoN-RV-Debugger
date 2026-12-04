@@ -110,6 +110,13 @@ class ArmyFilterTest(Case):
         self.assertTrue(rep['ok'], rep.get('error'))
         self.assertEqual(self.orders(g)[-1]['ids'], [2, 4])
 
+    def test_another_players_id_is_refused_not_mixed_up(self):
+        d, g = self.make()
+        rep = d.handle({'op': 'army', 'args': {'order': 'move', 'x': 40, 'y': 40, 'ids': '2:2', 'idle': True}})
+        self.assertFalse(rep['ok'])
+        self.assertIn('not your unit', rep['error'])
+        self.assertEqual(self.orders(g), [])                # your own #2 was not ordered instead
+
     def test_nothing_matches(self):
         d, g = self.make()
         rep = d.handle({'op': 'army', 'args': {'order': 'move', 'x': 40, 'y': 40, 'type': 'knight'}})

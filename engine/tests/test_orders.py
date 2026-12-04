@@ -655,6 +655,8 @@ const fns = {
   0x941BE0: (cm, g, t, num) => { calls.push(['queue_up', g.add(0xC).readS32(), t, num]); grow(3 + 2 * g.add(0xC).readS32() + 9); },
   0x942C40: (cm, o, slot) => { calls.push(['unqueue', o.v, slot]); grow(0xF); },
   0x942A80: (cm, leader, good, flags) => { calls.push(['sell', leader.v, good, flags]); grow(0xD); },
+  0x941B80: (cm, g, t, id, who, x, y) => { calls.push(['spell', t, id, who]); grow(3 + 2 * g.add(0xC).readS32() + 0x15); },
+  0x7095E0: (g, t, id, who, x, y) => { calls.push(['validate', g.add(0xC).readS32(), t, id, who]); return t === 0x282 ? 1 : 0; },
   0x941A20: (cm, g, ox, q) => { calls.push(['gather', ox, q]); grow(3 + 2 + 9); },
   0x9418D0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32()); },                 // halt: the group kept, command dropped
   0x941ED0: (cm, g) => { grow(3 + 2 * g.add(0xC).readS32() + 0xD + 3); },       // guard: 3 padding bytes after
@@ -786,6 +788,13 @@ size = 0; put16(0xE8FF98, 0);
 out.sell = orderRun(Object.assign({}, A, {kind: 'leader', group: false, ids: [], object: null, fn_va: 0x942A80,
   args: [1, 0], len: 0xD, budget: 0xF, checks: []}));
 out.sellCalls = calls.splice(0);
+size = 0; put16(0xE8FF98, 0);
+// a cast: GroupOut::validate_spell on our group first (as Options::target_spell), 0 = valid
+const castJob = {kind: 'unit', group: true, ids: [1], fn_va: 0x941B80, validate_va: 0x7095E0, len: 0x15, budget: 40,
+  checks: []};
+out.cast = orderRun(Object.assign({}, A, castJob, {args: [0x281, -1, -1, 0, 0]}));
+out.badCast = orderRun(Object.assign({}, A, castJob, {args: [0x282, 5, 1, 0, 0]}));
+out.castCalls = calls.splice(0);
 // nothing outside our own group buffer and the stubs' package size was written
 out.strayWrites = writes.filter((a) => !(a >= 0x90000 && a < 0xA0000) && !(a >= 0xE8FF98 && a < 0xE8FF9A)).length;
 console.log(JSON.stringify(out));
@@ -864,6 +873,10 @@ class AgentOrderTest(unittest.TestCase):
         self.assertTrue(r['sell']['accepted'], r['sell'])
         self.assertEqual(r['sell']['sent'], [])
         self.assertEqual(r['sellCalls'][-1], ['sell', 0xE3A390, 1, 0])
+        self.assertTrue(r['cast']['accepted'], r['cast'])
+        self.assertEqual(r['badCast']['refused'], 'spell_invalid')
+        self.assertIn(['validate', 1, 0x281, -1, -1], r['castCalls'])
+        self.assertNotIn(['spell', 0x282, 5, 1], r['castCalls'])        # refused: never sent
 
 
 class CapLineTest(unittest.TestCase):
