@@ -8,7 +8,8 @@ rise.pdb (`pdb_types.py`). Each line names its evidence. "Live" marks what the a
 - `BuildOut::make_options` 0x00629ED0 and `UnitOut::make_options` 0x00615FC0 (an object's vtable +0x54, `this` in
   ECX) store nothing outside their stack frames: no `mov/add/or/... ptr [...]` to a non-stack address in either
   (disassembly census of both functions). Everything they produce goes through `Options::add`
-  (0x0072C290) into `MiscAccess::options` (0x00C06204).
+  (0x0072C290) into the Options that `MiscAccess::options` (0x00C06204, a pointer: `mov ecx, [0xC06204]` at
+  0x0071632C) points to.
 - Helpers they call are reads: `LeaderData::calc_market_prices` 0x006DC2A0 writes only into its two out-parameters
   (the caller's locals); `check_predecessor`, `type_eligible`, `queue_here`, `show_later_tech` store nothing
   (disassembly).
@@ -24,7 +25,7 @@ rise.pdb (`pdb_types.py`). Each line names its evidence. "Live" marks what the a
 
 ## Layouts (rise.pdb)
 
-- `Options` 0xE8: `Array<Option>` at +0 (its `ArrayBase` list pointer at +0x10), `num` +0x20, `selecting_spot`
+- `Options` 0xE8 (reached through the pointer at 0x00C06204): `Array<Option>` at +0 (its `ArrayBase` list pointer at +0x10), `num` +0x20, `selecting_spot`
   +0x24, `mode` +0x74 (`OptionMode`: 0 STANDARD, 1 BUILD, 2 STANCE, 3 GOVERN, ...), `mode_data` +0x78, `opt` +0x7C
   (an `Option`), `rebuild` +0x90, `cycle_opt` +0x9C, `shortcut_string` +0xD0 (a String: not touched by the fill;
   restoring its bytes is safe only because nothing reallocates it in between).

@@ -134,6 +134,16 @@ TOOLS = [
                     "own buildings only." + READS,
      'inputSchema': _schema({'ids': _s('Your building ids, space-separated (as units lists them).')},
                             required=['ids'])},
+    {'name': 'options', 'op': 'options', 'timeout': DEFAULT_TIMEOUT,
+     'description': "The buttons the game shows for your objects, as if you had selected them, without touching the "
+                    "person's selection or panel: upgrades (under your nation's own unit names), training, research, "
+                    "abilities, Market buy/sell, the City Center's 'send idle Citizens' buttons, the endless queue. "
+                    "Each button by the exact name `order use` presses, with yes and its cost, or why not. Ask this "
+                    "instead of guessing type names. ids: one or more buildings (each on its own) or units (one group). "
+                    "page: build, military or wonders for a Citizen's build menu." + READS,
+     'inputSchema': _schema({'ids': _s('Your building ids, or unit ids, space-separated (as units lists them).'),
+                             'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
+                            required=['ids'])},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '

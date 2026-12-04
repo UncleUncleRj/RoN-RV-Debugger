@@ -6,6 +6,7 @@ action feed (actions.ActionLog). notes/headless-play.md sections 2-4 and 7.
 import base64
 import json
 import re
+import buttons
 import struct
 import threading
 import time
@@ -1625,12 +1626,109 @@ class PlayOps:
                 pass
         return '0x%X' % t
 
+    def _option_groups(self, g, me, ids):
+        """ids -> the job's groups: each building alone, all units as one group (as the panel takes a selection).
+        Your own objects only: any other id gets orders.HIDDEN's words. Units and buildings together are refused."""
+        import orders
+        rs = orders.refs(ids, me)
+        if not rs:
+            raise ValueError('name your units or buildings by id (units lists them)')
+        for who, oid in rs:
+            if who != me:
+                raise ValueError(orders.HIDDEN % ('%d:%d' % (who, oid)))
+        blds = [oid for _w, oid in rs if oid >= orders.FIRST_BUILDING_ID]
+        unts = [oid for _w, oid in rs if oid < orders.FIRST_BUILDING_ID]
+        if blds and unts:
+            raise ValueError('name units or buildings, not both (a building\'s buttons are its own)')
+        if blds:
+            return [{'ids': [b], 'buildings': True} for b in blds]
+        return [{'ids': unts[:orders.GROUP_MAX], 'buildings': False}]
+
+    def _options_job(self, g, me, groups, mode=0, mode_data=0):
+        import orders
+        args = {'who': me - 1, 'groups': groups, 'mode': mode, 'mode_data': mode_data,
+                'console_ref': buttons.CONSOLE_REF, 'sel_ref': buttons.SELECT_LIST_REF, 'sel_bytes': buttons.SELECT_BYTES,
+                'options_ref': buttons.OPTIONS_REF, 'make_fn': buttons.SELECT_MAKE_OPTIONS,
+                'objects_va': orders.OBJECTS_VA, 'unit_mark_va': orders.UNIT_MARK_VA,
+                'building_first': orders.FIRST_BUILDING_ID, 'captain_fns': list(orders.CAPTAIN_FNS),
+                'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
+                'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
+                'cost_fns': list(orders.COST_FNS), 'tech_first': orders.BUILD_LAST + 1,
+                'options_bytes': buttons.OPTIONS_BYTES, 'option_bytes': buttons.OPTION_BYTES,
+                'option_room': buttons.OPTION_ROOM, 'buy_last': max(buttons.BUY_CODES),
+                'queue_codes': sorted(buttons.QUEUE_CODES), 'spell_code': buttons.SPELL,
+                'market_codes': sorted(buttons.BUY_CODES | buttons.SELL_CODES),
+                'craft_first': buttons.CRAFT_FIRST, 'craft_last': buttons.CRAFT_LAST, 'spelltypes_ref': buttons.SPELLTYPES_REF,
+                'fn': {k: orders.FN[k] for k in ('researching', 'type_avail', 'can_queue')} | {
+                    'spellcaster': buttons.GET_SPELLCASTER, 'valid_spellcaster': buttons.GET_VALID_SPELLCASTER,
+                    'market_prices': buttons.CALC_MARKET_PRICES}}
+        return g.job('options', args, 15000)
+
+    def _button_name(self, g, t):
+        """A type's name as order train / research / build --type takes it back (units, buildings, techs)."""
+        import orders
+        if orders.UNIT_FIRST <= t <= orders.UNIT_LAST:
+            kind = 'unit'
+        elif orders.BUILD_FIRST <= t <= orders.BUILD_LAST:
+            kind = 'building'
+        else:
+            kind = 'tech'
+        n = self._queue_name(g, t, kind)
+        return None if n.startswith('0x') else n
+
+    def _named_buttons(self, g, entries):
+        return buttons.name_entries(entries, self.option_names(), lambda t: self._button_name(g, t))
+
+    def op_options(self, ids, page=None):
+        """The buttons the game shows for your objects, as if you had selected them, without touching your
+        selection or panel: one building at a time (several ids: each on its own), or units as one group. Each
+        button by the name `order use` takes, with yes and its cost, or why not. page: main (default), or a
+        Citizen's build menu: build, military, wonders."""
+        import orders
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        mode, mode_data = buttons.page_mode(page)
+        groups = self._option_groups(g, me, ids)
+        res = self._options_job(g, me, groups, mode, mode_data)
+        own = {b['id']: b for b in self._own_buildings(g, me)} if groups[0]['buildings'] else {}
+        lines, data = [], []
+        if res.get('restored') is False:
+            lines.append('WARNING: your selection or panel may not be as it was (the restore did not match); '
+                         'select again if it looks wrong')
+        for grp in res.get('groups') or []:
+            named = self._named_buttons(g, grp.get('entries') or [])
+            for oid, why in grp.get('dropped') or []:
+                lines.append('#%d: %s' % (oid, orders.HIDDEN % oid if why in ('gone', 'no such unit') else why))
+            if not grp.get('ids') or not [i for i in grp['ids'] if i not in dict(grp.get('dropped') or [])]:
+                continue
+            if grp['ids'][0] >= orders.FIRST_BUILDING_ID:
+                b = own.get(grp['ids'][0], {})
+                head = '%s #%d' % (b.get('type', 'building'), grp['ids'][0])
+                if b:
+                    head += ' at (%d, %d)' % (b.get('x', 0), b.get('y', 0))
+                if grp.get('queue_max'):
+                    head += ', queue %s/%s' % (grp.get('queued', b.get('queued', '?')), grp['queue_max'])
+            else:
+                head = '%d unit(s) %s' % (len(grp['ids']), ' '.join(str(i) for i in grp['ids'][:12]))
+            lines.append('%s: %d button(s)%s' % (head, len(named), '' if named else ' (none)'))
+            for e in named:
+                lines.append('  ' + buttons.line(e))
+            if grp.get('endless') is not None:
+                lines.append('  ' + buttons.endless_line(grp['endless']).replace('ID', str(grp['ids'][0])))
+            if named:
+                lines.append('  press one with: order use %s "<name>"' % ' '.join(str(i) for i in grp['ids'][:12]))
+            data.append({'ids': grp['ids'], 'endless': grp.get('endless'), 'queue_max': grp.get('queue_max'),
+                         'buttons': [{k: e.get(k) for k in ('name', 'label', 'code', 'type', 'disabled', 'gx', 'gy')}
+                                     | {'ok': buttons.availability(e)[0], 'why': buttons.availability(e)[1]}
+                                     for e in named]})
+        return {'objects': data, 'lines': lines}
+
     def op_can(self, ids):
-        """What each of your buildings (ids as units lists them) can queue now: unit types and techs, each with its
-        cost and yes, or why not (not available to you yet, already researched or being researched, too few
-        resources, the queue full), from the engine's own checks (BuildData::can_make for what the building makes,
-        then type_avail, researching, can_pay_cost, can_queue). Names as order train / research --type takes them.
-        Your own buildings only: any other id gets the same words as one that is not there."""
+        """What each of your buildings (ids as units lists them) can queue now: its train, research and upgrade
+        buttons as `options` reads them, each with its cost and yes, or why not. Names as order train / research
+        --type takes them. Your own buildings only: any other id gets the same words as one that is not there."""
         import orders
         g = self._game()
         me = self._me(g)
@@ -1641,35 +1739,29 @@ class PlayOps:
         for who, oid in rs:
             if who != me or oid not in own:
                 raise ValueError(orders.HIDDEN % ('%d:%d' % (who, oid)))
-        count = self._type_count(g)
-        types = list(range(orders.UNIT_FIRST, orders.UNIT_LAST + 1)) + \
-            list(range(orders.BUILD_LAST + 1, max(orders.BUILD_LAST + 1, min(count, 2000))))
-        args = {'who': me - 1, 'ids': [oid for _w, oid in rs], 'types': types, 'tech_first': orders.BUILD_LAST + 1,
-                'objects_va': orders.OBJECTS_VA, 'building_first': orders.FIRST_BUILDING_ID,
-                'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
-                'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
-                'make_fns': list(orders.MAKE_FNS), 'cost_fns': list(orders.COST_FNS),
-                'fn': {k: orders.FN[k] for k in ('researching', 'type_avail', 'can_queue')}}
-        res = g.job('can', args, 15000)
+        res = self._options_job(g, me, [{'ids': [oid], 'buildings': True} for _w, oid in rs])
         lines, data = [], []
-        for rec in res.get('buildings') or []:
-            b = own.get(rec['id'], {})
-            if rec.get('error'):
-                lines.append('building #%d: %s' % (rec['id'], 'not there' if rec['error'] == 'missing' else
-                                                   'could not be checked (an unknown function in its place)'))
+        for grp in res.get('groups') or []:
+            oid = grp['ids'][0]
+            b = own.get(oid, {})
+            if grp.get('dropped'):
+                lines.append('building #%d: not there' % oid)
                 continue
             items = []
-            for it in rec['items']:
-                kind = 'unit' if orders.UNIT_FIRST <= it['type'] <= orders.UNIT_LAST else 'tech'
-                why = orders.queue_why(it)
-                items.append({'type': it['type'], 'name': self._queue_name(g, it['type'], kind), 'kind': kind,
-                              'ok': why is None, 'why': why, 'cost': orders.cost_dict(it.get('cost'))})
+            for e in self._named_buttons(g, grp.get('entries') or []):
+                if e['code'] not in buttons.QUEUE_CODES or not e.get('check'):
+                    continue
+                t = e['type']
+                kind = 'unit' if orders.UNIT_FIRST <= t <= orders.UNIT_LAST else 'tech'
+                why = orders.queue_why(e['check'])
+                items.append({'type': t, 'name': self._queue_name(g, t, kind), 'kind': kind, 'button': e['name'],
+                              'ok': why is None, 'why': why, 'cost': orders.cost_dict(e['check'].get('cost'))})
             items.sort(key=lambda i: (not i['ok'], i['kind'] != 'unit', i['name']))
-            data.append({'id': rec['id'], 'type': b.get('type'), 'queued': rec.get('queued'),
-                         'queue_max': rec.get('queue_max'), 'items': items})
+            data.append({'id': oid, 'type': b.get('type'), 'queued': grp.get('queued', b.get('queued')),
+                         'queue_max': grp.get('queue_max'), 'items': items})
             lines.append('building #%d %s at (%d, %d), queue %s/%s: %d of %d can be queued now' % (
-                rec['id'], b.get('type', '?'), b.get('x', 0), b.get('y', 0), rec.get('queued'), rec.get('queue_max'),
-                len([i for i in items if i['ok']]), len(items)))
+                oid, b.get('type', '?'), b.get('x', 0), b.get('y', 0), grp.get('queued', b.get('queued')),
+                grp.get('queue_max'), len([i for i in items if i['ok']]), len(items)))
             for i in items:
                 cost = orders.cost_text(i['cost'])
                 lines.append('  %s: %s' % (i['name'], 'yes, %s' % cost if i['ok'] else

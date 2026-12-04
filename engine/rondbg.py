@@ -194,6 +194,11 @@ def build_parser():
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
+    a = sub.add_parser('options', help="your objects' buttons as the game shows them, by the name order use takes")
+    a.add_argument('--ids', nargs='+', required=True, help='one or more building ids (each on its own), or unit ids '
+                   '(one group), as units lists them')
+    a.add_argument('--page', choices=['main', 'build', 'military', 'wonders'],
+                   help="a Citizen's build menu page instead of the main panel")
     a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
                        '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
@@ -402,6 +407,8 @@ def to_request(ns):
         return 'army', args, timeout + 60
     if c == 'can':
         return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'options':
+        return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
         for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):
