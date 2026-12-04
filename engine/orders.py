@@ -88,6 +88,19 @@ SPECS = {
 }
 SIEGE = {'fn': 0x00941650, 'code': 0x05, 'len': 0x0D}                               # issue_siege_attack
 VERBS = tuple(SPECS)
+VERBS_ALL = VERBS + ('use',)          # use: a button options named (plan_use)
+
+# the commands only `order use` sends, for a button `options` named (docs/research/buttons.md, the table): not plain
+# verbs. 'leader' acts on the player (the command's first argument is your LeaderData, not a group)
+USE_SPECS = {
+    'spell': {'fn': 0x00941B80, 'code': 0x17, 'len': 0x15, 'acts': 'unit'},        # (group, type, id, who, x, y)
+    'buy': {'fn': 0x00942A30, 'code': 0x2E, 'len': 0x0D, 'acts': 'leader'},        # (leader, good, flags)
+    'sell': {'fn': 0x00942A80, 'code': 0x2F, 'len': 0x0D, 'acts': 'leader'},
+    'city_gather': {'fn': 0x009419D0, 'code': 0x12, 'len': 0x09, 'acts': 'building'},   # (group, t)
+    'endless': {'fn': 0x00941F80, 'code': 0x21, 'len': 0x09, 'acts': 'building'},  # issue_buildmask(group, mask, _)
+}
+INFINITE_MASK = 0x40                # WallData::build_masks: the endless queue bit (Group::action_buildmask)
+MARKET_FLAGS = {57: 0, 58: 1, 59: 2, 60: 0, 61: 1, 62: 2}   # Options::exec's pushes: one lot, five, all
 
 # the one line for a target that is not there, or (In sight) not seen: the same words, so a refusal never tells
 # whether a hidden object exists
@@ -242,6 +255,8 @@ def _attackable(target, me, world):
 
 
 def _type(verb, args, world, kind):
+    if args.get('type_index') is not None:          # a button's own type (order use): no name round trip
+        return int(args['type_index'])
     name = args.get('type')
     if name is None or str(name).strip() == '':
         raise ValueError('%s needs a type: a %s name or type index' % (verb, kind))
@@ -389,7 +404,11 @@ def plan(verb, me, args, world):
         values = list(world_xy(*tile)) + [0, 1 if args.get('queue') else 0]
     elif v == 'eject':
         values = [0, -1, -1, -1]
-    group = v != 'unqueue'
+    return _jobs(v, spec, ids, values, checks, target, tile, t, obj, missing, group=v != 'unqueue')
+
+
+def _jobs(v, spec, ids, values, checks, target=None, tile=None, t=None, obj=None, missing=(), group=True):
+    """One job per command package (GROUP_MAX ids each)."""
     chunks = [ids[i:i + GROUP_MAX] for i in range(0, len(ids), GROUP_MAX)] if group else [[]]
     jobs = []
     for chunk in chunks:
@@ -397,8 +416,64 @@ def plan(verb, me, args, world):
         jobs.append({'verb': v, 'code': spec['code'], 'len': spec['len'], 'fn': spec['fn'], 'group': group,
                      'kind': spec['acts'], 'ids': chunk, 'args': list(values), 'checks': [dict(c) for c in checks],
                      'target': target, 'tile': tile, 'type': t, 'object': obj, 'budget': budget,
-                     'missing': missing if not jobs else []})
+                     'missing': list(missing) if not jobs else []})
     return jobs
+
+
+def plan_use(entry, me, args, world):
+    """A button `options` named (buttons.name_entries) -> [job], as Options::exec would send it (docs/research/
+    buttons.md, the table). Refused in one line before anything is sent: a button with an order verb of its own, a
+    button with no Wire press yet, or one the game would not take now (the reason options gave)."""
+    import buttons
+    code, name = entry['code'], entry.get('name', 'button')
+    t = entry.get('type', -1)
+    if entry.get('page'):
+        raise ValueError('%s opens a build menu: options --page %s lists its buildings' % (name, entry['page']))
+    if code in buttons.BUILD_CODES:
+        raise ValueError('%s: use order build --type "%s" and a tile' % (name, name.split(' ', 1)[-1]))
+    if code in buttons.VERB_OF:
+        raise ValueError('%s: use order %s' % (name, buttons.VERB_OF[code]))
+    if not buttons.wire_press(entry):
+        raise ValueError('%s: not by wire yet' % name)
+    ok, why = buttons.availability(entry)
+    if ok is False:
+        raise ValueError('%s: %s' % (name, why))
+    if code in buttons.QUEUE_CODES:
+        # units and buildings (a city's upgrade) are checked as a training, techs as research
+        verb = 'research' if t > BUILD_LAST else 'train'
+        n = int(args.get('count') or 1) if code == 47 else 1
+        return plan(verb, me, dict(args, type_index=t, count=n), world)
+    if code == buttons.SPELL:
+        ids, missing = _own_objects('use', 'unit', me, args, world)
+        flags = entry.get('target') or 0
+        target = _target('use', args, me, world, need=False)
+        tile = None
+        if target is not None:
+            o = world.object(*target)
+            values = [t, target[1], target[0] - 1] + list(world_xy(o.get('x', 0), o.get('y', 0)))
+        elif args.get('x') is not None or args.get('y') is not None:
+            tile = _tile('use', args, world)
+            values = [t, -1, -1] + list(world_xy(*tile))
+        elif flags:
+            raise ValueError('%s %s: give --target ID (or PLAYER:ID) or a tile x y' % (
+                name, buttons.target_words(flags)))
+        else:
+            values = [t, -1, -1, 0, 0]
+        return _jobs('spell', USE_SPECS['spell'], ids, values, [], target, tile, t, None, missing)
+    if code in buttons.BUY_CODES | buttons.SELL_CODES:
+        verb = 'buy' if code in buttons.BUY_CODES else 'sell'
+        return _jobs(verb, USE_SPECS[verb], [], [t, MARKET_FLAGS[code]], [], t=t, group=False)
+    if code in buttons.CITY_GATHER:
+        ids, missing = _own_objects('use', 'building', me, args, world)
+        return _jobs('city_gather', USE_SPECS['city_gather'], ids, [buttons.CITY_GATHER[code]], [], missing=missing)
+    raise ValueError('%s: not by wire yet' % name)
+
+
+def plan_endless(me, args, world, on):
+    """The endless queue toggle (CommandManager::issue_buildmask(group, INFINITE, 0)) for your buildings. The command
+    toggles (Group::action_buildmask), so the caller sends it only to the buildings whose state differs from `on`."""
+    ids, missing = _own_objects('use', 'building', me, args, world)
+    return _jobs('endless', USE_SPECS['endless'], ids, [INFINITE_MASK, 0], [], missing=missing)
 
 
 def job_args(job, leader, mp=False):
@@ -442,7 +517,7 @@ def sent_line(job, res, type_name=None):
         '; left out: %s' % ', '.join('%s (%s)' % (d[0], d[1]) for d in dropped[:8]) if dropped else '')
 
 
-NOT_READ_BACK = ('stance', 'rally', 'eject')       # no field read here shows what these did
+NOT_READ_BACK = ('stance', 'rally', 'eject', 'city_gather', 'endless', 'buy', 'sell')       # no field read here shows what these did
 
 
 def nearest_gathering(buildings, x, y, takes):
@@ -454,6 +529,14 @@ def nearest_gathering(buildings, x, y, takes):
         if d <= GATHER_RADIUS and (best is None or d < best[0]) and takes(b):
             best = (d, b['id'])
     return best[1] if best else None
+
+
+def stock_change(before, after):
+    """A Market trade's effect, from the treasury read before and after: 'timber 400 -> 300, wealth 50 -> 137'."""
+    if not before or not after:
+        return 'the treasury could not be read'
+    moved = ['%s %d -> %d' % (RES_NAMES[r], before[r], after[r]) for r in range(6) if before[r] != after[r]]
+    return ', '.join(moved) if moved else 'nothing: the treasury did not change (the trade was refused)'
 
 
 def outcome_line(verb, reads):

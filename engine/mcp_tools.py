@@ -4,7 +4,7 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
-from orders import VERBS as ORDER_VERBS
+from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
 
@@ -177,6 +177,10 @@ TOOLS = [
                     'player could not give it (not yours, a target not there or not seen on In sight, a blocked '
                     'site, too few resources, not available, already researching, queue or building full). attack on '
                     'a target needs an enemy at war that your player sees now (otherwise attack-move to its tile). '
+                    'order use (ids, button): press a button by the name `options` printed for those ids: upgrades, '
+                    'training, research, abilities (target or x, y when the ability aims), Market sell/buy, the City '
+                    "Center's 'send idle Citizens' buttons; button 'endless' with on=true or off=true for the "
+                    'endless queue. Several buildings: each pressed on its own. '
                     'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
                              'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
@@ -189,7 +193,11 @@ TOOLS = [
                              'slot': _i('The queue position to cancel (verb unqueue), from 0.'),
                              'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
                                          default=False),
-                             'siege': _b('attack: a siege attack on the target.', default=False)},
+                             'siege': _b('attack: a siege attack on the target.', default=False),
+                             'button': _s('use: the button, as options prints it (e.g. "upgrade Phalanx", '
+                                          '"sell timber", "ability Forced March", "endless").'),
+                             'on': _b('use endless: turn the endless queue on.', default=False),
+                             'off': _b('use endless: turn the endless queue off.', default=False)},
                             required=['verb'])},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '

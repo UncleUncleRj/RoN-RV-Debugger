@@ -1895,6 +1895,8 @@ function orderRun(a) {
     if (!g.ids.length) { out.refused = 'no_valid'; return out; }
     out.sent = g.ids;
     ptrs = g.ptrs;
+  } else if (a.kind === 'leader') {
+    first = va(a.leaders_va + a.who * a.leader_bytes);   // a Market trade: the command takes your LeaderData
   } else {
     first = orderObject(a, a.who, a.object);
     if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }

@@ -1512,7 +1512,7 @@ class PlayOps:
         return out
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
-                 queue=False, siege=False):
+                 queue=False, siege=False, button=None, on=False, off=False):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
@@ -1528,7 +1528,14 @@ class PlayOps:
         world = self._order_world(g, me, insight)
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
                 'slot': slot, 'queue': queue, 'siege': siege}
-        jobs = orders.plan(verb, me, args, world)
+        pre, stock0 = [], None
+        if str(verb or '').strip().lower() == 'use':
+            jobs, pre = self._plan_use(g, me, args, world, button, on, off)
+            if not jobs:
+                return {'sent': [], 'commands': 0, 'verb': 'use', 'lines': pre}
+            stock0 = self._stock(g, me) if jobs[0]['verb'] in ('buy', 'sell') else None
+        else:
+            jobs = orders.plan(verb, me, args, world)
         t0 = time.time()
         before = {}
         if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
@@ -1539,7 +1546,7 @@ class PlayOps:
             before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
                       for r in self._order_reads(g, me, jobs)}
         tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
-        lines, results = [], []
+        lines, results = list(pre), []
         for job in jobs:
             end = time.time() + orders.RETRY_S
             while True:
@@ -1552,12 +1559,17 @@ class PlayOps:
                 full = [c['target'] for c in job['checks'] if c['check'] == 'full']
                 why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'],
                                      res)
+                if job.get('independent'):          # order use on several buildings: each on its own
+                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids']), why))
+                    continue
                 if not results:
                     raise RuntimeError(why)
                 lines.append('%s (the rest was sent: %d of %d commands)' % (why, len(results), len(jobs)))
                 break
             results.append((job, res))
             lines.append(orders.sent_line(job, res, tname))
+        if not results:
+            raise RuntimeError('; '.join(lines[len(pre):]) or 'nothing was sent')
         g.info['played'] = True        # run.json: this run received player commands (not "altered")
         frame = results[0][1].get('frame')
         wait = None
@@ -1570,6 +1582,12 @@ class PlayOps:
             # the package's verdict, so a live failure tells "sent and dropped by the game" from "never sent"
             outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
                 'accepted' if r.get('accepted') else r.get('refused'), r.get('grew')) for _j, r in results)
+        if jobs[0]['verb'] in ('buy', 'sell'):
+            outcome = 'the engine: ' + orders.stock_change(stock0, self._stock(g, me))
+        elif jobs[0]['verb'] == 'endless':
+            now = self._endless_states(g, me, [i for j, _r in results for i in j['ids']])
+            outcome = 'the engine: endless queue now %s' % ', '.join(
+                '#%d %s' % (i, 'on' if v else 'off' if v is not None else '?') for i, v in now.items())
         lines.append(outcome)
         if jobs[0]['verb'] == 'train':
             cap = self._cap_line(g, me)
@@ -1590,6 +1608,93 @@ class PlayOps:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
+
+    def _plan_use(self, g, me, args, world, button, on, off):
+        """order use: the buttons `options` reads now for these ids, the one the name matches, and the jobs that press
+        it (orders.plan_use). -> (jobs, lines said before sending). Several buildings: one job each (a refusal for one
+        does not stop the others); a Market trade once for the player; the endless queue only where it differs."""
+        import orders
+        text = buttons.norm(button or '')
+        if not text:
+            raise ValueError('order use: name the button, as options prints it (order use IDS "<name>")')
+        if on and off:
+            raise ValueError('order use: --on or --off, not both')
+        groups = self._option_groups(g, me, args.get('ids'))
+        res = self._options_job(g, me, groups)
+        jobs, pre = [], []
+        if text in ('endless', 'endless queue', 'infinite', 'infinite queue'):
+            if not (on or off):
+                raise ValueError('order use endless: say --on or --off (the command toggles, so the state is asked '
+                                 'first)')
+            want = bool(on)
+            for grp in res.get('groups') or []:
+                bid = grp['ids'][0]
+                if not groups[0]['buildings'] or grp.get('endless') is None:
+                    pre.append('#%d: no endless queue (it queues nothing)' % bid)
+                elif grp['endless'] == want:
+                    pre.append('#%d: endless queue already %s' % (bid, 'on' if want else 'off'))
+                else:
+                    for j in orders.plan_endless(me, dict(args, ids=str(bid)), world, want):
+                        jobs.append(dict(j, independent=True))
+            return jobs, pre
+        market_done = False
+        found = []
+        for grp in res.get('groups') or []:
+            named = self._named_buttons(g, grp.get('entries') or [])
+            e, cands = buttons.match(text, named)
+            if e is None:
+                ids = ' '.join(str(i) for i in grp['ids'][:12])
+                if len(groups) == 1:
+                    raise ValueError('order use: no button %r on %s; %s: %s' % (
+                        button, ids, 'did you mean' if cands else 'its buttons', '; '.join(cands[:12]) or 'none'))
+                pre.append('#%s: no button %r (%s)' % (ids, button, '; '.join(cands[:6]) or 'no buttons'))
+                continue
+            found.append(e)
+            if e['code'] in buttons.BUY_CODES | buttons.SELL_CODES:
+                if market_done:
+                    continue
+                market_done = True
+            gargs = dict(args, ids=' '.join(str(i) for i in grp['ids']))
+            try:
+                for j in orders.plan_use(e, me, gargs, world):
+                    jobs.append(dict(j, independent=len(groups) > 1))
+            except ValueError as ex:
+                if len(groups) == 1:
+                    raise
+                pre.append('#%s: %s' % (grp['ids'][0], ex))
+        if not jobs and not found:
+            raise ValueError('order use: no button %r on any of them' % button)
+        if not jobs:
+            raise ValueError('; '.join(pre))
+        return jobs, pre
+
+    def _stock(self, g, me):
+        """Your treasury: the leader's +0x6EB8 words xor 0x8221 (as can_pay_cost reads them), or None."""
+        from orders import LEADERS_VA, LEADER_BYTES, STOCK_OFF, STOCK_KEY
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            ptr = struct.unpack('<I', g.read(live(LEADERS_VA + (me - 1) * LEADER_BYTES) + STOCK_OFF, 4))[0]
+            return [struct.unpack('<i', g.read(ptr + 4 * r, 4))[0] ^ STOCK_KEY for r in range(6)]
+        except Exception:
+            return None
+
+    def _endless_states(self, g, me, ids):
+        """{building id: True/False/None}: WallData::build_masks (+0x60) & INFINITE, read from the object table."""
+        import units
+        from common import to_live
+        out = {}
+        try:
+            objs = struct.unpack('<I', g.read(to_live(units.OBJECTS_REF, g.base), 4))[0]
+            arr = struct.unpack('<I', g.read(objs + 0x14 + 0x1C * (me - 1), 4))[0]
+        except Exception:
+            return {i: None for i in ids}
+        for i in ids:
+            try:
+                p = struct.unpack('<I', g.read(arr + 4 * i, 4))[0]
+                out[i] = bool(struct.unpack('<H', g.read(p + 0x60, 2))[0] & 0x40) if p else None
+            except Exception:
+                out[i] = None
+        return out
 
     def _cap_line(self, g, me):
         """After a train order: at the population cap the queue takes the order and trains nothing (Atlas players.html

@@ -19,7 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
-from orders import VERBS as ORDER_VERBS  # noqa: E402
+from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
@@ -178,7 +178,7 @@ def build_parser():
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
-                       'rally, garrison, eject')
+                       'rally, garrison, eject; use --button NAME presses a button options named')
     a.add_argument('verb', choices=list(ORDER_VERBS))
     a.add_argument('x', type=int, nargs='?', help='tile x')
     a.add_argument('y', type=int, nargs='?', help='tile y')
@@ -191,6 +191,9 @@ def build_parser():
     a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
+    a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
+    a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
@@ -411,12 +414,12 @@ def to_request(ns):
         return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:
             args['ids'] = _ids(ns.ids)
-        for k in ('queue', 'siege'):
+        for k in ('queue', 'siege', 'on', 'off'):
             if getattr(ns, k):
                 args[k] = True
         return 'order', args, timeout
