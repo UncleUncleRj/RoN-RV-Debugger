@@ -9,7 +9,7 @@ cost, an ability's casters and target kind, a Market button's price).
 This module names the entries (the name `order use` takes), matches a typed name to one, and words each entry in
 one line. Names are made only from what the engine gave: the code's OptionIndex name and the type's game name.
 """
-from orders import RES_NAMES, cost_dict, cost_text, queue_why, WHY
+from orders import RES_NAMES, UNIT_FIRST, UNIT_LAST, cost_dict, cost_text, queue_why, WHY
 
 # -- engine addresses (stock VAs; docs/research/buttons.md) ----------------------------------------------------------
 OPTIONS_REF = 0x00C06204            # MiscAccess::options: a pointer to the Options (0xE8 bytes; list ArrayBase +0x10, room 100)
@@ -82,6 +82,8 @@ def name_entries(entries, names, type_name):
         e['label'] = label(e['code'], names, e)
         if e['label'] in NAVIGATION:
             continue
+        if is_upgrade(e):
+            e['label'] = 'upgrade to'       # a line upgrade: RESEARCH with the next unit as its type (seen live)
         if e['code'] in MENU_OPENERS and e.get('type', -1) < 0:
             e['label'] = MENU_OPENERS[e['code']][0]
             e['page'] = MENU_OPENERS[e['code']][1]
@@ -131,11 +133,24 @@ def match(text, named):
     return None, close or [e['name'] for e in named]
 
 
+AVAIL_TO_RESEARCH = 2                 # AvailIndex: an upgrade not researched yet (rise.pdb)
+
+
+def is_upgrade(e):
+    """A line upgrade: OPTION_UPGRADE, or OPTION_RESEARCH carrying a unit type (seen live at a Barracks)."""
+    return e['code'] == 50 or (e['code'] == 48 and UNIT_FIRST <= e.get('type', -1) <= UNIT_LAST)
+
+
 def availability(e):
     """-> (ok, why): ok None when the button has no Wire press (the line says which verb or 'not by wire yet')."""
     code = e['code']
     if code in QUEUE_CODES and e.get('check'):
-        why = queue_why(e['check'])
+        c = e['check']
+        if is_upgrade(e) and c.get('avail') == AVAIL_TO_RESEARCH:
+            c = dict(c, avail=4)            # the panel enables an upgrade at AVAIL_TO_RESEARCH (can_make == 2)
+        why = queue_why(c)
+        if why is None and e.get('disabled'):
+            why = 'dimmed in the panel'
         return why is None, why
     if code in BUY_CODES | SELL_CODES:
         if not e.get('disabled'):

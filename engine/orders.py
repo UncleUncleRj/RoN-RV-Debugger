@@ -442,7 +442,7 @@ def plan_use(entry, me, args, world):
         # units and buildings (a city's upgrade) are checked as a training, techs as research
         verb = 'research' if t > BUILD_LAST else 'train'
         n = int(args.get('count') or 1) if code == 47 else 1
-        return plan(verb, me, dict(args, type_index=t, count=n), world)
+        return [dict(j, label=entry.get('label')) for j in plan(verb, me, dict(args, type_index=t, count=n), world)]
     if code == buttons.SPELL:
         ids, missing = _own_objects('use', 'unit', me, args, world)
         flags = entry.get('target') or 0
@@ -495,6 +495,8 @@ def sent_line(job, res, type_name=None):
     what = {'move': 'move to', 'attack': 'attack', 'build': 'build'}.get(job['verb'], job['verb'])
     if job['code'] == SPECS['move']['code'] and job['verb'] == 'attack':
         what = 'attack-move to'
+    if job.get('label'):
+        what = job['label']                 # order use: the button's label ('upgrade to', 'ability', 'sell')
     where = ''
     if job['tile']:
         where = ' tile (%d, %d)' % job['tile']

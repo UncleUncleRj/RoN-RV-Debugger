@@ -69,7 +69,10 @@ rise.pdb (`pdb_types.py`). Each line names its evidence. "Live" marks what the a
 - **issue_buildmask** (ret 8, ECX = group): `(mask, unused)`. `Group::action_buildmask` 0x006FC9A0: for each building
   of the group whose `build_masks` (+0x60) lacks the bit, the bit is set on all; if the first has it, it is cleared
   on all ("Infinite Queue Activated." / "Deactivated."). A building's vtable +0xB0 is `0x0041C000` (returns
-  `this`), so the state is the building's own `+0x60 & 0x40`.
+  `this`), so the state is the building's own `+0x60 & 0x40`. The bit is only set when `WallData::valid_buildmask`
+  0x0063E2A0 passes, which for 0x40 asks `BuildData::can_infinite` 0x0062D4D0: a training building whose queue
+  (`queued` +0x82) holds a unit type the leader may train. Seen live: the toggle sent to a City Center with an empty
+  queue changed nothing (run 2026-12-03-002).
 - **issue_city_gather** (`CommandManager` 0x009419D0, ret 8): `(group, t)`, the group being the City Center
   (`buildings` = 1; `do_city_gather` requires a selected city type 0x19E and a building group). Processed by
   `Group::action_city_gather` 0x00701780.

@@ -58,8 +58,15 @@ class NameTest(unittest.TestCase):
     def test_names_carry_the_type(self):
         named = buttons.name_entries([E(50, 0x42), E(60, 1), E(57, 0), E(56), E(4, 0x281, craft=True)], OPT, tn)
         self.assertEqual([e['name'] for e in named],
-                         ['upgrade Phalanx', 'sell timber', 'buy food', 'send idle Citizens to work',
+                         ['upgrade to Phalanx', 'sell timber', 'buy food', 'send idle Citizens to work',
                           'ability Forced March'])
+
+    def test_a_research_button_for_a_unit_type_is_an_upgrade(self):
+        # seen live: a Barracks' line upgrades are OPTION_RESEARCH with the next unit as the type ("Pikemen")
+        named = buttons.name_entries([E(48, 0x42), E(50, 0x42), E(48, 0x231)], OPT, tn)
+        self.assertEqual([e['name'] for e in named], ['upgrade to Phalanx', 'upgrade to Phalanx 2', 'research Writing'])
+        e, _ = buttons.match('upgrade phalanx', named[:1])
+        self.assertIsNotNone(e)
 
     def test_clashes_are_numbered(self):
         named = buttons.name_entries([E(60, 1), E(60, 1)], OPT, tn)
@@ -90,7 +97,7 @@ class MatchTest(unittest.TestCase):
     def test_none_names_the_closest(self):
         e, cands = buttons.match('upgrade Hoplite', self.named)
         self.assertIsNone(e)
-        self.assertIn('upgrade Phalanx', cands)
+        self.assertIn('upgrade to Phalanx', cands)
 
 
 class LineTest(unittest.TestCase):
@@ -98,13 +105,24 @@ class LineTest(unittest.TestCase):
         return buttons.line(buttons.name_entries([e], OPT, tn)[0])
 
     def test_queue_yes_with_cost(self):
-        self.assertEqual(self.one(E(50, 0x42, check=ok_check())), 'upgrade Phalanx: yes, 60f 40t')
+        self.assertEqual(self.one(E(50, 0x42, check=ok_check())), 'upgrade to Phalanx: yes, 60f 40t')
 
     def test_queue_why_not(self):
         self.assertEqual(self.one(E(50, 0x42, check=ok_check(pay=False, can_queue=False, queue_fail=5))),
-                         'upgrade Phalanx: no, too few resources (60f 40t)')
+                         'upgrade to Phalanx: no, too few resources (60f 40t)')
         self.assertEqual(self.one(E(48, 0x231, check=ok_check(avail=2))),
                          'research Writing: no, not available to you yet')
+
+    def test_an_upgrade_to_research_is_available(self):
+        # type_avail 2 (AVAIL_TO_RESEARCH) is what the panel enables an upgrade on (BuildOut::make_options: can_make
+        # == 2); 4 would mean the unit is already yours
+        self.assertEqual(self.one(E(48, 0x42, check=ok_check(avail=2))), 'upgrade to Phalanx: yes, 60f 40t')
+        self.assertEqual(self.one(E(48, 0x42, check=ok_check(avail=1))),
+                         'upgrade to Phalanx: no, not available to you yet')
+
+    def test_a_dimmed_queue_button_is_not_called_yes(self):
+        self.assertEqual(self.one(E(48, 0x42, disabled=1, check=ok_check(avail=2))),
+                         'upgrade to Phalanx: no, dimmed in the panel')
 
     def test_dimmed_without_a_reason(self):
         self.assertEqual(self.one(E(193, disabled=1)), 'assimilate: no, dimmed in the panel; not by wire yet')
@@ -187,7 +205,7 @@ class OptionsOpTest(Case):
         text = '\n'.join(rep['data']['lines'])
         self.assertIn('Barracks #2001', text)
         self.assertIn('train Hoplite: yes, 60f 40t', text)
-        self.assertIn('upgrade Phalanx: no, too few resources', text)
+        self.assertIn('upgrade to Phalanx: no, too few resources', text)
         self.assertIn('endless queue: off', text)
         self.assertIn('press one with: order use 2001 "<name>"', text)
 

@@ -1633,9 +1633,15 @@ class PlayOps:
                     pre.append('#%d: no endless queue (it queues nothing)' % bid)
                 elif grp['endless'] == want:
                     pre.append('#%d: endless queue already %s' % (bid, 'on' if want else 'off'))
+                elif want and not grp.get('queued'):
+                    # BuildData::can_infinite: a training building with a unit in its queue (docs/research/buttons.md)
+                    pre.append('#%d: the endless queue needs a unit in its queue: train one first, then turn it on'
+                               % bid)
                 else:
                     for j in orders.plan_endless(me, dict(args, ids=str(bid)), world, want):
                         jobs.append(dict(j, independent=True))
+            if not jobs and len(groups) == 1 and 'needs a unit' in pre[-1]:
+                raise ValueError(pre[-1])
             return jobs, pre
         market_done = False
         found = []

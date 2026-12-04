@@ -42,6 +42,11 @@ class PlanUseTest(unittest.TestCase):
                          ('train', 0x00941BE0, 0x18, [0x42, 1], 'building', [2000]))
         self.assertEqual([c['check'] for c in j['checks']], ['pay', 'can_queue'])
 
+    def test_the_sent_line_names_the_button(self):
+        j = self.plan(E(48, 0x42, check=OK(avail=2)))[0]
+        line = orders.sent_line(j, {'sent': [2000], 'frame': 9}, 'Phalanx')
+        self.assertTrue(line.startswith('upgrade to Phalanx sent at frame 9'), line)
+
     def test_research_and_train_count(self):
         j = self.plan(E(48, 0x231, check=OK()))[0]
         self.assertEqual((j['verb'], j['args']), ('research', [0x231, 1]))
@@ -105,14 +110,14 @@ class PlanUseTest(unittest.TestCase):
             orders.plan('sell', ME, {'ids': '2000'}, world())
 
 
-def options_reply(groups):
+def options_reply(groups, queued):
     """The options job's answer per building id or unit tuple: id -> (entries, endless)."""
     def reply(args):
         out = []
         for grp in args['groups']:
             key = grp['ids'][0] if grp['buildings'] else tuple(grp['ids'])
             entries, endless = groups.get(key, ([], None))
-            rec = {'ids': grp['ids'], 'dropped': [], 'entries': entries, 'queue_max': 5, 'queued': 0}
+            rec = {'ids': grp['ids'], 'dropped': [], 'entries': entries, 'queue_max': 5, 'queued': queued[0]}
             if endless is not None:
                 rec['endless'] = endless
             out.append(rec)
@@ -123,8 +128,17 @@ def options_reply(groups):
 class UseGame(FakeGame):
     def __init__(self, groups, refuse_ids=()):
         super().__init__()
-        self.reply = options_reply(groups)
+        self.queued = [1]
+        self.reply = options_reply(groups, self.queued)
         self.refuse_ids = set(refuse_ids)
+
+    @property
+    def reply_queued(self):
+        return self.queued[0]
+
+    @reply_queued.setter
+    def reply_queued(self, n):
+        self.queued[0] = n
 
     def job(self, kind, args, deadline_ms):
         if kind == 'options':
@@ -180,6 +194,15 @@ class OpUseTest(unittest.TestCase):
         self.assertTrue(rep['ok'], rep.get('error'))
         self.assertEqual(self.orders_sent(g)[0]['args'], [0x40, 0])
 
+    def test_endless_on_needs_a_unit_in_the_queue(self):
+        g = UseGame({2000: ([], False)})
+        g.reply_queued = 0
+        d = self.make(g)
+        rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'endless', 'on': True}})
+        self.assertFalse(rep['ok'])
+        self.assertIn('needs a unit in its queue', rep['error'])
+        self.assertEqual(self.orders_sent(g), [])
+
     def test_endless_needs_on_or_off(self):
         d = self.make(UseGame({2000: ([], False)}))
         rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'endless'}})
@@ -192,7 +215,7 @@ class OpUseTest(unittest.TestCase):
         rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'up hop'}})
         self.assertFalse(rep['ok'])
         self.assertIn('no button', rep['error'])
-        self.assertIn('upgrade Phalanx', rep['error'])
+        self.assertIn('upgrade to Phalanx', rep['error'])
         rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': ''}})
         self.assertFalse(rep['ok'])
         self.assertIn('name the button', rep['error'])
