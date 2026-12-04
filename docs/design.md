@@ -413,9 +413,13 @@ Documents\RoN-RV-Debugger\
 - **The kickstart.** The host starts `claude` in the ConPTY, with the workspace as its folder and a
   first prompt:
   - read CLAUDE.md and check `status`;
-  - arm `rvdbg.cmd inbox --wait 3600` in the background;
   - greet the person in the feed with `reply`;
-  - if a match is running, follow the play-on-start rule.
+  - if a match is playing or `status` has a `starting:` line (a match loading, a campaign starting), hand
+    it to the `ron-player` agent in the same turn, without waiting for the load: the player reads its
+    notes while the game loads, waits for the match and plays from its first seconds. Handing over only
+    after the load left the match unplayed for 13 s (run 2026-12-03-002: playing at 19:32:14.7, the
+    handover brief, the player's cold reads, first order at 19:32:28);
+  - otherwise arm `rvdbg.cmd inbox --wait 3600` in the background.
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

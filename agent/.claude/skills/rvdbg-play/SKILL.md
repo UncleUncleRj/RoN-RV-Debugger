@@ -107,9 +107,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 ## Conquer the World
 `state` shows the campaign each turn; read it instead of looking. Battles start paused behind Battle Objectives: `modal(press="Begin")`, then `resume`. A battle's end: `modal(press="QUIT_CTW")`, then the news pop-up `modal(press="ok")`. Details and click points: `ronplay.md`, section `ctw`.
 
-## Long matches: the ron-player agent
-Every `state`, `panel`, picture and wake-up stays in your context. For a match that will run long (the person watches it or plays against it), hand play to the `ron-player` agent; play a short check of a few inputs yourself.
-1. Stop your background `inbox --wait` first: it would take the person's messages away from the player.
-2. Start `ron-player` in the background with a brief: what was started (match or campaign, our nation, stock or RON Revived), the switches `status` names, what the person asked for this run, and what to watch for.
-3. Hands off while it runs: no rvdbg tool and no `rvdbg.cmd` at all, since every reply takes the person's unread messages. Pass on what the person tells you here if you can message the running agent; otherwise ask them to write it in the Talk box.
-4. When it ends, start the background `./rvdbg.cmd inbox --wait 3600` again, then act on its report: it handed over a request -> do it, then start a new player if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.
+## The ron-player agent
+Matches the person starts are played by the `ron-player` agent, handed over the moment they start, while they still load (`status` has a `starting:` line then): CLAUDE.md, "Handing a match over". Play only a short check of a few inputs yourself.
+
+When it ends, start the background `./rvdbg.cmd inbox --wait 3600` again, then act on its report: it handed over a request -> do it, then hand the match over again if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.
