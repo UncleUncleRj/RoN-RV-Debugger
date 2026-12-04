@@ -29,7 +29,8 @@ SAMPLE = {
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'sonnet', 'ron-eyes': 'haiku'}
-OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') \
+RULES = ('rules/play.md', 'rules/report.md')   # read on demand, named in CLAUDE.md's "Read when" table
+OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
 SEEDED = ('ronplay.md', 'reports/README.md')
@@ -96,12 +97,17 @@ def frontmatter(text):
     return fields
 
 
+def section(path, heading):
+    """The text under a file's '## <heading>', up to the next '## ' heading."""
+    parts = read(path).split('\n## %s\n' % heading, 1)
+    if len(parts) < 2:
+        raise AssertionError('%s has no "## %s"' % (path.name, heading))
+    return parts[1].split('\n## ', 1)[0]
+
+
 def claude_md_section(heading):
     """The text under CLAUDE.md's '## <heading>', up to the next '## ' heading."""
-    parts = read(AGENT / 'CLAUDE.md').split('\n## %s\n' % heading, 1)
-    if len(parts) < 2:
-        raise AssertionError('CLAUDE.md has no "## %s"' % heading)
-    return parts[1].split('\n## ', 1)[0]
+    return section(AGENT / 'CLAUDE.md', heading)
 
 
 def table_tools():
@@ -143,7 +149,7 @@ class PackTest(unittest.TestCase):
 
     def test_manifest_files_exist(self):
         m = manifest()
-        self.assertEqual(m['version'], '0.3.1')
+        self.assertEqual(m['version'], '0.3.2')
         self.assertEqual(m['rendered'], RENDERED)
         self.assertEqual(len(m['owned']), len(set(m['owned'])), 'an owned path is listed twice')
         self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')
@@ -164,9 +170,9 @@ class PackTest(unittest.TestCase):
             self.assertIn(path, sources if path.startswith('templates/') else listed,
                           'a file the workspace writer would never write')
 
-    def test_claude_md_under_10k(self):
-        # It loads on every turn of matches that run for hours.
-        self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 10_000)
+    def test_claude_md_under_8k(self):
+        # It loads on every turn; what is needed only at times goes into a rules/ file it names.
+        self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 8_000)
 
     def test_claude_md_covers_the_outline(self):
         text = read(AGENT / 'CLAUDE.md')
@@ -179,17 +185,27 @@ class PackTest(unittest.TestCase):
         self.assertEqual([p for p in parts if p not in text], [])
 
     def test_claude_md_rules_name_their_source(self):
-        rules = [line for line in claude_md_section('Rules').splitlines() if re.match(r'\d+\. ', line)]
-        self.assertGreaterEqual(len(rules), 10)
-        for line in rules:
+        """The core rules in CLAUDE.md and the game rules in rules/play.md each name their source."""
+        core = [line for line in claude_md_section('Rules').splitlines() if re.match(r'\d+\. ', line)]
+        game = [line for line in section(AGENT / 'rules' / 'play.md', 'Rules').splitlines()
+                if re.match(r'\d+\. ', line)]
+        self.assertGreaterEqual(len(core), 5)
+        self.assertGreaterEqual(len(game), 5)
+        for line in core + game:
             m = re.search(r'\(rules? from ([^)]+)\)$', line)
             self.assertTrue(m, 'a rule without its source: ' + line)
             self.assertNotRegex(m.group(1), r'[/\\]', 'a source given as a path: ' + line)
 
     def test_bug_report_skeleton_has_15_lines(self):
-        block = re.search(r'```\n(.*?)\n```', claude_md_section('Bug report skeleton'), re.S)
-        self.assertTrue(block, 'no fenced skeleton under "## Bug report skeleton"')
+        block = re.search(r'```\n(.*?)\n```', section(AGENT / 'rules' / 'report.md', 'Bug report skeleton'), re.S)
+        self.assertTrue(block, 'no fenced skeleton under "## Bug report skeleton" in rules/report.md')
         self.assertEqual(len(block.group(1).splitlines()), 15)
+
+    def test_claude_md_names_each_rules_file(self):
+        """Each rules file is read on demand, so CLAUDE.md's "Read when" table must say when."""
+        table = claude_md_section('Read when')
+        self.assertEqual([r for r in RULES if '| `%s` |' % r not in table], [])
+        self.assertEqual(sorted(rel(p) for p in (AGENT / 'rules').glob('*.md')), sorted(RULES))
 
     def test_no_workspace_specific_text(self):
         self.assertGreater(len(pack_files()), 10, 'the pack is missing')

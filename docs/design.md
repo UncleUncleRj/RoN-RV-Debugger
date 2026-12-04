@@ -358,7 +358,10 @@ Setup writes the workspace, and the program refreshes it at every start:
 
 ```
 Documents\RoN-RV-Debugger\
-  CLAUDE.md               the agent's instructions (under ~10 KB: it loads on every turn)
+  CLAUDE.md               the agent's core instructions (under 8 KB: it loads on every turn), with a
+                          "Read when" table naming the files below that it reads only when needed
+  rules\play.md           game rules: Play and Sight, play, pause and speed, looking and its cost, keys
+  rules\report.md         the bug-report skeleton and what to take out before it goes out
   ronplay.md, ronkeys.md  play notes (ronplay.md grows: "symptom -> fix" lines), hotkeys
   revived.md              RON Revived and loader debugging: logs, crash folder, settings, traps
   rvdbg.cmd               the engine CLI (for the background `inbox --wait`)
@@ -382,6 +385,11 @@ Documents\RoN-RV-Debugger\
     - use state, panel, keys, units, modal and log before look, and take screenshots only with a
       reason.
   - The bug-report skeleton.
+  - Since 0.3.2 the core keeps only what any moment may need (the jobs, session start, handing a match
+    over, Talk, the safety rules, the tools) and a "Read when" table; the play-time rules and the
+    skeleton moved to `rules\play.md` and `rules\report.md`, which the agent reads when their moment
+    comes (`ron-player` reads the game rules while the match loads). One CLAUDE.md only: the files are
+    plain Markdown named by the table, not `.claude\rules\` (those load at the start like CLAUDE.md).
   - Dropped: worktrees, Atlas editing, decomp, Brave, push notifications, and the owner's name.
 - **Their login, our settings** (owner, 2026-12-01). The session keeps the person's Claude Code login,
   so there is no second sign-in, but loads only the workspace's settings, our MCP server and our
