@@ -142,14 +142,20 @@ function runJob(j) {
       return;                                        // inputTick finishes it over the next passes
     } else if (j.kind === 'tile') {
       finish(j, tileQuery(a));                      // the tile query section at the end of this file
+    } else if (j.kind === 'sites') {
+      finish(j, sitesQuery(a));                     // the tile query section: blocked_site over many tiles
     } else if (j.kind === 'sees') {
       finish(j, seesQuery(a));                      // the Sight section at the end of this file
     } else if (j.kind === 'order') {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
     } else if (j.kind === 'chat') {
       finish(j, chatRun(a));                        // the Game text section at the end of this file
-    } else if (j.kind === 'can') {
-      finish(j, canQuery(a));                       // the Orders section: what a building can queue now
+    } else if (j.kind === 'income') {
+      finish(j, incomeQuery(a));                    // the Orders section: the income period's terms
+    } else if (j.kind === 'working') {
+      finish(j, workingQuery(a));                   // the Orders section: gatherers per gathering building
+    } else if (j.kind === 'options') {
+      finish(j, optionsQuery(a));                   // the Orders section: an object's buttons, as the panel's
     } else if (j.kind === 'read') {
       finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
     } else if (j.kind === 'write') {
@@ -1247,6 +1253,47 @@ function tileQuery(a) {
   return out;
 }
 
+// The sites job (Python: PlayOps.op_sites): blocked_site for each tile of a list, as tileQuery asks it for one, with
+// the finds' scratch saved once around the loop and written back. A tile off the map gets null, and no call.
+function sitesQuery(a) {
+  const bt = a.first_only ? NULL : va(a.buildtypes_ref).readPointer().add(4 * a.build).readPointer();
+  if (!a.first_only && bt.isNull()) throw new Error('no building type ' + a.build);
+  const blocked = new NativeFunction(va(a.fn.blocked_site), 'int', ['pointer', 'int', 'int', 'int', 'int', 'pointer'],
+                                     'thiscall');
+  const scratch = va(a.find_scratch);
+  const saved = scratch.readByteArray(8);
+  const codes = [];
+  if (a.first_only) {
+    // cities: for each building type, the first tile of the list (nearest first) where it can stand, or null
+    const first = {};
+    try {
+      for (const b of a.builds) {
+        const bt2 = va(a.buildtypes_ref).readPointer().add(4 * b).readPointer();
+        first[String(b)] = null;
+        if (bt2.isNull()) continue;
+        for (const t of a.tiles) {
+          if (!(t[0] >= 0 && t[1] >= 0 && t[0] < a.tiles_x && t[1] < a.tiles_y)) continue;
+          if (blocked(bt2, t[0] * 192 + 96, t[1] * 192 + 96, a.who, -1, NULL) === 0) { first[String(b)] = t; break; }
+        }
+      }
+    } finally {
+      scratch.writeByteArray(saved);
+    }
+    return {first: first};
+  }
+  try {
+    for (const t of a.tiles) {
+      const tx = t[0];
+      const ty = t[1];
+      if (!(tx >= 0 && ty >= 0 && tx < a.tiles_x && ty < a.tiles_y)) { codes.push(null); continue; }
+      codes.push(blocked(bt, tx * 192 + 96, ty * 192 + 96, a.who, -1, NULL));
+    }
+  } finally {
+    scratch.writeByteArray(saved);
+  }
+  return {codes: codes};
+}
+
 // ---- Sight (Play-by-Wire + In sight; Python: sight.py)
 // Read-only answers to "does the player see this": one job for a whole read, on the main thread.
 //   Objects: [[0x00C0AB84 + 0x1C * who] + 4 * id] (Atlas objects.html#object-table). Each object answers through
@@ -1895,6 +1942,8 @@ function orderRun(a) {
     if (!g.ids.length) { out.refused = 'no_valid'; return out; }
     out.sent = g.ids;
     ptrs = g.ptrs;
+  } else if (a.kind === 'leader') {
+    first = va(a.leaders_va + a.who * a.leader_bytes);   // a Market trade: the command takes your LeaderData
   } else {
     first = orderObject(a, a.who, a.object);
     if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }
@@ -1925,6 +1974,14 @@ function orderRun(a) {
     out.sent.forEach((id, i) => g.add(0x8CC + 2 * i).writeS16(id));
     first = g;
   }
+  if (a.validate_va) {
+    // a cast: the click's own check on our group first (Options::target_spell), 0 = valid
+    const vtypes = ['pointer'].concat(a.args.map(() => 'int'));
+    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [first].concat(a.args)) !== 0) {
+      out.refused = 'spell_invalid';
+      return out;
+    }
+  }
   const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
   orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));
   const size1 = sizeAt.readS16();
@@ -1936,49 +1993,152 @@ function orderRun(a) {
   out.ok = out.accepted;
   return out;
 }
-// What a building of yours can queue now (the read `can`; Python: PlayOps.op_can). Only calls the engine's own
-// const checks, each when its slot holds the named function, and writes nothing but what can_queue itself writes
-// (BuildData::queue_fail, its reason scratch). Per building: BuildData::can_make(t, 1) (vtable +0x198, the test the
-// command buttons use: the building type makes t, and type_avail is not 0); then for each such type type_avail(t, 1)
-// (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1, 1), can_queue(t) with
-// queue_fail (1 cannot make here, 2 queue full, 5 cannot pay) and the cost: TypeData::get_cost(r, who, -1, -1, 0,
-// 1, -1) (vtable +0x78) per resource, as can_pay_cost asks it. A building that is not this leader's: 'missing'.
-function canQuery(a) {
-  const leader = va(a.leaders_va + a.who * a.leader_bytes);
-  const typeList = va(a.types_ref).readPointer();
-  const avail = orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int']);
-  const researching = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int']);
-  const canQueue = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
-  const qfail = va(a.queue_fail_va);
-  const out = {buildings: []};
+// The income job (Python: PlayOps._income_terms): each live leader's LeaderData::get_gather_handicap (fastcall on the
+// leader, a read) and Game::is_turbo_resources (fastcall on the game): the terms of the resource tooltip's period.
+function incomeQuery(a) {
+  const hcap = orderFn(va(a.fn.handicap), 'int', ['pointer']);
+  const out = {handicap: {}, turbo: orderFn(va(a.fn.turbo), 'int', ['pointer'])(va(a.gamec_ref).readPointer()) !== 0};
+  for (let who = 0; who < 8; who++) {
+    const lead = va(a.leaders_va + who * a.leader_bytes);
+    if (lead.readU8() & 1) out.handicap[String(who)] = hcap(lead);
+  }
+  return out;
+}
+
+// The working job (Python: units' working counts): for each building of yours that takes gatherers
+// (BuildData::gather_max +0x80 above 0), BuildData::num_gatherers(0, 0) (the named function, as order gather's 'full'
+// check asks it) and the room: {id: [n, max]}.
+function workingQuery(a) {
+  const f = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int']);
+  const out = {};
   for (const id of a.ids) {
-    const p = id >= a.building_first ? orderObject(a, a.who, id) : null;
-    if (p === null) { out.buildings.push({id: id, error: 'missing'}); continue; }
-    const b = orderBuildData(a, p);
-    const makeFn = p.readPointer().add(0x198).readPointer();
-    if (b === null || !orderNamed(makeFn, a.make_fns)) { out.buildings.push({id: id, error: 'unchecked'}); continue; }
-    const make = orderFn(makeFn, 'int', ['pointer', 'int', 'int']);
-    const rec = {id: id, queued: p.add(0x82).readU8(), queue_max: p.add(0x88).readS32(), items: []};
-    for (const t of a.types) {
-      const tp = typeList.add(4 * t).readPointer();
-      if (tp.isNull() || make(p, t, 1) === 0) continue;
-      const it = {type: t, avail: avail(leader, t, 1), researching: null, pay: null, cost: null};
-      if (t >= a.tech_first) it.researching = researching(leader, t, -1, 0, 0) !== 0;
-      const vt = tp.readPointer();
-      const payFn = vt.add(0x84).readPointer();
-      if (orderNamed(payFn, a.pay_fns)) {
-        it.pay = orderFn(payFn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(tp, a.who, -1, -1, 1) !== 0;
+    const p = orderObject(a, a.who, id);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) continue;
+    const room = b.add(0x80).readS8();
+    if (room > 0) out[String(id)] = [f(b, 0, 0), room];
+  }
+  return {working: out};
+}
+
+// A queue type's checks on one building, as the order job makes them and as `can` reported them (Python:
+// orders.queue_why): type_avail(t, 1) (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1,
+// 1), can_queue(t) with queue_fail (1 cannot make here, 2 queue full, 5 cannot pay), and the cost TypeData::get_cost(r,
+// who, -1, -1, 0, 1, -1) (vtable +0x78) per resource. Each engine function only when its slot holds the named one.
+function queueCheck(a, leader, b, t) {
+  const tp = va(a.types_ref).readPointer().add(4 * t).readPointer();
+  if (tp.isNull()) return null;
+  const it = {avail: orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, t, 1), researching: null,
+    pay: null, cost: null, can_queue: false, queue_fail: 0};
+  if (t >= a.tech_first) {
+    it.researching = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, t, -1, 0, 0) !== 0;
+  }
+  const vt = tp.readPointer();
+  const payFn = vt.add(0x84).readPointer();
+  if (orderNamed(payFn, a.pay_fns)) {
+    it.pay = orderFn(payFn, 'int', ['pointer', 'int', 'int', 'int', 'int'])(tp, a.who, -1, -1, 1) !== 0;
+  }
+  const costFn = vt.add(0x78).readPointer();
+  if (orderNamed(costFn, a.cost_fns)) {
+    const f = orderFn(costFn, 'int', ['pointer', 'int', 'int', 'int', 'int', 'int', 'int', 'int']);
+    it.cost = [0, 1, 2, 3, 4, 5].map((r) => f(tp, r, a.who, -1, -1, 0, 1, -1));
+  }
+  if (b !== null) {
+    it.can_queue = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int'])(b, t) !== 0;
+    it.queue_fail = va(a.queue_fail_va).readS32();
+  }
+  return it;
+}
+
+function bytesSame(x, y) {
+  const p = new Uint8Array(x);
+  const q = new Uint8Array(y);
+  if (p.length !== q.length) return false;
+  for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return false;
+  return true;
+}
+
+// One group's buttons: the group goes into the local selection slot (num +0xC, buildings +0x49, who +0x4A, list
+// +0x8CC), the panel is set to the page asked (Options mode +0x74, mode_data +0x78, selecting_spot +0x24 = 0, num
+// +0x20 = 0, rebuild +0x90 = 1) and SelectGroup::make_options fills the list (docs/research/buttons.md). Read while
+// the group is still in the slot: an ability's casters (GroupData::get_spellcaster / get_valid_spellcaster on the
+// slot, only for a type inside the craft range with a SpellType: the Carrier's code-4 entry is not a craft and would
+// crash get_spellcaster), a Market button's price (calc_market_prices(good, &buy, &sell)), a queue type's checks.
+function optionsGroup(a, grp, sel, opts, make, scratch) {
+  const g = orderIds(Object.assign({}, a, {ids: grp.ids, kind: grp.buildings ? 'building' : 'unit'}));
+  const out = {ids: g.ids.length ? g.ids : grp.ids, dropped: g.dropped, entries: []};
+  if (!g.ids.length) return out;
+  sel.add(0xC).writeS32(g.ids.length);
+  sel.add(0x49).writeU8(grp.buildings ? 1 : 0);
+  sel.add(0x4A).writeU8(a.who);
+  g.ids.forEach((id, i) => sel.add(0x8CC + 2 * i).writeS16(id));
+  opts.add(0x20).writeS32(0);
+  opts.add(0x24).writeS32(0);
+  opts.add(0x74).writeS32(a.mode);
+  opts.add(0x78).writeS32(a.mode_data);
+  opts.add(0x90).writeS32(1);
+  make(sel);
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  const first = g.ptrs[0];
+  const b = grp.buildings ? orderBuildData(a, first) : null;
+  if (b !== null) {
+    out.queued = first.add(0x82).readU8();
+    out.queue_max = first.add(0x88).readS32();
+    if (out.queue_max > 0) out.endless = (first.add(0x60).readU16() & 0x40) !== 0;   // WallData::build_masks, INFINITE
+  }
+  const n = Math.min(opts.add(0x20).readS32(), a.option_room);
+  const list = opts.add(0x10).readPointer();
+  const spelltypes = va(a.spelltypes_ref).readPointer();
+  const types = va(a.types_ref).readPointer();
+  for (let i = 0; i < n && !list.isNull(); i++) {
+    const o = list.add(i * a.option_bytes);
+    const e = {code: o.readS32(), type: o.add(4).readS32(), count: o.add(8).readS32(), disabled: o.add(0xC).readS32(),
+      gx: o.add(0x10).readS8(), gy: o.add(0x11).readS8()};
+    if (a.queue_codes.indexOf(e.code) >= 0 && e.type > 0) {
+      e.check = queueCheck(a, leader, b, e.type);
+    } else if (e.code === a.spell_code) {
+      const st = e.type >= a.craft_first && e.type <= a.craft_last ? spelltypes.add(4 * e.type).readPointer() : null;
+      e.craft = st !== null && !st.isNull();
+      if (e.craft) {
+        e.caster = orderFn(va(a.fn.spellcaster), 'int', ['pointer', 'int'])(sel, e.type);
+        e.valid = orderFn(va(a.fn.valid_spellcaster), 'int', ['pointer', 'int'])(sel, e.type);
+        e.target = st.add(0x1C8).readS32() & 0xE;
+      } else if (e.type > 0) {
+        const tp = types.add(4 * e.type).readPointer();
+        if (!tp.isNull()) e.domain = tp.add(0x218).readU8();
       }
-      const costFn = vt.add(0x78).readPointer();
-      if (orderNamed(costFn, a.cost_fns)) {
-        const f = orderFn(costFn, 'int', ['pointer', 'int', 'int', 'int', 'int', 'int', 'int', 'int']);
-        it.cost = [0, 1, 2, 3, 4, 5].map((r) => f(tp, r, a.who, -1, -1, 0, 1, -1));
-      }
-      it.can_queue = canQueue(b, t) !== 0;
-      it.queue_fail = qfail.readS32();
-      rec.items.push(it);
+    } else if (a.market_codes.indexOf(e.code) >= 0 && e.type >= 0 && e.type < 6) {
+      scratch.writeS32(0);
+      scratch.add(4).writeS32(0);
+      orderFn(va(a.fn.market_prices), 'void', ['pointer', 'int', 'pointer', 'pointer'])(leader, e.type, scratch,
+        scratch.add(4));
+      e.price = e.code <= a.buy_last ? scratch.readS32() : scratch.add(4).readS32();
     }
-    out.buildings.push(rec);
+    out.entries.push(e);
+  }
+  return out;
+}
+
+// Your objects' buttons as the panel would show them (Python: PlayOps.op_options, buttons.py). The person's
+// selection slot, the Options header and its list are saved before and written back after, whatever happens, and
+// compared: 'restored' false means the bytes read back differ (reported, never silent).
+let optionsScratch = null;
+function optionsQuery(a) {
+  const play = va(a.console_ref).readPointer().add(0x2A0).readS32();
+  const sel = va(a.sel_ref).readPointer().add(play * a.sel_bytes);
+  const opts = va(a.options_ref).readPointer();
+  const list = opts.add(0x10).readPointer();
+  const room = a.option_bytes * a.option_room;
+  const saved = [[sel, sel.readByteArray(a.sel_bytes)], [opts, opts.readByteArray(a.options_bytes)]];
+  if (!list.isNull()) saved.push([list, list.readByteArray(room)]);
+  if (optionsScratch === null) { optionsScratch = Memory.alloc(8); keep.push(optionsScratch); }
+  const make = orderFn(va(a.make_fn), 'void', ['pointer']);
+  const out = {groups: [], restored: true};
+  try {
+    for (const grp of a.groups) out.groups.push(optionsGroup(a, grp, sel, opts, make, optionsScratch));
+  } finally {
+    for (const [p, bytes] of saved) p.writeByteArray(bytes);
+    for (const [p, bytes] of saved) if (!bytesSame(p.readByteArray(bytes.byteLength), bytes)) out.restored = false;
   }
   return out;
 }

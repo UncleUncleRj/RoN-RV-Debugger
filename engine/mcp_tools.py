@@ -4,7 +4,7 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
-from orders import VERBS as ORDER_VERBS
+from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
 
@@ -125,7 +125,16 @@ TOOLS = [
                     'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
                     'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
-                             'enemies': _b('Every other player too.', default=False)})},
+                             'enemies': _b('Every other player too.', default=False),
+                             'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
+                                        'work.', default=False)})},
+    {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Name your units so you need not paste ids: name + ids saves a group, name + drop removes it, '
+                    'nothing lists them with how many are alive. Then @NAME works wherever ids are taken (order, '
+                    'army, options, camera follow). For this match only; not the game\'s Ctrl+number groups.',
+     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _).'),
+                             'ids': _s('Unit ids (or @OTHER), space-separated.'),
+                             'drop': _b('Remove the group.', default=False)})},
     {'name': 'can', 'op': 'can', 'timeout': DEFAULT_TIMEOUT,
      'description': "What your buildings can queue now, without selecting them: for each building (ids from units) "
                     "the unit types and techs it makes, each with its cost and yes, or why not (not available to you "
@@ -133,6 +142,32 @@ TOOLS = [
                     "from the game's own checks. Names exactly as order train / research --type takes them. Your "
                     "own buildings only." + READS,
      'inputSchema': _schema({'ids': _s('Your building ids, space-separated (as units lists them).')},
+                            required=['ids'])},
+    {'name': 'cities', 'op': 'cities', 'timeout': 120,
+     'description': "Each of your cities in one call: the buildings in it, and what it can still have, one of each "
+                    "building: the types your Citizens' build menu offers now that the city has none of, each with "
+                    "the nearest free spot to the city centre (or no room); buildings not available yet and the "
+                    "Wonders you can build listed apart. Build one with order build (type, city, ids)." + READS,
+     'inputSchema': _schema({})},
+    {'name': 'sites', 'op': 'sites', 'timeout': DEFAULT_TIMEOUT,
+     'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
+                    "city's radius asked with the game's own placement check, the free spots best first (camps and "
+                    "mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre), "
+                    "each with its tile. Or near a tile (x, y). order build with city (and no tile) takes the first "
+                    "spot itself." + READS,
+     'inputSchema': _schema({'type': _s('The building, as options page build names it.'),
+                             'city': _s('Your city: its index or part of its name (default your first city).'),
+                             'x': _i('Instead of a city: near this tile x.'), 'y': _i('... and tile y.'),
+                             'max': _i('How many spots.', default=5)}, required=['type'])},
+    {'name': 'options', 'op': 'options', 'timeout': DEFAULT_TIMEOUT,
+     'description': "The buttons the game shows for your objects, as if you had selected them, without touching the "
+                    "person's selection or panel: upgrades (under your nation's own unit names), training, research, "
+                    "abilities, Market buy/sell, the City Center's 'send idle Citizens' buttons, the endless queue. "
+                    "Each button by the exact name `order use` presses, with yes and its cost, or why not. Ask this "
+                    "instead of guessing type names. ids: one or more buildings (each on its own) or units (one group). "
+                    "page: build, military or wonders for a Citizen's build menu." + READS,
+     'inputSchema': _schema({'ids': _s('Your building ids, or unit ids, space-separated (as units lists them).'),
+                             'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
                             required=['ids'])},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
@@ -146,13 +181,17 @@ TOOLS = [
                     'out once: under attack, unit trained, building finished, research done, techs granted, age '
                     'reached, unit or '
                     'building lost, converted or captured, city captured or lost, spotted, citizen idle, resources '
-                    'low or at the cap. On In sight only your events and what your player saw of others; on Engine '
+                    'low or at the cap. Hits on your side within 10 s and 4 tiles are one line (near, what, by whom, '
+                    "how many hits); your attrition one line per 30 s; other players' attrition is left out (raw=true: "
+                    'every hit). On In sight only your events and what your player saw of others; on Engine '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
                     'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH + In sight '
                     'during a match (its hooks are off there). Script damage (damage_object) goes through '
                     'take_damage, so it should make under attack events (one live test saw none: unexplained).',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
-                             'max': _i('Most lines (the newest are kept).', default=50)})},
+                             'max': _i('Most lines (the newest are kept).', default=50),
+                             'raw': _b('One line per hit, as recorded: no merging of hits on your side and other '
+                                       "players' attrition kept.", default=False)})},
     {'name': 'order', 'op': 'order', 'timeout': 60,
      'description': "Order your units or buildings by the game's own player commands (the bytes a click sends; "
                     'Play-by-Wire only, solo and online; the run is not marked altered; your selection, camera and '
@@ -167,6 +206,10 @@ TOOLS = [
                     'player could not give it (not yours, a target not there or not seen on In sight, a blocked '
                     'site, too few resources, not available, already researching, queue or building full). attack on '
                     'a target needs an enemy at war that your player sees now (otherwise attack-move to its tile). '
+                    'order use (ids, button): press a button by the name `options` printed for those ids: upgrades, '
+                    'training, research, abilities (target or x, y when the ability aims), Market sell/buy, the City '
+                    "Center's 'send idle Citizens' buttons; button 'endless' with on=true or off=true for the "
+                    'endless queue. Several buildings: each pressed on its own. '
                     'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
                              'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
@@ -179,7 +222,13 @@ TOOLS = [
                              'slot': _i('The queue position to cancel (verb unqueue), from 0.'),
                              'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
                                          default=False),
-                             'siege': _b('attack: a siege attack on the target.', default=False)},
+                             'siege': _b('attack: a siege attack on the target.', default=False),
+                             'city': _s('build: no x, y: the best spot sites finds in this city of yours '
+                                        '(index or name).'),
+                             'button': _s('use: the button, as options prints it (e.g. "upgrade Phalanx", '
+                                          '"sell timber", "ability Forced March", "endless").'),
+                             'on': _b('use endless: turn the endless queue on.', default=False),
+                             'off': _b('use endless: turn the endless queue off.', default=False)},
                             required=['verb'])},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
@@ -190,7 +239,10 @@ TOOLS = [
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
-                             'ids': _s('Unit ids, space-separated (default all your military units).'),
+                             'ids': _s('Unit ids or @GROUP, space-separated (default all your military units).'),
+                             'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
+                                        'military).'),
+                             'idle': _b('Only units with no order.', default=False),
                              'who': _i("Another player's units, by script (Wire + Engine, single player).")},
                             required=['order', 'x', 'y'])},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
@@ -263,10 +315,14 @@ TOOLS = [
     {'name': 'unpause', 'op': 'unpause', 'timeout': lambda a: float(a.get('timeout', 180)) + 30,
      'description': 'Wait for the match to play, then unpause it if it started paused.' + WIRE_ONLY,
      'inputSchema': _schema({'timeout': _n('Seconds to wait for the match.', default=180)})},
-    {'name': 'wait', 'op': 'wait', 'timeout': lambda a: float(a.get('timeout', 60)) + 30,
-     'description': 'Wait until game frame N (frame), a running match (playing), or the main menu (menu). '
-                    'With none of them, waits for one pass of the game\'s message pump.',
+    {'name': 'wait', 'op': 'wait',
+     'timeout': lambda a: (float(a['seconds']) * 2 + 60) if a.get('seconds') else float(a.get('timeout', 60)) + 30,
+     'description': 'seconds: let that much game time pass (at most 120), no game event ending it, then one status '
+                    'line (time, treasury with income per minute, population); a message from the person ends it '
+                    'at once; when paused it returns at once. Or wait until game frame N (frame), a running match '
+                    '(playing), or the main menu (menu); with none of them, one pass of the game\'s message pump.',
      'inputSchema': _schema({
+         'seconds': _n('Game seconds to let pass (at most 120).'),
          'frame': _i('Game frame to reach (the sim runs 15 frames per second).'),
          'playing': _b('Wait for a running match.'),
          'menu': _b('Wait for the main menu.'),

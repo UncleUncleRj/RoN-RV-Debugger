@@ -28,12 +28,15 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
 - ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order; POPULATION LIMIT REACHED -> stop training, research Military at the Library (or build), the queued orders wait
 - ids: own units and buildings -> `units` (units grouped by type; your buildings with `#id`, tile and queue); other players' -> `seen`
-- what a building can train or research now -> `can --ids 2000 2003` (each type with its cost, yes or why not); the names it prints are what `order train/research --type` takes; never guess a tech name
-- Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile)
-- build -> `tile 40 52 --build Farm` first (the placement ghost's own check), then `order build 40 52 --ids 12 --type Farm`; a BLOCKED_... verdict -> another tile
+- what a building or unit can do now (train, research, upgrades, abilities, Market) -> `options --ids 2013`; press one by its printed name -> `order use --ids 2013 --button "upgrade to Elite Pikemen"`; never guess a type name (upgrades carry the nation's own unit names)
+- Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile); idle ones -> `units --idle`, then the City Center's `order use --ids <city id> --button "send idle Citizens to work"`
+- build -> `order build --type Farm --city 0 --ids 12` (the best spot `sites` finds); `sites Farm --city 0` lists spots; never probe tiles one by one
+- one of each building in every city -> `cities` (what each city lacks, with a spot), then `order build --type X --city N --ids ...` for each
+- endless queue -> train one first, then `order use --ids <building> --button endless --on` (`--off` stops it)
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
 - unit and tech names -> the game's own, as its buttons and tooltips name them; a refusal names an unknown or unavailable one
-- army -> `army attack-to X Y` (every military unit) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there
+- army -> `army attack-to X Y` (every military unit) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name -> `group front --ids 31 32`, then `--ids @front`
+- let time pass -> `wait seconds 30` (game events don't end it; a message does)
 - reply "the engine: nothing ..." -> the game dropped it: read the reason, check `tile --build`, resources, the queue; don't resend blindly
 - `refused by Sight` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
 - attack refused: not at war -> the match is at peace (peace rules): build up; attack-move later, or wait for war

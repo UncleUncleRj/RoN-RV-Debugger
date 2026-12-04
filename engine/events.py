@@ -244,13 +244,93 @@ def _parts(v, me, world):
     return 'resources low', rname, '%s left' % v.get('amount')
 
 
-def format(raw, me, sight, world):
+# the wishlist's quieter events (docs/buttons.md, part E)
+MERGE_FRAMES = 150                  # hits on your side within 10 s of a group's first ...
+MERGE_TILES = 4                     # ... and within this many tiles of it are one line
+ATTRITION_FRAMES = 450              # your attrition hits: one line per 30 s
+
+
+def _attrition(v):
+    return v['kind'] == 'attacked' and not v.get('by_unseen') and v.get('by_who', -1) < 0
+
+
+def quiet(vs, me):
+    """Other players' attrition hits dropped; your hits merged: by attackers, those within MERGE_FRAMES and
+    MERGE_TILES of a group's first hit; by attrition, those within ATTRITION_FRAMES. A group of one stays as it was.
+    -> the events, a merged group as one {'kind': 'hits', ...} entry where its first hit was."""
+    out, open_groups = [], []
+    for v in vs:
+        if v['kind'] != 'attacked':
+            out.append(v)
+            continue
+        if v['player'] != me:
+            if not _attrition(v):
+                out.append(v)
+            continue
+        attr = _attrition(v)
+        tile = v.get('tile')
+        group = None
+        for gr in open_groups:
+            if gr['attrition'] != attr:
+                continue
+            if v['frame'] - gr['frame'] > (ATTRITION_FRAMES if attr else MERGE_FRAMES):
+                continue
+            if not attr and (tile is None or gr['tile'] is None or
+                             max(abs(tile[0] - gr['tile'][0]), abs(tile[1] - gr['tile'][1])) > MERGE_TILES):
+                continue
+            group = gr
+            break
+        if group is None:
+            group = {'kind': 'hits', 'frame': v['frame'], 'tile': tile, 'player': me, 'attrition': attr,
+                     'events': [], 'engine': v.get('engine', False)}
+            open_groups.append(group)
+            out.append(group)
+        group['events'].append(v)
+    return [g['events'][0] if g['kind'] == 'hits' and len(g['events']) == 1 else g for g in out]
+
+
+def _hits_parts(gr, world):
+    """(label, subject, rest) of a merged group of hits on your side."""
+    victims = {}
+    for v in gr['events']:
+        victims.setdefault(v.get('id'), _name(world, v.get('type')))
+    by_type = {}
+    for name in victims.values():
+        by_type[name] = by_type.get(name, 0) + 1
+    what = ', '.join('%d %s' % (n, name) for name, n in sorted(by_type.items(), key=lambda kv: (-kv[1], kv[0])))
+    n = len(gr['events'])
+    if gr['attrition']:
+        return 'under attack', 'your units by attrition:', '%d hits on %d unit%s within 30 s (%s)' % (
+            n, len(victims), '' if len(victims) == 1 else 's', ', '.join('#%d' % i for i in list(victims)[:8]))
+    who = {}
+    unseen = 0
+    for v in gr['events']:
+        if v.get('by_unseen'):
+            unseen += 1
+        elif v.get('by_who', -1) >= 0:
+            who.setdefault(v['by_who'], set()).add(v.get('by_id'))
+    by = ['player %d (%d attacker%s)' % (p, len(ids), '' if len(ids) == 1 else 's') for p, ids in sorted(who.items())]
+    if unseen:
+        by.append('attackers not seen')
+    near = 'near (%d, %d):' % tuple(gr['tile']) if gr['tile'] else 'your side:'
+    return 'under attack', '%s %s,' % (near, what), 'by %s, %d hits' % (' and '.join(by) or 'unknown', n)
+
+
+def format(raw, me, sight, world, raw_lines=False):
     """One line per event, oldest first: "frame N (m:ss)  kind  subject #ids  tile (x, y)". me: your player (from
     1) or None; sight: 'insight' or 'engine'; world: has type_name(type index) -> name or None. Events of one frame
     that differ only in their ids are one line (x3 #a, #b, #c; each id with its tile when the tiles differ), and the
     techs one player was granted in one frame are one line (techs granted: A, B, C (3))."""
     groups = []
-    for v in select(raw, me, sight):
+    vs = select(raw, me, sight)
+    if not raw_lines:
+        vs = quiet(vs, me)
+    for v in vs:
+        if v['kind'] == 'hits':
+            label, subject, rest = _hits_parts(v, world)
+            groups.append({'key': (v['frame'], label, subject, rest, v.get('engine', False)), 'ids': [],
+                           'tiles': [None], 'names': None})
+            continue
         label, subject, rest = _parts(v, me, world)
         engine = v.get('engine', False)
         tile = tuple(v['tile']) if v.get('tile') else None

@@ -151,6 +151,39 @@ class FormatTest(unittest.TestCase):
         self.assertNotIn(sight.ENGINE, t)
 
 
+class QuietTest(unittest.TestCase):
+    """The wishlist's quieter events (docs/buttons.md, part E): others' attrition dropped, your hits merged."""
+    ENEMY_ATTRITION = E('attacked', 200, 1, 5, 40, 40, type=0x5A, a=-1, b=-1, seen=1)
+
+    def test_other_players_attrition_is_dropped(self):
+        for side in ('insight', 'engine'):
+            self.assertEqual(events.format([self.ENEMY_ATTRITION], ME, side, W), [])
+        self.assertIn('attrition', text(events.format([self.ENEMY_ATTRITION], ME, 'engine', W, raw_lines=True)))
+
+    def test_hits_in_one_place_and_time_are_one_line(self):
+        hits = [E('attacked', 300, 0, 12, 30, 21, type=0x5A, a=1, b=40, seen=3),
+                E('attacked', 310, 0, 13, 31, 22, type=0x5A, a=1, b=41, seen=3),
+                E('attacked', 320, 0, 2010, 32, 21, type=0x1A5, a=1, b=40, seen=3),
+                E('attacked', 330, 0, 12, 30, 21, type=0x5A, a=1, b=40, seen=3),
+                E('attacked', 335, 0, 14, 90, 90, type=0x5A, a=1, b=50, seen=3),       # elsewhere
+                E('attacked', 500, 0, 12, 30, 21, type=0x5A, a=1, b=40, seen=3)]       # later: a new line
+        lines = events.format(hits, ME, 'insight', W)
+        self.assertEqual(len(lines), 3, text(lines))
+        self.assertIn('frame 300', lines[0])
+        self.assertIn('under attack  near (30, 21): 2 Hoplite, 1 Farm, by player 2 (2 attackers), 4 hits', lines[0])
+        self.assertIn('#14', lines[1])                       # a single hit keeps its own line
+        self.assertIn('frame 500', lines[2])
+        self.assertEqual(len(events.format(hits, ME, 'insight', W, raw_lines=True)), 6)
+
+    def test_own_attrition_is_folded(self):
+        hits = [E('attacked', f, 0, i, 30 + i, 21, type=0x5A, a=-1, b=-1, seen=1)
+                for f, i in ((200, 1), (250, 2), (600, 3), (700, 4))]
+        lines = events.format(hits, ME, 'insight', W)
+        self.assertEqual(len(lines), 2, text(lines))
+        self.assertIn('by attrition: 3 hits on 3 units within 30 s', lines[0])
+        self.assertIn('#4', lines[1])
+
+
 class FakeRpc:
     def __init__(self, drains=()):
         self.drains = list(drains)
@@ -340,11 +373,13 @@ class OpTest(DaemonCase):
     def test_mcp_and_cli(self):
         t = mcp_tools.BY_NAME['events']
         self.assertEqual(t['op'], 'events')
-        self.assertEqual(set(t['inputSchema']['properties']), {'wait', 'max'})
+        self.assertEqual(set(t['inputSchema']['properties']), {'wait', 'max', 'raw'})
         self.assertGreaterEqual(mcp_tools.timeout_for(t, {'wait': 30}), 60)
         op, args, timeout = to_request(build_parser().parse_args(['events', '--wait', '30']))
         self.assertEqual((op, args), ('events', {'wait': 30.0, 'max': 20}))      # the global --max
         self.assertGreaterEqual(timeout, 60)
+        op, args, _t = to_request(build_parser().parse_args(['events', '--raw']))
+        self.assertTrue(args['raw'])
 
 
 BLOCKS = (('// ---- Sight', '// ---- end of Sight'), ('// ---- Events', '// ---- end of Events'))

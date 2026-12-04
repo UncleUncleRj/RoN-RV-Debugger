@@ -19,6 +19,45 @@ the agent). Not yet seen live:
 - Lines the agent's own jobs cause on the pump thread (an order's immediate refusal) are not seen by the hooks; the
   order replies carry those.
 
+## Buttons, cities and the wishlist (0.3.0, 2026-12-03, `docs/buttons.md`)
+
+Seen live (headless single player, Greeks): `options` on a City, Library, Barracks, Market, Castle, Citizens (main and
+build pages), a Scout and a General; the person's panel unchanged after each; `order use` training, research, a line
+upgrade (Elite Pikemen), Market sell and buy (one lot of 100), the endless queue on (with a unit queued), the City
+Center's idle-Citizen button, a General's Create Decoys (a cast order taken); `sites` and `order build --city`; `cities`;
+`units --idle`, working counts, `group` and `@NAME`; income per minute against the resource panel; `wait seconds`.
+Not yet seen live:
+- **An ability that aims** (a unit or a tile): sent with `target` or x, y as `Options::target_spell` passes them, after
+  `GroupOut::validate_spell` on the group as the click does; only no-target casts were seen (Create Decoys left a cast
+  order; Forced March acted at once and left none, so its reply says to check the notices).
+- **Market `_500` and `_ALL`**: their flags (1, 2) come from the code order in `Options::exec`; the panel shows only
+  the plain buttons, so `use` presses those.
+- **`options` on a mixed or large unit group** (Generals first, `Options::purge`), and on another player's object (it
+  is refused before any read).
+- **`events` merging in a real fight**: unit-tested only.
+- **`cities` with several cities** and a city with no room for a building.
+- **`order use` online**: the commands are the same player commands as `order`; not run in a multiplayer match.
+
+Known gaps:
+- **Buttons with no Wire press yet**: disband, rename city, alarm, auto explore, transport, assimilate and the other
+  codes `options` lists as "not by wire yet".
+- **`cities` counts a building under construction as present**, and many-per-city buildings show as missing until the
+  first one.
+- **`step` over 900 frames** hits its 60 s wall-clock limit (older than this work); `wait seconds` slices its wait.
+- The seeded `ronplay.md` reaches only a new workspace: an existing one keeps its notes (see below).
+
+Deferred minors from the 0.3.0 review:
+- `options`' `restored` flag compares the bytes it has just written, so it cannot catch a field outside the saved
+  ranges; and only `options` reports it (`can`, `use`, `cities` ignore it).
+- `queue_fail` (the global `can_queue` writes) is read but not put back by the options job.
+- More than 64 units in `options` or `use` are cut to 64 without a word.
+- `@NAME` is not expanded on `army`'s script path (`explore`, `who`): a raw error; `--type`/`--idle` are ignored there.
+- A merged hit line takes its `[engine]` mark from its first hit only.
+- `cities` and `sites` run long placement loops on the game thread (a full radius per type with no room); online that
+  holds every player's frame for that time.
+- `sites`' type is the bare building name; the MCP text's "as options page build names it" reads like "build Granary".
+- `units --idle` ignores `who` and `enemies` without saying so.
+
 ## Wire play and Sight (0.2.0)
 
 Not yet seen live:
@@ -39,8 +78,6 @@ call answered in one line, and the person's `learn` / `correction` messages kept
 Known gaps and bugs:
 - **Garrison into a building that holds no such units** (citizens into a University or Temple) is sent and
   dropped by the game; no pre-check reads the building's garrison room or the units it takes.
-- **No market buy or sell order:** `CommandManager::issue_buy` / `issue_sell` (`0x00942A30`, `0x00942A80`)
-  exist; their layouts are not read yet. The person asked the agent to use the Market.
 - **Explore is a script order** (`unit_explore_order`, the run marked altered); the Scout's own auto-explore
   (`Options::do_auto_explore`) has no player-command path here yet.
 - **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).

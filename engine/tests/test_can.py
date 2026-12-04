@@ -1,11 +1,7 @@
 """Two reads for Wire play: your own buildings in `units` (ids, tiles, queue), and `can` (what each of your buildings
 can queue now, with cost and the reason when not), from the same engine checks the order job makes
 (docs/wire-play.md, "Information" -> "Reads, pulled"; docs/research/orders.md)."""
-import json
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,7 +19,6 @@ from rules import FILTER_BUILT, mode_rule  # noqa: E402
 from symbols import Symbols  # noqa: E402
 import units  # noqa: E402
 
-ENGINE = Path(__file__).resolve().parents[1]
 S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
 ME = 1
@@ -79,9 +74,20 @@ class FakeGame:
 
     def job(self, kind, args, deadline_ms):
         self.jobs.append((kind, args))
-        if kind == 'can':
-            want = set(args['ids'])
-            return {'buildings': [dict(x) for x in JOB['buildings'] if x['id'] in want]}
+        if kind == 'options':          # can reads the queue buttons of options (job 'options', one building each)
+            groups = []
+            for grp in args['groups']:
+                rec = next((x for x in JOB['buildings'] if x['id'] in grp['ids']), None)
+                if rec is None:
+                    groups.append({'ids': grp['ids'], 'dropped': [[grp['ids'][0], 'gone']], 'entries': []})
+                    continue
+                groups.append({'ids': [rec['id']], 'dropped': [], 'queued': rec['queued'],
+                               'queue_max': rec['queue_max'],
+                               'entries': [{'code': 47 if kind_of(it['type']) == 'unit' else 48, 'type': it['type'],
+                                            'disabled': 0, 'gx': 0, 'gy': 0,
+                                            'check': {k: v for k, v in it.items() if k != 'type'}}
+                                           for it in rec['items']]})
+            return {'groups': groups, 'restored': True}
         return {'objects': [], 'tiles': []}
 
 
@@ -155,6 +161,7 @@ class UnitsBuildingsTest(Case):
         rec[0x20:0x24] = (100).to_bytes(4, 'little')
         mem[p] = bytes(rec)
         mem[p + 0x82] = bytes([3])
+        mem[p + 0x72] = (1).to_bytes(2, 'little')                 # BuildData::city
         mem[0x40004] = (0x19F).to_bytes(4, 'little')
 
         class G:
@@ -163,7 +170,7 @@ class UnitsBuildingsTest(Case):
             def read(self, addr, n):
                 return mem[addr][:n]
         got = units.player_buildings(G(), 0, lambda t: 'Small City', queue=True)
-        self.assertEqual((got[0]['id'], got[0]['queued']), (2000, 3))
+        self.assertEqual((got[0]['id'], got[0]['queued'], got[0]['city']), (2000, 3, 1))
         self.assertNotIn('queued', units.player_buildings(G(), 0, lambda t: 'Small City')[0])
 
 
@@ -174,11 +181,9 @@ class CanTest(Case):
         rep = d.handle({'op': 'can', 'args': {'ids': '2000 2001 2002'}})
         self.assertTrue(rep['ok'], rep.get('error'))
         kind, args = g.jobs[-1]
-        self.assertEqual(kind, 'can')
-        self.assertEqual((args['who'], args['ids']), (0, [2000, 2001, 2002]))
-        self.assertIn(0x32, args['types'])
-        self.assertIn(0x230, args['types'])
-        self.assertNotIn(0x1A0, args['types'])                    # buildings are built, not queued
+        self.assertEqual(kind, 'options')                          # the panel's own list (docs/buttons.md)
+        self.assertEqual((args['who'], args['mode'], [x['ids'] for x in args['groups']]),
+                         (0, 0, [[2000], [2001], [2002]]))
         text = '\n'.join(rep['data']['lines'])
         self.assertIn('Citizen: yes, 50f', text)
         self.assertIn('Classical Age: no, too few resources (400f 400t)', text)
@@ -208,7 +213,7 @@ class CanTest(Case):
             msgs.append(rep['error'].replace(ids if ':' in ids else '1:' + ids, 'T'))
         self.assertEqual(msgs[0], msgs[1])
         self.assertEqual(msgs[0], orders.HIDDEN % 'T')
-        self.assertEqual([k for k, _a in g.jobs if k == 'can'], [])
+        self.assertEqual([k for k, _a in g.jobs if k in ('can', 'options')], [])
         rep = d.handle({'op': 'can', 'args': {'ids': '1'}})                 # a unit, not a building
         self.assertFalse(rep['ok'])
 
@@ -229,101 +234,6 @@ class CanTest(Case):
         for words in (['2000', '2001'], ['2000,2001']):
             op, args, _t = to_request(build_parser().parse_args(['can', '--ids'] + words))
             self.assertEqual((op, args), ('can', {'ids': '2000 2001'}))
-
-
-# -- the agent's can job under node (the Orders section's helpers) ----------------------------------------------------
-
-BLOCK_BEGIN = '// ---- Orders'
-BLOCK_END = '// ---- end of Orders'
-
-HARNESS = r'''
-const NULL = null;
-function va(x) { return mk(x); }
-function toVa(p) { return p.v >= 0x400000 && p.v < 0x1000000 ? p.v : null; }
-function frame() { return 5; }
-const mem = {};
-function rdN(v, n) { let x = 0; for (let i = n - 1; i >= 0; i--) { if (!((v + i) in mem)) throw new Error('access violation 0x' + (v + i).toString(16)); x = x * 256 + mem[v + i]; } return x; }
-const writes = [];
-function mk(v) {
-  return {
-    v: v, add(n) { return mk(v + n); }, isNull() { return v === 0; }, toString() { return '0x' + v.toString(16); },
-    readPointer() { return mk(rdN(v, 4)); }, readU8() { return rdN(v, 1); },
-    readS8() { const x = rdN(v, 1); return x >= 0x80 ? x - 0x100 : x; },
-    readS16() { const x = rdN(v, 2); return x >= 0x8000 ? x - 0x10000 : x; },
-    readS32() { const x = rdN(v, 4); return x >= 0x80000000 ? x - 0x100000000 : x; },
-    writeS32(x) { writes.push(v); }, writeU8(x) { writes.push(v); }, writeS16(x) { writes.push(v); },
-    writePointer(p) { writes.push(v); },
-  };
-}
-function put32(a, x) { for (let i = 0; i < 4; i++) mem[a + i] = (x >>> (8 * i)) & 0xFF; }
-function zero(a, n) { for (let i = 0; i < n; i++) mem[a + i] = 0; }
-const calls = [];
-// the building makes 0x32 and 0x220; 0x220 is a tech too poor to pay; queue_fail set by can_queue
-const fns = {
-  0x62DB10: (b, t, f) => { calls.push(['can_make', b.v, t, f]); return (t === 0x32 || t === 0x220) ? 1 : 0; },
-  0x6E33A0: (l, t, f) => { calls.push(['avail', l.v, t, f]); return 4; },
-  0x6DB510: (l, t, a, c, d) => { calls.push(['researching', t, a, c, d]); return 0; },
-  0x667570: (tp, who, a, c, d) => { calls.push(['pay', tp.v, who, a, c, d]); return tp.v === 0x8900 ? 0 : 1; },
-  0x62DA00: (b, t) => { calls.push(['can_queue', b.v, t]); put32(0xCAB3A4, t === 0x220 ? 5 : 0); return t === 0x32 ? 1 : 0; },
-  0x664090: (tp, r, who, a, c, d, e, f) => { calls.push(['cost', tp.v, r, who, a, c, d, e, f]); return r === 0 ? (tp.v === 0x8900 ? 400 : 50) : 0; },
-};
-function NativeFunction(addr, ret, args, conv) {
-  const f = fns[addr.v];
-  if (!f) throw new Error('no function at ' + addr);
-  return (...a) => f(...a);
-}
-const Memory = {alloc(n) { return mk(0x90000); }};
-const keep = [];
-/*BLOCK*/
-put32(0xC0AB84, 0x3000); zero(0x3000, 2100 * 4); put32(0xC0ACCC, 10);
-put32(0x3000 + 4 * 2000, 0x6000); zero(0x6000, 0x100); put32(0x6000, 0x50000); mem[0x6008] = 1; mem[0x6009] = 0;
-mem[0x6000 + 0x82] = 2; put32(0x6000 + 0x88, 5);
-put32(0x3000 + 4 * 2001, 0x6100); zero(0x6100, 0x100); put32(0x6100, 0x50000); mem[0x6108] = 1; mem[0x6109] = 1;
-zero(0x50000, 0x200); put32(0x50000 + 0x3C, 0x41C000); put32(0x50000 + 0x198, 0x62DB10);
-put32(0xE85DDC, 0x7000); zero(0x7000, 0x1000);
-put32(0x7000 + 4 * 0x32, 0x8800); put32(0x7000 + 4 * 0x220, 0x8900); put32(0x7000 + 4 * 0x40, 0x8A00);
-for (const t of [0x8800, 0x8900, 0x8A00]) { zero(t, 0x100); put32(t, 0x71000); }
-zero(0x71000, 0x100); put32(0x71000 + 0x84, 0x667570); put32(0x71000 + 0x78, 0x664090);
-put32(0xCAB3A4, 0);
-const out = canQuery({who: 0, ids: [2000, 2001, 1999], types: [0x32, 0x40, 0x220, 0x221], tech_first: 0x21F,
-  objects_va: 0xC0AB84, building_first: 2000, leaders_va: 0xE3A390, leader_bytes: 0x6EEC, types_ref: 0xE85DDC,
-  queue_fail_va: 0xCAB3A4, pay_fns: [0x667570], self_fns: [0x41C000], make_fns: [0x62DB10], cost_fns: [0x664090],
-  fn: {researching: 0x6DB510, type_avail: 0x6E33A0, can_queue: 0x62DA00}});
-console.log(JSON.stringify({out: out, calls: calls, writes: writes.length}));
-'''
-
-
-@unittest.skipUnless(shutil.which('node'), 'node is not installed')
-class AgentCanTest(unittest.TestCase):
-    def test_can_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
-        begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
-        with tempfile.TemporaryDirectory() as tmp:
-            script = Path(tmp) / 'can_harness.js'
-            script.write_text(HARNESS.replace('/*BLOCK*/', src[begin:end]), encoding='utf-8')
-            out = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        r = json.loads(out.stdout)
-        bs = r['out']['buildings']
-        # 2000: the two types it makes (BuildData::can_make(t, 1), the menus' test), with the checks and costs;
-        # 2001 belongs to another leader, 1999 is not a building: no answer, nothing called on them
-        self.assertEqual([x['id'] for x in bs], [2000, 2001, 1999])
-        self.assertEqual((bs[0]['queued'], bs[0]['queue_max']), (2, 5))
-        items = {i['type']: i for i in bs[0]['items']}
-        self.assertEqual(sorted(items), [0x32, 0x220])
-        cz, age = items[0x32], items[0x220]
-        self.assertEqual((cz['avail'], cz['pay'], cz['can_queue'], cz['queue_fail'], cz['cost']),
-                         (4, True, True, 0, [50, 0, 0, 0, 0, 0]))
-        self.assertEqual((age['pay'], age['can_queue'], age['queue_fail'], age['researching'], age['cost'][0]),
-                         (False, False, 5, False, 400))
-        self.assertIsNone(cz['researching'])                      # units are not researched
-        self.assertEqual(bs[1].get('error'), 'missing')
-        self.assertEqual(bs[2].get('error'), 'missing')
-        self.assertNotIn(['can_make', 0x6100, 0x32, 1], r['calls'])
-        self.assertIn(['cost', 0x8800, 0, 0, -1, -1, 0, 1, -1], r['calls'])    # get_cost(r, who, -1, -1, 0, 1, -1)
-        self.assertIn(['pay', 0x8800, 0, -1, -1, 1], r['calls'])
-        self.assertIn(['researching', 0x220, -1, 0, 0], r['calls'])
-        self.assertEqual(r['writes'], 0)                         # nothing written
 
 
 if __name__ == '__main__':

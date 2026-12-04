@@ -129,8 +129,11 @@ Together:
 - **Outside a match** (the menus, setup, the lobby) neither switch limits anything.
 
 **What Play-by-Wire looks like.** The agent plays mostly from text and seldom looks at the picture. It
-lists its units and its buildings with their numbers (`units`), asks a building what it can train or
-research now and at what cost (`can`), gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build, repair, train,
+lists its units and its buildings with their numbers (`units`), asks any of them for the buttons the game
+would show you (`options`: training, research, unit upgrades under your nation's own names, a General's
+abilities, Market buy and sell, the City Center's "send idle Citizens" buttons) and presses one by name
+(`order use`), sees what each of its cities still lacks (`cities`) and where a building can stand (`sites`),
+gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build, repair, train,
 research, cancel a queue item, rally point, garrison, eject), and reads what happens as short lines (`events`):
 under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
 building lost, enemy spotted, resources low. Other players' units and buildings come from a separate

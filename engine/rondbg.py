@@ -19,7 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
-from orders import VERBS as ORDER_VERBS  # noqa: E402
+from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
@@ -165,6 +165,11 @@ def build_parser():
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
                    'those your player sees now; on Engine all, the unseen under a line marked [engine]')
+    a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
+    a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
+    a.add_argument('name', nargs='?')
+    a.add_argument('--ids', nargs='+', help='the units (ids, or another @NAME)')
+    a.add_argument('--drop', action='store_true', help='remove the group')
     a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
                        '--build NAME: can it be placed (read-only)')
     a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
@@ -178,7 +183,7 @@ def build_parser():
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
-                       'rally, garrison, eject')
+                       'rally, garrison, eject; use --button NAME presses a button options named')
     a.add_argument('verb', choices=list(ORDER_VERBS))
     a.add_argument('x', type=int, nargs='?', help='tile x')
     a.add_argument('y', type=int, nargs='?', help='tile y')
@@ -191,9 +196,26 @@ def build_parser():
     a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a.add_argument('--city', help='build: no tile, the best spot sites finds in this city of yours (index or name)')
+    a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
+    a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
+    a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
+    sub.add_parser('cities', help='each of your cities: what stands in it, what it can still have (one of each '
+                   'building) with the nearest free spot')
+    a = sub.add_parser('sites', help='where a building of yours can stand in a city (the placement check over the '
+                       'city radius), best spots first')
+    a.add_argument('type', help='the building, as options --page build names it')
+    a.add_argument('--city', help='your city: its index or part of its name (default your first city)')
+    a.add_argument('--near', type=int, nargs=2, metavar=('X', 'Y'), help='instead of a city: near this tile')
+    a.add_argument('--spots', type=int, help='how many spots (default 5)')
+    a = sub.add_parser('options', help="your objects' buttons as the game shows them, by the name order use takes")
+    a.add_argument('--ids', nargs='+', required=True, help='one or more building ids (each on its own), or unit ids '
+                   '(one group), as units lists them')
+    a.add_argument('--page', choices=['main', 'build', 'military', 'wonders'],
+                   help="a Citizen's build menu page instead of the main panel")
     a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
                        '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
@@ -201,6 +223,8 @@ def build_parser():
     a.add_argument('y', type=int)
     a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
     a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
+    a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
+    a.add_argument('--idle', action='store_true', help='only units with no order')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -215,6 +239,7 @@ def build_parser():
     a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
                                       'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
+    a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
     a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
@@ -232,8 +257,8 @@ def build_parser():
     a.add_argument('--mode', choices=['normal', 'build', 'script'], help='only the rows of one menu')
     a = sub.add_parser('restore', help='restore settings left by a crash')
     a.add_argument('--kill', action='store_true', help='first end a game an earlier run left running')
-    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump')
-    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump'])
+    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump | seconds N (game time, at most 120)')
+    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump', 'seconds'])
     a.add_argument('n', nargs='?', type=int)
     a.add_argument('--timeout', type=float, default=60)
     for name in ('get', 'dump'):
@@ -389,7 +414,12 @@ def to_request(ns):
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
-        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
+    if c == 'group':
+        args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids))) if v is not None}
+        if ns.drop:
+            args['drop'] = True
+        return 'group', args, timeout
     if c == 'seen':
         return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':
@@ -399,17 +429,34 @@ def to_request(ns):
         args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': _ids(ns.ids)}
         if ns.who is not None:
             args['who'] = ns.who
+        if ns.type:
+            args['type'] = ns.type
+        if ns.idle:
+            args['idle'] = True
         return 'army', args, timeout + 60
     if c == 'can':
         return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'cities':
+        return 'cities', {}, timeout
+    if c == 'sites':
+        args = {'type': ns.type}
+        if ns.city is not None:
+            args['city'] = ns.city
+        if ns.near:
+            args['x'], args['y'] = ns.near
+        if ns.spots is not None:
+            args['max'] = ns.spots
+        return 'sites', args, timeout
+    if c == 'options':
+        return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:
             args['ids'] = _ids(ns.ids)
-        for k in ('queue', 'siege'):
+        for k in ('queue', 'siege', 'on', 'off'):
             if getattr(ns, k):
                 args[k] = True
         return 'order', args, timeout
@@ -426,7 +473,10 @@ def to_request(ns):
             args['watch'] = winproc.ancestors(os.getpid())
         return 'inbox', args, ns.wait + 30
     if c == 'events':
-        return 'events', {'wait': ns.wait, 'max': ns.max}, ns.wait + 30
+        args = {'wait': ns.wait, 'max': ns.max}
+        if ns.raw:
+            args['raw'] = True
+        return 'events', args, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
     if c == 'chat':
@@ -435,6 +485,10 @@ def to_request(ns):
         return 'notices', {'max': ns.max}, timeout
     if c == 'keys':
         return 'keys', {'word': ns.word, 'mode': ns.mode, 'max': max(ns.max, 40)}, timeout
+    if c == 'wait' and ns.what == 'seconds':
+        if ns.n is None:
+            raise SystemExit('error: wait seconds needs a number')
+        return 'wait', {'seconds': ns.n}, ns.n * 2 + 60
     if c == 'wait':
         args = {'timeout': ns.timeout}
         if ns.what == 'frame':

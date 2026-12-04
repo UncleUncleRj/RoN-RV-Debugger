@@ -15,6 +15,7 @@ POS_XOR = 0x63637
 WORLD_PER_TILE = 192
 O_FLAGS, O_OWNER, O_X, O_Y, O_TYPE, O_HP, O_DAMAGE = 0x08, 0x09, 0x10, 0x14, 0x18, 0x20, 0x24
 O_QUEUED = 0x82                     # BuildData::queued: the length of a building's queue
+O_CITY = 0x72                       # BuildData::city: the index of the city the building belongs to (rise.pdb)
 ORDERS = {'move': 'unit_move_order', 'attack-to': 'unit_attack_to_order', 'patrol': 'unit_patrol_order',
           'explore': 'unit_explore_order'}
 
@@ -42,9 +43,15 @@ def player_buildings(g, who, type_name, queue=False):
         arr = _u32(g.read(objs + 0x14 + 0x1C * who, 4))
         for b in out:
             try:
-                b['queued'] = g.read(_u32(g.read(arr + 4 * b['id'], 4)) + O_QUEUED, 1)[0]
+                p = _u32(g.read(arr + 4 * b['id'], 4))
+                b['queued'] = g.read(p + O_QUEUED, 1)[0]
             except Exception:
                 b['queued'] = None
+                continue
+            try:
+                b['city'] = struct.unpack('<h', g.read(p + O_CITY, 2))[0]
+            except Exception:
+                b['city'] = None
     return out
 
 
@@ -72,7 +79,7 @@ def _objects(g, who, end_off, first, type_name, military_mask=None, mil_first=50
         x = (_u32(b, O_X) ^ POS_XOR) / WORLD_PER_TILE
         y = (_u32(b, O_Y) ^ POS_XOR) / WORLD_PER_TILE
         hp = _i32(b, O_HP)
-        out.append({'id': uid, 'type': type_name(ptype) if ptype else '?', 'military': mil,
+        out.append({'id': uid, 'type': type_name(ptype) if ptype else '?', 'type_index': idx, 'military': mil,
                     'x': round(x, 1), 'y': round(y, 1), 'hp': max(0, hp - _i32(b, O_DAMAGE)), 'max_hp': hp})
     return out
 
@@ -96,6 +103,34 @@ def group_lines(units, max_lines=40):
     return lines
 
 
+def working_text(w):
+    """', working 2/5' (gatherers there / the room; '(full)' at the room) or ''."""
+    if not w:
+        return ''
+    n, room = w
+    return ', working %d/%d%s' % (n, room, ' (full)' if n >= room else '')
+
+
+O_ORDERS = 0xDC                     # UnitData: the order list's head node; 0 = no order (idle; events.IDLE_OFF)
+
+
+def idle_flags(g, who, ids):
+    """{id: True when the unit has no order (UnitData +0xDC is 0), False, or None when it cannot be read}."""
+    out = {}
+    try:
+        objs = _u32(g.read(OBJECTS_REF - 0x400000 + g.base, 4))
+        arr = _u32(g.read(objs + 0x14 + 0x1C * who, 4))
+    except Exception:
+        return {i: None for i in ids}
+    for i in ids:
+        try:
+            p = _u32(g.read(arr + 4 * i, 4))
+            out[i] = _u32(g.read(p + O_ORDERS, 4)) == 0 if p else None
+        except Exception:
+            out[i] = None
+    return out
+
+
 def building_lines(buildings, max_lines=40):
     """Buildings grouped by type, each with its id and tile (buildings stand still: the tile is what to act on)."""
     by = {}
@@ -103,8 +138,9 @@ def building_lines(buildings, max_lines=40):
         by.setdefault(b['type'], []).append(b)
     lines = []
     for t, bs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        items = ', '.join('#%d at (%d, %d)%s%s' % (b['id'], b['x'], b['y'], ' hurt' if b['hp'] < b['max_hp'] else '',
-                                                ', queue %d' % b['queued'] if b.get('queued') else '')
+        items = ', '.join('#%d at (%d, %d)%s%s%s' % (b['id'], b['x'], b['y'], ' hurt' if b['hp'] < b['max_hp'] else '',
+                                                  ', queue %d' % b['queued'] if b.get('queued') else '',
+                                                  working_text(b.get('working')))
                           for b in bs[:6])
         lines.append('  %d %s: %s%s' % (len(bs), t, items, ' ...' if len(bs) > 6 else ''))
         if len(lines) >= max_lines:
