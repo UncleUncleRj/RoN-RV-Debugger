@@ -125,7 +125,16 @@ TOOLS = [
                     'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
                     'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
-                             'enemies': _b('Every other player too.', default=False)})},
+                             'enemies': _b('Every other player too.', default=False),
+                             'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
+                                        'work.', default=False)})},
+    {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Name your units so you need not paste ids: name + ids saves a group, name + drop removes it, '
+                    'nothing lists them with how many are alive. Then @NAME works wherever ids are taken (order, '
+                    'army, options, camera follow). For this match only; not the game\'s Ctrl+number groups.',
+     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _).'),
+                             'ids': _s('Unit ids (or @OTHER), space-separated.'),
+                             'drop': _b('Remove the group.', default=False)})},
     {'name': 'can', 'op': 'can', 'timeout': DEFAULT_TIMEOUT,
      'description': "What your buildings can queue now, without selecting them: for each building (ids from units) "
                     "the unit types and techs it makes, each with its cost and yes, or why not (not available to you "
@@ -226,7 +235,10 @@ TOOLS = [
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
-                             'ids': _s('Unit ids, space-separated (default all your military units).'),
+                             'ids': _s('Unit ids or @GROUP, space-separated (default all your military units).'),
+                             'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
+                                        'military).'),
+                             'idle': _b('Only units with no order.', default=False),
                              'who': _i("Another player's units, by script (Wire + Engine, single player).")},
                             required=['order', 'x', 'y'])},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,

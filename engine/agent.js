@@ -150,6 +150,8 @@ function runJob(j) {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
     } else if (j.kind === 'chat') {
       finish(j, chatRun(a));                        // the Game text section at the end of this file
+    } else if (j.kind === 'working') {
+      finish(j, workingQuery(a));                   // the Orders section: gatherers per gathering building
     } else if (j.kind === 'options') {
       finish(j, optionsQuery(a));                   // the Orders section: an object's buttons, as the panel's
     } else if (j.kind === 'read') {
@@ -1981,6 +1983,22 @@ function orderRun(a) {
   out.ok = out.accepted;
   return out;
 }
+// The working job (Python: units' working counts): for each building of yours that takes gatherers
+// (BuildData::gather_max +0x80 above 0), BuildData::num_gatherers(0, 0) (the named function, as order gather's 'full'
+// check asks it) and the room: {id: [n, max]}.
+function workingQuery(a) {
+  const f = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int']);
+  const out = {};
+  for (const id of a.ids) {
+    const p = orderObject(a, a.who, id);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) continue;
+    const room = b.add(0x80).readS8();
+    if (room > 0) out[String(id)] = [f(b, 0, 0), room];
+  }
+  return {working: out};
+}
+
 // A queue type's checks on one building, as the order job makes them and as `can` reported them (Python:
 // orders.queue_why): type_avail(t, 1) (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1,
 // 1), can_queue(t) with queue_fail (1 cannot make here, 2 queue full, 5 cannot pay), and the cost TypeData::get_cost(r,

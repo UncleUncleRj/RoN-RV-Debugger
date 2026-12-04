@@ -124,7 +124,7 @@ _ROWS = (
                                     'ctw_nations',
                                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class',
-                                    'chat', 'notices')),     # chat: Wire the command, LMH the keys (op_chat)
+                                    'chat', 'notices', 'group')),     # group: names for your own ids     # chat: Wire the command, LMH the keys (op_chat)
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'refused', 'refused')

@@ -1115,7 +1115,7 @@ class PlayOps:
             raise RuntimeError(why)
         return v
 
-    def op_units(self, who=None, enemies=False, max=40):
+    def op_units(self, who=None, enemies=False, max=40, idle=False):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
         who: a player number (default yours); enemies: every other player's too. On In sight another player's
         units only when your player sees them now (the game's own test, one job); on Engine all of them, the seen
@@ -1123,6 +1123,8 @@ class PlayOps:
         import units
         g = self._game()
         me = self._me(g)
+        if idle:
+            return self._idle_citizens(g, me)
         filtered = self._filtered()
         whos = [int(who)] if who is not None else [me]
         if enemies:
@@ -1136,6 +1138,7 @@ class PlayOps:
                 mil = [u for u in us if u['military']]
                 data[w] = us
                 own = self._own_buildings(g, me)
+                self._add_working(g, me, own)
                 lines.append('player %d (you): %d units, %d military; %d building%s' % (
                     w, len(us), len(mil), len(own), '' if len(own) == 1 else 's'))
                 lines += units.group_lines(us, int(max))
@@ -1162,6 +1165,112 @@ class PlayOps:
         if me in whos:
             out['buildings'] = own
         return out
+
+    def _add_working(self, g, me, buildings):
+        """Each gathering building's 'working': (gatherers, room), one job (BuildData::num_gatherers, gather_max)."""
+        import orders
+        if not buildings:
+            return
+        try:
+            res = g.job('working', {'who': me - 1, 'ids': [b['id'] for b in buildings], 'objects_va': orders.OBJECTS_VA,
+                                    'self_fns': list(orders.SELF_FNS),
+                                    'fn': {'num_gatherers': orders.FN['num_gatherers']}}, 10000)
+        except Exception:
+            return
+        got = res.get('working') or {}
+        for b in buildings:
+            w = got.get(str(b['id']))
+            if w:
+                b['working'] = tuple(w)
+
+    def _idle_flags(self, g, me, ids):
+        import units
+        return units.idle_flags(g, me - 1, ids)
+
+    def _idle_citizens(self, g, me):
+        """units --idle: your Citizens with no order, and the City Center button that sends them to work."""
+        import events
+        import units
+        cz = [u for u in self._units_of(g, me) if events.CITIZEN_FIRST <= u.get('type_index', -1) <= events.CITIZEN_LAST]
+        flags = self._idle_flags(g, me, [u['id'] for u in cz])
+        idle = [u for u in cz if flags.get(u['id'])]
+        lines = ['%d idle Citizen%s of %d' % (len(idle), '' if len(idle) == 1 else 's', len(cz))]
+        lines += units.group_lines(idle, 40)
+        if idle:
+            try:
+                _w, cities = self._site_world(g, me)
+                own = sorted([c for c in cities if c['who'] == me - 1], key=lambda c: c['index'])
+            except Exception:
+                own = []
+            for c in own[:4]:
+                lines.append('  send them to work: order use %d "send idle Citizens to work" (%s\'s City Center; '
+                             'or "... to farms" / "to woodcutters" / "to mines")' % (c['o'], c.get('name') or '?'))
+        return {'idle': [u['id'] for u in idle], 'citizens': len(cz), 'lines': lines}
+
+    # -- group names: @NAME wherever ids are taken (docs/buttons.md, part D) ----------------------------------------
+    def _group_store(self, g):
+        key = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
+        if getattr(self, '_groups_key', None) != key:
+            self._groups_key, self._groups = key, {}
+        return self._groups
+
+    def _expand_ids(self, g, ids):
+        """ids with @NAME words -> the group's ids in their place (a string, as the ops take ids)."""
+        if ids is None:
+            return None
+        words = ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split()
+        if not any(str(w).startswith('@') for w in words):
+            return ids
+        store = self._group_store(g)
+        out = []
+        for w in words:
+            w = str(w)
+            if w.startswith('@'):
+                name = w[1:].lower()
+                if name not in store:
+                    raise ValueError('no group named %s (group lists them; group NAME --ids ... makes one)' % name)
+                out += [str(i) for i in store[name]]
+            else:
+                out.append(w)
+        return ' '.join(dict.fromkeys(out))
+
+    def op_group(self, name=None, ids=None, drop=False):
+        """Name your units so orders need no ids: group NAME --ids ... saves (replaces) a group, group NAME --drop
+        removes it, group alone lists them with how many are still alive. Use @NAME wherever ids are taken (order,
+        army, options, camera --follow). Kept for this match only; not the game's own Ctrl+number groups."""
+        import orders
+        g = self._game()
+        me = self._me(g)
+        store = self._group_store(g)
+        alive = {u['id'] for u in self._units_of(g, me)}
+        if name is None:
+            if not store:
+                return {'groups': {}, 'lines': ['no groups (group NAME --ids ... makes one)']}
+            lines = []
+            for n, gids in sorted(store.items()):
+                live = [i for i in gids if i in alive]
+                lines.append('%s: %d alive (%s)%s' % (n, len(live), ' '.join(str(i) for i in live[:24]),
+                                                      '; %d gone' % (len(gids) - len(live)) if len(live) < len(gids)
+                                                      else ''))
+            return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
+        key = str(name).strip().lstrip('@').lower()
+        if not key or not key.replace('-', '').replace('_', '').isalnum():
+            raise ValueError('group: a name is letters, digits, - and _')
+        if drop:
+            store.pop(key, None)
+            return {'groups': {n: list(v) for n, v in store.items()}, 'lines': ['group %s dropped' % key]}
+        rs = orders.refs(self._expand_ids(g, ids), me)
+        if not rs:
+            raise ValueError('group %s: give its unit ids (--ids)' % key)
+        keep = [oid for who, oid in rs if who == me and oid in alive]
+        left = [('%d:%d' % (who, oid)) if who != me else str(oid) for who, oid in rs if who != me or oid not in alive]
+        if not keep:
+            raise ValueError('group %s: none of these is a unit of yours' % key)
+        store[key] = keep
+        lines = ['group %s: %d units (%s); use @%s for ids' % (key, len(keep), ' '.join(str(i) for i in keep[:24]), key)]
+        if left:
+            lines.append('  left out (not a unit of yours, or not there): ' + ' '.join(left))
+        return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
 
     def op_seen(self, who=None, max=40):
         """The other players' units and buildings with their tiles: on In sight those your player sees now (units
@@ -1522,7 +1631,7 @@ class PlayOps:
             lines.append('(the sight could not be read (%s): every line is marked)' % err)
         return dict(info, explored=view is not None, lines=lines)
 
-    def op_army(self, order, x, y, ids=None, who=None):
+    def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False):
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
         order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
         (default every military unit of yours; who = your own seat is the same). who (another seat's units) and
@@ -1546,11 +1655,27 @@ class PlayOps:
                 who = None          # your own seat: the player commands (the run not altered), as without who
         if who is None and o != 'explore':
             verb = {'move': 'move', 'attack-to': 'attack', 'patrol': 'patrol'}[o]
-            if not ids:
+            if not ids or type or idle:
+                import orders
                 g = self._game()
                 me = self._me(g)
-                ids = [u['id'] for u in self._units_of(g, me) if u['military']]
+                pool = self._units_of(g, me)
+                if ids:
+                    want = {oid for _w, oid in orders.refs(self._expand_ids(g, ids), me)}
+                    pool = [u for u in pool if u['id'] in want]
+                elif not type:
+                    pool = [u for u in pool if u['military']]
+                if type:
+                    key = str(type).strip().lower()
+                    pool = [u for u in pool if key in str(u.get('type', '')).lower()]
+                if idle:
+                    flags = self._idle_flags(g, me, [u['id'] for u in pool])
+                    pool = [u for u in pool if flags.get(u['id'])]
+                ids = [u['id'] for u in pool]
                 if not ids:
+                    if type or idle:
+                        raise RuntimeError('no units of yours match%s%s' % (' type %r' % type if type else '',
+                                                                           ' and idle' if idle else ''))
                     raise RuntimeError('player %d has no military units to order' % me)
             return self.op_order(verb, ids=ids, x=x, y=y)
         return self._army_script(o, x, y, ids, who)
@@ -1690,6 +1815,7 @@ class PlayOps:
         if not st.get('playing'):
             raise RuntimeError('no match is playing')
         me = self._me(g)
+        ids = self._expand_ids(g, ids)
         insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
         world = self._order_world(g, me, insight)
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
@@ -1973,7 +2099,7 @@ class PlayOps:
             raise RuntimeError('no match is playing')
         me = self._me(g)
         mode, mode_data = buttons.page_mode(page)
-        groups = self._option_groups(g, me, ids)
+        groups = self._option_groups(g, me, self._expand_ids(g, ids))
         res = self._options_job(g, me, groups, mode, mode_data)
         own = {b['id']: b for b in self._own_buildings(g, me)} if groups[0]['buildings'] else {}
         lines, data = [], []
@@ -2077,7 +2203,7 @@ class PlayOps:
                 if f in ('army', 'military', 'on'):
                     ids = [u['id'] for u in self._units_of(g, me) if u['military']]
                 else:
-                    ids = [int(i) for i in f.replace(',', ' ').split()]
+                    ids = [int(i) for i in str(self._expand_ids(g, f)).replace(',', ' ').split()]
                 if not ids:
                     raise RuntimeError('nothing to follow: player %d has no such units' % me)
                 self._set_follow(me, ids)

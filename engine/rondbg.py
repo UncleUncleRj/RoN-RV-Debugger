@@ -165,6 +165,11 @@ def build_parser():
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
                    'those your player sees now; on Engine all, the unseen under a line marked [engine]')
+    a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
+    a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
+    a.add_argument('name', nargs='?')
+    a.add_argument('--ids', nargs='+', help='the units (ids, or another @NAME)')
+    a.add_argument('--drop', action='store_true', help='remove the group')
     a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
                        '--build NAME: can it be placed (read-only)')
     a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
@@ -218,6 +223,8 @@ def build_parser():
     a.add_argument('y', type=int)
     a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
     a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
+    a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
+    a.add_argument('--idle', action='store_true', help='only units with no order')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -406,7 +413,12 @@ def to_request(ns):
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
-        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
+    if c == 'group':
+        args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids))) if v is not None}
+        if ns.drop:
+            args['drop'] = True
+        return 'group', args, timeout
     if c == 'seen':
         return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':
@@ -416,6 +428,10 @@ def to_request(ns):
         args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': _ids(ns.ids)}
         if ns.who is not None:
             args['who'] = ns.who
+        if ns.type:
+            args['type'] = ns.type
+        if ns.idle:
+            args['idle'] = True
         return 'army', args, timeout + 60
     if c == 'can':
         return 'can', {'ids': _ids(ns.ids)}, timeout
