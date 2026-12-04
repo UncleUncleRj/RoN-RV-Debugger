@@ -317,6 +317,9 @@ class Daemon(PlayOps):
             ('%d ms ago' % s['pumpAgeMs']) if s['pumpAgeMs'] >= 0 else 'not yet', s['hooks']),
                  'counts: %d pump calls, %d Game::loop, %d Game::do_frame' % (s['pumpCalls'], s.get('loopCalls', 0),
                                                                           s['frames'])]
+        starting = self._starting_line(s)
+        if starting:
+            lines.insert(1, starting)
         if s.get('mode'):
             lines.append('mode %s  activation %s  drawn %d  flips %d  presented %d  flag found cleared %d' % (
                 s['mode'], s.get('activation') or 'off', s.get('drawn', 0), s.get('flips', 0),
@@ -359,6 +362,20 @@ class Daemon(PlayOps):
             s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
             lines.append(self._events_line(ev))
         return {'game': s, 'lines': lines}
+
+    def _starting_line(self, s):
+        """While a start that was a match or a campaign has not reached its first frame, status says so: at that
+        point the game shows "menu/setup" like a game left at its menus, and the agent hands a starting match to
+        its player at once instead of waiting for the load."""
+        ls = self.last_start or {}
+        if s.get('playing') or s.get('frame') or self.online:
+            return None
+        if 'ctw' in ls:
+            return 'starting: a Conquer the World campaign%s (no battle playing yet)' % (
+                ' as %s' % ls['ctw'] if ls['ctw'] else '')
+        if ls.get('autostart'):
+            return 'starting: a match is loading; it plays by itself once loaded'
+        return None
 
     def _modes_line(self):
         return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])

@@ -420,6 +420,35 @@ class DaemonTest(unittest.TestCase):
             self.assertIn('online mode', str(cm.exception))
         self.assertIsNone(d.busy)
 
+    def test_status_says_a_match_is_starting(self):
+        """A match or campaign start shows "menu/setup" until its first frame; status adds a starting: line
+        then (the agent hands the match over at once), and drops it once the match plays, after it, online and
+        for a start at the menus."""
+        def status_lines(last_start, playing=False, frame=0, online=False):
+            d = Daemon(sym=S, types=P)
+            d.online = online
+            d.last_start = last_start
+            g = FakeGame()
+            g.status = lambda: {'pid': 1, 'run': 'r', 'exe_variant': 'stock', 'frame': frame, 'playing': playing,
+                                'pumpAgeMs': -1, 'hooks': 0, 'pumpCalls': 0, 'frames': frame, 'mp': False,
+                                'automation': True}
+            d.game = g
+            with mock.patch.object(d, 'capture_status', return_value=None), \
+                    mock.patch.object(d, 'audio_status', return_value=None):
+                return d.op_status()['lines']
+        lines = status_lines({'autostart': True})
+        self.assertIn('menu/setup', lines[0])
+        self.assertEqual(lines[1], 'starting: a match is loading; it plays by itself once loaded')
+        self.assertIn('starting: a Conquer the World campaign as Americans',
+                      status_lines({'ctw': 'Americans'})[1])
+        self.assertIn('starting: a Conquer the World campaign (no', status_lines({'ctw': None})[1])
+        for quiet in (status_lines({'autostart': True}, playing=True),
+                      status_lines({'autostart': True}, frame=4000),
+                      status_lines({'autostart': False}),
+                      status_lines({'autostart': False, 'online': True}, online=True),
+                      status_lines(None)):
+            self.assertFalse([l for l in quiet if l.startswith('starting:')], quiet)
+
     def test_cli_online(self):
         op, args, _t = to_request(build_parser().parse_args(['start', '--online']))
         self.assertEqual(op, 'start')
