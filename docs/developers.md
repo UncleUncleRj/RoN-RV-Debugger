@@ -163,7 +163,8 @@ the engine routes with canned data.
 
 | Suite | Command | What |
 |---|---|---|
-| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can`, game text and chat (499 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
+| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
+working counts, merged events, income per minute and `wait seconds` (599 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
@@ -203,7 +204,9 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 | In sight limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
 | Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
 | Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
-| `can` | `PlayOps.op_can`, `orders.WHY` and the cost helpers | the `can` job (`canQuery`, in the Orders section) |
+| Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
+| `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `PlayOps.op_sites` / `op_cities` | the `sites` job (`sitesQuery`, in the tile query section; `first_only` for cities) |
+| Idle, working, groups, income, wait | `PlayOps._idle_citizens`, `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (Orders section) |
 | Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
 
 Rules that hold across them:

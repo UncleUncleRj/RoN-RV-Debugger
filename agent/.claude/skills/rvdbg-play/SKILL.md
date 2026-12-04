@@ -40,8 +40,8 @@ Tool calls below are written as `tool(argument=value)`.
 
 ## Play-by-Wire: orders and events
 Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; look only to check something or when the person asks.
-1. `events(wait=5)`: what happened since the last call, one line each (under attack, unit trained, building finished, research done, age reached, citizen idle, unit lost or killed, spotted, city captured or lost, resources low or at the cap). Each event is handed out once.
-2. Read what the decision needs: `state` (treasury, income, techs), `units` (your units by type with ids, and your buildings with ids, tiles and queues), `can` (what each of your buildings can train or research now, with costs and why not), `seen` (the other players' units and buildings with ids and tiles), `tile` (a tile, its objects with ids, `build=` placement).
+1. `events(wait=5)`: what happened since the last call, one line each (under attack, unit trained, building finished, research done, age reached, citizen idle, unit lost or killed, spotted, city captured or lost, resources low or at the cap). Each event is handed out once. Hits on your side in one place are one line (near, what, by whom, how many hits); `raw=true` gives every hit. To let time pass without being woken: `wait(seconds=30)`.
+2. Read what the decision needs: `state` (treasury, income per minute, techs), `units` (your units by type with ids, and your buildings with ids, tiles, queues and `working n/m` on farms, camps and mines; `idle=true`: your idle Citizens), `cities` (each city's buildings and what it can still have, with a spot), `options` (a building's or unit's buttons: training, research, upgrades, abilities, Market, with costs and why not), `seen` (the other players' units and buildings with ids and tiles), `tile` (one tile), `sites` (free spots for a building in a city).
 3. Order, then back to 1. The reply says what was sent and what the engine did after the turn ran; "the engine: nothing ..." means the game dropped it.
 
 | Order | Call |
@@ -50,12 +50,17 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 | Move some units; add a waypoint | `order(verb="move", ids="31 32", x=, y=)`; `queue=true` |
 | Attack a target you see; attack-move | `order(verb="attack", ids=, target="2:15")`; `order(verb="attack", ids=, x=, y=)` |
 | Citizens to work | `order(verb="gather", ids=, target="<your farm, camp or mine>")` or `x=, y=` |
-| Build (check the site first) | `tile(x=, y=, build="Farm")`, then `order(verb="build", ids=, type="Farm", x=, y=)` |
+| Build | `order(verb="build", ids=, type="Farm", city="0")` (the best spot `sites` finds), or `x=, y=` |
+| One of each building in every city | `cities`, then one `order(verb="build", ..., city=)` per missing building |
+| Press a button (upgrade, ability, Market, research, train) | `options(ids="2013")`, then `order(verb="use", ids="2013", button="upgrade to Elite Pikemen")`; several buildings at once |
+| Endless queue | `order(verb="use", ids=, button="endless", on=true)` (a unit must be queued) / `off=true` |
+| Idle Citizens to work | `order(verb="use", ids="<city centre id>", button="send idle Citizens to work")` |
 | Train, research, cancel | `order(verb="train", ids="<building>", type="Citizen", count=5)`, `verb="research"` with a tech, `verb="unqueue"` with `slot` |
+| Name a group; pick by type | `group(name="front", ids="31 32")`, then `ids="@front"`; `army(..., type="hop", idle=true)` |
 | Rally point, garrison, eject | `order(verb="rally", ids=, x=, y=)`, `verb="garrison"` with `target`, `verb="eject"` |
 | Stance, halt, guard, repair | `verb="stance"` with `stance`, `verb="halt"`, `verb="guard"` / `verb="repair"` with `target` |
 
-- Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building can train or research now: `can --ids <building ids>` (each unit type and tech with its cost, and yes or why not); train and research with the names `can` prints. Building types go by the game's own names (as its buttons and tooltips show them); a refusal says when a name is unknown or not available yet.
+- Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building or unit can do now: `options` (its buttons, by the names `order use` takes; never guess a type name: line upgrades carry the nation's own unit names). Building types go by the game's own names (as `options(page="build")` on a Citizen lists them); a refusal says when a name is unknown or not available yet.
 - Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.
 - `army` moves your own units as player commands (on Wire, In sight or Engine; `who` set to your own seat is the same). `army` with `who` naming another seat, or `order="explore"`, goes through script functions instead: single player only, and it marks the run altered. Another seat's units only on Wire + Engine (In sight refuses them); explore on In sight with your own units only.
 
