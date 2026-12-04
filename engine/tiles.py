@@ -407,3 +407,70 @@ def lines_for(info, names=None, placement=None, source=None):
             out.append('place %s for %s: no, %s' % (placement['type'], player_text(placement['who'], names),
                                                      blocked_name(placement['code'])))
     return out
+
+
+# -- sites: free spots for a building near a city (docs/buttons.md, part B) --------------------------------------------
+NEAR_RADIUS = 8                     # sites --near x y: the tiles within this many of it
+NEAR_COUNT = 3                      # the trees or mountains counted around a spot: within this many tiles (a square)
+SITE_KINDS = (('forest', ("woodcutter", "lumber")), ('mountain', ('mine', 'smelter')))
+
+
+def site_candidates(cx, cy, radius, size):
+    """The map tiles within `radius` of (cx, cy) by the game's distance (vector_dist), nearest first."""
+    w, h = size
+    out = []
+    for y in range(max(0, cy - radius), min(h, cy + radius + 1)):
+        for x in range(max(0, cx - radius), min(w, cx + radius + 1)):
+            d = vector_dist(x - cx, y - cy)
+            if d <= radius:
+                out.append((d, y, x))
+    return [(x, y) for _d, y, x in sorted(out)]
+
+
+def site_kind(name):
+    """How spots for a building are ranked: 'forest' (by the trees near), 'mountain' (by the mountains near), or
+    'centre' (by the distance to the city centre)."""
+    n = str(name or '').lower()
+    for kind, words in SITE_KINDS:
+        if any(w in n for w in words):
+            return kind
+    return 'centre'
+
+
+def is_tree(mask):
+    return mask & 0x30 == 0x30           # the tile mask's surface bits: a tree (MASK_SURFACE)
+
+
+def is_mountain(mask):
+    return mask & 0x3 == 2               # the tile mask's low bits: a mountain (MASK_LOW)
+
+
+def rank_sites(free, kind, mask_at, centre):
+    """free: [(x, y)] where the building can stand. -> [{'tile', 'dist', 'near'}], best first: by the trees or
+    mountains within NEAR_COUNT tiles (more first) for 'forest' / 'mountain', then by the distance to the centre."""
+    test = {'forest': is_tree, 'mountain': is_mountain}.get(kind)
+    out = []
+    for x, y in free:
+        near = 0
+        if test:
+            near = sum(1 for j in range(y - NEAR_COUNT, y + NEAR_COUNT + 1)
+                       for i in range(x - NEAR_COUNT, x + NEAR_COUNT + 1) if test(mask_at(i, j)))
+        out.append({'tile': (x, y), 'dist': vector_dist(x - centre[0], y - centre[1]), 'near': near})
+    out.sort(key=lambda s: (-s['near'], s['dist'], s['tile'][1], s['tile'][0]))
+    return out
+
+
+def mask_box(r, w, x0, y0, x1, y1):
+    """The tile masks (u16 each) of the box [x0, x1] x [y0, y1], one read per row -> mask_at(x, y) (0 off the box)."""
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(w['tiles_x'] - 1, x1), min(w['tiles_y'] - 1, y1)
+    rows = {}
+    for y in range(y0, y1 + 1):
+        rows[y] = r.read(w['tmask'] + (y * w['tiles_x'] + x0) * 2, (x1 - x0 + 1) * 2)
+
+    def mask_at(x, y):
+        row = rows.get(y)
+        if row is None or not x0 <= x <= x1:
+            return 0
+        return _u16(row, (x - x0) * 2)
+    return mask_at

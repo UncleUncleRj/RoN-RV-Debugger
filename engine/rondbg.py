@@ -191,12 +191,19 @@ def build_parser():
     a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a.add_argument('--city', help='build: no tile, the best spot sites finds in this city of yours (index or name)')
     a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
     a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
     a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
+    a = sub.add_parser('sites', help='where a building of yours can stand in a city (the placement check over the '
+                       'city radius), best spots first')
+    a.add_argument('type', help='the building, as options --page build names it')
+    a.add_argument('--city', help='your city: its index or part of its name (default your first city)')
+    a.add_argument('--near', type=int, nargs=2, metavar=('X', 'Y'), help='instead of a city: near this tile')
+    a.add_argument('--spots', type=int, help='how many spots (default 5)')
     a = sub.add_parser('options', help="your objects' buttons as the game shows them, by the name order use takes")
     a.add_argument('--ids', nargs='+', required=True, help='one or more building ids (each on its own), or unit ids '
                    '(one group), as units lists them')
@@ -410,11 +417,20 @@ def to_request(ns):
         return 'army', args, timeout + 60
     if c == 'can':
         return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'sites':
+        args = {'type': ns.type}
+        if ns.city is not None:
+            args['city'] = ns.city
+        if ns.near:
+            args['x'], args['y'] = ns.near
+        if ns.spots is not None:
+            args['max'] = ns.spots
+        return 'sites', args, timeout
     if c == 'options':
         return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:

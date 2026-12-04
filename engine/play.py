@@ -1246,6 +1246,94 @@ class PlayOps:
                 'buildtypes_ref': tiles.BUILDTYPES_REF, 'find_scratch': tiles.OBJECTS_VA + 0x1FC,
                 'tiles_x': w['tiles_x'], 'tiles_y': w['tiles_y'], 'who': player - 1}
 
+    def _site_world(self, g, me):
+        """(world, cities): tiles.world_info and every live city with its name, centre tile and radius (the tile
+        job's list, tiles.cities_info)."""
+        import tiles
+        from paths import string_text
+        r = tiles.Reader(g.read, g.base)
+        w = tiles.world_info(r)
+        if not w['wdata'] or not w['tmask'] or w['tiles_x'] <= 0:
+            raise RuntimeError('there is no map yet (no match is loaded)')
+        res = g.job('tile', dict(self._tile_args(w, me), tx=0, ty=0), 10000)
+        ctx = g.ctx()
+        return w, tiles.cities_info(r, res.get('cities'), lambda a: string_text(ctx, a, 60))
+
+    def _site_masks(self, g, w, box):
+        import tiles
+        return tiles.mask_box(tiles.Reader(g.read, g.base), w, *box)
+
+    @staticmethod
+    def _pick_city(own, city):
+        """Your city by its index (as tile and cities print it) or a part of its name; default your first city."""
+        if not own:
+            raise ValueError('you have no city')
+        own = sorted(own, key=lambda c: c['index'])
+        if city is None or str(city).strip() == '':
+            return own[0]
+        key = str(city).strip().lower()
+        for c in own:
+            if key.isdigit() and int(key) == c['index']:
+                return c
+        hits = [c for c in own if key in (c.get('name') or '').lower()]
+        if len(hits) == 1 or (hits and (hits[0].get('name') or '').lower() == key):
+            return hits[0]
+        raise ValueError('no city of yours %s %r (yours: %s)' % (
+            'matches' if hits else 'named', city, ', '.join('%d %s' % (c['index'], c.get('name') or '?') for c in own)))
+
+    def op_sites(self, type, city=None, x=None, y=None, max=5):
+        """Where a building of yours can stand near one of your cities (or near tile x, y): every tile in the city's
+        radius asked with the placement ghost's own check (BuildTypeData::blocked_site, one job), the free ones ranked:
+        camps and mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre.
+        On In sight unexplored tiles never pass (the check answers BLOCKED_UNSEEN for them)."""
+        import tiles
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        limit = int(max) if max else 5
+        if limit < 1:
+            raise ValueError('sites: max is 1 or more')
+        w, cities = self._site_world(g, me)
+        btype = self.build_type_index(g, type)
+        tname = self.type_name(g, btype) or str(type)
+        if x is not None and y is not None:
+            centre, radius = (int(x), int(y)), tiles.NEAR_RADIUS
+            where = 'near tile (%d, %d)' % centre
+            c = None
+        else:
+            c = self._pick_city([c for c in cities if c['who'] == me - 1], city)
+            centre, radius = (c['tx'], c['ty']), c['radius']
+            where = 'in %s (city %d, centre (%d, %d), radius %d)' % (c.get('name') or '?', c['index'], c['tx'],
+                                                                     c['ty'], radius)
+        cands = tiles.site_candidates(centre[0], centre[1], radius, (w['tiles_x'], w['tiles_y']))
+        res = g.job('sites', dict(self._tile_args(w, me), build=btype, tiles=[list(t) for t in cands]), 30000)
+        codes = res.get('codes') or []
+        free = [t for t, code in zip(cands, codes) if code == 0]
+        kind = tiles.site_kind(tname)
+        box = (centre[0] - radius - tiles.NEAR_COUNT, centre[1] - radius - tiles.NEAR_COUNT,
+               centre[0] + radius + tiles.NEAR_COUNT, centre[1] + radius + tiles.NEAR_COUNT)
+        ranked = tiles.rank_sites(free, kind, self._site_masks(g, w, box) if kind != 'centre' else (lambda i, j: 0),
+                                  centre)[:limit] if free else []
+        lines = ['%s %s: %d free spot(s) of %d tiles' % (tname, where, len(free), len(cands))]
+        if not ranked:
+            why = {}
+            for code in codes:
+                if code:
+                    why[tiles.blocked_name(code)] = why.get(tiles.blocked_name(code), 0) + 1
+            lines.append('  no room: ' + ', '.join('%s %d' % kv for kv in sorted(why.items(), key=lambda kv: -kv[1])[:4]))
+        word = {'forest': 'trees', 'mountain': 'mountain tiles'}.get(kind)
+        for s in ranked:
+            lines.append('  (%d, %d): %d from the centre%s' % (s['tile'] + (s['dist'],) + (
+                ', %d %s within %d' % (s['near'], word, tiles.NEAR_COUNT) if word else '',)))
+        if ranked:
+            lines.append('  build with: order build --type "%s" %d %d --ids CITIZENS%s' % (
+                tname, ranked[0]['tile'][0], ranked[0]['tile'][1],
+                ' (or order build --type "%s" --city %d --ids CITIZENS)' % (tname, c['index']) if c else ''))
+        return {'sites': [{'tile': list(s['tile']), 'dist': s['dist'], 'near': s['near']} for s in ranked],
+                'city': {k: c[k] for k in ('index', 'name', 'tx', 'ty', 'radius')} if c else None,
+                'free': len(free), 'tiles': len(cands), 'lines': lines}
+
     def _placement(self, g, btype, x, y, player):
         """(code, BlockIndex name) of building type btype at tile (x, y) for player (from 1): the placement ghost's
         own check (BuildTypeData::blocked_site, through the tile job). 0 = it can stand there."""
@@ -1512,7 +1600,7 @@ class PlayOps:
         return out
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
-                 queue=False, siege=False, button=None, on=False, off=False):
+                 queue=False, siege=False, button=None, on=False, off=False, city=None):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
@@ -1529,6 +1617,12 @@ class PlayOps:
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
                 'slot': slot, 'queue': queue, 'siege': siege}
         pre, stock0 = [], None
+        if str(verb or '').strip().lower() == 'build' and city is not None and x is None and y is None:
+            spot = self.op_sites(type, city=city, max=1)
+            if not spot['sites']:
+                raise ValueError('build %s: %s' % (type, '; '.join(spot['lines'])))
+            args['x'], args['y'] = spot['sites'][0]['tile']
+            pre.append('site (%d, %d) from sites (%s)' % (args['x'], args['y'], spot['lines'][0]))
         if str(verb or '').strip().lower() == 'use':
             jobs, pre = self._plan_use(g, me, args, world, button, on, off)
             if not jobs:

@@ -134,6 +134,16 @@ TOOLS = [
                     "own buildings only." + READS,
      'inputSchema': _schema({'ids': _s('Your building ids, space-separated (as units lists them).')},
                             required=['ids'])},
+    {'name': 'sites', 'op': 'sites', 'timeout': DEFAULT_TIMEOUT,
+     'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
+                    "city's radius asked with the game's own placement check, the free spots best first (camps and "
+                    "mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre), "
+                    "each with its tile. Or near a tile (x, y). order build with city (and no tile) takes the first "
+                    "spot itself." + READS,
+     'inputSchema': _schema({'type': _s('The building, as options page build names it.'),
+                             'city': _s('Your city: its index or part of its name (default your first city).'),
+                             'x': _i('Instead of a city: near this tile x.'), 'y': _i('... and tile y.'),
+                             'max': _i('How many spots.', default=5)}, required=['type'])},
     {'name': 'options', 'op': 'options', 'timeout': DEFAULT_TIMEOUT,
      'description': "The buttons the game shows for your objects, as if you had selected them, without touching the "
                     "person's selection or panel: upgrades (under your nation's own unit names), training, research, "
@@ -194,6 +204,8 @@ TOOLS = [
                              'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
                                          default=False),
                              'siege': _b('attack: a siege attack on the target.', default=False),
+                             'city': _s('build: no x, y: the best spot sites finds in this city of yours '
+                                        '(index or name).'),
                              'button': _s('use: the button, as options prints it (e.g. "upgrade Phalanx", '
                                           '"sell timber", "ability Forced March", "endless").'),
                              'on': _b('use endless: turn the endless queue on.', default=False),
