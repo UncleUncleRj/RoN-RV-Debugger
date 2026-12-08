@@ -178,6 +178,10 @@ internal sealed partial class HostServer : IAsyncDisposable
         }));
         app.MapGet("/host/events", (HttpContext http) => StreamEventsAsync(http, ctx.Events, app.Lifetime.ApplicationStopping));
         app.MapPost("/host/open", (HttpContext http) => OpenAsync(http, ctx));
+        app.MapPost("/host/foreground", () => ctx.AllowForeground()
+            ? Results.Json(new { ok = true })
+            : Results.Json(new { ok = false, error = "Windows did not let this program pass on the foreground." }));
+        app.MapPost("/host/markkey", (HttpContext http) => MarkKeyAsync(http, ctx));
 
         app.MapEngineProxy(ctx);
         app.MapAgentEndpoints(ctx, terminal);
@@ -338,6 +342,55 @@ internal sealed partial class HostServer : IAsyncDisposable
             return;
         }
         http.Response.StatusCode = StatusCodes.Status204NoContent;
+    }
+
+    /// <summary>
+    /// POST /host/markkey {"on": bool, "key"?: "Ctrl+Shift+F9", "sound"?: bool} → {"ok", "key", "error"?}: registers the
+    /// chord on the window (on) or lets it go (off). Ok false when there is no window or Windows refuses the chord; 400 with
+    /// {"ok": false, "error"} for a body that is not that shape or a key that does not parse. Key and sound default to the
+    /// last ones (at first <see cref="MarkKey.Default"/> and sound on).
+    /// </summary>
+    private static async Task MarkKeyAsync(HttpContext http, HostContext ctx)
+    {
+        if (!await ReadBodyAsync(http)) return;
+        JsonElement body = Body(http);
+        JsonElement value;
+        bool? on = null, sound = ctx.MarkKey.Sound;
+        string? key = null;
+        string? problem = null;
+        if (body.ValueKind != JsonValueKind.Object) problem = "The body must be a JSON object.";
+        else
+        {
+            if (body.TryGetProperty("on", out value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                on = value.GetBoolean();
+            else problem = "on must be true or false.";
+            if (body.TryGetProperty("key", out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind == JsonValueKind.String) key = value.GetString();
+                else problem = "key must be text such as \"Ctrl+Shift+F9\".";
+            }
+            if (body.TryGetProperty("sound", out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind is JsonValueKind.True or JsonValueKind.False) sound = value.GetBoolean();
+                else problem = "sound must be true or false.";
+            }
+        }
+        if (problem is not null || on is null)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { ok = false, error = problem });
+            return;
+        }
+        MarkKeyResult result;
+        try { result = await ctx.MarkKey.SetAsync(on.Value, key, sound.Value); }
+        catch (ArgumentException e)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { ok = false, error = e.Message });
+            return;
+        }
+        object reply = result.Error is null
+            ? new { ok = result.Ok, key = result.Key }
+            : new { ok = result.Ok, key = result.Key, error = result.Error };
+        await WriteJsonAsync(http, StatusCodes.Status200OK, reply);
     }
 
     /// <summary>GET /host/events: Server-Sent Events, one "data: {json}" per host event, until the page or the server goes.</summary>

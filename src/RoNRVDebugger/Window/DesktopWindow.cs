@@ -12,7 +12,7 @@ namespace RoNRVDebugger;
 /// The program's window: a native Win32 window whose WebView2 shows the host's page at http://127.0.0.1:&lt;port&gt;/,
 /// without WinForms or WPF. The page loads straight from the loopback server, so its streams never pass through WebView2.
 /// </summary>
-internal sealed class DesktopWindow
+internal sealed class DesktopWindow : IHotKeys
 {
     public const string ClassName = "RoNRVDebuggerWindow";
     public const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -53,6 +53,7 @@ internal sealed class DesktopWindow
     private NativePlacement placementBeforeFullScreen;
     private nint styleBeforeFullScreen;
     private DateTime lastReload = DateTime.MinValue;
+    private bool hotKeyRegistered;
 
     /// <summary>Keeps the window procedure rooted for the window's whole life.</summary>
     public DesktopWindow(HostServer server, HostContext context, Options options)
@@ -103,6 +104,7 @@ internal sealed class DesktopWindow
             CreateWindow();
             SynchronizationContext.SetSynchronizationContext(new WindowContext(this));
             context.PickFolder = PickFolderAsync;
+            context.HotKeys = this;
             Show();
             InitializeWebView();
             if (verify) VerifyWithinDeadline();
@@ -117,6 +119,7 @@ internal sealed class DesktopWindow
         finally
         {
             context.PickFolder = null;
+            context.HotKeys = null;
             SynchronizationContext.SetSynchronizationContext(null);
             if (verify) DeleteProfile();
         }
@@ -440,6 +443,43 @@ internal sealed class DesktopWindow
         return chosen.Task;
     }
 
+    /// <summary>
+    /// POST /host/markkey: RegisterHotKey for this window, on its own thread (from any thread). Null when Windows took the
+    /// chord, else its reason; the window's WM_HOTKEY then asks the engine for a mark.
+    /// </summary>
+    public Task<string?> RegisterAsync(uint mods, uint vk) => OnWindowThreadAsync<string?>(() =>
+    {
+        if (hotKeyRegistered) UnregisterHotKey(handle, MarkKeyService.HotKeyId);
+        hotKeyRegistered = RegisterHotKey(handle, MarkKeyService.HotKeyId, mods, vk);
+        return hotKeyRegistered ? null : new Win32Exception(Marshal.GetLastWin32Error()).Message;
+    }, "the window is closed");
+
+    /// <summary>Lets go of the mark key, on the window's thread.</summary>
+    public Task UnregisterAsync() => OnWindowThreadAsync<string?>(() =>
+    {
+        if (hotKeyRegistered) UnregisterHotKey(handle, MarkKeyService.HotKeyId);
+        hotKeyRegistered = false;
+        return null;
+    }, null);
+
+    /// <summary>Runs <paramref name="work"/> on the window's thread; <paramref name="whenClosed"/> when the window is gone.</summary>
+    private Task<T> OnWindowThreadAsync<T>(Func<T> work, T whenClosed)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (closed)
+        {
+            done.SetResult(whenClosed);
+            return done.Task;
+        }
+        callbacks.Enqueue((_ =>
+        {
+            try { done.TrySetResult(closed ? whenClosed : work()); }
+            catch (Exception e) { done.TrySetException(e); }
+        }, null));
+        if (!PostMessageW(handle, DispatchMessageId, 0, 0)) done.TrySetResult(whenClosed);
+        return done.Task;
+    }
+
     private void ResizeWebView()
     {
         if (controller is not null && !closed && GetClientRect(handle, out Rect rect))
@@ -492,11 +532,17 @@ internal sealed class DesktopWindow
                 SetWindowPos(window, 0, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top,
                     SwpNoZOrder | SwpNoActivate);
                 return 0;
+            case WmHotKey:
+                // Off the window's thread: the engine takes a moment to make the mark's screenshot.
+                if (wParam == MarkKeyService.HotKeyId) _ = Task.Run(context.MarkKey.PressedAsync);
+                return 0;
             case DispatchMessageId:
                 while (callbacks.TryDequeue(out var callback)) callback.Callback(callback.State);
                 return 0;
             case WmDestroy:
                 closed = true;
+                if (hotKeyRegistered) UnregisterHotKey(window, MarkKeyService.HotKeyId);
+                hotKeyRegistered = false;
                 controller?.Close();
                 PostQuitMessage(0);
                 return 0;
@@ -517,7 +563,7 @@ internal sealed class DesktopWindow
     }
 
     private const uint WmDestroy = 0x0002, WmMove = 0x0003, WmSize = 0x0005, WmSetFocus = 0x0007, WmClose = 0x0010,
-        WmGetMinMaxInfo = 0x0024, WmMoving = 0x0216, WmDpiChanged = 0x02E0;
+        WmGetMinMaxInfo = 0x0024, WmHotKey = 0x0312, WmMoving = 0x0216, WmDpiChanged = 0x02E0;
     private const uint WsOverlappedWindow = 0x00CF0000;
     private const int GwlStyle = -16, SizeMinimized = 1;
     private const int SwShowNormal = 1, SwShowMinimized = 2, SwShowMaximized = 3, SwShowNoActivate = 4, SwRestore = 9, SwShowDefault = 10;
@@ -620,6 +666,8 @@ internal sealed class DesktopWindow
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string? className, string? title);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint vk);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint window, int id);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);
