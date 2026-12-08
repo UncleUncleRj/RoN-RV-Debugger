@@ -44,6 +44,9 @@ internal sealed class HostContext
     /// <summary>&lt;home&gt;\state, the engine's RVDBG_STATE (C1).</summary>
     public string StateDir => Path.Combine(Home, "state");
 
+    /// <summary>The engine's run folders, &lt;its state&gt;\runs (engine common.runs_root): ours unless --engine-state names another.</summary>
+    public string RunsDir => Path.Combine(Engine?.StateDir ?? StateDir, "runs");
+
     /// <summary>&lt;home&gt;\logs.</summary>
     public string LogsDir => Path.Combine(Home, "logs");
 

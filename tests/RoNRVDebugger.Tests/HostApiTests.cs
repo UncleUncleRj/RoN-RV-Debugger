@@ -207,6 +207,58 @@ public sealed class HostApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_run_opens_only_a_run_folder_of_the_engine()
+    {
+        string runs = Path.Combine(host.Home, "state", "runs");
+        Assert.Equal(runs, host.Context.RunsDir);
+        string run = Directory.CreateDirectory(Path.Combine(runs, "2026-12-07-001 Zoë")).FullName;
+        Directory.CreateDirectory(Path.Combine(run, "shots"));
+        File.WriteAllText(Path.Combine(runs, "run.txt"), "x");
+        string outside = host.Dir.Folder("elsewhere");
+
+        static string Body(string path) => JsonSerializer.Serialize(new { what = "run", path });
+
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", Body(run)));
+        Assert.Equal(run, Assert.Single(host.Opened));
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", Body(run + "\\")));
+        Assert.Equal(run, host.Opened[^1]);
+
+        // A junction inside runs that leads elsewhere.
+        string junction = Path.Combine(runs, "2026-12-07-002");
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            ["/c", "mklink", "/J", junction, outside]) { CreateNoWindow = true, RedirectStandardOutput = true }))
+            mklink!.WaitForExit();
+        Assert.True(Directory.Exists(junction));
+
+        string[] refused =
+        [
+            outside,                                            // not under runs
+            runs,                                               // runs itself
+            Path.Combine(run, "shots"),                         // not a direct child
+            Path.Combine(runs, "run.txt"),                      // a file
+            Path.Combine(runs, "2026-12-07-404"),               // missing
+            Path.Combine(runs, "x", "..", Path.GetFileName(run)), // a ..-path, even one that lands inside
+            Path.Combine(runs, "..", "runs", Path.GetFileName(run)),
+            Path.Combine(runs, "..", "..", "elsewhere"),
+            "runs\\" + Path.GetFileName(run),                   // not a full path
+            junction,                                           // a junction game
+        ];
+        foreach (string path in refused)
+        {
+            using var response = await host.SendAsync(HttpMethod.Post, "/host/open", Body(path));
+            Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"{path}: {response.StatusCode}");
+            JsonElement error = TestJson.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(error.GetProperty("ok").GetBoolean());
+            Assert.False(string.IsNullOrEmpty(error.GetProperty("error").GetString()), path);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"run"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"run","path":7}"""));
+        Assert.Equal(2, host.Opened.Count);
+        Directory.Delete(junction); // the junction only, not what it leads to
+        Assert.True(Directory.Exists(outside));
+    }
+
+    [Fact]
     public async Task Static_files_are_served_without_caching()
     {
         using var script = await host.SendAsync(HttpMethod.Get, "/app.js");
