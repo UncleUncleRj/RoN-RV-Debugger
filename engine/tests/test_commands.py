@@ -74,17 +74,33 @@ class DecoderTest(unittest.TestCase):
         self.feed(group_ev([9], [0x3C], play=1))
         self.assertEqual(self.feed(cmd_ev(bytes([0x0C]))), 'stop 1 Citizen, 1 Hoplite')
 
+    def test_real_packages_decode(self):
+        # a You match, 2026-12-07 (run 003): every command but the camera and speed ones (two of each kept), as the
+        # hook sent them; the type names as the game named them in that match
+        import json
+        names = {50: 'Citizen', 62: 'Armed Merchant', 69: 'Scout', 414: 'Small City', 417: 'Farm', 435: 'Library'}
+        path = Path(__file__).resolve().parent / 'fixtures' / 'you-commands-2026-12-07.jsonl'
+        evs = [json.loads(ln) for ln in path.read_text(encoding='utf-8').splitlines() if ln.strip()]
+        lines = [self.d.feed(ev, lambda t: names.get(t, 'type %d' % t)) for ev in evs]
+        got = [ln for ln in lines if ln]
+        self.assertIn('move Scout #0 to tile 25,20', got)
+        self.assertIn('train 2 Citizen at Small City #2000', got)
+        self.assertIn('move Armed Merchant #2 to tile 17,25', got)
+        self.assertIn('build 2 Citizen Farm at tile 10,14 (queued)', got)
+        undecoded = sorted({int(ln.split()[1], 16) for ln in got if ln.startswith('command 0x')})
+        self.assertEqual(undecoded, [0x12, 0x20, 0x21, 0x49, 0x4C])
+        codes = [bytes.fromhex(ev['hex'])[0] for ev in evs]
+        quiet = sum(1 for c in codes if c in (0x00, 0x48, 0x4F))
+        self.assertEqual(len(got), len(evs) - quiet)               # every other command has its line
+
     def test_camera_is_silent(self):
         cam = bytes.fromhex('4805600f000060060000')            # live bytes, 2026-12-07
         self.assertIsNone(self.feed(cmd_ev(cam)))
         self.assertIsNone(self.feed(cmd_ev(bytes.fromhex('4805700f000060060000'))))
 
-    def test_speed_only_when_it_changes(self):
-        speed = bytes.fromhex('4f0800000000000000')             # live bytes, 2026-12-07
-        self.assertIn('process_player_speed', self.feed(cmd_ev(speed)))
-        self.assertIsNone(self.feed(cmd_ev(speed)))
-        self.assertIn('process_player_speed', self.feed(cmd_ev(bytes.fromhex('4f0400000000000000'))))
-        self.assertIn('process_player_speed', self.feed(cmd_ev(speed, play=1)))   # per sender
+    def test_player_speed_is_silent(self):
+        for h in ('4f0800000000000000', '4f0800010000010000'):  # live bytes, 2026-12-07: they flip every 8 frames
+            self.assertIsNone(self.feed(cmd_ev(bytes.fromhex(h))))
 
     def test_unknown_prints_hex(self):
         self.feed(group_ev([1, 2, 3, 4], [0x32] * 4))

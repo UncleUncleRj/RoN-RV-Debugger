@@ -41,10 +41,10 @@ UNIT_FIRST, UNIT_LAST = 0x32, 0x19D          # TypeIndex ranges (Atlas objects.h
 TECH_FIRST = 0x21F
 ATTACK_TO, REPAIR = 2, 13                    # OrderIndex
 QUEUE_SUFFIX = {0: ' (first)', 1: ' (queued)'}
-# the interface sends these by itself every few frames (seen live 2026-12-07: camera and speed about twice a second
-# of game time, the same bytes while nothing changed), so they are not commands the person gave
-SILENT = {0x48}                              # process_camera: where the person looks; no line
-ON_CHANGE = {0x4F}                           # process_player_speed: a line only when its bytes change
+# the interface sends these by itself every 8 frames (seen live 2026-12-07; player speed's bytes flip between two
+# patterns even while nothing changes), so they are not commands the person gave: no line. A speed change has its
+# own timeline line (the You hooks' 'speed').
+SILENT = {0x48, 0x4F}                        # process_camera, process_player_speed
 
 # code -> (struct format after the code byte, field names)
 LAYOUTS = {
@@ -107,7 +107,6 @@ class Decoder:
 
     def __init__(self):
         self.groups = {}             # play -> Group (None: a repeat before any group was seen)
-        self.last = {}               # (play, code) -> the bytes last sent, for ON_CHANGE
 
     def feed(self, ev, type_name):
         raw = _bytes(ev)
@@ -120,10 +119,6 @@ class Decoder:
             return None
         if code in SILENT:
             return None
-        if code in ON_CHANGE:
-            if self.last.get((play, code)) == raw:
-                return None
-            self.last[(play, code)] = raw
         group = self.groups.get(play)
         try:
             line = self._decode(code, raw, group, type_name)
