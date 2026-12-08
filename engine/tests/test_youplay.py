@@ -1,0 +1,431 @@
+import json
+import re
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import commands  # noqa: E402
+import youplay  # noqa: E402
+from framebuf import Frame  # noqa: E402
+
+TYPES = {0x32: 'Citizen', 0x3C: 'Hoplite'}
+LINE = re.compile(r'^(--:--|\d{2,}:\d{2})  +(-|\d+)  (\S+) +(.*)$')
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class FakeShots:
+    """A ShotSource: JPEG frames pushed by the test, PNGs on request."""
+    def __init__(self):
+        self.wants = []
+        self.cur = None
+        self.seq = 0
+        self.png_calls = []
+        self.png_error = None           # raised when jpeg == 0
+        self.png_timeout = False
+
+    def push(self, game_frame, size=1000):
+        self.seq += 2
+        self.cur = Frame(self.seq, 640, 360, game_frame, 0, 'jpeg', b'J' * size)
+
+    def want(self, on, rate, quality):
+        self.wants.append((on, rate, quality))
+
+    def latest(self, after=None):
+        if self.cur and self.cur.seq != after:
+            return self.cur
+        return None
+
+    def png(self, timeout_s, jpeg=0):
+        self.png_calls.append((timeout_s, jpeg))
+        if self.png_timeout:
+            raise TimeoutError('no screenshot within 5.0 s')
+        if jpeg == 0 and self.png_error:
+            raise self.png_error
+        gf = self.cur.game_frame if self.cur else 0
+        return Frame(99, 1920, 1080, gf, 0, 'jpeg' if jpeg else 'png', b'P' * 5000)
+
+
+class RecorderTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='youplay-'))
+        self.run = self.tmp / 'runs' / '2026-12-07-001'
+        self.run.mkdir(parents=True)
+        (self.run / 'run.json').write_text(json.dumps({'pid': 1, 'ended': '2026-12-07 10:00:00'}), encoding='utf-8')
+        self.game = self.tmp / 'game'
+        (self.game / 'plugins' / 'RON Revived' / 'crash').mkdir(parents=True)
+        self.clock = Clock()
+        self.shots = FakeShots()
+        self.said = []
+        self.status = None
+
+    def tearDown(self):
+        rec = getattr(self, 'rec', None)
+        if rec is not None and rec.ended is None:
+            rec.finish('test over')
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def make(self, **kw):
+        args = dict(clock=self.clock, shots=self.shots, say=self.said.append, decoder=commands.Decoder(),
+                    type_name=lambda t: TYPES.get(t, 'type %d' % t),
+                    plugin_logs=youplay.default_plugin_logs(self.game), crash_dir=youplay.crash_dir(self.game),
+                    status_line=lambda: self.status, background=False)
+        args.update(kw)
+        self.rec = youplay.Recorder(self.run, **args)
+        self.rec.start('Random Land Map, Small, 2 players: Greeks (you), Romans (computer)')
+        return self.rec
+
+    def you(self, kind, frame, **kw):
+        ev = {'type': 'you', 'kind': kind, 'frame': frame, 't': self.clock.t}
+        ev.update(kw)
+        self.rec.on_event(ev)
+
+    def lines(self):
+        p = self.run / 'timeline.txt'
+        return p.read_text(encoding='utf-8').splitlines() if p.exists() else []
+
+    def kinds(self, kind):
+        return [ln for ln in self.lines() if LINE.match(ln) and LINE.match(ln).group(3) == kind]
+
+    def shot_files(self):
+        d = self.run / 'shots'
+        return sorted(p.name for p in d.iterdir() if p.is_file()) if d.exists() else []
+
+    def frames_tick(self, frame, dt=1.0):
+        """Time passes: the game draws a new frame and the second's tick runs."""
+        self.clock.t += dt
+        self.shots.push(frame)
+        self.rec.tick()
+
+    # -- the timeline ------------------------------------------------------------------------------------------------
+    def test_timeline_format(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.you('pause', 150, on=True)
+        self.you('pause', 9000, on=False)
+        raw = (self.run / 'timeline.txt').read_bytes()
+        self.assertIn(b'\r\n', raw)
+        rows = [LINE.match(ln) for ln in self.lines()]
+        self.assertTrue(all(rows), self.lines())
+        by_kind = {r.group(3): r for r in rows}
+        self.assertEqual(by_kind['match'].group(1, 2), ('00:00', '0'))
+        pauses = [r for r in rows if r.group(3) == 'pause']
+        self.assertEqual(pauses[0].group(1, 2), ('00:10', '150'))
+        self.assertEqual(pauses[1].group(1, 2), ('10:00', '9000'))
+        self.assertEqual(self.lines()[2].split(None, 3)[2], 'match')
+
+    def test_cmd_lines_from_decoder(self):
+        self.make()
+        self.you('match', 0, on=True)
+        g = bytes([0, 2, 0]) + struct.pack('<hh', 5, 6)
+        self.you('cmd', 30, play=0, len=len(g), hex=g.hex(), group={'who': 0, 'ids': [5, 6], 'types': [0x32, 0x32]})
+        m = struct.pack('<Biiii', 7, 41 * 192 + 96, 77 * 192 + 96, 0, 0) + struct.pack('<bbbbb', 1, 2, -1, -1, 0)
+        self.you('cmd', 31, play=0, len=len(m), hex=m.hex())
+        cmds = self.kinds('cmd')
+        self.assertEqual(len(cmds), 1)
+        self.assertTrue(cmds[0].endswith('move 2 Citizen to tile 41,77'), cmds[0])
+
+    # -- triggers ----------------------------------------------------------------------------------------------------
+    def test_error_levels_trigger(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (10, 20, 30):
+            self.frames_tick(f, 0.25)
+        self.you('error', 40, level=1, text='Safe to Ignore: PROBABLY a warning', caller=0x401000)
+        self.assertEqual(self.shot_files(), [])
+        self.assertEqual(len(self.kinds('warning')), 1)
+        self.you('error', 41, level=2, text='Something broke', caller=0x401000)
+        self.assertEqual(self.shot_files(), ['41-error.png'])
+        before = sorted((self.run / 'shots' / '41-error-before').iterdir())
+        self.assertEqual([p.name for p in before], ['01.jpg', '02.jpg', '03.jpg'])
+        err = self.kinds('error')[0]
+        self.assertIn('shots\\41-error', err)
+        self.clock.t += 3
+        self.you('error', 90, level=3, text='Fatal thing', caller=0x401000)
+        self.assertEqual(self.shot_files(), ['41-error.png', '90-error.png'])
+        self.assertEqual(len(self.kinds('shot')), 2)
+
+    def test_msgbox_logged_no_shot(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.you('msgbox', 5, caption='Rise of Nations', text='Something to say')
+        self.assertEqual(len(self.kinds('msgbox')), 1)
+        self.assertIn('Something to say', self.kinds('msgbox')[0])
+        self.assertEqual(self.shot_files(), [])
+        self.assertEqual(self.shots.png_calls, [])
+
+    def test_repeat_collapses_and_throttles(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for i in range(60):                          # 4 s of an error every frame
+            self.clock.t += 1 / 15
+            self.you('error', 100 + i, level=2, text='Bad thing 7', caller=0)
+        self.assertLessEqual(len(self.lines()), 10, self.lines())
+        self.assertEqual(len(self.shot_files()), 1)          # same text (digits stripped): once per 30 s
+        self.you('pause', 200, on=True)                      # a different line ends the fold
+        folded = [ln for ln in self.lines() if re.search(r'\(x\d+\)$', ln)]
+        self.assertTrue(folded, self.lines())
+        self.clock.t += 31
+        self.you('error', 700, level=2, text='Bad thing 7', caller=0)
+        self.assertEqual(len(self.shot_files()), 2)
+        self.clock.t += 0.5                                  # any trigger: once per 2 s
+        self.you('error', 701, level=2, text='Other trouble', caller=0)
+        self.assertEqual(len(self.shot_files()), 2)
+        self.clock.t += 2
+        self.you('error', 740, level=2, text='Other trouble', caller=0)
+        self.assertEqual(len(self.shot_files()), 3)
+
+    def test_cap_stops_shots(self):
+        rec = self.make()
+        rec.max_shots = 2
+        self.you('match', 0, on=True)
+        for i in range(4):
+            self.clock.t += 40
+            self.you('error', 100 * (i + 1), level=2, text='Error kind %s' % 'abcd'[i], caller=0)
+        self.assertEqual(len(self.shot_files()), 2)
+        skipped = [ln for ln in self.kinds('shot') if ln.endswith('shot skipped (limit)')]
+        self.assertEqual(len(skipped), 2)
+        rec.max_shots = 100
+        rec.max_bytes = 1                                    # the bytes cap too
+        self.clock.t += 40
+        self.you('error', 900, level=2, text='Error kind e', caller=0)
+        self.assertEqual(len(self.shot_files()), 2)
+
+    def test_mark_exempt_from_throttle_not_cap(self):
+        rec = self.make()
+        rec.max_shots = 3
+        self.you('match', 0, on=True)
+        self.you('error', 10, level=2, text='Boom', caller=0)
+        rec.mark('key')
+        self.clock.t += 0.2
+        rec.mark('button')
+        self.assertEqual(len(self.shot_files()), 3)
+        self.assertEqual(len(self.kinds('mark')), 2)
+        self.assertIn('marked by you', self.kinds('mark')[0])
+        self.clock.t += 0.2
+        rec.mark('key')
+        self.assertEqual(len(self.shot_files()), 3)
+        self.assertTrue(self.kinds('shot')[-1].endswith('shot skipped (limit)'))
+
+    def test_plugin_log_growth_and_trigger(self):
+        log = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'
+        log.write_bytes(b'old line before the run\r\n')
+        self.make()
+        self.you('match', 0, on=True)
+        with open(log, 'ab') as f:
+            f.write(b'camera ready\r\n[hooks] ERROR: signature mismatch at 0x123\r\npartial')
+        self.frames_tick(15)
+        plug = self.kinds('plugin')
+        self.assertEqual(len(plug), 1)
+        self.assertIn('ron_camera.log: [hooks] ERROR: signature mismatch', plug[0])
+        self.assertEqual(len(self.shot_files()), 1)
+        self.assertTrue(self.shot_files()[0].endswith('-plugin.png'))
+        loader = self.game / 'plugins' / 'loader.log'
+        loader.write_bytes(b'loader: plugin load failed\r\n')     # a log that appears during the run
+        crash = self.game / 'plugins' / 'RON Revived' / 'crash' / 'crash-1.txt'
+        crash.write_text('stack', encoding='utf-8')
+        self.clock.t += 5
+        self.rec.finish('game closed')
+        grown = (self.run / 'plugins' / 'ron_camera.log').read_bytes()
+        self.assertEqual(grown, b'camera ready\r\n[hooks] ERROR: signature mismatch at 0x123\r\npartial')
+        self.assertEqual((self.run / 'plugins' / 'loader.log').read_bytes(), b'loader: plugin load failed\r\n')
+        self.assertTrue((self.run / 'plugins' / 'crash' / 'crash-1.txt').exists())
+        self.assertEqual(len(self.kinds('plugin')), 2)
+
+    def test_no_freeze_while_inactive_or_paused(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('active', 15, on=False)
+        for _ in range(120):                         # two minutes away: no frames drawn
+            self.clock.t += 1
+            self.rec.tick()
+        self.you('draw-gap', 15, ms=90000)
+        self.you('active', 1800, on=True)
+        self.frames_tick(1815)
+        self.you('pause', 1815, on=True)
+        for _ in range(60):
+            self.clock.t += 1
+            self.rec.tick()
+        self.you('pause', 1815, on=False)
+        self.frames_tick(1830)
+        self.assertEqual(self.shot_files(), [])
+        self.assertFalse((self.run / 'shots').exists() and any((self.run / 'shots').iterdir()))
+        self.assertEqual(self.kinds('error'), [])
+        self.assertEqual(self.kinds('hitch'), [])
+        self.assertEqual(len(self.kinds('focus')), 2)
+
+    def test_freeze_triggers_ring_only(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (15, 30, 45, 60):
+            self.frames_tick(f, 0.25)
+        for _ in range(4):                           # no new frame for 4 s: not yet
+            self.clock.t += 1
+            self.rec.tick()
+        self.assertEqual(self.kinds('error'), [])
+        for _ in range(3):
+            self.clock.t += 1
+            self.rec.tick()
+        errs = self.kinds('error')
+        self.assertEqual(len(errs), 1)
+        self.assertIn('freeze', errs[0])
+        self.assertEqual(self.shots.png_calls, [])
+        before = self.run / 'shots' / '60-freeze-before'
+        self.assertTrue(before.is_dir())
+        self.assertGreaterEqual(len(list(before.iterdir())), 1)
+        for _ in range(10):                          # one freeze, one trigger
+            self.clock.t += 1
+            self.rec.tick()
+        self.assertEqual(len(self.kinds('error')), 1)
+
+    def test_crash_saves_ring(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (15, 30):
+            self.frames_tick(f, 0.25)
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': 'access violation',
+                           't': self.clock.t})
+        self.assertEqual(self.shots.png_calls, [])
+        before = self.run / 'shots' / '30-crash-before'
+        self.assertEqual(sorted(p.name for p in before.iterdir()), ['01.jpg', '02.jpg'])
+        self.assertTrue(any('crash' in ln for ln in self.kinds('error')))
+        self.assertTrue(any('ended' in ln for ln in self.kinds('match')))
+
+    def test_shot_falls_back_to_jpeg(self):
+        self.shots.png_error = RuntimeError('screenshot failed: the frame did not fit its 8 MiB slot (0x00000000)')
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.rec.mark()
+        self.assertEqual(self.shots.png_calls, [(5.0, 0), (5.0, 90)])
+        self.assertEqual(self.shot_files(), ['15-mark.jpg'])
+        self.assertIn('15-mark.jpg', self.kinds('shot')[0])
+
+    def test_status_line_every_60s_game_time(self):
+        self.status = 'food 200 (+60/min), pop 10/40, Classical Age, score 120'
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(899, 70)
+        self.assertEqual(self.kinds('status'), [])
+        self.frames_tick(900, 1)
+        self.assertEqual(len(self.kinds('status')), 1)
+        self.assertIn('pop 10/40', self.kinds('status')[0])
+        self.frames_tick(1800, 10)                   # 60 s of game time, but only 10 s of wall time
+        self.assertEqual(len(self.kinds('status')), 1)
+        self.frames_tick(1815, 51)
+        self.assertEqual(len(self.kinds('status')), 2)
+        self.status = None                           # outside a match the daemon answers None
+        self.frames_tick(3000, 61)
+        self.assertEqual(len(self.kinds('status')), 2)
+
+    # -- the end -----------------------------------------------------------------------------------------------------
+    def test_finish_without_match(self):
+        self.make()
+        path = self.rec.finish('game closed')
+        self.assertEqual(path, self.run / 'summary.txt')
+        text = path.read_text(encoding='utf-8')
+        self.assertIn('no match played', text)
+        self.assertIn('Random Land Map', text)
+        self.assertIn('game closed', text)
+        self.assertEqual(self.said, ["The person's game ended (game closed); logs in %s; read summary.txt first; "
+                                     "review only when the person asks." % self.run])
+        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+        self.assertEqual((info['player'], info['recording'], info['how_ended']), ('you', True, 'game closed'))
+        self.assertEqual(info['pid'], 1)
+        self.assertEqual(self.rec.card()['ended'], 'game closed')
+
+    def test_finish_is_idempotent(self):
+        self.make()
+        self.you('match', 0, on=True)
+        a = self.rec.finish('End pressed')
+        n = len(self.lines())
+        b = self.rec.finish('game exited: process-terminated')
+        self.assertEqual(a, b)
+        self.assertEqual(len(self.said), 1)
+        self.assertIn('End pressed', self.said[0])
+        self.assertEqual(len(self.lines()), n)
+        self.you('error', 50, level=2, text='after the end', caller=0)
+        self.assertEqual(len(self.lines()), n)
+
+    def test_summary_lists_shots_with_lines(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 20, level=2, text='Unit lost its path', caller=0)
+        self.clock.t += 5
+        self.frames_tick(80)
+        self.rec.mark()
+        self.you('match', 300, on=False)
+        card = self.rec.card()
+        self.assertEqual((card['shots'], card['warnings'], card['ended']), (2, 1, None))
+        self.assertIn('marked by you', card['last'])
+        text = self.rec.finish('game closed').read_text(encoding='utf-8')
+        self.assertIn('shots\\20-error.png', text)
+        self.assertIn('Unit lost its path', text)
+        self.assertIn('shots\\80-mark.png', text)
+        self.assertIn('matches: 1', text.lower())
+        self.assertRegex(text, r'error\s+1')
+
+
+    def test_background_worker_and_sampler(self):
+        self.make(background=True)
+        self.you('match', 0, on=True)
+        self.shots.push(15)
+        import time as _t
+        end = _t.time() + 2
+        while not self.rec.ring.snapshot() and _t.time() < end:
+            _t.sleep(0.05)
+        self.assertTrue(self.rec.ring.snapshot())            # the 250 ms sampler filled the ring
+        self.rec.mark()
+        self.rec.finish('End pressed')                       # waits for the shot worker
+        self.assertIn('15-mark.png', self.shot_files())
+        self.assertTrue((self.run / 'shots' / '15-mark-before' / '01.jpg').exists())
+        self.assertFalse(self.rec._worker.is_alive())
+
+
+class AdapterTest(unittest.TestCase):
+    def test_default_paths(self):
+        g = Path('C:/Game')
+        logs = youplay.default_plugin_logs(g)
+        self.assertEqual(logs, {'ron_camera.log': g / 'plugins' / 'RON Revived' / 'ron_camera.log',
+                                'loader.log': g / 'plugins' / 'loader.log'})
+        self.assertEqual(youplay.crash_dir(g), g / 'plugins' / 'RON Revived' / 'crash')
+
+    def test_reader_shots_over_a_frame_reader(self):
+        import uuid
+        from framebuf import FrameReader, FrameWriter
+        name = 'Local\\rondbg-test-' + uuid.uuid4().hex
+        w = FrameWriter(name)
+        r = FrameReader(name=name)
+        try:
+            s = youplay.reader_shots(r)
+            s.want(True, 4, 60)
+            self.assertEqual((r.get('wanted'), r.get('rate'), r.get('quality')), (1, 4, 60))
+            self.assertIsNone(s.latest(None))
+            w.write_jpeg(b'abc', 10, 10, 77)
+            f = s.latest(None)
+            self.assertEqual((f.game_frame, f.data), (77, b'abc'))
+            self.assertIsNone(s.latest(f.seq))
+            none = youplay.reader_shots(lambda: None)
+            self.assertIsNone(none.latest(None))
+            with self.assertRaises(TimeoutError):
+                none.png(0.1)
+        finally:
+            r.close()
+            w.close()
+
+
+if __name__ == '__main__':
+    unittest.main()
