@@ -133,8 +133,11 @@ TOOLS = [
     {'name': 'mark', 'op': 'mark', 'timeout': DEFAULT_TIMEOUT,
      'description': 'While a game runs (every start is recorded, whoever plays): mark this moment in its session, a '
                     'screenshot with the frames before it and a line in the timeline. Use it when the person asks '
-                    'you to note something; in their own game (You play) never act.',
-     'inputSchema': _schema()},
+                    'you to note something; in their own game (You play) never act. severe=true: the severe mark, '
+                    'only when the person asks for it: an incident folder of its own with a dump, and a SEVERE '
+                    'PROBLEM message to you (rules/incident.md).',
+     'inputSchema': _schema({'severe': _b('The severe mark: an incident folder with a dump, not just a shot.',
+                                          default=False)})},
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
                     'positions, ids and how many are hurt; for you also your buildings (type, id, tile, queue '

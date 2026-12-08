@@ -660,6 +660,18 @@ class Recorder:
                 self._severe('freeze', 'freeze: no new frame for %d s while the match plays' % FREEZE_S, None,
                              ring_only=True)
         self._check_revived()
+        self._check_guesses()
+
+    def _check_guesses(self):
+        """An incident whose guess.md the agent has written since incident.txt was last written: rewrite it, so its
+        guess line says written (docs/debug-sessions.md "The agent's guess")."""
+        with self.book.lock:
+            new = [i for i in self.book.incidents if not i.guess_seen and i.guess_written()]
+            for inc in new:
+                try:
+                    inc.write_incident_txt()
+                except OSError as e:
+                    self._write('note', '%s\\incident.txt not written: %s' % (inc.folder, one_line(e, 160)))
 
     def _status(self, now):
         if not self.match or self.status_line is None or self.frame is None:

@@ -47,7 +47,9 @@ class Inbox:
     def post(self, text, kind='say', frame=None, extra=None):
         """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
         sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
-        chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer)."""
+        chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer);
+        severe (the engine's line about a severe problem's incident, Daemon._tell_severe: wakes the agent, asks no
+        answer; the agent writes its guess into the incident folder)."""
         text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
@@ -162,6 +164,9 @@ def message_lines(msgs):
         if m['kind'] == 'chat':
             from gametext import chat_text
             out.append(chat_text(m))
+            continue
+        if m['kind'] == 'severe':       # the line as the engine wrote it: SEVERE PROBLEM #n: ...
+            out.append(m['text'])
             continue
         when = game_time(m.get('frame'))
         head = {'say': 'MESSAGE FROM THE USER', 'end': 'THE USER ENDED THE GAME',

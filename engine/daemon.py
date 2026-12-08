@@ -65,6 +65,7 @@ DUMP_RPC_S = 2.0
 CRASH_REPLY_S = 10.0
 DUMP_FRAMES = 48
 TIMELINE_TAIL = 20
+SEVERE_TEXT = 300            # the problem's text in the agent's SEVERE PROBLEM line, at most (the folder must fit)
 
 
 def you_start_text(what, run, recording):
@@ -1637,10 +1638,13 @@ class Daemon(PlayOps):
         return {'started': which}
 
     # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
-    def op_mark(self, via=None):
+    def op_mark(self, via=None, severe=False):
         """Mark this moment of the recorded game, whoever plays it (the mark key, the You card's Mark now, or the
         agent): a screenshot with the frames before it and a "marked" line in the timeline (not limited by the
-        throttle, only by the cap). via 'key': the app's mark key (believed from the person's own sources only)."""
+        throttle, only by the cap). via 'key': the app's mark key (believed from the person's own sources only).
+        severe: the severe mark (the severe mark key, Severe mark in the window, or the agent's tool when the person
+        asks): an incident folder of its own, always new, with its dump and the agent's message
+        (docs/debug-sessions.md "Severe problems")."""
         rec = self.recorder
         if rec is None or rec.card().get('ended'):
             raise RuntimeError('no game is being recorded')
@@ -1648,13 +1652,16 @@ class Daemon(PlayOps):
             source = 'key' if via == 'key' or self.source == 'host' else 'button'
         else:
             source = 'agent'
-        got = rec.mark(source)
-        lines = ['marked (%s)' % {'key': 'the mark key', 'button': 'Mark now'}.get(source, 'by the agent')]
+        severe = bool(severe)
+        got = rec.mark(source, severe=True) if severe else rec.mark(source)
+        lines = ['%s (%s)' % ('severe mark' if severe else 'marked',
+                              {'key': 'the %smark key' % ('severe ' if severe else ''),
+                               'button': 'Severe mark' if severe else 'Mark now'}.get(source, 'by the agent'))]
         if isinstance(got, str) and got:
             lines.append(got)
         elif isinstance(got, dict) and got.get('lines'):
             lines += list(got['lines'])
-        return {'mark': source, 'lines': lines}
+        return {'mark': source, 'severe': severe, 'lines': lines}
 
     def _on_you(self, g, ev):
         """Game.on_you: a message of game g for the session's Recorder (every start, whoever plays); kept until the
@@ -2103,7 +2110,31 @@ class Daemon(PlayOps):
                 pass
 
     def _tell_severe(self, inc):
-        """The agent's message about a severe problem: not built yet."""
+        """The agent's message about a severe problem (docs/debug-sessions.md "The agent's guess"), after the
+        incident's files and dump: one inbox line of kind severe, which wakes inbox --wait and asks no answer. Past
+        the session's cap (may_dump 'limit') the agent is not messaged; incident.txt says so. A dump this incident
+        wrote itself is not a cap reached (the cap counts the dumps made before)."""
+        try:
+            limit = inc.book.may_dump(inc) == 'limit' and not str(inc.files.get('game.dmp', '')).startswith('written')
+        except Exception:
+            limit = False
+        if limit:
+            with inc.book.lock:
+                inc.guess_note = 'limit'
+                try:
+                    inc.write_incident_txt()
+                except OSError as e:
+                    _log('severe: %s\\incident.txt not written: %s' % (inc.folder, e))
+            return
+        what = ' '.join(str(inc.text or '').split())
+        if len(what) > SEVERE_TEXT:
+            what = what[:SEVERE_TEXT - 3] + '...'
+        text = 'SEVERE PROBLEM #%d: %s: %s at %s; folder %s; write your guess to guess.md there' % (
+            inc.n, inc.kind, what, inc.game_time or '--:--', inc.path)
+        try:
+            self.inbox.post(text, kind='severe', frame=inc.frame)
+        except Exception as e:
+            _log('severe: the agent was not told about %s: %s: %s' % (inc.folder, type(e).__name__, e))
 
     def _you_say(self, text):
         """The Recorder's line for the agent (the game ended, where the logs are)."""

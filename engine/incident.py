@@ -56,6 +56,9 @@ class Incident:
         # a severe Error::report's own stack, taken by agent.js at the report (before its box is answered and the
         # thread moves on): {thread_id, level, text, frames, regs}; the dump's first section (dumptext.compose)
         self.report_stack = None
+        # why the agent is not asked for a guess ('limit': past the session's cap, Daemon._tell_severe), or None
+        self.guess_note = None
+        self.guess_seen = False             # guess.md was there when incident.txt was last written
 
     @property
     def book(self):
@@ -79,12 +82,19 @@ class Incident:
               'Who played: %s' % PLAYERS.get(self._book.player, self._book.player or 'not known'),
               'This problem: %s' % ('seen once' if self.seen == 1 else
                                     'seen %d times, last at %s' % (self.seen, self.last or '--:--')),
-              'Guess: %s' % ('written (guess.md)' if self.guess_written() else
-                             'no agent guess yet (the agent writes guess.md here)'),
+              'Guess: %s' % self._guess_state(),
               '', 'Files (read this file first, then dump.txt and match-log.txt):']
         width = max(len(f) for f in self.files)
         L += ['  %-*s  %s' % (width, f, s) for f, s in self.files.items()]
         return L
+
+    def _guess_state(self):
+        self.guess_seen = self.guess_written()
+        if self.guess_seen:
+            return 'written (guess.md)'
+        if self.guess_note:
+            return 'no agent guess (%s)' % self.guess_note
+        return 'no agent guess yet (the agent writes guess.md here)'
 
     def write_incident_txt(self):
         """incident.txt, written whole each time (a part file, then replaced)."""

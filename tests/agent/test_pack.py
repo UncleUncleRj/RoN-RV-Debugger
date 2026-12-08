@@ -29,7 +29,7 @@ SAMPLE = {
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'sonnet', 'ron-eyes': 'haiku'}
-RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md')   # read on demand, named in CLAUDE.md's "Read when" table
+RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md', 'rules/incident.md')   # read on demand, named in CLAUDE.md's "Read when" table
 OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
@@ -39,6 +39,8 @@ SESSION_TEMPLATES = ('session-settings.json.tmpl', 'kickstart.txt', 'resume.txt'
 # The You play runs (engine: state_path('runs')) under the host's default home, read-only; home-relative, so no
 # placeholder: a --home elsewhere is not covered and prompts.
 RUNS_RULE = 'Read(~/AppData/Local/RoN-RV-Debugger/state/runs/**)'
+# ... except the agent's guess in an incident folder (docs/debug-sessions.md "The agent's guess"): that one file only
+GUESS_RULE = 'Write(~/AppData/Local/RoN-RV-Debugger/state/runs/*/incidents/*/guess.md)'
 ALLOW = ('mcp__rvdbg__*', 'Bash(./rvdbg.cmd *)', 'PowerShell(./rvdbg.cmd *)', 'PowerShell(.\\rvdbg.cmd *)',
          'Read(./**)', RUNS_RULE, 'Glob', 'Grep', 'Edit(./ronplay.md)', 'Edit(./reports/**)', 'Write(./reports/**)')
 RESUME = ('The program restarted this session: check `status`, re-arm `inbox --wait 3600` in the background, '
@@ -295,12 +297,13 @@ class PackTest(unittest.TestCase):
         self.assertEqual(hook['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\rondbg.py', 'agent-event', '--stdin'])
 
     def test_runs_folder_read_only(self):
-        """The agent reads a You play run without a prompt, and nothing may change it."""
+        """The agent reads a run without a prompt, and nothing may change it but its guess.md in an incident folder."""
         for data in (json.loads(read(AGENT / '.claude' / 'settings.json')),
                      json.loads(render(read(TEMPLATES / 'session-settings.json.tmpl'), SAMPLE, json_escape=True))):
             allow = data['permissions']['allow']
             self.assertIn(RUNS_RULE, allow)
-            self.assertEqual([r for r in allow if 'runs' in r and not r.startswith('Read(')], [])
+            self.assertIn(GUESS_RULE, allow)
+            self.assertEqual([r for r in allow if 'runs' in r and not r.startswith('Read(') and r != GUESS_RULE], [])
         # The rule's path is the host's default home + state + the engine's runs folder.
         src = ROOT / 'src' / 'RoNRVDebugger'
         self.assertIn('Path.Combine(local, "RoN-RV-Debugger")', read(src / 'App' / 'Options.cs'))

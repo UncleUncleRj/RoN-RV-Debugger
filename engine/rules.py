@@ -202,6 +202,7 @@ YOU_ALLOWED = frozenset((
     # the documentation
     'atlas', 'sym', 'members', 'find_class',
     # the session
+    # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
     'status', 'wait', 'view', 'agent_event', 'mark'))
 
 

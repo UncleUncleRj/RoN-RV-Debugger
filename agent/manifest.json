@@ -5,6 +5,7 @@
     "rules/play.md",
     "rules/report.md",
     "rules/review.md",
+    "rules/incident.md",
     "ronkeys.md",
     "revived.md",
     ".claude/settings.json",
