@@ -1410,6 +1410,29 @@ rpc.exports = {
     return readModList(va(manager), L);
   },
 
+  // An incident's dump (dumptext.py): every thread's registers and fuzzy stack (eip first, then the return
+  // addresses), the game thread marked, and the modules; the RPC's own thread left out (Frida's are cloaked).
+  threads(maxFrames) {
+    const max = maxFrames || 48;
+    const me = Process.getCurrentThreadId();
+    const out = [];
+    for (const t of Process.enumerateThreads()) {
+      if (t.id === me) continue;
+      const c = t.context;
+      const regs = {};
+      for (const r of ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'eip', 'esp', 'ebp']) regs[r] = c[r].toUInt32();
+      let frames = [regs.eip];
+      try {
+        frames = frames.concat(Thread.backtrace(c, {backtracer: Backtracer.FUZZY, limit: max - 1})
+          .map((a) => a.toUInt32()));
+      } catch (e) { /* eip only */ }
+      out.push({id: t.id, main: t.id === st.mainTid, pc: regs.eip, sp: regs.esp, regs: regs, frames: frames});
+    }
+    const modules = Process.enumerateModules().map((m) => ({name: m.name, base: m.base.toUInt32(), size: m.size,
+                                                             path: m.path}));
+    return {threads: out, modules: modules};
+  },
+
   watch(id, addr, len, kind, n) {
     if ([1, 2, 4].indexOf(len) < 0) throw new Error('watch length must be 1, 2 or 4');
     if (addr % len) throw new Error('a watchpoint of ' + len + ' bytes needs an address aligned to ' + len);

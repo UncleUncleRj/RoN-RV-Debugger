@@ -58,6 +58,11 @@ YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample,
 YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder's feed may take to empty
 YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
 _EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
+# an incident's small dump (docs/debug-sessions.md "The memory dump"): the game's threads() answer and the status
+# line, each at most DUMP_RPC_S (else the threads are read from outside)
+DUMP_RPC_S = 2.0
+DUMP_FRAMES = 48
+TIMELINE_TAIL = 20
 
 
 def you_start_text(what, run, recording):
@@ -129,6 +134,8 @@ class Daemon(PlayOps):
         self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
+        self._companions = None     # the companion DLLs' maps for dumps (_companion_maps), loaded at the first dump
+        self._companions_lock = threading.Lock()
         # You play (docs/you-play.md): who plays the game the last start started, whether the game is recorded
         # (every start, docs/debug-sessions.md), whether it was a Main Menu start (the agent's Play switch is locked
         # on LMH at the menus), and the session's Recorder (youplay.Recorder, every start whoever plays; kept after
@@ -1764,10 +1771,146 @@ class Daemon(PlayOps):
         self._dump(inc, crash)
         self._tell_severe(inc)
 
+    # -- the small dump (docs/debug-sessions.md "The memory dump") ----------------------------------------------------
     def _dump(self, inc, crash=None):
-        """The incident's small dump (dump.txt, game.dmp): not built yet; incident.txt says so."""
-        inc.files['dump.txt'] = inc.files['game.dmp'] = 'not made (not built yet)'
-        inc.write_incident_txt()
+        """The incident's small dump: game.dmp (dumpwriter: the threads, their stacks and what they point at, the
+        modules, the objects dump.txt names) and dump.txt (dumptext: the agent's view). crash: {thread_id,
+        exception_ptrs} of a crash the filter caught (the faulting thread waits). The game's threads() answer is
+        waited for DUMP_RPC_S; without it the threads are read from outside (eip only). The same in the multiplayer
+        debug mode: the dump is small, the game held well under a second. incident.txt says what was made."""
+        try:
+            txt, dmp = self._dump_files(inc, crash)
+        except Exception as e:
+            _log('dump: %s: %s' % (type(e).__name__, e))
+            txt = dmp = 'not made: %s: %s' % (type(e).__name__, str(e)[:160])
+        with inc.book.lock:
+            inc.files['dump.txt'], inc.files['game.dmp'] = txt, dmp
+            try:
+                inc.write_incident_txt()
+            except OSError as e:
+                _log('dump: %s\\incident.txt not written: %s' % (inc.folder, e))
+
+    def _dump_files(self, inc, crash):
+        import dumptext
+        import dumpwriter
+        g = self.game
+        pid = getattr(g, 'pid', None)
+        if not pid or not winproc.alive(pid):
+            return ('not made (the game had ended)',) * 2
+        why = inc.book.may_dump(inc)
+        note = None
+        try:
+            got = self._within(lambda: g.rpc.threads(DUMP_FRAMES), DUMP_RPC_S)
+            threads, modules = list(got.get('threads') or []), list(got.get('modules') or [])
+        except Exception as e:
+            how = 'did not answer in %g s' % DUMP_RPC_S if isinstance(e, TimeoutError) else \
+                'could not list its threads (%s: %s)' % (type(e).__name__, str(e)[:120])
+            note = ('the game %s: the threads were read from outside (Wow64GetThreadContext); each thread\'s frames '
+                    'are its eip only' % how)
+            try:
+                threads, modules = dumpwriter.native_threads(pid), dumpwriter.native_modules(pid)
+            except OSError as e2:
+                threads, modules = [], []
+                note += '; that failed too (%s)' % e2
+        namer = dumptext.Namer(self.sym, self._companion_maps(), modules)
+        status = None
+        try:
+            status = self._within(self._you_status_line, DUMP_RPC_S)
+        except Exception:
+            pass
+        exception = None
+        with dumpwriter.Reader(pid) as read:
+            if crash:
+                exception = self._crash_exception(crash, read, threads, namer)
+            objects, regions = dumptext.find_objects(threads, read, namer)
+        if why:
+            dmp = 'skipped (%s)' % why
+        else:
+            notes = []
+            try:
+                n = dumpwriter.write(pid, inc.path / 'game.dmp', extra=regions, notes=notes,
+                                     crash={'thread_id': crash['thread_id'], 'exception_ptrs': crash['exception_ptrs']}
+                                     if crash and crash.get('exception_ptrs') else None)
+                inc.book.add_dump_bytes(n)
+                dmp = 'written, small minidump, %.1f MB%s' % (n / 2 ** 20, ''.join('; ' + x for x in notes))
+            except OSError as e:
+                dmp = 'not made: %s' % e
+        state = ([status] if status else ['status: not read (no match playing, or the game did not answer)'])
+        state += ['', 'The timeline\'s last %d lines:' % TIMELINE_TAIL] + \
+            ['  ' + ln for ln in self._timeline_tail(inc.book.run)]
+        text = dumptext.compose(exception=exception, threads=threads, modules=modules, namer=namer,
+                                state_lines=state, objects=objects, note=note)
+        part = inc.path / 'dump.txt.part'
+        part.write_bytes(text.encode('utf-8'))
+        os.replace(part, inc.path / 'dump.txt')
+        return ('written%s' % (' (threads read from outside, eip only)' if note else ''), dmp)
+
+    @staticmethod
+    def _crash_exception(crash, read, threads, namer):
+        """The crash's exception for dump.txt, read from the game's EXCEPTION_POINTERS; the faulting thread's entry in
+        threads gets the fault's registers and stack (it now waits inside the filter)."""
+        import dumptext
+        import dumpwriter
+        tid = crash.get('thread_id')
+        try:
+            e = dumpwriter.exception32(read, int(crash['exception_ptrs']))
+        except (OSError, KeyError, TypeError, ValueError):
+            return {'thread_id': tid, 'code': crash.get('code'), 'address': crash.get('address')}
+        regs = e['regs']
+        entry = {'id': tid, 'pc': regs['eip'], 'sp': regs['esp'], 'regs': regs,
+                 'frames': dumptext.scan_frames(read, regs['esp'], regs['eip'], namer, DUMP_FRAMES)}
+        for i, t in enumerate(threads):
+            if t.get('id') == tid:
+                entry['main'] = t.get('main', False)
+                threads[i] = entry
+                break
+        else:
+            threads.insert(0, entry)
+        return {'thread_id': tid, 'code': e['code'], 'address': e['address'], 'params': e['params'],
+                'record': e['record'], 'context': e['context']}
+
+    @staticmethod
+    def _within(fn, seconds):
+        """fn() on a thread of its own, waited for seconds (TimeoutError after; the thread is left to finish)."""
+        box = {}
+
+        def run():
+            try:
+                box['v'] = fn()
+            except Exception as e:
+                box['e'] = e
+        t = threading.Thread(target=run, name='dump-read', daemon=True)
+        t.start()
+        t.join(seconds)
+        if t.is_alive():
+            raise TimeoutError('no answer in %g s' % seconds)
+        if 'e' in box:
+            raise box['e']
+        return box.get('v')
+
+    def _companion_maps(self):
+        """The companion DLLs' maps (<game>\\sbl\\), loaded once."""
+        with self._companions_lock:
+            if self._companions is None:
+                from common import GAME
+                from symbols import companion_maps
+                try:
+                    self._companions = companion_maps(GAME / 'sbl')
+                except Exception as e:
+                    _log('dump: companion maps not loaded: %s' % e)
+                    self._companions = {}
+            return self._companions
+
+    @staticmethod
+    def _timeline_tail(run, n=TIMELINE_TAIL):
+        try:
+            with open(os.path.join(str(run), 'timeline.txt'), 'rb') as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 64 * 1024))
+                lines = f.read().decode('utf-8', 'replace').splitlines()
+        except OSError:
+            return ['(no timeline)']
+        return lines[-n:] or ['(no lines)']
 
     def _tell_severe(self, inc):
         """The agent's message about a severe problem: not built yet."""

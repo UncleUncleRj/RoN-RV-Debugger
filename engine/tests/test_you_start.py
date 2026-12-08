@@ -766,7 +766,8 @@ class WiringTest(unittest.TestCase):
 
     def test_recorder_gets_the_severe_callbacks(self):
         # docs/debug-sessions.md "Severe problems": the incident's match.txt and installed.txt come from the daemon's
-        # readers; _on_severe adds the dump (a stub until the dump is built) and tells the agent
+        # readers; _on_severe adds the dump (test_crash, test_dumpwriter: here the game has no process) and tells the
+        # agent
         import incident
         d = self.daemon()
         d.handle({'op': 'menu', 'args': {'player': 'agent', '_source': 'viewer'}})
@@ -779,11 +780,12 @@ class WiringTest(unittest.TestCase):
         inc = book.open('error', 'Something broke', frame=30, game_time='00:02')
         told = []
         d._tell_severe = told.append
-        d._on_severe(inc)
+        with mock.patch.object(daemon_mod.winproc, 'alive', lambda pid: False):
+            d._on_severe(inc)
         self.assertEqual(told, [inc])
         text = (inc.path / 'incident.txt').read_text(encoding='utf-8')
-        self.assertRegex(text, r'dump\.txt +not made \(not built yet\)')
-        self.assertRegex(text, r'game\.dmp +not made \(not built yet\)')
+        self.assertRegex(text, r'dump\.txt +not made \(the game had ended\)')
+        self.assertRegex(text, r'game\.dmp +not made \(the game had ended\)')
         d.op_stop()
 
     def test_the_games_thread_never_waits_for_the_recorder(self):

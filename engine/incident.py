@@ -54,6 +54,11 @@ class Incident:
         self.path = Path(book.run) / 'incidents' / name
         self.files = {f: NOT_YET for f in FILES}            # file -> state
 
+    @property
+    def book(self):
+        """The session's Book (its lock, may_dump, add_dump_bytes)."""
+        return self._book
+
     def guess_written(self) -> bool:
         return (self.path / 'guess.md').exists()
 
