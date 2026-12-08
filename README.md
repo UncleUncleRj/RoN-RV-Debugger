@@ -47,13 +47,19 @@ match for you.
 
 ## Everyday use
 
-- **Start new game** opens a menu (it closes a game that is running):
+- **Start new game** opens a menu (it closes a game that is running). **Who plays** at its top picks
+  **Agent** (the agent plays and you watch here) or **You** (you play in the game's own window; see
+  [Playing yourself](#playing-yourself)). Settings sets which one the menu starts on.
   - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
     screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
     each player, or leave it on Random and the game deals the teams. The **Agent** group sets how the
     agent plays this battle: **Play** (Wire or LMH) and **Sight** (In sight or Engine), the two switches
     below. It starts on Wire and Engine each time the window opens, and Restart game keeps what you chose.
-  - **New Conquer the World campaign:** the Entire World, as the nation you pick.
+  - **New Conquer the World campaign:** the Entire World, as the nation you pick. With You, the game
+    opens for the campaign and every choice there is yours.
+  - **Start the Game (Main Menu):** the game opens at its main menu. The agent plays the menus by mouse
+    and hotkeys, so Play stays on LMH until a battle starts; then you can switch it. With You, everything
+    after the main menu is yours.
   - **Random Quick Match:** starts at once, with no window. A random map and size; 2 to 8 players (the
     agent and 1 to 7 computer players, each on a random nation) on fixed teams, so the agent sometimes
     has allies and never is every player on their own; and every rule random, except the ones that would
@@ -98,6 +104,31 @@ match for you.
 The picture is for watching: the agent plays with its own virtual mouse and keyboard, or by orders to
 the game, and yours never reach the game. You steer with the buttons, the play controls and your
 messages.
+
+## Playing yourself
+
+Choose **You** under Who plays, then start a game. The game opens in front, in its own window, with your
+own display and sound settings, and you play it with your own mouse and keyboard. The program's picture
+shows a card instead: whether the match is recorded, how many lines, errors and screenshots so far, the
+last thing that took a screenshot, and **Bring game to front**.
+
+- **The agent keeps its hands off.** It can read the match and answer you in Talk to Agent ("what's my
+  food income?"), but it cannot click, give orders, pause, restart or end your game.
+- **Everything goes into the run folder:** `timeline.txt` with each command you give, by name ("train 2
+  Citizen at Small City #2000"), what happens to your units and buildings, the errors and warnings the
+  game reports, script errors, errors in RON Revived's and the plugin loader's logs, pauses, speed,
+  focus, and a status line every minute of game time; `summary.txt` when the game ends; the game's own
+  logs; the screenshots; and the game's replay in `recording\`.
+- **Screenshots** are taken when the game reports an error, a script fails, a plugin logs an error, or
+  the game crashes or stops moving, and when you press the **mark key** (`Ctrl+Shift+F9`; Settings can
+  change it). Each is a full-size picture plus the last few seconds before it. Warnings and message boxes
+  are written down, not photographed.
+- **Recording** (on unless you turn it off in Settings or in the start window) keeps the game's own replay
+  of the match, even if your profile's "Record games" is off; your profile is not changed. Multiplayer
+  games and Conquer the World battles are not recorded by the program.
+- **When the game ends** (you quit, End game, or it crashes), the card says how it ended, with **Open run
+  folder** and **Review with the agent**, which puts "Review my last match" in Talk to Agent for you to
+  send.
 
 ## How the agent plays: the two switches
 
@@ -174,8 +205,10 @@ whoever gave you the program.
 - `Pictures\RoN-RV-Debugger\`: the screenshots you save.
 - The game's settings files in `%APPDATA%\Microsoft Games\Rise of Nations\` (`rise2.ini`, `autostart.ini`
   and `rise.ini`). While a game runs, the program changes them, after saving copies. It puts the originals
-  back exactly when the game ends, or at its next start if it was closed abruptly. Your player profile is
-  never edited.
+  back exactly when the game ends, or at its next start if it was closed abruptly. When you play yourself,
+  your own display and sound settings are used, and only `rise.ini` changes (the game's logs on, and its
+  replays going to the run folder). Your player profile is never edited: for Recording, its "Record games"
+  option is turned on in the running game's memory only.
 - It never writes into the game folder. (The game and its mods still write their own files there, as
   they always do.)
 - It never changes your own Claude Code settings. The agent runs with the workspace's settings and the

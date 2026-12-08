@@ -236,6 +236,46 @@ Change the classification in the `.tsv` (its header says how it was made), never
 hand tables around the block (`SEEN_OBJECT_OK`, `OWN_ROOTS`, `LEADER_MEMBERS`, the console and log
 lists) are edited in place, each with its reason. `test_sightlimits` fails when the block is stale.
 
+## You play: how the pieces fit
+
+Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
+
+- **Start.** `start`, `battle`, `quick_match`, `ctw` and `menu` take `player` (`agent` | `you`) and
+  `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
+  `rise.ini` (`AllowLogs=1`, `RecordGameDirectory` = the run's `recording\`), runs the game visible, in
+  front and not muted, without `-automation`, and asks `agent.js` for the You hooks (`cfg.you`).
+- **The gate.** While a You game runs, `Daemon.handle` refuses the agent everything outside
+  `rules.YOU_ALLOWED` (reads, talk, `mark`). Trusted sources: `_source` `viewer` and `host`, and `hook`
+  for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`.
+- **The hooks** (`agent.js`, You section): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
+  in memory at `Game::run`'s test `0x0058473A`, put back at the first `Game::loop`), every command of the
+  console seat (`CommandPackage::process`, `0x0094A700`, on leave: length, bytes, the group's types),
+  `Error::report` (`0x00A2E550`; the level is the sixth argument, `args[5]`), message boxes (logged,
+  never answered), and a 100 ms poll for the match, pause, speed, focus and an open game window in a
+  match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job
+  `you_record_close`), as `Game::run` does at every match end: the window's close does not end a match,
+  so the game is killed and its replay would stay plain.
+- **The Recorder** (`engine/youplay.py`) writes `timeline.txt`, takes the screenshots (the capture ring
+  of small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is
+  retried as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The game's
+  messages reach it through a queue and its own thread (`Daemon._you_feed_loop`): `Game.on_you` runs on
+  Frida's message thread, which also delivers every RPC reply, so an RPC made there (the command
+  decoder's type names) waits forever and stops the whole engine. Never call the game from a message
+  callback. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
+  In sight shows them); the raw entries wait for the agent's `events`, so neither loses any.
+- **Commands** (`engine/commands.py`, names `engine/command_names.py`): the interface sends
+  `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
+  `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).
+- **Capture cost**, measured live at 3840x2160 (2026-12-07): 3 µs per copied frame on the game's thread,
+  31 ms per JPEG on the capture thread at the ring's 4 a second; a 4K ring frame is about 560 KB, so a
+  trigger writes about 11 MB. A 4K PNG does not fit the 8 MiB slot: the capture DLL (version 4) answers
+  such a shot with `png_size` 0 and goes on (version 3 stopped all capture).
+- **Live checks** run the engine alone with the dev gate off, so the builder can drive a You game:
+  `RVDBG_STATE=<scratch> RON_DIR=<game> RVDBG_YOU_DEV=1 python -P -E engine/rondbg.py start --autostart
+  --you`. `RVDBG_YOU_DEV=1` lifts the You gate for the CLI; never set it in the app. After changing engine
+  code, `shutdown` before the next start: any command (`restore` included) starts a daemon on the code
+  of that moment.
+
 ## Notices
 
 Every third-party part that ships, in the exe or the payload, needs a line in `NOTICE.md` (version,
