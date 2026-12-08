@@ -237,7 +237,12 @@ class ViewerServer:
             mods_info = mods.describe(GAME, d.game.mod_paths()) if g else None
         except Exception:
             mods_info = None
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info,
+        try:
+            # the multiplayer debug mode (docs/debug-sessions.md): the toolbar's badge
+            debug_mode = d.debug_mode(g) if g and hasattr(d, 'debug_mode') else 'single'
+        except Exception:
+            debug_mode = 'single'
+        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'debug_mode': debug_mode,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),

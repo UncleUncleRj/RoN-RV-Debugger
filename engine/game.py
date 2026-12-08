@@ -44,6 +44,10 @@ YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@P
                                  # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
                                  # forced bit is set: agent.js takes the bit out for the save and puts it back after
 YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
+YOU_WAIT_FLAG = 0x00EA5148       # CommandManager::message_set (+0x151E8 of command_manager, 0x00E8FF60): 1 while a
+                                 # multiplayer turn waits for another player's commands and the game shows "Waiting on
+                                 # <player>" (CommandManager::process_turn sets it after 1 s, 0x0093F744; clears it when
+                                 # the turn runs, 0x0093FB59)
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
 
@@ -174,7 +178,8 @@ class Game:
         """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
         wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
         at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
-        hooks, focus, draw gaps, pause, speed and the match. Every start has them (docs/debug-sessions.md): player
+        hooks, focus, draw gaps, pause, speed, the match and a multiplayer turn waiting for another player
+        (waitFlag). Every start has them (docs/debug-sessions.md): player
         says who plays; headless: the message boxes are the headless replacement's (it answers them and sends popup),
         so youInstall attaches nothing to them."""
         from events import OBJECTS_REF
@@ -184,7 +189,8 @@ class Game:
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
                 'process': YOU_PROCESS, 'report': YOU_REPORT,
                 'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
-                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE}
+                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
+                'waitFlag': YOU_WAIT_FLAG}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':

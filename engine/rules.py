@@ -218,6 +218,21 @@ def you_refusal(op, args=None):
             'talk and the documentation stay open; act only if they ask, and then only by reading)' % op.replace('_', '-'))
 
 
+# The multiplayer debug mode (docs/debug-sessions.md): on by itself while a multiplayer match plays. What the debug
+# sessions add only reads then; their one game call left is the message log line (dbgline: MessageWin::
+# add_simple_message, drawn on this machine only, nothing sent). Fail closed: any other call or write is refused.
+MP_DEBUG_CALLS = frozenset({'dbgline'})
+
+
+def debug_call_refusal(mode, op):
+    """None when the debug sessions' code may make the game call or write op in debug mode mode ('single' or
+    'multiplayer'), else the line that refuses it."""
+    if mode != 'multiplayer' or op in MP_DEBUG_CALLS:
+        return None
+    return ('refused by the multiplayer debug mode: %s calls or writes the game, and while a multiplayer match plays '
+            'the debugger only reads (the message log line is its one call)' % op)
+
+
 # a Main Menu start for the agent: the Play switch stays on Play-by-LMH at the menus
 PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'
 

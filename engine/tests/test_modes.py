@@ -87,5 +87,38 @@ class ModeRuleTest(unittest.TestCase):
             self.assertIn(op, text)
 
 
+class DebugModeTest(unittest.TestCase):
+    """The multiplayer debug mode (docs/debug-sessions.md): reads only for what the debug sessions add, the message
+    log line the one game call left."""
+
+    def test_mp_mode_refuses_writes_but_line(self):
+        from types import SimpleNamespace
+        from rules import MP_DEBUG_CALLS, debug_call_refusal
+        self.assertEqual(MP_DEBUG_CALLS, frozenset({'dbgline'}))
+        for op in ('set', 'call', 'write', 'you_record_close', 'console'):
+            self.assertIsNone(debug_call_refusal('single', op))
+            why = debug_call_refusal('multiplayer', op)
+            self.assertTrue(why.startswith('refused by the multiplayer debug mode'), why)
+            self.assertIn(op, why)
+        self.assertIsNone(debug_call_refusal('multiplayer', 'dbgline'))
+
+        d = Daemon.__new__(Daemon)                  # no game: the mode from the Recorder alone
+        d.game = None
+        d.recorder = SimpleNamespace(mp=False)
+        self.assertEqual(d.debug_mode(), 'single')
+        self.assertEqual(d.debug_mode({'playing': 1, 'mp': True}), 'multiplayer')   # the game's own flag
+        self.assertEqual(d.debug_mode({'playing': 0, 'mp': True}), 'single')        # a lobby is not a match
+        d.recorder.mp = True
+        self.assertEqual(d.debug_mode(), 'multiplayer')
+        ran = []
+        with self.assertRaises(RuntimeError) as cm:
+            d._plan_call('set', lambda: ran.append('set'))
+        self.assertIn('multiplayer debug mode', str(cm.exception))
+        self.assertEqual(d._plan_call('dbgline', lambda: ran.append('line') or 'posted'), 'posted')
+        self.assertEqual(ran, ['line'])
+        self.assertEqual(d._debug_mode_line('multiplayer'), 'debug mode: multiplayer (reads only)')
+        self.assertEqual(d._debug_mode_line('single'), 'debug mode: single')
+
+
 if __name__ == '__main__':
     unittest.main()

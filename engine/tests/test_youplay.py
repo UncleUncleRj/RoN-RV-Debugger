@@ -652,6 +652,91 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue((folder / 'match-log.txt').exists())
         self.assertTrue(any('severe problem not handed on' in ln for ln in self.kinds('note')), self.lines())
 
+    # -- the freeze rule and the multiplayer debug mode (docs/debug-sessions.md) ------------------------------------
+    def idle(self, seconds):
+        """Wall time passes with no new frame; the second's tick runs each second."""
+        for _ in range(seconds):
+            self.clock.t += 1
+            self.rec.tick()
+
+    def test_no_freeze_while_waiting_or_window(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.idle(40)                                # a long load: the match flag is up, no frame yet
+        self.assertEqual(self.kinds('severe'), [])
+        self.frames_tick(15)
+        self.frames_tick(30)
+        self.you('mp', 30, on=True)
+        self.you('waiting', 30, on=True)             # another player is behind: the turn waits for his package
+        self.idle(25)
+        self.assertEqual(self.kinds('severe'), [])
+        self.you('waiting', 30, on=False)
+        self.frames_tick(45)
+        self.you('window', 45, on=True)              # the drop vote, the in-game menu
+        self.idle(25)
+        self.you('window', 45, on=False)
+        self.frames_tick(60)
+        self.assertEqual(self.kinds('severe'), [])
+        self.assertEqual(self.incident_dirs(), [])
+        waits = [ln for ln in self.kinds('note') if 'another player' in ln]
+        self.assertEqual(len(waits), 2, self.lines())
+        self.assertTrue(waits[0].endswith('waiting for another player (the game holds the turn)'), waits[0])
+        self.assertTrue(waits[1].endswith('no longer waiting for another player'), waits[1])
+
+    def test_freeze_after_5s_is_severe(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (15, 30, 45):
+            self.frames_tick(f, 0.25)
+        self.idle(4)
+        self.assertEqual(self.incident_dirs(), [])
+        self.idle(1)                                 # 5 s with no new frame, active, not paused, no window
+        self.assertEqual(self.incident_dirs(), ['01-00.03-freeze'])
+        self.assertEqual([i.kind for i in self.severe], ['freeze'])
+        self.assertEqual(self.posted, ['[Debugger] severe problem saved (freeze)'])
+        self.idle(30)                                # the same freeze: one incident
+        self.assertEqual(len(self.severe), 1)
+        self.frames_tick(60)                         # the game goes on, then freezes again: counted, no new folder
+        self.idle(6)
+        self.assertEqual(self.incident_dirs(), ['01-00.03-freeze'])
+        self.assertTrue(self.kinds('severe')[-1].endswith('freeze again -> incidents\\01-00.03-freeze'))
+
+    def test_mp_logs_commands(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.you('mp', 0, on=True)
+        m = struct.pack('<Biiii', 7, 41 * 192 + 96, 77 * 192 + 96, 0, 0) + struct.pack('<bbbbb', 1, 2, -1, -1, 0)
+        g = bytes([0, 1, 0]) + struct.pack('<h', 5)
+        self.you('cmd', 30, play=2, own=True, len=len(g), hex=g.hex(), group={'who': 0, 'ids': [5], 'types': [0x3C]})
+        self.you('cmd', 31, play=2, own=True, len=len(m), hex=m.hex())
+        self.you('cmd', 32, play=3, own=False, len=len(m), hex=m.hex())
+        cmds = self.kinds('cmd')
+        self.assertEqual(len(cmds), 2, self.lines())
+        self.assertTrue(cmds[0].endswith('play 2 (this machine): move Hoplite #5 to tile 41,77'), cmds[0])
+        self.assertIn('play 3: ', cmds[1])
+        self.assertFalse(any('commands not logged' in ln for ln in self.lines()))
+
+    def test_mp_mode_lines_each_way(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.you('mp', 0, on=True)
+        self.you('mp', 5, on=True)                   # said once
+        self.frames_tick(15)
+        self.you('match', 15, on=False)              # the match ends: the mode goes off with it
+        self.you('mp', 15, on=False)                 # the game's own off after it: not said twice
+        self.you('match', 20, on=True)               # a single-player match next: no mode line
+        self.you('match', 40, on=False)
+        modes = [ln for ln in self.lines() if 'multiplayer debug mode' in ln]
+        self.assertEqual(len(modes), 2, self.lines())
+        self.assertTrue(modes[0].endswith('multiplayer debug mode on'), modes[0])
+        self.assertTrue(modes[1].endswith('multiplayer debug mode off'), modes[1])
+        self.assertFalse(self.rec.mp)
+        self.you('match', 50, on=True)
+        self.you('mp', 50, on=True)
+        self.you('mp', 60, on=False)                 # off from the game while the match goes on
+        modes = [ln for ln in self.lines() if 'multiplayer debug mode' in ln]
+        self.assertEqual([ln.rsplit(' ', 1)[1] for ln in modes], ['on', 'off', 'on', 'off'])
+
 
 class AdapterTest(unittest.TestCase):
     def test_default_paths(self):
@@ -660,6 +745,18 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(logs, {'ron_camera.log': g / 'plugins' / 'RON Revived' / 'ron_camera.log',
                                 'loader.log': g / 'plugins' / 'loader.log'})
         self.assertEqual(youplay.crash_dir(g), g / 'plugins' / 'RON Revived' / 'crash')
+
+    def test_wait_flag_is_command_manager_message_set(self):
+        # the waiting state agent.js reads: CommandManager::message_set of the global command_manager (rise.pdb,
+        # rise_z.map), an int
+        from common import MAP, PDB
+        from game import YOU_WAIT_FLAG
+        from pdbtypes import PdbTypes
+        from symbols import Symbols
+        cm = Symbols.load(MAP).addr('?command_manager@@3VCommandManager@@A')
+        m = PdbTypes.load(PDB).member('CommandManager', 'message_set')
+        self.assertEqual((cm, m.offset), (0x00E8FF60, 0x151E8))
+        self.assertEqual(YOU_WAIT_FLAG, cm + m.offset)
 
     def test_reader_shots_over_a_frame_reader(self):
         import uuid

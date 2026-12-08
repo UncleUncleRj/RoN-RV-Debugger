@@ -33,7 +33,8 @@ Severe problems (docs/debug-sessions.md "Severe problems"), each an incident (in
 problem, a repeat only counts and writes `<kind> again -> incidents\\<folder>`): Error::report level 3 (`fatal`)
 and 2 (`error`); the game ending while a match plays (`detached` with a crash or process-terminated: `crash`, ring
 only; a crash the daemon caught before the game died, crash_filter, is the incident and the detached then only
-counts); a freeze (no new frame for FREEZE_S while a match plays, the window active, not paused: `freeze`, ring only);
+counts); a freeze (no new frame for FREEZE_S while a match plays: past its first frame, the window active, not
+paused, no game window open, not waiting for another player online: `freeze`, ring only);
 a new file in RON Revived's crash folder (`revived-crash`, ring only, copied into the incident's revived-crash\\);
 mark(severe=True) (`mark`, always new). Each writes a `severe` line `<text> -> incidents\\<folder>`, its shot as the
 folder's shot.png and before\\, then on the worker thread (never Frida's message thread): post_line, match.txt
@@ -259,7 +260,10 @@ class Recorder:
         self.active = True
         self.paused = False
         self.window = False         # a game window open in the match (the match may wait without being paused)
-        self.mp = False
+        self.waiting = False        # a multiplayer turn waits for another player's commands (CommandManager::
+                                    # message_set: the game's "Waiting on <player>" line is up)
+        self.mp = False             # the multiplayer debug mode (docs/debug-sessions.md): on while a multiplayer
+                                    # match plays
         # bookkeeping
         self.setup = ''
         self.t0 = None
@@ -280,6 +284,7 @@ class Recorder:
         self._fold = None                   # [kind, text, count, frame, t] of lines not written
         self._advance_t = None
         self._froze = False
+        self._drawn = False                 # the current match has advanced past its first frame (a long load: no)
         self._status_frame = 0
         self._status_t = None
         self._last_seq = None
@@ -383,10 +388,10 @@ class Recorder:
         f = ev.get('frame')
         self._see(f)
         if kind == 'cmd':
-            if self.mp:
-                return
             line = self.decoder.feed(ev, self.type_name)
             if line:
+                if self.mp:                 # every player's commands, each named by its play
+                    line = 'play %s%s: %s' % (ev.get('play'), ' (this machine)' if ev.get('own') else '', line)
                 self._write('cmd', line, f)
         elif kind == 'error':
             level = int(ev.get('level') or 0)
@@ -424,12 +429,17 @@ class Recorder:
                 self._advance_t = self.clock()
                 self._write('window', 'a game window is open (the match may wait)' if on else 'the game window closed',
                             f)
+        elif kind == 'waiting':
+            on = bool(ev.get('on'))
+            if on != self.waiting:
+                self.waiting = on
+                self._advance_t = self.clock()
+                self._write('note', 'waiting for another player (the game holds the turn)' if on else
+                            'no longer waiting for another player', f)
         elif kind == 'match':
             self._match(bool(ev.get('on')), f)
         elif kind == 'mp':
-            self.mp = bool(ev.get('on', True))
-            if self.mp:
-                self._write('note', 'multiplayer match: commands not logged', f)
+            self._mp_mode(bool(ev.get('on', True)), f)
         elif kind == 'record':
             self._write('note', 'the game records this match' +
                         (' (forced in memory: the profile option Record games is off)' if ev.get('forced') else ''),
@@ -443,7 +453,8 @@ class Recorder:
                 return
             self.match = on
             if on:
-                self.mp = False
+                self.waiting = False
+                self._drawn = False
                 self._flush_fold()          # match-log.txt starts at the match's start line
                 self._match_off = (_size(self._tl), _size(self._debug))
                 self.matches.append({'start': f, 'end': None, 'how': None})
@@ -459,7 +470,17 @@ class Recorder:
             self.matches[-1]['end'] = f if f is not None else self.frame
             self.matches[-1]['how'] = how
         self.match = False
+        self.waiting = False
         self._write('match', 'match ended: %s' % how, f)
+        self._mp_mode(False, f)
+
+    def _mp_mode(self, on, f=None):
+        """The multiplayer debug mode on or off, with its timeline line each way (once)."""
+        with self.lock:
+            if on == self.mp:
+                return
+            self.mp = on
+            self._write('note', 'multiplayer debug mode %s' % ('on' if on else 'off'), f)
 
     def _log(self, ev):
         f = ev.get('frame')
@@ -523,7 +544,8 @@ class Recorder:
             if self._fold and now - self._fold[4] > FOLD_S:
                 self._flush_fold()
             self._status(now)
-            if self.match and self.active and not self.paused and not self.window and not self._froze \
+            if self.match and self._drawn and self.active and not self.paused and not self.window \
+                    and not self.waiting and not self._froze \
                     and self._advance_t is not None and now - self._advance_t >= FREEZE_S:
                 self._froze = True
                 self._severe('freeze', 'freeze: no new frame for %d s while the match plays' % FREEZE_S, None,
@@ -574,6 +596,8 @@ class Recorder:
             return
         with self.lock:
             if self.frame is None or f > self.frame or f < self.frame - STATUS_FRAMES:
+                if self.match and self.frame is not None:
+                    self._drawn = True          # a frame after the match's start: it has loaded
                 self.frame = f
                 self._advance_t = self.clock()
                 self._froze = False

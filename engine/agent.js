@@ -840,9 +840,10 @@ function teamsArm(opts) {
 // messages for the Recorder. The one write: the profile's "Record games" bit (PlayerProfile::prefs, cfg.prefs, bit
 // cfg.recordBit), set in memory only at Game::run's test of it (cfg.recordTest, before the recording check;
 // LoadGame::load_game's own test runs inside the same window) and put back at the first Game::loop after it, so the
-// profile file never sees it. Nothing is forced, and no command is sent, while a multiplayer match runs.
+// profile file never sees it. Nothing is forced while a multiplayer match runs (the multiplayer debug mode: reads
+// only, every player's commands logged).
 const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null, lastModal: null,
-             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, errs: {}};
+             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, lastWait: null, errs: {}};
 const YOU_CMD_MAX = 64;               // bytes of a command sent
 const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
 // the interface's own commands, never sent on (commands.py SILENT, a test keeps the two equal): process_camera every
@@ -868,10 +869,19 @@ function youType(who, id) {
   }
 }
 
+// the multiplayer debug mode (docs/debug-sessions.md): on while a multiplayer match plays, said once per match
 function youMp() {
   if (!isMp()) return false;
   if (!you.mpSent) { you.mpSent = true; youSend({kind: 'mp', on: true}); }
   return true;
+}
+
+// a multiplayer turn waiting for another player's commands: CommandManager::message_set (cfg.waitFlag), which
+// CommandManager::process_turn sets with the "Waiting on <player>" line after 1 s without the package and clears
+// when the turn runs (Atlas sync.html#turns). Read only.
+function youWaiting() {
+  if (!you.cfg.waitFlag || !isMp()) return false;
+  try { return va(you.cfg.waitFlag).readS32() !== 0; } catch (e) { return false; }
 }
 
 // Game::loop: the match runs, so the forced bit goes back (the profile is never saved with it)
@@ -889,10 +899,14 @@ function youPoll() {
   const m = playing() !== 0;
   if (m !== you.lastMatch) {
     if (you.lastMatch !== null || m) youSend({kind: 'match', on: m});
+    if (!m && you.mpSent) youSend({kind: 'mp', on: false});
     you.lastMatch = m;
     you.mpSent = false;
     if (!m) youLoop();                // a run that never reached Game::loop: the bit back all the same
   }
+  if (m) youMp();                     // the multiplayer debug mode switches on by itself
+  const w = m && youWaiting();
+  if (w !== you.lastWait) { if (you.lastWait !== null || w) youSend({kind: 'waiting', on: w}); you.lastWait = w; }
   const pz = isPaused();
   if (pz !== you.lastPause) { if (you.lastPause !== null) youSend({kind: 'pause', on: pz}); you.lastPause = pz; }
   // a game window open in a match (the in-game menu, a dialog): the match may wait without the pause bit (live
@@ -962,18 +976,21 @@ function youInstall(c) {
     }));
     out.record = true;
   }
-  // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value
+  // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value.
+  // Read only. A single-player game: this machine's own commands; a multiplayer match (the multiplayer debug mode):
+  // every player's, each with its play and whether it is this machine's
   keep.push(Interceptor.attach(va(c.process), {
     onEnter(args) { this.pkg = this.context.ecx; this.cmd = args[0]; },
     onLeave(rv) {
       try {
-        if (youMp()) return;
+        const mp = youMp();
         const play = this.pkg.add(4).readS32();
-        if (play !== youConsolePlay()) return;          // only the person's own commands
+        const own = play === youConsolePlay();
+        if (!own && !mp) return;                        // only the person's own commands
         const len = rv.toInt32();
         if (len > 0 && YOU_SILENT.indexOf(this.cmd.readU8()) >= 0) return;
         const n = Math.max(0, Math.min(len, YOU_CMD_MAX));
-        const m = {kind: 'cmd', play: play, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
+        const m = {kind: 'cmd', play: play, own: own, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
         if (n >= 3 && this.cmd.readU8() === 0) {        // a group: [00][count][who] + count shorts (0 = the last)
           const count = this.cmd.add(1).readU8();
           const who = this.cmd.add(2).readU8();

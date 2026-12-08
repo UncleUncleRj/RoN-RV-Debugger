@@ -33,7 +33,7 @@ import events  # noqa: E402
 import gametext  # noqa: E402
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
-                   console_allowed, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
+                   console_allowed, debug_call_refusal, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -146,6 +146,10 @@ class Daemon(PlayOps):
         self.recording = True
         self.menu_start = False
         self.recorder = None
+        # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
+        # last start from the window sent it; the session's LineGate (youplay.py) throttles what reaches the game
+        self.game_lines = True
+        self._line_gate = None
         self._menu_battle = False   # a Main Menu start's battle is running (the Play switch unlocked)
         self._you_lock = threading.RLock()
         self._you_buffer = []       # the game's messages before the Recorder exists (the start, the CtW wait)
@@ -453,12 +457,43 @@ class Daemon(PlayOps):
         lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
         lines.append(self._steam_line(getattr(self.game, 'info', None) or {}, s))
+        lines.append(self._debug_mode_line(self.debug_mode(s)))
         ev = self._ev
         if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
             s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
             lines.append(self._events_line(ev))
         lines += self._player_lines()
         return {'game': s, 'lines': lines}
+
+    # -- the multiplayer debug mode (docs/debug-sessions.md) -------------------------------------------------------
+    def debug_mode(self, status=None):
+        """'multiplayer' while a multiplayer match plays (the Recorder's mp, else the game's status: mp and playing),
+        else 'single'. status: a Game.status() already read (else one is read)."""
+        rec = self.recorder
+        if rec is not None and getattr(rec, 'mp', False):
+            return 'multiplayer'
+        s = status
+        if s is None:
+            g = self.game
+            if g is None or not getattr(g, 'rpc', None):
+                return 'single'
+            try:
+                s = g.rpc.status()
+            except Exception:
+                return 'single'
+        return 'multiplayer' if s and s.get('mp') and s.get('playing') else 'single'
+
+    @staticmethod
+    def _debug_mode_line(mode):
+        return 'debug mode: multiplayer (reads only)' if mode == 'multiplayer' else 'debug mode: single'
+
+    def _plan_call(self, op, fn):
+        """A game call or write the debug sessions make (op names it): refused in the multiplayer debug mode, except
+        the message log line (rules.debug_call_refusal); else fn()."""
+        why = debug_call_refusal(self.debug_mode(), op)
+        if why:
+            raise RuntimeError(why)
+        return fn()
 
     @staticmethod
     def _steam_line(info, s):
