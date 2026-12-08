@@ -764,6 +764,28 @@ class WiringTest(unittest.TestCase):
         self.assertIn(b'Game mods (loaded)', data)
         d.op_stop()
 
+    def test_recorder_gets_the_severe_callbacks(self):
+        # docs/debug-sessions.md "Severe problems": the incident's match.txt and installed.txt come from the daemon's
+        # readers; _on_severe adds the dump (a stub until the dump is built) and tells the agent
+        import incident
+        d = self.daemon()
+        d.handle({'op': 'menu', 'args': {'player': 'agent', '_source': 'viewer'}})
+        kw = d.recorder.kw
+        self.assertEqual(kw['on_severe'], d._on_severe)
+        self.assertEqual((kw['match_text'], kw['installed_text']), (d.match_text, d.installed_text))
+        self.assertEqual(kw['game_log'].parts[-2:], ('Logs', 'gamelog.txt'))
+        self.assertIn('post_line', kw)
+        book = incident.Book(self.games[-1].run, clock=lambda: 1_800_000_000.0, free_bytes=lambda p: 1 << 40, player='agent')
+        inc = book.open('error', 'Something broke', frame=30, game_time='00:02')
+        told = []
+        d._tell_severe = told.append
+        d._on_severe(inc)
+        self.assertEqual(told, [inc])
+        text = (inc.path / 'incident.txt').read_text(encoding='utf-8')
+        self.assertRegex(text, r'dump\.txt +not made \(not built yet\)')
+        self.assertRegex(text, r'game\.dmp +not made \(not built yet\)')
+        d.op_stop()
+
     def test_the_games_thread_never_waits_for_the_recorder(self):
         # Game calls on_you on Frida's message thread, which also delivers RPC replies: a Recorder that reads game
         # memory there waited forever and took the engine with it (live check 2026-12-07)

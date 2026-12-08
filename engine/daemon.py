@@ -1662,15 +1662,20 @@ class Daemon(PlayOps):
             _log('you: no Recorder (%s); the game runs unrecorded' % e)
             return None
         from pathlib import Path
-        from common import GAME
+        from common import GAME, USER_DIR
         run = Path(g.run)
         try:
-            # the plugins' logs (RON Revived's, the loader's) and RON Revived's crash folder: read only
+            # the plugins' logs (RON Revived's, the loader's), RON Revived's crash folder and the game's gamelog.txt
+            # (AllowLogs is on for every start; game.py copies it to game-logs\ at the end): read only. A severe
+            # problem's incident gets match.txt and installed.txt from our readers, then _on_severe (the dump, the
+            # agent) on the Recorder's worker thread.
             rec = youplay.Recorder(run, clock=time.time, shots=_YouShots(self), say=self._you_say,
                                    decoder=commands.Decoder(), type_name=self._you_type_name(g),
                                    plugin_logs=youplay.default_plugin_logs(GAME), crash_dir=youplay.crash_dir(GAME),
                                    status_line=self._you_status_line, func_name=youplay.func_namer(self.sym),
-                                   recording=bool(self.recording), background=True, player=self.player)
+                                   recording=bool(self.recording), background=True, player=self.player,
+                                   on_severe=self._on_severe, post_line=None, match_text=self.match_text,
+                                   installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt')
             rec.start(setup_text)
         except Exception as e:
             _log('you: the Recorder did not start: %s: %s' % (type(e).__name__, e))
@@ -1751,6 +1756,21 @@ class Daemon(PlayOps):
                     self._capture_want(r)
             except Exception:
                 pass
+
+    def _on_severe(self, inc, crash=None):
+        """The Recorder's on_severe: a severe problem's incident folder has its shot and text files; add the dump,
+        then tell the agent. Runs on the Recorder's worker thread, never on Frida's message thread (an RPC there
+        waits forever: _you_feed_loop)."""
+        self._dump(inc, crash)
+        self._tell_severe(inc)
+
+    def _dump(self, inc, crash=None):
+        """The incident's small dump (dump.txt, game.dmp): not built yet; incident.txt says so."""
+        inc.files['dump.txt'] = inc.files['game.dmp'] = 'not made (not built yet)'
+        inc.write_incident_txt()
+
+    def _tell_severe(self, inc):
+        """The agent's message about a severe problem: not built yet."""
 
     def _you_say(self, text):
         """The Recorder's line for the agent (the game ended, where the logs are)."""

@@ -69,6 +69,10 @@ class RecorderTest(unittest.TestCase):
         self.shots = FakeShots()
         self.said = []
         self.status = None
+        self.severe = []
+        self.posted = []
+        self.gamelog = self.tmp / 'user' / 'Logs' / 'gamelog.txt'
+        self.gamelog.parent.mkdir(parents=True)
 
     def tearDown(self):
         rec = getattr(self, 'rec', None)
@@ -80,7 +84,10 @@ class RecorderTest(unittest.TestCase):
         args = dict(clock=self.clock, shots=self.shots, say=self.said.append, decoder=commands.Decoder(),
                     type_name=lambda t: TYPES.get(t, 'type %d' % t),
                     plugin_logs=youplay.default_plugin_logs(self.game), crash_dir=youplay.crash_dir(self.game),
-                    status_line=lambda: self.status, background=False)
+                    status_line=lambda: self.status, background=False, on_severe=self.severe.append,
+                    post_line=self.posted.append, match_text=lambda: 'Match: Quick Battle\r\n',
+                    installed_text=lambda: 'Plugins\r\n  RON Revived\r\n', game_log=self.gamelog,
+                    free_bytes=lambda p: 100 * 2 ** 30)
         args.update(kw)
         self.rec = youplay.Recorder(self.run, **args)
         self.rec.start('Random Land Map, Small, 2 players: Greeks (you), Romans (computer)')
@@ -137,24 +144,28 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue(cmds[0].endswith('move 2 Citizen to tile 41,77'), cmds[0])
 
     # -- triggers ----------------------------------------------------------------------------------------------------
-    def test_error_levels_trigger(self):
-        self.make()
+    def script(self, frame, text):
+        """A script error in the debug output (the writer a script compiler function): an ordinary trigger."""
+        self.rec.on_event({'type': 'log', 'frame': frame, 'src': 'G', 'text': text, 'caller': 0x401000})
+
+    def make_scripts(self, **kw):
+        return self.make(func_name=lambda va: 'Compiler::comp_error', **kw)
+
+    def test_script_error_triggers(self):
+        self.make_scripts()
         self.you('match', 0, on=True)
         for f in (10, 20, 30):
             self.frames_tick(f, 0.25)
-        self.you('error', 40, level=1, text='Safe to Ignore: PROBABLY a warning', caller=0x401000)
+        self.script(40, 'compiling the scenario script')
         self.assertEqual(self.shot_files(), [])
-        self.assertEqual(len(self.kinds('warning')), 1)
-        self.you('error', 41, level=2, text='Something broke', caller=0x401000)
-        self.assertEqual(self.shot_files(), ['41-error.png'])
-        before = sorted((self.run / 'shots' / '41-error-before').iterdir())
+        self.assertEqual(len(self.kinds('script')), 1)
+        self.script(41, 'ERROR: Line 12: unknown name')
+        self.assertEqual(self.shot_files(), ['41-script.png'])
+        before = sorted((self.run / 'shots' / '41-script-before').iterdir())
         self.assertEqual([p.name for p in before], ['01.jpg', '02.jpg', '03.jpg'])
-        err = self.kinds('error')[0]
-        self.assertIn('shots\\41-error', err)
-        self.clock.t += 3
-        self.you('error', 90, level=3, text='Fatal thing', caller=0x401000)
-        self.assertEqual(self.shot_files(), ['41-error.png', '90-error.png'])
-        self.assertEqual(len(self.kinds('shot')), 2)
+        self.assertIn('shots\\41-script', self.kinds('script')[1])
+        self.assertEqual(len(self.kinds('shot')), 1)
+        self.assertEqual(self.incident_dirs(), [])                  # not severe
 
     def test_msgbox_logged_no_shot(self):
         self.make()
@@ -166,47 +177,52 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.shots.png_calls, [])
 
     def test_repeat_collapses_and_throttles(self):
-        self.make()
+        self.make_scripts()
         self.you('match', 0, on=True)
-        for i in range(60):                          # 4 s of an error every frame
+        for i in range(60):                          # 4 s of a script error every frame
             self.clock.t += 1 / 15
-            self.you('error', 100 + i, level=2, text='Bad thing 7', caller=0)
+            self.script(100 + i, 'ERROR: Bad thing 7')
         self.assertLessEqual(len(self.lines()), 10, self.lines())
         self.assertEqual(len(self.shot_files()), 1)          # same text (digits stripped): once per 30 s
         self.you('pause', 200, on=True)                      # a different line ends the fold
         folded = [ln for ln in self.lines() if re.search(r'\(x\d+\)$', ln)]
         self.assertTrue(folded, self.lines())
         self.clock.t += 31
-        self.you('error', 700, level=2, text='Bad thing 7', caller=0)
+        self.script(700, 'ERROR: Bad thing 7')
         self.assertEqual(len(self.shot_files()), 2)
         self.clock.t += 0.5                                  # any trigger: once per 2 s
-        self.you('error', 701, level=2, text='Other trouble', caller=0)
+        self.script(701, 'ERROR: Other trouble')
         self.assertEqual(len(self.shot_files()), 2)
         self.clock.t += 2
-        self.you('error', 740, level=2, text='Other trouble', caller=0)
+        self.script(740, 'ERROR: Other trouble')
         self.assertEqual(len(self.shot_files()), 3)
 
     def test_cap_stops_shots(self):
-        rec = self.make()
+        rec = self.make_scripts()
         rec.max_shots = 2
         self.you('match', 0, on=True)
         for i in range(4):
             self.clock.t += 40
-            self.you('error', 100 * (i + 1), level=2, text='Error kind %s' % 'abcd'[i], caller=0)
+            self.script(100 * (i + 1), 'ERROR: kind %s' % 'abcd'[i])
         self.assertEqual(len(self.shot_files()), 2)
         skipped = [ln for ln in self.kinds('shot') if ln.endswith('shot skipped (limit)')]
         self.assertEqual(len(skipped), 2)
+        self.clock.t += 40                                   # an incident past the shot cap: its folder still written
+        self.you('error', 800, level=2, text='Severe past the cap', caller=0)
+        inc = self.run / 'incidents' / '01-00.53-error'
+        self.assertRegex((inc / 'incident.txt').read_text(encoding='utf-8'), r'shot\.png +skipped \(limit\)')
+        self.assertTrue(self.kinds('severe')[0].endswith('-> incidents\\01-00.53-error'))
         rec.max_shots = 100
         rec.max_bytes = 1                                    # the bytes cap too
         self.clock.t += 40
-        self.you('error', 900, level=2, text='Error kind e', caller=0)
+        self.script(900, 'ERROR: kind e')
         self.assertEqual(len(self.shot_files()), 2)
 
     def test_mark_exempt_from_throttle_not_cap(self):
-        rec = self.make()
+        rec = self.make_scripts()
         rec.max_shots = 3
         self.you('match', 0, on=True)
-        self.you('error', 10, level=2, text='Boom', caller=0)
+        self.script(10, 'ERROR: Boom')
         rec.mark('key')
         self.clock.t += 0.2
         rec.mark('button')
@@ -290,21 +306,21 @@ class RecorderTest(unittest.TestCase):
         for _ in range(4):                           # no new frame for 4 s: not yet
             self.clock.t += 1
             self.rec.tick()
-        self.assertEqual(self.kinds('error'), [])
+        self.assertEqual(self.kinds('severe'), [])
         for _ in range(3):
             self.clock.t += 1
             self.rec.tick()
-        errs = self.kinds('error')
+        errs = self.kinds('severe')
         self.assertEqual(len(errs), 1)
         self.assertIn('freeze', errs[0])
         self.assertEqual(self.shots.png_calls, [])
-        before = self.run / 'shots' / '60-freeze-before'
+        before = self.run / 'incidents' / '01-00.04-freeze' / 'before'
         self.assertTrue(before.is_dir())
         self.assertGreaterEqual(len(list(before.iterdir())), 1)
         for _ in range(10):                          # one freeze, one trigger
             self.clock.t += 1
             self.rec.tick()
-        self.assertEqual(len(self.kinds('error')), 1)
+        self.assertEqual(len(self.kinds('severe')), 1)
 
     def test_crash_saves_ring(self):
         self.make()
@@ -314,9 +330,11 @@ class RecorderTest(unittest.TestCase):
         self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': 'access violation',
                            't': self.clock.t})
         self.assertEqual(self.shots.png_calls, [])
-        before = self.run / 'shots' / '30-crash-before'
+        before = self.run / 'incidents' / '01-00.02-crash' / 'before'
         self.assertEqual(sorted(p.name for p in before.iterdir()), ['01.jpg', '02.jpg'])
-        self.assertTrue(any('crash' in ln for ln in self.kinds('error')))
+        self.assertTrue(any('crash' in ln for ln in self.kinds('severe')))
+        self.assertRegex((before.parent / 'incident.txt').read_text(encoding='utf-8'),
+                         r'shot\.png +not taken \(the game crashed, froze or died: the frames before only\)')
         self.assertTrue(any('ended' in ln for ln in self.kinds('match')))
 
     def test_shot_falls_back_to_jpeg(self):
@@ -411,11 +429,11 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual((card['shots'], card['warnings'], card['ended']), (2, 1, None))
         self.assertIn('marked by you', card['last'])
         text = self.rec.finish('game closed').read_text(encoding='utf-8')
-        self.assertIn('shots\\20-error.png', text)
+        self.assertIn('incidents\\01-00.01-error\\shot.png', text)
         self.assertIn('Unit lost its path', text)
         self.assertIn('shots\\80-mark.png', text)
         self.assertIn('matches: 1', text.lower())
-        self.assertRegex(text, r'error\s+1')
+        self.assertRegex(text, r'severe\s+1')
 
 
     def test_background_worker_and_sampler(self):
@@ -432,6 +450,185 @@ class RecorderTest(unittest.TestCase):
         self.assertIn('15-mark.png', self.shot_files())
         self.assertTrue((self.run / 'shots' / '15-mark-before' / '01.jpg').exists())
         self.assertFalse(self.rec._worker.is_alive())
+
+    # -- incidents (docs/debug-sessions.md "Severe problems", "The incident folder") ----------------------------------
+    def incident_dirs(self):
+        d = self.run / 'incidents'
+        return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
+
+    def test_level2_is_severe_level1_is_line(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (10, 20, 30):
+            self.frames_tick(f, 0.25)
+        self.you('error', 40, level=1, text='Safe to Ignore: PROBABLY a warning', caller=0x401000)
+        self.assertEqual(self.incident_dirs(), [])
+        self.assertEqual(len(self.kinds('warning')), 1)
+        self.assertEqual(self.severe, [])
+        self.you('error', 41, level=2, text='Something broke', caller=0x401000)
+        self.assertEqual(self.incident_dirs(), ['01-00.02-error'])
+        folder = self.run / 'incidents' / '01-00.02-error'
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         ['before', 'incident.txt', 'installed.txt', 'match-log.txt', 'match.txt', 'shot.png'])
+        self.assertEqual(sorted(p.name for p in (folder / 'before').iterdir()), ['01.jpg', '02.jpg', '03.jpg'])
+        self.assertEqual(self.shot_files(), [])                     # the shot went into the incident, not shots\
+        self.assertEqual((folder / 'match.txt').read_bytes(), b'Match: Quick Battle\r\n')
+        self.assertEqual((folder / 'installed.txt').read_bytes(), b'Plugins\r\n  RON Revived\r\n')
+        text = (folder / 'incident.txt').read_text(encoding='utf-8')
+        for want in ('Kind: error', 'Text: Something broke', 'Level: 2 (ERROR)', 'Who played: the person',
+                     'Guess: no agent guess yet'):
+            self.assertIn(want, text)
+        self.assertRegex(text, r'shot\.png +written, 1920x1080')
+        self.assertRegex(text, r'before\\ +3 frames \(frames 10\.\.30\)')
+        self.assertRegex(text, r'match-log\.txt +written')
+        self.assertEqual([i.folder for i in self.severe], ['incidents\\01-00.02-error'])
+        self.assertEqual(self.posted, ['[Debugger] severe problem saved (error)'])
+        self.clock.t += 3
+        self.you('error', 90, level=3, text='Fatal thing', caller=0x401000)
+        self.assertEqual(self.incident_dirs(), ['01-00.02-error', '02-00.06-fatal'])
+        self.assertIn('Level: 3 (FATAL)',
+                      (self.run / 'incidents' / '02-00.06-fatal' / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertEqual(len(self.kinds('severe')), 2)
+        self.assertEqual(self.kinds('error'), [])
+        self.assertEqual(self.rec.card()['warnings'], 3)            # the card counts severe lines among its warnings
+
+    def test_severe_line_names_folder(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        for i in range(100):                                     # an ERROR report every frame
+            self.clock.t += 1 / 15
+            self.you('error', 30 + i, level=2, text='Bad thing %d' % i, caller=0x401000)
+        sev = self.kinds('severe')
+        self.assertTrue(sev[0].endswith('ERROR: Bad thing 0 -> incidents\\01-00.02-error'), sev[0])
+        self.assertLessEqual(len(self.lines()), 12, self.lines())   # the repeats fold
+        self.assertEqual(self.incident_dirs(), ['01-00.02-error'])  # one folder, one agent message, one line posted
+        self.assertEqual(len(self.severe), 1)
+        self.assertEqual(len(self.posted), 1)
+        self.you('pause', 200, on=True)
+        folded = [ln for ln in self.kinds('severe') if re.search(r'error again -> incidents\\01-00\.02-error \(x98\)$',
+                                                                   ln)]
+        self.assertTrue(folded, self.lines())
+        self.assertIn('This problem: seen 100 times, last at 00:08',
+                      (self.run / 'incidents' / '01-00.02-error' / 'incident.txt').read_text(encoding='utf-8'))
+        self.rec.mark('key')                                     # an ordinary mark stays a mark, in shots\
+        self.assertEqual(self.incident_dirs(), ['01-00.02-error'])
+        self.assertTrue(self.shot_files()[0].endswith('-mark.png'))
+        self.rec.mark('button', severe=True)                     # the severe mark: always a new incident
+        self.rec.mark('button', severe=True)
+        self.assertEqual(self.incident_dirs(), ['01-00.02-error', '02-00.13-mark', '03-00.13-mark'])
+        self.assertTrue(self.kinds('severe')[-1].endswith('-> incidents\\03-00.13-mark'))
+        self.assertEqual(self.rec.mark('key', severe=True), 'saved in incidents\\04-00.13-mark')
+
+    def test_crash_folder_new_file_is_severe(self):
+        crash = self.game / 'plugins' / 'RON Revived' / 'crash'
+        (crash / 'crash_20261201_100000.txt').write_text('an older report', encoding='utf-8')
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.frames_tick(30)
+        self.assertEqual(self.incident_dirs(), [])               # a report from before the session: not new
+        (crash / 'crash_20261208_101500.txt').write_text('EXCEPTION C0000005 at ron_camera.dll+0x1234',
+                                                          encoding='utf-8')
+        (crash / 'crash_20261208_101500.dmp').write_bytes(b'MDMP' + b'\0' * 60)
+        self.clock.t += 1
+        self.rec.tick()
+        self.assertEqual(self.incident_dirs(), ['01-00.02-revived-crash'])
+        folder = self.run / 'incidents' / '01-00.02-revived-crash'
+        self.assertEqual(sorted(p.name for p in (folder / 'revived-crash').iterdir()),
+                         ['crash_20261208_101500.dmp', 'crash_20261208_101500.txt'])
+        self.assertTrue((folder / 'before').is_dir())
+        self.assertFalse((folder / 'shot.png').exists())          # the game has died: the frames before only
+        self.assertEqual(self.shots.png_calls, [])
+        sev = self.kinds('severe')
+        self.assertEqual(len(sev), 1)
+        self.assertIn('RON Revived wrote a crash report: crash_20261208_101500', sev[0])
+        self.assertRegex((folder / 'incident.txt').read_text(encoding='utf-8'), r'revived-crash\\ +2 files copied')
+        (crash / 'crash_20261208_101500.dmp').write_bytes(b'MDMP' + b'\1' * 600)     # the dump grows: copied again
+        self.clock.t += 1
+        self.rec.tick()
+        self.assertEqual((folder / 'revived-crash' / 'crash_20261208_101500.dmp').stat().st_size, 604)
+        self.assertEqual(len(self.kinds('severe')), 1)
+        self.assertEqual(len(self.severe), 1)
+
+    def test_crash_and_freeze_are_severe(self):
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (15, 30, 45, 60):
+            self.frames_tick(f, 0.25)
+        for _ in range(6):
+            self.clock.t += 1
+            self.rec.tick()
+        self.assertEqual(self.incident_dirs(), ['01-00.04-freeze'])
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': 'access violation',
+                           't': self.clock.t})
+        self.assertEqual(self.incident_dirs(), ['01-00.04-freeze', '02-00.04-crash'])
+        self.assertEqual(self.shots.png_calls, [])
+        self.assertEqual([i.kind for i in self.severe], ['freeze', 'crash'])
+
+    def test_match_log_sections(self):
+        self.gamelog.write_bytes(b'gamelog line before the session\r\n')
+        cam = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'
+        cam.write_bytes(b'camera line before the session\r\n')
+        self.make()
+        self.rec.on_event({'type': 'log', 'frame': None, 'src': 'G', 'text': 'debug line at the menus'})
+        self.rec.note('a note at the menus')
+        self.you('match', 0, on=True)
+        self.rec.on_event({'type': 'log', 'frame': 5, 'src': 'G', 'text': 'debug line in the match'})
+        with open(self.gamelog, 'ab') as fh:
+            fh.write(b'gamelog line in the match\r\n')
+        with open(cam, 'ab') as fh:
+            fh.write(b'camera line in the match\r\n')
+        self.frames_tick(15)
+        self.you('error', 20, level=2, text='Something broke', caller=0)
+        text = (self.run / 'incidents' / '01-00.01-error' / 'match-log.txt').read_text(encoding='utf-8')
+        heads = [ln for ln in text.splitlines() if ln.startswith('== ')]
+        self.assertEqual(heads, ['== Timeline ==', '== Debug output ==', '== Game log (gamelog.txt) ==',
+                                 '== Plugin logs =='])
+        part = {h: text.split(h, 1)[1] for h in heads}
+        self.assertIn('match started (1)', part['== Timeline =='].split('== Debug output ==')[0])
+        self.assertIn('ERROR: Something broke', part['== Timeline =='].split('== Debug output ==')[0])
+        self.assertNotIn('a note at the menus', text)
+        self.assertIn('debug line in the match', part['== Debug output =='])
+        self.assertNotIn('debug line at the menus', text)
+        self.assertIn('gamelog line in the match', part['== Game log (gamelog.txt) =='])
+        self.assertNotIn('gamelog line before the session', text)
+        self.assertIn('-- ron_camera.log --', part['== Plugin logs =='])
+        self.assertIn('camera line in the match', part['== Plugin logs =='])
+        self.assertNotIn('camera line before the session', text)
+
+    def test_summary_lists_incidents(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 20, level=2, text='Unit lost its path', caller=0)
+        self.clock.t += 5
+        self.frames_tick(80)
+        self.rec.mark('button', severe=True)
+        (self.run / 'incidents' / '02-00.05-mark' / 'guess.md').write_text('# What happened', encoding='utf-8')
+        text = self.rec.finish('game closed').read_text(encoding='utf-8')
+        self.assertIn('Incidents: 2', text)
+        self.assertRegex(text, r'01  error +00:01  incidents\\01-00\.01-error  seen once, guess not written')
+        self.assertRegex(text, r'02  mark +00:05  incidents\\02-00\.05-mark  seen once, guess written')
+        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+        self.assertEqual(info['incidents'], [{'n': 1, 'kind': 'error', 'folder': 'incidents\\01-00.01-error'},
+                                             {'n': 2, 'kind': 'mark', 'folder': 'incidents\\02-00.05-mark'}])
+        self.assertEqual(self.rec.run_info()['incidents'], info['incidents'])
+
+    def test_severe_callbacks_failing_keep_the_folder(self):
+        def boom(*_a):
+            raise RuntimeError('the game did not answer')
+        self.make(match_text=boom, installed_text=None, on_severe=boom, post_line=boom)
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 20, level=3, text='Out of memory', caller=0)
+        folder = self.run / 'incidents' / '01-00.01-fatal'
+        text = (folder / 'incident.txt').read_text(encoding='utf-8')
+        self.assertRegex(text, r'match\.txt +not written: RuntimeError: the game did not answer')
+        self.assertRegex(text, r'installed\.txt +not written \(no reader\)')
+        self.assertRegex(text, r'dump\.txt +not made yet')
+        self.assertTrue((folder / 'match-log.txt').exists())
+        self.assertTrue(any('severe problem not handed on' in ln for ln in self.kinds('note')), self.lines())
 
 
 class AdapterTest(unittest.TestCase):
