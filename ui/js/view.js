@@ -50,7 +50,8 @@ export function startViewer(host) {
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
-    battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
+    battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), battleRecLegend: $('battleRecLegend'),
+    battleRecNote: $('battleRecNote'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
     ctwYou: $('ctwYou'),
     youCard: $('youCard'), youRec: $('youRec'), youRecText: $('youRecText'), youTitle: $('youTitle'), youSub: $('youSub'),
     youLines: $('youLines'), youWarnings: $('youWarnings'), youWarnBox: $('youWarnBox'), youShots: $('youShots'),
@@ -1834,8 +1835,9 @@ export function startViewer(host) {
     say(spec.going, 'busy');
     let ok = false;
     try {
-      const body = {player, steam: steamOn()};
-      if (player === 'you') { body.recording = recordingDefault(); await grantFront(); }
+      // every start is recorded as Settings has it, whoever plays (the agent's games too)
+      const body = {player, steam: steamOn(), recording: recordingDefault()};
+      if (player === 'you') await grantFront();
       const d = await engineJson(spec.path, body, 15000);
       if (d.error) say(spec.name + ' not started: ' + d.error, 'err');
       else {
@@ -2104,7 +2106,7 @@ export function startViewer(host) {
     else if (t.name === 'agentSight') B.agent.sight = t.value;
     renderAgent();
   });
-  // With You: no Agent group (Play and Sight describe how the agent plays); a Recording switch instead
+  // With You: no Agent group (Play and Sight describe how the agent plays). The Recording switch is there for both
   for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) {
     i.addEventListener('change', () => { B.recording = i.value === 'on'; });
   }
@@ -2118,7 +2120,8 @@ export function startViewer(host) {
       'debugger records the match.' : 'The game’s own setup choices. The agent plays player 1, and the match ' +
       'starts unpaused.');
     el.agentGroup.hidden = you;
-    el.battleRecGroup.hidden = !you;
+    setText(el.battleRecLegend, you ? 'You play' : 'Debug session');
+    el.battleRecNote.hidden = !you;
     for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) i.checked = (i.value === 'on') === B.recording;
     for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) i.checked = i.value === S.who;
     renderPlayers();
@@ -2172,8 +2175,8 @@ export function startViewer(host) {
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
-      const body = {setup, player, steam: steamOn()};
-      if (you) { body.recording = B.recording; await grantFront(); }
+      const body = {setup, player, steam: steamOn(), recording: B.recording};
+      if (you) await grantFront();
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
       let d = null;
@@ -2239,8 +2242,9 @@ export function startViewer(host) {
     dlgMsg(el.ctwMsg, 'Starting…');
     const player = S.who, you = player === 'you';
     try {
-      const body = {nation: ctwNation, player, steam: steamOn()};
-      if (you) { body.recording = ctwRecording; await grantFront(); }
+      // the agent's campaign: Recording as Settings has it (the window's switch is the person's)
+      const body = {nation: ctwNation, player, steam: steamOn(), recording: you ? ctwRecording : recordingDefault()};
+      if (you) await grantFront();
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
       let d = null;

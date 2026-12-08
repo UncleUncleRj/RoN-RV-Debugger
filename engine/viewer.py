@@ -258,8 +258,9 @@ class ViewerServer:
 
     @staticmethod
     def _you_card(d):
+        # every start has a Recorder (docs/debug-sessions.md); the You card is for the person's own game only
         rec = getattr(d, 'recorder', None)
-        if rec is None:
+        if rec is None or getattr(d, 'player', 'agent') != 'you':
             return None
         try:
             return rec.card()

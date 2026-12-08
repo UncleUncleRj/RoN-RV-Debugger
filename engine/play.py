@@ -241,10 +241,13 @@ class PlayOps:
 
     def _capture_want(self, r):
         """What the capture DLL is asked for: while a You game's Recorder runs, its ring's rate and quality (the
-        person's frame rate comes first: a viewer stream never raises it); else frames while a viewer stream is
-        open; else nothing."""
+        person's frame rate comes first: a viewer stream never raises it); while an agent game's Recorder runs (every
+        start has one, docs/debug-sessions.md), the higher of the ring's and an open viewer stream's; else frames
+        while a viewer stream is open; else nothing."""
         you = getattr(self, '_you_want', None)
-        if you:
+        if you and getattr(self, 'player', 'agent') != 'you' and self.streams > 0:
+            r.want(True, max(you[0], self.stream_rate), max(you[1], self.stream_quality))
+        elif you:
             r.want(True, you[0], you[1])
         else:
             r.want(self.streams > 0, self.stream_rate, self.stream_quality)
@@ -293,7 +296,8 @@ class PlayOps:
         # nothing, and the slot still holds the picture of the last look, however old (a look once returned
         # frame 5894 at frame 6151, in 0 ms).
         seq0 = r.get('seq')
-        own = self.streams == 0 and not getattr(self, '_you_want', None)    # a You game's ring keeps its own rate
+        # a You game's ring keeps its own rate; an agent game's look sets its own for the moment, as without a ring
+        own = self.streams == 0 and not (getattr(self, '_you_want', None) and getattr(self, 'player', 'agent') == 'you')
         if own:
             r.want(True, self.stream_rate, quality)
         try:

@@ -473,7 +473,10 @@ const CHECKS = {
       // Agent in the window brings the Agent group back, and You again hides it
       await p.click('input[name="battleWho"][value="agent"]');
       await p.waitFor("document.querySelector('#agentGroup').checkVisibility() && " +
-        "!document.querySelector('#battleRecGroup').checkVisibility()", 'Agent shows the Agent group');
+        "document.querySelector('#battleRecGroup').checkVisibility() && " +
+        "!document.querySelector('#battleRecNote').checkVisibility()",
+        'Agent shows the Agent group, and Recording without the You note');
+      expect((await p.text('#battleRecLegend')) === 'Debug session', 'the group is the session for the agent');
       expect((await p.text('#plRows tr:first-child .pl-tag')) === 'Agent', 'player 1 is the agent again');
       await p.click('input[name="battleWho"][value="you"]');
       await p.waitFor("document.querySelector('#battleRecGroup').checkVisibility()", 'You shows Recording again');
@@ -551,6 +554,7 @@ const CHECKS = {
         'the picked teams are sent');
       const ag = sent.body.setup.agent || {};
       expect(ag.play === 'lmh' && ag.sight === 'insight', 'the Agent choices are sent (got ' + JSON.stringify(ag) + ')');
+      expect(sent.body.recording === true, 'Recording sent for the agent too (got ' + sent.body.recording + ')');
       await p.waitFor("document.querySelector('#playmode').dataset.mode === 'lmh' && " +
         "document.querySelector('#sightmode').dataset.sight === 'insight'",
         'the toolbar follows the battle\'s Agent choices', 8000);
@@ -610,7 +614,9 @@ const CHECKS = {
       await p.click('#newMenu [data-who="agent"]');
       await p.click('#newMenu [data-new="menu"]');
       const sent = await p.waitCall((c) => c.path === '/api/menu', 'POST /api/menu');
-      expect(sent.body.player === 'agent' && !('recording' in sent.body), 'player agent (got ' + JSON.stringify(sent.body) + ')');
+      // every start is recorded as Settings has it, the agent's too (docs/debug-sessions.md)
+      expect(sent.body.player === 'agent' && sent.body.recording === true,
+        'player agent, Recording sent (got ' + JSON.stringify(sent.body) + ')');
       expect(!(await p.eval("document.querySelector('dialog[open]')")), 'no window opens');
       await p.waitFor("!!document.querySelector('#playmode').dataset.locked", 'Play locked at the menus', 8000);
       expect(await p.eval("document.querySelector('#pmSwitch').disabled && " +

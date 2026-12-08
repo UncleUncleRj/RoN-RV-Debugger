@@ -143,7 +143,7 @@ class Game:
         self.audio_hooks = False
         self.player = 'agent'            # who plays (start's player); 'you': the person (docs/you-play.md)
         self.recording = False
-        self.on_you = None               # the daemon's: a You game's messages for its Recorder (_tell_you)
+        self.on_you = None               # the daemon's: the game's messages for the session's Recorder (_tell_you)
         self.on_end = None               # the daemon's: called once with finalize's why
 
     @property
@@ -165,7 +165,7 @@ class Game:
                'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
                'revivedWinmm': revived_winmm()}
-        if getattr(self, 'player', 'agent') == 'you':
+        if getattr(self, 'owned', False):     # every start is a debug session (docs/debug-sessions.md); not an attach
             cfg['you'] = self.you_cfg()
         return cfg
 
@@ -173,9 +173,13 @@ class Game:
         """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
         wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
         at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
-        hooks, focus, draw gaps, pause, speed and the match."""
+        hooks, focus, draw gaps, pause, speed and the match. Every start has them (docs/debug-sessions.md): player
+        says who plays; headless: the message boxes are the headless replacement's (it answers them and sends popup),
+        so youInstall attaches nothing to them."""
         from events import OBJECTS_REF
-        return {'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
+        return {'player': getattr(self, 'player', 'agent'),
+                'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
+                'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
                 'process': YOU_PROCESS, 'report': YOU_REPORT,
                 'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
@@ -218,8 +222,8 @@ class Game:
             self._tell_you(ev)
 
     def _tell_you(self, ev):
-        """on_you (the daemon's, for the Recorder of a You game) gets every 'you' message and the 'log', 'popup' and
-        'detached' events; a failing callback never stops the message flow."""
+        """on_you (the daemon's, for the session's Recorder: every start, whoever plays) gets every 'you' message and
+        the 'log', 'popup' and 'detached' events; a failing callback never stops the message flow."""
         cb = getattr(self, 'on_you', None)
         if cb:
             try:
@@ -277,13 +281,15 @@ class Game:
         """player 'you' (docs/you-play.md): the person plays in the game's own window, with their own rise2.ini display
         and sound settings and their own mouse and keyboard; the game's logs are on (rise.ini AllowLogs), and with
         recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; agent.js forces
-        the profile's Record games option in memory only)."""
+        the profile's Record games option in memory only).
+        Every start is a debug session (docs/debug-sessions.md): whoever plays, the logs are on and recording applies
+        (the agent's games too); rise.ini gets back only the start's two keys, as for You."""
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         self.player = player
-        self.recording = bool(recording) and player == 'you'
+        self.recording = bool(recording)
         you = player == 'you'
-        logs = bool(logs or you)
+        logs = True                         # every start (the logs argument stays for old callers)
         self._early_hooks = early_hooks or []
         self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (agent.js teams)
         self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
@@ -306,12 +312,11 @@ class Game:
             self.owned = True
             self._finalized = False
             self.before = listing(USER_DIR)
-            # the person's own game: what they change in it (options the game writes into rise2.ini and rise.ini)
-            # stays; only what the start wrote is put back: rise2.ini when it writes any (reveal), and in rise.ini
-            # only its two keys
-            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini'] + \
-                (['rise.ini'] if logs and not you else [])
-            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])} if you else None
+            # what the game itself writes during the run (options into rise2.ini and rise.ini) stays; only what the
+            # start wrote is put back: rise2.ini when it writes any (always for the agent, for You only with
+            # reveal), and in rise.ini only its two keys (every start turns the logs on)
+            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini']
+            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])}
             self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
             self.backup.save(names, run=str(self.run), keys=keys)
             self._starting = True
@@ -518,10 +523,11 @@ class Game:
             return self.summary()
 
     def _you_close_recording(self):
-        """A You game ending by our hand (End, Restart, a new start): the game finishes its recording first, as at
-        every match end. The window's close does not end a match, so the process is killed and the recording stayed
-        plain and possibly incomplete (live check 2026-12-07). Only while a match plays; never in multiplayer."""
-        if self.player != 'you' or not self.owned or not self.rpc or not self.alive():
+        """A You game, or any recorded game (the Recording switch applies to every start), ending by our hand (End,
+        Restart, a new start): the game finishes its recording first, as at every match end. The window's close does
+        not end a match, so the process is killed and the recording stayed plain and possibly incomplete (live check
+        2026-12-07). Only while a match plays; never in multiplayer."""
+        if not (self.player == 'you' or self.recording) or not self.owned or not self.rpc or not self.alive():
             return None
         try:
             r = self.job('you_record_close', {}, 5000)

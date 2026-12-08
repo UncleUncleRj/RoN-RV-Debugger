@@ -131,9 +131,9 @@ TOOLS = [
      'inputSchema': _schema({'player': _s('Who plays it.', enum=['agent', 'you'], default='agent'),
                              'steam': STEAM})},
     {'name': 'mark', 'op': 'mark', 'timeout': DEFAULT_TIMEOUT,
-     'description': "Only while the person plays their own game (You play): mark this moment in its recording, a "
+     'description': 'While a game runs (every start is recorded, whoever plays): mark this moment in its session, a '
                     'screenshot with the frames before it and a line in the timeline. Use it when the person asks '
-                    'you to note something; never act in their game.',
+                    'you to note something; in their own game (You play) never act.',
      'inputSchema': _schema()},
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '

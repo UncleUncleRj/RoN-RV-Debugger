@@ -981,7 +981,13 @@ function youInstall(c) {
     },
   }));
   out.error = true;
-  // message boxes show as always (an attach, not the headless replacement); caption and text are logged
+  // a headless game's message boxes are the headless replacement's (it answers each and sends popup): no attach
+  if (!c.headless) youMsgboxes(out);
+  return out;
+}
+
+// message boxes show as always (an attach, not the headless replacement); caption and text are logged
+function youMsgboxes(out) {
   const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
   if (mbt) {
     keep.push(Interceptor.attach(mbt, {
@@ -1008,7 +1014,6 @@ function youInstall(c) {
     }));
     out.msgbox++;
   }
-  return out;
 }
 // ---- end of You play
 

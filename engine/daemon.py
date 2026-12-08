@@ -129,9 +129,10 @@ class Daemon(PlayOps):
         self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
-        # You play (docs/you-play.md): who plays the game the last start started, whether the person's game is
-        # recorded, whether it was a Main Menu start (the agent's Play switch is locked on LMH at the menus), and the
-        # Recorder of the person's game (youplay.Recorder; kept after the end for the window's You card)
+        # You play (docs/you-play.md): who plays the game the last start started, whether the game is recorded
+        # (every start, docs/debug-sessions.md), whether it was a Main Menu start (the agent's Play switch is locked
+        # on LMH at the menus), and the session's Recorder (youplay.Recorder, every start whoever plays; kept after
+        # the end for the window's You card, which shows only a You game's)
         self.player = 'agent'       # 'agent' or 'you'
         self.recording = True
         self.menu_start = False
@@ -633,9 +634,10 @@ class Daemon(PlayOps):
             lines.append('You play: the person plays this game in its own window; the agent only reads and talks. '
                          'Logs in %s%s' % (run, ', the game\'s recording in its recording folder' if recording else
                                            ' (Recording off)'))
-            if not self._you_hold:          # op_ctw starts its Recorder once the campaign screen is up (or not)
-                text, self._you_setup_text = self._you_setup_text, None
-                self._you_begin(text or self._you_default_setup(autostart, overrides))
+        # every start is a debug session (docs/debug-sessions.md): its Recorder, whoever plays
+        if not self._you_hold:              # op_ctw for You starts its Recorder once the campaign screen is up (or not)
+            text, self._you_setup_text = self._you_setup_text, None
+            self._you_begin(text or self._you_default_setup(autostart, overrides))
         if unpause:
             try:
                 lines += self.op_unpause(timeout=deadline * 6)['lines']
@@ -810,7 +812,7 @@ class Daemon(PlayOps):
         if keep:
             args['agent'] = keep        # op_start sets them as the start's own: no "switched" message
         extras = {k: args.pop(k) for k in ('setup', 'quick', 'you_setup') if k in args}   # a battle's setup and roll
-        if you and extras.get('you_setup'):
+        if extras.get('you_setup'):
             self._you_setup_text = extras['you_setup']     # the Recorder's setup line, as at the first start
         lines = []
         before = None
@@ -869,7 +871,7 @@ class Daemon(PlayOps):
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         if player == 'you':
             return self._ctw_you(timeout, recording, steam)
-        return self._ctw_agent(nation, timeout, steam)
+        return self._ctw_agent(nation, timeout, steam, recording)
 
     def _ctw_you(self, timeout, recording, steam=True):
         """You play: the game opens (its menu loop's next game set to Conquer the World, as for the agent), and the
@@ -904,7 +906,7 @@ class Daemon(PlayOps):
         self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records them)')
         return {'ctw': None, 'handed_over': first, 'lines': [head] + lines}
 
-    def _ctw_agent(self, nation='Americans', timeout=60, steam=True):
+    def _ctw_agent(self, nation='Americans', timeout=60, steam=True, recording=True):
         """Close any running game and start a new Conquer the World campaign of The Entire World as `nation`
         (default Americans; Random lets the game draw one), up to the strategic map. The engine does most of
         it: the game starts with the menu loop's next game set to Conquer the World (no main menu), and the
@@ -917,9 +919,14 @@ class Daemon(PlayOps):
         lines = []
         lines += self._stop_before_start()
         t0 = time.time()
-        lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW,
-                               steam=steam)['lines']
-        self.last_start = {'ctw': nation, 'player': 'agent', 'steam': self.last_start['steam']}    # restart: a new campaign
+        self._you_setup_text = 'a new Conquer the World campaign as %s (The Entire World)' % nation
+        try:
+            lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW, steam=steam,
+                                   recording=recording)['lines']
+        finally:
+            self._you_setup_text = None
+        self.last_start = {'ctw': nation, 'player': 'agent', 'recording': bool(recording),     # restart: a new campaign
+                           'steam': self.last_start['steam']}
         g = self._game()
         g.job('wait', {'menu': True}, int(timeout * 1000))
 
@@ -998,23 +1005,21 @@ class Daemon(PlayOps):
         lines = []
         lines += self._stop_before_start()
         before = self.last_start
-        if you:
-            self._you_setup_text = head + summary['text']
+        self._you_setup_text = head + summary['text']          # the session's setup line, whoever plays
         try:
             if you:
                 out = self.op_start(autostart=True, set=sets, solo=summary['solo'], player='you',
                                     recording=recording, steam=steam)
             else:
                 out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
-                                    solo=summary['solo'], agent=summary['agent'], steam=steam)
+                                    solo=summary['solo'], agent=summary['agent'], steam=steam, recording=recording)
         finally:
             self._you_setup_text = None
             if self.last_start is not None and self.last_start is not before:     # this start's own record
                 self.last_start['setup'] = copy.deepcopy(setup)        # restart replays it (op_restart)
                 if quick:
                     self.last_start['quick'] = quick
-                if you:
-                    self.last_start['you_setup'] = head + summary['text']
+                self.last_start['you_setup'] = head + summary['text']
         out['lines'] = [head + summary['text']] + lines + out['lines']
         out['battle'] = summary
         return out
@@ -1046,8 +1051,7 @@ class Daemon(PlayOps):
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         lines = []
         lines += self._stop_before_start()
-        if player == 'you':
-            self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
+        self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
         try:
             out = self.op_start(autostart=False, player=player, recording=recording, main_menu=True, steam=steam)
         finally:
@@ -1579,12 +1583,12 @@ class Daemon(PlayOps):
 
     # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
     def op_mark(self, via=None):
-        """Mark this moment of the person's game (the mark key, the You card's Mark now, or the agent): a screenshot
-        with the frames before it and a "marked" line in the timeline (not limited by the throttle, only by the
-        cap). via 'key': the app's mark key (believed from the person's own sources only)."""
+        """Mark this moment of the recorded game, whoever plays it (the mark key, the You card's Mark now, or the
+        agent): a screenshot with the frames before it and a "marked" line in the timeline (not limited by the
+        throttle, only by the cap). via 'key': the app's mark key (believed from the person's own sources only)."""
         rec = self.recorder
         if rec is None or rec.card().get('ended'):
-            raise RuntimeError('no You game is being recorded: a mark is for the person\'s own game while it runs')
+            raise RuntimeError('no game is being recorded')
         if self.source in ('viewer', 'host'):
             source = 'key' if via == 'key' or self.source == 'host' else 'button'
         else:
@@ -1598,10 +1602,10 @@ class Daemon(PlayOps):
         return {'mark': source, 'lines': lines}
 
     def _on_you(self, g, ev):
-        """Game.on_you: a message of game g for the Recorder of the person's game; kept until the Recorder exists
-        (the start, the Conquer the World wait). Nothing is kept for the agent's own games."""
+        """Game.on_you: a message of game g for the session's Recorder (every start, whoever plays); kept until the
+        Recorder exists (the start, the Conquer the World wait)."""
         with self._you_lock:
-            if g is not self.game or self.player != 'you':
+            if g is not self.game:
                 return
             feed = self._you_feed
             if feed is None:
@@ -1645,8 +1649,9 @@ class Daemon(PlayOps):
             self._you_end(self._you_how(why))
 
     def _you_begin(self, setup_text):
-        """Start the Recorder of the person's game (after a You start), hand it what the game sent meanwhile, and
-        tick it once a second. The engine runs on without it when youplay.py is missing or the Recorder fails."""
+        """Start the session's Recorder (after every start, whoever plays: docs/debug-sessions.md), hand it what the
+        game sent meanwhile, and tick it once a second. The engine runs on without it when youplay.py is missing or
+        the Recorder fails."""
         g = self.game
         if g is None or not g.run:
             return None
@@ -1665,7 +1670,7 @@ class Daemon(PlayOps):
                                    decoder=commands.Decoder(), type_name=self._you_type_name(g),
                                    plugin_logs=youplay.default_plugin_logs(GAME), crash_dir=youplay.crash_dir(GAME),
                                    status_line=self._you_status_line, func_name=youplay.func_namer(self.sym),
-                                   recording=bool(self.recording), background=True)
+                                   recording=bool(self.recording), background=True, player=self.player)
             rec.start(setup_text)
         except Exception as e:
             _log('you: the Recorder did not start: %s: %s' % (type(e).__name__, e))

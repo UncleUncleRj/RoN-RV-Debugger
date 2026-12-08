@@ -362,6 +362,29 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(info['pid'], 1)
         self.assertEqual(self.rec.card()['ended'], 'game closed')
 
+    def test_session_names_who_plays(self):
+        # docs/debug-sessions.md "Debug sessions": the Recorder runs for every start, the agent's games too
+        self.make()
+        self.assertEqual(self.kinds('note')[0].split(None, 3)[3], 'Debug session: the person plays')
+        self.rec.finish('test over')
+        self.assertTrue(self.rec.summary_path.read_text(encoding='utf-8').startswith(
+            'Debug session %s: the person played; the agent did not act.' % self.run.name))
+        self.assertEqual(self.rec.run_info()['player'], 'you')
+        (self.run / 'timeline.txt').unlink()
+        self.said.clear()
+        self.make(player='agent')
+        self.assertEqual(self.kinds('note')[0].split(None, 3)[3], 'Debug session: the agent plays')
+        self.rec.mark('agent')
+        self.assertIn('marked by the agent', '\n'.join(self.kinds('mark')))
+        self.rec.finish('stopped')
+        self.assertTrue(self.rec.summary_path.read_text(encoding='utf-8').startswith(
+            'Debug session %s: the agent played.' % self.run.name))
+        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+        self.assertEqual(info['player'], 'agent')
+        self.assertEqual(self.said, [])           # the agent is not told its own game ended as if it were the person's
+        with self.assertRaises(ValueError):
+            self.make(player='robot')
+
     def test_finish_is_idempotent(self):
         self.make()
         self.you('match', 0, on=True)

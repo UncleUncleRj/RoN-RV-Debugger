@@ -191,8 +191,8 @@ def build_parser():
                        'for the agent on Play-by-LMH, locked until a battle starts')
     _you_flags(a)
     _steam_flags(a)
-    sub.add_parser('mark', help="mark this moment of the person's own game (You play): a screenshot with the frames "
-                   'before it and a line in its timeline')
+    sub.add_parser('mark', help='mark this moment of the running game (every start is recorded): a screenshot with '
+                   'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "

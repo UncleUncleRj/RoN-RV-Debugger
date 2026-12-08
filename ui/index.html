@@ -443,8 +443,8 @@
           </div>
           <p class="dlg-note" id="agentCombo">A bot with the engine open.</p>
         </fieldset>
-        <fieldset class="agent-group" id="battleRecGroup" hidden>
-          <legend class="dlg-h">You play</legend>
+        <fieldset class="agent-group" id="battleRecGroup">
+          <legend class="dlg-h" id="battleRecLegend">You play</legend>
           <div class="rule-row">
             <span class="rule-l" id="battleRecL">Recording</span>
             <div class="seg" role="radiogroup" aria-labelledby="battleRecL">
@@ -454,8 +454,9 @@
                 <input type="radio" name="battleRec" value="off"><span>Off</span></label>
             </div>
           </div>
-          <p class="dlg-note">The game opens in its own window, in front, with your display and sound settings. The
-            timeline, the game's logs and screenshots at errors go into a run folder for the agent to review.</p>
+          <p class="dlg-note" id="battleRecNote">The game opens in its own window, in front, with your display and
+            sound settings. The timeline, the game's logs and screenshots at errors go into a run folder for the agent
+            to review.</p>
         </fieldset>
       </section>
       <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
@@ -560,8 +561,8 @@
         <p class="set-hint">The same choice as Who plays in Start new game. With You, the game opens in its own window
           and the debugger records the match for the agent to review.</p>
         <label class="set-check"><input type="checkbox" id="setRecording">
-          <span>Record the match when you play
-            <span class="set-hint">The game's own replay, kept in the run folder. Each start window can change it.</span></span></label>
+          <span>Record the match
+            <span class="set-hint">The game's own replay, kept in the run folder, whoever plays. Each start window can change it.</span></span></label>
         <label class="set-check"><input type="checkbox" id="setSteam">
           <span>Start with Steam
             <span class="set-hint">Off: no mods load (the game lists mods only with Steam signed in)</span></span></label>

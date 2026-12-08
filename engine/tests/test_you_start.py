@@ -195,12 +195,57 @@ class YouGameStartTest(unittest.TestCase):
         self.assertEqual(order, [('you_record_close', True)])       # while the game still runs, before the kill
         self.assertEqual(g.info['recording_closed'], {'closed': True})
 
-    def test_agent_stop_leaves_the_recording(self):
+    def test_agent_stop_closes_a_recorded_game(self):
+        # the Recording switch applies to every start (docs/debug-sessions.md): the agent's recorded game is closed
+        # first too; without Recording nothing is asked
         h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True, recording=False)
+        g.stop()
+        self.assertEqual(getattr(h.rpc, 'jobs', []), [])
+        h.alive['on'] = True                                    # the next game's process
         g = h.game()
         g.start(autostart_on=True)
         g.stop()
-        self.assertEqual(getattr(h.rpc, 'jobs', []), [])
+        self.assertEqual(h.rpc.jobs, ['you_record_close'])
+
+    def test_agent_start_logs_on(self):
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True)
+        ri = (h.user / 'rise.ini').read_bytes()
+        self.assertEqual(get_ini(ri, 'RISE OF NATIONS', 'AllowLogs'), '1')
+        self.assertEqual(get_ini(ri, 'RISE OF NATIONS', 'RecordGameDirectory'), str(g.run / 'recording'))
+        self.assertEqual((g.info['logs'], g.info['recording'], g.info['player']), (True, True, 'agent'))
+        (h.user / 'rise.ini').write_bytes(ri + b'Volume=3\r\n')     # an option the game writes stays, as for You
+        g.stop()
+        self.assertEqual((h.user / 'rise.ini').read_bytes(), RISE + b'Volume=3\r\n')
+        g = h.game()
+        g.start(autostart_on=True, recording=False)
+        ri = (h.user / 'rise.ini').read_bytes()
+        self.assertEqual(get_ini(ri, 'RISE OF NATIONS', 'AllowLogs'), '1')
+        self.assertIsNone(get_ini(ri, 'RISE OF NATIONS', 'RecordGameDirectory'))
+        g.stop()
+
+    def test_headless_skips_msgbox_attach(self):
+        # agent.js youInstall leaves the message boxes to the headless replacement (it answers them and sends popup)
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True)
+        you = h.rpc.cfg['you']
+        self.assertEqual((you['player'], you['headless'], you['recordForce']), ('agent', True, True))
+        g.stop()
+        g = h.game()
+        g.start(autostart_on=True, headless=False)
+        self.assertEqual((h.rpc.cfg['you']['player'], h.rpc.cfg['you']['headless']), ('agent', False))
+        g.stop()
+        g = h.game()
+        g.start(autostart_on=True, player='you')
+        self.assertEqual((h.rpc.cfg['you']['player'], h.rpc.cfg['you']['headless']), ('you', False))
+        g.stop()
+        src = (Path(game.__file__).parent / 'agent.js').read_text(encoding='utf-8')
+        body = src[src.index('function youInstall(c)'):src.index('// ---- end of You play')]
+        self.assertIn('if (!c.headless)', body)
 
     def test_recording_off_writes_no_record_dir(self):
         h = GameHarness(self)
@@ -228,10 +273,9 @@ class YouGameStartTest(unittest.TestCase):
         r2 = (h.user / 'rise2.ini').read_bytes()
         self.assertEqual(get_ini(r2, 'RISE OF NATIONS', 'Fullscreen'), '0')
         self.assertEqual(get_ini(r2, 'RISE OF NATIONS', 'SkipIntroMovies'), '1')
-        self.assertEqual((h.user / 'rise.ini').read_bytes(), RISE)
         o = h.rpc.early_opts
         self.assertEqual((o['headless'], o['quiet'], o['you']), (True, True, False))
-        self.assertNotIn('you', h.rpc.cfg)
+        self.assertEqual(h.rpc.cfg['you']['player'], 'agent')          # the session's hooks, every start
 
     def test_bad_player(self):
         with self.assertRaises(ValueError):
@@ -265,15 +309,17 @@ class YouGameStartTest(unittest.TestCase):
     def test_cfg_carries_record_force(self):
         g = game.Game.__new__(game.Game)
         g.sym, g._types_fn, g.mute_host, g.audio_hooks = S, (lambda: P), True, False
-        g.player, g.recording = 'you', True
+        g.player, g.recording, g.owned = 'you', True, True
         you = g.agent_cfg()['you']
         self.assertTrue(you['recordForce'])
         self.assertEqual((you['recordTest'], you['prefs'], you['recordBit']), (0x0058473A, 0x00ECD064, 0x1000000))
         self.assertEqual((you['process'], you['report']), (0x0094A700, 0x00A2E550))
         g.recording = False
         self.assertFalse(g.agent_cfg()['you']['recordForce'])
-        g.player = 'agent'
-        self.assertNotIn('you', g.agent_cfg())
+        g.player, g.owned = 'agent', False
+        self.assertNotIn('you', g.agent_cfg())                  # an attached game: no session
+        g.owned, g.headless = True, {'on': True}
+        self.assertEqual((g.agent_cfg()['you']['player'], g.agent_cfg()['you']['headless']), ('agent', True))
 
     def test_on_you_routes_messages(self):
         g = game.Game.__new__(game.Game)
@@ -450,12 +496,12 @@ class YouDaemonTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             d.set_play_mode('wire')
         self.assertEqual(str(cm.exception), PLAY_LOCK_REASON)
-        self.assertEqual(self.begun, [])
+        self.assertEqual(self.begun, ['the game at its main menu (Start the Game (Main Menu))'])   # a session too
         # the person's Main Menu start: theirs from the main menu, no lock
         d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
         self.assertEqual(self.games[-1].kw['player'], 'you')
         self.assertFalse(d.play_locked())
-        self.assertEqual(len(self.begun), 1)
+        self.assertEqual(len(self.begun), 2)
 
     def test_restart_keeps_player_and_menu(self):
         d = self.daemon()
@@ -635,7 +681,8 @@ class FakeRecorder:
         return self.run / 'summary.txt'
 
     def run_info(self):
-        return {'player': 'you', 'recording': self.kw.get('recording'), 'how_ended': (self.finished or [None])[0]}
+        return {'player': self.kw.get('player', 'you'), 'recording': self.kw.get('recording'),
+                'how_ended': (self.finished or [None])[0]}
 
     def card(self):
         return {'ended': (self.finished or [None])[0], 'lines': len(self.events), 'run': str(self.run)}
@@ -736,11 +783,67 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(order[-1], 'finish')
         self.assertIn('last words', [e.get('text') for e in rec.events])
 
-    def test_no_recorder_for_the_agent(self):
+    def test_agent_start_gets_recorder(self):
+        import battle
+        d = self.daemon()
+        with mock.patch.object(battle, 'catalog', lambda *a: {}), \
+                mock.patch.object(battle, 'overrides', lambda setup, cat: (
+                    ['mapsizes=Small'], {'solo': False, 'agent': None, 'text': 'Small map'})):
+            rep = d.handle({'op': 'battle', 'args': {'setup': {}, 'player': 'agent', 'recording': False,
+                                                     '_source': 'viewer'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        rec = d.recorder
+        self.assertIsNotNone(rec)
+        self.assertEqual((rec.kw['player'], rec.kw['recording']), ('agent', False))
+        self.assertEqual(self.games[-1].kw['recording'], False)        # the Recording switch, for the agent too
+        self.assertEqual(rec.started, 'new battle: Small map')
+        until(lambda: rec.events)
+        self.assertEqual(rec.events[0]['kind'], 'match')           # kept until the Recorder existed
+        d.handle({'op': 'menu', 'args': {'_source': 'viewer'}})
+        self.assertEqual(rec.finished, ['Start new game pressed'])
+        self.assertEqual(d.recorder.kw['player'], 'agent')
+        self.assertEqual(d.recorder.started, 'the game at its main menu (Start the Game (Main Menu))')
+        d.op_stop()
+
+    def test_mark_in_agent_game(self):
+        d = self.daemon()
+        rep = d.handle({'op': 'mark'})
+        self.assertEqual(rep['error'], 'no game is being recorded')
+        d.handle({'op': 'menu'})
+        rep = d.handle({'op': 'mark'})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        d.handle({'op': 'mark', 'args': {'_source': 'viewer'}})
+        self.assertEqual(d.recorder.marks, ['agent', 'button'])
+        d.op_stop()
+        rep = d.handle({'op': 'mark'})
+        self.assertEqual(rep['error'], 'no game is being recorded')
+
+    def test_you_refusals_unchanged_for_agent_player(self):
+        d = self.daemon()
+        d.handle({'op': 'menu'})                                   # the agent's game, recorded
+        self.assertIsNotNone(d.recorder)
+        self.assertFalse(d.you_playing())
+        rep = d.handle({'op': 'key', 'args': {'key': 'a'}})
+        self.assertNotIn('You play', rep.get('error') or '')
+        self.assertEqual(d.set_sight('insight')['sight'], 'insight')     # the person's switches still work
+        d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
+        self.assertTrue(d.you_playing())
+        rep = d.handle({'op': 'key', 'args': {'key': 'a'}})
+        self.assertIn('You play', rep['error'])
+        with self.assertRaises(RuntimeError):
+            d.set_sight('engine')
+        d.op_stop()
+
+    def test_you_card_only_for_you(self):
+        from viewer import ViewerServer
         d = self.daemon()
         d.handle({'op': 'menu'})
-        self.assertEqual(FakeRecorder.made, [])
-        self.assertEqual(d._you_buffer, [])
+        self.assertIsNone(ViewerServer._you_card(d))
+        d.op_stop()
+        self.assertIsNone(ViewerServer._you_card(d))               # nor once the agent's game ended
+        d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
+        self.assertIsNotNone(ViewerServer._you_card(d))
+        d.op_stop()
 
     def test_finish_on_end_once(self):
         d = self.daemon()
@@ -870,8 +973,25 @@ class CaptureWantTest(unittest.TestCase):
         def ready(self):
             return True
 
+    def test_agent_ring_keeps_the_stream_rate(self):
+        # every start has a Recorder (docs/debug-sessions.md): in the agent's game the viewer's stream keeps its rate
+        d = Daemon(sym=S, types=P)
+        self.assertEqual(d.player, 'agent')
+        r = self.Reader()
+        d.frames = lambda need=True: r
+        shots = daemon_mod._YouShots(d)
+        shots.want(True, 4, 60)
+        self.assertEqual(r.wants[-1], (True, 4, 60))
+        d.stream_open()
+        self.assertEqual(r.wants[-1], (True, 15, 80))
+        d.stream_close()
+        self.assertEqual(r.wants[-1], (True, 4, 60))              # the ring again, not off
+        shots.want(False, 4, 60)
+        self.assertEqual(r.wants[-1], (False, 15, 80))
+
     def test_ring_rate_kept(self):
         d = Daemon(sym=S, types=P)
+        d.player = 'you'
         r = self.Reader()
         d.frames = lambda need=True: r
         shots = daemon_mod._YouShots(d)

@@ -1,6 +1,7 @@
-"""The Recorder of a You run: the person plays, the debugger writes what happened (docs/you-play.md).
+"""The Recorder of a debug session: whoever plays (the person, You play, or the agent), the debugger writes what
+happened (docs/you-play.md; docs/debug-sessions.md: every start is a session).
 
-One Recorder per You run, made by the daemon after the start. It gets everything injected (a clock, the capture
+One Recorder per run, made by the daemon after the start. It gets everything injected (a clock, the capture
 as a ShotSource, a way to tell the agent one line, the command decoder, type names, the plugins' log paths, the
 crash folder, the status line), so it runs without the game in tests. Thread-safe: on_event comes from Frida's
 message thread, tick from the daemon's 1 s tick thread, mark from an op; screenshots are taken on a worker thread
@@ -175,7 +176,10 @@ class Recorder:
     def __init__(self, run: Path, *, clock: Callable[[], float], shots: ShotSource, say: Callable[[str], None],
                  decoder, type_name: Callable[[int], str], plugin_logs: dict, crash_dir: Path | None,
                  status_line: Callable[[], str | None], func_name: Callable[[int], str | None] | None = None,
-                 recording: bool = True, background: bool = True):
+                 recording: bool = True, background: bool = True, player: str = 'you'):
+        if player not in ('agent', 'you'):
+            raise ValueError("player must be 'agent' or 'you'")
+        self.player = player                # who plays the session's game
         self.run = Path(run)
         self.clock, self.shots, self.say = clock, shots, say
         self.decoder, self.type_name = decoder, type_name
@@ -247,7 +251,7 @@ class Recorder:
                     off = 0
                 self._tails[name] = {'path': Path(path), 'off': off, 'partial': b''}
             self._crash_before = self._crash_listing()
-            self._write('note', 'You run: the person plays; recording to this folder')
+            self._write('note', 'Debug session: the %s plays' % ('person' if self.player == 'you' else 'agent'))
             if self.setup:
                 self._write('note', 'setup: ' + one_line(self.setup))
         try:
@@ -292,7 +296,10 @@ class Recorder:
         if not self._live():
             return
         with self.lock:
-            text = 'marked by you' + ('' if source == 'key' else ' (%s)' % source)
+            if self.player == 'agent':      # the agent's game: the agent's mark, or the person's from the window
+                text = 'marked by the agent' if source == 'agent' else 'marked by the person (%s)' % source
+            else:
+                text = 'marked by you' + ('' if source == 'key' else ' (%s)' % source)
             self._trigger('mark', 'mark', text, None, exempt=True)
 
     def _you(self, ev):
@@ -715,15 +722,16 @@ class Recorder:
             self._tl = self._debug = None
             self._write_summary(how, new_crash)
             self._write_run_json(how)
-        try:
-            self.say("The person's game ended (%s); logs in %s; read summary.txt first; review only when the person "
-                     "asks." % (how, self.run))
-        except Exception:
-            pass
+        if self.player == 'you':            # the agent's own game: it is not told as if it were the person's
+            try:
+                self.say("The person's game ended (%s); logs in %s; read summary.txt first; review only when the "
+                         "person asks." % (how, self.run))
+            except Exception:
+                pass
         return self.summary_path
 
     def run_info(self) -> dict:
-        return {'player': 'you', 'recording': self.recording, 'how_ended': self.ended}
+        return {'player': self.player, 'recording': self.recording, 'how_ended': self.ended}
 
     def card(self) -> dict:
         with self.lock:
@@ -764,7 +772,8 @@ class Recorder:
 
     def _write_summary(self, how, new_crash):
         dur = int(max(0, self.clock() - (self.t0 or 0)))
-        L = ['You run %s: the person played; the agent did not act.' % self.run.name, '',
+        L = [('Debug session %s: the person played; the agent did not act.' if self.player == 'you' else
+              'Debug session %s: the agent played.') % self.run.name, '',
              'Setup:']
         L += ['  ' + ln for ln in (self.setup.splitlines() or ['(none given)'])]
         L += ['', 'Started %s, ran %d:%02d (wall time). How it ended: %s.' % (self.date0, dur // 60, dur % 60, how)]
