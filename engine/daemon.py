@@ -11,6 +11,7 @@ program left (the restore marker of a game that has ended).
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
 import socketserver
@@ -54,6 +55,7 @@ BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a Ne
                 'battle': 'Start a New Battle', 'quick': 'Random Quick Match', 'menu': 'Start the Game (Main Menu)'}
 PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.md)
 YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample, log tails, status, freeze check)
+YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder's feed may take to empty
 YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
 _EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
 
@@ -140,6 +142,8 @@ class Daemon(PlayOps):
         self._you_hold = False      # op_ctw starts the Recorder itself, once the campaign screen is up or not
         self._you_setup_text = None
         self._you_tick_stop = None  # threading.Event of the Recorder's 1 s tick thread
+        self._you_feed = None       # queue.Queue: the game's messages for the Recorder (_you_feed_loop)
+        self._you_feeder = None     # its thread
         self._ev = None             # the agent's event hooks as last set (_events_sync)
         self._ev_lock = threading.Lock()
         self._ev_drain_lock = threading.Lock()  # one drain of the event ring at a time (`events`, the You tick)
@@ -1573,12 +1577,12 @@ class Daemon(PlayOps):
         with self._you_lock:
             if g is not self.game or self.player != 'you':
                 return
-            rec = self.recorder
-            if rec is None:
-                if len(self._you_buffer) < 5000:
+            feed = self._you_feed
+            if feed is None:
+                if self.recorder is None and len(self._you_buffer) < 5000:
                     self._you_buffer.append(ev)
                 return
-        rec.on_event(ev)
+            feed.put(ev)        # never rec.on_event here: this runs on Frida's message thread (_you_feed_loop)
 
     def _you_how(self, why):
         """How the person's game ended, in their words, from Game.finalize's why."""
@@ -1632,18 +1636,33 @@ class Daemon(PlayOps):
             if g is not self.game:          # the game went while the Recorder was made
                 return None
             self.recorder = rec
-            buf, self._you_buffer = self._you_buffer, []
-        for ev in buf:
-            try:
-                rec.on_event(ev)
-            except Exception:
-                pass
+            feed = queue.Queue()
+            for ev in self._you_buffer:     # what the game sent before the Recorder existed, first and in order
+                feed.put(ev)
+            self._you_buffer = []
+            feeder = threading.Thread(target=self._you_feed_loop, args=(rec, feed), name='you-feed', daemon=True)
+            self._you_feed, self._you_feeder = feed, feeder
+        feeder.start()
         stop = threading.Event()
         self._you_tick_stop = stop
         threading.Thread(target=self._you_tick_loop, args=(rec, stop), name='you-tick', daemon=True).start()
         if not g.needs_stop():              # the game ended before the Recorder was there
             self._you_end(self._you_how((g.info.get('end') or {}).get('why') if isinstance(g.info, dict) else None))
         return rec
+
+    def _you_feed_loop(self, rec, feed):
+        """The game's messages for the Recorder, on a thread of their own. Game calls on_you on Frida's message
+        thread, and that thread also delivers every RPC reply: an RPC made there (the command decoder reads type names
+        from game memory) waits forever, and with it every other call of the engine; a game that then closed was never
+        noticed and the person's settings stayed changed (live check 2026-12-07). None ends the loop."""
+        while True:
+            ev = feed.get()
+            if ev is None:
+                return
+            try:
+                rec.on_event(ev)
+            except Exception as e:
+                _log('you: a message was not recorded: %s: %s' % (type(e).__name__, e))
 
     def _you_tick_loop(self, rec, stop):
         while not stop.wait(YOU_TICK_S):
@@ -1660,9 +1679,15 @@ class Daemon(PlayOps):
         """Finish the Recorder of the person's game (once; Recorder.finish is idempotent) and stop its tick."""
         with self._you_lock:
             rec, stop = self.recorder, self._you_tick_stop
+            feed, feeder = self._you_feed, self._you_feeder
             self._you_tick_stop = None
+            self._you_feed = self._you_feeder = None
         if stop is not None:
             stop.set()
+        if feed is not None:
+            feed.put(None)                  # the messages already sent reach the timeline before it ends
+            if feeder is not None and feeder is not threading.current_thread():
+                feeder.join(YOU_FEED_JOIN_S)
         if rec is None:
             return None
         try:

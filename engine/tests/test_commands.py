@@ -74,6 +74,18 @@ class DecoderTest(unittest.TestCase):
         self.feed(group_ev([9], [0x3C], play=1))
         self.assertEqual(self.feed(cmd_ev(bytes([0x0C]))), 'stop 1 Citizen, 1 Hoplite')
 
+    def test_camera_is_silent(self):
+        cam = bytes.fromhex('4805600f000060060000')            # live bytes, 2026-12-07
+        self.assertIsNone(self.feed(cmd_ev(cam)))
+        self.assertIsNone(self.feed(cmd_ev(bytes.fromhex('4805700f000060060000'))))
+
+    def test_speed_only_when_it_changes(self):
+        speed = bytes.fromhex('4f0800000000000000')             # live bytes, 2026-12-07
+        self.assertIn('process_player_speed', self.feed(cmd_ev(speed)))
+        self.assertIsNone(self.feed(cmd_ev(speed)))
+        self.assertIn('process_player_speed', self.feed(cmd_ev(bytes.fromhex('4f0400000000000000'))))
+        self.assertIn('process_player_speed', self.feed(cmd_ev(speed, play=1)))   # per sender
+
     def test_unknown_prints_hex(self):
         self.feed(group_ev([1, 2, 3, 4], [0x32] * 4))
         raw = bytes([0x1B, 2, 0, 0, 0])            # process_alarm: layout not decoded

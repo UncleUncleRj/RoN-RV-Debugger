@@ -387,6 +387,19 @@ class YouDaemonTest(unittest.TestCase):
 
 
 # -- the Recorder's wiring ----------------------------------------------------------------------------------------
+def until(cond, timeout=3.0):
+    """Wait for the Recorder's feed thread (daemon._you_feed_loop)."""
+    end = threading.Event()
+    for _ in range(int(timeout / 0.01)):
+        try:
+            if cond():
+                return True
+        except IndexError:
+            pass
+        end.wait(0.01)
+    raise AssertionError('not reached in %g s' % timeout)
+
+
 class FakeRecorder:
     made = []
 
@@ -471,10 +484,12 @@ class WiringTest(unittest.TestCase):
         self.assertIs(d.recorder, rec)
         self.assertEqual(rec.started, 'the game at its main menu (Start the Game (Main Menu))')
         self.assertEqual(rec.run, self.games[-1].run)
+        until(lambda: rec.events)
         self.assertEqual(rec.events[0]['kind'], 'match')           # kept until the Recorder existed
         self.assertTrue(rec.kw['recording'])
         self.assertTrue(rec.kw['background'])
         self.games[-1].on_you({'type': 'log', 'text': 'x'})
+        until(lambda: rec.events[-1]['type'] == 'log')
         self.assertEqual(rec.events[-1]['type'], 'log')
         for _ in range(200):
             if rec.ticks:
@@ -482,6 +497,36 @@ class WiringTest(unittest.TestCase):
             threading.Event().wait(0.01)
         self.assertGreater(rec.ticks, 0)                         # the 1 s tick thread
         d.op_stop()
+
+    def test_the_games_thread_never_waits_for_the_recorder(self):
+        # Game calls on_you on Frida's message thread, which also delivers RPC replies: a Recorder that reads game
+        # memory there waited forever and took the engine with it (live check 2026-12-07)
+        d = self.daemon()
+        d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
+        rec = d.recorder
+        until(lambda: rec.events)
+        gate = threading.Event()
+        rec.on_event = lambda ev, keep=rec.on_event: (gate.wait(5), keep(ev))
+        done = threading.Event()
+        threading.Thread(target=lambda: (self.games[-1].on_you({'type': 'log', 'text': 'cmd'}), done.set()),
+                         daemon=True).start()
+        self.assertTrue(done.wait(1))                              # handed over, not recorded on the caller's thread
+        self.assertNotEqual(rec.events[-1].get('text'), 'cmd')
+        gate.set()
+        until(lambda: rec.events[-1].get('text') == 'cmd')
+        d.op_stop()
+
+    def test_the_end_records_what_was_sent_first(self):
+        d = self.daemon()
+        d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
+        rec = d.recorder
+        order = []
+        rec.on_event = lambda ev, keep=rec.on_event: (order.append('event'), keep(ev))
+        rec.finish = lambda how, keep=rec.finish: (order.append('finish'), keep(how))[1]
+        self.games[-1].on_you({'type': 'log', 'text': 'last words'})
+        d.handle({'op': 'stop', 'args': {'_source': 'viewer'}})
+        self.assertEqual(order[-1], 'finish')
+        self.assertIn('last words', [e.get('text') for e in rec.events])
 
     def test_no_recorder_for_the_agent(self):
         d = self.daemon()
