@@ -29,7 +29,7 @@ SAMPLE = {
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'sonnet', 'ron-eyes': 'haiku'}
-RULES = ('rules/play.md', 'rules/report.md')   # read on demand, named in CLAUDE.md's "Read when" table
+RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md')   # read on demand, named in CLAUDE.md's "Read when" table
 OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
@@ -149,7 +149,7 @@ class PackTest(unittest.TestCase):
 
     def test_manifest_files_exist(self):
         m = manifest()
-        self.assertEqual(m['version'], '0.3.2')
+        self.assertEqual(m['version'], '0.4.0')
         self.assertEqual(m['rendered'], RENDERED)
         self.assertEqual(len(m['owned']), len(set(m['owned'])), 'an owned path is listed twice')
         self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')

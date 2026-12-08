@@ -1,9 +1,10 @@
 {
-  "version": "0.3.2",
+  "version": "0.4.0",
   "owned": [
     "CLAUDE.md",
     "rules/play.md",
     "rules/report.md",
+    "rules/review.md",
     "ronkeys.md",
     "revived.md",
     ".claude/settings.json",
