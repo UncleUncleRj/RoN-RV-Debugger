@@ -20,6 +20,12 @@ internal static class MarkKey
     /// </summary>
     public const string SevereDefault = "Ctrl+Shift+F10";
 
+    /// <summary>
+    /// The severe mark key's default when the mark key is <see cref="SevereDefault"/> (a 0.4.0 person's own pick, kept):
+    /// the next free chord (the game binds F11, Shift+F11, Alt+F11 and Ctrl+Alt+F11, not this).
+    /// </summary>
+    public const string SevereFallback = "Ctrl+Shift+F11";
+
     public const uint ModAlt = 0x1, ModControl = 0x2, ModShift = 0x4, ModWin = 0x8, ModNoRepeat = 0x4000;
 
     private static readonly (string Name, uint Mod)[] Modifiers =
@@ -148,17 +154,24 @@ internal sealed class MarkKeyService(Func<IHotKeys?> hotKeys, Func<EngineClient?
     public string SevereKey { get; private set; } = MarkKey.SevereDefault;
     public bool Sound { get; private set; } = true;
 
+    // the severe mark key was named by a caller (else it is the default, which gives way to a mark key on it)
+    private bool severeChosen;
+
     /// <summary>
     /// Turns the mark keys on (<paramref name="key"/> and <paramref name="severeKey"/>, or the last ones) or off.
-    /// ArgumentException when a key text is bad or both name the same chord. Ok false when there is no window or Windows
-    /// refuses the mark key (another program holds it); that key stays off then. The severe mark key is tried on its own:
-    /// a refusal leaves it off and says why in SevereError.
+    /// ArgumentException when a key text is bad or both name the same chord. A severe mark key never named defaults to
+    /// <see cref="MarkKey.SevereDefault"/>, or <see cref="MarkKey.SevereFallback"/> when the mark key is that chord (a
+    /// 0.4.0 person's pick keeps working). Ok false when there is no window or Windows refuses the mark key (another
+    /// program holds it); that key stays off then. The severe mark key is tried on its own: a refusal leaves it off and
+    /// says why in SevereError.
     /// </summary>
     public async Task<MarkKeyResult> SetAsync(bool on, string? key, bool sound, string? severeKey = null)
     {
         (uint mods, uint vk) = MarkKey.Parse(key ?? Key);
         string name = MarkKey.Format(mods, vk);
-        (uint severeMods, uint severeVk) = MarkKey.Parse(severeKey ?? SevereKey);
+        string severeText = severeKey ?? (severeChosen ? SevereKey
+            : name == MarkKey.SevereDefault ? MarkKey.SevereFallback : MarkKey.SevereDefault);
+        (uint severeMods, uint severeVk) = MarkKey.Parse(severeText);
         string severeName = MarkKey.Format(severeMods, severeVk);
         if (name == severeName)
             throw new ArgumentException($"The severe mark key {severeName} is the mark key too; pick another for one of them.");
@@ -167,6 +180,7 @@ internal sealed class MarkKeyService(Func<IHotKeys?> hotKeys, Func<EngineClient?
         {
             Key = name;
             SevereKey = severeName;
+            if (severeKey is not null) severeChosen = true;
             Sound = sound;
             IHotKeys? keys = hotKeys();
             if (On && keys is not null) await keys.UnregisterAsync(HotKeyId);

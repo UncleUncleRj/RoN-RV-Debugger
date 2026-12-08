@@ -153,8 +153,9 @@ The session folder (new items in bold):
 **Once per distinct problem per session.** A problem's identity is its kind, its text with numbers stripped, and
 the calling function (for `Error::report`). A repeat writes a timeline line and raises a "seen N times, last at
 mm:ss" count in its `incident.txt`; it makes no new folder, dump or agent message. Marks are always new incidents.
-A cap per session (our numbers: 20 incidents and 500 MB of dumps; never when the drive would drop below 2 GB
-free); past it the folder is still written, with "dump skipped (limit)".
+A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more when the drive would drop below
+2 GB free); past it a new problem's folder holds `incident.txt` only, saying why: no shot, `match.txt`,
+`installed.txt`, `match-log.txt`, `dump.txt` or `game.dmp`, and no game call for them.
 
 **What happens, in order:**
 1. The timeline line (`severe`), naming the incident folder.
@@ -338,13 +339,22 @@ Where the build differs from the design above, or adds to it. Live checks: `docs
   are added to the dump as memory. Open `game.dmp` in WinDbg with `.sympath <game>\sbl`, `.effmach x86`,
   then `.exr` / `.cxr` at the addresses `dump.txt`'s header prints, then `k` (`docs/developers.md`).
 - **The crash catch** is a hook on `kernelbase!UnhandledExceptionFilter` (kernel32 as fallback): the
-  faulting thread waits for the engine's `crash-dumped` reply, at most 10 s, then goes on to RON Revived's
-  filter. Crashes that never reach the filter (a stack overflow, fail-fast: `__fastfail`, CFG, `/GS`) still
-  make a crash incident from the game's end, without a dump.
+  faulting thread waits for the engine's reply, at most 10 s, then goes on to RON Revived's filter. Each
+  reply has a message type of its own (`crash-dumped-<id>`), so two threads crashing at once never take each
+  other's reply. Crashes that never reach the filter (a stack overflow, fail-fast: `__fastfail`, CFG, `/GS`)
+  still make a crash incident from the game's end, without a dump.
+- **A crash before the session's Recorder exists** (loading, a plugin's start-up) gets its incident and dump
+  all the same: it opens in the session's incident book in the run folder, which the Recorder takes over when
+  it starts (a timeline line "before the session's recording started"; the summary lists it). Its folder has
+  no shot, `match.txt`, `installed.txt` or `match-log.txt`. If the start fails, the folder is all there is.
+- **RON Revived's crash files at a crash** (its report and its own minidump), written within 60 s of a crash
+  incident, are copied into that incident's `revived-crash\` folder, not a `revived-crash` incident of their
+  own; the Recorder looks at RON Revived's crash folder once more when it finishes.
 - **"Stack at the report"**: for an `Error::report` at level 2 or 3 the stack is taken inside the
-  `Error::report` hook (`Thread.backtrace`, ACCURATE, FUZZY as fallback; at most 48 frames, at most once a
-  second per distinct report), because the dump comes after the box was answered and the game thread has
-  moved on. It is `dump.txt`'s first section, before Exception and Threads.
+  `Error::report` hook (`Thread.backtrace`, ACCURATE, FUZZY as fallback; at most 48 frames, once per distinct
+  report per session: its level, call site and text without numbers; later repeats send no stack), because
+  the dump comes after the box was answered and the game thread has moved on. It is `dump.txt`'s first
+  section, before Exception and Threads.
 - **Objects in `dump.txt`** come from each thread's registers and its first 32 stack dwords (at most 8 per
   thread, 48 in all, 64 bytes each); a frame's `ecx` cannot be recovered from a stack walk.
 - **The game log** in `match-log.txt` is `%APPDATA%\Microsoft Games\Rise of Nations\Logs\gamelog.txt`,
@@ -362,12 +372,18 @@ Where the build differs from the design above, or adds to it. Live checks: `docs
   pointer). Lines are queued and posted from the `Game::loop` hook, at most 2 per frame; at most 120
   characters.
 - **Keys:** the mark key (`Ctrl+Shift+F9`) and the severe mark key (`Ctrl+Shift+F10`) are kept in the UI
-  prefs (`markKey`, `severeKey`), not in the host's settings; the host registers both.
+  prefs (`markKey`, `severeKey`), not in the host's settings; the host registers both. A 0.4.0 mark key of
+  `Ctrl+Shift+F10` is kept: the severe mark key's default then becomes `Ctrl+Shift+F11`.
 - **The agent pack** gets one narrow write rule: `guess.md` inside an incident folder
   (`Write(~/AppData/Local/RoN-RV-Debugger/state/runs/*/incidents/*/guess.md)`); the runs folder otherwise
   stays read-only.
-- **Past the 20-incident cap** the folder is still written (dump skipped, "limit"), but the agent is not
-  messaged; `incident.txt` says "no agent guess (limit)".
+- **Past the cap** (20 incidents, 500 MB of dumps, or under 2 GB free) a new problem's folder holds
+  `incident.txt` only, with a `Limit:` line saying why and every other file "skipped"; the timeline line names
+  the folder and the message-log line still shows. The agent is told about every incident up to the 20th,
+  even when the dump-size or disk limit left it with `incident.txt` only; past the 20th it is not messaged,
+  and `incident.txt` says "no agent guess (limit)".
+- **`match.txt` in the multiplayer debug mode** makes no game call: income per minute appears only when its
+  terms were already read (the Players strip's `income` job), else it is left out.
 
 ## Documentation to update in the same task
 

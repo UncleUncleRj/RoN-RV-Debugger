@@ -148,7 +148,7 @@ class SevereMarkTest(unittest.TestCase):
         self.assertIsNone(rules.you_refusal('mark', {'severe': True}))       # allowed in a You game too
 
     def test_no_agent_message_past_the_cap(self):
-        # past the session's incident cap the folder is still written, the agent is not messaged
+        # past the session's incident cap the folder holds incident.txt only, the agent is not messaged
         rec = self.recorder()
         rec.book.max_incidents = 1
         self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
@@ -160,6 +160,21 @@ class SevereMarkTest(unittest.TestCase):
         self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
         self.assertIn('Guess: no agent guess (limit)', (second.path / 'incident.txt').read_text(encoding='utf-8'))
         self.assertIn('Guess: no agent guess yet', (first.path / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(p.name for p in second.path.iterdir()), ['incident.txt'])
+
+    def test_agent_told_under_the_cap_when_the_dump_limit_skipped_it(self):
+        # the dump-size limit (or low disk) leaves incident 1 with incident.txt only; it is under the 20-incident
+        # cap, so the agent is told all the same (it keys on the incident count, not on the dump)
+        rec = self.recorder()
+        rec.book.add_dump_bytes(rec.book.max_dump_bytes)
+        rep = self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        inc = rec.book.incidents[0]
+        self.assertEqual(inc.capped, 'limit')
+        told = [m['text'] for m in self.d.inbox.unread()]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
+        self.assertIn('Guess: no agent guess yet', (inc.path / 'incident.txt').read_text(encoding='utf-8'))
 
 
     def test_debug_status(self):

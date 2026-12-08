@@ -279,11 +279,35 @@ public sealed class MarkKeyTests
 
         var e = await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync(true, "Ctrl+Shift+F9", true, " control + shift + f9 "));
         Assert.Contains("Ctrl+Shift+F9", e.Message);
-        await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync(true, MarkKey.SevereDefault, true));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync(true, MarkKey.SevereDefault, true, MarkKey.SevereDefault));
         Assert.Empty(keys.All);
         Assert.False(service.On || service.SevereOn);
         Assert.Equal(MarkKey.Default, service.Key); // a refused pair changes nothing
         Assert.Equal(MarkKey.SevereDefault, service.SevereKey);
+    }
+
+    [Fact]
+    public async Task OldMarkKeyOnTheSevereDefaultKeepsIt()
+    {
+        // A 0.4.0 person whose mark key is Ctrl+Shift+F10: the mark key stays theirs, the severe key (never picked)
+        // moves to the next free chord instead of both failing.
+        var keys = new FakeHotKeys();
+        var service = new MarkKeyService(() => keys, () => null, _ => { });
+
+        MarkKeyResult r = await service.SetAsync(true, MarkKey.SevereDefault, true);
+        Assert.Equal(new MarkKeyResult(true, MarkKey.SevereDefault, null, MarkKey.SevereFallback), r);
+        Assert.Equal([(MarkKeyService.HotKeyId, Ctrl | Shift | NoRepeat, 0x79u),
+            (MarkKeyService.SevereHotKeyId, Ctrl | Shift | NoRepeat, 0x7Au)], keys.All);
+        Assert.True(service.On && service.SevereOn);
+
+        // Another mark key later: the severe key goes back to its default; one the person named stays.
+        r = await service.SetAsync(true, "Ctrl+Shift+F8", true);
+        Assert.Equal(MarkKey.SevereDefault, r.SevereKey);
+        await service.SetAsync(true, null, true, "Ctrl+Alt+F7");
+        r = await service.SetAsync(true, MarkKey.SevereDefault, true);
+        Assert.Equal("Ctrl+Alt+F7", r.SevereKey);
+        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "engine", "ronkeys.md"));
+        Assert.DoesNotMatch(new Regex("^- " + Regex.Escape(MarkKey.SevereFallback) + @"[ |(]", RegexOptions.Multiline), table);
     }
 
     [Fact]

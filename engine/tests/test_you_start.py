@@ -674,6 +674,9 @@ class FakeRecorder:
     def start(self, text):
         self.started = text
 
+    def adopt_early(self):
+        self.adopted = True
+
     def on_event(self, ev):
         self.events.append(ev)
 
@@ -788,6 +791,10 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(kw['game_log'].parts[-2:], ('Logs', 'gamelog.txt'))
         self.assertEqual(kw['post_line'], d._post_line)          # the message log line (errors on screen)
         self.assertIsNotNone(d._line_gate)
+        # the session's Book: the one a crash before the Recorder opened its incident in (test_crash), named at once
+        self.assertIs(kw['book'], d._book)
+        self.assertEqual(kw['book'].run, self.games[-1].run)
+        self.assertTrue(getattr(d.recorder, 'adopted', False))
         book = incident.Book(self.games[-1].run, clock=lambda: 1_800_000_000.0, free_bytes=lambda p: 1 << 40, player='agent')
         inc = book.open('error', 'Something broke', frame=30, game_time='00:02')
         told = []

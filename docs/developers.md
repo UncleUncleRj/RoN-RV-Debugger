@@ -312,12 +312,20 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `_tell_severe` (the `severe` inbox kind in `talk.py`; not sent past the cap). Callbacks never run on
   Frida's message thread or under the Recorder's lock.
 - **The crash catch.** `agent.js crashCatch()` hooks `kernelbase!UnhandledExceptionFilter` and sends
-  `crash-filter`; the faulting thread waits on `recv('crash-dumped')` for its own id. `Game._on_message`
+  `crash-filter`; the faulting thread waits on `recv('crash-dumped-<id>')`, a type of its own per id
+  (`game.crash_reply`), so concurrent crashes never take each other's reply. `Game._on_message`
   routes it to `Daemon._on_crash_filter`, which returns at once; a worker dumps, and a 10 s timer
   (`CRASH_REPLY_S`) releases the thread if the dump is late. The `detached` that follows counts into the
-  same incident.
-- **The stack at a report.** `youReportStack(ctx)` in the `Error::report` hook (level >= 2, first report of
-  each key per second) sends the registers and an ACCURATE backtrace; it lands in `inc.report_stack` and
+  same incident. Before the Recorder exists, `_crash_incident` opens the incident in the session's Book
+  (`Daemon._session_book`, marked `early`); `_you_begin` makes the Recorder with that Book and calls
+  `Recorder.adopt_early`. RON Revived's crash files within `REVIVED_JOIN_S` (60 s) of a crash incident are
+  copied into its `revived-crash\`; `Recorder.finish` checks the crash folder once more.
+- **Past the cap.** `Book.open` sets `inc.capped` (`may_dump`'s reason) on an incident opened past a cap:
+  `incident.txt` only. `Recorder._severe` then takes no shot and `_incident_files` reads nothing;
+  `Daemon._dump` returns at once (no `threads()`); `_tell_severe` keys on `inc.n` against `max_incidents`.
+- **The stack at a report.** `youReportStack(ctx)` in the `Error::report` hook (level >= 2, once per distinct
+  report per session: `youWantsStack`, a set of level, call site and text without numbers, at most
+  `YOU_STACKS`) sends the registers and an ACCURATE backtrace; it lands in `inc.report_stack` and
   `dump.txt`'s first section.
 - **Freeze and multiplayer.** The freeze rule needs a drawn match, the window active, no pause, no game
   window and not waiting; `youWaiting()` reads `CommandManager::message_set` (`0x00EA5148`, cfg

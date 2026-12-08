@@ -15,8 +15,8 @@ Not yet seen live:
   the CPU cost of the ring's 4 a second JPEGs when no viewer stream is open.
 - **`installed.txt`:** rpc `modlist()` against the real `TheModManager`; a local and a Workshop mod listed; whether
   Workshop items arrive too late for the session's copy.
-- **`match.txt`:** the setup and players of a real battle, a CtW battle and an online match (online, a first read
-  before the Players strip ever ran would make the strip's one `income` call).
+- **`match.txt`:** the setup and players of a real battle, a CtW battle and an online match (online it makes no
+  game call: income per minute only when the Players strip had read its terms).
 - **Crash** (RON Revived's crash test switch): `crash-filter` arrives; the incident has `game.dmp` (a few MB) and a
   `dump.txt` whose game thread is named from `rise_z.map`; RON Revived's filter still runs afterwards (its panel,
   its own `.dmp`, copied as `revived-crash\`); the `detached` only counts into the same incident (`seen 2 times`);
@@ -52,8 +52,8 @@ Known limits:
   stack. A 32-bit helper would give a native dump but means one more binary.
 - For a level-2/3 report the box is answered at once; the shot and the dump come a moment later, so after a FATAL
   the game survives the shot may show the state after the answer (the report's stack is taken in the hook).
-- Past 20 incidents a folder is still written (each `match-log.txt` up to about 8 MB) but gets no dump and no agent
-  message.
+- Past the cap (20 incidents, 500 MB of dumps, under 2 GB free) a new problem's folder holds `incident.txt` only;
+  past 20 incidents the agent is not messaged.
 - While `process_turn` waits for another player, `Game::loop` is not re-entered, so `[Debugger]` lines wait; a
   line older than 10 s is dropped.
 - Steam sign-in is often not known yet when the session's `installed.txt` is written.

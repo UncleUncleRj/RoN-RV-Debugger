@@ -147,6 +147,8 @@ class Daemon(PlayOps):
         self.recording = True
         self.menu_start = False
         self.recorder = None
+        self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
+                                    # before the Recorder exists opens its incident there, and the Recorder takes it
         # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
         # last start from the window sent it; the session's LineGate (youplay.py) throttles what reaches the game
         self.game_lines = True
@@ -610,6 +612,7 @@ class Daemon(PlayOps):
         self._you_end()                         # an earlier You game's Recorder, if it was not finished yet
         with self._you_lock:
             self.recorder = None
+            self._book = None
             self._you_buffer = []
         self.player, self.recording = player, bool(recording)
         self.menu_start, self._menu_battle = bool(main_menu), False
@@ -1753,6 +1756,8 @@ class Daemon(PlayOps):
         from pathlib import Path
         from common import GAME, USER_DIR
         run = Path(g.run)
+        with self._you_lock:
+            book = self._session_book(run)      # a crash while loading may have opened an incident in it already
         try:
             # the plugins' logs (RON Revived's, the loader's), RON Revived's crash folder and the game's gamelog.txt
             # (AllowLogs is on for every start; game.py copies it to game-logs\ at the end): read only. A severe
@@ -1764,7 +1769,8 @@ class Daemon(PlayOps):
                                    status_line=self._you_status_line, func_name=youplay.func_namer(self.sym),
                                    recording=bool(self.recording), background=True, player=self.player,
                                    on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
-                                   installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt')
+                                   installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt',
+                                   book=book)
             self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:
@@ -1781,6 +1787,12 @@ class Daemon(PlayOps):
             self._you_buffer = []
             feeder = threading.Thread(target=self._you_feed_loop, args=(rec, feed), name='you-feed', daemon=True)
             self._you_feed, self._you_feeder = feed, feeder
+        # a crash before this (opened under _you_lock while recorder was None): its timeline line; from here on a
+        # crash goes through the Recorder
+        try:
+            rec.adopt_early()
+        except Exception as e:
+            _log('you: early incidents not named: %s: %s' % (type(e).__name__, e))
         feeder.start()
         stop = threading.Event()
         self._you_tick_stop = stop
@@ -1788,6 +1800,18 @@ class Daemon(PlayOps):
         if not g.needs_stop():              # the game ended before the Recorder was there
             self._you_end(self._you_how((g.info.get('end') or {}).get('why') if isinstance(g.info, dict) else None))
         return rec
+
+    def _session_book(self, run):
+        """The session's incident.Book for run folder run (under _you_lock): the one a crash before the Recorder
+        opened, or a new one; the Recorder is made with it, so its summary lists every incident of the session."""
+        import incident
+        from pathlib import Path
+        run = Path(run)
+        if self._book is None or self._book.run != run:
+            import shutil
+            self._book = incident.Book(run, clock=time.time, free_bytes=lambda p: shutil.disk_usage(p).free,
+                                       player=self.player)
+        return self._book
 
     def _you_feed_loop(self, rec, feed):
         """The game's messages for the Recorder, on a thread of their own. Game calls on_you on Frida's message
@@ -1898,7 +1922,10 @@ class Daemon(PlayOps):
         modules, the objects dump.txt names) and dump.txt (dumptext: the agent's view). crash: {thread_id,
         exception_ptrs} of a crash the filter caught (the faulting thread waits). The game's threads() answer is
         waited for DUMP_RPC_S; without it the threads are read from outside (eip only). The same in the multiplayer
-        debug mode: the dump is small, the game held well under a second. incident.txt says what was made."""
+        debug mode: the dump is small, the game held well under a second. incident.txt says what was made. An incident
+        opened past the session's limit (inc.capped) gets no dump and no game call: incident.txt already says so."""
+        if getattr(inc, 'capped', None):
+            return
         try:
             txt, dmp = self._dump_files(inc, crash)
         except Exception as e:
@@ -2057,7 +2084,8 @@ class Daemon(PlayOps):
                 return True
 
         def post():
-            if not g.post({'type': 'crash-dumped', 'id': ev.get('id')}):
+            import game as game_mod
+            if not g.post(game_mod.crash_reply(ev.get('id'))):
                 _log('crash: crash-dumped not posted (no script)')
 
         def late():
@@ -2098,14 +2126,18 @@ class Daemon(PlayOps):
                     pending = getattr(inc, 'dump_pending', None)
                     if pending is not None:
                         pending.set()
+                    elif getattr(inc, 'early', False):     # no Recorder to hand it on: the agent is told here
+                        self._tell_severe(inc)
         threading.Thread(target=work, name='crash-dump', daemon=True).start()
 
     def _crash_incident(self, ev, g):
-        """The Recorder's crash incident for the filter's exception: text and key from the code and module."""
+        """The Recorder's crash incident for the filter's exception: text and key from the code and module. Before
+        the Recorder exists (loading, a plugin's start-up) the incident opens in the session's Book in the run folder
+        (_session_book; the Recorder takes it over and names it, adopt_early): early, with no shot or logs; its dump
+        is made all the same."""
         import dumptext
         import dumpwriter
-        rec = self.recorder
-        if rec is None or g is not self.game:
+        if g is not self.game or (self.recorder is None and not getattr(g, 'run', None)):
             return None
         code, addr = ev.get('code'), ev.get('address')
         module = None
@@ -2118,6 +2150,17 @@ class Daemon(PlayOps):
                 pass
         text = 'the game crashed: exception %s in %s' % (
             dumptext.code_text(int(code)) if code is not None else 'not known', module or 'no module')
+        with self._you_lock:
+            rec = self.recorder
+            if rec is None:
+                inc = self._session_book(g.run).open('crash', text, frame=None, game_time=None, where=module)
+                if inc is not None:
+                    inc.early = True
+                    if not inc.capped:
+                        for f in ('shot.png', 'before\\', 'match.txt', 'installed.txt', 'match-log.txt'):
+                            inc.files[f] = "not made (the crash came before the session's recording started)"
+                        inc.write_incident_txt()
+                return inc
         return rec.crash_filter(text, module)
 
     @staticmethod
@@ -2139,10 +2182,10 @@ class Daemon(PlayOps):
     def _tell_severe(self, inc):
         """The agent's message about a severe problem (docs/debug-sessions.md "The agent's guess"), after the
         incident's files and dump: one inbox line of kind severe, which wakes inbox --wait and asks no answer. Past
-        the session's cap (may_dump 'limit') the agent is not messaged; incident.txt says so. A dump this incident
-        wrote itself is not a cap reached (the cap counts the dumps made before)."""
+        the session's incident cap (20) the agent is not messaged; incident.txt says so. Under it the agent is told
+        even when the dump-size or disk limit left the folder with incident.txt only."""
         try:
-            limit = inc.book.may_dump(inc) == 'limit' and not str(inc.files.get('game.dmp', '')).startswith('written')
+            limit = inc.n > inc.book.max_incidents
         except Exception:
             limit = False
         if limit:
@@ -2258,7 +2301,9 @@ class Daemon(PlayOps):
             options = matchinfo.setup_options(st.get('opts') or [], AUTOSTART_KEYS,
                                               gamekind.option_lists(data, keys=AUTOSTART_KEYS), STORED_PLUS)
             online = bool(self.online or (kind or {}).get('where') == 'online')
-            rows = self.players(g, shared=bool(st.get('mp') or online))
+            shared = bool(st.get('mp') or online)
+            # multiplayer: reads only, no game call (the income terms only when already read: play._income_terms)
+            rows = self.players(g, shared=shared, calls=not shared)
             players = matchinfo.player_rows(rows, self._match_teams(g), player=self.player,
                                             difficulty=options.get(matchinfo.LABELS['difficulties']))
             return matchinfo.text(kind, options, players, online=online)

@@ -8,6 +8,14 @@ const MODELS = ['default', 'sonnet', 'opus', 'haiku'];
 // the mark key: a chord the host can register (MarkKey.Parse): Ctrl, Alt, Shift, Win and one of these keys
 const MARK_DEFAULT = 'Ctrl+Shift+F9';
 const SEVERE_DEFAULT = 'Ctrl+Shift+F10';
+const SEVERE_FALLBACK = 'Ctrl+Shift+F11';
+// the severe mark key: the one stored, else the default; a mark key on the default (a 0.4.0 person's own pick,
+// Ctrl+Shift+F10) keeps it, and the severe key's default moves to the next free chord (MarkKey.SevereFallback)
+export function severeKeyFor(mark, stored, byDefault) {
+  if (stored) return String(stored);
+  const d = String(byDefault || SEVERE_DEFAULT);
+  return d === mark ? SEVERE_FALLBACK : d;
+}
 const MARK_NAMED = {Pause: 'Pause', ScrollLock: 'ScrollLock', Insert: 'Insert', Home: 'Home', End: 'End',
   PageUp: 'PageUp', PageDown: 'PageDown'};
 // the key's name in the chord, or null for a key the mark cannot use
@@ -44,7 +52,7 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
   };
   let busy = false;
   const markDefault = () => String((info() || {}).markKey || MARK_DEFAULT);
-  const severeDefault = () => String((info() || {}).severeKey || SEVERE_DEFAULT);
+  const severeDefault = () => severeKeyFor(markBox.value(), '', (info() || {}).severeKey);
 
   // a key box (the mark key, the severe mark key): a click (or focus) listens for the next chord; Escape leaves it
   // as it was. other(): the other box's chord, which this one may not take.

@@ -12,6 +12,7 @@
 // plays a game themselves the You card in the picture's place (no picture or sound stream), the host's mark key,
 // and the agent's switches at rest; a Main Menu start for the agent locks Play on LMH until a battle starts.
 import {prefs, request, why} from './api.js';
+import {severeKeyFor} from './settings.js';
 
 export function startViewer(host) {
   const FPS = 15;               // game frames per second of game time
@@ -1551,7 +1552,7 @@ export function startViewer(host) {
   // viewer; an engine that drops the card at the end leaves the last one we saw, marked as ended.
   const MARK_DEFAULT = 'Ctrl+Shift+F9', SEVERE_DEFAULT = 'Ctrl+Shift+F10';
   const markKey = () => String(prefs.get('markKey', host.markKeyDefault || MARK_DEFAULT) || MARK_DEFAULT);
-  const severeKey = () => String(prefs.get('severeKey', host.severeKeyDefault || SEVERE_DEFAULT) || SEVERE_DEFAULT);
+  const severeKey = () => severeKeyFor(markKey(), prefs.get('severeKey', ''), host.severeKeyDefault || SEVERE_DEFAULT);
   const markSound = () => prefs.get('markSound', true) !== false;
   function lastText(last) {
     if (!last) return 'None yet';

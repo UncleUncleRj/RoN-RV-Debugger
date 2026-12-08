@@ -3,7 +3,7 @@
 Read when a reply carries `SEVERE PROBLEM #n: <kind>: <text> at mm:ss; folder <path>; write your guess to guess.md there`. The debugger saved an incident folder for a severe problem: a crash, a freeze, the game's ERROR or FATAL report, a new RON Revived crash report, or a severe mark (the person's key or button, or your `mark(severe=true)` when they asked). Each problem is told once per session; a repeat only raises its count in `incident.txt`. The line asks no `reply`. (rule from RoN-RV-Debugger)
 
 ## Read, in this order
-1. `incident.txt`: the kind, the text, the calling function, the game time and frame, the mode, who played, how often it was seen, and the state of every file (a dump skipped says why).
+1. `incident.txt`: the kind, the text, the calling function, the game time and frame, the mode, who played, how often it was seen, and the state of every file (a skipped file says why; past the session's limit the folder holds `incident.txt` only: guess from it and the timeline).
 2. `dump.txt`: the threads and their stacks with function names, the objects they point at, the status line, the timeline's last lines. A crash has the exception first; an ERROR or FATAL report has the reporting thread's own stack first.
 3. `match-log.txt`: the match up to the problem, in sections: the timeline, the debug output, the game's log, the plugins' log lines.
 4. `timeline.txt` in the run folder (two folders up) around the game time, when the parts above leave a gap.

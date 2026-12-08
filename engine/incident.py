@@ -7,8 +7,10 @@ daemon adds the dump and tells the agent (its on_severe).
 
 Identity: kind, the text with digits stripped, and the calling function (key()). A repeat counts (`seen`, `last`) and
 rewrites incident.txt; it makes no new folder. Marks are always new. Caps per session: max_incidents incidents and
-max_dump_bytes of dumps, and no dump when the run folder's drive would drop below min_free; past a cap the folder is
-still written and may_dump() gives the reason the dump is skipped. Thread-safe (one lock per Book).
+max_dump_bytes of dumps, and nothing more when the run folder's drive would drop below min_free; an incident opened
+past a cap (`capped`: may_dump()'s reason) gets a folder with incident.txt only, saying why, and every other file
+"skipped". A cap reached after the incident opened skips only its dump (may_dump() again at the dump). Thread-safe
+(one lock per Book).
 """
 import os
 import re
@@ -59,6 +61,10 @@ class Incident:
         # why the agent is not asked for a guess ('limit': past the session's cap, Daemon._tell_severe), or None
         self.guess_note = None
         self.guess_seen = False             # guess.md was there when incident.txt was last written
+        # why this folder holds incident.txt only ('limit' or 'less than 2 GB free': Book.open past a cap), or None
+        self.capped = None
+        self.early = False                  # opened by the daemon before the session's Recorder existed (a crash
+                                            # while loading): the Recorder names it in its timeline when it starts
 
     @property
     def book(self):
@@ -82,11 +88,21 @@ class Incident:
               'Who played: %s' % PLAYERS.get(self._book.player, self._book.player or 'not known'),
               'This problem: %s' % ('seen once' if self.seen == 1 else
                                     'seen %d times, last at %s' % (self.seen, self.last or '--:--')),
-              'Guess: %s' % self._guess_state(),
-              '', 'Files (read this file first, then dump.txt and match-log.txt):']
+              'Guess: %s' % self._guess_state()]
+        if self.capped:
+            L.append('Limit: %s: this folder holds incident.txt only (no shot, match details, logs or dump)'
+                     % self._cap_text())
+        L += ['', 'Files (read this file first, then dump.txt and match-log.txt):']
         width = max(len(f) for f in self.files)
         L += ['  %-*s  %s' % (width, f, s) for f, s in self.files.items()]
         return L
+
+    def _cap_text(self):
+        if self.capped == 'limit':
+            b = self._book
+            return "past the session's limit (%d incidents or %d MB of dumps)" % (
+                b.max_incidents, b.max_dump_bytes // 2 ** 20)
+        return "%s on the run folder's drive" % self.capped
 
     def _guess_state(self):
         self.guess_seen = self.guess_written()
@@ -121,7 +137,7 @@ class Book:
 
     def open(self, kind, text, *, frame, game_time, where=None, mode='single') -> Incident | None:
         """A new incident (its folder and incident.txt written), or None for a repeat (its count and last time go
-        up and its incident.txt is rewritten)."""
+        up and its incident.txt is rewritten). Past a cap (may_dump) the new incident is capped: incident.txt only."""
         if kind not in KINDS:
             raise ValueError('not an incident kind: %r' % (kind,))
         gt = game_time if game_time is not None else _mmss(frame)
@@ -141,6 +157,10 @@ class Book:
             self.incidents.append(inc)
             if kind != 'mark':
                 self._by_key[k] = inc
+            why = self.may_dump(inc)
+            if why:
+                inc.capped = why
+                inc.files = {f: 'skipped (%s)' % why for f in FILES}
             inc.write_incident_txt()
             return inc
 

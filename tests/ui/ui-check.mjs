@@ -998,6 +998,11 @@ const CHECKS = {
       expect(c.body.key === 'Ctrl+Shift+F9' && c.body.severeKey === 'Ctrl+Shift+F10' && c.body.sound === true,
         'the default chords with their sound (got ' + JSON.stringify(c.body) + ')');
       expect((await p.text('#youSevereKeyName')) === 'Ctrl+Shift+F10', 'the card names the severe mark key');
+      // a 0.4.0 person whose mark key is Ctrl+Shift+F10 keeps it; the severe key's default moves to Ctrl+Shift+F11
+      const got = await p.eval("import('/js/settings.js').then((m) => [m.severeKeyFor('Ctrl+Shift+F10', ''), " +
+        "m.severeKeyFor('Ctrl+Shift+F9', ''), m.severeKeyFor('Ctrl+Shift+F10', 'Ctrl+Alt+F7')].join('|'))");
+      expect(got === 'Ctrl+Shift+F11|Ctrl+Shift+F10|Ctrl+Alt+F7', 'the severe default beside an old mark key (got ' +
+        got + ')');
     }],
     ['Severe mark on the You card, not in the debug status', async (p) => {
       await p.click('#dbgBtn');

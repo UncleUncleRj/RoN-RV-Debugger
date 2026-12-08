@@ -749,7 +749,9 @@ function watchHandler(details) {
 // kernelbase!UnhandledExceptionFilter runs only for an exception nobody handled (the threads' top-level filter and
 // the CRT's call it), and runs the filter a module set with SetUnhandledExceptionFilter (RON Revived's) from inside
 // it, so onEnter comes first. Frida's single exception handler stays the watchpoints' (watchHandler): it would see
-// handled exceptions too. onEnter tells the engine (crash-filter) and waits for its crash-dumped with the same id:
+// handled exceptions too. onEnter tells the engine (crash-filter) and waits for its reply, a message type of its own
+// per id ('crash-dumped-<id>', game.py crash_reply): Frida hands a message to the oldest waiting recv of its type, so
+// with one shared type two threads crashing at once could take each other's reply and one would wait forever.
 // recv().wait() releases the JS lock, so the engine's RPCs (threads()) run meanwhile; the engine always answers
 // (within 10 s, whatever happened). Then the game's own path goes on (RON Revived's filter, the game's end).
 const cr = {on: false, seq: 0, error: null, caught: 0};
@@ -772,8 +774,7 @@ function crashCatch() {
       send({type: 'crash-filter', id: id, code: code, address: address, threadId: this.threadId,
             ptrs: ptrs.toUInt32(), frame: frame()});
       try {
-        let done = false;
-        while (!done) recv('crash-dumped', (m) => { if (m.id === id) done = true; }).wait();
+        recv('crash-dumped-' + id, () => {}).wait();
       } catch (e) { /* the script is unloading (the engine went away): the game goes on */ }
     },
   }));
@@ -875,7 +876,8 @@ function teamsArm(opts) {
 // profile file never sees it. Nothing is forced while a multiplayer match runs (the multiplayer debug mode: reads
 // only, every player's commands logged).
 const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null, lastModal: null,
-             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, lastWait: null, errs: {}};
+             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, lastWait: null, errs: {},
+             stacked: new Set()};
 const YOU_CMD_MAX = 64;               // bytes of a command sent
 const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
 // the interface's own commands, never sent on (commands.py SILENT, a test keeps the two equal): process_camera every
@@ -883,6 +885,18 @@ const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
 const YOU_SILENT = [0x48, 0x4F];
 const YOU_ERR_PER_S = 5;              // the same error report at most this often a second (the rest counted)
 const YOU_STACK_MAX = 48;             // frames of a severe report's stack
+const YOU_STACKS = 200;               // distinct severe reports a session takes a stack for (20 incidents at most)
+
+// whether this severe report gets its stack: once per distinct report per session (its level, its call site and its
+// text without numbers, as the incident's identity strips them), the first time only; later repeats send none
+// (Book.open counts them into the first incident, which has its stack already)
+function youWantsStack(level, caller, text) {
+  if (level < 2) return false;
+  const k = level + '|' + caller + '|' + String(text).replace(/\d+/g, '');
+  if (you.stacked.has(k) || you.stacked.size >= YOU_STACKS) return false;
+  you.stacked.add(k);
+  return true;
+}
 
 // a severe report's own stack (docs/debug-sessions.md "The memory dump"): taken in the Error::report hook, on the
 // reporting thread, before the report reaches its box (answered during a match) and the thread moves on; the
@@ -1077,7 +1091,7 @@ function youInstall(c) {
         if (!e || now - e.t >= 1000) e = you.errs[key] = {t: now, n: 0, dropped: 0, carry: e ? e.dropped : 0};
         if (++e.n > YOU_ERR_PER_S) { e.dropped++; return; }      // a report in a loop: counted, not sent
         const m = {kind: 'error', level: level, text: text, caller: caller};
-        if (level >= 2 && e.n === 1) Object.assign(m, youReportStack(this.context));   // once a second per report
+        if (youWantsStack(level, caller, text)) Object.assign(m, youReportStack(this.context));   // once per report
         if (e.n === 1 && e.carry) m.dropped = e.carry;             // the same report left out in the second before
         youSend(m);
       } catch (err) { /* unreadable: skipped */ }

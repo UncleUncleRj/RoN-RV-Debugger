@@ -73,6 +73,27 @@ class IncomeCacheTest(unittest.TestCase):
         ops._income_terms(g)
         self.assertEqual(G.jobs, 2)
 
+    def test_no_call_when_not_asked(self):
+        # the multiplayer debug mode's match.txt: the terms only when already read, never the 'income' job
+        class G:
+            pid, run, base = 3, 'run', 0x400000
+            jobs = 0
+
+            def read(self, addr, n):
+                return (0x1000).to_bytes(4, 'little') if n == 4 else bytes([2])
+
+            def job(self, kind, args, ms):
+                G.jobs += 1
+                return {'handicap': {'0': 0}, 'turbo': False}
+        ops = Daemon.__new__(Daemon)
+        g = G()
+        self.assertIsNone(ops._income_terms(g, ask=False))
+        self.assertEqual(G.jobs, 0)
+        terms = ops._income_terms(g)
+        self.assertEqual(G.jobs, 1)
+        self.assertEqual(ops._income_terms(g, ask=False), terms)     # cached: used, no call
+        self.assertEqual(G.jobs, 1)
+
 
 class WaitGame(FakeGame):
     def __init__(self, paused=False):

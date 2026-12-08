@@ -589,6 +589,104 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue(any('crash again -> incidents\\01-00.02-crash' in ln for ln in self.lines()))
         self.assertFalse(self.rec.match)                        # the match closed with the crash
 
+    def test_revived_files_join_the_crash_incident(self):
+        # RON Revived's filter writes its report and minidump after ours released the game; the process then ends:
+        # the files go into the crash incident's revived-crash\, no incident of their own, even when no tick saw them
+        crash = self.game / 'plugins' / 'RON Revived' / 'crash'
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        inc = self.rec.crash_filter('the game crashed: exception 0xC0000005 (access violation) in x.dll', 'x.dll')
+        inc.dump_pending.set()
+        (crash / 'crash_20261208_101500.txt').write_text('EXCEPTION C0000005', encoding='utf-8')
+        (crash / 'crash_20261208_101500.dmp').write_bytes(b'MDMP' + b'\0' * 60)
+        self.clock.t += 0.5
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': None,
+                           't': self.clock.t})
+        self.rec.finish('the game closed')
+        self.assertEqual(self.incident_dirs(), ['01-00.01-crash'])
+        got = inc.path / 'revived-crash'
+        self.assertEqual(sorted(p.name for p in got.iterdir()), ['crash_20261208_101500.dmp',
+                                                                 'crash_20261208_101500.txt'])
+        self.assertRegex((inc.path / 'incident.txt').read_text(encoding='utf-8'), r'revived-crash\\ +2 files copied')
+        self.assertEqual([i.kind for i in self.severe], ['crash'])
+
+    def test_revived_files_seen_by_the_tick_join_the_crash_too(self):
+        crash = self.game / 'plugins' / 'RON Revived' / 'crash'
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        inc = self.rec.crash_filter('the game crashed: exception 0xC0000005 (access violation) in x.dll', 'x.dll')
+        inc.dump_pending.set()
+        (crash / 'crash_20261208_101500.txt').write_text('EXCEPTION C0000005', encoding='utf-8')
+        self.clock.t += 1
+        self.rec.tick()
+        (crash / 'crash_20261208_101500.dmp').write_bytes(b'MDMP' + b'\0' * 60)       # written later
+        self.rec.finish('the game closed')                     # finish looks one last time
+        self.assertEqual(self.incident_dirs(), ['01-00.01-crash'])
+        self.assertEqual(sorted(p.name for p in (inc.path / 'revived-crash').iterdir()),
+                         ['crash_20261208_101500.dmp', 'crash_20261208_101500.txt'])
+
+    def test_revived_files_long_after_a_crash_are_their_own(self):
+        crash = self.game / 'plugins' / 'RON Revived' / 'crash'
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        inc = self.rec.crash_filter('the game crashed: exception 0xC0000005 (access violation) in x.dll', 'x.dll')
+        inc.dump_pending.set()
+        (crash / 'crash_20261208_101500.txt').write_text('EXCEPTION C0000005', encoding='utf-8')
+        self.frames_tick(30, youplay.REVIVED_JOIN_S + 1)        # the game went on (a caught exception)
+        self.assertEqual(self.incident_dirs(), ['01-00.01-crash', '02-00.02-revived-crash'])
+        self.assertFalse((inc.path / 'revived-crash').exists())
+
+    def test_past_the_cap_incident_txt_only(self):
+        # docs/debug-sessions.md "Severe problems": past the cap a new problem's folder holds incident.txt only;
+        # no game reads (match.txt), no log copies, no shot; the line still names the folder, on_severe still runs
+        reads = []
+        self.make(match_text=lambda: reads.append('match') or 'Match\r\n',
+                  installed_text=lambda: reads.append('installed') or 'Plugins\r\n')
+        self.rec.book.max_incidents = 1
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 20, level=2, text='First trouble', caller=0)
+        self.assertEqual(reads, ['match', 'installed'])
+        self.clock.t += 40
+        self.frames_tick(30)
+        self.you('error', 40, level=3, text='Second trouble', caller=0)
+        self.assertEqual(reads, ['match', 'installed'])         # no game read for the second
+        folder = self.run / 'incidents' / '02-00.02-fatal'
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ['incident.txt'])
+        text = (folder / 'incident.txt').read_text(encoding='utf-8')
+        self.assertIn('this folder holds incident.txt only', text)
+        self.assertRegex(text, r'shot\.png +skipped \(limit\)')
+        self.assertTrue(self.kinds('severe')[-1].endswith('-> incidents\\02-00.02-fatal (limit: incident.txt only)'))
+        self.assertEqual([i.n for i in self.severe], [1, 2])     # the daemon still gets it (the line, the agent)
+        self.assertEqual(len(self.posted), 2)
+        self.assertEqual(self.rec.n_shots, 1)
+
+    def test_early_incident_adopted(self):
+        # a crash before the Recorder existed (loading): the daemon opened it in the session's Book; the Recorder
+        # takes that Book, names the incident in its timeline and its summary, and the later detached counts in
+        import incident
+        book = incident.Book(self.run, clock=self.clock, free_bytes=lambda p: 100 * 2 ** 30, player='you')
+        early = book.open('crash', 'the game crashed: exception 0xC0000005 (access violation) in plugin.dll',
+                          frame=None, game_time=None, where='plugin.dll')
+        early.early = True
+        rec = self.make(book=book)
+        self.assertIs(rec.book, book)
+        rec.adopt_early()
+        rec.adopt_early()                                        # once
+        lines = [ln for ln in self.kinds('severe') if 'before the session' in ln]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('-> incidents\\01-xx.xx-crash', lines[0])
+        rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': None,
+                      't': self.clock.t})
+        self.assertEqual(self.incident_dirs(), ['01-xx.xx-crash'])
+        self.assertEqual(early.seen, 2)
+        text = rec.finish('the start failed').read_text(encoding='utf-8')
+        self.assertIn('Incidents: 1', text)
+        self.assertRegex(text, r'01  crash +--:--  incidents\\01-xx\.xx-crash')
+
     def test_match_log_sections(self):
         self.gamelog.write_bytes(b'gamelog line before the session\r\n')
         cam = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'

@@ -51,6 +51,12 @@ YOU_WAIT_FLAG = 0x00EA5148       # CommandManager::message_set (+0x151E8 of comm
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
 
+def crash_reply(id_):
+    """The reply that releases a crash-filter's waiting thread: its own message type per id (agent.js crashCatch
+    waits on recv('crash-dumped-' + id)), so two threads crashing at once never take each other's reply."""
+    return {'type': 'crash-dumped-%s' % id_, 'id': id_}
+
+
 def ini_path(path):
     """A path as set_ini takes it for rise.ini (the game reads it in the system's ANSI code page): the path itself,
     else its 8.3 short form, else None when neither can be written in that code page."""
@@ -218,7 +224,7 @@ class Game:
                     raise LookupError('no crash handler')
                 cb(ev)
             except Exception:
-                self.post({'type': 'crash-dumped', 'id': ev.get('id')})
+                self.post(crash_reply(ev.get('id')))
             return
         if ev.get('type') == 'you':
             # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring

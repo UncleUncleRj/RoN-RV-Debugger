@@ -97,10 +97,15 @@ class DaemonMatchText(unittest.TestCase):
         cls.d = Daemon(sym=Symbols.load(MAP), types=PdbTypes.load(PDB))
 
     def setUp(self):
-        self.shared = []
+        self.shared, self.calls = [], []
         d = self.d
         d.game, d.player, d.online = FakeGame(), 'agent', False
-        d.players = lambda g, shared=False: self.shared.append(shared) or [dict(r) for r in ROWS]
+
+        def players(g, shared=False, calls=True):
+            self.shared.append(shared)
+            self.calls.append(calls)
+            return [dict(r) for r in ROWS]
+        d.players = players
         d._match_teams = lambda g: TEAMS
 
     def test_match_text_reads_the_game_once(self):
@@ -110,11 +115,13 @@ class DaemonMatchText(unittest.TestCase):
         self.assertIn('  Teams & allies: ', t)
         self.assertIn('player 1 Agent Smith: Greeks, colour 1, team 1, the agent, still in, score 120', t)
         self.assertEqual(self.shared, [False])
+        self.assertEqual(self.calls, [True])
 
     def test_multiplayer_reads_only_the_shared_view(self):
         self.d.game = FakeGame(mp=True)
         self.d.match_text()
         self.assertEqual(self.shared, [True])               # play.shared_view: nothing hidden is read
+        self.assertEqual(self.calls, [False])               # the multiplayer debug mode: no game call (no income job)
 
     def test_you_game_names_the_person(self):
         self.d.player = 'you'
@@ -125,7 +132,7 @@ class DaemonMatchText(unittest.TestCase):
         self.assertEqual(self.d.match_text(), 'match details not read: no game is running\n')
         self.d.game = FakeGame()
 
-        def boom(g, shared=False):
+        def boom(g, shared=False, calls=True):
             raise RuntimeError('boom')
         self.d.players = boom
         self.assertEqual(self.d.match_text(), 'match details not read: RuntimeError: boom\n')

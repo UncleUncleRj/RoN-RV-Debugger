@@ -94,6 +94,7 @@ SCRIPT_CLASSES = {'Compiler', 'yyFlexLexer', 'Lexer', 'LexerFileEntry', 'OpCode'
 SCRIPT_ERROR = re.compile(r'(?i)script error|compile error|\berror\b')
 TRIGGER_KINDS = ('severe', 'warning', 'script', 'plugin')       # the card's "warnings"
 REVIVED_TEXT = 'RON Revived crash report'           # a revived-crash incident's identity: one per session
+REVIVED_JOIN_S = 60.0               # RON Revived's crash files this soon after a crash incident go into its folder
 
 
 class ShotSource(Protocol):
@@ -315,7 +316,7 @@ class Recorder:
                  on_severe: Callable[[incident.Incident], None] | None = None,
                  post_line: Callable[[str], None] | None = None, match_text: Callable[[], str] | None = None,
                  installed_text: Callable[[], str] | None = None, game_log: Path | None = None,
-                 free_bytes: Callable[[Path], int] | None = None):
+                 free_bytes: Callable[[Path], int] | None = None, book: incident.Book | None = None):
         if player not in ('agent', 'you'):
             raise ValueError("player must be 'agent' or 'you'")
         self.player = player                # who plays the session's game
@@ -332,7 +333,9 @@ class Recorder:
         self.on_severe, self.post_line = on_severe, post_line
         self.match_text, self.installed_text = match_text, installed_text
         self.game_log = Path(game_log) if game_log else None
-        self.book = incident.Book(self.run, clock=clock, free_bytes=free_bytes or _free_bytes, player=player)
+        # the session's Book: the daemon's when it opened one before this Recorder (a crash while loading: adopt_early)
+        self.book = book if book is not None else \
+            incident.Book(self.run, clock=clock, free_bytes=free_bytes or _free_bytes, player=player)
         self.lock = threading.RLock()
         self.ring = FrameRing()
         self.started = False
@@ -377,6 +380,8 @@ class Recorder:
         self._crash_seen = {}               # the crash folder as last looked at (a new file: revived-crash)
         self._revived = {}                  # crash report name without extension -> its Incident
         self._crash_inc = None              # the crash filter's incident (crash_filter): the later detached counts in
+        self._crash_t = None                # when the crash incident was opened (RON Revived's files join it)
+        self._adopted = set()               # the early incidents adopt_early has named
         self._game_log_off = 0              # gamelog.txt's size at the start
         self._match_off = None              # (timeline.txt, debug.txt) sizes at the current match's start
         self._tl = None
@@ -449,6 +454,22 @@ class Recorder:
     def note(self, text: str):
         if self._live():
             self._write('note', one_line(text))
+
+    def adopt_early(self):
+        """The incidents the daemon opened in this Recorder's Book before it existed (a crash while loading or in a
+        plugin's start-up: Daemon._crash_incident): a timeline line each; a crash becomes the crash incident (the
+        later detached counts into it, RON Revived's files join it). Once each; the summary lists them as any other."""
+        if not self._live():
+            return
+        with self.lock:
+            for inc in list(self.book.incidents):
+                if not inc.early or inc.n in self._adopted:
+                    continue
+                self._adopted.add(inc.n)
+                self._write('severe', "%s -> %s (before the session's recording started)" % (one_line(inc.text),
+                                                                                           inc.folder), inc.frame)
+                if inc.kind == 'crash' and self._crash_inc is None:
+                    self._crash_inc, self._crash_t = inc, self.clock()
 
     def mark(self, source: str = 'key', severe: bool = False):
         """An ordinary mark (a shot in shots\\), or the severe mark: an incident of its own, always new; then the
@@ -619,7 +640,7 @@ class Recorder:
         with self.lock:
             inc = self._severe('crash', text, None, where=where, ring_only=True, own_dump=True)
             if inc is not None:
-                self._crash_inc = inc
+                self._crash_inc, self._crash_t = inc, self.clock()
             return inc
 
     def _detached(self, ev):
@@ -634,7 +655,9 @@ class Recorder:
             elif crash or (reason == 'process-terminated' and self.match):
                 text = ('the game crashed: %s' % one_line(crash, 300)) if crash else \
                     'the game process ended while a match played (%s)' % reason
-                self._severe('crash', text, None, ring_only=True)
+                inc = self._severe('crash', text, None, ring_only=True)
+                if inc is not None:             # RON Revived's crash files written now join this incident
+                    self._crash_inc, self._crash_t = inc, self.clock()
                 if self.match:
                     self._close_match(None, 'crash' if crash else 'game closed')
             else:
@@ -773,7 +796,9 @@ class Recorder:
 
     def _check_revived(self):
         """A new file in RON Revived's crash folder: its crash report (`crash_<date>_<time>.txt` and `.dmp`), an
-        incident; a later change to a report already taken (the dump still being written) is copied again."""
+        incident; a later change to a report already taken (the dump still being written) is copied again. Within
+        REVIVED_JOIN_S of a crash incident the new files are that crash's: copied into its revived-crash\\, no
+        incident of their own."""
         if not self.crash:
             return
         now = self._crash_listing()
@@ -781,8 +806,14 @@ class Recorder:
         with self.lock:
             changed = sorted(rel for rel, sig in now.items() if self._crash_seen.get(rel) != sig)
             self._crash_seen = now
+            crash = self._crash_inc if self._crash_t is not None and \
+                self.clock() - self._crash_t <= REVIVED_JOIN_S else None
             for rel in changed:
                 stem = str(Path(rel).with_suffix(''))
+                if stem not in self._revived and crash is not None:
+                    self._revived[stem] = crash
+                    self._write('note', 'RON Revived wrote a crash report: %s -> %s\\revived-crash' % (
+                        stem, crash.folder))
                 if stem in self._revived:
                     again.append((self._revived[stem], rel))
                 else:
@@ -801,6 +832,8 @@ class Recorder:
                     self._revived[stem] = inc
 
     def _copy_revived(self, inc, rels):
+        if inc.capped:                      # past the session's limit: incident.txt only
+            return 0
         d = inc.path / 'revived-crash'
         copied, failed = 0, []
         for rel in rels:
@@ -983,7 +1016,10 @@ class Recorder:
             if own_dump:
                 inc.dump_pending = threading.Event()    # set by the caller's dump; before the files job can run
             inc.report_stack = report                   # before on_severe's dump reads it (the worker thread)
-            self._trigger('severe', kind, text, frame, ring_only=ring_only, exempt=True, inc=inc)
+            if inc.capped:              # past the session's limit: the line and incident.txt only, no shot
+                self._write('severe', '%s -> %s (%s: incident.txt only)' % (text, inc.folder, inc.capped), frame)
+            else:
+                self._trigger('severe', kind, text, frame, ring_only=ring_only, exempt=True, inc=inc)
             offs = self._match_off or (0, 0)
         self._job('incident %02d' % inc.n, lambda: self._incident_files(inc, offs, list(revived)))
         return inc
@@ -996,19 +1032,20 @@ class Recorder:
                 self.post_line(severe_line(inc.kind))
             except Exception as e:
                 self._write('note', 'severe line not posted: %s: %s' % (type(e).__name__, one_line(e, 160)))
-        if revived:
-            self._copy_revived(inc, revived)
-        for name, read in (('match.txt', self.match_text), ('installed.txt', self.installed_text)):
-            inc.files[name] = self._text_file(inc.path / name, read)
-        try:
-            self._match_log(inc, offs)
-            inc.files['match-log.txt'] = 'written'
-        except Exception as e:
-            inc.files['match-log.txt'] = 'not written: %s: %s' % (type(e).__name__, one_line(e, 160))
-        try:
-            inc.write_incident_txt()
-        except OSError as e:
-            self._write('note', '%s\\incident.txt not written: %s' % (inc.folder, one_line(e, 160)))
+        if not inc.capped:              # past the session's limit: no game reads, no log copies (incident.txt only)
+            if revived:
+                self._copy_revived(inc, revived)
+            for name, read in (('match.txt', self.match_text), ('installed.txt', self.installed_text)):
+                inc.files[name] = self._text_file(inc.path / name, read)
+            try:
+                self._match_log(inc, offs)
+                inc.files['match-log.txt'] = 'written'
+            except Exception as e:
+                inc.files['match-log.txt'] = 'not written: %s: %s' % (type(e).__name__, one_line(e, 160))
+            try:
+                inc.write_incident_txt()
+            except OSError as e:
+                self._write('note', '%s\\incident.txt not written: %s' % (inc.folder, one_line(e, 160)))
         if self.on_severe is not None:
             try:
                 self.on_severe(inc)
@@ -1124,6 +1161,10 @@ class Recorder:
             if self.match:
                 self._close_match(None, how)
             self.ended = how                     # from here on, nothing new is taken in
+        try:
+            self._check_revived()               # RON Revived's crash files written as the game died: before the
+        except Exception as e:                  # worker stops, so their copy into the crash incident is done
+            self._write('note', 'crash folder not read: %s' % one_line(e, 160))
         self._stop.set()
         if self._jobs is not None:
             self._jobs.put(None)

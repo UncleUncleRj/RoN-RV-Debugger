@@ -80,13 +80,40 @@ class BookTest(unittest.TestCase):
         self.assertEqual(self.folders(), ['01-00.01-mark', '02-00.01-mark'])
 
     def test_cap_20(self):
-        # docs/debug-sessions.md: 20 incidents per session; past it the folder is still written, "dump skipped (limit)"
+        # docs/debug-sessions.md: 20 incidents per session; past it the folder holds incident.txt only
         b = self.book()
         incs = [b.open('error', 'trouble %s' % chr(65 + i), frame=i, game_time='00:00') for i in range(25)]
         self.assertTrue(all(incs))
         self.assertEqual(len(self.folders()), 25)
         self.assertEqual([b.may_dump(i) for i in incs[:20]], [None] * 20)
         self.assertEqual({b.may_dump(i) for i in incs[20:]}, {'limit'})
+        self.assertEqual([i.capped for i in incs], [None] * 20 + ['limit'] * 5)
+
+    def test_past_the_cap_incident_txt_only(self):
+        # past a cap a new problem costs one small file: incident.txt saying why, every other file skipped
+        b = self.book(max_incidents=1)
+        b.open('error', 'first', frame=1, game_time='00:00')
+        late = b.open('error', 'second', frame=2, game_time='00:00')
+        self.assertEqual(late.capped, 'limit')
+        self.assertEqual(set(late.files.values()), {'skipped (limit)'})
+        self.assertEqual(sorted(p.name for p in late.path.iterdir()), ['incident.txt'])
+        text = self.txt(late)
+        self.assertIn("Limit: past the session's limit (1 incidents or 500 MB of dumps): this folder holds "
+                      "incident.txt only", text)
+        self.assertRegex(text, r'match-log\.txt +skipped \(limit\)')
+        self.assertRegex(text, r'dump\.txt +skipped \(limit\)')
+        # the dump bytes cap: an incident under 20 is capped too
+        b2 = self.book()
+        b2.add_dump_bytes(500 * 2 ** 20)
+        self.assertEqual(b2.open('fatal', 'third', frame=3, game_time='00:00').capped, 'limit')
+        # low disk
+        self.free = 1 * GB
+        low = self.book().open('crash', 'the game crashed', frame=4, game_time='00:00')
+        self.assertEqual(low.capped, 'less than 2 GB free')
+        self.assertIn("Limit: less than 2 GB free on the run folder's drive", self.txt(low))
+        self.assertRegex(self.txt(low), r'installed\.txt +skipped \(less than 2 GB free\)')
+        self.free = 100 * GB
+        self.assertIsNone(self.book().open('error', 'fine', frame=5, game_time='00:00').capped)
 
     def test_dump_byte_cap(self):
         b = self.book()
@@ -104,6 +131,7 @@ class BookTest(unittest.TestCase):
         b = self.book()
         a = b.open('freeze', 'freeze: no new frame for 5 s while the match plays', frame=None, game_time=None)
         self.assertEqual(b.may_dump(a), 'less than 2 GB free')
+        self.assertEqual(a.capped, 'less than 2 GB free')
         self.assertEqual(self.folders(), ['01-xx.xx-freeze'])
         self.assertTrue((self.run / a.folder / 'incident.txt').exists())     # the folder's real (non-ASCII) name
         self.assertIn('Usuário', str(a.path))

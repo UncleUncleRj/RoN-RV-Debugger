@@ -1,6 +1,10 @@
 """Errors on screen (docs/debug-sessions.md): the lines for the game's message log, throttled and folded
 (youplay.LineGate), cut to one short line, and the daemon's _post_line that hands them to agent.js's dbgline."""
+import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -155,12 +159,34 @@ class AgentSourceTest(unittest.TestCase):
 
     def test_report_stack_taken_in_the_report_hook(self):
         hook = self.part('// Error::report(int, String const &msg', 'out.error = true;')
-        self.assertIn('if (level >= 2 && e.n === 1) Object.assign(m, youReportStack(this.context));', hook)
+        self.assertIn('if (youWantsStack(level, caller, text)) Object.assign(m, youReportStack(this.context));', hook)
         fn = self.part('function youReportStack(ctx)', 'threadId: Process.getCurrentThreadId()')
         self.assertLess(fn.index('Backtracer.ACCURATE'), fn.index('Backtracer.FUZZY'))   # accurate, fuzzy fallback
         self.assertIn('limit: YOU_STACK_MAX - 1', fn)
         self.assertIn('return {stack: stack, regs: regs, threadId: Process.getCurrentThreadId()};', self.src)
         self.assertIn('const YOU_STACK_MAX = 48;', self.src)
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_report_stack_once_per_report_per_session(self):
+        # youWantsStack under node: the first report of each distinct problem gets its stack, later repeats none,
+        # however much later (not once a second); numbers in the text do not make a report new; a capped set
+        fn = self.part('function youWantsStack(level, caller, text)', '\n}\n') + '\n}\n'
+        harness = ('const you = {stacked: new Set()};\nconst YOU_STACKS = 3;\n' + fn +
+                   'const got = [youWantsStack(2, 4198400, "Unit 12 lost"), youWantsStack(2, 4198400, "Unit 12 lost"),'
+                   ' youWantsStack(2, 4198400, "Unit 77 lost"), youWantsStack(3, 4198400, "Unit 12 lost"),'
+                   ' youWantsStack(1, 4198400, "a warning"), youWantsStack(2, 4202496, "Unit 12 lost"),'
+                   ' youWantsStack(2, 4206592, "Other"), youWantsStack(2, 4206592, "Other")];\n'
+                   'console.log(JSON.stringify({got: got, size: you.stacked.size}));\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'stack_harness.js'
+            script.write_text(harness, encoding='utf-8')
+            out = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        r = json.loads(out.stdout)
+        # first, repeat, same text but other numbers, level 3 is another problem, a warning never, another call
+        # site, then the set is full (YOU_STACKS 3 here): no more stacks
+        self.assertEqual(r['got'], [True, False, False, True, False, True, False, False])
+        self.assertEqual(r['size'], 3)
 
 
 if __name__ == '__main__':
