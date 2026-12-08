@@ -1749,6 +1749,8 @@ export function startViewer(host) {
     if (el.ctwDlg.open) renderCtw();
   }
   const recordingDefault = () => prefs.get('recordingDefault', true) !== false;
+  // Settings' Start with Steam, sent by every start (Restart keeps the start's); the online start always has Steam
+  const steamOn = () => prefs.get('startWithSteam', true) !== false;
   function setNewMenu(open) {
     if (!open) {
       if (el.newMenu.hidden) return;
@@ -1832,7 +1834,7 @@ export function startViewer(host) {
     say(spec.going, 'busy');
     let ok = false;
     try {
-      const body = {player};
+      const body = {player, steam: steamOn()};
       if (player === 'you') { body.recording = recordingDefault(); await grantFront(); }
       const d = await engineJson(spec.path, body, 15000);
       if (d.error) say(spec.name + ' not started: ' + d.error, 'err');
@@ -2170,7 +2172,7 @@ export function startViewer(host) {
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
-      const body = {setup, player};
+      const body = {setup, player, steam: steamOn()};
       if (you) { body.recording = B.recording; await grantFront(); }
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
@@ -2237,7 +2239,7 @@ export function startViewer(host) {
     dlgMsg(el.ctwMsg, 'Starting…');
     const player = S.who, you = player === 'you';
     try {
-      const body = {nation: ctwNation, player};
+      const body = {nation: ctwNation, player, steam: steamOn()};
       if (you) { body.recording = ctwRecording; await grantFront(); }
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);

@@ -441,12 +441,23 @@ class Daemon(PlayOps):
                                             a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
         lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
+        lines.append(self._steam_line(getattr(self.game, 'info', None) or {}, s))
         ev = self._ev
         if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
             s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
             lines.append(self._events_line(ev))
         lines += self._player_lines()
         return {'game': s, 'lines': lines}
+
+    @staticmethod
+    def _steam_line(info, s):
+        """Steam as the start had it, and for Steam on what SteamAPI_Init returned (agent.js early; Game.status)."""
+        if not info.get('steam'):
+            return 'steam: off'
+        signed = s.get('steamInit')
+        if signed is None:
+            return 'steam: on (sign-in not known yet)'
+        return 'steam: on (signed in)' if signed else 'steam: on (not signed in)'
 
     def _player_lines(self):
         """Who plays (You play) and, for a Main Menu start at the menus, the Play lock."""
@@ -476,7 +487,7 @@ class Daemon(PlayOps):
         return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
 
     @_lifecycle
-    def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
+    def op_start(self, autostart=False, set=None, switches=None, steam=True, loud=False, logs=False,
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
                  activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None,
                  player='agent', recording=True, main_menu=False):
@@ -775,12 +786,14 @@ class Daemon(PlayOps):
         # defaults or the battle's Agent options; an online start keeps its own rules
         player = self.last_start.get('player', 'agent')     # who plays stays as it was (You play)
         recording = self.last_start.get('recording', True)
+        steam = self.last_start.get('steam', True)         # Steam as the start had it (the online start's own: on)
         you = player == 'you'
         keep = None if (self.last_start.get('online') or you) else {'play': self.play_mode, 'sight': self.sight}
         kept = ('the switches kept as they were at Restart: %s' % agent_text(keep)) if keep else None
         if 'ctw' in self.last_start:
             try:
-                out = self.op_ctw(nation=self.last_start['ctw'] or 'Americans', player=player, recording=recording)
+                out = self.op_ctw(nation=self.last_start['ctw'] or 'Americans', player=player, recording=recording,
+                                  steam=steam)
             finally:
                 if keep:            # a campaign's start sets the defaults: put the switches back, without a message
                     self.play_mode, self.sight = keep['play'], keep['sight']
@@ -790,7 +803,7 @@ class Daemon(PlayOps):
                 out['lines'].insert(1, kept)
             return out
         if self.last_start.get('menu'):            # a Main Menu start: the main menu again (locked LMH for the agent)
-            out = self.op_menu(player=player, recording=recording)
+            out = self.op_menu(player=player, recording=recording, steam=steam)
             out['lines'].insert(0, 'restart of a Main Menu start: the game opens at its main menu again')
             return out
         args = dict(self.last_start)
@@ -848,16 +861,17 @@ class Daemon(PlayOps):
             sorted(n for n in names if n))]}
 
     @_lifecycle
-    def op_ctw(self, nation='Americans', timeout=60, player='agent', recording=True):
+    def op_ctw(self, nation='Americans', timeout=60, player='agent', recording=True, steam=True):
         """A new Conquer the World campaign as `nation` for the agent (_ctw_agent), or, with player 'you', the game
-        opened at the campaign screen for the person (_ctw_you; nation does not apply)."""
+        opened at the campaign screen for the person (_ctw_you; nation does not apply). steam: let SteamAPI_Init
+        run (docs/debug-sessions.md "Steam")."""
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         if player == 'you':
-            return self._ctw_you(timeout, recording)
-        return self._ctw_agent(nation, timeout)
+            return self._ctw_you(timeout, recording, steam)
+        return self._ctw_agent(nation, timeout, steam)
 
-    def _ctw_you(self, timeout, recording):
+    def _ctw_you(self, timeout, recording, steam=True):
         """You play: the game opens (its menu loop's next game set to Conquer the World, as for the agent), and the
         person gets it at the Conquer the World campaign screen, the one the main menu's Conquer the World button
         opens: no click, no nation preselection, nothing past that screen. When the main menu comes up instead, or
@@ -868,10 +882,11 @@ class Daemon(PlayOps):
         self._you_hold = True                   # the Recorder starts below, once the screen is known
         try:
             lines += self.op_start(autostart=False, next_game=ctw.GAME_TYPE_CTW, player='you',
-                                   recording=recording)['lines']
+                                   recording=recording, steam=steam)['lines']
         finally:
             self._you_hold = False
-        self.last_start = {'ctw': None, 'player': 'you', 'recording': bool(recording)}    # restart: the screen again
+        self.last_start = {'ctw': None, 'player': 'you', 'recording': bool(recording),     # restart: the screen again
+                           'steam': self.last_start['steam']}
         g = self._game()
         try:
             first, _setup = ctw.wait_modal(g, ('ConquestSetupWin', 'TopMenu'), timeout, alive=g.alive)
@@ -889,7 +904,7 @@ class Daemon(PlayOps):
         self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records them)')
         return {'ctw': None, 'handed_over': first, 'lines': [head] + lines}
 
-    def _ctw_agent(self, nation='Americans', timeout=60):
+    def _ctw_agent(self, nation='Americans', timeout=60, steam=True):
         """Close any running game and start a new Conquer the World campaign of The Entire World as `nation`
         (default Americans; Random lets the game draw one), up to the strategic map. The engine does most of
         it: the game starts with the menu loop's next game set to Conquer the World (no main menu), and the
@@ -902,8 +917,9 @@ class Daemon(PlayOps):
         lines = []
         lines += self._stop_before_start()
         t0 = time.time()
-        lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW)['lines']
-        self.last_start = {'ctw': nation, 'player': 'agent'}       # restart: a new campaign again
+        lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW,
+                               steam=steam)['lines']
+        self.last_start = {'ctw': nation, 'player': 'agent', 'steam': self.last_start['steam']}    # restart: a new campaign
         g = self._game()
         g.job('wait', {'menu': True}, int(timeout * 1000))
 
@@ -964,15 +980,15 @@ class Daemon(PlayOps):
             len(cat['lists']), len(cat['nations']) - 1, len(cat['players']))])
 
     @_lifecycle
-    def op_battle(self, setup, player='agent', recording=True):
+    def op_battle(self, setup, player='agent', recording=True, steam=True):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
         (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
         on the window's Agent options (setup['agent']; default Play-by-Wire + Engine). player 'you': the person's
         own match (You play): no -automation, never unpaused, the Agent options do not apply."""
         import battle
-        return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording)
+        return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording, steam=steam)
 
-    def _battle(self, setup, cat, head, quick=None, player='agent', recording=True):
+    def _battle(self, setup, cat, head, quick=None, player='agent', recording=True, steam=True):
         import battle
         import copy
         if player not in PLAYERS:
@@ -987,10 +1003,10 @@ class Daemon(PlayOps):
         try:
             if you:
                 out = self.op_start(autostart=True, set=sets, solo=summary['solo'], player='you',
-                                    recording=recording)
+                                    recording=recording, steam=steam)
             else:
                 out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
-                                    solo=summary['solo'], agent=summary['agent'])
+                                    solo=summary['solo'], agent=summary['agent'], steam=steam)
         finally:
             self._you_setup_text = None
             if self.last_start is not None and self.last_start is not before:     # this start's own record
@@ -1004,7 +1020,7 @@ class Daemon(PlayOps):
         return out
 
     @_lifecycle
-    def op_quick_match(self, seed=None, player='agent', recording=True):
+    def op_quick_match(self, seed=None, player='agent', recording=True, steam=True):
         """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
         a random map, size and rules (battle.quick_match), the agent on Play-by-Wire + Engine. seed: the roll
         (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
@@ -1015,14 +1031,14 @@ class Daemon(PlayOps):
         setup = battle.quick_match(cat, random.Random(roll))
         quick = battle.quick_summary(roll, setup)
         out = self._battle(setup, cat, 'Random Quick Match, roll %d: ' % roll, quick=quick, player=player,
-                           recording=recording)
+                           recording=recording, steam=steam)
         out['quick'] = quick
         return out
 
     # -- Start the Game (Main Menu) ------------------------------------------------------------------
     @_lifecycle
-    def op_menu(self, player='agent', recording=True):
-        """Close any running game and start the game at its main menu (Steam kept out). For the agent: headless,
+    def op_menu(self, player='agent', recording=True, steam=True):
+        """Close any running game and start the game at its main menu (steam: SteamAPI_Init runs). For the agent: headless,
         on Play-by-LMH, the Play switch locked there until a battle starts (play_locked), then free for the person
         to flip; Sight as for any single-player start. player 'you': the person's own game from the main menu on
         (You play)."""
@@ -1033,7 +1049,7 @@ class Daemon(PlayOps):
         if player == 'you':
             self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
         try:
-            out = self.op_start(autostart=False, player=player, recording=recording, main_menu=True)
+            out = self.op_start(autostart=False, player=player, recording=recording, main_menu=True, steam=steam)
         finally:
             self._you_setup_text = None
         if player == 'agent':
@@ -1448,16 +1464,17 @@ class Daemon(PlayOps):
             pass
         return None
 
-    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True):
+    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True, steam=True):
         """End game / Restart game / a new CtW campaign / a new battle / a Random Quick Match / Start the Game (Main
         Menu) from the viewer: done at once (the agent may be busy), and told to the agent as a message. The work
         runs in the background; the viewer follows it through status. player: who plays the start ('agent', or 'you':
-        the person plays it themselves, You play; recording: the game's own recording of it)."""
+        the person plays it themselves, You play; recording: the game's own recording of it; steam: the window's Start
+        with Steam, for every start but Restart, which keeps the start's)."""
         if which not in ('end', 'restart', 'ctw', 'battle', 'quick', 'menu'):
             raise ValueError('unknown button %r' % which)
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
-        recording = bool(recording)
+        recording, steam = bool(recording), bool(steam)
         if which in ('restart', 'ctw', 'battle', 'quick', 'menu') and self.online:
             raise RuntimeError('refused in online mode: %s (End game still works)' % BUTTON_NAMES[which])
         if self.busy:
@@ -1504,40 +1521,45 @@ class Daemon(PlayOps):
                     rep = self.handle({'op': 'stop', 'args': {'_source': 'viewer'}})
                 elif which == 'ctw' and you:
                     rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'player': 'you',
-                                                             'recording': recording}})
+                                                             'recording': recording, 'steam': steam}})
                     told_you(rep, 'Conquer the World (the game opens at the campaign screen)')
                 elif which == 'ctw':
                     say('ctw', 'Pressed Start a New CtW Game: a new Conquer the World campaign as %s is starting '
                                '(any running game is closed). Wait for it (rvdbg status, then state), then play the '
                                'campaign.' % ('a random nation' if nation == 'Random' else 'the ' + nation))  # app mode
-                    rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation}})
+                    rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation,
+                                                             'recording': recording, 'steam': steam}})
                 elif which == 'battle' and you:
                     rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup, 'player': 'you',
-                                                                'recording': recording}})
+                                                                'recording': recording, 'steam': steam}})
                     told_you(rep, 'a new battle (%s)' % summary['text'])
                 elif which == 'battle':
                     say('battle', 'Pressed Start a New Battle: a new match is starting (any running game is closed): '
                                   '%s. Wait for it (rvdbg status, then state), then play the match.'
                                   % summary['text'])     # app mode
-                    rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
+                    rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup,
+                                                                'recording': recording, 'steam': steam}})
                 elif which == 'quick' and you:
                     rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll,
-                                                                     'player': 'you', 'recording': recording}})
+                                                                     'player': 'you', 'recording': recording,
+                                                                     'steam': steam}})
                     told_you(rep, 'a Random Quick Match (roll %d: %s)' % (roll, summary['text']))
                 elif which == 'quick':
                     say('quick', 'Pressed Random Quick Match: a new random match is starting (any running game is '
                                  'closed), roll %d: %s. Wait for it (rvdbg status, then state), then play the match.'
                                  % (roll, summary['text']))  # app mode
-                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll}})
+                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll,
+                                                                     'recording': recording, 'steam': steam}})
                 elif which == 'menu' and you:
                     rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer', 'player': 'you',
-                                                              'recording': recording}})
+                                                              'recording': recording, 'steam': steam}})
                     told_you(rep, 'the game at its main menu')
                 elif which == 'menu':
                     say('menu', 'Pressed Start the Game (Main Menu): any running game is closed and the game starts '
                                 'at the main menu; Play-by-LMH until a battle starts. Wait for it (rvdbg status), then '
                                 'play the menus by look, mouse and hotkeys.')
-                    rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer'}})
+                    rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer', 'recording': recording,
+                                                              'steam': steam}})
                 elif you:
                     rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
                     told_you(rep, 'the same game again (Restart game)')

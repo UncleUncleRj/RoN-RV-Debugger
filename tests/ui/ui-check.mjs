@@ -446,8 +446,14 @@ const CHECKS = {
       expect(await p.eval("document.querySelector('#setRecording').checked && document.querySelector('#setMarkSound').checked"),
         'Recording default and the mark sound are on');
       expect(await p.eval("document.querySelector('#setMarkKey').value") === 'Ctrl+Shift+F9', 'the default mark key');
-      await p.click('#settingsCancel');
+      // Start with Steam: on by default; turned off here, it is kept and every start sends it (the battle below)
+      expect(await p.eval("document.querySelector('#setSteam').checked"), 'Start with Steam on by default');
+      expect((await p.text('#setSteam + span')).includes('Off: no mods load'), 'the Steam note');
+      await p.click('#setSteam');
+      await p.click('#settingsSave');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.startWithSteam === false,
+        'PUT /host/prefs startWithSteam false');
     }],
     ['battle with You hides agent options and shows recording; no agent comes with it', async (p, out) => {
       const before = (await p.calls()).length;
@@ -476,6 +482,7 @@ const CHECKS = {
       const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
       expect(sent.body.player === 'you' && sent.body.recording === false, 'player you, recording off sent (got ' +
         JSON.stringify({player: sent.body.player, recording: sent.body.recording}) + ')');
+      expect(sent.body.steam === false, 'Start with Steam off in Settings is sent (got ' + sent.body.steam + ')');
       expect(!sent.body.setup.agent, 'no Agent choices sent for You');
       expect(sent.body.setup.players[0].name === undefined, 'no player 1 name sent for You');
       const calls = (await p.calls()).slice(before);

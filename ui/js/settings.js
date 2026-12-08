@@ -38,7 +38,7 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
     startAgent: $('setStartAgent'), model: $('setModel'), claudePath: $('setClaudePath'), ownSetup: $('setOwnSetup'),
     muted: $('setMuted'), theater: $('setTheater'), cancel: $('settingsCancel'), save: $('settingsSave'),
     opener: $('settingsBtn'), recording: $('setRecording'), markKey: $('setMarkKey'), markReset: $('setMarkReset'),
-    markSound: $('setMarkSound'), markHint: $('setMarkHint'),
+    markSound: $('setMarkSound'), markHint: $('setMarkHint'), steam: $('setSteam'),
   };
   let busy = false;
   const markDefault = () => String((info() || {}).markKey || MARK_DEFAULT);
@@ -96,6 +96,7 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
     el.theater.checked = viewer.isTheater();
     for (const r of el.dlg.querySelectorAll('input[name="setWho"]')) r.checked = r.value === viewer.getWho();
     el.recording.checked = prefs.get('recordingDefault', true) !== false;
+    el.steam.checked = prefs.get('startWithSteam', true) !== false;
     el.markKey.value = viewer.markKey();
     delete el.markKey.dataset.capturing;
     markMsg('');
@@ -156,6 +157,7 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
       const who = el.dlg.querySelector('input[name="setWho"]:checked');
       if (who) viewer.setWho(who.value);
       prefs.set('recordingDefault', el.recording.checked);
+      prefs.set('startWithSteam', el.steam.checked);
       const key = el.markKey.dataset.capturing ? markBefore : el.markKey.value;
       const markChanged = key !== viewer.markKey() || el.markSound.checked !== (prefs.get('markSound', true) !== false);
       if (key && !markKeyProblem(key)) prefs.set('markKey', key);

@@ -54,6 +54,11 @@ PATHS = ('named paths of your own side, the clock, the interface and the setting
 CALLS = 'calls about your own or seen objects shown, the rest only counted as hidden'
 
 
+# every start lets SteamAPI_Init run unless steam=false (docs/debug-sessions.md "Steam"); online always has it
+STEAM = _b('Let SteamAPI_Init run (Steam on; without it no mod loads). false keeps Steam out; an online start '
+           'always has it.', default=True)
+
+
 def _start_timeout(a):
     return int(a.get('deadline', 30)) * 8 + 180
 
@@ -74,7 +79,7 @@ TOOLS = [
                     'autostart).', default=False),
          'set': _strs('Autostart option overrides, each "KEY=VALUE" (option names in the game\'s language).'),
          'switches': _strs('Command-line words for the game, e.g. "-automation" (removes blocking pop-ups).'),
-         'steam': _b('Let SteamAPI_Init run (default: Steam kept out).', default=False),
+         'steam': STEAM,
          'online': _b('Online multiplayer: Steam on, starts at the main menu, on Play-by-LMH + In sight (in a '
                       'match only the screen, the mouse and the hotkeys until the user flips a switch). Join only '
                       'a game the user names.', default=False),
@@ -108,20 +113,23 @@ TOOLS = [
                     'age, the shortest time limits or a map too small for the players); you play on Play-by-Wire + '
                     "Engine (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
                     'Match does the same.',
-     'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.')})},
+     'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.'),
+                             'steam': STEAM})},
     {'name': 'ctw', 'op': 'ctw', 'timeout': 400,
      'description': 'Close any running game and start a new Conquer the World campaign (The Entire World) through '
                     "the game's menus, up to the strategic map; each screen is checked. state then shows the "
                     "campaign (round, age, territories, every nation's stance). The viewer's Start a New CtW Game "
                     'button does the same as the Americans.',
      'inputSchema': _schema({'nation': _s('The nation to play: a row the nation list shows without scrolling '
-                                          '(Americans to Germans).', default='Americans')})},
+                                          '(Americans to Germans).', default='Americans'),
+                             'steam': STEAM})},
     {'name': 'menu', 'op': 'menu', 'timeout': 30 * 8 + 180,
      'description': "Close any running game and start the game at its main menu (the window's Start the Game (Main "
                     'Menu)). For you: headless, on Play-by-LMH, the Play switch locked there until a battle starts '
                     '(then the user may flip it); play the menus by look, mouse and hotkeys. player "you" opens it '
                     'for the person to play themselves (You play: you then only read and talk).',
-     'inputSchema': _schema({'player': _s('Who plays it.', enum=['agent', 'you'], default='agent')})},
+     'inputSchema': _schema({'player': _s('Who plays it.', enum=['agent', 'you'], default='agent'),
+                             'steam': STEAM})},
     {'name': 'mark', 'op': 'mark', 'timeout': DEFAULT_TIMEOUT,
      'description': "Only while the person plays their own game (You play): mark this moment in its recording, a "
                     'screenshot with the frames before it and a line in the timeline. Use it when the person asks '

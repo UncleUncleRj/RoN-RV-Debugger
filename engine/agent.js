@@ -14,6 +14,7 @@ const st = {
   lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
   hooks: {}, capture: null, odsInW: {},
   frameAddr: null, playingAddr: null, mpAddr: null, mpMask: 0, autoAddr: null, consoleWinPtr: null,
+  steamInit: null,      // what SteamAPI_Init returned (true: Steam running and signed in), null until it has run
 };
 
 function va(x) { return BASE.add(x - IMG); }
@@ -1017,7 +1018,7 @@ rpc.exports = {
     BASE = exe.base;
     SIZE = exe.size;
     const out = {base: BASE.toString(), size: SIZE, modules: Process.enumerateModules().length,
-                 warmed: false, steamHooked: false, quiet: false};
+                 warmed: false, steamHooked: false, steamWatched: false, quiet: false};
     if (opts.warmup) {
       const b = Process.findModuleByName('bcrypt.dll') || Module.load('bcrypt.dll');
       const gen = new NativeFunction(b.getExportByName('BCryptGenRandom'), 'int',
@@ -1031,6 +1032,13 @@ rpc.exports = {
         Interceptor.replace(a, cb);
         keep.push(cb);
         out.steamHooked = true;
+      }
+    } else {
+      // Steam on: SteamAPI_Init runs later in the start, so its answer comes through status (steamInit), not here
+      const a = findExport(['steam_api.dll'], 'SteamAPI_Init');
+      if (a) {
+        keep.push(Interceptor.attach(a, { onLeave(rv) { st.steamInit = (rv.toInt32() & 0xFF) !== 0; } }));
+        out.steamWatched = true;
       }
     }
     if (opts.quiet) {
@@ -1342,7 +1350,7 @@ rpc.exports = {
       speed: st.speedAddr ? st.speedAddr.readS32() : null,      // TurnControl::speed: 0 Very Slow .. 3 Fast
       automation: st.autoAddr ? st.autoAddr.readU8() : null,
       pumpAgeMs: st.lastPump ? Date.now() - st.lastPump : -1, pumpCalls: st.pumpCalls, loopCalls: st.loopCalls,
-      frames: st.frames,
+      frames: st.frames, steamInit: st.steamInit,
       mainTid: st.mainTid, queue: st.queue.length, waits: st.waits.length,
       hooks: Object.keys(st.hooks).filter((k) => !st.hooks[k].done).length,
       mode: hl.on ? (hl.draw ? 'headless' : 'headless-nodraw') : 'visible',

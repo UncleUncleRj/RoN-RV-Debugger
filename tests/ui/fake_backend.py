@@ -1205,6 +1205,8 @@ def engine_post(w, path, b):
         recording = b.get('recording', True)
         if not isinstance(recording, bool):
             return 400, {'error': 'recording must be true or false'}
+        if not isinstance(b.get('steam', True), bool):
+            return 400, {'error': 'steam must be true or false'}
     if which in ('end', 'restart', 'ctw', 'battle', 'quick', 'menu'):
         if w.busy:
             return 200, {'error': 'still busy with %s' % w.busy}

@@ -433,6 +433,14 @@ class Game:
             if outcome == 'ok' and self.headless['on'] and self.headless['draw']:
                 self.info['drawing'] = self._check_drawing()
             self.info['headless'] = self.headless
+            # what SteamAPI_Init returned (agent.js early): None with Steam kept out, or while it has not run yet
+            # (status() fills it in once known)
+            self.info['steam_signed_in'] = None
+            if steam and outcome == 'ok':
+                try:
+                    self._steam_seen(self.rpc.status())
+                except Exception:
+                    pass
             self._save_info()
             if outcome != 'ok':
                 raise RuntimeError('start failed: %s (both attempts; run folder %s)' % (outcome, self.run.name))
@@ -632,6 +640,7 @@ class Game:
         if not self.rpc or not self.alive():
             return None
         s = self.rpc.status()
+        self._steam_seen(s)
         s.update({'pid': self.pid, 'run': self.run.name if self.run else None, 'owned': self.owned,
                   'exe_variant': getattr(self, 'exe_variant', None)})
         w = winproc.main_window(self.pid)
@@ -645,6 +654,14 @@ class Game:
         else:
             s['window'] = None
         return s
+
+    def _steam_seen(self, s):
+        """run.json steam_signed_in: what SteamAPI_Init returned (status steamInit), once it is known."""
+        got = (s or {}).get('steamInit')
+        if got is None or not self.info.get('steam') or self.info.get('steam_signed_in') is not None:
+            return
+        self.info['steam_signed_in'] = bool(got)
+        self._save_info()
 
     def mod_paths(self):
         """The full paths of the DLLs loaded in the game process (mods.py), asked again at most every 10 s."""
