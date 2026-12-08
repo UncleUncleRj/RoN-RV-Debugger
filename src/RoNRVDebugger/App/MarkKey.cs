@@ -170,7 +170,8 @@ internal sealed class MarkKeyService(Func<IHotKeys?> hotKeys, Func<EngineClient?
         try
         {
             EngineClient client = engine() ?? throw new EngineException(EngineClient.NotRunning);
-            await client.RequestAsync("mark", new { _source = "viewer" }, MarkTimeout).ConfigureAwait(false);
+            // via "key": the timeline says the mark key, not the You card's Mark now
+            await client.RequestAsync("mark", new { _source = "viewer", via = "key" }, MarkTimeout).ConfigureAwait(false);
             if (sound) beep(BeepOk);
         }
         catch (EngineException e)

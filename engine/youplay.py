@@ -421,8 +421,8 @@ class Recorder:
             if self._fold and now - self._fold[4] > FOLD_S:
                 self._flush_fold()
             self._status(now)
-            if self.match and self.active and not self.paused and not self.window and not self._froze                     and self._advance_t is not None \
-                    and now - self._advance_t >= FREEZE_S:
+            if self.match and self.active and not self.paused and not self.window and not self._froze \
+                    and self._advance_t is not None and now - self._advance_t >= FREEZE_S:
                 self._froze = True
                 self._trigger('error', 'freeze', 'freeze: no new frame for %d s while the match plays' % FREEZE_S,
                               None, ring_only=True)

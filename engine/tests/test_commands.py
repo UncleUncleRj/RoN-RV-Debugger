@@ -102,6 +102,14 @@ class DecoderTest(unittest.TestCase):
         for h in ('4f0800000000000000', '4f0800010000010000'):  # live bytes, 2026-12-07: they flip every 8 frames
             self.assertIsNone(self.feed(cmd_ev(bytes.fromhex(h))))
 
+    def test_the_hook_drops_the_same_codes(self):
+        # agent.js never sends them (15 a second on Frida's channel otherwise): its list is this one
+        import re
+        js = (Path(__file__).resolve().parents[1] / 'agent.js').read_text(encoding='utf-8')
+        m = re.search(r'const YOU_SILENT = \[([^\]]*)\]', js)
+        self.assertIsNotNone(m)
+        self.assertEqual({int(x, 16) for x in m.group(1).split(',')}, commands.SILENT)
+
     def test_unknown_prints_hex(self):
         self.feed(group_ev([1, 2, 3, 4], [0x32] * 4))
         raw = bytes([0x1B, 2, 0, 0, 0])            # process_alarm: layout not decoded

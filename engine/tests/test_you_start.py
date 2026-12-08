@@ -133,6 +133,58 @@ class YouGameStartTest(unittest.TestCase):
         info = json.loads((g.run / 'run.json').read_text(encoding='utf-8'))
         self.assertEqual(info['player'], 'you')
 
+    def test_the_persons_own_changes_stay(self):
+        # options they change in their own game (the game writes them) are theirs: only the start's keys go back
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True, player='you')
+        r2 = b'[RISE OF NATIONS]\r\nFullscreen=0\r\nWindowed Width=1280\r\n'
+        (h.user / 'rise2.ini').write_bytes(r2)
+        (h.user / 'rise.ini').write_bytes((h.user / 'rise.ini').read_bytes() + b'Volume=3\r\n')
+        g.stop()
+        self.assertEqual((h.user / 'rise2.ini').read_bytes(), r2)
+        self.assertEqual((h.user / 'rise.ini').read_bytes(), RISE + b'Volume=3\r\n')
+        self.assertEqual((h.user / 'autostart.ini').read_bytes(), AUTO)
+
+    def test_reveal_rise2_goes_back(self):
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True, player='you', reveal=True)
+        g.stop()
+        self.assertEqual((h.user / 'rise2.ini').read_bytes(), RISE2)
+
+    def test_a_run_path_the_code_page_cannot_hold(self):
+        h = GameHarness(self)
+        g = h.game()
+
+        def no_bytes(text):
+            raise UnicodeEncodeError('mbcs', text, 0, 1, 'no bytes for it')
+        with mock.patch.object(game, 'ini_value', no_bytes), \
+                mock.patch.object(game.winproc, 'short_path', lambda p: None):
+            g.start(autostart_on=True, player='you', recording=True)
+        ri = (h.user / 'rise.ini').read_bytes()
+        self.assertEqual(get_ini(ri, 'RISE OF NATIONS', 'AllowLogs'), '1')
+        self.assertIsNone(get_ini(ri, 'RISE OF NATIONS', 'RecordGameDirectory'))
+        self.assertFalse((g.run / 'recording').exists())
+        self.assertNotIn('record_dir', g.info)
+        self.assertIn('Recorded Games folder', g.info['record_dir_note'])
+
+    def test_the_short_path_when_the_long_one_cannot_be_written(self):
+        h = GameHarness(self)
+        g = h.game()
+        real = game.ini_value
+
+        def short_only(text):
+            if text != 'C:\\RUNS~1\\RECORD~1':
+                raise UnicodeEncodeError('mbcs', text, 0, 1, 'no bytes for it')
+            return real(text)
+        with mock.patch.object(game, 'ini_value', short_only), \
+                mock.patch.object(game.winproc, 'short_path', lambda p: 'C:\\RUNS~1\\RECORD~1'):
+            g.start(autostart_on=True, player='you', recording=True)
+        ri = (h.user / 'rise.ini').read_bytes()
+        self.assertEqual(get_ini(ri, 'RISE OF NATIONS', 'RecordGameDirectory'), 'C:\\RUNS~1\\RECORD~1')
+        self.assertTrue((g.run / 'recording').is_dir())
+
     def test_stop_closes_the_recording_first(self):
         h = GameHarness(self)
         g = h.game()
@@ -328,6 +380,37 @@ class YouDaemonTest(unittest.TestCase):
             out = d.op_ctw(player='you', timeout=5)
         self.assertIn('did not open: waited 5 s', out['lines'][0])
         self.assertEqual(len(self.begun), 2)
+
+    def test_ctw_you_game_closed_before_the_screen_still_recorded(self):
+        d = self.daemon()
+
+        def closes(g, *a, **kw):
+            self.games[-1].stopped = True
+            raise RuntimeError('the game closed')
+        with mock.patch.object(ctw, 'wait_modal', side_effect=closes):
+            out = d.op_ctw(player='you', timeout=5)
+        self.assertEqual(out['lines'][0], 'Conquer the World: the game closed before the campaign screen')
+        self.assertIsNone(out['handed_over'])
+        self.assertEqual(len(self.begun), 1)                # its timeline and summary all the same
+
+    def test_how_it_ended_names_restart_and_new_starts(self):
+        d = self.daemon()
+        first = {}                      # game -> its first "how it ended" (on_end and op_stop; not op_start's own call)
+        d._you_end = lambda how='ended': how != 'ended' and first.setdefault(id(d.game), how)
+        with self.patched_battle():
+            d.handle({'op': 'battle', 'args': {'setup': {}, 'player': 'you', '_source': 'viewer'}})
+            d.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
+            d.handle({'op': 'battle', 'args': {'setup': {}, 'player': 'you', '_source': 'viewer'}})
+        with mock.patch.object(ctw, 'wait_modal', return_value=('ConquestSetupWin', 1)):
+            d.handle({'op': 'ctw', 'args': {'player': 'you', '_source': 'viewer'}})
+            d.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
+        d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
+        d.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
+        d.handle({'op': 'stop', 'args': {'_source': 'viewer'}})
+        self.assertEqual(len(self.games), 7)
+        self.assertEqual(list(first.values()), [
+            'Restart pressed', 'Start new game pressed', 'Start new game pressed', 'Restart pressed',
+            'Start new game pressed', 'Restart pressed', 'End pressed'])
 
     def test_menu_start_locks_play_for_agent(self):
         d = self.daemon(playing=False)
@@ -594,7 +677,9 @@ class WiringTest(unittest.TestCase):
         self.assertTrue(rep['ok'], rep.get('error'))
         d.handle({'op': 'mark', 'args': {'_source': 'host'}})
         d.handle({'op': 'mark'})                                   # the agent may mark (YOU_ALLOWED)
-        self.assertEqual(d.recorder.marks, ['button', 'key', 'agent'])
+        d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'via': 'key'}})     # the app's mark key
+        d.handle({'op': 'mark', 'args': {'via': 'key'}})           # the agent cannot pass for the key
+        self.assertEqual(d.recorder.marks, ['button', 'key', 'agent', 'key', 'agent'])
         self.assertIn('shot shots', rep['data']['lines'][1])
 
     def test_status_line(self):

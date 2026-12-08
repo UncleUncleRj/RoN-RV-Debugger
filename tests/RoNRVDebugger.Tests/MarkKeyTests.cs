@@ -198,6 +198,7 @@ public sealed class MarkKeyTests
         JsonElement request = Assert.Single(engine.Requests);
         Assert.Equal("mark", request.GetProperty("op").GetString());
         Assert.Equal("viewer", request.GetProperty("args").GetProperty("_source").GetString());
+        Assert.Equal("key", request.GetProperty("args").GetProperty("via").GetString()); // logged as the mark key
         Assert.Equal("secret", request.GetProperty("token").GetString());
         Assert.Equal([MarkKeyService.BeepOk], beeps);
 

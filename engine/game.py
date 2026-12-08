@@ -17,7 +17,7 @@ from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_
 from paths import Ctx
 from rules import classify_start
 from settings import (DEFAULT_SIZE, QUIET_RISE2, RECORD_DIR_KEY, RISE2_SECTION, RONDBG_OWNS, Backup, parse_size,
-                      autostart, diff, get_ini, listing, new_run_dir, rondbg_owner, set_ini)
+                      autostart, diff, get_ini, ini_value, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
 AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
@@ -40,8 +40,23 @@ YOU_CONSOLE_PLAY = 0x2A0
 YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
 YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
                                  # on record_game at every match end (0x00585A64, 0x00585B4C)
+YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@PlayerProfile@@QAEHXZ: writes prefs
+                                 # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
+                                 # forced bit is set: agent.js takes the bit out for the save and puts it back after
 YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
+
+
+def ini_path(path):
+    """A path as set_ini takes it for rise.ini (the game reads it in the system's ANSI code page): the path itself,
+    else its 8.3 short form, else None when neither can be written in that code page."""
+    for text in (str(path), winproc.short_path(path)):
+        if text:
+            try:
+                return ini_value(text)
+            except UnicodeEncodeError:
+                continue
+    return None
 
 
 def d3dgl_offsets():
@@ -157,11 +172,12 @@ class Game:
     def you_cfg(self):
         """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
         wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
-        at the first Game::loop), the command, error-report and message-box hooks, focus, draw gaps, pause, speed
-        and the match."""
+        at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
+        hooks, focus, draw gaps, pause, speed and the match."""
         from events import OBJECTS_REF
         return {'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
-                'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'process': YOU_PROCESS, 'report': YOU_REPORT,
+                'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
+                'process': YOU_PROCESS, 'report': YOU_REPORT,
                 'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
                 'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE}
 
@@ -290,9 +306,14 @@ class Game:
             self.owned = True
             self._finalized = False
             self.before = listing(USER_DIR)
-            names = ['rise2.ini', 'autostart.ini'] + (['rise.ini'] if logs else [])
+            # the person's own game: what they change in it (options the game writes into rise2.ini and rise.ini)
+            # stays; only what the start wrote is put back: rise2.ini when it writes any (reveal), and in rise.ini
+            # only its two keys
+            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini'] + \
+                (['rise.ini'] if logs and not you else [])
+            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])} if you else None
             self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
-            self.backup.save(names, run=str(self.run))
+            self.backup.save(names, run=str(self.run), keys=keys)
             self._starting = True
             try:
                 return self._start_after_backup(names, digest, recovered, autostart_on, overrides, switches,
@@ -338,7 +359,7 @@ class Game:
                 self.backup.write('autostart.ini', autostart(base, overrides or {}))
             elif ap.exists() and get_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART') not in (None, '0'):
                 self.backup.write('autostart.ini', set_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART', '0'))
-            record_dir = None
+            record_dir, record_note = None, None
             if logs:
                 ri = USER_DIR / 'rise.ini'
                 data = ri.read_bytes() if ri.exists() else b''
@@ -349,7 +370,16 @@ class Game:
                     # no trailing backslash, made with _wmkdir)
                     record_dir = self.run / 'recording'
                     record_dir.mkdir(parents=True, exist_ok=True)
-                    data = set_ini(data, RISE2_SECTION, RECORD_DIR_KEY, str(record_dir))
+                    value = ini_path(record_dir)
+                    if value is None:
+                        # the system's code page has no bytes for the run folder's name: the game records into its
+                        # own Recorded Games folder
+                        record_note = ('the run folder cannot be named in rise.ini in the system code page: the game '
+                                       'records into its own Recorded Games folder')
+                        record_dir.rmdir()
+                        record_dir = None
+                    else:
+                        data = set_ini(data, RISE2_SECTION, RECORD_DIR_KEY, value)
                 self.backup.write('rise.ini', data)
             argv = [str(EXE)] + list(switches or [])
             self.info = {'run': str(self.run), 'exe_sha256': digest, 'exe_variant': self.exe_variant, 'argv': argv, 'steam': steam, 'loud': loud,
@@ -359,6 +389,8 @@ class Game:
                          'recording': self.recording}
             if record_dir is not None:
                 self.info['record_dir'] = str(record_dir)
+            if record_note:
+                self.info['record_dir_note'] = record_note
             cfg = self.agent_cfg()
             outcome = None
             for attempt in (1, 2):

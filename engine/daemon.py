@@ -232,7 +232,7 @@ class Daemon(PlayOps):
             # own buttons and the app itself are not the agent (Claude Code's hook only for agent_event). The agent's
             # own routes cannot claim them: the MCP adapter overwrites _source with 'mcp', the CLI sends none but
             # the hook's. RVDBG_YOU_DEV=1: the builder's live checks only (docs/developers.md)
-            why = you_refusal(op)
+            why = you_refusal(op, args)
             if why:
                 return {'id': rid, 'ok': False, 'error': why}
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
@@ -763,6 +763,14 @@ class Daemon(PlayOps):
         option and nation pinned to what the running match resolved, so a Random nation stays the same."""
         if not self.last_start:
             raise RuntimeError('nothing to restart: this daemon has not started a game yet')
+        # a You game's summary says how it ended (_stop_before_start): Restart, whichever start runs again below
+        self._tl.restart_how = 'Restart pressed' if self.source == 'viewer' else 'restarted'
+        try:
+            return self._restart()
+        finally:
+            self._tl.restart_how = None
+
+    def _restart(self):
         # the switches stay as they are at Restart (the person may have flipped them on purpose), not the start's
         # defaults or the battle's Agent options; an online start keeps its own rules
         player = self.last_start.get('player', 'agent')     # who plays stays as it was (You play)
@@ -807,12 +815,7 @@ class Daemon(PlayOps):
                 lines.append('could not read the running match (%s): starting with the same settings' % e)
         elif not args.get('autostart'):
             lines.append('the last start had no autostart: the game starts again at its menus')
-        if self.game and self.game.needs_stop():
-            self._tl.you_how = 'Restart pressed' if self.source == 'viewer' else 'restarted'
-            try:
-                lines += self.op_stop()['lines']
-            finally:
-                self._tl.you_how = None
+        lines += self._stop_before_start()
         try:
             out = self.op_start(**args)
         finally:
@@ -861,8 +864,7 @@ class Daemon(PlayOps):
         nothing within `timeout`, they get the game where it is; the reply and the Recorder's setup line say so."""
         import ctw
         lines = []
-        if self.game and self.game.needs_stop():
-            lines += self.op_stop()['lines']
+        lines += self._stop_before_start()
         self._you_hold = True                   # the Recorder starts below, once the screen is known
         try:
             lines += self.op_start(autostart=False, next_game=ctw.GAME_TYPE_CTW, player='you',
@@ -875,15 +877,16 @@ class Daemon(PlayOps):
             first, _setup = ctw.wait_modal(g, ('ConquestSetupWin', 'TopMenu'), timeout, alive=g.alive)
         except RuntimeError as e:
             first, why = None, str(e)
-        if first == 'ConquestSetupWin':
+        if not g.alive():
+            first, head = None, 'Conquer the World: the game closed before the campaign screen'
+        elif first == 'ConquestSetupWin':
             head = 'Conquer the World: handed over at the campaign screen'
         elif first == 'TopMenu':
             head = 'Conquer the World: handed over at the main menu (the campaign screen did not open)'
         else:
             head = 'Conquer the World: handed over where the game is (the campaign screen did not open: %s)' % why
-        if g.alive():
-            self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records '
-                                   'them)')
+        # a game that has closed gets its timeline and summary too: the Recorder ends at once (_you_begin)
+        self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records them)')
         return {'ctw': None, 'handed_over': first, 'lines': [head] + lines}
 
     def _ctw_agent(self, nation='Americans', timeout=60):
@@ -897,8 +900,7 @@ class Daemon(PlayOps):
         import ctw
         tribe, nation = ctw.nation_tribe(nation)
         lines = []
-        if self.game and self.game.needs_stop():
-            lines += self.op_stop()['lines']
+        lines += self._stop_before_start()
         t0 = time.time()
         lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW)['lines']
         self.last_start = {'ctw': nation, 'player': 'agent'}       # restart: a new campaign again
@@ -978,8 +980,7 @@ class Daemon(PlayOps):
         you = player == 'you'
         sets, summary = battle.overrides(setup, cat)
         lines = []
-        if self.game and self.game.needs_stop():
-            lines += self.op_stop()['lines']
+        lines += self._stop_before_start()
         before = self.last_start
         if you:
             self._you_setup_text = head + summary['text']
@@ -1028,8 +1029,7 @@ class Daemon(PlayOps):
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         lines = []
-        if self.game and self.game.needs_stop():
-            lines += self.op_stop()['lines']
+        lines += self._stop_before_start()
         if player == 'you':
             self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
         try:
@@ -1489,8 +1489,9 @@ class Daemon(PlayOps):
             self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': kind, 'text': text}})
 
         def told_you(rep, what):
-            # the person's own game: the agent hears of it once it runs, with its run folder
-            if rep.get('ok'):
+            # the person's own game: the agent hears of it once it runs, with its run folder (not when it closed
+            # during the start: the Recorder's summary says so)
+            if rep.get('ok') and self.game and self.game.needs_stop():
                 run = self.game.run if self.game and self.game.run else '?'
                 say('you', you_start_text(what, run, recording))
 
@@ -1555,14 +1556,17 @@ class Daemon(PlayOps):
         return {'started': which}
 
     # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
-    def op_mark(self):
+    def op_mark(self, via=None):
         """Mark this moment of the person's game (the mark key, the You card's Mark now, or the agent): a screenshot
         with the frames before it and a "marked" line in the timeline (not limited by the throttle, only by the
-        cap)."""
+        cap). via 'key': the app's mark key (believed from the person's own sources only)."""
         rec = self.recorder
         if rec is None or rec.card().get('ended'):
             raise RuntimeError('no You game is being recorded: a mark is for the person\'s own game while it runs')
-        source = {'host': 'key', 'viewer': 'button'}.get(self.source, 'agent')
+        if self.source in ('viewer', 'host'):
+            source = 'key' if via == 'key' or self.source == 'host' else 'button'
+        else:
+            source = 'agent'
         got = rec.mark(source)
         lines = ['marked (%s)' % {'key': 'the mark key', 'button': 'Mark now'}.get(source, 'by the agent')]
         if isinstance(got, str) and got:
@@ -1583,6 +1587,18 @@ class Daemon(PlayOps):
                     self._you_buffer.append(ev)
                 return
             feed.put(ev)        # never rec.on_event here: this runs on Frida's message thread (_you_feed_loop)
+
+    def _stop_before_start(self):
+        """A new start closes the running game first; a You game's summary says a new game replaced it (Restart:
+        op_restart's restart_how)."""
+        if not (self.game and self.game.needs_stop()):
+            return []
+        self._tl.you_how = getattr(self._tl, 'restart_how', None) or (
+            'Start new game pressed' if self.source == 'viewer' else 'a new game was started')
+        try:
+            return self.op_stop()['lines']
+        finally:
+            self._tl.you_how = None
 
     def _you_how(self, why):
         """How the person's game ended, in their words, from Game.finalize's why."""

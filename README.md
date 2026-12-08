@@ -206,9 +206,10 @@ whoever gave you the program.
 - The game's settings files in `%APPDATA%\Microsoft Games\Rise of Nations\` (`rise2.ini`, `autostart.ini`
   and `rise.ini`). While a game runs, the program changes them, after saving copies. It puts the originals
   back exactly when the game ends, or at its next start if it was closed abruptly. When you play yourself,
-  your own display and sound settings are used, and only `rise.ini` changes (the game's logs on, and its
-  replays going to the run folder). Your player profile is never edited: for Recording, its "Record games"
-  option is turned on in the running game's memory only.
+  your own display and sound settings are used, and only two lines of `rise.ini` change (the game's logs
+  on, and its replays going to the run folder); afterwards only those two go back, so options you change
+  in the game yourself stay. Your player profile is never edited: for Recording, its "Record games" option
+  is turned on in the running game's memory only, and never saved.
 - It never writes into the game folder. (The game and its mods still write their own files there, as
   they always do.)
 - It never changes your own Claude Code settings. The agent runs with the workspace's settings and the

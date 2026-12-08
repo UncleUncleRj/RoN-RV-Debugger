@@ -809,6 +809,9 @@ const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause:
              lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, errs: {}};
 const YOU_CMD_MAX = 64;               // bytes of a command sent
 const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
+// the interface's own commands, never sent on (commands.py SILENT, a test keeps the two equal): process_camera every
+// frame, process_player_speed every 8 frames
+const YOU_SILENT = [0x48, 0x4F];
 const YOU_ERR_PER_S = 5;              // the same error report at most this often a second (the rest counted)
 
 function youSend(m) { m.type = 'you'; if (m.frame === undefined) m.frame = frame(); send(m); }
@@ -900,6 +903,27 @@ function youInstall(c) {
         } catch (e) { youSend({kind: 'record', forced: false, error: e.message}); }
       },
     }));
+    // PlayerProfile::save writes prefs (+0x34) to the profile file, and any of its 31 callers (setup screens, saves,
+    // options) may run while the bit is forced: the bit is out for the save and back after (LoadGame::load_game's
+    // own test may still be ahead), so the person's profile is never saved with it
+    keep.push(Interceptor.attach(va(c.profileSave), {
+      onEnter() {
+        this.put = false;
+        if (!you.recordSet) return;
+        try {
+          const p = va(c.prefs);
+          p.writeU32((p.readU32() & ~c.recordBit) >>> 0);
+          this.put = true;
+        } catch (e) { /* keep going */ }
+      },
+      onLeave() {
+        if (!this.put || !you.recordSet) return;
+        try {
+          const p = va(c.prefs);
+          p.writeU32((p.readU32() | c.recordBit) >>> 0);
+        } catch (e) { /* keep going */ }
+      },
+    }));
     out.record = true;
   }
   // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value
@@ -911,6 +935,7 @@ function youInstall(c) {
         const play = this.pkg.add(4).readS32();
         if (play !== youConsolePlay()) return;          // only the person's own commands
         const len = rv.toInt32();
+        if (len > 0 && YOU_SILENT.indexOf(this.cmd.readU8()) >= 0) return;
         const n = Math.max(0, Math.min(len, YOU_CMD_MAX));
         const m = {kind: 'cmd', play: play, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
         if (n >= 3 && this.cmd.readU8() === 0) {        // a group: [00][count][who] + count shorts (0 = the last)

@@ -242,14 +242,22 @@ Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
 
 - **Start.** `start`, `battle`, `quick_match`, `ctw` and `menu` take `player` (`agent` | `you`) and
   `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
-  `rise.ini` (`AllowLogs=1`, `RecordGameDirectory` = the run's `recording\`), runs the game visible, in
-  front and not muted, without `-automation`, and asks `agent.js` for the You hooks (`cfg.you`).
+  `rise.ini` (`AllowLogs=1`, `RecordGameDirectory` = the run's `recording\`, in the system code page:
+  `game.ini_path`), runs the game visible, in front and not muted, without `-automation`, and asks
+  `agent.js` for the You hooks (`cfg.you`). Afterwards `Backup` puts back only those two `rise.ini` keys
+  (`save(keys=...)`, kept in the restore marker, so the crash path does the same) and leaves `rise2.ini`
+  alone unless the start wrote it.
 - **The gate.** While a You game runs, `Daemon.handle` refuses the agent everything outside
-  `rules.YOU_ALLOWED` (reads, talk, `mark`). Trusted sources: `_source` `viewer` and `host`, and `hook`
-  for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`.
+  `rules.YOU_ALLOWED` (reads, talk with the person, `mark`); `chat`, `options` and `can` are out (they
+  speak from the person's seat or swap their selection for a moment), and `modal` only reads
+  (`you_refusal(op, args)` refuses `press`). Trusted sources: `_source` `viewer` and `host`, and `hook`
+  for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
+  mark key sends `viewer` with `via: "key"`.
 - **The hooks** (`agent.js`, You section): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
-  in memory at `Game::run`'s test `0x0058473A`, put back at the first `Game::loop`), every command of the
-  console seat (`CommandPackage::process`, `0x0094A700`, on leave: length, bytes, the group's types),
+  in memory at `Game::run`'s test `0x0058473A`, put back at the first `Game::loop`, and taken out around
+  every `PlayerProfile::save`, `0x005D1340`, while forced), every command of the console seat
+  (`CommandPackage::process`, `0x0094A700`, on leave: length, bytes, the group's types; camera and player
+  speed, `YOU_SILENT` = `commands.SILENT`, are never sent),
   `Error::report` (`0x00A2E550`; the level is the sixth argument, `args[5]`), message boxes (logged,
   never answered), and a 100 ms poll for the match, pause, speed, focus and an open game window in a
   match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job

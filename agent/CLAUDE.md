@@ -33,7 +33,7 @@ Ask which job only when it is unclear.
 
 ## Handing a match over
 Hand every match the person starts to `ron-player` at once, even while it loads: it reads its notes during the load. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
-Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask. (rule from RoN-RV-Debugger)
+Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; the game's chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with a two-line brief: what was started, what the person asked for this run.
 3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. When it ends, start the inbox wait again and act on its report (skill `rvdbg-play`, "The ron-player agent").

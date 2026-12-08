@@ -44,7 +44,7 @@ class FakeGame:
 
 
 ACTING = ('click order army pause resume step unpause camera set call console eval explore restart stop start battle '
-          'quick_match ctw trace watch').split()
+          'quick_match ctw trace watch chat options can').split()
 
 
 class YouRulesTest(unittest.TestCase):
@@ -66,6 +66,13 @@ class YouRulesTest(unittest.TestCase):
     def test_unknown_op_refused(self):
         self.assertIsNotNone(you_refusal('zzz'))
 
+    def test_modal_reads_but_never_presses(self):
+        self.assertIsNone(you_refusal('modal'))
+        self.assertIsNone(you_refusal('modal', {'all': True}))
+        why = you_refusal('modal', {'press': 'OK'})
+        self.assertTrue(why.startswith('refused: the person is playing this game (You play): modal --press'), why)
+        self.assertIsNotNone(you_refusal('modal', {'press': 1}))
+
     def test_new_ops_classified(self):
         for op in ('menu', 'mark'):
             self.assertEqual(MODE_TABLE[op], ('run', 'run', 'run', 'run'), op)
@@ -78,6 +85,10 @@ class YouRulesTest(unittest.TestCase):
         self.assertFalse(rep['ok'])
         self.assertIn('You play', rep['error'])
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)', '_source': 'mcp'}})
+        self.assertIn('You play', rep['error'])
+        rep = d.handle({'op': 'modal', 'args': {'press': 'OK', '_source': 'mcp'}})     # the args reach the gate
+        self.assertIn('modal --press', rep['error'])
+        rep = d.handle({'op': 'chat', 'args': {'text': 'gg', '_source': 'mcp'}})
         self.assertIn('You play', rep['error'])
         rep = d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'x'}})
         self.assertTrue(rep['ok'], rep.get('error'))

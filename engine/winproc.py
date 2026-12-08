@@ -206,6 +206,14 @@ def post_close(hwnd):
     return bool(user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
 
 
+def short_path(path):
+    """The 8.3 short form of an existing path (GetShortPathNameW), or None (no short names on that volume, or an
+    error)."""
+    buf = ctypes.create_unicode_buffer(1024)
+    n = kernel32.GetShortPathNameW(str(path), buf, len(buf))
+    return buf.value if 0 < n < len(buf) else None
+
+
 def wait_exit(pid, seconds):
     end = time.time() + seconds
     while time.time() < end:

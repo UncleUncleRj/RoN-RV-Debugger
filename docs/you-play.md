@@ -174,7 +174,11 @@ effects), and `restart`/`stop` (those are the person's buttons). Allowed: reads 
 `tile`, `seen`, `get`, `log`, `look`, `frame`), `status`, talk (`inbox`, `reply`, `say`) and the documentation
 tools. Sight is Engine. The toolbar's Play and Sight switches are disabled for the match (they describe how the
 agent plays). The agent's instructions say: do nothing during a You match unless the person asks in the Talk
-box. **Our call** that reads stay allowed: the person may ask "what's my food income?".
+box. **Our call** that reads stay allowed: the person may ask "what's my food income?". Not allowed even as
+reads (review 2026-12-07): `options` and `can` (they put objects in the person's selection for a moment),
+`modal --press` (a click), and `chat` (the game's chat speaks from the person's seat). **Our call** (review
+2026-12-07, kept): the agent may itself start a You game (`menu`, `battle`, `ctw` with player `you`) when the
+person asks for one in the Talk box; it starts no game unasked.
 
 **The window.** While the match runs, the picture pane shows a You card instead of the live picture: that the
 person is playing in the game window, Recording on or off, running counts (timeline lines, warnings,
@@ -276,7 +280,11 @@ In the existing run folder (`runs\<date>-<nnn>\` under the app's home):
 ## Recording
 
 - `rise.ini` `RecordGameDirectory` = the run's `recording\` folder for the run (Atlas `sync.html#replays`),
-  backed up and restored like `AllowLogs`. With Recording Off it is not set.
+  put back afterwards like `AllowLogs`. With Recording Off it is not set. The game reads `rise.ini` in the
+  system's ANSI code page, so the path is written in that code page; when it cannot hold the run folder's name
+  (a user name in another script), its 8.3 short form is written; when neither can, the key is left out, the
+  game records into its own Recorded Games folder, and `run.json` says so (`record_dir_note`). (Review
+  2026-12-07.)
 - If the person's profile option "Record games" is off and Recording is On, the debugger makes the start of
   each match in the run record anyway, **in memory only, never written to the profile**: `Game::run` starts a recording
   when that option is on (Atlas `sync.html#replays`). How (hook the read, or set the bit in memory only around
@@ -310,8 +318,14 @@ Who plays (remembered), Recording default (On), the mark key, the mark sound.
   only what does not touch the match: no forced recording and no command hook while it runs; the timeline says
   "multiplayer match: commands not logged". It watches for this with the engine's existing multiplayer check.
   **Our call.**
-- Settings files changed for the run (`rise2.ini` for autostart only, `autostart.ini`, `rise.ini` for
-  `AllowLogs` and `RecordGameDirectory`) are backed up first and restored byte for byte (existing `Backup`).
+- Settings files changed for the run are put back afterwards (existing `Backup`), but only what the start
+  wrote: `autostart.ini` byte for byte; `rise2.ini` byte for byte only when the start writes it (reveal),
+  else not touched at all; in `rise.ini` only `AllowLogs` and `RecordGameDirectory` (their old values, or
+  removed if they were not there). Options the person changes in their own game, which the game writes into
+  these files, stay. (Review 2026-12-07: a whole-file restore undid them.)
+- The forced "Record games" bit never reaches the profile file: `agent.js` takes it out around every
+  `PlayerProfile::save` (31 callers: setup screens, options pages, saves) while it is forced, and puts it
+  back after.
 - The game draws only while its window is active: when the person switches away, no frames and no
   screenshots until they return (logged as focus changes).
 - The live install's plugin loader 1.1.0 leaves its safe-start marker after an autostart that never draws the

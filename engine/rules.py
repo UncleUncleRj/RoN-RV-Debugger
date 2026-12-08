@@ -193,20 +193,25 @@ COMBINATIONS = {
 # records. For the whole run, menus included, the agent may only read, talk and look things up; everything else is
 # refused (fail closed: an op not listed here is refused). The person's own buttons and the app are not the agent.
 YOU_ALLOWED = frozenset((
-    # reads
-    'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'get', 'dump', 'log', 'look',
+    # reads (not options or can: they put the objects in the person's selection for a moment; modal only without
+    # press, you_refusal)
+    'state', 'units', 'seen', 'tile', 'events', 'sites', 'cities', 'get', 'dump', 'log', 'look',
     'frame', 'modal', 'panel', 'keys', 'screenshot',
-    # talk
-    'inbox', 'reply', 'say', 'chat', 'notices',
+    # talk, with the person (not chat: the game's chat speaks from the person's seat, or types into their window)
+    'inbox', 'reply', 'say', 'notices',
     # the documentation
     'atlas', 'sym', 'members', 'find_class',
     # the session
     'status', 'wait', 'view', 'agent_event', 'mark'))
 
 
-def you_refusal(op):
-    """None when the agent may run op while the person plays (YOU_ALLOWED), else the one line that refuses it."""
+def you_refusal(op, args=None):
+    """None when the agent may run op with args while the person plays (YOU_ALLOWED), else the one line that
+    refuses it."""
     op = (op or '').replace('-', '_')
+    if op == 'modal' and (args or {}).get('press') not in (None, ''):
+        return ('refused: the person is playing this game (You play): modal --press clicks in their game; modal '
+                'without it reads the window')
     if op in YOU_ALLOWED:
         return None
     return ('refused: the person is playing this game (You play): %s is not for the agent while they play (reads, '
