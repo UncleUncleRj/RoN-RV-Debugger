@@ -713,6 +713,41 @@ function watchHandler(details) {
   return false;
 }
 
+// -- crash: the dump is taken before the game dies (docs/debug-sessions.md "The memory dump") ----------------------
+// kernelbase!UnhandledExceptionFilter runs only for an exception nobody handled (the threads' top-level filter and
+// the CRT's call it), and runs the filter a module set with SetUnhandledExceptionFilter (RON Revived's) from inside
+// it, so onEnter comes first. Frida's single exception handler stays the watchpoints' (watchHandler): it would see
+// handled exceptions too. onEnter tells the engine (crash-filter) and waits for its crash-dumped with the same id:
+// recv().wait() releases the JS lock, so the engine's RPCs (threads()) run meanwhile; the engine always answers
+// (within 10 s, whatever happened). Then the game's own path goes on (RON Revived's filter, the game's end).
+const cr = {on: false, seq: 0, error: null, caught: 0};
+
+function crashCatch() {
+  if (cr.on) return;
+  const a = findExport(['kernelbase.dll', 'kernel32.dll'], 'UnhandledExceptionFilter');
+  if (!a) { cr.error = 'UnhandledExceptionFilter not found'; return; }
+  keep.push(Interceptor.attach(a, {
+    onEnter(args) {
+      const ptrs = args[0];
+      let code = null, address = null;
+      try {
+        const rec = ptrs.readPointer();                         // EXCEPTION_POINTERS.ExceptionRecord
+        code = rec.readU32();                                   // ExceptionCode
+        address = rec.add(12).readPointer().toUInt32();         // ExceptionAddress
+      } catch (e) { /* unreadable: the engine reads what it can */ }
+      const id = ++cr.seq;
+      cr.caught++;
+      send({type: 'crash-filter', id: id, code: code, address: address, threadId: this.threadId,
+            ptrs: ptrs.toUInt32(), frame: frame()});
+      try {
+        let done = false;
+        while (!done) recv('crash-dumped', (m) => { if (m.id === id) done = true; }).wait();
+      } catch (e) { /* the script is unloading (the engine went away): the game goes on */ }
+    },
+  }));
+  cr.on = true;
+}
+
 function mainThread() {
   if (st.mainTid === null) throw new Error('the main thread is not known yet (the pump has not run)');
   const t = Process.enumerateThreads().find((x) => x.id === st.mainTid);
@@ -1052,6 +1087,8 @@ rpc.exports = {
     SIZE = exe.size;
     const out = {base: BASE.toString(), size: SIZE, modules: Process.enumerateModules().length,
                  warmed: false, steamHooked: false, steamWatched: false, quiet: false};
+    crashCatch();               // from the first instruction: a crash while loading is dumped too
+    out.crashCatch = cr.on ? true : cr.error;
     if (opts.warmup) {
       const b = Process.findModuleByName('bcrypt.dll') || Module.load('bcrypt.dll');
       const gen = new NativeFunction(b.getExportByName('BCryptGenRandom'), 'int',
@@ -1243,7 +1280,8 @@ rpc.exports = {
         onLeave() { if (wide) delete st.odsInW[this.threadId]; },
       }));
     }
-    const out = {base: BASE.toString(), size: SIZE};
+    crashCatch();               // an attach: from now on
+    const out = {base: BASE.toString(), size: SIZE, crashCatch: cr.on ? true : cr.error};
     if (cfg.you) out.you = youInstall(cfg.you);
     return out;
   },
@@ -1430,7 +1468,7 @@ rpc.exports = {
     }
     const modules = Process.enumerateModules().map((m) => ({name: m.name, base: m.base.toUInt32(), size: m.size,
                                                              path: m.path}));
-    return {threads: out, modules: modules};
+    return {threads: out, modules: modules, crash: {on: cr.on, caught: cr.caught, error: cr.error}};
   },
 
   watch(id, addr, len, kind, n) {

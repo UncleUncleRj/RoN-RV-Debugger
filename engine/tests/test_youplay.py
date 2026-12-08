@@ -566,6 +566,28 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.shots.png_calls, [])
         self.assertEqual([i.kind for i in self.severe], ['freeze', 'crash'])
 
+    def test_detached_after_filter_is_same_incident(self):
+        # the crash caught in UnhandledExceptionFilter makes the incident (the daemon dumps it); the process ending
+        # after it is the same crash: counted, no second folder, on_severe once
+        self.make()
+        self.you('match', 0, on=True)
+        for f in (15, 30):
+            self.frames_tick(f, 0.25)
+        text = 'the game crashed: exception 0xC0000005 (access violation) in riseofnations.exe'
+        inc = self.rec.crash_filter(text, 'riseofnations.exe')
+        self.assertEqual(self.incident_dirs(), ['01-00.02-crash'])
+        self.assertFalse(inc.dump_pending.is_set())             # the daemon's dump sets it
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': None,
+                           't': self.clock.t})
+        self.assertEqual(self.incident_dirs(), ['01-00.02-crash'])
+        self.assertEqual(inc.seen, 2)
+        self.assertEqual([i.kind for i in self.severe], ['crash'])
+        txt = (inc.path / 'incident.txt').read_text(encoding='utf-8')
+        self.assertIn('Where: riseofnations.exe', txt)
+        self.assertIn('seen 2 times', txt)
+        self.assertTrue(any('crash again -> incidents\\01-00.02-crash' in ln for ln in self.lines()))
+        self.assertFalse(self.rec.match)                        # the match closed with the crash
+
     def test_match_log_sections(self):
         self.gamelog.write_bytes(b'gamelog line before the session\r\n')
         cam = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'

@@ -32,7 +32,8 @@ max_shots or max_bytes per run (marks and incidents count) -> `shot skipped (lim
 Severe problems (docs/debug-sessions.md "Severe problems"), each an incident (incident.Book: once per distinct
 problem, a repeat only counts and writes `<kind> again -> incidents\\<folder>`): Error::report level 3 (`fatal`)
 and 2 (`error`); the game ending while a match plays (`detached` with a crash or process-terminated: `crash`, ring
-only); a freeze (no new frame for FREEZE_S while a match plays, the window active, not paused: `freeze`, ring only);
+only; a crash the daemon caught before the game died, crash_filter, is the incident and the detached then only
+counts); a freeze (no new frame for FREEZE_S while a match plays, the window active, not paused: `freeze`, ring only);
 a new file in RON Revived's crash folder (`revived-crash`, ring only, copied into the incident's revived-crash\\);
 mark(severe=True) (`mark`, always new). Each writes a `severe` line `<text> -> incidents\\<folder>`, its shot as the
 folder's shot.png and before\\, then on the worker thread (never Frida's message thread): post_line, match.txt
@@ -286,6 +287,7 @@ class Recorder:
         self._crash_before = {}
         self._crash_seen = {}               # the crash folder as last looked at (a new file: revived-crash)
         self._revived = {}                  # crash report name without extension -> its Incident
+        self._crash_inc = None              # the crash filter's incident (crash_filter): the later detached counts in
         self._game_log_off = 0              # gamelog.txt's size at the start
         self._match_off = None              # (timeline.txt, debug.txt) sizes at the current match's start
         self._tl = None
@@ -479,10 +481,27 @@ class Recorder:
         else:
             self._write('script', msg, f)
 
+    def crash_filter(self, text: str, where: str | None) -> incident.Incident | None:
+        """The crash caught before the game dies (the daemon's _on_crash_filter, on its own thread, while the faulting
+        thread waits): its incident, keyed on the exception code and module (text, where). The daemon makes the dump
+        itself (with the exception record): the incident's dump_pending Event is set when it is done, and on_severe
+        then only tells the agent. The later detached message counts into this incident."""
+        with self.lock:
+            inc = self._severe('crash', text, None, where=where, ring_only=True, own_dump=True)
+            if inc is not None:
+                self._crash_inc = inc
+            return inc
+
     def _detached(self, ev):
         crash, reason = ev.get('crash'), ev.get('reason') or '?'
         with self.lock:
-            if crash or (reason == 'process-terminated' and self.match):
+            filt = self._crash_inc
+            if filt is not None:
+                # the crash filter's incident is this crash: counted (seen 2 times), no second folder
+                self._severe('crash', filt.text, None, where=filt.where, ring_only=True)
+                if self.match:
+                    self._close_match(None, 'crash')
+            elif crash or (reason == 'process-terminated' and self.match):
                 text = ('the game crashed: %s' % one_line(crash, 300)) if crash else \
                     'the game process ended while a match played (%s)' % reason
                 self._severe('crash', text, None, ring_only=True)
@@ -794,9 +813,10 @@ class Recorder:
                 inc.write_incident_txt()
 
     # -- incidents --------------------------------------------------------------------------------------------------
-    def _severe(self, kind, text, frame, *, inc_text=None, where=None, ring_only=False, revived=()):
+    def _severe(self, kind, text, frame, *, inc_text=None, where=None, ring_only=False, revived=(), own_dump=False):
         """A severe problem (incident.KINDS): a new incident (its line, shot, and on the worker thread its text
-        files and on_severe), or a repeat counted into the first (one folded line). Returns the new Incident."""
+        files and on_severe), or a repeat counted into the first (one folded line). Returns the new Incident.
+        own_dump: the caller makes the dump (crash_filter); the incident gets dump_pending, an Event it sets."""
         with self.lock:
             f = frame if frame is not None else self.frame
             self.last_trigger = 'severe  %s' % text
@@ -810,6 +830,8 @@ class Recorder:
                 old = self.book.find(kind, inc_text or text, where)
                 self._write('severe', '%s again -> %s' % (kind, old.folder if old else 'incidents'), frame)
                 return None
+            if own_dump:
+                inc.dump_pending = threading.Event()    # set by the caller's dump; before the files job can run
             self._trigger('severe', kind, text, frame, ring_only=ring_only, exempt=True, inc=inc)
             offs = self._match_off or (0, 0)
         self._job('incident %02d' % inc.n, lambda: self._incident_files(inc, offs, list(revived)))

@@ -145,6 +145,7 @@ class Game:
         self.recording = False
         self.on_you = None               # the daemon's: the game's messages for the session's Recorder (_tell_you)
         self.on_end = None               # the daemon's: called once with finalize's why
+        self.on_crash = None             # the daemon's: a crash before the game dies (crash-filter); returns at once
 
     @property
     def types(self):
@@ -199,6 +200,19 @@ class Game:
                     cb(ev)
                 except Exception:
                     pass
+            return
+        if ev.get('type') == 'crash-filter':
+            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is Frida's
+            # message thread, which also delivers every RPC reply: on_crash hands the dump to a thread of its own and
+            # returns. Nobody to dump it: the game goes on at once.
+            self._write_event(ev)
+            cb = getattr(self, 'on_crash', None)
+            try:
+                if cb is None:
+                    raise LookupError('no crash handler')
+                cb(ev)
+            except Exception:
+                self.post({'type': 'crash-dumped', 'id': ev.get('id')})
             return
         if ev.get('type') == 'you':
             # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring
@@ -263,6 +277,17 @@ class Game:
         self.script.on('message', self._on_message)
         self.script.load()
         self.rpc = self.script.exports_sync
+
+    def post(self, msg):
+        """A message to the agent script (its recv); False when there is no script or the post failed."""
+        sc = self.script
+        if sc is None:
+            return False
+        try:
+            sc.post(msg)
+            return True
+        except Exception:
+            return False
 
     # -- lifecycle --------------------------------------------------------------------------------
     def alive(self):

@@ -59,8 +59,10 @@ YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder
 YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
 _EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
 # an incident's small dump (docs/debug-sessions.md "The memory dump"): the game's threads() answer and the status
-# line, each at most DUMP_RPC_S (else the threads are read from outside)
+# line, each at most DUMP_RPC_S (else the threads are read from outside); a crash's faulting thread is released after
+# CRASH_REPLY_S whatever happened
 DUMP_RPC_S = 2.0
+CRASH_REPLY_S = 10.0
 DUMP_FRAMES = 48
 TIMELINE_TAIL = 20
 
@@ -216,6 +218,7 @@ class Daemon(PlayOps):
         g.on_gametext = self._on_gametext
         g.on_you = lambda ev, g=g: self._on_you(g, ev)      # You play: the game's messages for the Recorder
         g.on_end = lambda why, g=g: self._you_game_ended(g, why)
+        g.on_crash = lambda ev, g=g: self._on_crash_filter(ev, g)   # a crash before the game dies: dumped
         return g
 
     # -- dispatch -------------------------------------------------------------------------------
@@ -1767,8 +1770,13 @@ class Daemon(PlayOps):
     def _on_severe(self, inc, crash=None):
         """The Recorder's on_severe: a severe problem's incident folder has its shot and text files; add the dump,
         then tell the agent. Runs on the Recorder's worker thread, never on Frida's message thread (an RPC there
-        waits forever: _you_feed_loop)."""
-        self._dump(inc, crash)
+        waits forever: _you_feed_loop). A crash the filter caught has its dump made by _on_crash_filter (with the
+        exception record): wait for it (dump_pending), then tell."""
+        pending = getattr(inc, 'dump_pending', None)
+        if pending is not None:
+            pending.wait(CRASH_REPLY_S + 5)
+        else:
+            self._dump(inc, crash)
         self._tell_severe(inc)
 
     # -- the small dump (docs/debug-sessions.md "The memory dump") ----------------------------------------------------
@@ -1911,6 +1919,103 @@ class Daemon(PlayOps):
         except OSError:
             return ['(no timeline)']
         return lines[-n:] or ['(no lines)']
+
+    # -- a crash caught before the game dies (agent.js "crash") -----------------------------------------------------
+    def _on_crash_filter(self, ev, g=None):
+        """Game.on_crash, on Frida's message thread: the faulting thread waits in UnhandledExceptionFilter. On a thread
+        of its own (an RPC on the message thread waits forever: _you_feed_loop): the Recorder's crash incident, the
+        dump with the exception record, then crash-dumped. A timer posts crash-dumped after CRASH_REPLY_S whatever
+        happened (incident.txt then says the dump did not finish); only one reply is sent."""
+        g = g or self.game
+        lock = threading.Lock()
+        box = {'by': None, 'inc': None}
+
+        def claim(by):
+            with lock:
+                if box['by'] is not None:
+                    return False
+                box['by'] = by
+                return True
+
+        def post():
+            if not g.post({'type': 'crash-dumped', 'id': ev.get('id')}):
+                _log('crash: crash-dumped not posted (no script)')
+
+        def late():
+            if not claim('timer'):
+                return
+            try:
+                with lock:
+                    inc = box['inc']
+                _log('crash: the game released after %g s; the dump had not finished' % CRASH_REPLY_S)
+                if inc is not None:
+                    self._crash_unfinished(inc)
+            finally:
+                post()
+        timer = threading.Timer(CRASH_REPLY_S, late)
+        timer.daemon = True
+        timer.start()
+
+        def work():
+            inc = None
+            try:
+                inc = self._crash_incident(ev, g)
+                with lock:
+                    box['inc'] = inc
+                if inc is not None:
+                    self._dump(inc, {'thread_id': ev.get('threadId'), 'exception_ptrs': ev.get('ptrs'),
+                                     'code': ev.get('code'), 'address': ev.get('address')})
+            except Exception as e:
+                _log('crash: %s: %s' % (type(e).__name__, e))
+            finally:
+                timer.cancel()
+                if claim('dump'):
+                    post()
+                if inc is not None:
+                    with lock:
+                        late_ = box['by'] == 'timer'
+                    if late_:
+                        self._crash_unfinished(inc, finished=True)
+                    pending = getattr(inc, 'dump_pending', None)
+                    if pending is not None:
+                        pending.set()
+        threading.Thread(target=work, name='crash-dump', daemon=True).start()
+
+    def _crash_incident(self, ev, g):
+        """The Recorder's crash incident for the filter's exception: text and key from the code and module."""
+        import dumptext
+        import dumpwriter
+        rec = self.recorder
+        if rec is None or g is not self.game:
+            return None
+        code, addr = ev.get('code'), ev.get('address')
+        module = None
+        if addr is not None:
+            try:
+                namer = dumptext.Namer(self.sym, {}, dumpwriter.native_modules(g.pid))
+                m = namer.module_at(int(addr))
+                module = m['name'] if m else None
+            except (OSError, TypeError, ValueError):
+                pass
+        text = 'the game crashed: exception %s in %s' % (
+            dumptext.code_text(int(code)) if code is not None else 'not known', module or 'no module')
+        return rec.crash_filter(text, module)
+
+    @staticmethod
+    def _crash_unfinished(inc, finished=False):
+        """incident.txt after the 10 s release: what the dump had not finished; once it has, what it then made."""
+        say = 'dump not finished (%g s)' % CRASH_REPLY_S
+        with inc.book.lock:
+            for f in ('dump.txt', 'game.dmp'):
+                cur = inc.files.get(f)
+                if not finished and cur == 'not made yet':
+                    inc.files[f] = say
+                elif finished and not str(cur).startswith(say):
+                    inc.files[f] = '%s; later: %s' % (say, cur)
+            try:
+                inc.write_incident_txt()
+            except OSError:
+                pass
 
     def _tell_severe(self, inc):
         """The agent's message about a severe problem: not built yet."""
