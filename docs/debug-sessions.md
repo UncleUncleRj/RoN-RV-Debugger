@@ -327,6 +327,48 @@ free); past it the folder is still written, with "dump skipped (limit)".
 - File details within the layouts above; the keys' defaults.
 - The window's look (frontend-design skill).
 
+## As built (2026-12-08)
+
+Where the build differs from the design above, or adds to it. Live checks: `docs/open-items.md`.
+
+- **The dump writer is the engine's own 64-bit Python** (`engine/dumpwriter.py`, dbghelp's
+  `MiniDumpWriteDump`, type `0x1160`). The 64-bit dbghelp misreads the game's 32-bit `EXCEPTION_POINTERS`
+  with `ClientPointers=TRUE` (error 998), so the writer reads the 32-bit pointers, record and context itself
+  and passes a 64-bit copy with `ClientPointers=FALSE`; the x86 structures and the faulting thread's stack
+  are added to the dump as memory. Open `game.dmp` in WinDbg with `.sympath <game>\sbl`, `.effmach x86`,
+  then `.exr` / `.cxr` at the addresses `dump.txt`'s header prints, then `k` (`docs/developers.md`).
+- **The crash catch** is a hook on `kernelbase!UnhandledExceptionFilter` (kernel32 as fallback): the
+  faulting thread waits for the engine's `crash-dumped` reply, at most 10 s, then goes on to RON Revived's
+  filter. Crashes that never reach the filter (a stack overflow, fail-fast: `__fastfail`, CFG, `/GS`) still
+  make a crash incident from the game's end, without a dump.
+- **"Stack at the report"**: for an `Error::report` at level 2 or 3 the stack is taken inside the
+  `Error::report` hook (`Thread.backtrace`, ACCURATE, FUZZY as fallback; at most 48 frames, at most once a
+  second per distinct report), because the dump comes after the box was answered and the game thread has
+  moved on. It is `dump.txt`'s first section, before Exception and Threads.
+- **Objects in `dump.txt`** come from each thread's registers and its first 32 stack dwords (at most 8 per
+  thread, 48 in all, 64 bytes each); a frame's `ecx` cannot be recovered from a stack walk.
+- **The game log** in `match-log.txt` is `%APPDATA%\Microsoft Games\Rise of Nations\Logs\gamelog.txt`,
+  not a file in the game folder.
+- **Workshop item names** come from `mods\mod-status.txt` (or the loaded mod with the same Workshop id).
+  The game's `_publishinfo.txt` holds only `Visibility=` and `Description=`
+  (`PublishWorkshopWin::writePublishInfo`, `0x00563B40`). Workshop items reach the game's mod list late (a
+  Steam callback), so the session's `installed.txt` may lack them; an incident's copy has them.
+- **The multiplayer waiting state** is `CommandManager::message_set` (`0x00EA5148`, `command_manager` +
+  `0x151E8`): `CommandManager::process_turn` sets it after 1 s without another player's commands ("Waiting
+  on <player>") and clears it when the turn goes on. The freeze rule is off while it is set.
+- **The message-log line** goes through `MessageWin::add_simple_message` (`0x007E9A50`) with duration `-3`
+  and ping `0`, as a chat line: light grey, shown twice the profile's message time, no minimap event, no
+  network call, not checksummed. The text must be an owned `String` (`String::operator=` keeps a borrowed
+  pointer). Lines are queued and posted from the `Game::loop` hook, at most 2 per frame; at most 120
+  characters.
+- **Keys:** the mark key (`Ctrl+Shift+F9`) and the severe mark key (`Ctrl+Shift+F10`) are kept in the UI
+  prefs (`markKey`, `severeKey`), not in the host's settings; the host registers both.
+- **The agent pack** gets one narrow write rule: `guess.md` inside an incident folder
+  (`Write(~/AppData/Local/RoN-RV-Debugger/state/runs/*/incidents/*/guess.md)`); the runs folder otherwise
+  stays read-only.
+- **Past the 20-incident cap** the folder is still written (dump skipped, "limit"), but the agent is not
+  messaged; `incident.txt` says "no agent guess (limit)".
+
 ## Documentation to update in the same task
 
 `README.md` (players: debug sessions, the severe mark, Steam, the session folder), `docs/design.md`,

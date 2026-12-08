@@ -130,6 +130,50 @@ last thing that took a screenshot, and **Bring game to front**.
   folder** and **Review with the agent**, which puts "Review my last match" in Talk to Agent for you to
   send.
 
+## Debug sessions
+
+Every game the program starts is a debug session, whoever plays (you or the agent), online games
+included. The program records it from the first moment the game starts until it closes.
+
+- **What is recorded for every game:** the timeline (`timeline.txt`: each command, what happens to the
+  units and buildings, the errors and warnings, script errors, errors in the plugins' logs, pauses,
+  speed), the game's debug output, the game's own logs, RON Revived's and the plugin loader's logs, the
+  screenshots, the game's replay in `recording\` (Recording on, the default), `installed.txt` (the
+  plugins and mods installed and which ones loaded) and, when the game ends, `summary.txt`.
+- **The session folder** is `%LOCALAPPDATA%\RoN-RV-Debugger\state\runs\<date>-<number>\`. **Open session
+  folder** in the debug status (below) opens it.
+- **Severe problems** get their own folder inside it, `incidents\<number>-<game time>-<kind>\`: a crash,
+  the game stopping (no new picture for 5 seconds while a match plays), the game's own ERROR and FATAL
+  reports, a new RON Revived crash report, and the **severe mark**. Each folder holds `incident.txt` (read
+  it first: what happened, when, and which files were made), a screenshot and the seconds before it, a
+  small memory dump (`dump.txt` to read, `game.dmp` for a developer's debugger), the match's details
+  (`match.txt`: map, settings, players), the plugins and mods (`installed.txt`), the match's log
+  (`match-log.txt`) and the agent's guess. The same problem is saved once per game; repeats only raise its
+  count. At most 20 incident folders keep a memory dump per game.
+- **The severe mark** is for something only you can see. Press the severe mark key (`Ctrl+Shift+F10`;
+  Settings can change it) or the **Severe mark** button on the You card, or, while the agent plays, in the
+  debug status. The ordinary mark key (`Ctrl+Shift+F9`) still only marks the timeline with a screenshot.
+- **The agent's guess:** when a severe problem is saved, the agent is told. It reads the folder and writes
+  what it thinks happened, the likely cause, how sure it is and what to check next into `guess.md` in
+  that incident folder. It does not act in your game while you play.
+- **The debug status** in the status row shows how many problems and severe problems this game has had.
+  Click it to see the last severe problem with **Open folder**, and **Open session folder**.
+- **Errors show in the game.** During a match, errors and warnings that are not severe appear as grey lines in the
+  game's message log, where the chat appears, starting with `[Debugger]`. A severe problem gets a line
+  too ("[Debugger] severe problem saved"). The same line shows at most once every 30 seconds, and repeats
+  are counted ("+N more, see the timeline"). Settings, **Show errors in the game**, turns them off.
+- **No pop-ups during a match.** Every message box the game raises during a match is answered with the
+  choice that lets the game go on, and its text goes to the message log and the timeline instead. At the
+  menus, boxes show as always.
+- **Steam is on by default** for every start, because without Steam the game loads no mods at all (not
+  even local ones). Settings, **Start with Steam**, turns it off except for online games, which always need
+  it. With Steam on, the agent's games show on your Steam profile as playing.
+- **Multiplayer debug mode** switches on by itself when an online match starts, and off when it ends; the
+  debug status shows it. In it the program only reads: it changes nothing in the match, records every
+  player's commands, and does not call it a freeze while the game waits for another player. The
+  `[Debugger]` lines show only on your own screen. To debug your own online game, choose **You** and
+  **Start the Game (Main Menu)**, then go to the lobby as usual.
+
 ## How the agent plays: the two switches
 
 - **Play: how the agent acts.** In **Play-by-Wire** it gives the game orders directly, by unit and
@@ -196,7 +240,7 @@ whoever gave you the program.
 
 - `%LOCALAPPDATA%\RoN-RV-Debugger\`: the program's settings, the parts it unpacks on its first start
   (Python and the engine that runs the game, about 200 MB), the agent's session settings, its logs and
-  caches, the window's browser data, and a record of each game.
+  caches, the window's browser data, and a record of each game (the debug sessions, in `state\runs\`).
 - `%TEMP%\.net\RoN-RV-Debugger\`: a few small libraries (under 1 MB) that .NET unpacks from the exe when
   it starts, such as the loader for the window's WebView2.
 - The workspace, `Documents\RoN-RV-Debugger\` unless you chose another folder: the agent's instructions,

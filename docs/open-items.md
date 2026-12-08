@@ -2,6 +2,69 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Debug sessions (0.5.0, 2026-12-08)
+
+Design `docs/debug-sessions.md` ("As built" for the differences). Engine, host and UI tests pass (engine 805,
+host 269, UI 103); nothing below has been seen live yet.
+
+Not yet seen live:
+- **Steam:** `SteamAPI_Init`'s return read by the hook (1 signed in, 0 with Steam not running), and
+  `steam_signed_in` in `run.json`; an agent battle with Steam on, the hidden picture and the capture working with
+  Steam's overlay.
+- **Agent games recorded:** the headless message-box replacement and the You hooks together in an agent game;
+  the CPU cost of the ring's 4 a second JPEGs when no viewer stream is open.
+- **`installed.txt`:** rpc `modlist()` against the real `TheModManager`; a local and a Workshop mod listed; whether
+  Workshop items arrive too late for the session's copy.
+- **`match.txt`:** the setup and players of a real battle, a CtW battle and an online match (online, a first read
+  before the Players strip ever ran would make the strip's one `income` call).
+- **Crash** (RON Revived's crash test switch): `crash-filter` arrives; the incident has `game.dmp` (a few MB) and a
+  `dump.txt` whose game thread is named from `rise_z.map`; RON Revived's filter still runs afterwards (its panel,
+  its own `.dmp`, copied as `revived-crash\`); the `detached` only counts into the same incident (`seen 2 times`);
+  how long the game is held (under 1 s); that RON Revived has no vectored handler that ends the process before the
+  filter.
+- **`game.dmp` in WinDbg** with `.sympath <game>\sbl`, `.effmach x86`, `.exr` / `.cxr` / `k`: named from
+  `rise.pdb`, the same frames as `dump.txt`.
+- **`threads()`** on the live game: the thread count, the `main` flag, an answer within 2 s during a match.
+- **A level-2 report:** `dump.txt` starts with "Stack at the report"; ACCURATE works in the `Error::report` hook
+  (else the frames are FUZZY's; the first should be `Error::report`, then its caller); the backtrace's cost. You
+  play's open item stands: a forced level-2 report once closed the fullscreen game.
+- **Message-log lines:** a level-1 report, a script error and a plugin error each show a `[Debugger]` line, light
+  grey, readable; `game lines: N posted` counts them; an ERROR in a loop gives one line per 30 s with the count;
+  Show errors in the game off gives none; the lines never reach the agent as `GAME NOTICE`.
+- **Message boxes:** none shows during a match, visible or headless; at the menus of a visible You game a box shows
+  (the original called through `NativeFunction`, other hooks running meanwhile) and the timeline says `(shown)`.
+- **Freeze:** a real freeze makes an incident with a dump; a long load or a game window does not.
+- **Severe mark:** both hot keys register (`0x5250`, `0x5253`); `Ctrl+Shift+F10` in a You game makes an incident
+  with a dump and plays the sound when on; the button on the You card and in the debug status; Open folder and
+  Open session folder open Explorer.
+- **The agent's guess:** the agent wakes on `SEVERE PROBLEM`, reads `rules/incident.md`, writes `guess.md` without
+  a permission prompt (the `Write` glob against the real `%LOCALAPPDATA%` path), and `incident.txt` then says
+  `written (guess.md)`; past the cap no message and `no agent guess (limit)`.
+- **Online, against a second machine** (not soloable): the debug status shows Multiplayer debug and the counts
+  track; the timeline's mode lines each way; every player's commands logged, and their cost in a 4 to 8 player
+  game; `waiting for another player` when the other player stalls over 1 s, and no freeze incident; a
+  `[Debugger]` line only on this machine; no desync.
+
+Known limits:
+- A stack overflow or a fail-fast crash (`__fastfail`, CFG, `/GS`) never reaches `UnhandledExceptionFilter`: the
+  crash incident comes from the game's end, without a dump.
+- `game.dmp` is written by a 64-bit writer: WinDbg needs `.effmach x86` and `.cxr`, not `.ecxr`, for the x86
+  stack. A 32-bit helper would give a native dump but means one more binary.
+- For a level-2/3 report the box is answered at once; the shot and the dump come a moment later, so after a FATAL
+  the game survives the shot may show the state after the answer (the report's stack is taken in the hook).
+- Past 20 incidents a folder is still written (each `match-log.txt` up to about 8 MB) but gets no dump and no agent
+  message.
+- While `process_turn` waits for another player, `Game::loop` is not re-entered, so `[Debugger]` lines wait; a
+  line older than 10 s is dropped.
+- Steam sign-in is often not known yet when the session's `installed.txt` is written.
+- A new match whose frame counter starts below the last match's only delays freeze detection until the old
+  number is passed.
+- A player's colour in `match.txt` is the leader index + 1 (the game's list names colours only by number).
+- Level-1 warnings that flood even with the throttle would need a per-minute digest line (not built).
+- Agent games with Steam on show on the person's Steam profile as playing; Start with Steam is the way out.
+- The status row's kind pill is cut to 34 characters (full text in its tooltip) to keep the toolbar's height.
+- The UI check's "ready: the Claude Code banner" timed out once and did not repeat.
+
 ## You play (0.4.0, 2026-12-07, `docs/you-play.md`)
 
 - **Next step (user's choice, 2026-12-07):** replay in the debugger: open a run's `recording\*.rcx` and

@@ -4,6 +4,10 @@ Design, 2026-12-04. Status: approach chosen by the user 2026-12-04 (logs and pic
 debugger as the next step). Applies to RoN-RV-Debugger only (`engine/`, `ui/`, `src/`, `agent/`); rondbg is
 not changed.
 
+**Changed in 0.5.0 (2026-12-08):** debug sessions (`docs/debug-sessions.md`) changed several decisions below:
+Steam is on for every start, online games are covered, message boxes during a match go to the game's message
+log, and the Recorder runs for the agent's games too. See "What changes from You play's decisions" there.
+
 ## Intent
 
 The person wants to jump into a new game from the app and play it themselves: the game's own window front

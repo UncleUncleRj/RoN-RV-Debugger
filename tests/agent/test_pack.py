@@ -154,7 +154,7 @@ class PackTest(unittest.TestCase):
 
     def test_manifest_files_exist(self):
         m = manifest()
-        self.assertEqual(m['version'], '0.4.0')
+        self.assertEqual(m['version'], '0.5.0')
         self.assertEqual(m['rendered'], RENDERED)
         self.assertEqual(len(m['owned']), len(set(m['owned'])), 'an owned path is listed twice')
         self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')
