@@ -30,6 +30,16 @@ into the run folder (timeline, screenshots with the frames before them, the game
 for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
 menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
 
+**Every start is a debug session** (0.5.0, 2026-12-08; design `docs/debug-sessions.md`). Whoever plays,
+every start (New battle, Random Quick Match, Conquer the World, Start the Game (Main Menu), the agent's
+online start) lets Steam run (Settings: Start with Steam, default On; without Steam the game lists no
+mods) and runs the Recorder from the first instruction to the game's end, so the run folder is the
+session folder. A severe problem (crash, freeze, `Error::report` level 2 or 3, a new RON Revived crash
+report, the severe mark) saves `incidents\<nn>-<mm.ss>-<kind>\` with a small dump, `match.txt`,
+`installed.txt`, `match-log.txt` and the agent's `guess.md`. During a match no message box shows: each is
+answered so the game goes on, and errors appear as `[Debugger]` lines in the game's message log. An
+online match switches the multiplayer debug mode on by itself (reads only, plus the message-log line).
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals:
@@ -337,6 +347,15 @@ goes back to the old viewer's Talk to Agent and feed.
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
+- **Debug sessions** (0.5.0, `docs/debug-sessions.md` "The window"). The status row carries a debug
+  status pill after the mods pill: the session's problem and severe counts (the severe count turns madder
+  once there is one, with a filled chip while it is unseen) and a Multiplayer debug chip online. It opens a
+  card: the mode, the last severe problem with Open folder (`/host/open` `what: "incident"`), Open session
+  folder, and Severe mark in agent games. The You card adds a Severe mark button. The host registers a
+  second hot key, the severe mark key (`Ctrl+Shift+F10`, id `0x5253`, beside the mark key's `0x5250`).
+  Settings has a Debug sessions group: Start with Steam, Show errors in the game, both keys, the mark
+  sound. No toast or pop-up when an incident is saved. The Recording group in New battle shows for both
+  players.
 
 ## 7. Setup (first run)
 

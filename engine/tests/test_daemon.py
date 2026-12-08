@@ -623,7 +623,7 @@ class QuickMatchTest(unittest.TestCase):
         self.assertIn('online mode', str(cm.exception))
         d = self.daemon()
         got = []
-        d.op_quick_match = lambda seed=None: got.append(seed) or {'lines': ['ok']}
+        d.op_quick_match = lambda seed=None, **kw: got.append(seed) or {'lines': ['ok']}
         self.assertEqual(d.viewer_button('quick'), {'started': 'quick'})
         for _ in range(100):
             if d.busy is None:
@@ -774,7 +774,7 @@ class CliTest(unittest.TestCase):
         op, args, _t = to_request(p.parse_args(['wait', 'frame', '300']))
         self.assertEqual((op, args['frame']), ('wait', 300))
         op, args, _t = to_request(p.parse_args(['start', '--autostart', '--set', 'SEED=1']))
-        self.assertEqual((op, args['autostart'], args['set'], args['steam']), ('start', True, ['SEED=1'], False))
+        self.assertEqual((op, args['autostart'], args['set'], args['steam']), ('start', True, ['SEED=1'], True))
 
 
 if __name__ == '__main__':

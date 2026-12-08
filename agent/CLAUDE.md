@@ -12,6 +12,7 @@ This file is the core. The rest waits in files you read only when their moment c
 | `rules/play.md` | before you act in a match or look at the game: the Play and Sight switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` reads it while the match loads. |
 | `rules/report.md` | when you write a bug report: the skeleton, what to take out |
 | `rules/review.md` | reviewing a game the person played (You play): the run folder, the timeline |
+| `rules/incident.md` | a `SEVERE PROBLEM` line: read the incident folder, write your guess |
 | `ronplay.md` | play notes: grep it when an action fails |
 | `ronkeys.md` | every hotkey: grep it, never read it whole |
 | `revived.md` | when RON Revived or the plugin loader is involved |

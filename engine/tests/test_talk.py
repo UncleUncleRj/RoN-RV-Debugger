@@ -61,6 +61,140 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(lines[1], 'THE USER STARTED THE GAME AT ITS MAIN MENU (viewer): b')
 
 
+    def test_severe_kind_wakes_and_needs_no_answer(self):
+        # docs/debug-sessions.md "The agent's guess": a severe problem's line wakes inbox --wait, reaches the agent as
+        # it is (no viewer heading) and asks no answer
+        text = ('SEVERE PROBLEM #1: error: Out of memory at 03:07; folder C:\\runs\\r\\incidents\\01-03.07-error; '
+                'write your guess to guess.md there')
+        box = Inbox()
+        threading.Timer(0.2, lambda: box.post(text, kind='severe', frame=2805)).start()
+        t0 = time.time()
+        got = box.take(wait=5)
+        self.assertLess(time.time() - t0, 3)
+        self.assertEqual([m['kind'] for m in got], ['severe'])
+        self.assertEqual(message_lines(got), [text])
+        self.assertEqual(box.states(), [{'n': 1, 'kind': 'severe', 'state': 'no-answer-needed'}])
+        self.assertEqual(box.pending(), [])
+        d = Daemon(sym=S, types=P)
+        d.inbox.post(text, kind='severe')
+        self.assertEqual(d.handle({'op': 'status'})['messages'], [text])
+        self.assertNotIn('messages', d.handle({'op': 'status'}))      # never a "Please respond" reminder
+
+
+class SevereMarkTest(unittest.TestCase):
+    """The severe mark (op mark with severe) and the agent's message about a severe problem (Daemon._tell_severe),
+    through a real Recorder of the session."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp(prefix='severe-'))
+        self.run = self.tmp / 'runs' / '2026-12-08-001'
+        self.run.mkdir(parents=True)
+        self.d = Daemon(sym=S, types=P)
+        self.rec = None
+
+    def tearDown(self):
+        import shutil
+        if self.rec is not None and self.rec.ended is None:
+            self.rec.finish('test over')
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def recorder(self, **kw):
+        import commands
+        import youplay
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_youplay import Clock, FakeShots
+        args = dict(clock=Clock(), shots=FakeShots(), say=lambda t: None, decoder=commands.Decoder(), type_name=str,
+                    plugin_logs={}, crash_dir=None, status_line=lambda: None, background=False, player='agent',
+                    on_severe=self.d._on_severe, match_text=lambda: 'Match: Quick Battle\r\n',
+                    installed_text=lambda: 'Plugins\r\n', free_bytes=lambda p: 100 * 2 ** 30)
+        args.update(kw)
+        self.rec = youplay.Recorder(self.run, **args)
+        self.rec.start('a test match')
+        self.rec.on_event({'type': 'you', 'kind': 'match', 'frame': 45, 'on': True})
+        self.d.recorder = self.rec
+        return self.rec
+
+    def test_mark_severe_opens_incident(self):
+        rec = self.recorder()
+        rep = self.d.handle({'op': 'mark', 'args': {'severe': True}})        # the agent's tool, when the person asks
+        self.assertTrue(rep['ok'], rep.get('error'))
+        inc = rec.book.incidents[0]
+        self.assertEqual((inc.n, inc.kind, inc.text), (1, 'mark', 'severe mark: marked by the agent'))
+        self.assertIn('saved in ' + inc.folder, rep['data']['lines'])
+        text = (inc.path / 'incident.txt').read_text(encoding='utf-8')
+        self.assertRegex(text, r'dump\.txt +not made \(the game had ended\)')        # the dump came first
+        self.assertIn('Guess: no agent guess yet', text)
+        # the agent's message: after the files and the dump, in the reply that made it
+        self.assertIn('SEVERE PROBLEM #1: mark: severe mark: marked by the agent at 00:03; folder %s; write your '
+                      'guess to guess.md there' % inc.path, rep['messages'])
+        self.assertEqual(self.d.inbox.pending(), [])
+        # the person's Severe mark button and the severe mark key; an ordinary mark stays ordinary
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'via': 'key', 'severe': True}})
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer'}})
+        self.assertEqual([i.text for i in rec.book.incidents],
+                         ['severe mark: marked by the agent', 'severe mark: marked by the person (button)',
+                          'severe mark: marked by the person (key)'])
+        # guess.md written: the Recorder's tick turns incident.txt's guess line
+        (inc.path / 'guess.md').write_text('# What happened\r\n', encoding='utf-8')
+        rec.tick()
+        self.assertIn('Guess: written (guess.md)', (inc.path / 'incident.txt').read_text(encoding='utf-8'))
+        # the MCP tool takes severe
+        import mcp_tools
+        tool = next(t for t in mcp_tools.TOOLS if t['name'] == 'mark')
+        self.assertEqual(tool['inputSchema']['properties']['severe']['type'], 'boolean')
+        import rules
+        self.assertIsNone(rules.you_refusal('mark', {'severe': True}))       # allowed in a You game too
+
+    def test_no_agent_message_past_the_cap(self):
+        # past the session's incident cap the folder holds incident.txt only, the agent is not messaged
+        rec = self.recorder()
+        rec.book.max_incidents = 1
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        rep = self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        first, second = rec.book.incidents
+        told = [m['text'] for m in self.d.inbox.unread()]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
+        self.assertIn('Guess: no agent guess (limit)', (second.path / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertIn('Guess: no agent guess yet', (first.path / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(p.name for p in second.path.iterdir()), ['incident.txt'])
+
+    def test_agent_told_under_the_cap_when_the_dump_limit_skipped_it(self):
+        # the dump-size limit (or low disk) leaves incident 1 with incident.txt only; it is under the 20-incident
+        # cap, so the agent is told all the same (it keys on the incident count, not on the dump)
+        rec = self.recorder()
+        rec.book.add_dump_bytes(rec.book.max_dump_bytes)
+        rep = self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        inc = rec.book.incidents[0]
+        self.assertEqual(inc.capped, 'limit')
+        told = [m['text'] for m in self.d.inbox.unread()]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
+        self.assertIn('Guess: no agent guess yet', (inc.path / 'incident.txt').read_text(encoding='utf-8'))
+
+
+    def test_debug_status(self):
+        # docs/debug-sessions.md "The window": the toolbar's debug status, from the session's Recorder (no game call)
+        rep = self.d.handle({'op': 'debug_status'})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data'], {'mode': 'single', 'problems': 0, 'severe': 0, 'last': None, 'folder': ''})
+        rec = self.recorder()
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        rec.mp = True
+        got = self.d.handle({'op': 'debug_status'})['data']
+        inc = rec.book.incidents[0]
+        self.assertEqual((got['mode'], got['severe'], got['folder']), ('multiplayer', 1, str(self.run)))
+        self.assertGreaterEqual(got['problems'], 1)
+        self.assertEqual(got['last'], {'kind': 'mark', 'text': 'severe mark: marked by the person (button)',
+                                       'folder': str(inc.path), 'at': '00:03'})
+        import rules
+        self.assertIsNone(rules.you_refusal('debug_status'))
+
+
 class DaemonTalkTest(unittest.TestCase):
     def test_messages_reach_the_agent_once(self):
         d = Daemon(sym=S, types=P)

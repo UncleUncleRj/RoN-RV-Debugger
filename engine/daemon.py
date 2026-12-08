@@ -33,7 +33,7 @@ import events  # noqa: E402
 import gametext  # noqa: E402
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
-                   console_allowed, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
+                   console_allowed, debug_call_refusal, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -58,6 +58,14 @@ YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample,
 YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder's feed may take to empty
 YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
 _EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
+# an incident's small dump (docs/debug-sessions.md "The memory dump"): the game's threads() answer and the status
+# line, each at most DUMP_RPC_S (else the threads are read from outside); a crash's faulting thread is released after
+# CRASH_REPLY_S whatever happened
+DUMP_RPC_S = 2.0
+CRASH_REPLY_S = 10.0
+DUMP_FRAMES = 48
+TIMELINE_TAIL = 20
+SEVERE_TEXT = 300            # the problem's text in the agent's SEVERE PROBLEM line, at most (the folder must fit)
 
 
 def you_start_text(what, run, recording):
@@ -129,13 +137,22 @@ class Daemon(PlayOps):
         self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
-        # You play (docs/you-play.md): who plays the game the last start started, whether the person's game is
-        # recorded, whether it was a Main Menu start (the agent's Play switch is locked on LMH at the menus), and the
-        # Recorder of the person's game (youplay.Recorder; kept after the end for the window's You card)
+        self._companions = None     # the companion DLLs' maps for dumps (_companion_maps), loaded at the first dump
+        self._companions_lock = threading.Lock()
+        # You play (docs/you-play.md): who plays the game the last start started, whether the game is recorded
+        # (every start, docs/debug-sessions.md), whether it was a Main Menu start (the agent's Play switch is locked
+        # on LMH at the menus), and the session's Recorder (youplay.Recorder, every start whoever plays; kept after
+        # the end for the window's You card, which shows only a You game's)
         self.player = 'agent'       # 'agent' or 'you'
         self.recording = True
         self.menu_start = False
         self.recorder = None
+        self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
+                                    # before the Recorder exists opens its incident there, and the Recorder takes it
+        # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
+        # last start from the window sent it; the session's LineGate (youplay.py) throttles what reaches the game
+        self.game_lines = True
+        self._line_gate = None
         self._menu_battle = False   # a Main Menu start's battle is running (the Play switch unlocked)
         self._you_lock = threading.RLock()
         self._you_buffer = []       # the game's messages before the Recorder exists (the start, the CtW wait)
@@ -208,6 +225,7 @@ class Daemon(PlayOps):
         g.on_gametext = self._on_gametext
         g.on_you = lambda ev, g=g: self._on_you(g, ev)      # You play: the game's messages for the Recorder
         g.on_end = lambda why, g=g: self._you_game_ended(g, why)
+        g.on_crash = lambda ev, g=g: self._on_crash_filter(ev, g)   # a crash before the game dies: dumped
         return g
 
     # -- dispatch -------------------------------------------------------------------------------
@@ -417,8 +435,14 @@ class Daemon(PlayOps):
                 ' cloaked' if w.get('cloaked') else '', ' toolwindow' if w.get('toolwindow') else '',
                 ' TAKES CLICKS' if w.get('hit') else ''))
         for pu in s.get('popups') or []:
-            lines.append('pop-up at frame %s answered %s: %s: %s' % (pu['frame'], pu['answer'], pu['caption'],
-                                                                     ' '.join(pu['text'].split())[:160]))
+            lines.append('pop-up at frame %s %s: %s: %s' % (
+                pu['frame'], 'shown' if pu.get('shown') else 'answered %s' % pu['answer'], pu['caption'],
+                ' '.join(pu['text'].split())[:160]))
+        dl = s.get('dbgline') or {}
+        if dl.get('posted') or dl.get('dropped') or dl.get('error'):
+            lines.append('game lines: %d posted, %d dropped%s' % (dl.get('posted', 0), dl.get('dropped', 0),
+                                                                  ', last error: %s' % dl['error'] if dl.get('error')
+                                                                  else ''))
         if s.get('headlessError'):
             lines.append('headless problem: ' + s['headlessError'])
         s['capture'] = self.capture_status()
@@ -441,12 +465,81 @@ class Daemon(PlayOps):
                                             a.get('callbacks', 0), a.get('active_cbs', 0), a.get('peak', 0.0))))
         lines.append('multiplayer %s  automation flag %s  %s%s' % (s['mp'], s['automation'], self._modes_line(),
                                                                    '  ONLINE MODE' if self.online else ''))
+        lines.append(self._steam_line(getattr(self.game, 'info', None) or {}, s))
+        lines.append(self._debug_mode_line(self.debug_mode(s)))
         ev = self._ev
         if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
             s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
             lines.append(self._events_line(ev))
         lines += self._player_lines()
         return {'game': s, 'lines': lines}
+
+    # -- the multiplayer debug mode (docs/debug-sessions.md) -------------------------------------------------------
+    def debug_mode(self, status=None):
+        """'multiplayer' while a multiplayer match plays (the Recorder's mp, else the game's status: mp and playing),
+        else 'single'. status: a Game.status() already read (else one is read)."""
+        rec = self.recorder
+        if rec is not None and getattr(rec, 'mp', False):
+            return 'multiplayer'
+        s = status
+        if s is None:
+            g = self.game
+            if g is None or not getattr(g, 'rpc', None):
+                return 'single'
+            try:
+                s = g.rpc.status()
+            except Exception:
+                return 'single'
+        return 'multiplayer' if s and s.get('mp') and s.get('playing') else 'single'
+
+    def op_debug_status(self):
+        """The window's debug status (docs/debug-sessions.md "The window"): the session's mode, its problems (every
+        error and warning the timeline counted, severe ones included) and severe problems (its incidents), the last
+        incident ({kind, text, folder: its full path, at: game time}) and the session (run) folder; '' before the
+        first start."""
+        return self.debug_status()
+
+    def debug_status(self, status=None):
+        """op_debug_status; status: a Game.status() already read (the viewer's second's status), else debug_mode
+        reads one."""
+        rec = self.recorder
+        out = {'mode': self.debug_mode(status), 'problems': 0, 'severe': 0, 'last': None, 'folder': ''}
+        if rec is None:
+            return out
+        out['folder'] = str(rec.run)
+        try:
+            out['problems'] = int(rec.card().get('warnings') or 0)
+        except Exception:
+            pass
+        with rec.book.lock:
+            incs = list(rec.book.incidents)
+        out['severe'] = len(incs)
+        if incs:
+            i = incs[-1]
+            out['last'] = {'kind': i.kind, 'text': i.text, 'folder': str(i.path), 'at': i.game_time}
+        return out
+
+    @staticmethod
+    def _debug_mode_line(mode):
+        return 'debug mode: multiplayer (reads only)' if mode == 'multiplayer' else 'debug mode: single'
+
+    def _plan_call(self, op, fn):
+        """A game call or write the debug sessions make (op names it): refused in the multiplayer debug mode, except
+        the message log line (rules.debug_call_refusal); else fn()."""
+        why = debug_call_refusal(self.debug_mode(), op)
+        if why:
+            raise RuntimeError(why)
+        return fn()
+
+    @staticmethod
+    def _steam_line(info, s):
+        """Steam as the start had it, and for Steam on what SteamAPI_Init returned (agent.js early; Game.status)."""
+        if not info.get('steam'):
+            return 'steam: off'
+        signed = s.get('steamInit')
+        if signed is None:
+            return 'steam: on (sign-in not known yet)'
+        return 'steam: on (signed in)' if signed else 'steam: on (not signed in)'
 
     def _player_lines(self):
         """Who plays (You play) and, for a Main Menu start at the menus, the Play lock."""
@@ -476,7 +569,7 @@ class Daemon(PlayOps):
         return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
 
     @_lifecycle
-    def op_start(self, autostart=False, set=None, switches=None, steam=False, loud=False, logs=False,
+    def op_start(self, autostart=False, set=None, switches=None, steam=True, loud=False, logs=False,
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
                  activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None,
                  player='agent', recording=True, main_menu=False):
@@ -519,6 +612,7 @@ class Daemon(PlayOps):
         self._you_end()                         # an earlier You game's Recorder, if it was not finished yet
         with self._you_lock:
             self.recorder = None
+            self._book = None
             self._you_buffer = []
         self.player, self.recording = player, bool(recording)
         self.menu_start, self._menu_battle = bool(main_menu), False
@@ -622,9 +716,10 @@ class Daemon(PlayOps):
             lines.append('You play: the person plays this game in its own window; the agent only reads and talks. '
                          'Logs in %s%s' % (run, ', the game\'s recording in its recording folder' if recording else
                                            ' (Recording off)'))
-            if not self._you_hold:          # op_ctw starts its Recorder once the campaign screen is up (or not)
-                text, self._you_setup_text = self._you_setup_text, None
-                self._you_begin(text or self._you_default_setup(autostart, overrides))
+        # every start is a debug session (docs/debug-sessions.md): its Recorder, whoever plays
+        if not self._you_hold:              # op_ctw for You starts its Recorder once the campaign screen is up (or not)
+            text, self._you_setup_text = self._you_setup_text, None
+            self._you_begin(text or self._you_default_setup(autostart, overrides))
         if unpause:
             try:
                 lines += self.op_unpause(timeout=deadline * 6)['lines']
@@ -775,12 +870,14 @@ class Daemon(PlayOps):
         # defaults or the battle's Agent options; an online start keeps its own rules
         player = self.last_start.get('player', 'agent')     # who plays stays as it was (You play)
         recording = self.last_start.get('recording', True)
+        steam = self.last_start.get('steam', True)         # Steam as the start had it (the online start's own: on)
         you = player == 'you'
         keep = None if (self.last_start.get('online') or you) else {'play': self.play_mode, 'sight': self.sight}
         kept = ('the switches kept as they were at Restart: %s' % agent_text(keep)) if keep else None
         if 'ctw' in self.last_start:
             try:
-                out = self.op_ctw(nation=self.last_start['ctw'] or 'Americans', player=player, recording=recording)
+                out = self.op_ctw(nation=self.last_start['ctw'] or 'Americans', player=player, recording=recording,
+                                  steam=steam)
             finally:
                 if keep:            # a campaign's start sets the defaults: put the switches back, without a message
                     self.play_mode, self.sight = keep['play'], keep['sight']
@@ -790,14 +887,14 @@ class Daemon(PlayOps):
                 out['lines'].insert(1, kept)
             return out
         if self.last_start.get('menu'):            # a Main Menu start: the main menu again (locked LMH for the agent)
-            out = self.op_menu(player=player, recording=recording)
+            out = self.op_menu(player=player, recording=recording, steam=steam)
             out['lines'].insert(0, 'restart of a Main Menu start: the game opens at its main menu again')
             return out
         args = dict(self.last_start)
         if keep:
             args['agent'] = keep        # op_start sets them as the start's own: no "switched" message
         extras = {k: args.pop(k) for k in ('setup', 'quick', 'you_setup') if k in args}   # a battle's setup and roll
-        if you and extras.get('you_setup'):
+        if extras.get('you_setup'):
             self._you_setup_text = extras['you_setup']     # the Recorder's setup line, as at the first start
         lines = []
         before = None
@@ -848,16 +945,17 @@ class Daemon(PlayOps):
             sorted(n for n in names if n))]}
 
     @_lifecycle
-    def op_ctw(self, nation='Americans', timeout=60, player='agent', recording=True):
+    def op_ctw(self, nation='Americans', timeout=60, player='agent', recording=True, steam=True):
         """A new Conquer the World campaign as `nation` for the agent (_ctw_agent), or, with player 'you', the game
-        opened at the campaign screen for the person (_ctw_you; nation does not apply)."""
+        opened at the campaign screen for the person (_ctw_you; nation does not apply). steam: let SteamAPI_Init
+        run (docs/debug-sessions.md "Steam")."""
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         if player == 'you':
-            return self._ctw_you(timeout, recording)
-        return self._ctw_agent(nation, timeout)
+            return self._ctw_you(timeout, recording, steam)
+        return self._ctw_agent(nation, timeout, steam, recording)
 
-    def _ctw_you(self, timeout, recording):
+    def _ctw_you(self, timeout, recording, steam=True):
         """You play: the game opens (its menu loop's next game set to Conquer the World, as for the agent), and the
         person gets it at the Conquer the World campaign screen, the one the main menu's Conquer the World button
         opens: no click, no nation preselection, nothing past that screen. When the main menu comes up instead, or
@@ -868,10 +966,11 @@ class Daemon(PlayOps):
         self._you_hold = True                   # the Recorder starts below, once the screen is known
         try:
             lines += self.op_start(autostart=False, next_game=ctw.GAME_TYPE_CTW, player='you',
-                                   recording=recording)['lines']
+                                   recording=recording, steam=steam)['lines']
         finally:
             self._you_hold = False
-        self.last_start = {'ctw': None, 'player': 'you', 'recording': bool(recording)}    # restart: the screen again
+        self.last_start = {'ctw': None, 'player': 'you', 'recording': bool(recording),     # restart: the screen again
+                           'steam': self.last_start['steam']}
         g = self._game()
         try:
             first, _setup = ctw.wait_modal(g, ('ConquestSetupWin', 'TopMenu'), timeout, alive=g.alive)
@@ -889,7 +988,7 @@ class Daemon(PlayOps):
         self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records them)')
         return {'ctw': None, 'handed_over': first, 'lines': [head] + lines}
 
-    def _ctw_agent(self, nation='Americans', timeout=60):
+    def _ctw_agent(self, nation='Americans', timeout=60, steam=True, recording=True):
         """Close any running game and start a new Conquer the World campaign of The Entire World as `nation`
         (default Americans; Random lets the game draw one), up to the strategic map. The engine does most of
         it: the game starts with the menu loop's next game set to Conquer the World (no main menu), and the
@@ -902,8 +1001,14 @@ class Daemon(PlayOps):
         lines = []
         lines += self._stop_before_start()
         t0 = time.time()
-        lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW)['lines']
-        self.last_start = {'ctw': nation, 'player': 'agent'}       # restart: a new campaign again
+        self._you_setup_text = 'a new Conquer the World campaign as %s (The Entire World)' % nation
+        try:
+            lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW, steam=steam,
+                                   recording=recording)['lines']
+        finally:
+            self._you_setup_text = None
+        self.last_start = {'ctw': nation, 'player': 'agent', 'recording': bool(recording),     # restart: a new campaign
+                           'steam': self.last_start['steam']}
         g = self._game()
         g.job('wait', {'menu': True}, int(timeout * 1000))
 
@@ -964,15 +1069,15 @@ class Daemon(PlayOps):
             len(cat['lists']), len(cat['nations']) - 1, len(cat['players']))])
 
     @_lifecycle
-    def op_battle(self, setup, player='agent', recording=True):
+    def op_battle(self, setup, player='agent', recording=True, steam=True):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
         (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
         on the window's Agent options (setup['agent']; default Play-by-Wire + Engine). player 'you': the person's
         own match (You play): no -automation, never unpaused, the Agent options do not apply."""
         import battle
-        return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording)
+        return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording, steam=steam)
 
-    def _battle(self, setup, cat, head, quick=None, player='agent', recording=True):
+    def _battle(self, setup, cat, head, quick=None, player='agent', recording=True, steam=True):
         import battle
         import copy
         if player not in PLAYERS:
@@ -982,29 +1087,27 @@ class Daemon(PlayOps):
         lines = []
         lines += self._stop_before_start()
         before = self.last_start
-        if you:
-            self._you_setup_text = head + summary['text']
+        self._you_setup_text = head + summary['text']          # the session's setup line, whoever plays
         try:
             if you:
                 out = self.op_start(autostart=True, set=sets, solo=summary['solo'], player='you',
-                                    recording=recording)
+                                    recording=recording, steam=steam)
             else:
                 out = self.op_start(autostart=True, set=sets, switches=['-automation'], unpause=True,
-                                    solo=summary['solo'], agent=summary['agent'])
+                                    solo=summary['solo'], agent=summary['agent'], steam=steam, recording=recording)
         finally:
             self._you_setup_text = None
             if self.last_start is not None and self.last_start is not before:     # this start's own record
                 self.last_start['setup'] = copy.deepcopy(setup)        # restart replays it (op_restart)
                 if quick:
                     self.last_start['quick'] = quick
-                if you:
-                    self.last_start['you_setup'] = head + summary['text']
+                self.last_start['you_setup'] = head + summary['text']
         out['lines'] = [head + summary['text']] + lines + out['lines']
         out['battle'] = summary
         return out
 
     @_lifecycle
-    def op_quick_match(self, seed=None, player='agent', recording=True):
+    def op_quick_match(self, seed=None, player='agent', recording=True, steam=True):
         """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
         a random map, size and rules (battle.quick_match), the agent on Play-by-Wire + Engine. seed: the roll
         (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
@@ -1015,14 +1118,14 @@ class Daemon(PlayOps):
         setup = battle.quick_match(cat, random.Random(roll))
         quick = battle.quick_summary(roll, setup)
         out = self._battle(setup, cat, 'Random Quick Match, roll %d: ' % roll, quick=quick, player=player,
-                           recording=recording)
+                           recording=recording, steam=steam)
         out['quick'] = quick
         return out
 
     # -- Start the Game (Main Menu) ------------------------------------------------------------------
     @_lifecycle
-    def op_menu(self, player='agent', recording=True):
-        """Close any running game and start the game at its main menu (Steam kept out). For the agent: headless,
+    def op_menu(self, player='agent', recording=True, steam=True):
+        """Close any running game and start the game at its main menu (steam: SteamAPI_Init runs). For the agent: headless,
         on Play-by-LMH, the Play switch locked there until a battle starts (play_locked), then free for the person
         to flip; Sight as for any single-player start. player 'you': the person's own game from the main menu on
         (You play)."""
@@ -1030,10 +1133,9 @@ class Daemon(PlayOps):
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         lines = []
         lines += self._stop_before_start()
-        if player == 'you':
-            self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
+        self._you_setup_text = 'the game at its main menu (Start the Game (Main Menu))'
         try:
-            out = self.op_start(autostart=False, player=player, recording=recording, main_menu=True)
+            out = self.op_start(autostart=False, player=player, recording=recording, main_menu=True, steam=steam)
         finally:
             self._you_setup_text = None
         if player == 'agent':
@@ -1149,7 +1251,7 @@ class Daemon(PlayOps):
     def _on_gametext(self, ev):
         """One line from the Game text hooks (the Frida thread: no calls to the game here)."""
         kind, text, frame = ev.get('kind'), gametext.clean(ev.get('text')), ev.get('frame')
-        if not text:
+        if not text or gametext.is_ours(text):        # our own message log lines (dbgline): not notices
             return
         frame = frame if isinstance(frame, int) and frame >= 0 else None
         if kind == 'chat':
@@ -1448,16 +1550,19 @@ class Daemon(PlayOps):
             pass
         return None
 
-    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True):
+    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True, steam=True,
+                      game_lines=True):
         """End game / Restart game / a new CtW campaign / a new battle / a Random Quick Match / Start the Game (Main
         Menu) from the viewer: done at once (the agent may be busy), and told to the agent as a message. The work
         runs in the background; the viewer follows it through status. player: who plays the start ('agent', or 'you':
-        the person plays it themselves, You play; recording: the game's own recording of it)."""
+        the person plays it themselves, You play; recording: the game's own recording of it; steam: the window's Start
+        with Steam, for every start but Restart, which keeps the start's; game_lines: Show errors in the game, for this
+        start and the ones after it until the window says otherwise)."""
         if which not in ('end', 'restart', 'ctw', 'battle', 'quick', 'menu'):
             raise ValueError('unknown button %r' % which)
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
-        recording = bool(recording)
+        recording, steam = bool(recording), bool(steam)
         if which in ('restart', 'ctw', 'battle', 'quick', 'menu') and self.online:
             raise RuntimeError('refused in online mode: %s (End game still works)' % BUTTON_NAMES[which])
         if self.busy:
@@ -1483,6 +1588,8 @@ class Daemon(PlayOps):
             roll = battle.new_roll()
             cat = battle.catalog()
             _sets, summary = battle.overrides(battle.quick_match(cat, random.Random(roll)), cat)
+        if which != 'end':
+            self.game_lines = bool(game_lines)
         self.busy = which
 
         def say(kind, text):
@@ -1504,40 +1611,45 @@ class Daemon(PlayOps):
                     rep = self.handle({'op': 'stop', 'args': {'_source': 'viewer'}})
                 elif which == 'ctw' and you:
                     rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'player': 'you',
-                                                             'recording': recording}})
+                                                             'recording': recording, 'steam': steam}})
                     told_you(rep, 'Conquer the World (the game opens at the campaign screen)')
                 elif which == 'ctw':
                     say('ctw', 'Pressed Start a New CtW Game: a new Conquer the World campaign as %s is starting '
                                '(any running game is closed). Wait for it (rvdbg status, then state), then play the '
                                'campaign.' % ('a random nation' if nation == 'Random' else 'the ' + nation))  # app mode
-                    rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation}})
+                    rep = self.handle({'op': 'ctw', 'args': {'_source': 'viewer', 'nation': nation,
+                                                             'recording': recording, 'steam': steam}})
                 elif which == 'battle' and you:
                     rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup, 'player': 'you',
-                                                                'recording': recording}})
+                                                                'recording': recording, 'steam': steam}})
                     told_you(rep, 'a new battle (%s)' % summary['text'])
                 elif which == 'battle':
                     say('battle', 'Pressed Start a New Battle: a new match is starting (any running game is closed): '
                                   '%s. Wait for it (rvdbg status, then state), then play the match.'
                                   % summary['text'])     # app mode
-                    rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup}})
+                    rep = self.handle({'op': 'battle', 'args': {'_source': 'viewer', 'setup': setup,
+                                                                'recording': recording, 'steam': steam}})
                 elif which == 'quick' and you:
                     rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll,
-                                                                     'player': 'you', 'recording': recording}})
+                                                                     'player': 'you', 'recording': recording,
+                                                                     'steam': steam}})
                     told_you(rep, 'a Random Quick Match (roll %d: %s)' % (roll, summary['text']))
                 elif which == 'quick':
                     say('quick', 'Pressed Random Quick Match: a new random match is starting (any running game is '
                                  'closed), roll %d: %s. Wait for it (rvdbg status, then state), then play the match.'
                                  % (roll, summary['text']))  # app mode
-                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll}})
+                    rep = self.handle({'op': 'quick_match', 'args': {'_source': 'viewer', 'seed': roll,
+                                                                     'recording': recording, 'steam': steam}})
                 elif which == 'menu' and you:
                     rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer', 'player': 'you',
-                                                              'recording': recording}})
+                                                              'recording': recording, 'steam': steam}})
                     told_you(rep, 'the game at its main menu')
                 elif which == 'menu':
                     say('menu', 'Pressed Start the Game (Main Menu): any running game is closed and the game starts '
                                 'at the main menu; Play-by-LMH until a battle starts. Wait for it (rvdbg status), then '
                                 'play the menus by look, mouse and hotkeys.')
-                    rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer'}})
+                    rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer', 'recording': recording,
+                                                              'steam': steam}})
                 elif you:
                     rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
                     told_you(rep, 'the same game again (Restart game)')
@@ -1556,30 +1668,36 @@ class Daemon(PlayOps):
         return {'started': which}
 
     # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
-    def op_mark(self, via=None):
-        """Mark this moment of the person's game (the mark key, the You card's Mark now, or the agent): a screenshot
-        with the frames before it and a "marked" line in the timeline (not limited by the throttle, only by the
-        cap). via 'key': the app's mark key (believed from the person's own sources only)."""
+    def op_mark(self, via=None, severe=False):
+        """Mark this moment of the recorded game, whoever plays it (the mark key, the You card's Mark now, or the
+        agent): a screenshot with the frames before it and a "marked" line in the timeline (not limited by the
+        throttle, only by the cap). via 'key': the app's mark key (believed from the person's own sources only).
+        severe: the severe mark (the severe mark key, Severe mark in the window, or the agent's tool when the person
+        asks): an incident folder of its own, always new, with its dump and the agent's message
+        (docs/debug-sessions.md "Severe problems")."""
         rec = self.recorder
         if rec is None or rec.card().get('ended'):
-            raise RuntimeError('no You game is being recorded: a mark is for the person\'s own game while it runs')
+            raise RuntimeError('no game is being recorded')
         if self.source in ('viewer', 'host'):
             source = 'key' if via == 'key' or self.source == 'host' else 'button'
         else:
             source = 'agent'
-        got = rec.mark(source)
-        lines = ['marked (%s)' % {'key': 'the mark key', 'button': 'Mark now'}.get(source, 'by the agent')]
+        severe = bool(severe)
+        got = rec.mark(source, severe=True) if severe else rec.mark(source)
+        lines = ['%s (%s)' % ('severe mark' if severe else 'marked',
+                              {'key': 'the %smark key' % ('severe ' if severe else ''),
+                               'button': 'Severe mark' if severe else 'Mark now'}.get(source, 'by the agent'))]
         if isinstance(got, str) and got:
             lines.append(got)
         elif isinstance(got, dict) and got.get('lines'):
             lines += list(got['lines'])
-        return {'mark': source, 'lines': lines}
+        return {'mark': source, 'severe': severe, 'lines': lines}
 
     def _on_you(self, g, ev):
-        """Game.on_you: a message of game g for the Recorder of the person's game; kept until the Recorder exists
-        (the start, the Conquer the World wait). Nothing is kept for the agent's own games."""
+        """Game.on_you: a message of game g for the session's Recorder (every start, whoever plays); kept until the
+        Recorder exists (the start, the Conquer the World wait)."""
         with self._you_lock:
-            if g is not self.game or self.player != 'you':
+            if g is not self.game:
                 return
             feed = self._you_feed
             if feed is None:
@@ -1623,8 +1741,9 @@ class Daemon(PlayOps):
             self._you_end(self._you_how(why))
 
     def _you_begin(self, setup_text):
-        """Start the Recorder of the person's game (after a You start), hand it what the game sent meanwhile, and
-        tick it once a second. The engine runs on without it when youplay.py is missing or the Recorder fails."""
+        """Start the session's Recorder (after every start, whoever plays: docs/debug-sessions.md), hand it what the
+        game sent meanwhile, and tick it once a second. The engine runs on without it when youplay.py is missing or
+        the Recorder fails."""
         g = self.game
         if g is None or not g.run:
             return None
@@ -1635,19 +1754,29 @@ class Daemon(PlayOps):
             _log('you: no Recorder (%s); the game runs unrecorded' % e)
             return None
         from pathlib import Path
-        from common import GAME
+        from common import GAME, USER_DIR
         run = Path(g.run)
+        with self._you_lock:
+            book = self._session_book(run)      # a crash while loading may have opened an incident in it already
         try:
-            # the plugins' logs (RON Revived's, the loader's) and RON Revived's crash folder: read only
+            # the plugins' logs (RON Revived's, the loader's), RON Revived's crash folder and the game's gamelog.txt
+            # (AllowLogs is on for every start; game.py copies it to game-logs\ at the end): read only. A severe
+            # problem's incident gets match.txt and installed.txt from our readers, then _on_severe (the dump, the
+            # agent) on the Recorder's worker thread.
             rec = youplay.Recorder(run, clock=time.time, shots=_YouShots(self), say=self._you_say,
                                    decoder=commands.Decoder(), type_name=self._you_type_name(g),
                                    plugin_logs=youplay.default_plugin_logs(GAME), crash_dir=youplay.crash_dir(GAME),
                                    status_line=self._you_status_line, func_name=youplay.func_namer(self.sym),
-                                   recording=bool(self.recording), background=True)
+                                   recording=bool(self.recording), background=True, player=self.player,
+                                   on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
+                                   installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt',
+                                   book=book)
+            self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:
             _log('you: the Recorder did not start: %s: %s' % (type(e).__name__, e))
             return None
+        self._write_installed(run)
         with self._you_lock:
             if g is not self.game:          # the game went while the Recorder was made
                 return None
@@ -1658,6 +1787,12 @@ class Daemon(PlayOps):
             self._you_buffer = []
             feeder = threading.Thread(target=self._you_feed_loop, args=(rec, feed), name='you-feed', daemon=True)
             self._you_feed, self._you_feeder = feed, feeder
+        # a crash before this (opened under _you_lock while recorder was None): its timeline line; from here on a
+        # crash goes through the Recorder
+        try:
+            rec.adopt_early()
+        except Exception as e:
+            _log('you: early incidents not named: %s: %s' % (type(e).__name__, e))
         feeder.start()
         stop = threading.Event()
         self._you_tick_stop = stop
@@ -1665,6 +1800,18 @@ class Daemon(PlayOps):
         if not g.needs_stop():              # the game ended before the Recorder was there
             self._you_end(self._you_how((g.info.get('end') or {}).get('why') if isinstance(g.info, dict) else None))
         return rec
+
+    def _session_book(self, run):
+        """The session's incident.Book for run folder run (under _you_lock): the one a crash before the Recorder
+        opened, or a new one; the Recorder is made with it, so its summary lists every incident of the session."""
+        import incident
+        from pathlib import Path
+        run = Path(run)
+        if self._book is None or self._book.run != run:
+            import shutil
+            self._book = incident.Book(run, clock=time.time, free_bytes=lambda p: shutil.disk_usage(p).free,
+                                       player=self.player)
+        return self._book
 
     def _you_feed_loop(self, rec, feed):
         """The game's messages for the Recorder, on a thread of their own. Game calls on_you on Frida's message
@@ -1690,6 +1837,10 @@ class Daemon(PlayOps):
                 rec.tick()
             except Exception as e:      # one failed tick (a game closing under it) never ends the recording
                 _log('you: tick failed: %s: %s' % (type(e).__name__, e))
+            try:
+                self._line_flush()      # a line the throttle held back, once its gap has passed
+            except Exception as e:
+                _log('you: game line failed: %s: %s' % (type(e).__name__, e))
 
     def _you_end(self, how='ended'):
         """Finish the Recorder of the person's game (once; Recorder.finish is idempotent) and stop its tick."""
@@ -1724,6 +1875,337 @@ class Daemon(PlayOps):
             except Exception:
                 pass
 
+    # -- errors on screen (docs/debug-sessions.md "Errors on screen") ---------------------------------------------
+    def _post_line(self, text):
+        """The Recorder's post_line (on its worker thread): a problem's line for the game's message log, through the
+        session's LineGate (the same text once per 30 s, a line per 2 s, the rest folded), then agent.js dbgline,
+        which queues it for the next Game::loop. Nothing when Show errors in the game is off."""
+        gate = self._line_gate
+        if not self.game_lines or gate is None:
+            return None
+        line = gate.offer(text)
+        return self._send_line(line) if line else None
+
+    def _line_flush(self):
+        """Each second: what the LineGate still holds, once it may show."""
+        gate = self._line_gate
+        if not self.game_lines or gate is None:
+            return None
+        line = gate.flush()
+        return self._send_line(line) if line else None
+
+    def _send_line(self, line):
+        """agent.js dbgline: the one game call the multiplayer debug mode keeps (it only queues; the game thread adds
+        the line at its next Game::loop)."""
+        g = self.game
+        rpc = getattr(g, 'rpc', None) if g is not None else None
+        if rpc is None:
+            return None
+        cfg = gametext.line_config(getattr(g, 'sym', None) or self.sym)
+        return self._plan_call('dbgline', lambda: rpc.dbgline(line, cfg))
+
+    def _on_severe(self, inc, crash=None):
+        """The Recorder's on_severe: a severe problem's incident folder has its shot and text files; add the dump,
+        then tell the agent. Runs on the Recorder's worker thread, never on Frida's message thread (an RPC there
+        waits forever: _you_feed_loop). A crash the filter caught has its dump made by _on_crash_filter (with the
+        exception record): wait for it (dump_pending), then tell."""
+        pending = getattr(inc, 'dump_pending', None)
+        if pending is not None:
+            pending.wait(CRASH_REPLY_S + 5)
+        else:
+            self._dump(inc, crash)
+        self._tell_severe(inc)
+
+    # -- the small dump (docs/debug-sessions.md "The memory dump") ----------------------------------------------------
+    def _dump(self, inc, crash=None):
+        """The incident's small dump: game.dmp (dumpwriter: the threads, their stacks and what they point at, the
+        modules, the objects dump.txt names) and dump.txt (dumptext: the agent's view). crash: {thread_id,
+        exception_ptrs} of a crash the filter caught (the faulting thread waits). The game's threads() answer is
+        waited for DUMP_RPC_S; without it the threads are read from outside (eip only). The same in the multiplayer
+        debug mode: the dump is small, the game held well under a second. incident.txt says what was made. An incident
+        opened past the session's limit (inc.capped) gets no dump and no game call: incident.txt already says so."""
+        if getattr(inc, 'capped', None):
+            return
+        try:
+            txt, dmp = self._dump_files(inc, crash)
+        except Exception as e:
+            _log('dump: %s: %s' % (type(e).__name__, e))
+            txt = dmp = 'not made: %s: %s' % (type(e).__name__, str(e)[:160])
+        with inc.book.lock:
+            inc.files['dump.txt'], inc.files['game.dmp'] = txt, dmp
+            try:
+                inc.write_incident_txt()
+            except OSError as e:
+                _log('dump: %s\\incident.txt not written: %s' % (inc.folder, e))
+
+    def _dump_files(self, inc, crash):
+        import dumptext
+        import dumpwriter
+        g = self.game
+        pid = getattr(g, 'pid', None)
+        if not pid or not winproc.alive(pid):
+            return ('not made (the game had ended)',) * 2
+        why = inc.book.may_dump(inc)
+        note = None
+        try:
+            got = self._within(lambda: g.rpc.threads(DUMP_FRAMES), DUMP_RPC_S)
+            threads, modules = list(got.get('threads') or []), list(got.get('modules') or [])
+        except Exception as e:
+            how = 'did not answer in %g s' % DUMP_RPC_S if isinstance(e, TimeoutError) else \
+                'could not list its threads (%s: %s)' % (type(e).__name__, str(e)[:120])
+            note = ('the game %s: the threads were read from outside (Wow64GetThreadContext); each thread\'s frames '
+                    'are its eip only' % how)
+            try:
+                threads, modules = dumpwriter.native_threads(pid), dumpwriter.native_modules(pid)
+            except OSError as e2:
+                threads, modules = [], []
+                note += '; that failed too (%s)' % e2
+        namer = dumptext.Namer(self.sym, self._companion_maps(), modules)
+        status = None
+        try:
+            status = self._within(self._you_status_line, DUMP_RPC_S)
+        except Exception:
+            pass
+        exception = None
+        report = dict(inc.report_stack) if getattr(inc, 'report_stack', None) else None
+        with dumpwriter.Reader(pid) as read:
+            if crash:
+                exception = self._crash_exception(crash, read, threads, namer)
+            objects, regions = dumptext.find_objects(threads, read, namer)
+            if report:          # the objects the reporting thread's registers pointed at, kept in game.dmp too
+                rep_lines, rep_regions = dumptext.find_objects(
+                    [{'id': report.get('thread_id'), 'regs': report.get('regs') or {}}], read, namer)
+                report['objects'] = rep_lines
+                regions += [r for r in rep_regions if r not in regions]
+        if why:
+            dmp = 'skipped (%s)' % why
+        else:
+            notes = []
+            try:
+                n = dumpwriter.write(pid, inc.path / 'game.dmp', extra=regions, notes=notes,
+                                     crash={'thread_id': crash['thread_id'], 'exception_ptrs': crash['exception_ptrs']}
+                                     if crash and crash.get('exception_ptrs') else None)
+                inc.book.add_dump_bytes(n)
+                dmp = 'written, small minidump, %.1f MB%s' % (n / 2 ** 20, ''.join('; ' + x for x in notes))
+            except OSError as e:
+                dmp = 'not made: %s' % e
+        state = ([status] if status else ['status: not read (no match playing, or the game did not answer)'])
+        state += ['', 'The timeline\'s last %d lines:' % TIMELINE_TAIL] + \
+            ['  ' + ln for ln in self._timeline_tail(inc.book.run)]
+        text = dumptext.compose(exception=exception, threads=threads, modules=modules, namer=namer,
+                                state_lines=state, objects=objects, note=note, report=report)
+        part = inc.path / 'dump.txt.part'
+        part.write_bytes(text.encode('utf-8'))
+        os.replace(part, inc.path / 'dump.txt')
+        return ('written%s' % (' (threads read from outside, eip only)' if note else ''), dmp)
+
+    @staticmethod
+    def _crash_exception(crash, read, threads, namer):
+        """The crash's exception for dump.txt, read from the game's EXCEPTION_POINTERS; the faulting thread's entry in
+        threads gets the fault's registers and stack (it now waits inside the filter)."""
+        import dumptext
+        import dumpwriter
+        tid = crash.get('thread_id')
+        try:
+            e = dumpwriter.exception32(read, int(crash['exception_ptrs']))
+        except (OSError, KeyError, TypeError, ValueError):
+            return {'thread_id': tid, 'code': crash.get('code'), 'address': crash.get('address')}
+        regs = e['regs']
+        entry = {'id': tid, 'pc': regs['eip'], 'sp': regs['esp'], 'regs': regs,
+                 'frames': dumptext.scan_frames(read, regs['esp'], regs['eip'], namer, DUMP_FRAMES)}
+        for i, t in enumerate(threads):
+            if t.get('id') == tid:
+                entry['main'] = t.get('main', False)
+                threads[i] = entry
+                break
+        else:
+            threads.insert(0, entry)
+        return {'thread_id': tid, 'code': e['code'], 'address': e['address'], 'params': e['params'],
+                'record': e['record'], 'context': e['context']}
+
+    @staticmethod
+    def _within(fn, seconds):
+        """fn() on a thread of its own, waited for seconds (TimeoutError after; the thread is left to finish)."""
+        box = {}
+
+        def run():
+            try:
+                box['v'] = fn()
+            except Exception as e:
+                box['e'] = e
+        t = threading.Thread(target=run, name='dump-read', daemon=True)
+        t.start()
+        t.join(seconds)
+        if t.is_alive():
+            raise TimeoutError('no answer in %g s' % seconds)
+        if 'e' in box:
+            raise box['e']
+        return box.get('v')
+
+    def _companion_maps(self):
+        """The companion DLLs' maps (<game>\\sbl\\), loaded once."""
+        with self._companions_lock:
+            if self._companions is None:
+                from common import GAME
+                from symbols import companion_maps
+                try:
+                    self._companions = companion_maps(GAME / 'sbl')
+                except Exception as e:
+                    _log('dump: companion maps not loaded: %s' % e)
+                    self._companions = {}
+            return self._companions
+
+    @staticmethod
+    def _timeline_tail(run, n=TIMELINE_TAIL):
+        try:
+            with open(os.path.join(str(run), 'timeline.txt'), 'rb') as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 64 * 1024))
+                lines = f.read().decode('utf-8', 'replace').splitlines()
+        except OSError:
+            return ['(no timeline)']
+        return lines[-n:] or ['(no lines)']
+
+    # -- a crash caught before the game dies (agent.js "crash") -----------------------------------------------------
+    def _on_crash_filter(self, ev, g=None):
+        """Game.on_crash, on Frida's message thread: the faulting thread waits in UnhandledExceptionFilter. On a thread
+        of its own (an RPC on the message thread waits forever: _you_feed_loop): the Recorder's crash incident, the
+        dump with the exception record, then crash-dumped. A timer posts crash-dumped after CRASH_REPLY_S whatever
+        happened (incident.txt then says the dump did not finish); only one reply is sent."""
+        g = g or self.game
+        lock = threading.Lock()
+        box = {'by': None, 'inc': None}
+
+        def claim(by):
+            with lock:
+                if box['by'] is not None:
+                    return False
+                box['by'] = by
+                return True
+
+        def post():
+            import game as game_mod
+            if not g.post(game_mod.crash_reply(ev.get('id'))):
+                _log('crash: crash-dumped not posted (no script)')
+
+        def late():
+            if not claim('timer'):
+                return
+            try:
+                with lock:
+                    inc = box['inc']
+                _log('crash: the game released after %g s; the dump had not finished' % CRASH_REPLY_S)
+                if inc is not None:
+                    self._crash_unfinished(inc)
+            finally:
+                post()
+        timer = threading.Timer(CRASH_REPLY_S, late)
+        timer.daemon = True
+        timer.start()
+
+        def work():
+            inc = None
+            try:
+                inc = self._crash_incident(ev, g)
+                with lock:
+                    box['inc'] = inc
+                if inc is not None:
+                    self._dump(inc, {'thread_id': ev.get('threadId'), 'exception_ptrs': ev.get('ptrs'),
+                                     'code': ev.get('code'), 'address': ev.get('address')})
+            except Exception as e:
+                _log('crash: %s: %s' % (type(e).__name__, e))
+            finally:
+                timer.cancel()
+                if claim('dump'):
+                    post()
+                if inc is not None:
+                    with lock:
+                        late_ = box['by'] == 'timer'
+                    if late_:
+                        self._crash_unfinished(inc, finished=True)
+                    pending = getattr(inc, 'dump_pending', None)
+                    if pending is not None:
+                        pending.set()
+                    elif getattr(inc, 'early', False):     # no Recorder to hand it on: the agent is told here
+                        self._tell_severe(inc)
+        threading.Thread(target=work, name='crash-dump', daemon=True).start()
+
+    def _crash_incident(self, ev, g):
+        """The Recorder's crash incident for the filter's exception: text and key from the code and module. Before
+        the Recorder exists (loading, a plugin's start-up) the incident opens in the session's Book in the run folder
+        (_session_book; the Recorder takes it over and names it, adopt_early): early, with no shot or logs; its dump
+        is made all the same."""
+        import dumptext
+        import dumpwriter
+        if g is not self.game or (self.recorder is None and not getattr(g, 'run', None)):
+            return None
+        code, addr = ev.get('code'), ev.get('address')
+        module = None
+        if addr is not None:
+            try:
+                namer = dumptext.Namer(self.sym, {}, dumpwriter.native_modules(g.pid))
+                m = namer.module_at(int(addr))
+                module = m['name'] if m else None
+            except (OSError, TypeError, ValueError):
+                pass
+        text = 'the game crashed: exception %s in %s' % (
+            dumptext.code_text(int(code)) if code is not None else 'not known', module or 'no module')
+        with self._you_lock:
+            rec = self.recorder
+            if rec is None:
+                inc = self._session_book(g.run).open('crash', text, frame=None, game_time=None, where=module)
+                if inc is not None:
+                    inc.early = True
+                    if not inc.capped:
+                        for f in ('shot.png', 'before\\', 'match.txt', 'installed.txt', 'match-log.txt'):
+                            inc.files[f] = "not made (the crash came before the session's recording started)"
+                        inc.write_incident_txt()
+                return inc
+        return rec.crash_filter(text, module)
+
+    @staticmethod
+    def _crash_unfinished(inc, finished=False):
+        """incident.txt after the 10 s release: what the dump had not finished; once it has, what it then made."""
+        say = 'dump not finished (%g s)' % CRASH_REPLY_S
+        with inc.book.lock:
+            for f in ('dump.txt', 'game.dmp'):
+                cur = inc.files.get(f)
+                if not finished and cur == 'not made yet':
+                    inc.files[f] = say
+                elif finished and not str(cur).startswith(say):
+                    inc.files[f] = '%s; later: %s' % (say, cur)
+            try:
+                inc.write_incident_txt()
+            except OSError:
+                pass
+
+    def _tell_severe(self, inc):
+        """The agent's message about a severe problem (docs/debug-sessions.md "The agent's guess"), after the
+        incident's files and dump: one inbox line of kind severe, which wakes inbox --wait and asks no answer. Past
+        the session's incident cap (20) the agent is not messaged; incident.txt says so. Under it the agent is told
+        even when the dump-size or disk limit left the folder with incident.txt only."""
+        try:
+            limit = inc.n > inc.book.max_incidents
+        except Exception:
+            limit = False
+        if limit:
+            with inc.book.lock:
+                inc.guess_note = 'limit'
+                try:
+                    inc.write_incident_txt()
+                except OSError as e:
+                    _log('severe: %s\\incident.txt not written: %s' % (inc.folder, e))
+            return
+        what = ' '.join(str(inc.text or '').split())
+        if len(what) > SEVERE_TEXT:
+            what = what[:SEVERE_TEXT - 3] + '...'
+        text = 'SEVERE PROBLEM #%d: %s: %s at %s; folder %s; write your guess to guess.md there' % (
+            inc.n, inc.kind, what, inc.game_time or '--:--', inc.path)
+        try:
+            self.inbox.post(text, kind='severe', frame=inc.frame)
+        except Exception as e:
+            _log('severe: the agent was not told about %s: %s: %s' % (inc.folder, type(e).__name__, e))
+
     def _you_say(self, text):
         """The Recorder's line for the agent (the game ended, where the logs are)."""
         self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'you', 'text': text}})
@@ -1743,6 +2225,105 @@ class Daemon(PlayOps):
             return 'the game at its main menu'
         shown = ', '.join('%s=%s' % kv for kv in sorted((overrides or {}).items()))
         return 'a match (autostart%s)' % (': ' + shown if shown else '')
+
+    def _write_installed(self, run):
+        """installed.txt in the session folder, once at its start (docs/debug-sessions.md). A failure is logged."""
+        try:
+            (run / 'installed.txt').write_text(self.installed_text(), encoding='utf-8', newline='\r\n')
+        except Exception as e:
+            _log('installed.txt not written: %s: %s' % (type(e).__name__, e))
+
+    def installed_text(self):
+        """installed.txt's text (installed.py): the plugins (loaded or not), the game's own mod list (read from
+        the running game, agent.js modlist), mod-status.txt, the Workshop items on disk, the exe, the versions and
+        Steam. Reads files and game memory only; never raises (a part that cannot be read says so)."""
+        import game as game_mod
+        import gamefind
+        import installed
+        from common import GAME
+        g = self.game
+        running = bool(g and g.rpc and g.alive())
+        info = (getattr(g, 'info', None) or {}) if g else {}
+        log = installed.read_loader_log(GAME)
+        try:
+            plugins = installed.plugins(GAME, g.mod_paths() if running else None, log)
+        except Exception as e:
+            _log('installed: plugins not read: %s: %s' % (type(e).__name__, e))
+            plugins = []
+        game_mods, why = None, None
+        if running:
+            try:
+                game_mods = list(g.rpc.modlist(self.sym.addr(installed.MOD_MANAGER),
+                                               installed.modlist_layout(self.types())))
+            except Exception as e:
+                why = 'the read failed: %s: %s' % (type(e).__name__, e)
+        workshop, seen = [], set()
+        for lib in gamefind.steam_libraries():
+            key = os.path.normcase(os.path.normpath(str(lib)))
+            if key not in seen:
+                seen.add(key)
+                workshop += installed.workshop_items(lib)
+        exe = {'variant': info.get('exe_variant'), 'sha256': info.get('exe_sha256'), 'folder': str(GAME)}
+        if not exe['sha256']:
+            try:
+                exe['sha256'], exe['variant'] = game_mod.current_variant()
+            except Exception:
+                pass
+        signed = info.get('steam_signed_in')
+        if running and signed is None:
+            try:
+                signed = g.rpc.status().get('steamInit')
+            except Exception:
+                signed = None
+        return installed.text(plugins=plugins, game_mods=game_mods, mods_why=why,
+                              mod_status=installed.read_mod_status(GAME / 'mods' / 'mod-status.txt'),
+                              workshop=workshop, exe=exe, versions=installed.versions(GAME, VERSION, log),
+                              steam={'on': bool(info['steam']) if 'steam' in info else None, 'signed_in': signed})
+
+    def match_text(self):
+        """match.txt's text (matchinfo.py): the type of game, every setup option and each player with who controls
+        it, read from the running game once: its status (the setup's option bytes), the Players strip's readers
+        (play.shared_view in multiplayer, so nothing hidden is read) and the setup's teams. Reads only. Never
+        raises: what cannot be read gives the line 'match details not read: <reason>'."""
+        import gamekind
+        import matchinfo
+        g = self.game
+        try:
+            if not g or not g.rpc or not g.alive():
+                return matchinfo.failure('no game is running')
+            st = g.rpc.status() or {}
+            if not st.get('playing'):
+                return matchinfo.failure('no match is playing (the game is at its menus)')
+            kind = gamekind.describe(st, online=self.online, quick=(self.last_start or {}).get('quick'))
+            from common import USER_DIR
+            ap = USER_DIR / 'autostart.ini'
+            data = ap.read_bytes() if ap.exists() else b''
+            options = matchinfo.setup_options(st.get('opts') or [], AUTOSTART_KEYS,
+                                              gamekind.option_lists(data, keys=AUTOSTART_KEYS), STORED_PLUS)
+            online = bool(self.online or (kind or {}).get('where') == 'online')
+            shared = bool(st.get('mp') or online)
+            # multiplayer: reads only, no game call (the income terms only when already read: play._income_terms)
+            rows = self.players(g, shared=shared, calls=not shared)
+            players = matchinfo.player_rows(rows, self._match_teams(g), player=self.player,
+                                            difficulty=options.get(matchinfo.LABELS['difficulties']))
+            return matchinfo.text(kind, options, players, online=online)
+        except Exception as e:
+            return matchinfo.failure('%s: %s' % (type(e).__name__, e))
+
+    @staticmethod
+    def _match_teams(g):
+        """{leader: Player::team} from the setup's rows (GameInfo::player[]: flags bit 0 a seat in use, 0x50 not
+        a player; Player::who the leader), as play._player_name finds a leader's row."""
+        from paths import evaluate
+        from play import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
+        raw = g.read(evaluate(g.ctx(), GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
+        out = {}
+        for n in range(8):
+            o = n * PLAYER_BYTES
+            flags = struct.unpack_from('<H', raw, o + PLAYER_FLAGS)[0]
+            if flags & 1 and not flags & 0x50:
+                out.setdefault(raw[o + PLAYER_WHO], raw[o + PLAYER_TEAM])
+        return out
 
     def _you_status_line(self):
         """The Recorder's status line, every 60 s of game time: the person's stock, income per minute, population,

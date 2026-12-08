@@ -125,7 +125,8 @@ _ROWS = (
                                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class',
                                     'chat', 'notices', 'group',       # group: names for your own ids     # chat: Wire the command, LMH the keys (op_chat)
-                                    'menu', 'mark')),                 # menu: the Main Menu start; mark: a You game's mark
+                                    'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
+                                    'debug_status')),                 # the window's debug status (no game call)
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'refused', 'refused')
@@ -202,7 +203,8 @@ YOU_ALLOWED = frozenset((
     # the documentation
     'atlas', 'sym', 'members', 'find_class',
     # the session
-    'status', 'wait', 'view', 'agent_event', 'mark'))
+    # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
+    'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status'))
 
 
 def you_refusal(op, args=None):
@@ -216,6 +218,21 @@ def you_refusal(op, args=None):
         return None
     return ('refused: the person is playing this game (You play): %s is not for the agent while they play (reads, '
             'talk and the documentation stay open; act only if they ask, and then only by reading)' % op.replace('_', '-'))
+
+
+# The multiplayer debug mode (docs/debug-sessions.md): on by itself while a multiplayer match plays. What the debug
+# sessions add only reads then; their one game call left is the message log line (dbgline: MessageWin::
+# add_simple_message, drawn on this machine only, nothing sent). Fail closed: any other call or write is refused.
+MP_DEBUG_CALLS = frozenset({'dbgline'})
+
+
+def debug_call_refusal(mode, op):
+    """None when the debug sessions' code may make the game call or write op in debug mode mode ('single' or
+    'multiplayer'), else the line that refuses it."""
+    if mode != 'multiplayer' or op in MP_DEBUG_CALLS:
+        return None
+    return ('refused by the multiplayer debug mode: %s calls or writes the game, and while a multiplayer match plays '
+            'the debugger only reads (the message log line is its one call)' % op)
 
 
 # a Main Menu start for the agent: the Play switch stays on Play-by-LMH at the menus

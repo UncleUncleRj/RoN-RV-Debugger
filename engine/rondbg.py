@@ -123,6 +123,17 @@ def _you_flags(a, extra=''):
                    'and screenshots stay)')
 
 
+def _steam_flags(a):
+    a.add_argument('--no-steam', action='store_true', help='keep Steam out (SteamAPI_Init returns 0; no mod loads); '
+                   'by default every start lets it run, and an online start always does')
+    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)     # the default now; old commands work
+
+
+def _steam_args(ns):
+    """--no-steam -> {'steam': False}; nothing otherwise (the engine's default: Steam on)."""
+    return {'steam': False} if ns.no_steam else {}
+
+
 def _you_args(ns):
     """--you / --no-recording -> the request's player and recording."""
     return {'player': 'you' if ns.you else 'agent', 'recording': not ns.no_recording}
@@ -139,7 +150,7 @@ def build_parser():
     a.add_argument('--solo', action='store_true', help='a match with no opponent: you alone (implies --autostart)')
     a.add_argument('--set', action='append', metavar='KEY=VALUE', help='autostart option override (repeatable)')
     a.add_argument('--switch', action='append', metavar='WORD', help='command-line word for the game (repeatable)')
-    a.add_argument('--steam', action='store_true', help='let SteamAPI_Init run (default: kept out)')
+    _steam_flags(a)
     a.add_argument('--loud', action='store_true', help='no quiet settings: own window mode, sound, focus')
     a.add_argument('--logs', action='store_true', help='rise.ini AllowLogs=1; copy Logs\\ into the run folder')
     a.add_argument('--reveal', action='store_true', help='rise2.ini StartReveal=1')
@@ -175,11 +186,13 @@ def build_parser():
                        'through the menus, up to the strategic map')
     a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
     _you_flags(a, ' (the game opens at the campaign screen; --nation does not apply)')
+    _steam_flags(a)
     a = sub.add_parser('menu', help='close any game, start the game at its main menu (Start the Game (Main Menu)): '
                        'for the agent on Play-by-LMH, locked until a battle starts')
     _you_flags(a)
-    sub.add_parser('mark', help="mark this moment of the person's own game (You play): a screenshot with the frames "
-                   'before it and a line in its timeline')
+    _steam_flags(a)
+    sub.add_parser('mark', help='mark this moment of the running game (every start is recorded): a screenshot with '
+                   'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
@@ -409,7 +422,7 @@ def to_request(ns):
     c = ns.cmd
     timeout = 60
     if c == 'start':
-        args = {'autostart': ns.autostart, 'set': ns.set, 'switches': ns.switch, 'steam': ns.steam,
+        args = {'autostart': ns.autostart, 'set': ns.set, 'switches': ns.switch, 'steam': not ns.no_steam,
                 'loud': ns.loud, 'logs': ns.logs, 'reveal': ns.reveal, 'deadline': ns.deadline,
                 'trace': ns.trace, 'n': ns.n, 'unpause': ns.unpause, 'loads': ns.loads,
                 'headless': not ns.visible, 'draw': not ns.no_draw, 'activation': ns.activation,
@@ -483,10 +496,10 @@ def to_request(ns):
         return 'order', args, timeout
     if c == 'ctw':
         if ns.you:
-            return 'ctw', _you_args(ns), 400
-        return 'ctw', {'nation': ns.nation}, 400
+            return 'ctw', dict(_you_args(ns), **_steam_args(ns)), 400
+        return 'ctw', dict({'nation': ns.nation}, **_steam_args(ns)), 400
     if c == 'menu':
-        return 'menu', _you_args(ns) if ns.you else {}, 30 * 8 + 180
+        return 'menu', dict(_you_args(ns) if ns.you else {}, **_steam_args(ns)), 30 * 8 + 180
     if c == 'mark':
         return 'mark', {}, timeout
     if c == 'step':

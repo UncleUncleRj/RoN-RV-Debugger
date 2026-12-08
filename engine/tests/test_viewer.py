@@ -209,9 +209,12 @@ class FakeDaemon:
         self.sight = mode
         return {'sight': mode, 'name': {'insight': 'In sight', 'engine': 'Engine'}[mode]}
 
-    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True):
+    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True, steam=True,
+                      game_lines=True):
         self.pressed = (which, nation, setup)
         self.who = (player, recording)
+        self.steam = steam
+        self.game_lines = game_lines
         return {'started': which}
 
     def handle(self, req):
@@ -325,6 +328,8 @@ class ServerTest(unittest.TestCase):
         code, body = self.post('/api/mark', {})
         self.assertEqual((code, body), (200, {'mark': 'button', 'lines': ['marked (Mark now)']}))
         self.assertEqual(self.v.daemon.handled, {'op': 'mark', 'args': {'_source': 'viewer'}})
+        self.post('/api/mark', {'severe': True})            # Severe mark (the You card, the debug status)
+        self.assertEqual(self.v.daemon.handled, {'op': 'mark', 'args': {'severe': True, '_source': 'viewer'}})
         code, body = self.post('/api/front', {})
         self.assertEqual((code, body), (200, {'error': 'the game has no visible window'}))
         self.assertEqual(self.v.daemon.handled, {'op': 'window', 'args': {'action': 'front', '_source': 'viewer'}})
@@ -340,6 +345,28 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.v.daemon.pressed, ('ctw', None, None))          # the person chooses at the screen
         self.post('/api/ctw', {'nation': 'Greeks'})
         self.assertEqual((self.v.daemon.pressed, self.v.daemon.who), (('ctw', 'Greeks', None), ('agent', True)))
+
+    def test_starts_pass_steam(self):
+        for path in ('/api/battle', '/api/quick', '/api/ctw', '/api/menu'):
+            self.post(path, {'setup': {'players': [{}]}, 'steam': False})
+            self.assertIs(self.v.daemon.steam, False, path)
+            self.post(path, {'setup': {'players': [{}]}})
+            self.assertIs(self.v.daemon.steam, True, path)          # Steam on unless the window says off
+        self.v.daemon.pressed = None
+        code, _body = self.post('/api/menu', {'steam': 'no'})
+        self.assertEqual(code, 400)
+        self.assertIsNone(self.v.daemon.pressed)
+
+    def test_starts_pass_game_lines(self):
+        for path in ('/api/battle', '/api/quick', '/api/ctw', '/api/menu'):
+            self.post(path, {'setup': {'players': [{}]}, 'game_lines': False})
+            self.assertIs(self.v.daemon.game_lines, False, path)
+            self.post(path, {'setup': {'players': [{}]}})
+            self.assertIs(self.v.daemon.game_lines, True, path)     # on unless the window says off
+        self.v.daemon.pressed = None
+        code, _body = self.post('/api/menu', {'game_lines': 'no'})
+        self.assertEqual(code, 400)
+        self.assertIsNone(self.v.daemon.pressed)
 
     def test_bad_player_400(self):
         self.v.daemon.pressed = None

@@ -129,6 +129,8 @@ code, .path { font-family: var(--mono); }
 .btn-danger:hover:not(:disabled) { background: var(--madder-soft); border-color: var(--madder); }
 .btn-danger[data-armed] { background: var(--madder); color: #24100f; border-color: var(--madder); font-weight: 700; }
 .btn-quiet[data-armed] { background: var(--vellum); color: var(--walnut); border-color: var(--vellum); font-weight: 700; }
+.btn-severe::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--madder); }
+.btn-severe:hover:not(:disabled) { border-color: rgb(226 117 113 / 0.6); }
 .btn-small { height: 27px; padding: 0 10px; font-size: 13.5px; }
 .btn-link { background: transparent; border-color: transparent; color: var(--vellum-2); padding: 0 6px; }
 .btn-link:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--vellum);
@@ -296,7 +298,7 @@ code, .path { font-family: var(--mono); }
 .exe[data-kind="small"] .exe-mem { background: var(--honey-soft); color: var(--honey); }
 /* what kind of game: where it is played (a chip) and which match, with a battle's style, rules and map */
 .kind {
-  display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 62ch;
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 34ch;
   height: 24px; padding: 0 10px 0 3px; border-radius: 12px; border: 1px solid var(--rule);
   font-size: 14px; white-space: nowrap;
 }
@@ -344,6 +346,45 @@ code, .path { font-family: var(--mono); }
 .mp-ver { font-size: 13px; color: var(--verdigris); white-space: nowrap; }
 .mp-by, .mp-file { margin: 1px 0 0; font-size: 13px; color: var(--vellum-3); overflow-wrap: anywhere; }
 .mp-desc { margin: 3px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--vellum-2); }
+/* the debug session: one pill like the plugins' (the counts; the mode chip only in multiplayer, as the kind of
+   game already says Single player), opening a card with the
+   last severe problem and the session's folders. A severe problem not yet looked at fills its count in madder: the
+   window's only sign that an incident was saved (no toast). Multiplayer debug inverts the chip and shows the Play
+   switch's lock: the debugger only reads the game there. */
+.dbg { position: relative; display: inline-flex; }
+.dbg[hidden] { display: none; }
+.dbg-sum {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 24px; padding: 0 9px 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 400 14px/1 var(--ui); color: var(--vellum-3); background: transparent; white-space: nowrap; cursor: pointer;
+}
+.dbg-sum:hover { border-color: var(--verdigris); }
+.dbg-sum:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+.dbg-sum[aria-expanded="true"] .mod-chev { rotate: 180deg; }
+.dbg-mode { flex: none; height: 18px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px;
+  border-radius: 9px; font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.dbg[data-mode="single"] .dbg-mode { display: none; }   /* the kind of game says Single player */
+.dbg[data-mode="multiplayer"] .dbg-sum { padding-left: 3px; }
+.dbg-lock { display: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dbg[data-mode="multiplayer"] .dbg-sum { border-color: var(--rule-hi); }
+.dbg[data-mode="multiplayer"] .dbg-mode { color: var(--walnut); background: var(--vellum-2); }
+.dbg[data-mode="multiplayer"] .dbg-lock { display: block; }
+.dbg-n { font-variant-numeric: lining-nums tabular-nums; }
+.dbg-n b { font-weight: 700; color: var(--vellum-2); }
+.dbg-n-severe[data-some], .dbg-n-severe[data-some] b { color: var(--madder); }
+.dbg-n-severe[data-new] { height: 18px; display: inline-flex; align-items: center; gap: 3px; padding: 0 7px;
+  margin: 0 -3px; border-radius: 9px; background: var(--madder); }
+.dbg-n-severe[data-new], .dbg-n-severe[data-new] b { color: #24100f; }
+.dbgpop { width: 380px; left: auto; right: 0; }   /* the pill sits at the row's right: open leftwards */
+.dbg-last { margin: 0 0 10px; padding: 8px 0 8px 10px; border-left: 3px solid var(--madder); }
+.dbg-last[hidden] { display: none; }
+.dbg-last-l { margin: 0; font-size: 13px; color: var(--vellum-3); }
+.dbg-last-text { margin: 2px 0 8px; font-size: 14px; line-height: 1.4; color: var(--vellum); overflow-wrap: anywhere; }
+.dbgpop-none { margin: 0 0 10px; font-size: 13.5px; color: var(--vellum-3); }
+.dbgpop-none[hidden] { display: none; }
+.dbgpop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding-top: 10px; border-top: 1px solid var(--rule-2); }
+.dbgpop-acts .btn[hidden] { display: none; }
 .facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; flex: 1 1 320px; min-width: 0; }
 .fact { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; }
 .fact dt { font-size: 13px; color: var(--vellum-3); white-space: nowrap; }
@@ -1244,6 +1285,7 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   padding: 6px 0; cursor: pointer; }
 .set-check input { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--verdigris); }
 .set-hint { display: block; clear: both; margin: 2px 0 0; font-size: 13.5px; color: var(--vellum-3); }
+.set-lede { margin: 0 0 6px; }
 .set-act { margin: 6px 0 4px; }
 .set-buttons { clear: both; margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .set-row .seg { justify-self: start; }

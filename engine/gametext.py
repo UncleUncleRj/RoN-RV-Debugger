@@ -49,6 +49,26 @@ AUDIENCE_WORDS = {'all': 'everyone', 'allies': 'your allies', 'enemies': 'your e
 CHAT_PREFIXES = '*!;:@/'        # a first character the game reads as the audience or a chat command
 
 NOTICE_KINDS = ('feedback', 'log', 'instructions', 'scenario', 'notice', 'setup')
+
+# The debugger's own lines in the message log (docs/debug-sessions.md "Errors on screen"; agent.js dbgline):
+# MessageWin::add_simple_message(String const &, int duration, int ping) on the message window object itself, as
+# LeaderOut::display_chat adds a chat line. It calls add_message(text, x -1, y -1, ping, RED, -1, ..., duration,
+# no bubble): no minimap event (x < 0), the entry's colour the window's current one (light grey after every add),
+# shown for duration: below -1 that is (1 - duration) / 2 times the profile's message length (PlayerPrefs::
+# message_length) x 45 graphic ticks, so -3 is twice the default, as a chat line (display_chat passes -3). Nothing in
+# it reaches the network or the sync checksums (CheckSums::check_message_win is empty and never called).
+LINE_SYMBOLS = {
+    'fn': '?add_simple_message@MessageWin@@QAEXABVString@@HH@Z',
+    'msgwin': '?message_win@@3VMessageWin@@A',          # the object (MiscAccess::message_win refers to it)
+    'string_wctor': SYMBOLS['string_wctor'],
+    'string_default': SYMBOLS['string_default'],
+    'string_dup': SYMBOLS['string_dup'],                # an owned copy: add_message's String::operator= shares an
+                                                        # owned text by its count, but keeps a borrowed one's pointer
+    'string_dtor': '??1String@@QAE@XZ',
+}
+LINE_DURATION = -3
+LINE_PING = 0
+LINE_PREFIX = '[Debugger]'      # youplay.LINE_PREFIX: our lines, never handed to the agent as notices
 WINDOW_S = 30.0
 
 
@@ -69,7 +89,7 @@ class Notices:
 
     def add(self, kind, text, frame=None, now=None):
         text = clean(text)
-        if not text:
+        if not text or is_ours(text):
             return None
         now = time.time() if now is None else now
         with self.lock:
@@ -101,6 +121,18 @@ class Notices:
     def clear(self):
         with self.lock:
             self.items = []
+
+
+def is_ours(text):
+    """A line the debugger put in the message log itself (dbgline): not a game notice."""
+    return clean(text).startswith(LINE_PREFIX)
+
+
+def line_config(sym):
+    """agent.js dbgline's configuration: the addresses by map name, the tell flag, duration and ping."""
+    cfg = {k: sym.addr(v) for k, v in LINE_SYMBOLS.items()}
+    cfg.update({'tell': MSGWIN_TELL, 'duration': LINE_DURATION, 'ping': LINE_PING})
+    return cfg
 
 
 def notice_lines(entries):

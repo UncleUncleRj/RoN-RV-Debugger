@@ -12,6 +12,7 @@
 // plays a game themselves the You card in the picture's place (no picture or sound stream), the host's mark key,
 // and the agent's switches at rest; a Main Menu start for the agent locks Play on LMH until a battle starts.
 import {prefs, request, why} from './api.js';
+import {severeKeyFor} from './settings.js';
 
 export function startViewer(host) {
   const FPS = 15;               // game frames per second of game time
@@ -50,14 +51,19 @@ export function startViewer(host) {
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
-    battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
+    battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), battleRecLegend: $('battleRecLegend'),
+    battleRecNote: $('battleRecNote'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
     ctwYou: $('ctwYou'),
     youCard: $('youCard'), youRec: $('youRec'), youRecText: $('youRecText'), youTitle: $('youTitle'), youSub: $('youSub'),
     youLines: $('youLines'), youWarnings: $('youWarnings'), youWarnBox: $('youWarnBox'), youShots: $('youShots'),
     youLast: $('youLast'), youLastText: $('youLastText'), youKey: $('youKey'), youKeyName: $('youKeyName'),
     youPlayActs: $('youPlayActs'), youEndActs: $('youEndActs'), youFront: $('youFront'), youMark: $('youMark'),
     youEnd: $('youEnd'), youReview: $('youReview'), youOpen: $('youOpen'), youClose: $('youClose'),
-    youRun: $('youRun'), youRunLine: $('youRunLine'),
+    youRun: $('youRun'), youRunLine: $('youRunLine'), youSevere: $('youSevere'), youSevereKeyName: $('youSevereKeyName'),
+    dbg: $('dbg'), dbgBtn: $('dbgBtn'), dbgPop: $('dbgPop'), dbgPopSub: $('dbgPopSub'), dbgNone: $('dbgNone'),
+    dbgMode: $('dbgMode'), dbgModeText: $('dbgModeText'), dbgProblems: $('dbgProblems'),
+    dbgProblemsL: $('dbgProblemsL'), dbgSevere: $('dbgSevere'), dbgSevereBox: $('dbgSevereBox'), dbgLast: $('dbgLast'),
+    dbgLastText: $('dbgLastText'), dbgLastOpen: $('dbgLastOpen'), dbgOpen: $('dbgOpen'), dbgMark: $('dbgMark'),
   };
 
   // ---- state -------------------------------------------------------------------------------------------
@@ -923,7 +929,8 @@ export function startViewer(host) {
     const box = h('div', 'pop-body');
     box.append(h('strong', 'pop-cap', ev.caption ? clip(ev.caption, 120) : 'Pop-up'));
     if (ev.text) box.append(h('p', 'pop-text', clip(ev.text, 600)));
-    box.append(h('p', 'pop-ans', ev.answer ? 'Answered: ' + clip(ev.answer, 80) : 'Not answered'));
+    box.append(h('p', 'pop-ans', ev.shown ? 'Shown in the game' :
+      ev.answer ? 'Answered: ' + clip(ev.answer, 80) : 'Not answered'));
     li.append(when, box);
     el.logs.prepend(li);
     S.popups++;
@@ -964,6 +971,7 @@ export function startViewer(host) {
     }
     renderKind(g ? st.kind : null);
     renderMods(g ? st.mods : null);
+    renderDebug(st && st.debug);
     const f = [];
     let frozen = '';
     if (g) {
@@ -1035,6 +1043,60 @@ export function startViewer(host) {
     setText(el.kindWhat, what);
     el.kind.title = k.where_label + (what ? ', ' + what : '');
   }
+  // the debug status (docs/debug-sessions.md "The window"): the session's mode and counts on one pill, which opens a
+  // card with the last severe problem (Open folder), Open session folder, and Severe mark in the agent's games. No
+  // toast: a severe problem the person has not looked at yet fills its count in madder until the card is opened.
+  const dbgSeen = {folder: '', severe: 0};
+  function renderDebug(d) {
+    const on = !!(d && d.folder);
+    el.dbg.hidden = !on;
+    if (!on) { setDbgPop(false); return; }
+    if (d.folder !== dbgSeen.folder) { dbgSeen.folder = d.folder; dbgSeen.severe = 0; }
+    const mp = d.mode === 'multiplayer';
+    el.dbg.dataset.mode = mp ? 'multiplayer' : 'single';
+    setText(el.dbgModeText, mp ? 'Multiplayer debug' : '');
+    const problems = isNum(d.problems) ? d.problems : 0, severe = isNum(d.severe) ? d.severe : 0;
+    setText(el.dbgProblems, num(problems));
+    setText(el.dbgProblemsL, problems === 1 ? 'problem' : 'problems');
+    setText(el.dbgSevere, num(severe));
+    if (severe > 0) el.dbgSevereBox.dataset.some = '1'; else delete el.dbgSevereBox.dataset.some;
+    if (!el.dbgPop.hidden) dbgSeen.severe = severe;
+    if (severe > dbgSeen.severe) el.dbgSevereBox.dataset.new = '1'; else delete el.dbgSevereBox.dataset.new;
+    dbgSeen.shown = severe;
+    setText(el.dbgPopSub, mp ? 'Multiplayer debug: the debugger only reads the game, so every player stays in step.'
+      : 'Single player. Every game the debugger starts is recorded, whoever plays.');
+    const last = d.last;
+    el.dbgLast.hidden = !last;
+    el.dbgNone.hidden = !!last;
+    let lastText = '';
+    if (last) {
+      lastText = (last.at ? last.at + ' ' : '') + [last.kind, last.text].filter(Boolean).join(': ');
+      setText(el.dbgLastText, lastText);
+      el.dbgLastOpen.dataset.path = last.folder || '';
+    }
+    el.dbgBtn.title = 'This game\'s debug session: ' + num(problems) + ' ' + (problems === 1 ? 'problem' : 'problems') +
+      ' in its timeline, ' + num(severe) + ' severe, each saved in a folder of its own' +
+      (lastText ? '. Last: ' + lastText : '') + (mp ? '. Multiplayer debug: reads only' : '');
+    el.dbgOpen.dataset.path = d.folder;
+    // Severe mark here in the agent's games; in the person's own game it is on the You card
+    el.dbgMark.hidden = !S.game || !S.status || S.status.player === 'you';
+  }
+  function setDbgPop(open) {
+    if (el.dbgPop.hidden === !open) return;
+    el.dbgPop.hidden = !open;
+    el.dbgBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      dbgSeen.severe = dbgSeen.shown || 0;
+      delete el.dbgSevereBox.dataset.new;
+    }
+  }
+  el.dbgBtn.addEventListener('click', () => setDbgPop(el.dbgPop.hidden));
+  document.addEventListener('pointerdown', (e) => {
+    if (!el.dbgPop.hidden && !el.dbgPop.contains(e.target) && !el.dbgBtn.contains(e.target)) setDbgPop(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.dbgPop.hidden) { setDbgPop(false); el.dbgBtn.focus(); }
+  });
   let modsKey = '';
   function renderMods(m) {
     el.modBtn.hidden = !m;
@@ -1488,8 +1550,9 @@ export function startViewer(host) {
   // While the person plays a game themselves (status.player 'you'), the engine's Recorder card (status.you) shows
   // what is being kept. After the end the card stays with where it all went, until the next game or Back to the
   // viewer; an engine that drops the card at the end leaves the last one we saw, marked as ended.
-  const MARK_DEFAULT = 'Ctrl+Shift+F9';
+  const MARK_DEFAULT = 'Ctrl+Shift+F9', SEVERE_DEFAULT = 'Ctrl+Shift+F10';
   const markKey = () => String(prefs.get('markKey', host.markKeyDefault || MARK_DEFAULT) || MARK_DEFAULT);
+  const severeKey = () => severeKeyFor(markKey(), prefs.get('severeKey', ''), host.severeKeyDefault || SEVERE_DEFAULT);
   const markSound = () => prefs.get('markSound', true) !== false;
   function lastText(last) {
     if (!last) return 'None yet';
@@ -1536,6 +1599,7 @@ export function startViewer(host) {
     setText(el.youLastText, lt);
     el.youLast.title = c.last ? lt : '';
     setText(el.youKeyName, markKey());
+    setText(el.youSevereKeyName, severeKey());
     el.youKey.hidden = ended;
     el.youPlayActs.hidden = ended;
     el.youEndActs.hidden = !ended;
@@ -1543,32 +1607,41 @@ export function startViewer(host) {
     setText(el.youRun, c.run || '');
     if (!was) renderPicState();
   }
-  // the mark key: registered by the host while a game the person plays runs, and given back once it ends
+  // the mark keys (the mark key and the severe mark key): registered by the host while a game the person plays
+  // runs, and given back once it ends. markOn: 'mark|severe' as registered, or null.
   let markOn = null, markBusy = false, markFailed = null;
+  const markWant = () => (youPlays() ? markKey() + '|' + severeKey() : null);
   async function syncMarkKey(force) {
-    const want = youPlays() ? markKey() : null;
+    const want = markWant();
     if (markBusy || (want === markOn && !force)) return;
     markBusy = true;
     try {
       if (markOn && (force || want !== markOn)) {
-        await request('POST', '/host/markkey', {on: false, key: markOn, sound: markSound()}, 8000).catch(() => null);
+        const [k, sk] = markOn.split('|');
+        await request('POST', '/host/markkey', {on: false, key: k, severeKey: sk, sound: markSound()}, 8000).catch(() => null);
         markOn = null;
       }
       if (want) {
-        const r = await request('POST', '/host/markkey', {on: true, key: want, sound: markSound()}, 8000);
-        markOn = want;          // a refused key is not tried again until it changes: Mark now still works
-        if (!r.ok || !r.data || r.data.ok === false || r.data.error) {
+        const [k, sk] = want.split('|');
+        const r = await request('POST', '/host/markkey', {on: true, key: k, severeKey: sk, sound: markSound()}, 8000);
+        markOn = want;          // a refused key is not tried again until it changes: the card's buttons still work
+        const d = r.data || {};
+        if (!r.ok || !r.data || d.ok === false || d.error) {
           markFailed = want;
-          say('The mark key ' + want + ' did not register: ' + (r.data && r.data.error || why(r)) +
+          say('The mark key ' + k + ' did not register: ' + (d.error || why(r)) +
             '. Choose another in Settings; Mark now on the card still works.', 'err');
+        } else if (d.severeError) {
+          markFailed = want;
+          say('The severe mark key ' + sk + ' did not register: ' + d.severeError +
+            ' Choose another in Settings; Severe mark on the card still works.', 'err');
         } else markFailed = null;
       }
     } catch (e) {
       markOn = want;
-      say('The mark key did not register: ' + (e && e.message || e) + '. Mark now on the card still works.', 'err');
+      say('The mark keys did not register: ' + (e && e.message || e) + '. The card\'s Mark now and Severe mark still work.', 'err');
     } finally {
       markBusy = false;
-      if ((youPlays() ? markKey() : null) !== markOn) setTimeout(syncMarkKey, 0);
+      if (markWant() !== markOn) setTimeout(syncMarkKey, 0);
     }
   }
   async function hostPost(path, body) {
@@ -1613,6 +1686,37 @@ export function startViewer(host) {
       el.youMark.disabled = false;
     }
   });
+  // Severe mark (the You card; the debug status in the agent's games): an incident folder with a dump, and the
+  // agent's guess. The answer shows in the status line and the debug status, never as a toast.
+  async function severeMark(btn) {
+    btn.disabled = true;
+    try {
+      const d = await engineJson('api/mark', {severe: true}, 20000);
+      if (d.error) say('Not saved: ' + d.error, 'err');
+      else {
+        const where = (d.lines || []).find((l) => /^saved in /.test(l));
+        say('Severe mark ' + (where || 'saved') + ': a folder with a dump; the agent writes its guess there.', 'ok');
+      }
+    } catch (e) {
+      say('Not saved: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  el.youSevere.addEventListener('click', () => severeMark(el.youSevere));
+  el.dbgMark.addEventListener('click', () => severeMark(el.dbgMark));
+  async function openIn(what, path, label) {
+    if (!path) return;
+    try {
+      await hostPost('/host/open', {what, path});
+      say('Opened the ' + label + ' in Explorer.', 'ok');
+    } catch (e) {
+      el.shotmsg.dataset.kind = 'err';
+      el.shotmsg.replaceChildren('The ' + label + ' did not open (' + (e && e.message || e) + '). It is ', h('code', null, path));
+    }
+  }
+  el.dbgOpen.addEventListener('click', () => openIn('run', el.dbgOpen.dataset.path, 'session folder'));
+  el.dbgLastOpen.addEventListener('click', () => openIn('incident', el.dbgLastOpen.dataset.path, 'problem\'s folder'));
   el.youEnd.addEventListener('click', () => press('end'));
   el.youReview.addEventListener('click', async () => {
     if (isFullscreen()) await toggleFullscreen();       // full screen has no Talk box
@@ -1749,6 +1853,10 @@ export function startViewer(host) {
     if (el.ctwDlg.open) renderCtw();
   }
   const recordingDefault = () => prefs.get('recordingDefault', true) !== false;
+  // Settings' Start with Steam, sent by every start (Restart keeps the start's); the online start always has Steam
+  const steamOn = () => prefs.get('startWithSteam', true) !== false;
+  // Settings' Show errors in the game: the problems' lines in the game's message log (every start sends it)
+  const gameLinesOn = () => prefs.get('gameLines', true) !== false;
   function setNewMenu(open) {
     if (!open) {
       if (el.newMenu.hidden) return;
@@ -1832,8 +1940,9 @@ export function startViewer(host) {
     say(spec.going, 'busy');
     let ok = false;
     try {
-      const body = {player};
-      if (player === 'you') { body.recording = recordingDefault(); await grantFront(); }
+      // every start is recorded as Settings has it, whoever plays (the agent's games too)
+      const body = {player, steam: steamOn(), recording: recordingDefault(), game_lines: gameLinesOn()};
+      if (player === 'you') await grantFront();
       const d = await engineJson(spec.path, body, 15000);
       if (d.error) say(spec.name + ' not started: ' + d.error, 'err');
       else {
@@ -2102,7 +2211,7 @@ export function startViewer(host) {
     else if (t.name === 'agentSight') B.agent.sight = t.value;
     renderAgent();
   });
-  // With You: no Agent group (Play and Sight describe how the agent plays); a Recording switch instead
+  // With You: no Agent group (Play and Sight describe how the agent plays). The Recording switch is there for both
   for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) {
     i.addEventListener('change', () => { B.recording = i.value === 'on'; });
   }
@@ -2116,7 +2225,8 @@ export function startViewer(host) {
       'debugger records the match.' : 'The game’s own setup choices. The agent plays player 1, and the match ' +
       'starts unpaused.');
     el.agentGroup.hidden = you;
-    el.battleRecGroup.hidden = !you;
+    setText(el.battleRecLegend, you ? 'You play' : 'Debug session');
+    el.battleRecNote.hidden = !you;
     for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) i.checked = (i.value === 'on') === B.recording;
     for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) i.checked = i.value === S.who;
     renderPlayers();
@@ -2170,8 +2280,8 @@ export function startViewer(host) {
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
-      const body = {setup, player};
-      if (you) { body.recording = B.recording; await grantFront(); }
+      const body = {setup, player, steam: steamOn(), recording: B.recording, game_lines: gameLinesOn()};
+      if (you) await grantFront();
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
       let d = null;
@@ -2237,8 +2347,10 @@ export function startViewer(host) {
     dlgMsg(el.ctwMsg, 'Starting…');
     const player = S.who, you = player === 'you';
     try {
-      const body = {nation: ctwNation, player};
-      if (you) { body.recording = ctwRecording; await grantFront(); }
+      // the agent's campaign: Recording as Settings has it (the window's switch is the person's)
+      const body = {nation: ctwNation, player, steam: steamOn(), recording: you ? ctwRecording : recordingDefault(),
+                    game_lines: gameLinesOn()};
+      if (you) await grantFront();
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
       let d = null;
@@ -2376,6 +2488,7 @@ export function startViewer(host) {
     getWho: () => S.who,
     setWho: (v) => setWho(v),
     markKey,
+    severeKey,
     markKeyChanged: () => { syncMarkKey(true); renderYou(); },
     setEngine,
     firstStatus,

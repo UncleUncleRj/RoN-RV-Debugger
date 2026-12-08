@@ -80,10 +80,11 @@ def parse_signature(text):
 
 
 class Symbols:
-    def __init__(self, rows, timestamp):
-        # rows: (va, is_func, mangled, short)
+    def __init__(self, rows, timestamp, base=0x400000):
+        # rows: (va, is_func, mangled, short); VAs at the map's preferred load address (base)
         self.rows = sorted(rows)
         self.timestamp = timestamp
+        self.base = base
         self.vas = [r[0] for r in self.rows]
         self.by_mangled = {}
         self.by_short = {}
@@ -97,18 +98,21 @@ class Symbols:
         st = map_path.stat()
         cache = Path(cache_dir) / ('symbols-%d-%d.tsv' % (st.st_size, st.st_mtime_ns))
         if cache.exists():
-            rows, ts = [], 0
+            rows = []
             with open(cache, encoding='latin-1') as f:
-                ts = int(f.readline().split()[1], 16)
-                for line in f:
-                    va, fl, mg, sh = line.rstrip('\n').split('\t')
-                    rows.append((int(va, 16), fl == 'f', mg, sh))
-            return cls(rows, ts)
-        rows, ts = [], 0
+                head = f.readline().split()       # 'timestamp <hex> base <hex>'; older: no base, parsed again
+                if len(head) >= 4 and head[2] == 'base':
+                    for line in f:
+                        va, fl, mg, sh = line.rstrip('\n').split('\t')
+                        rows.append((int(va, 16), fl == 'f', mg, sh))
+                    return cls(rows, int(head[1], 16), int(head[3], 16))
+        rows, ts, base = [], 0, None
         with open(map_path, encoding='latin-1') as f:
             for line in f:
                 if ts == 0 and 'Timestamp is' in line:
                     ts = int(line.split('Timestamp is')[1].split()[0], 16)
+                if base is None and 'Preferred load address is' in line:
+                    base = int(line.split('Preferred load address is')[1].split()[0], 16)
                 m = _LINE.match(line)
                 if not m:
                     continue
@@ -118,12 +122,13 @@ class Symbols:
                 rows.append((va, fn, mg, undecorate(mg)))
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix('.part')
+        base = 0x400000 if base is None else base
         with open(tmp, 'w', encoding='latin-1', newline='\n') as f:
-            f.write('timestamp %x\n' % ts)
+            f.write('timestamp %x base %x\n' % (ts, base))
             for va, fn, mg, sh in rows:
                 f.write('%08x\t%s\t%s\t%s\n' % (va, 'f' if fn else '-', mg, sh.replace('\t', ' ')))
         tmp.replace(cache)
-        return cls(rows, ts)
+        return cls(rows, ts, base)
 
     def candidates(self, name):
         if name in self.by_mangled:
@@ -200,3 +205,18 @@ class Symbols:
             if full.endswith(short):
                 return full[:-len(short)].strip()
         return None
+
+
+COMPANIONS = ('d3dgl', 'xasl', 'dssl', 'CrossplayNetLib', 'wmstubber')   # the DLLs whose maps ship in sbl\
+
+
+def companion_maps(sbl_dir, cache_dir=CACHE_DIR) -> dict:
+    """The companion DLLs' maps in <game>\\sbl\\, keyed by the DLL's lower-case file name ('d3dgl.dll'); a map that is
+    missing or does not load is left out. Each has its own preferred base (Symbols.base): rebase by the loaded base."""
+    out = {}
+    for stem in COMPANIONS:
+        try:
+            out[(stem + '.dll').lower()] = Symbols.load(Path(sbl_dir) / (stem + '.map'), cache_dir)
+        except (OSError, ValueError, IndexError):
+            continue
+    return out

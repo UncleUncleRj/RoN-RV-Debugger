@@ -446,8 +446,20 @@ const CHECKS = {
       expect(await p.eval("document.querySelector('#setRecording').checked && document.querySelector('#setMarkSound').checked"),
         'Recording default and the mark sound are on');
       expect(await p.eval("document.querySelector('#setMarkKey').value") === 'Ctrl+Shift+F9', 'the default mark key');
-      await p.click('#settingsCancel');
+      // Start with Steam: on by default; turned off here, it is kept and every start sends it (the battle below)
+      expect(await p.eval("document.querySelector('#setSteam').checked"), 'Start with Steam on by default');
+      expect((await p.text('#setSteam + span')).includes('Off: no mods load'), 'the Steam note');
+      await p.click('#setSteam');
+      // Show errors in the game: on by default; turned off here, every start sends it (the battle below)
+      expect(await p.eval("document.querySelector('#setGameLines').checked"), 'Show errors in the game on by default');
+      expect((await p.text('#setGameLines + span')).includes('message log'), 'the Show errors note');
+      await p.click('#setGameLines');
+      await p.click('#settingsSave');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.startWithSteam === false,
+        'PUT /host/prefs startWithSteam false');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.gameLines === false,
+        'PUT /host/prefs gameLines false');
     }],
     ['battle with You hides agent options and shows recording; no agent comes with it', async (p, out) => {
       const before = (await p.calls()).length;
@@ -467,7 +479,10 @@ const CHECKS = {
       // Agent in the window brings the Agent group back, and You again hides it
       await p.click('input[name="battleWho"][value="agent"]');
       await p.waitFor("document.querySelector('#agentGroup').checkVisibility() && " +
-        "!document.querySelector('#battleRecGroup').checkVisibility()", 'Agent shows the Agent group');
+        "document.querySelector('#battleRecGroup').checkVisibility() && " +
+        "!document.querySelector('#battleRecNote').checkVisibility()",
+        'Agent shows the Agent group, and Recording without the You note');
+      expect((await p.text('#battleRecLegend')) === 'Debug session', 'the group is the session for the agent');
       expect((await p.text('#plRows tr:first-child .pl-tag')) === 'Agent', 'player 1 is the agent again');
       await p.click('input[name="battleWho"][value="you"]');
       await p.waitFor("document.querySelector('#battleRecGroup').checkVisibility()", 'You shows Recording again');
@@ -476,6 +491,8 @@ const CHECKS = {
       const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
       expect(sent.body.player === 'you' && sent.body.recording === false, 'player you, recording off sent (got ' +
         JSON.stringify({player: sent.body.player, recording: sent.body.recording}) + ')');
+      expect(sent.body.steam === false, 'Start with Steam off in Settings is sent (got ' + sent.body.steam + ')');
+      expect(sent.body.game_lines === false, 'Show errors in the game off is sent (got ' + sent.body.game_lines + ')');
       expect(!sent.body.setup.agent, 'no Agent choices sent for You');
       expect(sent.body.setup.players[0].name === undefined, 'no player 1 name sent for You');
       const calls = (await p.calls()).slice(before);
@@ -544,6 +561,7 @@ const CHECKS = {
         'the picked teams are sent');
       const ag = sent.body.setup.agent || {};
       expect(ag.play === 'lmh' && ag.sight === 'insight', 'the Agent choices are sent (got ' + JSON.stringify(ag) + ')');
+      expect(sent.body.recording === true, 'Recording sent for the agent too (got ' + sent.body.recording + ')');
       await p.waitFor("document.querySelector('#playmode').dataset.mode === 'lmh' && " +
         "document.querySelector('#sightmode').dataset.sight === 'insight'",
         'the toolbar follows the battle\'s Agent choices', 8000);
@@ -603,7 +621,9 @@ const CHECKS = {
       await p.click('#newMenu [data-who="agent"]');
       await p.click('#newMenu [data-new="menu"]');
       const sent = await p.waitCall((c) => c.path === '/api/menu', 'POST /api/menu');
-      expect(sent.body.player === 'agent' && !('recording' in sent.body), 'player agent (got ' + JSON.stringify(sent.body) + ')');
+      // every start is recorded as Settings has it, the agent's too (docs/debug-sessions.md)
+      expect(sent.body.player === 'agent' && sent.body.recording === true,
+        'player agent, Recording sent (got ' + JSON.stringify(sent.body) + ')');
       expect(!(await p.eval("document.querySelector('dialog[open]')")), 'no window opens');
       await p.waitFor("!!document.querySelector('#playmode').dataset.locked", 'Play locked at the menus', 8000);
       expect(await p.eval("document.querySelector('#pmSwitch').disabled && " +
@@ -727,6 +747,51 @@ const CHECKS = {
     }],
   ],
   'playing': [
+    ['the debug status: counts, the last severe problem, its folders, Severe mark in the agent\'s game', async (p, out) => {
+      await p.waitFor("!document.querySelector('#dbg').hidden", 'the debug status shows');
+      const sum = async () => (await p.text('#dbgBtn')).replace(/\s+/g, ' ').trim();
+      expect(await sum() === 'Debug session: 12 problems 1 severe', 'the counts (got "' + await sum() + '")');
+      expect((await p.eval("document.querySelector('#dbg').dataset.mode")) === 'single', 'single player mode');
+      expect(await p.vis('#dbgMode') === 'hidden', 'no mode chip in single player (the kind of game says it)');
+      expect(!!(await p.eval("document.querySelector('#dbgSevereBox').dataset.new")), 'a severe problem not looked at stands out');
+      const oneRow = await p.eval(`(() => { const a = document.querySelector('#state').getBoundingClientRect(),
+        b = document.querySelector('#dbg').getBoundingClientRect(); return Math.abs(a.top - b.top) < 2; })()`);
+      expect(oneRow, 'the debug status keeps the status row to one line at 1600 px');
+      await p.click('#dbgBtn');
+      await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card opens');
+      expect(!(await p.eval("document.querySelector('#dbgSevereBox').dataset.new")), 'looked at: no longer new');
+      expect((await p.text('#dbgLastText')) === '11:02 error: Pathing: no route for unit 412', 'the last severe problem');
+      expect(await p.vis('#dbgMark') === 'visible', 'Severe mark in the agent\'s game');
+      await sleep(250);   // past the card's opening fade
+      await p.shot(join(out, 'playing-1600-debug.png'));
+      await p.click('#dbgLastOpen');
+      await p.waitCall((c) => c.path === '/host/open' && c.body && c.body.what === 'incident' &&
+        /\\incidents\\01-11\.02-error$/.test(c.body.path), 'POST /host/open the incident folder');
+      await p.click('#dbgOpen');
+      await p.waitCall((c) => c.path === '/host/open' && c.body && c.body.what === 'run' &&
+        /\\2026-12-08-\d{3}$/.test(c.body.path), 'POST /host/open the session folder');
+      await p.click('#dbgMark');
+      await p.waitCall((c) => c.path === '/api/mark' && c.body && c.body.severe === true, 'POST /api/mark severe');
+      await p.waitFor("document.querySelector('#dbgSevere').textContent === '2'", 'the severe mark counted');
+      await p.waitFor("document.querySelector('#dbgLastText').textContent.includes('severe mark')", 'the mark is last');
+      expect((await p.text('#shotmsg')).includes('saved in incidents'), 'the status line names its folder');
+      expect(!(await p.eval("!!document.querySelector('.toast')")) && await p.vis('#agentBanner') === 'hidden', 'no toast');
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#dbgPop').hidden", 'Escape closes the card');
+      await p.size(900, 900);
+      await sleep(300);
+      await p.click('#dbgBtn');
+      await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the card at 900 px');
+      await sleep(250);   // past the card's opening fade
+      await p.shot(join(out, 'playing-900-debug.png'));
+      const fits = await p.eval(`(() => { const r = document.querySelector('#dbgPop').getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth + 1; })()`);
+      expect(fits, 'the debug card fits a 900 px window');
+      await p.key('Escape');
+      await p.size(1600, 900);
+      await p.eval("document.querySelector('#shotmsg').textContent = ''");   // the later layout checks measure a bar without it
+      await sleep(300);
+    }],
     ['message states come from talk-state', async (p) => {
       await p.waitFor(`(${said(1)}) === 'Answered'`, '#1 Answered');
       await p.waitFor(`(${said(2)}) === 'Read, no answer yet'`, '#2 Read, no answer yet');
@@ -847,6 +912,20 @@ const CHECKS = {
     }],
   ],
   'online': [
+    ['the debug status says Multiplayer debug', async (p, out) => {
+      await p.waitFor("!document.querySelector('#dbg').hidden", 'the debug status shows');
+      expect((await p.eval("document.querySelector('#dbg').dataset.mode")) === 'multiplayer', 'the multiplayer mode');
+      expect((await p.text('#dbgModeText')) === 'Multiplayer debug', 'the badge names it');
+      expect(await p.vis('#dbgMode .dbg-lock') === 'visible', 'the lock: the debugger only reads');
+      expect((await p.text('#dbgBtn')).replace(/\s+/g, ' ').includes('0 problems 0 severe'), 'no problems yet');
+      await p.click('#dbgBtn');
+      await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card');
+      expect(await p.vis('#dbgLast') === 'hidden' && await p.vis('#dbgNone') === 'visible', 'no severe problem yet');
+      expect((await p.text('#dbgPopSub')).includes('only reads the game'), 'the card says why');
+      await sleep(250);   // past the card's opening fade
+      await p.shot(join(out, 'online-1600-debug.png'));
+      await p.key('Escape');
+    }],
     ['online limits: no Restart, no Start new game, LMH on', async (p) => {
       expect(await p.vis('#restart') === 'hidden', 'Restart game is hidden');
       expect(await p.vis('#newGame') === 'hidden', 'Start new game is hidden');
@@ -916,8 +995,25 @@ const CHECKS = {
     }],
     ['markkey on while you game runs', async (p) => {
       const c = await p.waitCall((x) => x.path === '/host/markkey' && x.body && x.body.on === true, 'POST /host/markkey on');
-      expect(c.body.key === 'Ctrl+Shift+F9' && c.body.sound === true, 'the default chord with its sound (got ' +
-        JSON.stringify(c.body) + ')');
+      expect(c.body.key === 'Ctrl+Shift+F9' && c.body.severeKey === 'Ctrl+Shift+F10' && c.body.sound === true,
+        'the default chords with their sound (got ' + JSON.stringify(c.body) + ')');
+      expect((await p.text('#youSevereKeyName')) === 'Ctrl+Shift+F10', 'the card names the severe mark key');
+      // a 0.4.0 person whose mark key is Ctrl+Shift+F10 keeps it; the severe key's default moves to Ctrl+Shift+F11
+      const got = await p.eval("import('/js/settings.js').then((m) => [m.severeKeyFor('Ctrl+Shift+F10', ''), " +
+        "m.severeKeyFor('Ctrl+Shift+F9', ''), m.severeKeyFor('Ctrl+Shift+F10', 'Ctrl+Alt+F7')].join('|'))");
+      expect(got === 'Ctrl+Shift+F11|Ctrl+Shift+F10|Ctrl+Alt+F7', 'the severe default beside an old mark key (got ' +
+        got + ')');
+    }],
+    ['Severe mark on the You card, not in the debug status', async (p) => {
+      await p.click('#dbgBtn');
+      await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card');
+      expect(await p.vis('#dbgMark') === 'hidden', 'the debug card has no Severe mark in your game');
+      await p.key('Escape');
+      await p.click('#youSevere');
+      await p.waitCall((c) => c.path === '/api/mark' && c.body && c.body.severe === true, 'POST /api/mark severe');
+      await p.waitFor("document.querySelector('#dbgSevere').textContent === '1'", 'the severe mark counted');
+      await p.waitFor("document.querySelector('#youLastText').textContent.includes('severe mark')", 'the card\'s last');
+      expect((await p.text('#shotmsg')).startsWith('Severe mark saved in incidents'), 'the status line');
     }],
     ['Mark now and Bring game to front', async (p, out) => {
       await p.click('#youMark');
@@ -963,6 +1059,28 @@ const CHECKS = {
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.markKey === 'Ctrl+Shift+F8',
         'PUT /host/prefs markKey');
       await p.waitFor("document.querySelector('#youKeyName').textContent === 'Ctrl+Shift+F8'", 'the card names the new key');
+    }],
+    ['the severe mark key in Settings: not the mark key, stored and registered', async (p) => {
+      await p.click('#settingsBtn');
+      await p.waitFor("document.querySelector('#settingsDlg').open", 'the settings window');
+      expect((await p.eval("document.querySelector('#setSevereKey').value")) === 'Ctrl+Shift+F10', 'the default severe key');
+      expect((await p.eval("document.querySelector('#setSevereKey').closest('fieldset').querySelector('legend').textContent"))
+        === 'Debug sessions', 'in the Debug sessions group');
+      expect((await p.eval("['setSteam', 'setGameLines', 'setMarkKey'].every((id) => " +
+        "document.getElementById(id).closest('fieldset') === document.querySelector('#setSevereKey').closest('fieldset'))")),
+        'with Start with Steam, Show errors in the game and the mark key');
+      await p.eval("document.querySelector('#setSevereKey').focus(), true");
+      await p.chord('F8', 2 | 8);                         // the mark key now
+      expect((await p.text('#setSevereHint')).includes('mark key already'), 'the mark key is refused');
+      await p.chord('F11', 2 | 8);
+      expect((await p.eval("document.querySelector('#setSevereKey').value")) === 'Ctrl+Shift+F11', 'the chord captured');
+      await p.click('#settingsSave');
+      await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.severeKey === 'Ctrl+Shift+F11',
+        'PUT /host/prefs severeKey');
+      await p.waitCall((c) => c.path === '/host/markkey' && c.body && c.body.on === true && c.body.severeKey === 'Ctrl+Shift+F11'
+        && c.body.key === 'Ctrl+Shift+F8', 'both keys registered');
+      await p.waitFor("document.querySelector('#youSevereKeyName').textContent === 'Ctrl+Shift+F11'", 'the card names it');
     }],
     ['you card hides after End: the end, Review fills the Talk box, the run folder, the mark key off', async (p, out) => {
       await p.click('#youEnd');

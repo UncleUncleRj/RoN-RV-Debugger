@@ -14,6 +14,7 @@ const st = {
   lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
   hooks: {}, capture: null, odsInW: {},
   frameAddr: null, playingAddr: null, mpAddr: null, mpMask: 0, autoAddr: null, consoleWinPtr: null,
+  steamInit: null,      // what SteamAPI_Init returned (true: Steam running and signed in), null until it has run
 };
 
 function va(x) { return BASE.add(x - IMG); }
@@ -352,14 +353,65 @@ function cloakWindow(h) {
 
 const POPUP_ANSWER = {0: 1, 1: 1, 2: 5, 3: 7, 4: 7, 5: 2, 6: 11};   // OK, OK, IGNORE, NO, NO, CANCEL, CONTINUE
 
+// a message box not shown: answered with the choice that lets the game go on, logged, sent (popup)
 function popup(caption, text, type) {
   const answer = POPUP_ANSWER[type & 0xF] || 1;
-  hl.popups.push({frame: frame(), caption: caption, text: text, answer: answer});
-  if (hl.popups.length > 50) hl.popups.shift();
-  send({type: 'popup', frame: frame(), caption: caption, text: text, answer: answer});
-  send({type: 'log', src: 'P', frame: frame(), text: 'pop-up "' + caption + '": ' + text.replace(/\s+/g, ' ').slice(0, 300) +
-        ' -> answered ' + answer});
+  popupNote(caption, text, answer, false);
   return answer;
+}
+
+function popupNote(caption, text, answer, shown) {
+  hl.popups.push({frame: frame(), caption: caption, text: text, answer: answer, shown: shown});
+  if (hl.popups.length > 50) hl.popups.shift();
+  send({type: 'popup', frame: frame(), caption: caption, text: text, answer: answer, shown: shown});
+  send({type: 'log', src: 'P', frame: frame(), text: 'pop-up "' + caption + '": ' + text.replace(/\s+/g, ' ').slice(0, 300) +
+        (shown ? ' -> shown' : ' -> answered ' + answer)});
+}
+
+// The game's message boxes, every start (docs/debug-sessions.md "No pop-ups during a match"): MessageBoxTimeoutW and
+// MessageBoxIndirectW/A replaced once. While a match plays (or in a headless game, where nobody could see one) the
+// box is not shown: popup() answers it and sends it. At the menus of a visible game it shows as always (the original
+// through a NativeFunction on the target, which bypasses the replacement) and is sent as shown. A severe report's
+// incident is opened by the Error::report hook (youInstall), which runs before the report reaches its box.
+const bx = {on: false, headless: false, n: 0};
+
+function boxHidden() { return bx.headless || playing() !== 0; }
+
+function boxHooks(headless) {
+  if (bx.on) return bx.n;
+  bx.on = true;
+  bx.headless = !!headless;
+  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
+  if (mbt) {
+    const orig = new NativeFunction(mbt, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
+    const cb = new NativeCallback((h, text, caption, type, lang, ms) => {
+      const t = text.isNull() ? '' : text.readUtf16String();
+      const c = caption.isNull() ? '' : caption.readUtf16String();
+      if (boxHidden()) return popup(c, t, type);
+      popupNote(c, t, null, true);
+      return orig(h, text, caption, type, lang, ms);
+    }, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
+    Interceptor.replace(mbt, cb);
+    keep.push(cb);
+    bx.n++;
+  }
+  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    const orig = new NativeFunction(a, 'int', ['pointer'], 'stdcall');
+    const cb = new NativeCallback((pp) => {
+      const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
+      const c = rd(pp.add(12).readPointer());
+      const t = rd(pp.add(8).readPointer());
+      if (boxHidden()) return popup(c, t, pp.add(16).readU32());
+      popupNote(c, t, null, true);
+      return orig(pp);
+    }, 'int', ['pointer'], 'stdcall');
+    Interceptor.replace(a, cb);
+    keep.push(cb);
+    bx.n++;
+  }
+  return bx.n;
 }
 
 function headlessWindowHooks(opts) {
@@ -405,26 +457,7 @@ function headlessWindowHooks(opts) {
     }));
   }
   // message boxes can't be seen in a headless run: log them, answer them, never show them
-  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
-  if (mbt) {
-    const cb = new NativeCallback((h, text, caption, type, lang, ms) => {
-      const t = text.isNull() ? '' : text.readUtf16String();
-      const c = caption.isNull() ? '' : caption.readUtf16String();
-      return popup(c, t, type);
-    }, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
-    Interceptor.replace(mbt, cb);
-    keep.push(cb);
-  }
-  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
-    const a = findExport(['user32.dll'], name);
-    if (!a) continue;
-    const cb = new NativeCallback((pp) => {
-      const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
-      return popup(rd(pp.add(12).readPointer()), rd(pp.add(8).readPointer()), pp.add(16).readU32());
-    }, 'int', ['pointer'], 'stdcall');
-    Interceptor.replace(a, cb);
-    keep.push(cb);
-  }
+  boxHooks(true);
   // hands off the user's devices: nothing in the game may move, confine or synthesise them
   blockCall('ClipCursor', 'int', ['pointer'], 1);
   blockCall('SetCursorPos', 'int', ['int', 'int'], 1);
@@ -712,6 +745,42 @@ function watchHandler(details) {
   return false;
 }
 
+// -- crash: the dump is taken before the game dies (docs/debug-sessions.md "The memory dump") ----------------------
+// kernelbase!UnhandledExceptionFilter runs only for an exception nobody handled (the threads' top-level filter and
+// the CRT's call it), and runs the filter a module set with SetUnhandledExceptionFilter (RON Revived's) from inside
+// it, so onEnter comes first. Frida's single exception handler stays the watchpoints' (watchHandler): it would see
+// handled exceptions too. onEnter tells the engine (crash-filter) and waits for its reply, a message type of its own
+// per id ('crash-dumped-<id>', game.py crash_reply): Frida hands a message to the oldest waiting recv of its type, so
+// with one shared type two threads crashing at once could take each other's reply and one would wait forever.
+// recv().wait() releases the JS lock, so the engine's RPCs (threads()) run meanwhile; the engine always answers
+// (within 10 s, whatever happened). Then the game's own path goes on (RON Revived's filter, the game's end).
+const cr = {on: false, seq: 0, error: null, caught: 0};
+
+function crashCatch() {
+  if (cr.on) return;
+  const a = findExport(['kernelbase.dll', 'kernel32.dll'], 'UnhandledExceptionFilter');
+  if (!a) { cr.error = 'UnhandledExceptionFilter not found'; return; }
+  keep.push(Interceptor.attach(a, {
+    onEnter(args) {
+      const ptrs = args[0];
+      let code = null, address = null;
+      try {
+        const rec = ptrs.readPointer();                         // EXCEPTION_POINTERS.ExceptionRecord
+        code = rec.readU32();                                   // ExceptionCode
+        address = rec.add(12).readPointer().toUInt32();         // ExceptionAddress
+      } catch (e) { /* unreadable: the engine reads what it can */ }
+      const id = ++cr.seq;
+      cr.caught++;
+      send({type: 'crash-filter', id: id, code: code, address: address, threadId: this.threadId,
+            ptrs: ptrs.toUInt32(), frame: frame()});
+      try {
+        recv('crash-dumped-' + id, () => {}).wait();
+      } catch (e) { /* the script is unloading (the engine went away): the game goes on */ }
+    },
+  }));
+  cr.on = true;
+}
+
 function mainThread() {
   if (st.mainTid === null) throw new Error('the main thread is not known yet (the pump has not run)');
   const t = Process.enumerateThreads().find((x) => x.id === st.mainTid);
@@ -804,15 +873,49 @@ function teamsArm(opts) {
 // messages for the Recorder. The one write: the profile's "Record games" bit (PlayerProfile::prefs, cfg.prefs, bit
 // cfg.recordBit), set in memory only at Game::run's test of it (cfg.recordTest, before the recording check;
 // LoadGame::load_game's own test runs inside the same window) and put back at the first Game::loop after it, so the
-// profile file never sees it. Nothing is forced, and no command is sent, while a multiplayer match runs.
+// profile file never sees it. Nothing is forced while a multiplayer match runs (the multiplayer debug mode: reads
+// only, every player's commands logged).
 const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null, lastModal: null,
-             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, errs: {}};
+             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, lastWait: null, errs: {},
+             stacked: new Set()};
 const YOU_CMD_MAX = 64;               // bytes of a command sent
 const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
 // the interface's own commands, never sent on (commands.py SILENT, a test keeps the two equal): process_camera every
 // frame, process_player_speed every 8 frames
 const YOU_SILENT = [0x48, 0x4F];
 const YOU_ERR_PER_S = 5;              // the same error report at most this often a second (the rest counted)
+const YOU_STACK_MAX = 48;             // frames of a severe report's stack
+const YOU_STACKS = 200;               // distinct severe reports a session takes a stack for (20 incidents at most)
+
+// whether this severe report gets its stack: once per distinct report per session (its level, its call site and its
+// text without numbers, as the incident's identity strips them), the first time only; later repeats send none
+// (Book.open counts them into the first incident, which has its stack already)
+function youWantsStack(level, caller, text) {
+  if (level < 2) return false;
+  const k = level + '|' + caller + '|' + String(text).replace(/\d+/g, '');
+  if (you.stacked.has(k) || you.stacked.size >= YOU_STACKS) return false;
+  you.stacked.add(k);
+  return true;
+}
+
+// a severe report's own stack (docs/debug-sessions.md "The memory dump"): taken in the Error::report hook, on the
+// reporting thread, before the report reaches its box (answered during a match) and the thread moves on; the
+// incident's dump.txt shows it first. Read only, no hold: the registers and an accurate backtrace (fuzzy when that
+// fails), the first frame the report's own entry.
+function youReportStack(ctx) {
+  const regs = {};
+  for (const r of ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'eip', 'esp', 'ebp']) {
+    try { regs[r] = ctx[r].toUInt32(); } catch (e) { /* not in this context */ }
+  }
+  let bt = [];
+  try {
+    bt = Thread.backtrace(ctx, {backtracer: Backtracer.ACCURATE, limit: YOU_STACK_MAX - 1});
+  } catch (e) {
+    try { bt = Thread.backtrace(ctx, {backtracer: Backtracer.FUZZY, limit: YOU_STACK_MAX - 1}); } catch (e2) { bt = []; }
+  }
+  const stack = (regs.eip !== undefined ? [regs.eip] : []).concat(bt.map((a) => a.toUInt32())).slice(0, YOU_STACK_MAX);
+  return {stack: stack, regs: regs, threadId: Process.getCurrentThreadId()};
+}
 
 function youSend(m) { m.type = 'you'; if (m.frame === undefined) m.frame = frame(); send(m); }
 
@@ -832,10 +935,19 @@ function youType(who, id) {
   }
 }
 
+// the multiplayer debug mode (docs/debug-sessions.md): on while a multiplayer match plays, said once per match
 function youMp() {
   if (!isMp()) return false;
   if (!you.mpSent) { you.mpSent = true; youSend({kind: 'mp', on: true}); }
   return true;
+}
+
+// a multiplayer turn waiting for another player's commands: CommandManager::message_set (cfg.waitFlag), which
+// CommandManager::process_turn sets with the "Waiting on <player>" line after 1 s without the package and clears
+// when the turn runs (Atlas sync.html#turns). Read only.
+function youWaiting() {
+  if (!you.cfg.waitFlag || !isMp()) return false;
+  try { return va(you.cfg.waitFlag).readS32() !== 0; } catch (e) { return false; }
 }
 
 // Game::loop: the match runs, so the forced bit goes back (the profile is never saved with it)
@@ -853,10 +965,14 @@ function youPoll() {
   const m = playing() !== 0;
   if (m !== you.lastMatch) {
     if (you.lastMatch !== null || m) youSend({kind: 'match', on: m});
+    if (!m && you.mpSent) youSend({kind: 'mp', on: false});
     you.lastMatch = m;
     you.mpSent = false;
     if (!m) youLoop();                // a run that never reached Game::loop: the bit back all the same
   }
+  if (m) youMp();                     // the multiplayer debug mode switches on by itself
+  const w = m && youWaiting();
+  if (w !== you.lastWait) { if (you.lastWait !== null || w) youSend({kind: 'waiting', on: w}); you.lastWait = w; }
   const pz = isPaused();
   if (pz !== you.lastPause) { if (you.lastPause !== null) youSend({kind: 'pause', on: pz}); you.lastPause = pz; }
   // a game window open in a match (the in-game menu, a dialog): the match may wait without the pause bit (live
@@ -926,18 +1042,21 @@ function youInstall(c) {
     }));
     out.record = true;
   }
-  // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value
+  // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value.
+  // Read only. A single-player game: this machine's own commands; a multiplayer match (the multiplayer debug mode):
+  // every player's, each with its play and whether it is this machine's
   keep.push(Interceptor.attach(va(c.process), {
     onEnter(args) { this.pkg = this.context.ecx; this.cmd = args[0]; },
     onLeave(rv) {
       try {
-        if (youMp()) return;
+        const mp = youMp();
         const play = this.pkg.add(4).readS32();
-        if (play !== youConsolePlay()) return;          // only the person's own commands
+        const own = play === youConsolePlay();
+        if (!own && !mp) return;                        // only the person's own commands
         const len = rv.toInt32();
         if (len > 0 && YOU_SILENT.indexOf(this.cmd.readU8()) >= 0) return;
         const n = Math.max(0, Math.min(len, YOU_CMD_MAX));
-        const m = {kind: 'cmd', play: play, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
+        const m = {kind: 'cmd', play: play, own: own, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
         if (n >= 3 && this.cmd.readU8() === 0) {        // a group: [00][count][who] + count shorts (0 = the last)
           const count = this.cmd.add(1).readU8();
           const who = this.cmd.add(2).readU8();
@@ -972,6 +1091,7 @@ function youInstall(c) {
         if (!e || now - e.t >= 1000) e = you.errs[key] = {t: now, n: 0, dropped: 0, carry: e ? e.dropped : 0};
         if (++e.n > YOU_ERR_PER_S) { e.dropped++; return; }      // a report in a loop: counted, not sent
         const m = {kind: 'error', level: level, text: text, caller: caller};
+        if (youWantsStack(level, caller, text)) Object.assign(m, youReportStack(this.context));   // once per report
         if (e.n === 1 && e.carry) m.dropped = e.carry;             // the same report left out in the second before
         youSend(m);
       } catch (err) { /* unreadable: skipped */ }
@@ -980,36 +1100,40 @@ function youInstall(c) {
     },
   }));
   out.error = true;
-  // message boxes show as always (an attach, not the headless replacement); caption and text are logged
-  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
-  if (mbt) {
-    keep.push(Interceptor.attach(mbt, {
-      onEnter(args) {
-        try {
-          youSend({kind: 'msgbox', caption: args[2].isNull() ? '' : args[2].readUtf16String(),
-                   text: args[1].isNull() ? '' : args[1].readUtf16String()});
-        } catch (e) { /* unreadable */ }
-      },
-    }));
-    out.msgbox++;
-  }
-  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
-    const a = findExport(['user32.dll'], name);
-    if (!a) continue;
-    keep.push(Interceptor.attach(a, {
-      onEnter(args) {
-        try {
-          const pp = args[0];
-          const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
-          youSend({kind: 'msgbox', caption: rd(pp.add(12).readPointer()), text: rd(pp.add(8).readPointer())});
-        } catch (e) { /* unreadable */ }
-      },
-    }));
-    out.msgbox++;
+  // the message boxes: one replacement for every start (boxHooks; a headless game's is already on)
+  out.msgbox = boxHooks(!!c.headless);
+  return out;
+}
+
+// ---- end of You play
+
+// ---- Mod list: the game's own list of mods (Python: installed.py; docs/debug-sessions.md) -----------------------
+// TheModManager's m_mods, an MSVC std::list<ModPackage *> (_Myhead is the sentinel node; _Next of the last node is
+// _Myhead again). Every offset comes from rise.pdb through installed.modlist_layout (L); read only, never a call.
+function readModList(mgr, L) {
+  const MAX_MODS = 500, MAX_CHARS = 1000;
+  const sky = (s) => {                          // SkyString: m_Data (wchar_t *), m_Length characters
+    const d = s.add(L.strData).readPointer();
+    const n = s.add(L.strLen).readU32();
+    return d.isNull() || !n ? '' : d.readUtf16String(Math.min(n, MAX_CHARS));
+  };
+  const list = mgr.add(L.mods);
+  const head = list.add(L.head).readPointer();
+  const n = Math.min(list.add(L.size).readU32(), MAX_MODS);
+  const out = [];
+  let node = head.add(L.next).readPointer();
+  for (let i = 0; i < n && !node.isNull() && !node.equals(head); i++) {
+    const m = node.add(L.val).readPointer();
+    if (!m.isNull()) {
+      out.push({name: sky(m.add(L.title)), local: m.add(L.storage).readS32() === L.localPoint,
+                workshopId: m.add(L.workshop).readU64().toString(), enabled: m.add(L.enabled).readU8() !== 0,
+                priority: m.add(L.priority).readS32(), path: sky(m.add(L.dir))});
+    }
+    node = node.add(L.next).readPointer();
   }
   return out;
 }
-// ---- end of You play
+// ---- end of Mod list
 
 rpc.exports = {
   early(opts) {
@@ -1017,7 +1141,9 @@ rpc.exports = {
     BASE = exe.base;
     SIZE = exe.size;
     const out = {base: BASE.toString(), size: SIZE, modules: Process.enumerateModules().length,
-                 warmed: false, steamHooked: false, quiet: false};
+                 warmed: false, steamHooked: false, steamWatched: false, quiet: false};
+    crashCatch();               // from the first instruction: a crash while loading is dumped too
+    out.crashCatch = cr.on ? true : cr.error;
     if (opts.warmup) {
       const b = Process.findModuleByName('bcrypt.dll') || Module.load('bcrypt.dll');
       const gen = new NativeFunction(b.getExportByName('BCryptGenRandom'), 'int',
@@ -1031,6 +1157,13 @@ rpc.exports = {
         Interceptor.replace(a, cb);
         keep.push(cb);
         out.steamHooked = true;
+      }
+    } else {
+      // Steam on: SteamAPI_Init runs later in the start, so its answer comes through status (steamInit), not here
+      const a = findExport(['steam_api.dll'], 'SteamAPI_Init');
+      if (a) {
+        keep.push(Interceptor.attach(a, { onLeave(rv) { st.steamInit = (rv.toInt32() & 0xFF) !== 0; } }));
+        out.steamWatched = true;
       }
     }
     if (opts.quiet) {
@@ -1158,7 +1291,7 @@ rpc.exports = {
     // from Game::run during a match, where modal_idle is not called). Nested calls don't re-drain.
     keep.push(Interceptor.attach(va(v.modal_idle), { onEnter() { pump(); } }));
     keep.push(Interceptor.attach(va(v.game_loop), {
-      onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); pump(); },
+      onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); if (dl.q.length) dbglineDrain(); pump(); },
     }));
     // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
     // when neither pump point is being called
@@ -1202,7 +1335,8 @@ rpc.exports = {
         onLeave() { if (wide) delete st.odsInW[this.threadId]; },
       }));
     }
-    const out = {base: BASE.toString(), size: SIZE};
+    crashCatch();               // an attach: from now on
+    const out = {base: BASE.toString(), size: SIZE, crashCatch: cr.on ? true : cr.error};
     if (cfg.you) out.you = youInstall(cfg.you);
     return out;
   },
@@ -1342,7 +1476,7 @@ rpc.exports = {
       speed: st.speedAddr ? st.speedAddr.readS32() : null,      // TurnControl::speed: 0 Very Slow .. 3 Fast
       automation: st.autoAddr ? st.autoAddr.readU8() : null,
       pumpAgeMs: st.lastPump ? Date.now() - st.lastPump : -1, pumpCalls: st.pumpCalls, loopCalls: st.loopCalls,
-      frames: st.frames,
+      frames: st.frames, steamInit: st.steamInit,
       mainTid: st.mainTid, queue: st.queue.length, waits: st.waits.length,
       hooks: Object.keys(st.hooks).filter((k) => !st.hooks[k].done).length,
       mode: hl.on ? (hl.draw ? 'headless' : 'headless-nodraw') : 'visible',
@@ -1356,12 +1490,41 @@ rpc.exports = {
       gameType: st.gameTypeAddr ? st.gameTypeAddr.readS32() : null,
       opts: st.optAddr ? Array.from(new Uint8Array(st.optAddr.readByteArray(OPT_BYTES))) : null,
       events: evStatus(),
+      dbgline: {queued: dl.q.length, posted: dl.posted, dropped: dl.dropped, error: dl.error},
     };
   },
 
   modpaths() {
     // every DLL loaded in the game, by full path: mods.py picks the plugins and the loader out of it
     return Process.enumerateModules().map((m) => m.path);
+  },
+
+  modlist(manager, L) {
+    // the game's mod list (TheModManager at manager, a VA): [{name, local, workshopId, enabled, priority, path}]
+    return readModList(va(manager), L);
+  },
+
+  // An incident's dump (dumptext.py): every thread's registers and fuzzy stack (eip first, then the return
+  // addresses), the game thread marked, and the modules; the RPC's own thread left out (Frida's are cloaked).
+  threads(maxFrames) {
+    const max = maxFrames || 48;
+    const me = Process.getCurrentThreadId();
+    const out = [];
+    for (const t of Process.enumerateThreads()) {
+      if (t.id === me) continue;
+      const c = t.context;
+      const regs = {};
+      for (const r of ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'eip', 'esp', 'ebp']) regs[r] = c[r].toUInt32();
+      let frames = [regs.eip];
+      try {
+        frames = frames.concat(Thread.backtrace(c, {backtracer: Backtracer.FUZZY, limit: max - 1})
+          .map((a) => a.toUInt32()));
+      } catch (e) { /* eip only */ }
+      out.push({id: t.id, main: t.id === st.mainTid, pc: regs.eip, sp: regs.esp, regs: regs, frames: frames});
+    }
+    const modules = Process.enumerateModules().map((m) => ({name: m.name, base: m.base.toUInt32(), size: m.size,
+                                                             path: m.path}));
+    return {threads: out, modules: modules, crash: {on: cr.on, caught: cr.caught, error: cr.error}};
   },
 
   watch(id, addr, len, kind, n) {
@@ -1423,6 +1586,9 @@ rpc.exports = {
 
   // the Game text section (Python: gametext.py): the hooks on, once per game process
   gametextOn(cfg) { return gtOn(cfg); },
+
+  // errors on screen (docs/debug-sessions.md): a line for the game's message log, added at the next Game::loop
+  dbgline(text, cfg) { return dbglineQueue(text, cfg); },
 };
 
 // == tile query (job 'tile', tiles.py) ====================================================================
@@ -2524,3 +2690,55 @@ function chatRun(a) {
   return out;
 }
 // ---- end of Game text
+
+// ---- Errors on screen (Python: daemon._post_line, youplay.LineGate; docs/debug-sessions.md "Errors on screen") ----
+// rpc dbgline(text) queues a line; the game thread adds it at the next Game::loop onEnter (never inside the error's
+// own call): MessageWin::add_simple_message(String const &, int duration, int ping), thiscall on the message window
+// object (cfg.msgwin), as LeaderOut::display_chat adds a chat line (duration -3: twice the profile's message length;
+// ping 0). The text goes in as a String the game owns: a borrowed one (String(wchar_t const *) stores our pointer,
+// +0xA = 1) would be kept as that pointer by the entry's String::operator=, and ours is freed at once; an owned one
+// (dup_string, as the chat job makes it) is shared by its count, so both of ours are closed after the call. Dropped
+// when the window's tell flag (+0x604) is clear (every add tests it), when it waited over DL_MAX_AGE_MS, or past
+// DL_MAX_QUEUE. The line is drawn on this machine only: nothing in it is sent or checksummed.
+const DL_MAX_QUEUE = 10;
+const DL_MAX_AGE_MS = 10000;
+const DL_PER_LOOP = 2;
+const dl = {q: [], cfg: null, posted: 0, dropped: 0, error: null};
+
+function dbglineQueue(text, cfg) {
+  if (cfg) dl.cfg = cfg;
+  dl.q.push({text: String(text || ''), t: Date.now()});
+  while (dl.q.length > DL_MAX_QUEUE) { dl.q.shift(); dl.dropped++; }
+  return {queued: dl.q.length, posted: dl.posted, dropped: dl.dropped, error: dl.error};
+}
+
+function dbglineDrain() {
+  const c = dl.cfg;
+  if (!c) { dl.dropped += dl.q.length; dl.q = []; return; }
+  const win = va(c.msgwin);
+  for (let i = 0; i < DL_PER_LOOP && dl.q.length; i++) {
+    const it = dl.q.shift();
+    if (!it.text || Date.now() - it.t > DL_MAX_AGE_MS) { dl.dropped++; continue; }
+    try {
+      if (win.add(c.tell).readU8() === 0) { dl.dropped++; continue; }
+      const w = Memory.allocUtf16String(it.text);
+      const b = Memory.alloc(0x40);
+      const s = Memory.alloc(0x40);
+      new NativeFunction(va(c.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(b, w);
+      new NativeFunction(va(c.string_default), 'pointer', ['pointer'], 'thiscall')(s);
+      const dtor = new NativeFunction(va(c.string_dtor), 'void', ['pointer'], 'thiscall');
+      try {
+        new NativeFunction(va(c.string_dup), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(b, s, 0, -1);
+        new NativeFunction(va(c.fn), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(win, s, c.duration, c.ping);
+        dl.posted++;
+      } finally {
+        dtor(s);
+        dtor(b);
+      }
+    } catch (e) {
+      dl.dropped++;
+      dl.error = '' + e.message;
+    }
+  }
+}
+// ---- end of Errors on screen

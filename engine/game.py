@@ -44,7 +44,17 @@ YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@P
                                  # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
                                  # forced bit is set: agent.js takes the bit out for the save and puts it back after
 YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
+YOU_WAIT_FLAG = 0x00EA5148       # CommandManager::message_set (+0x151E8 of command_manager, 0x00E8FF60): 1 while a
+                                 # multiplayer turn waits for another player's commands and the game shows "Waiting on
+                                 # <player>" (CommandManager::process_turn sets it after 1 s, 0x0093F744; clears it when
+                                 # the turn runs, 0x0093FB59)
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
+
+
+def crash_reply(id_):
+    """The reply that releases a crash-filter's waiting thread: its own message type per id (agent.js crashCatch
+    waits on recv('crash-dumped-' + id)), so two threads crashing at once never take each other's reply."""
+    return {'type': 'crash-dumped-%s' % id_, 'id': id_}
 
 
 def ini_path(path):
@@ -143,8 +153,9 @@ class Game:
         self.audio_hooks = False
         self.player = 'agent'            # who plays (start's player); 'you': the person (docs/you-play.md)
         self.recording = False
-        self.on_you = None               # the daemon's: a You game's messages for its Recorder (_tell_you)
+        self.on_you = None               # the daemon's: the game's messages for the session's Recorder (_tell_you)
         self.on_end = None               # the daemon's: called once with finalize's why
+        self.on_crash = None             # the daemon's: a crash before the game dies (crash-filter); returns at once
 
     @property
     def types(self):
@@ -165,7 +176,7 @@ class Game:
                'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
                'revivedWinmm': revived_winmm()}
-        if getattr(self, 'player', 'agent') == 'you':
+        if getattr(self, 'owned', False):     # every start is a debug session (docs/debug-sessions.md); not an attach
             cfg['you'] = self.you_cfg()
         return cfg
 
@@ -173,13 +184,19 @@ class Game:
         """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
         wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
         at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
-        hooks, focus, draw gaps, pause, speed and the match."""
+        hooks, focus, draw gaps, pause, speed, the match and a multiplayer turn waiting for another player
+        (waitFlag). Every start has them (docs/debug-sessions.md): player
+        says who plays; headless: the message boxes' one replacement (agent.js boxHooks) is already on, answering
+        every box; in a visible game youInstall puts it on: boxes during a match answered, at the menus shown."""
         from events import OBJECTS_REF
-        return {'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
+        return {'player': getattr(self, 'player', 'agent'),
+                'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
+                'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
                 'process': YOU_PROCESS, 'report': YOU_REPORT,
                 'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
-                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE}
+                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
+                'waitFlag': YOU_WAIT_FLAG}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':
@@ -195,6 +212,19 @@ class Game:
                     cb(ev)
                 except Exception:
                     pass
+            return
+        if ev.get('type') == 'crash-filter':
+            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is Frida's
+            # message thread, which also delivers every RPC reply: on_crash hands the dump to a thread of its own and
+            # returns. Nobody to dump it: the game goes on at once.
+            self._write_event(ev)
+            cb = getattr(self, 'on_crash', None)
+            try:
+                if cb is None:
+                    raise LookupError('no crash handler')
+                cb(ev)
+            except Exception:
+                self.post(crash_reply(ev.get('id')))
             return
         if ev.get('type') == 'you':
             # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring
@@ -218,8 +248,8 @@ class Game:
             self._tell_you(ev)
 
     def _tell_you(self, ev):
-        """on_you (the daemon's, for the Recorder of a You game) gets every 'you' message and the 'log', 'popup' and
-        'detached' events; a failing callback never stops the message flow."""
+        """on_you (the daemon's, for the session's Recorder: every start, whoever plays) gets every 'you' message and
+        the 'log', 'popup' and 'detached' events; a failing callback never stops the message flow."""
         cb = getattr(self, 'on_you', None)
         if cb:
             try:
@@ -260,6 +290,17 @@ class Game:
         self.script.load()
         self.rpc = self.script.exports_sync
 
+    def post(self, msg):
+        """A message to the agent script (its recv); False when there is no script or the post failed."""
+        sc = self.script
+        if sc is None:
+            return False
+        try:
+            sc.post(msg)
+            return True
+        except Exception:
+            return False
+
     # -- lifecycle --------------------------------------------------------------------------------
     def alive(self):
         return winproc.alive(self.pid)
@@ -277,13 +318,15 @@ class Game:
         """player 'you' (docs/you-play.md): the person plays in the game's own window, with their own rise2.ini display
         and sound settings and their own mouse and keyboard; the game's logs are on (rise.ini AllowLogs), and with
         recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; agent.js forces
-        the profile's Record games option in memory only)."""
+        the profile's Record games option in memory only).
+        Every start is a debug session (docs/debug-sessions.md): whoever plays, the logs are on and recording applies
+        (the agent's games too); rise.ini gets back only the start's two keys, as for You."""
         if player not in PLAYERS:
             raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
         self.player = player
-        self.recording = bool(recording) and player == 'you'
+        self.recording = bool(recording)
         you = player == 'you'
-        logs = bool(logs or you)
+        logs = True                         # every start (the logs argument stays for old callers)
         self._early_hooks = early_hooks or []
         self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (agent.js teams)
         self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
@@ -306,12 +349,11 @@ class Game:
             self.owned = True
             self._finalized = False
             self.before = listing(USER_DIR)
-            # the person's own game: what they change in it (options the game writes into rise2.ini and rise.ini)
-            # stays; only what the start wrote is put back: rise2.ini when it writes any (reveal), and in rise.ini
-            # only its two keys
-            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini'] + \
-                (['rise.ini'] if logs and not you else [])
-            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])} if you else None
+            # what the game itself writes during the run (options into rise2.ini and rise.ini) stays; only what the
+            # start wrote is put back: rise2.ini when it writes any (always for the agent, for You only with
+            # reveal), and in rise.ini only its two keys (every start turns the logs on)
+            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini']
+            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])}
             self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
             self.backup.save(names, run=str(self.run), keys=keys)
             self._starting = True
@@ -433,6 +475,14 @@ class Game:
             if outcome == 'ok' and self.headless['on'] and self.headless['draw']:
                 self.info['drawing'] = self._check_drawing()
             self.info['headless'] = self.headless
+            # what SteamAPI_Init returned (agent.js early): None with Steam kept out, or while it has not run yet
+            # (status() fills it in once known)
+            self.info['steam_signed_in'] = None
+            if steam and outcome == 'ok':
+                try:
+                    self._steam_seen(self.rpc.status())
+                except Exception:
+                    pass
             self._save_info()
             if outcome != 'ok':
                 raise RuntimeError('start failed: %s (both attempts; run folder %s)' % (outcome, self.run.name))
@@ -510,10 +560,11 @@ class Game:
             return self.summary()
 
     def _you_close_recording(self):
-        """A You game ending by our hand (End, Restart, a new start): the game finishes its recording first, as at
-        every match end. The window's close does not end a match, so the process is killed and the recording stayed
-        plain and possibly incomplete (live check 2026-12-07). Only while a match plays; never in multiplayer."""
-        if self.player != 'you' or not self.owned or not self.rpc or not self.alive():
+        """A You game, or any recorded game (the Recording switch applies to every start), ending by our hand (End,
+        Restart, a new start): the game finishes its recording first, as at every match end. The window's close does
+        not end a match, so the process is killed and the recording stayed plain and possibly incomplete (live check
+        2026-12-07). Only while a match plays; never in multiplayer."""
+        if not (self.player == 'you' or self.recording) or not self.owned or not self.rpc or not self.alive():
             return None
         try:
             r = self.job('you_record_close', {}, 5000)
@@ -632,6 +683,7 @@ class Game:
         if not self.rpc or not self.alive():
             return None
         s = self.rpc.status()
+        self._steam_seen(s)
         s.update({'pid': self.pid, 'run': self.run.name if self.run else None, 'owned': self.owned,
                   'exe_variant': getattr(self, 'exe_variant', None)})
         w = winproc.main_window(self.pid)
@@ -645,6 +697,14 @@ class Game:
         else:
             s['window'] = None
         return s
+
+    def _steam_seen(self, s):
+        """run.json steam_signed_in: what SteamAPI_Init returned (status steamInit), once it is known."""
+        got = (s or {}).get('steamInit')
+        if got is None or not self.info.get('steam') or self.info.get('steam_signed_in') is not None:
+            return
+        self.info['steam_signed_in'] = bool(got)
+        self._save_info()
 
     def mod_paths(self):
         """The full paths of the DLLs loaded in the game process (mods.py), asked again at most every 10 s."""

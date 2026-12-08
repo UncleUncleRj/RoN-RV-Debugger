@@ -241,10 +241,13 @@ class PlayOps:
 
     def _capture_want(self, r):
         """What the capture DLL is asked for: while a You game's Recorder runs, its ring's rate and quality (the
-        person's frame rate comes first: a viewer stream never raises it); else frames while a viewer stream is
-        open; else nothing."""
+        person's frame rate comes first: a viewer stream never raises it); while an agent game's Recorder runs (every
+        start has one, docs/debug-sessions.md), the higher of the ring's and an open viewer stream's; else frames
+        while a viewer stream is open; else nothing."""
         you = getattr(self, '_you_want', None)
-        if you:
+        if you and getattr(self, 'player', 'agent') != 'you' and self.streams > 0:
+            r.want(True, max(you[0], self.stream_rate), max(you[1], self.stream_quality))
+        elif you:
             r.want(True, you[0], you[1])
         else:
             r.want(self.streams > 0, self.stream_rate, self.stream_quality)
@@ -293,7 +296,8 @@ class PlayOps:
         # nothing, and the slot still holds the picture of the last look, however old (a look once returned
         # frame 5894 at frame 6151, in 0 ms).
         seq0 = r.get('seq')
-        own = self.streams == 0 and not getattr(self, '_you_want', None)    # a You game's ring keeps its own rate
+        # a You game's ring keeps its own rate; an agent game's look sets its own for the moment, as without a ring
+        own = self.streams == 0 and not (getattr(self, '_you_want', None) and getattr(self, 'player', 'agent') == 'you')
         if own:
             r.want(True, self.stream_rate, quality)
         try:
@@ -2378,22 +2382,26 @@ class PlayOps:
         return {'state': state, 'lines': lines}
 
     # -- the players, as the viewer's roster and state show them ------------------------------------
-    def players(self, g, shared=False):
+    def players(self, g, shared=False, calls=True):
         """Every player in the match: name, nation, human, agent or computer, age, score, treasury and income, cities,
         military units and the four Library lines, read from the leader records (Atlas players.html#leaders,
         #encoded) and the setup's player slots (#names). Per-run facts (the military unit types, nation
         names, player names) are read once and kept. shared: only what the game shows every player
-        (shared_view), for a multiplayer game."""
-        rows = self._players(g)
+        (shared_view), for a multiplayer game. calls False: memory reads only, no game call (the income per minute
+        only when its terms were already read; the multiplayer debug mode's match.txt)."""
+        rows = self._players(g, calls)
         return shared_view(rows) if shared else rows
 
-    def _income_terms(self, g):
+    def _income_terms(self, g, ask=True):
         """(GATHER_RATE, {leader: gather handicap}, turbo, speed) for this match, asked once per run (the 'income'
-        job calls LeaderData::get_gather_handicap and Game::is_turbo_resources), or None when they cannot be read."""
+        job calls LeaderData::get_gather_handicap and Game::is_turbo_resources), or None when they cannot be read.
+        ask False: only the terms already read (no game call), else None."""
         key = (g.pid, str(g.run))
         cache = getattr(self, '_income_cache', None)
         if cache and cache[0] == key:
             return cache[1]
+        if not ask:
+            return None
         terms = None
         try:
             live = lambda v: v - 0x400000 + g.base          # noqa: E731
@@ -2410,14 +2418,14 @@ class PlayOps:
             self._income_cache = (key, terms)       # a failed or empty read is asked again next time
         return terms
 
-    def _per_minute(self, g, who, words):
-        terms = self._income_terms(g)
+    def _per_minute(self, g, who, words, calls=True):
+        terms = self._income_terms(g, ask=calls)
         if not terms or who not in terms[1]:
             return None
         rate, hcap, turbo, speed = terms
         return {RES[r]: income_per_minute(words[r], rate, hcap[who], turbo, speed, r) for r in range(6)}
 
-    def _players(self, g):
+    def _players(self, g, calls=True):
         u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
         s32 = lambda x: x - (1 << 32) if x & 0x80000000 else x  # noqa: E731
         live = lambda v: v - 0x400000 + g.base          # noqa: E731
@@ -2458,7 +2466,8 @@ class PlayOps:
                 continue
             treasury = {RES[r]: s32(u32(raw, 4 * r) ^ TREASURY_KEY) for r in range(6)}
             rate = {RES[r]: round(s32(u32(raw, 0x64 + 4 * r) ^ RATE_KEY) / 16) for r in range(6)}
-            per_min = self._per_minute(g, who, [s32(u32(raw, INCOME_OFF + 4 * r) ^ INCOME_KEY) for r in range(6)])
+            per_min = self._per_minute(g, who, [s32(u32(raw, INCOME_OFF + 4 * r) ^ INCOME_KEY) for r in range(6)],
+                                       calls)
             techs = {TECH_LINES[i]: s32(u32(raw, TECH_OFF + 4 * i) ^ TECH_KEY) for i in range(4)}
             military = None
             if mil:

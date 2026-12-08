@@ -164,10 +164,10 @@ the engine routes with canned data.
 | Suite | Command | What |
 |---|---|---|
 | engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
-working counts, merged events, income per minute and `wait seconds` (599 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH) |
+working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
-| host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer |
+| host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
 
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
@@ -258,8 +258,8 @@ Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
   every `PlayerProfile::save`, `0x005D1340`, while forced), every command of the console seat
   (`CommandPackage::process`, `0x0094A700`, on leave: length, bytes, the group's types; camera and player
   speed, `YOU_SILENT` = `commands.SILENT`, are never sent),
-  `Error::report` (`0x00A2E550`; the level is the sixth argument, `args[5]`), message boxes (logged,
-  never answered), and a 100 ms poll for the match, pause, speed, focus and an open game window in a
+  `Error::report` (`0x00A2E550`; the level is the sixth argument, `args[5]`), message boxes (since 0.5.0
+  answered during a match; see Debug sessions below), and a 100 ms poll for the match, pause, speed, focus and an open game window in a
   match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job
   `you_record_close`), as `Game::run` does at every match end: the window's close does not end a match,
   so the game is killed and its replay would stay plain.
@@ -283,6 +283,89 @@ Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
   --you`. `RVDBG_YOU_DEV=1` lifts the You gate for the CLI; never set it in the app. After changing engine
   code, `shutdown` before the next start: any command (`restore` included) starts a daemon on the code
   of that moment.
+
+## Debug sessions: how the pieces fit
+
+Design `docs/debug-sessions.md` (its "As built" section lists where the build differs), plan
+`docs/plans/2026-12-08-debug-sessions.md`.
+
+- **Every start** passes `steam` (default `True`; `--no-steam` in the CLI, `steam` on the MCP start tools,
+  `body.steam` from the window) and `recording`; the online start forces Steam. `agent.js early` watches
+  `SteamAPI_Init`'s return (`steamInit` in `status`), and `run.json` gets `steam_signed_in`. The You hooks
+  install for every player (`cfg.you`), and `_you_begin` starts a `youplay.Recorder(player='agent'|'you')`
+  after every start. The You gate (`you_playing`, `rules.YOU_ALLOWED`) still keys on `player == 'you'`.
+- **New modules:**
+
+| Module | What |
+|---|---|
+| `engine/incident.py` | `KINDS`, `key()` (kind, text without digits, where), `Book` (new or repeat, the caps: 20 incidents, 500 MB of dumps, 2 GB free), `Incident` (`files` states, `incident.txt` rewritten on each change, `report_stack`, the guess line) |
+| `engine/installed.py` | `installed.txt`: `read_mod_status` (UTF-16 `mods\mod-status.txt`), `workshop_items` (Steam's `workshop\content\287450\`), `plugins` (each DLL, `load-order.txt` place, loaded or why not, from the loader's log), `versions`, `text`, `modlist_layout` (the `ModManager` / `ModPackage` offsets from `rise.pdb`) |
+| `engine/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
+| `engine/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
+| `engine/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
+
+- **Severe path.** The Recorder's `_severe()` opens the incident (`Book.open`), writes the `severe` line
+  and the shot, then on its worker thread: the `[Debugger]` line (`post_line`), RON Revived's crash files,
+  `match.txt` (`Daemon.match_text`), `installed.txt` (`Daemon.installed_text`, which reads the game's mod
+  list through rpc `modlist` at `TheModManager` `0x00ED6760`), `match-log.txt`, then
+  `Daemon._on_severe` -> `_dump` (rpc `threads()` within 2 s, else threads read from outside) ->
+  `_tell_severe` (the `severe` inbox kind in `talk.py`; not sent past the cap). Callbacks never run on
+  Frida's message thread or under the Recorder's lock.
+- **The crash catch.** `agent.js crashCatch()` hooks `kernelbase!UnhandledExceptionFilter` and sends
+  `crash-filter`; the faulting thread waits on `recv('crash-dumped-<id>')`, a type of its own per id
+  (`game.crash_reply`), so concurrent crashes never take each other's reply. `Game._on_message`
+  routes it to `Daemon._on_crash_filter`, which returns at once; a worker dumps, and a 10 s timer
+  (`CRASH_REPLY_S`) releases the thread if the dump is late. The `detached` that follows counts into the
+  same incident. Before the Recorder exists, `_crash_incident` opens the incident in the session's Book
+  (`Daemon._session_book`, marked `early`); `_you_begin` makes the Recorder with that Book and calls
+  `Recorder.adopt_early`. RON Revived's crash files within `REVIVED_JOIN_S` (60 s) of a crash incident are
+  copied into its `revived-crash\`; `Recorder.finish` checks the crash folder once more.
+- **Past the cap.** `Book.open` sets `inc.capped` (`may_dump`'s reason) on an incident opened past a cap:
+  `incident.txt` only. `Recorder._severe` then takes no shot and `_incident_files` reads nothing;
+  `Daemon._dump` returns at once (no `threads()`); `_tell_severe` keys on `inc.n` against `max_incidents`.
+- **The stack at a report.** `youReportStack(ctx)` in the `Error::report` hook (level >= 2, once per distinct
+  report per session: `youWantsStack`, a set of level, call site and text without numbers, at most
+  `YOU_STACKS`) sends the registers and an ACCURATE backtrace; it lands in `inc.report_stack` and
+  `dump.txt`'s first section.
+- **Freeze and multiplayer.** The freeze rule needs a drawn match, the window active, no pause, no game
+  window and not waiting; `youWaiting()` reads `CommandManager::message_set` (`0x00EA5148`, cfg
+  `waitFlag`) in multiplayer. `Daemon.debug_mode()` gives `single` or `multiplayer`; in `multiplayer`
+  `rules.debug_call_refusal` allows only `dbgline` (`MP_DEBUG_CALLS`) through `Daemon._plan_call`. Every
+  player's commands are logged there (`CommandPackage::process` only reads).
+- **Message-log lines.** `youplay.LineGate` (same text once per 30 s, any line once per 2 s, the rest
+  folded into `(+N more, see the timeline)`, 120 characters) -> `Daemon._post_line` -> rpc `dbgline`
+  (queue only, 10 lines, 10 s) -> `dbglineDrain()` in the `Game::loop` hook: an owned `String`, then
+  `MessageWin::add_simple_message` (`0x007E9A50`, duration `-3`, ping `0`). `gametext.is_ours` keeps our
+  lines out of `GAME NOTICE`s.
+- **Message boxes.** `MessageBoxTimeoutW` and `MessageBoxIndirectW/A` are replaced once (`boxHooks`).
+  `boxHidden()` (headless, or a match playing) answers `POPUP_ANSWER[type & 0xF]`; otherwise the original
+  runs through a `NativeFunction` and the `popup` event says `shown`.
+- **The window.** `debug_status` (op and viewer snapshot `debug`), `/api/mark` `{"severe": true}`,
+  `MarkKeyService`'s second hot key (`0x5253`), `/host/open` `what: "incident"` (`IncidentFolderProblem`:
+  `<run>\incidents\<name>` inside the runs folder, no reparse point).
+- **New tests:** `test_incident`, `test_installed` (fixtures in `engine/tests/fixtures/installed/`, UTF-16,
+  binary to git), `test_matchinfo`, `test_dumptext`, `test_dumpwriter`, `test_crash`, `test_gamelines`;
+  additions in `test_youplay`, `test_you_start`, `test_talk` (the `severe` kind, `debug_status`),
+  `test_modes` (the multiplayer gate), `test_viewer`; host `MarkKeyTests`, `HostApiTests`; `ui-check.mjs`
+  (the debug status, its card, Severe mark, the Debug sessions settings); `tests/agent/test_pack.py` (the
+  `guess.md` write rule, `rules/incident.md`).
+
+### Checking a game.dmp by hand
+
+WinDbg, or `cdbX64.exe -z <incident folder>\game.dmp`:
+
+```
+.sympath <game>\sbl
+.effmach x86
+.reload
+~*k                                  every thread (x86 view)
+.exr 0xRECORD ; .cxr 0xCONTEXT ; k   at a crash: dump.txt's header prints these addresses
+```
+
+In cdb, `.effmach` swallows a following `;`, so put each command on its own line (`-cf file`). Without
+`.effmach x86` the stacks are WOW64's (`wow64cpu!CpupSyscallStub`). `.ecxr` gives the AMD64 copy of the
+registers, right for the code, address and registers, but `k` from it is not the x86 stack: use `.cxr`
+as above. The stack should match `dump.txt`'s faulting thread.
 
 ## Notices
 
