@@ -54,6 +54,8 @@ BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a Ne
                 'battle': 'Start a New Battle', 'quick': 'Random Quick Match', 'menu': 'Start the Game (Main Menu)'}
 PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.md)
 YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample, log tails, status, freeze check)
+YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
+_EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
 
 
 def you_start_text(what, run, recording):
@@ -140,6 +142,10 @@ class Daemon(PlayOps):
         self._you_tick_stop = None  # threading.Event of the Recorder's 1 s tick thread
         self._ev = None             # the agent's event hooks as last set (_events_sync)
         self._ev_lock = threading.Lock()
+        self._ev_drain_lock = threading.Lock()  # one drain of the event ring at a time (`events`, the You tick)
+        self._ev_pending = []       # raw events the You tick drained, waiting for the agent's `events`
+        self._ev_pending_dropped = 0
+        self._ev_pending_rpc = None  # the game process they came from
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
 
     def _recover_settings(self):     # app mode
@@ -1246,6 +1252,56 @@ class Daemon(PlayOps):
             line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
         return line
 
+    def _events_take(self, g):
+        """One drain of the event ring for `events`: first what the You tick drained from this game (it keeps the raw
+        entries for the agent, so neither reader loses any), then the ring. -> events_drain's {'events', 'dropped'}."""
+        with self._ev_drain_lock:
+            got = g.rpc.events_drain() or {}
+            pending, dropped = self._ev_pending, self._ev_pending_dropped
+            if self._ev_pending_rpc is not g.rpc:
+                pending, dropped = [], 0
+            self._ev_pending, self._ev_pending_dropped = [], 0
+        if not pending and not dropped:
+            return got
+        return {'events': pending + list(got.get('events') or []),
+                'dropped': dropped + int(got.get('dropped') or 0)}
+
+    def _you_events(self, rec):
+        """The You tick: drain the event ring and give the Recorder the person's events, as `events` on In sight
+        shows them (theirs and what they saw of the others), one timeline line each. The raw entries wait for the
+        agent's `events` (_events_take). Nothing is drained while the person's player cannot be read yet."""
+        g = self.game
+        rpc = getattr(g, 'rpc', None) if g is not None else None
+        if rpc is None:
+            return 0
+        st = self._events_sync()
+        if not st or not st['on'] or st['rpc'] is not rpc or st['me'] < 0:
+            return 0
+        with self._ev_drain_lock:
+            got = rpc.events_drain() or {}
+            raw = list(got.get('events') or [])
+            dropped = int(got.get('dropped') or 0)
+            if self._ev_pending_rpc is not rpc:
+                self._ev_pending, self._ev_pending_dropped, self._ev_pending_rpc = [], 0, rpc
+            self._ev_pending += raw
+            self._ev_pending_dropped += dropped
+            over = len(self._ev_pending) - YOU_EVENTS_KEEP
+            if over > 0:
+                del self._ev_pending[:over]
+                self._ev_pending_dropped += over
+        if dropped:
+            rec.on_event({'type': 'note', 'text': 'the event ring overflowed: %d events lost' % dropped})
+        if not raw:
+            return 0
+        lines = events.format(raw, st['me'] + 1, 'insight', _TypeNames(self, g))
+        for ln in lines:
+            m = _EVENT_LINE.match(ln)
+            if m:
+                rec.on_event({'type': 'event', 'text': m.group(2), 'frame': int(m.group(1))})
+            else:
+                rec.on_event({'type': 'event', 'text': ln})
+        return len(lines)
+
     def op_events(self, wait=0, max=50, raw=False):
         """What happened in the match, from engine hooks: under attack, unit trained, building finished, research
         done, techs granted (start, bonus and age techs, one line per player and frame), age reached, unit or building
@@ -1273,7 +1329,7 @@ class Daemon(PlayOps):
             if not st or not st['on']:
                 break
             for_engine = st['keep_all']
-            got = g.rpc.events_drain() or {}
+            got = self._events_take(g)
             raw += got.get('events') or []
             if for_engine or (self._ev or {}).get('keep_all'):
                 lost_engine += int(got.get('dropped') or 0)     # never told on In sight: it counts hidden events
@@ -1591,6 +1647,10 @@ class Daemon(PlayOps):
 
     def _you_tick_loop(self, rec, stop):
         while not stop.wait(YOU_TICK_S):
+            try:
+                self._you_events(rec)
+            except Exception as e:      # the game closing under the drain: the tick goes on
+                _log('you: events failed: %s: %s' % (type(e).__name__, e))
             try:
                 rec.tick()
             except Exception as e:      # one failed tick (a game closing under it) never ends the recording

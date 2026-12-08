@@ -209,7 +209,8 @@ class StartGame:
         self.owned = True
         self.stopped = False
         self.on_end = None
-        self.rpc = types.SimpleNamespace(status=lambda: {'playing': playing, 'mp': False, 'frame': 0})
+        self.rpc = types.SimpleNamespace(status=lambda: {'playing': playing, 'mp': False, 'frame': 0},
+                                         events_on=lambda on, cfg=None: {}, events_drain=lambda: {})
 
     def start(self, **kw):
         self.kw = kw
@@ -548,6 +549,58 @@ class WiringTest(unittest.TestCase):
         self.assertNotIn('999', line)                              # the others: shared fields only
         g.rpc = types.SimpleNamespace(status=lambda: {'playing': False})
         self.assertIsNone(d._you_status_line())
+
+
+class YouEventsTest(unittest.TestCase):
+    """The You tick feeds the person's events to the Recorder, and the agent's `events` still gets every entry."""
+    def setUp(self):
+        import events
+        self.ev = events
+        self.d = Daemon(sym=S, types=P)
+        self.batches = [[events.entry('trained', 900, 0, id=5, x=10, y=12, type=7),       # yours
+                         events.entry('trained', 900, 1, id=9, x=40, y=41, type=7)],      # theirs, not seen
+                        [events.entry('died', 960, 0, id=5, x=10, y=12, type=7)]]
+        rpc = types.SimpleNamespace(events_drain=lambda: {'events': self.batches.pop(0) if self.batches else [],
+                                                          'dropped': 0})
+        self.g = types.SimpleNamespace(rpc=rpc)
+        self.d.game = self.g
+        self.st = {'rpc': rpc, 'on': True, 'keep_all': True, 'me': 0, 'asked': 0, 'hooks': [], 'failed': {}}
+        self.d._ev = self.st
+        self.d._events_sync = lambda force=False: self.st
+        self.d.type_name = lambda g, i: 'Hoplite'
+        self.rec = FakeRecorder(Path(tempfile.gettempdir()))
+
+    def test_person_events_reach_the_timeline(self):
+        self.assertEqual(self.d._you_events(self.rec), 1)                # the other player's unseen unit: hidden
+        ev = self.rec.events[0]
+        self.assertEqual((ev['type'], ev['frame']), ('event', 900))
+        self.assertTrue(ev['text'].startswith('unit trained'), ev['text'])
+        self.assertIn('#5', ev['text'])
+        self.assertNotIn('#9', ev['text'])
+
+    def test_the_agent_still_gets_every_entry(self):
+        self.d._you_events(self.rec)
+        got = self.d._events_take(self.g)
+        self.assertEqual([e[3] for e in got['events']], [5, 9, 5])      # what the tick drained first, then the ring
+        self.assertEqual(self.d._events_take(self.g)['events'], [])     # handed out once
+
+    def test_nothing_drained_before_the_player_is_known(self):
+        self.st['me'] = -1
+        self.assertEqual(self.d._you_events(self.rec), 0)
+        self.assertEqual(len(self.batches), 2)
+        self.assertEqual(self.rec.events, [])
+
+    def test_kept_entries_are_capped(self):
+        with mock.patch.object(daemon_mod, 'YOU_EVENTS_KEEP', 1):
+            self.d._you_events(self.rec)
+        got = self.d._events_take(self.g)
+        self.assertEqual(got['dropped'], 1)
+        self.assertEqual([e[3] for e in got['events']], [9, 5])
+
+    def test_a_new_game_drops_the_kept_entries(self):
+        self.d._you_events(self.rec)
+        self.g.rpc = types.SimpleNamespace(events_drain=lambda: {'events': [], 'dropped': 0})
+        self.assertEqual(self.d._events_take(self.g)['events'], [])
 
 
 class CaptureWantTest(unittest.TestCase):
