@@ -4,44 +4,57 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 
 ## Debug sessions (0.5.0, 2026-12-08)
 
-Design `docs/debug-sessions.md` ("As built" for the differences). Engine, host and UI tests pass (engine 805,
-host 269, UI 103); nothing below has been seen live yet.
+Design `docs/debug-sessions.md` ("As built" for the differences). Engine, host and UI tests pass (engine 818,
+host 270, UI 103).
+
+Seen live (2026-12-08, the engine alone, Steam on, RON Revived 2026.12.01 and loader 1.2.0 installed):
+- **Steam:** an agent battle with Steam on (signed in); the headless picture and the capture worked with Steam's
+  overlay; `run.json` has `steam_signed_in: true`; the status says `steam: on (signed in)`.
+- **Session folders:** one per start, each with `timeline.txt`, `installed.txt`, `recording\` and `summary.txt`,
+  whose Incidents list names each folder, its kind, its count and the guess state.
+- **`installed.txt`:** RON Revived listed as loaded with its version, the loader's version, the stock exe's hash,
+  Steam signed in. This PC has no game mods, so the mod lines said none.
+- **`match.txt`:** a Quick Battle's setup (map, size, rules, every option) and both seats (the agent, a computer
+  player and its difficulty). At a crash in the menus: `match details not read: no match is playing`.
+- **Severe mark** (the window's `/api/mark` with `severe`): an incident with `shot.png`, 20 frames before,
+  `match.txt`, `installed.txt`, `match-log.txt`, `dump.txt` (46 threads) and a 1.0 MB `game.dmp`. The agent got
+  `SEVERE PROBLEM #1` with the folder. The message-log line showed with no box, but the game drops the square
+  brackets: it reads `Debugger severe problem saved (mark)`.
+- **Freeze** (the game thread suspended from outside for 7 s): an incident after 5 s, 17 frames before, no shot (as
+  designed), a 1.0 MB dump, and `dump.txt` names the game thread's frames from `rise_z.map` (in `Scene::render`);
+  the timeline's hitch line said 7008 ms.
+- **Crash** (RON Revived's `crash_test=1`, at PLAY): `crash-filter` arrived; the incident has a 1.2 MB `game.dmp`,
+  `dump.txt`'s Exception (a write at `0x10` in `RON Revived+0x1B4EC [plugin]`) and `revived-crash\` with RON
+  Revived's report and `.dmp`; the `detached` counted into the same incident (`seen 2 times`); the thread was
+  released and the game closed by itself.
+- **`game.dmp` in cdbX64** (`cdbX64.exe -z game.dmp`, then `.effmach x86`): it opens and switches to the x86 view.
 
 Not yet seen live:
-- **Steam:** `SteamAPI_Init`'s return read by the hook (1 signed in, 0 with Steam not running), and
-  `steam_signed_in` in `run.json`; an agent battle with Steam on, the hidden picture and the capture working with
-  Steam's overlay.
-- **Agent games recorded:** the headless message-box replacement and the You hooks together in an agent game;
-  the CPU cost of the ring's 4 a second JPEGs when no viewer stream is open.
-- **`installed.txt`:** rpc `modlist()` against the real `TheModManager`; a local and a Workshop mod listed; whether
-  Workshop items arrive too late for the session's copy.
-- **`match.txt`:** the setup and players of a real battle, a CtW battle and an online match (online it makes no
-  game call: income per minute only when the Players strip had read its terms).
-- **Crash** (RON Revived's crash test switch): `crash-filter` arrives; the incident has `game.dmp` (a few MB) and a
-  `dump.txt` whose game thread is named from `rise_z.map`; RON Revived's filter still runs afterwards (its panel,
-  its own `.dmp`, copied as `revived-crash\`); the `detached` only counts into the same incident (`seen 2 times`);
-  how long the game is held (under 1 s); that RON Revived has no vectored handler that ends the process before the
-  filter.
-- **`game.dmp` in WinDbg** with `.sympath <game>\sbl`, `.effmach x86`, `.exr` / `.cxr` / `k`: named from
-  `rise.pdb`, the same frames as `dump.txt`.
-- **`threads()`** on the live game: the thread count, the `main` flag, an answer within 2 s during a match.
-- **A level-2 report:** `dump.txt` starts with "Stack at the report"; ACCURATE works in the `Error::report` hook
-  (else the frames are FUZZY's; the first should be `Error::report`, then its caller); the backtrace's cost. You
-  play's open item stands: a forced level-2 report once closed the fullscreen game.
-- **Message-log lines:** a level-1 report, a script error and a plugin error each show a `[Debugger]` line, light
-  grey, readable; `game lines: N posted` counts them; an ERROR in a loop gives one line per 30 s with the count;
-  Show errors in the game off gives none; the lines never reach the agent as `GAME NOTICE`.
-- **Message boxes:** none shows during a match, visible or headless; at the menus of a visible You game a box shows
-  (the original called through `NativeFunction`, other hooks running meanwhile) and the timeline says `(shown)`.
-- **Freeze:** a real freeze makes an incident with a dump; a long load or a game window does not.
-- **Severe mark:** both hot keys register (`0x5250`, `0x5253`); `Ctrl+Shift+F10` in a You game makes an incident
-  with a dump and plays the sound when on; the button on the You card and in the debug status; Open folder and
-  Open session folder open Explorer.
-- **The agent's guess:** the agent wakes on `SEVERE PROBLEM`, reads `rules/incident.md`, writes `guess.md` without
-  a permission prompt (the `Write` glob against the real `%LOCALAPPDATA%` path), and `incident.txt` then says
-  `written (guess.md)`; past the cap no message and `no agent guess (limit)`.
-- **Online, against a second machine** (not soloable): the debug status shows Multiplayer debug and the counts
-  track; the timeline's mode lines each way; every player's commands logged, and their cost in a 4 to 8 player
+- **A level-2 or level-3 report** could not be forced: `call` and `console` run game code inside the engine's own
+  hook, and Frida fires no hook for a call made in a hook callback or from Frida's own thread (a second Frida
+  session's call raised no report, and `Error::report` faulted off the game thread; Frida caught it). Still to see
+  on a real report: `dump.txt` starting with "Stack at the report" (ACCURATE in the hook), a repeat making no second
+  incident, and the backtrace's cost. You play's open item stands: a forced level-2 report once closed the
+  fullscreen game.
+- **Message-log lines for errors:** a level-1 report, a script error and a plugin error each showing a line;
+  `game lines: N posted`; an ERROR in a loop giving one line per 30 s with the count; Show errors in the game off
+  giving none; the lines never reaching the agent as `GAME NOTICE`.
+- **`installed.txt` with mods:** a local and a Workshop mod listed; whether Workshop items arrive too late for the
+  session's copy.
+- **Steam not running:** `SteamAPI_Init` returning 0 and `steam_signed_in: false`.
+- **Agent games recorded:** the CPU cost of the ring's 4 a second JPEGs when no viewer stream is open.
+- **`match.txt`** of a CtW battle and an online match (online it makes no income call).
+- **`.sympath <game>\sbl`** in WinDbg naming the frames from `rise.pdb`, the same as `dump.txt`; how long a crash
+  holds the game (under 1 s).
+- **Message boxes:** none showing during a visible match; at the menus of a visible You game a box showing (the
+  original called through `NativeFunction`) and the timeline saying `(shown)`.
+- **The app's severe mark:** both hot keys registering (`0x5250`, `0x5253`), `Ctrl+Shift+F10` in a You game, the
+  sound, the button on the You card and in the debug status, Open folder and Open session folder.
+- **The agent's guess:** the agent waking on `SEVERE PROBLEM`, reading `rules/incident.md`, writing `guess.md`
+  without a permission prompt (the `Write` glob against the real `%LOCALAPPDATA%` path), and `incident.txt` then
+  saying `written (guess.md)`; past the cap no message and `no agent guess (limit)`.
+- **Online, against a second machine** (not soloable): the debug status showing Multiplayer debug and the counts
+  tracking; the timeline's mode lines each way; every player's commands logged, and their cost in a 4 to 8 player
   game; `waiting for another player` when the other player stalls over 1 s, and no freeze incident; a
   `[Debugger]` line only on this machine; no desync.
 
