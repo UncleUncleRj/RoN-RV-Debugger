@@ -1826,6 +1826,49 @@ class Daemon(PlayOps):
                               workshop=workshop, exe=exe, versions=installed.versions(GAME, VERSION, log),
                               steam={'on': bool(info['steam']) if 'steam' in info else None, 'signed_in': signed})
 
+    def match_text(self):
+        """match.txt's text (matchinfo.py): the type of game, every setup option and each player with who controls
+        it, read from the running game once: its status (the setup's option bytes), the Players strip's readers
+        (play.shared_view in multiplayer, so nothing hidden is read) and the setup's teams. Reads only. Never
+        raises: what cannot be read gives the line 'match details not read: <reason>'."""
+        import gamekind
+        import matchinfo
+        g = self.game
+        try:
+            if not g or not g.rpc or not g.alive():
+                return matchinfo.failure('no game is running')
+            st = g.rpc.status() or {}
+            if not st.get('playing'):
+                return matchinfo.failure('no match is playing (the game is at its menus)')
+            kind = gamekind.describe(st, online=self.online, quick=(self.last_start or {}).get('quick'))
+            from common import USER_DIR
+            ap = USER_DIR / 'autostart.ini'
+            data = ap.read_bytes() if ap.exists() else b''
+            options = matchinfo.setup_options(st.get('opts') or [], AUTOSTART_KEYS,
+                                              gamekind.option_lists(data, keys=AUTOSTART_KEYS), STORED_PLUS)
+            online = bool(self.online or (kind or {}).get('where') == 'online')
+            rows = self.players(g, shared=bool(st.get('mp') or online))
+            players = matchinfo.player_rows(rows, self._match_teams(g), player=self.player,
+                                            difficulty=options.get(matchinfo.LABELS['difficulties']))
+            return matchinfo.text(kind, options, players, online=online)
+        except Exception as e:
+            return matchinfo.failure('%s: %s' % (type(e).__name__, e))
+
+    @staticmethod
+    def _match_teams(g):
+        """{leader: Player::team} from the setup's rows (GameInfo::player[]: flags bit 0 a seat in use, 0x50 not
+        a player; Player::who the leader), as play._player_name finds a leader's row."""
+        from paths import evaluate
+        from play import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
+        raw = g.read(evaluate(g.ctx(), GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
+        out = {}
+        for n in range(8):
+            o = n * PLAYER_BYTES
+            flags = struct.unpack_from('<H', raw, o + PLAYER_FLAGS)[0]
+            if flags & 1 and not flags & 0x50:
+                out.setdefault(raw[o + PLAYER_WHO], raw[o + PLAYER_TEAM])
+        return out
+
     def _you_status_line(self):
         """The Recorder's status line, every 60 s of game time: the person's stock, income per minute, population,
         age, score and units, then each other player as the Players strip shows them (play.shared_view). None

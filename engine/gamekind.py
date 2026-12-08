@@ -28,11 +28,12 @@ _ICON = re.compile(r'^#ICON\d+')
 _lists = {'key': None, 'lists': {}}
 
 
-def option_lists(data):
-    """autostart.ini's bytes -> {key: [names]} in the game's own order (the index the setup byte holds)."""
+def option_lists(data, keys=None):
+    """autostart.ini's bytes -> {key: [names]} in the game's own order (the index the setup byte holds). keys:
+    the autostart keys to list (default: the four the window names, OPTION_BYTES)."""
     from settings import get_ini
     out = {}
-    for _f, _i, key in OPTION_BYTES:
+    for key in keys or [k for _f, _i, k in OPTION_BYTES]:
         got = battle._split(get_ini(data, 'OPTIONS', key)) if data else []
         out[key] = [_ICON.sub('', n) for n in (got or battle._split(battle.STOCK.get(key, '')))]
     return out
