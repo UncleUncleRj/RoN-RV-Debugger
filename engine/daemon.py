@@ -31,8 +31,8 @@ from play import PlayOps  # noqa: E402
 import events  # noqa: E402
 import gametext  # noqa: E402
 import sight  # noqa: E402
-from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_MODES, SIGHT_MODES, console_allowed,  # noqa: E402
-                   decode_arg, mode_rule, refusal, trace_spec)
+from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
+                   console_allowed, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -114,6 +114,19 @@ class Daemon(PlayOps):
         self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
+        # You play (docs/you-play.md): who plays the game the last start started, whether the person's game is
+        # recorded, whether it was a Main Menu start (the agent's Play switch is locked on LMH at the menus), and the
+        # Recorder of the person's game (youplay.Recorder; kept after the end for the window's You card)
+        self.player = 'agent'       # 'agent' or 'you'
+        self.recording = True
+        self.menu_start = False
+        self.recorder = None
+        self._menu_battle = False   # a Main Menu start's battle is running (the Play switch unlocked)
+        self._you_lock = threading.RLock()
+        self._you_buffer = []       # the game's messages before the Recorder exists (the start, the CtW wait)
+        self._you_hold = False      # op_ctw starts the Recorder itself, once the campaign screen is up or not
+        self._you_setup_text = None
+        self._you_tick_stop = None  # threading.Event of the Recorder's 1 s tick thread
         self._ev = None             # the agent's event hooks as last set (_events_sync)
         self._ev_lock = threading.Lock()
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
@@ -189,6 +202,14 @@ class Daemon(PlayOps):
         args = dict(req.get('args') or {})
         mode = 'run'
         self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
+        if args.get('_source') not in ('viewer', 'hook', 'host') and self.you_playing() and \
+                os.environ.get('RVDBG_YOU_DEV', '').strip() != '1':
+            # You play: the person plays this game; the agent only reads and talks (rules.YOU_ALLOWED). The person's
+            # own buttons, Claude Code's hooks and the app itself are not the agent. RVDBG_YOU_DEV=1: the builder's
+            # live checks only (docs/developers.md)
+            why = you_refusal(op)
+            if why:
+                return {'id': rid, 'ok': False, 'error': why}
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
             # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
@@ -260,6 +281,7 @@ class Daemon(PlayOps):
         """What the switches let op do now (rules.mode_rule): 'run' outside a match. A match that turns out
         multiplayer moves Sight to In sight once, as it starts, and the agent is told."""
         s = self._in_match()
+        self._menu_lock_sync(bool(s))
         with self._modes_lock:
             if not s:
                 self._mp_match = False
@@ -279,10 +301,45 @@ class Daemon(PlayOps):
             text += ' This is an online game: do not read anything the other players cannot see.'
         self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': kind, 'text': text}})
 
+    # -- You play and the Main Menu start (docs/you-play.md) -------------------------------------------
+    def you_playing(self):
+        """True while the person's own game (a You start) runs: the agent only reads and talks (handle)."""
+        g = self.game
+        return self.player == 'you' and g is not None and bool(g.needs_stop())
+
+    def play_locked(self):
+        """A Main Menu start for the agent keeps the Play switch on Play-by-LMH until a battle starts."""
+        if not (self.menu_start and self.player == 'agent'):
+            return False
+        playing = self._in_match() is not None
+        self._menu_lock_sync(playing)
+        return not playing
+
+    def _menu_lock_sync(self, playing):
+        """A Main Menu start: a battle starting unlocks the Play switch (it stays where it is, LMH) and the agent is
+        told; back at the menus it locks on Play-by-LMH again (told when that moves it)."""
+        if not (self.menu_start and self.player == 'agent'):
+            return
+        if playing and not self._menu_battle:
+            self._menu_battle = True
+            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'notice', 'text': (
+                'A battle started: the Play switch is unlocked and stays on %s until the person flips it.'
+                % PLAY_MODES[self.play_mode])}})
+        elif not playing and self._menu_battle:
+            self._menu_battle = False
+            if self.play_mode != 'lmh':
+                self.play_mode = 'lmh'
+                self._events_sync_quiet()
+                self._tell_modes('playmode', 'Back at the menus: Play is locked on Play-by-LMH until a battle starts.')
+
     def set_play_mode(self, mode):
         """The viewer's Play-by-Wire / Play-by-LMH switch (only the user switches; the agent is told)."""
         if mode not in PLAY_MODES:
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
+        if self.player == 'you':
+            raise RuntimeError('the person is playing: the agent switches do not apply')
+        if mode != 'lmh' and self.play_locked():
+            raise RuntimeError(PLAY_LOCK_REASON)
         before, self.play_mode = self.play_mode, mode
         if mode != before:
             self._events_sync_quiet()
@@ -293,6 +350,8 @@ class Daemon(PlayOps):
         """The viewer's In sight / Engine switch (only the user switches; the agent is told)."""
         if mode not in SIGHT_MODES:
             raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
+        if self.player == 'you':
+            raise RuntimeError('the person is playing: the agent switches do not apply')
         before, self.sight = self.sight, mode
         if mode != before:
             self._events_sync_quiet()
@@ -310,7 +369,7 @@ class Daemon(PlayOps):
         if not s:
             last = self.game.run.name if self.game and self.game.run else None
             return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else ''),
-                                                              self._modes_line()]}
+                                                              self._modes_line()] + self._player_lines()}
         lines = ['pid %d  run %s  exe %s  frame %d  %s  pump %s  hooks %d' % (
             s['pid'], s['run'], s.get('exe_variant') or '?', s['frame'],
             ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else 'menu/setup',
@@ -361,7 +420,18 @@ class Daemon(PlayOps):
         if ev and ev['rpc'] is getattr(self.game, 'rpc', None):
             s['events'] = {k: ev[k] for k in ('on', 'keep_all', 'hooks', 'failed')}
             lines.append(self._events_line(ev))
+        lines += self._player_lines()
         return {'game': s, 'lines': lines}
+
+    def _player_lines(self):
+        """Who plays (You play) and, for a Main Menu start at the menus, the Play lock."""
+        lines = ['player: %s  recording: %s' % (self.player, 'on' if self.recording else 'off')]
+        try:
+            if self.play_locked():
+                lines.append('play: locked on LMH until a battle starts')
+        except Exception:
+            pass
+        return lines
 
     def _starting_line(self, s):
         """While a start that was a match or a campaign has not reached its first frame, status says so: at that

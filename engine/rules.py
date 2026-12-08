@@ -124,7 +124,8 @@ _ROWS = (
                                     'ctw_nations',
                                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class',
-                                    'chat', 'notices', 'group')),     # group: names for your own ids     # chat: Wire the command, LMH the keys (op_chat)
+                                    'chat', 'notices', 'group',       # group: names for your own ids     # chat: Wire the command, LMH the keys (op_chat)
+                                    'menu', 'mark')),                 # menu: the Main Menu start; mark: a You game's mark
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'refused', 'refused')
@@ -186,6 +187,34 @@ COMBINATIONS = {
                        'camera or clock); state, units, seen, tile, events and the raw engine tools give the whole '
                        'picture.',
 }
+
+
+# You play (docs/you-play.md "While the person plays"): the person plays the game in its own window and the debugger
+# records. For the whole run, menus included, the agent may only read, talk and look things up; everything else is
+# refused (fail closed: an op not listed here is refused). The person's own buttons and the app are not the agent.
+YOU_ALLOWED = frozenset((
+    # reads
+    'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'get', 'dump', 'log', 'look',
+    'frame', 'modal', 'panel', 'keys', 'screenshot',
+    # talk
+    'inbox', 'reply', 'say', 'chat', 'notices',
+    # the documentation
+    'atlas', 'sym', 'members', 'find_class',
+    # the session
+    'status', 'wait', 'view', 'agent_event', 'mark'))
+
+
+def you_refusal(op):
+    """None when the agent may run op while the person plays (YOU_ALLOWED), else the one line that refuses it."""
+    op = (op or '').replace('-', '_')
+    if op in YOU_ALLOWED:
+        return None
+    return ('refused: the person is playing this game (You play): %s is not for the agent while they play (reads, '
+            'talk and the documentation stay open; act only if they ask, and then only by reading)' % op.replace('_', '-'))
+
+
+# a Main Menu start for the agent: the Play switch stays on Play-by-LMH at the menus
+PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'
 
 
 ORDER_WAIT_S = 2.5        # longest wait after an order online, seconds
