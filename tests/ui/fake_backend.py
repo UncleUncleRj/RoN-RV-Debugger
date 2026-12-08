@@ -5,8 +5,8 @@ and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and
 rondbg's viewer serves them, plus the C4 talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
-first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent or
-first-guide
+first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent,
+first-guide or you-playing (the person plays a battle in the game's own window: the You card)
 (default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
 later requests, so pages loaded one after another never share state.
@@ -37,7 +37,7 @@ UI_DIR = HERE.parent.parent / 'ui'
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
 STOP = threading.Event()
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater', 'first-agent', 'first-guide')
+             'theater', 'first-agent', 'first-guide', 'you-playing')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -54,6 +54,9 @@ WORKSPACE = USER + '\\Documents\\RoN-RV-Debugger'
 CLAUDE = {'path': USER + '\\.local\\bin\\claude.exe', 'version': '2.1.333', 'foundBy': 'local-bin'}
 PICKED_GAME = 'D:\\Spiele\\Rise of Nations'           # what the folder window "chooses" (POST /host/pick-folder)
 PICKED_WORKSPACE = 'D:\\Agent\\RoN-RV-Debugger'
+RUNS = USER + '\\AppData\\Local\\RoN-RV-Debugger\\runs'
+MARK_KEY = 'Ctrl+Shift+F9'
+PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'
 
 
 # ---- the picture: a test card as DC-only baseline JPEG -------------------------------------------------
@@ -338,6 +341,12 @@ class World:
         self.online = False
         self.play_mode = 'wire'
         self.sight = 'engine'        # the Sight switch: 'insight' or 'engine'
+        self.player = 'agent'        # who plays the running game: 'agent' or 'you' (You play)
+        self.recording = True
+        self.menu_start = False      # a Start the Game (Main Menu) start: Play locked on LMH until a battle
+        self.you = None              # the You card (Recorder.card()) while a You run lives, and after its end
+        self.marked_key = None       # the mark key the host holds registered (/host/markkey), or None
+        self.stream_opens = 0        # GET /stream.mjpg count (a You game must not open the picture stream)
         self.busy = None
         self.last_start = False
         self.frame0 = 0
@@ -410,6 +419,18 @@ class World:
         self._scene_playing()
         self.prefs = {'guideSeen': False}
 
+    def _scene_you_playing(self):
+        # the person plays a battle in the game's own window; the debugger records it
+        self._start_game(players=[
+            full_player(1, 'Wellington', 'British', you=True),
+            full_player(2, 'Napoleon', 'French', age='Medieval', age_index=2, score=1710, mult=1.4)])
+        self.game['mode'] = 'visible'
+        self.player = 'you'
+        self.you = {'recording': True, 'lines': 214, 'warnings': 3, 'shots': 2,
+                    'last': {'kind': 'error', 'text': 'Pathing: no route for unit 412 (level 2)', 'frame': 2455},
+                    'ended': None, 'run': RUNS + '\\2026-12-07-004'}
+        self._agent_running()
+
     def _scene_engine_failed(self):
         self.engine = {'state': 'failed', 'error': 'engine exited (code 3)'}
         self._agent_running()
@@ -436,6 +457,18 @@ class World:
         self.t_game = time.time()
         self.players = players
         self.last_start = True
+
+    def _start_you(self, recording, playing=True):
+        self.player = 'you'
+        self.recording = recording
+        self.menu_start = False
+        self.game['mode'] = 'visible'
+        self.game['playing'] = playing
+        self.you = {'recording': recording, 'lines': 1, 'warnings': 0, 'shots': 0, 'last': None, 'ended': None,
+                    'run': RUNS + '\\2026-12-07-%03d' % (4 + self.next_id)}
+
+    def play_locked(self):
+        return self.menu_start and self.player == 'agent' and not (self.game and self.game['playing'])
 
     def _backlog_playing(self, online=False):
         t = self.t0 - 120
@@ -566,6 +599,8 @@ class World:
                     'streams': 1 if g else 0, 'audio_streams': 1 if g else 0, 'url': '', 't': round(time.time(), 3),
                     'busy': self.busy, 'can_restart': bool(self.last_start) and not self.online,
                     'online': self.online, 'play_mode': self.play_mode, 'sight': self.sight,
+                    'player': self.player, 'recording': self.recording, 'play_locked': self.play_locked(),
+                    'you': dict(self.you) if self.you else None,
                     'unread': sum(1 for m in self.messages.values() if not m['read'])}
 
     # event fan-out
@@ -908,10 +943,11 @@ class Handler(BaseHTTPRequestHandler):
     def _get_dynamic(self, w, path):
         if path == '/__fake/calls':
             with w.lock:
-                return self._json(200, {'scenario': w.scenario, 'calls': list(w.calls)})
+                return self._json(200, {'scenario': w.scenario, 'calls': list(w.calls),
+                                        'streams': w.stream_opens, 'marked_key': w.marked_key})
         if path == '/host/info':
             with w.lock:
-                return self._json(200, {'version': '0.1.0', 'build': 'fake', 'mode': w.mode,
+                return self._json(200, {'version': '0.1.0', 'build': 'fake', 'mode': w.mode, 'markKey': MARK_KEY,
                                         'engine': dict(w.engine), 'setupDone': w.settings['setupDone'],
                                         'agent': dict(w.agent)})
         if path == '/host/settings':
@@ -1012,6 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
                     w.engine_subs.remove(q)
 
     def _mjpeg(self, w):
+        with w.lock:
+            w.stream_opens += 1
         if not w.game:
             return self._send(503, 'text/plain; charset=utf-8', b'no game running\n')
         self._head(200, 'multipart/x-mixed-replace; boundary=frame')
@@ -1125,6 +1163,10 @@ def engine_post(w, path, b):
         mode = b.get('mode')
         if mode not in ('wire', 'lmh'):
             return 200, {'error': 'play mode must be one of wire, lmh'}
+        if w.player == 'you':
+            return 200, {'error': 'the person is playing: the agent switches do not apply'}
+        if w.play_locked() and mode != 'lmh':
+            return 200, {'error': PLAY_LOCK_REASON}
         if mode != w.play_mode:
             w.play_mode = mode
             w._say('Switched to Play-by-%s.' % ('Wire' if mode == 'wire' else 'LMH'), time.time(),
@@ -1144,8 +1186,26 @@ def engine_post(w, path, b):
             return 200, {'error': 'no game is running'}
         return 200, {'path': USER + '\\Pictures\\RoN-RV-Debugger\\viewer-0001.png', 'width': 1280, 'height': 720,
                      'game_frame': w.frame_now()}
+    if path == '/api/mark':
+        if not w.you or w.you['ended']:
+            return 200, {'error': 'no game of yours is running'}
+        w.you['shots'] += 1
+        w.you['lines'] += 2
+        w.you['last'] = {'kind': 'mark', 'text': 'marked by you', 'frame': w.frame_now()}
+        return 200, {'ok': True, 'shot': 'shots\\%d-mark.png' % (w.frame_now() or 0)}
+    if path == '/api/front':
+        if not w.game or w.player != 'you':
+            return 200, {'error': 'no game window of yours to bring to the front'}
+        return 200, {'ok': True}
     which = path.rsplit('/', 1)[1]
-    if which in ('end', 'restart', 'ctw', 'battle', 'quick'):
+    if which in ('battle', 'quick', 'ctw', 'menu'):
+        player = b.get('player', 'agent')
+        if player not in ('agent', 'you'):
+            return 400, {'error': "player must be 'agent' or 'you'"}
+        recording = b.get('recording', True)
+        if not isinstance(recording, bool):
+            return 400, {'error': 'recording must be true or false'}
+    if which in ('end', 'restart', 'ctw', 'battle', 'quick', 'menu'):
         if w.busy:
             return 200, {'error': 'still busy with %s' % w.busy}
         if which != 'end' and w.online:
@@ -1168,22 +1228,44 @@ def engine_post(w, path, b):
                  'ctw': 'Pressed Start a New CtW Game: a new Conquer the World campaign as the %s is starting.'
                         % (b.get('nation') or 'Americans'),
                  'battle': 'Pressed Start a New Battle: a new match is starting.',
-                 'quick': 'Pressed Random Quick Match: a new random match is starting, roll 4242.'}
-        w._say(texts[which], time.time(), w.frame_now(), kind=which, live=True)
+                 'quick': 'Pressed Random Quick Match: a new random match is starting, roll 4242.',
+                 'menu': 'Pressed Start the Game (Main Menu): the game is starting at the main menu; '
+                         'Play-by-LMH until a battle starts.'}
+        if which in ('battle', 'quick', 'ctw', 'menu') and player == 'you':
+            w._say('The person started a game and is playing it themselves (You play). Hands off.', time.time(),
+                   w.frame_now(), kind='you', live=True)
+        else:
+            w._say(texts[which], time.time(), w.frame_now(), kind=which, live=True)
 
         def done():
             w.busy = None
             if which == 'end':
                 w.game = None
                 w.players = None
+                if w.you and not w.you['ended']:
+                    w.you['ended'] = 'End pressed'
+                    w.you['lines'] += 1
+                w.menu_start = False
             else:
                 players = w.players or [full_player(1, 'Agent Smith', 'Americans', you=True),
                                         full_player(2, 'Montezuma', 'Aztecs', score=900)]
                 w._start_game(players=players, ctw=which == 'ctw')
                 w.game['frame'] = 0
                 w.frame0 = 0
-                if which != 'restart':
-                    w.play_mode, w.sight = agent['play'], agent['sight']
+                if which == 'restart':
+                    if w.player == 'you':
+                        w._start_you(w.recording)
+                    return
+                if player == 'you':
+                    # a You start: the game's own window, no agent switches; CtW and Main Menu open at a menu
+                    w._start_you(recording, playing=which in ('battle', 'quick'))
+                    return
+                w.player, w.you = 'agent', None
+                w.play_mode, w.sight = agent['play'], agent['sight']
+                w.menu_start = which == 'menu'
+                if which == 'menu':
+                    w.game['playing'] = False
+                    w.play_mode = 'lmh'
         w.later(1.5, done)
         return 200, {'started': True}
     return 404, {'error': 'not found'}
@@ -1210,9 +1292,23 @@ def host_write(w, method, path, b):
         return 405, {'error': 'method not allowed'}
     b = b if isinstance(b, dict) else {}
     if path == '/host/open':
+        if b.get('what') == 'run':
+            if not isinstance(b.get('path'), str) or not b['path'].startswith(RUNS):
+                return 400, {'error': 'path must be a run folder'}
+            return 204, None
         if b.get('what') not in ('workspace', 'reports', 'logs', 'shots', 'notices'):
             return 400, {'error': 'what must be workspace, reports, logs, shots or notices'}
         return 204, None
+    if path == '/host/foreground':
+        return 200, {'ok': True}
+    if path == '/host/markkey':
+        key = b.get('key') or MARK_KEY
+        if not isinstance(b.get('on'), bool) or not isinstance(key, str):
+            return 400, {'error': 'on must be true or false, key a chord such as Ctrl+Shift+F9'}
+        if b['on'] and key == 'Ctrl+Alt+F1':
+            return 200, {'ok': False, 'key': key, 'error': 'another program holds Ctrl+Alt+F1'}
+        w.marked_key = key if b['on'] else None
+        return 200, {'ok': True, 'key': key}
     if path == '/host/pick-folder':
         if w.mode != 'window':
             return 409, {'error': 'no window'}

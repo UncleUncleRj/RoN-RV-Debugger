@@ -1,6 +1,7 @@
 // RoN-RV-Debugger window: the wiring. It reads the host's state (/host/info, /host/settings, /host/prefs),
 // shows the setup on the first run and the game otherwise, follows the host's events (engine, setup, agent,
-// notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so.
+// notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so (never
+// with a game the person plays themselves: You play keeps the agent's hands off).
 // The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press; Ctrl+` (the
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
@@ -38,12 +39,14 @@ async function main() {
   let agent = null, setup = null;
   const viewer = startViewer({
     onAgentEvent: (ev) => { if (agent) agent.onAgentEvent(ev); },
-    // after New battle or New CtW started: the agent comes too, when Settings says so and none runs
+    // after a start: the agent comes too, when Settings says so and none runs, unless the person plays it
     // (and Please wait over the picture until the engine has the new game going)
-    onGameStarting: (kind) => {
+    onGameStarting: (kind, player) => {
       viewer.holdWait(kind);
+      if (player === 'you') return;
       if (agent && settings.startAgentWithGame !== false) agent.startWithGame();
     },
+    markKeyDefault: infoR.data && infoR.data.markKey,
     onLayout: () => { if (agent) agent.onLayout(); },
     isMainScreen: () => document.body.dataset.screen === 'main',
   });
