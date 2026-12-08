@@ -1,6 +1,6 @@
 # Debug sessions: every game the debugger starts is debugged
 
-Design, 2026-12-07. Status: the user's answers of 2026-12-08 in; waiting for their approval. Applies to RoN-RV-Debugger only (`engine/`, `ui/`, `src/`,
+Design, 2026-12-07. Status: approved by the user 2026-12-08. Applies to RoN-RV-Debugger only (`engine/`, `ui/`, `src/`,
 `agent/`). Builds on You play (0.4.0, `docs/you-play.md`, branch `claude/you-play`, not merged yet): its Recorder,
 timeline, screenshots and run folder are the base. rondbg, RON Revived and the plugin loader are not changed.
 
