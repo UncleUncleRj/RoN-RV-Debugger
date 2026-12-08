@@ -753,6 +753,17 @@ class WiringTest(unittest.TestCase):
         self.assertGreater(rec.ticks, 0)                         # the 1 s tick thread
         d.op_stop()
 
+    def test_installed_txt_written_at_session_start(self):
+        d = self.daemon()
+        d.handle({'op': 'menu', 'args': {'player': 'agent', '_source': 'viewer'}})
+        path = self.games[-1].run / 'installed.txt'
+        self.assertTrue(path.exists())                          # docs/debug-sessions.md: once, at the start
+        data = path.read_bytes()
+        self.assertTrue(data.startswith(b'Plugins\r\n'))
+        self.assertNotIn(b'\n', data.replace(b'\r\n', b''))     # CRLF only
+        self.assertIn(b'Game mods (loaded)', data)
+        d.op_stop()
+
     def test_the_games_thread_never_waits_for_the_recorder(self):
         # Game calls on_you on Frida's message thread, which also delivers RPC replies: a Recorder that reads game
         # memory there waited forever and took the engine with it (live check 2026-12-07)
