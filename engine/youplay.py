@@ -194,6 +194,7 @@ class Recorder:
         self.match = False
         self.active = True
         self.paused = False
+        self.window = False         # a game window open in the match (the match may wait without being paused)
         self.mp = False
         # bookkeeping
         self.setup = ''
@@ -333,6 +334,13 @@ class Recorder:
                 self._write('pause', 'paused' if on else 'resumed', f)
         elif kind == 'speed':
             self._write('speed', 'game speed %s' % ev.get('value'), f)
+        elif kind == 'window':
+            on = bool(ev.get('on'))
+            if on != self.window:
+                self.window = on
+                self._advance_t = self.clock()
+                self._write('window', 'a game window is open (the match may wait)' if on else 'the game window closed',
+                            f)
         elif kind == 'match':
             self._match(bool(ev.get('on')), f)
         elif kind == 'mp':
@@ -413,7 +421,7 @@ class Recorder:
             if self._fold and now - self._fold[4] > FOLD_S:
                 self._flush_fold()
             self._status(now)
-            if self.match and self.active and not self.paused and not self._froze and self._advance_t is not None \
+            if self.match and self.active and not self.paused and not self.window and not self._froze                     and self._advance_t is not None \
                     and now - self._advance_t >= FREEZE_S:
                 self._froze = True
                 self._trigger('error', 'freeze', 'freeze: no new frame for %d s while the match plays' % FREEZE_S,

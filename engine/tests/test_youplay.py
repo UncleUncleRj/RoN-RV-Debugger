@@ -266,6 +266,22 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.kinds('hitch'), [])
         self.assertEqual(len(self.kinds('focus')), 2)
 
+    def test_no_freeze_while_a_game_window_is_open(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('window', 15, on=True)
+        for _ in range(30):                          # the in-game menu: drawing goes on, the match waits
+            self.clock.t += 1
+            self.frames_tick(15)
+        self.you('window', 15, on=False)
+        self.frames_tick(30)
+        self.assertEqual(self.kinds('error'), [])
+        wins = self.kinds('window')
+        self.assertEqual(len(wins), 2)
+        self.assertTrue(wins[0].endswith('a game window is open (the match may wait)'), wins[0])
+        self.assertTrue(wins[1].endswith('the game window closed'), wins[1])
+
     def test_freeze_triggers_ring_only(self):
         self.make()
         self.you('match', 0, on=True)

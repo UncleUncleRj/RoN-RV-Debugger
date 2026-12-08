@@ -805,7 +805,7 @@ function teamsArm(opts) {
 // cfg.recordBit), set in memory only at Game::run's test of it (cfg.recordTest, before the recording check;
 // LoadGame::load_game's own test runs inside the same window) and put back at the first Game::loop after it, so the
 // profile file never sees it. Nothing is forced, and no command is sent, while a multiplayer match runs.
-const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null,
+const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null, lastModal: null,
              lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, errs: {}};
 const YOU_CMD_MAX = 64;               // bytes of a command sent
 const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
@@ -856,6 +856,11 @@ function youPoll() {
   }
   const pz = isPaused();
   if (pz !== you.lastPause) { if (you.lastPause !== null) youSend({kind: 'pause', on: pz}); you.lastPause = pz; }
+  // a game window open in a match (the in-game menu, a dialog): the match may wait without the pause bit (live
+  // check 2026-12-07: 5 s without a sim frame while drawing went on, logged as a freeze); at the menus every screen
+  // is one, so only in a match
+  const md = m && isModal();
+  if (md !== you.lastModal) { if (you.lastModal !== null) youSend({kind: 'window', on: md}); you.lastModal = md; }
   const sp = st.speedAddr ? st.speedAddr.readS32() : null;
   if (sp !== you.lastSpeed) { if (you.lastSpeed !== null) youSend({kind: 'speed', value: sp}); you.lastSpeed = sp; }
   if (hl.d3) {
