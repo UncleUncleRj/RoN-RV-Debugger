@@ -49,6 +49,10 @@ class AgentRpc:
     def status(self):
         return {'frame': 0, 'playing': 0, 'flips': 0}
 
+    def job(self, kind, args, deadline_ms):
+        self.jobs = getattr(self, 'jobs', []) + [kind]
+        return {'closed': True}
+
 
 class FakeDev:
     def spawn(self, exe, argv=None, cwd=None):
@@ -128,6 +132,23 @@ class YouGameStartTest(unittest.TestCase):
         self.assertEqual(ended, ['stop'])
         info = json.loads((g.run / 'run.json').read_text(encoding='utf-8'))
         self.assertEqual(info['player'], 'you')
+
+    def test_stop_closes_the_recording_first(self):
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True, player='you')
+        order = []
+        h.rpc.job = lambda kind, args, ms: (order.append((kind, h.alive['on'])), {'closed': True})[1]
+        g.stop()
+        self.assertEqual(order, [('you_record_close', True)])       # while the game still runs, before the kill
+        self.assertEqual(g.info['recording_closed'], {'closed': True})
+
+    def test_agent_stop_leaves_the_recording(self):
+        h = GameHarness(self)
+        g = h.game()
+        g.start(autostart_on=True)
+        g.stop()
+        self.assertEqual(getattr(h.rpc, 'jobs', []), [])
 
     def test_recording_off_writes_no_record_dir(self):
         h = GameHarness(self)

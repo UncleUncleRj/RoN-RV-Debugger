@@ -37,6 +37,9 @@ YOU_PROCESS = 0x0094A700         # CommandPackage::process(Command *) -> the com
 YOU_REPORT = 0x00A2E550          # Error::report(int, String const &msg, int, String const &, uchar *, int level)
 YOU_CONSOLE_REF = 0x00C06210     # MiscAccess::console (a pointer); Console +0x2A0 play: the local seat
 YOU_CONSOLE_PLAY = 0x2A0
+YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
+YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
+                                 # on record_game at every match end (0x00585A64, 0x00585B4C)
 YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
 
@@ -160,7 +163,7 @@ class Game:
         return {'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'process': YOU_PROCESS, 'report': YOU_REPORT,
                 'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
-                'gapMs': YOU_GAP_MS}
+                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':
@@ -474,7 +477,21 @@ class Game:
             self._save_info()
             return self.summary()
 
+    def _you_close_recording(self):
+        """A You game ending by our hand (End, Restart, a new start): the game finishes its recording first, as at
+        every match end. The window's close does not end a match, so the process is killed and the recording stayed
+        plain and possibly incomplete (live check 2026-12-07). Only while a match plays; never in multiplayer."""
+        if self.player != 'you' or not self.owned or not self.rpc or not self.alive():
+            return None
+        try:
+            r = self.job('you_record_close', {}, 5000)
+        except Exception as e:
+            r = {'closed': False, 'why': '%s: %s' % (type(e).__name__, e)}
+        self.info['recording_closed'] = r
+        return r
+
     def stop(self, why='stop'):
+        self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):

@@ -125,6 +125,14 @@ function runJob(j) {
         maxp.writeS32(oldMax);
       }
       finish(j, {ret: r, lines: lines, frame: frame()});
+    } else if (j.kind === 'you_record_close') {
+      // a You game ended by End, Restart or a new start (game.py _you_close_recording): RecordGame::close on
+      // record_game, as Game::run does at every match end, so the recording is finished (gzipped) before the kill
+      if (!you.on || !you.cfg) throw new Error('not a You game');
+      if (youMp()) { finish(j, {closed: false, why: 'multiplayer'}); return; }
+      if (!playing()) { finish(j, {closed: false, why: 'no match'}); return; }
+      new NativeFunction(va(you.cfg.recordClose), 'void', ['pointer'], 'thiscall')(va(you.cfg.recordGame));
+      finish(j, {closed: true});
     } else if (j.kind === 'call') {
       const fn = new NativeFunction(a.va ? va(a.va) : ptr(a.addr), a.ret || 'int', a.types, a.conv || 'mscdecl');
       const argv = a.values.map((v, i) => {
