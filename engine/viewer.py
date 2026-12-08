@@ -31,9 +31,12 @@ PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
 OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo')
 OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
-       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control')
+       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
+       '/api/front')
 POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
-         '/api/battle', '/api/quick', '/api/control')
+         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front')
+STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
+PLAYERS = ('agent', 'you')
 MAX_BODY = 8192
 DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 413, so the client sees the answer
 
@@ -240,8 +243,28 @@ class ViewerServer:
                 'busy': getattr(d, 'busy', None),
                 'can_restart': bool(getattr(d, 'last_start', None)) and not online, 'online': online,
                 'play_mode': getattr(d, 'play_mode', 'wire'), 'sight': getattr(d, 'sight', 'engine'),
+                # You play: who plays, the game's recording, the Main Menu start's Play lock, the You card
+                'player': getattr(d, 'player', 'agent'), 'recording': bool(getattr(d, 'recording', True)),
+                'play_locked': self._play_locked(d), 'you': self._you_card(d),
                 'page': page_version(),
                 'unread': len(d.inbox.unread()) if getattr(d, 'inbox', None) else 0}
+
+    @staticmethod
+    def _play_locked(d):
+        try:
+            return bool(d.play_locked()) if hasattr(d, 'play_locked') else False
+        except Exception:
+            return False
+
+    @staticmethod
+    def _you_card(d):
+        rec = getattr(d, 'recorder', None)
+        if rec is None:
+            return None
+        try:
+            return rec.card()
+        except Exception:
+            return None
 
     def _status_loop(self):
         while not self._stop.wait(1.0):
@@ -383,15 +406,29 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, d.set_sight(sight))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
+        if path in ('/api/mark', '/api/front'):     # the You card's Mark now and Bring game to front
+            op, args = ('mark', {}) if path == '/api/mark' else ('window', {'action': 'front'})
+            rep = d.handle({'op': op, 'args': dict(args, _source='viewer')})
+            return self._json(200, rep.get('data') if rep.get('ok') else {'error': rep.get('error')})
         try:
             nation = setup = None
-            if path in ('/api/ctw', '/api/battle') and body:
+            kw = {}
+            if path in STARTS and body:
                 try:
                     req = json.loads(body.decode('utf-8') or '{}') or {}
                     nation, setup = req.get('nation'), req.get('setup')
+                    player, recording = req.get('player', 'agent'), req.get('recording', True)
                 except (ValueError, AttributeError):
-                    return self._json(400, {'error': 'the request must be JSON {"nation": ...} or {"setup": ...}'})
-            return self._json(200, d.viewer_button(path.rsplit('/', 1)[1], nation=nation, setup=setup))
+                    return self._json(400, {'error': 'the request must be JSON {"nation": ...}, {"setup": ...}, '
+                                                     '{"player": "agent" | "you", "recording": true | false}'})
+                if player not in PLAYERS:
+                    return self._json(400, {'error': 'player must be "agent" or "you", not %r' % (player,)})
+                if not isinstance(recording, bool):
+                    return self._json(400, {'error': 'recording must be true or false'})
+                kw = {'player': player, 'recording': recording}
+                if player == 'you' and path == '/api/ctw':
+                    nation = None               # the person chooses at the campaign screen
+            return self._json(200, d.viewer_button(path.rsplit('/', 1)[1], nation=nation, setup=setup, **kw))
         except Exception as e:
             return self._json(200, {'error': str(e)})
 

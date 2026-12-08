@@ -209,9 +209,21 @@ class FakeDaemon:
         self.sight = mode
         return {'sight': mode, 'name': {'insight': 'In sight', 'engine': 'Engine'}[mode]}
 
-    def viewer_button(self, which, nation=None, setup=None):
+    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True):
         self.pressed = (which, nation, setup)
+        self.who = (player, recording)
         return {'started': which}
+
+    def handle(self, req):
+        self.handled = req
+        if req['op'] == 'mark':
+            return {'ok': True, 'data': {'mark': 'button', 'lines': ['marked (Mark now)']}}
+        if req['op'] == 'window':
+            return {'ok': False, 'error': 'the game has no visible window'}
+        return {'ok': False, 'error': 'unknown op'}
+
+    def play_locked(self):
+        return getattr(self, 'locked', False)
 
     def frames(self, need=True):
         return None
@@ -282,6 +294,61 @@ class ServerTest(unittest.TestCase):
         code, body = self.post('/api/quick', {})
         self.assertEqual((code, body), (200, {'started': 'quick'}))
         self.assertEqual(self.v.daemon.pressed, ('quick', None, None))
+
+    def test_status_has_player_fields(self):
+        snap = self.v.snapshot()
+        self.assertEqual((snap['player'], snap['recording'], snap['play_locked'], snap['you']),
+                         ('agent', True, False, None))
+        d = self.v.daemon
+        d.player, d.recording, d.locked = 'you', False, True
+
+        class Rec:
+            def card(self):
+                return {'recording': False, 'lines': 3, 'warnings': 1, 'shots': 1, 'last': 'error', 'ended': None,
+                        'run': 'r'}
+        d.recorder = Rec()
+        snap = self.v.snapshot()
+        self.assertEqual((snap['player'], snap['recording'], snap['play_locked']), ('you', False, True))
+        self.assertEqual(snap['you']['lines'], 3)
+
+    def test_menu_route(self):
+        code, body = self.post('/api/menu', {'player': 'you'})
+        self.assertEqual((code, body), (200, {'started': 'menu'}))
+        self.assertEqual(self.v.daemon.pressed, ('menu', None, None))
+        self.assertEqual(self.v.daemon.who, ('you', True))
+        self.post('/api/menu', {})
+        self.assertEqual(self.v.daemon.who, ('agent', True))
+        self.post('/api/menu', {'player': 'you', 'recording': False})
+        self.assertEqual(self.v.daemon.who, ('you', False))
+
+    def test_mark_and_front_routes(self):
+        code, body = self.post('/api/mark', {})
+        self.assertEqual((code, body), (200, {'mark': 'button', 'lines': ['marked (Mark now)']}))
+        self.assertEqual(self.v.daemon.handled, {'op': 'mark', 'args': {'_source': 'viewer'}})
+        code, body = self.post('/api/front', {})
+        self.assertEqual((code, body), (200, {'error': 'the game has no visible window'}))
+        self.assertEqual(self.v.daemon.handled, {'op': 'window', 'args': {'action': 'front', '_source': 'viewer'}})
+
+    def test_battle_passes_player_and_recording(self):
+        code, body = self.post('/api/battle', {'setup': {'players': [{}]}, 'player': 'you', 'recording': False})
+        self.assertEqual((code, body), (200, {'started': 'battle'}))
+        self.assertEqual(self.v.daemon.pressed, ('battle', None, {'players': [{}]}))
+        self.assertEqual(self.v.daemon.who, ('you', False))
+        self.post('/api/quick', {'player': 'you'})
+        self.assertEqual(self.v.daemon.who, ('you', True))
+        self.post('/api/ctw', {'nation': 'Greeks', 'player': 'you'})
+        self.assertEqual(self.v.daemon.pressed, ('ctw', None, None))          # the person chooses at the screen
+        self.post('/api/ctw', {'nation': 'Greeks'})
+        self.assertEqual((self.v.daemon.pressed, self.v.daemon.who), (('ctw', 'Greeks', None), ('agent', True)))
+
+    def test_bad_player_400(self):
+        self.v.daemon.pressed = None
+        for path in ('/api/battle', '/api/quick', '/api/ctw', '/api/menu'):
+            code, _body = self.post(path, {'player': 'robot'})
+            self.assertEqual(code, 400, path)
+        code, _body = self.post('/api/menu', {'player': 'you', 'recording': 'yes'})
+        self.assertEqual(code, 400)
+        self.assertIsNone(self.v.daemon.pressed)
 
     def test_knowledge_route(self):
         code, body = self.post('/api/knowledge', {'sight': 'insight'})
