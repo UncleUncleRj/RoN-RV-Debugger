@@ -752,6 +752,25 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.posted, ['[Debugger] severe problem saved (fatal)',
                                        '[Debugger] severe problem saved (error)'])
 
+    def test_report_stack_reaches_the_incident(self):
+        # agent.js takes the stack and registers at a level 2/3 report (the box is answered after it): the incident
+        # keeps them for the daemon's dump.txt
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        stack = [0x00A2E550, 0x0057F1A3, 0x06001234]
+        regs = {'eax': 1, 'ecx': 0x0A1B2C30, 'esp': 0x0019F000, 'eip': 0x00A2E550}
+        self.you('error', 20, level=2, text='Unit lost its path', caller=0, stack=stack, regs=regs, threadId=4242)
+        self.assertEqual(len(self.severe), 1)
+        self.assertEqual(self.severe[0].report_stack, {'thread_id': 4242, 'level': 2, 'text': 'Unit lost its path',
+                                                       'frames': stack, 'regs': regs})
+        self.clock.t += 3
+        self.you('error', 60, level=3, text='No stack sent', caller=0)                  # older agent: none
+        self.assertIsNone(self.severe[1].report_stack)
+        self.clock.t += 3
+        self.you('error', 61, level=1, text='a warning', caller=0, stack=stack)        # level 1: no incident
+        self.assertEqual(len(self.severe), 2)
+
     def test_problem_lines_offered_in_a_match(self):
         log = self.game / 'plugins' / 'loader.log'
         log.write_bytes(b'')

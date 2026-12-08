@@ -132,7 +132,8 @@ class DaemonLineTest(unittest.TestCase):
 
 
 class AgentSourceTest(unittest.TestCase):
-    """agent.js's dbgline: the rpc only queues; the game thread adds the line at Game::loop's onEnter."""
+    """agent.js's dbgline: the rpc only queues; the game thread adds the line at Game::loop's onEnter. And the
+    stack of a severe report, taken in the Error::report hook before its box."""
 
     def setUp(self):
         self.src = (Path(youplay.__file__).parent / 'agent.js').read_text(encoding='utf-8')
@@ -151,6 +152,15 @@ class AgentSourceTest(unittest.TestCase):
         self.assertLess(drain.index('string_dup'), drain.index('va(c.fn)'))       # an owned String goes in
         self.assertIn("'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(win, s, c.duration, c.ping)", drain)
         self.assertLess(drain.index('va(c.fn)'), drain.index('dtor(s);'))         # ours closed after the call
+
+    def test_report_stack_taken_in_the_report_hook(self):
+        hook = self.part('// Error::report(int, String const &msg', 'out.error = true;')
+        self.assertIn('if (level >= 2 && e.n === 1) Object.assign(m, youReportStack(this.context));', hook)
+        fn = self.part('function youReportStack(ctx)', 'threadId: Process.getCurrentThreadId()')
+        self.assertLess(fn.index('Backtracer.ACCURATE'), fn.index('Backtracer.FUZZY'))   # accurate, fuzzy fallback
+        self.assertIn('limit: YOU_STACK_MAX - 1', fn)
+        self.assertIn('return {stack: stack, regs: regs, threadId: Process.getCurrentThreadId()};', self.src)
+        self.assertIn('const YOU_STACK_MAX = 48;', self.src)
 
 
 if __name__ == '__main__':

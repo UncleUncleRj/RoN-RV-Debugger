@@ -882,6 +882,26 @@ const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
 // frame, process_player_speed every 8 frames
 const YOU_SILENT = [0x48, 0x4F];
 const YOU_ERR_PER_S = 5;              // the same error report at most this often a second (the rest counted)
+const YOU_STACK_MAX = 48;             // frames of a severe report's stack
+
+// a severe report's own stack (docs/debug-sessions.md "The memory dump"): taken in the Error::report hook, on the
+// reporting thread, before the report reaches its box (answered during a match) and the thread moves on; the
+// incident's dump.txt shows it first. Read only, no hold: the registers and an accurate backtrace (fuzzy when that
+// fails), the first frame the report's own entry.
+function youReportStack(ctx) {
+  const regs = {};
+  for (const r of ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'eip', 'esp', 'ebp']) {
+    try { regs[r] = ctx[r].toUInt32(); } catch (e) { /* not in this context */ }
+  }
+  let bt = [];
+  try {
+    bt = Thread.backtrace(ctx, {backtracer: Backtracer.ACCURATE, limit: YOU_STACK_MAX - 1});
+  } catch (e) {
+    try { bt = Thread.backtrace(ctx, {backtracer: Backtracer.FUZZY, limit: YOU_STACK_MAX - 1}); } catch (e2) { bt = []; }
+  }
+  const stack = (regs.eip !== undefined ? [regs.eip] : []).concat(bt.map((a) => a.toUInt32())).slice(0, YOU_STACK_MAX);
+  return {stack: stack, regs: regs, threadId: Process.getCurrentThreadId()};
+}
 
 function youSend(m) { m.type = 'you'; if (m.frame === undefined) m.frame = frame(); send(m); }
 
@@ -1057,6 +1077,7 @@ function youInstall(c) {
         if (!e || now - e.t >= 1000) e = you.errs[key] = {t: now, n: 0, dropped: 0, carry: e ? e.dropped : 0};
         if (++e.n > YOU_ERR_PER_S) { e.dropped++; return; }      // a report in a loop: counted, not sent
         const m = {kind: 'error', level: level, text: text, caller: caller};
+        if (level >= 2 && e.n === 1) Object.assign(m, youReportStack(this.context));   // once a second per report
         if (e.n === 1 && e.carry) m.dropped = e.carry;             // the same report left out in the second before
         youSend(m);
       } catch (err) { /* unreadable: skipped */ }

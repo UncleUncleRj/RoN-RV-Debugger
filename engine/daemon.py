@@ -1906,10 +1906,16 @@ class Daemon(PlayOps):
         except Exception:
             pass
         exception = None
+        report = dict(inc.report_stack) if getattr(inc, 'report_stack', None) else None
         with dumpwriter.Reader(pid) as read:
             if crash:
                 exception = self._crash_exception(crash, read, threads, namer)
             objects, regions = dumptext.find_objects(threads, read, namer)
+            if report:          # the objects the reporting thread's registers pointed at, kept in game.dmp too
+                rep_lines, rep_regions = dumptext.find_objects(
+                    [{'id': report.get('thread_id'), 'regs': report.get('regs') or {}}], read, namer)
+                report['objects'] = rep_lines
+                regions += [r for r in rep_regions if r not in regions]
         if why:
             dmp = 'skipped (%s)' % why
         else:
@@ -1926,7 +1932,7 @@ class Daemon(PlayOps):
         state += ['', 'The timeline\'s last %d lines:' % TIMELINE_TAIL] + \
             ['  ' + ln for ln in self._timeline_tail(inc.book.run)]
         text = dumptext.compose(exception=exception, threads=threads, modules=modules, namer=namer,
-                                state_lines=state, objects=objects, note=note)
+                                state_lines=state, objects=objects, note=note, report=report)
         part = inc.path / 'dump.txt.part'
         part.write_bytes(text.encode('utf-8'))
         os.replace(part, inc.path / 'dump.txt')

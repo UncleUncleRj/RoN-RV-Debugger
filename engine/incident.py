@@ -53,6 +53,9 @@ class Incident:
         self.folder = 'incidents\\' + name                  # relative to the run folder, as the timeline names it
         self.path = Path(book.run) / 'incidents' / name
         self.files = {f: NOT_YET for f in FILES}            # file -> state
+        # a severe Error::report's own stack, taken by agent.js at the report (before its box is answered and the
+        # thread moves on): {thread_id, level, text, frames, regs}; the dump's first section (dumptext.compose)
+        self.report_stack = None
 
     @property
     def book(self):

@@ -180,6 +180,18 @@ class DumpFilesTest(unittest.TestCase):
         self.assertRegex(txt, r'dump\.txt +written \(threads read from outside, eip only\)')
         self.assertRegex(txt, r'game\.dmp +written, small minidump, \d+\.\d MB')
 
+    def test_report_stack_in_dump_txt(self):
+        # a severe Error::report: its stack from the report (agent.js) is dump.txt's first section
+        inc = self.book.open('error', 'Unit lost its path', frame=30, game_time=None)
+        inc.report_stack = {'thread_id': 4242, 'level': 2, 'text': 'Unit lost its path',
+                            'frames': [0x00A2E550, 0x0057F1A3], 'regs': {'ecx': 0x10, 'eip': 0x00A2E550}}
+        self.d._dump(inc)
+        text = (inc.path / 'dump.txt').read_bytes().decode('utf-8')
+        self.assertLess(text.index('== Stack at the report =='), text.index('== Threads =='))
+        self.assertIn('ERROR report on thread 4242: Unit lost its path', text)
+        self.assertIn('#01 0x0057F1A3', text)
+        self.assertEqual(inc.report_stack['frames'], [0x00A2E550, 0x0057F1A3])   # the incident's own copy unchanged
+
     def test_low_disk_skips_the_dump_not_the_text(self):
         self.free = 1 << 30
         inc = self.book.open('error', 'Something broke', frame=30, game_time=None)

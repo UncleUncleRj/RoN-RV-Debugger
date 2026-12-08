@@ -3,7 +3,8 @@
 Namer names an address the way WinDbg does: `module!Function+0xN` for the game (rise_z.map) and the companion DLLs
 (their maps in <game>\\sbl\\, rebased by the loaded base), `module+0xOFFSET` for every other module; owner() says
 whose code it is (a plugin is a module under <game>\\plugins\\). find_objects() names the game objects the threads'
-registers and stack slots point at (the first dword is a known vtable); compose() writes the text.
+registers and stack slots point at (the first dword is a known vtable); compose() writes the text, a severe
+Error::report's own stack (taken by agent.js at the report) first.
 """
 import bisect
 import ctypes
@@ -232,8 +233,25 @@ def _order(threads, exception):
     return sorted(threads, key=k)
 
 
+def _report_lines(report, namer):
+    """The section of a severe Error::report: the reporting thread as agent.js read it at the report (its registers,
+    frames and the objects its registers point at), before the box was answered and the thread moved on."""
+    level = {2: 'ERROR', 3: 'FATAL'}.get(report.get('level'), 'level %s' % report.get('level'))
+    L = ['%s report on thread %s: %s' % (level, report.get('thread_id', 'not known'), report.get('text') or ''),
+         '(taken when the game raised it; the Threads below are from the dump, a moment later)']
+    L += _regs_lines(report.get('regs') or {})
+    frames = [_int(f) for f in (report.get('frames') or [])]
+    if not frames:
+        L.append('  (no frames)')
+    for i, va in enumerate(frames):
+        L.append('  #%02d 0x%08X %s' % (i, va, namer.frame(va)))
+    L += ['Objects its registers point at:']
+    L += ['  ' + ln for ln in report.get('objects') or []] or ['  none found']
+    return L
+
+
 def compose(*, exception: dict | None, threads: list, modules: list, namer: Namer, state_lines: list[str],
-            objects: list[str], note: str | None) -> str:
+            objects: list[str], note: str | None, report: dict | None = None) -> str:
     game_dir = namer.game_dir or '<game>'
     L = ['dump.txt: the debugger\'s view of the game at this incident (read this before game.dmp).',
          '',
@@ -248,6 +266,10 @@ def compose(*, exception: dict | None, threads: list, modules: list, namer: Name
                  % (_int(exception['record']), _int(exception['context'])))
     if note:
         L += ['', 'Note: ' + note]
+
+    if report:
+        L += ['', '== Stack at the report ==']
+        L += _report_lines(report, namer)
 
     L += ['', '== Exception ==']
     if not exception:

@@ -482,7 +482,11 @@ class Recorder:
             where = self._fname(ev.get('caller'))
             text = '%s: %s%s' % (LEVELS.get(level, 'level %d' % level), msg, ' [%s]' % where if where else '')
             if level >= 2:
-                self._severe('fatal' if level >= 3 else 'error', text, f, inc_text=msg, where=where)
+                report = None
+                if ev.get('stack') or ev.get('regs'):    # agent.js: the stack and registers at the report
+                    report = {'thread_id': ev.get('threadId'), 'level': level, 'text': msg,
+                              'frames': list(ev.get('stack') or []), 'regs': dict(ev.get('regs') or {})}
+                self._severe('fatal' if level >= 3 else 'error', text, f, inc_text=msg, where=where, report=report)
             else:
                 self._write('warning', text, f)
                 self._offer('warning', msg)
@@ -943,10 +947,12 @@ class Recorder:
                 inc.write_incident_txt()
 
     # -- incidents --------------------------------------------------------------------------------------------------
-    def _severe(self, kind, text, frame, *, inc_text=None, where=None, ring_only=False, revived=(), own_dump=False):
+    def _severe(self, kind, text, frame, *, inc_text=None, where=None, ring_only=False, revived=(), own_dump=False,
+                report=None):
         """A severe problem (incident.KINDS): a new incident (its line, shot, and on the worker thread its text
         files and on_severe), or a repeat counted into the first (one folded line). Returns the new Incident.
-        own_dump: the caller makes the dump (crash_filter); the incident gets dump_pending, an Event it sets."""
+        own_dump: the caller makes the dump (crash_filter); the incident gets dump_pending, an Event it sets.
+        report: a severe Error::report's stack at the report (agent.js), kept as the incident's report_stack."""
         with self.lock:
             f = frame if frame is not None else self.frame
             self.last_trigger = 'severe  %s' % text
@@ -964,6 +970,7 @@ class Recorder:
                 return None
             if own_dump:
                 inc.dump_pending = threading.Event()    # set by the caller's dump; before the files job can run
+            inc.report_stack = report                   # before on_severe's dump reads it (the worker thread)
             self._trigger('severe', kind, text, frame, ring_only=ring_only, exempt=True, inc=inc)
             offs = self._match_off or (0, 0)
         self._job('incident %02d' % inc.n, lambda: self._incident_files(inc, offs, list(revived)))

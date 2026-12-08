@@ -121,6 +121,30 @@ class NamerTest(unittest.TestCase):
         frames = dumptext.scan_frames(read, 0x0019F000, at(0x401234), namer(), span=20)
         self.assertEqual(frames, [at(0x401234), ret_call, ret_reg])
 
+    def test_report_stack_section_first(self):
+        # a severe Error::report: the reporting thread's stack as agent.js took it at the report, before the box
+        # was answered and the thread moved on; the threads below are from the dump, later
+        report = {'thread_id': 77, 'level': 2, 'text': 'Unit lost its path',
+                  'frames': [at(0x401200), at(0x401234), 0x06001234],
+                  'regs': {'eax': 1, 'ecx': 0x0A1B2C30, 'esp': 0x0019F000, 'eip': at(0x401200)},
+                  'objects': ['thread 77 ECX 0x0A1B2C30 -> Unit']}
+        threads = [{'id': 77, 'main': True, 'regs': {'eip': at(0x401400)}, 'frames': [at(0x401400)]}]
+        text = dumptext.compose(exception=None, threads=threads, modules=MODULES, namer=namer(), state_lines=[],
+                                objects=[], note=None, report=report)
+        order = [text.index('== %s ==' % s) for s in ('Stack at the report', 'Exception', 'Threads',
+                                                      'Plugin frames', 'Objects', 'Game state', 'Modules')]
+        self.assertEqual(order, sorted(order))
+        sec = text.split('== Stack at the report ==')[1].split('== Exception ==')[0]
+        self.assertIn('ERROR report on thread 77: Unit lost its path', sec)
+        self.assertIn('#00 0x%08X riseofnations!Unit::foo' % at(0x401200), sec)
+        self.assertIn('#01 0x%08X riseofnations!Unit::foo+0x34' % at(0x401234), sec)
+        self.assertIn('#02 0x06001234 RON Revived+0x1234 [plugin]', sec)
+        self.assertIn('ecx=0A1B2C30', sec)
+        self.assertIn('thread 77 ECX 0x0A1B2C30 -> Unit', sec)
+        none = dumptext.compose(exception=None, threads=threads, modules=MODULES, namer=namer(), state_lines=[],
+                                objects=[], note=None)
+        self.assertNotIn('Stack at the report', none)                # a crash or a freeze: no such section
+
     def test_no_threads_note(self):
         note = 'the game did not answer in 2 s: the threads were read from outside (Wow64GetThreadContext), eip only'
         text = dumptext.compose(exception=None, threads=[], modules=[], namer=dumptext.Namer(game_symbols(), {}, []),
