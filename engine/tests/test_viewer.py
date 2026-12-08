@@ -328,6 +328,8 @@ class ServerTest(unittest.TestCase):
         code, body = self.post('/api/mark', {})
         self.assertEqual((code, body), (200, {'mark': 'button', 'lines': ['marked (Mark now)']}))
         self.assertEqual(self.v.daemon.handled, {'op': 'mark', 'args': {'_source': 'viewer'}})
+        self.post('/api/mark', {'severe': True})            # Severe mark (the You card, the debug status)
+        self.assertEqual(self.v.daemon.handled, {'op': 'mark', 'args': {'severe': True, '_source': 'viewer'}})
         code, body = self.post('/api/front', {})
         self.assertEqual((code, body), (200, {'error': 'the game has no visible window'}))
         self.assertEqual(self.v.daemon.handled, {'op': 'window', 'args': {'action': 'front', '_source': 'viewer'}})

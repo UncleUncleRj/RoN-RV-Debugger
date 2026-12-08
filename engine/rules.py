@@ -125,7 +125,8 @@ _ROWS = (
                                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class',
                                     'chat', 'notices', 'group',       # group: names for your own ids     # chat: Wire the command, LMH the keys (op_chat)
-                                    'menu', 'mark')),                 # menu: the Main Menu start; mark: a You game's mark
+                                    'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
+                                    'debug_status')),                 # the window's debug status (no game call)
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'refused', 'refused')
@@ -203,7 +204,7 @@ YOU_ALLOWED = frozenset((
     'atlas', 'sym', 'members', 'find_class',
     # the session
     # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
-    'status', 'wait', 'view', 'agent_event', 'mark'))
+    'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status'))
 
 
 def you_refusal(op, args=None):

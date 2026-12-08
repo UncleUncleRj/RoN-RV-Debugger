@@ -162,7 +162,9 @@ internal sealed partial class HostServer : IAsyncDisposable
             mode,
             engine = ctx.EngineStatus(),
             setupDone = ctx.Settings.SetupDone,
-            agent = ctx.AgentStatus()
+            agent = ctx.AgentStatus(),
+            markKey = MarkKey.Default,
+            severeKey = MarkKey.SevereDefault
         }));
         app.MapGet("/host/settings", () => Results.Json(ctx.Settings.PublicView()));
         app.MapPut("/host/settings", (HttpContext http) => ChangeSettingsAsync(http, ctx, settings =>
@@ -306,7 +308,8 @@ internal sealed partial class HostServer : IAsyncDisposable
 
     /// <summary>
     /// POST /host/open {"what": workspace|reports|logs|shots|notices}: shows that folder in Explorer; {"what": "run",
-    /// "path"} shows a run folder (see <see cref="RunFolderProblem"/>).
+    /// "path"} shows a run folder (see <see cref="RunFolderProblem"/>); {"what": "incident", "path"} a severe problem's
+    /// folder in a run (see <see cref="IncidentFolderProblem"/>).
     /// </summary>
     private static async Task OpenAsync(HttpContext http, HostContext ctx)
     {
@@ -314,9 +317,9 @@ internal sealed partial class HostServer : IAsyncDisposable
         JsonElement body = Body(http);
         string? what = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("what", out JsonElement value)
             && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-        if (what == "run")
+        if (what is "run" or "incident")
         {
-            await OpenRunAsync(http, ctx, body);
+            await OpenRunAsync(http, ctx, body, incident: what == "incident");
             return;
         }
         string? workspace = ctx.Settings.WorkspaceDir;
@@ -353,10 +356,12 @@ internal sealed partial class HostServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// POST /host/markkey {"on": bool, "key"?: "Ctrl+Shift+F9", "sound"?: bool} → {"ok", "key", "error"?}: registers the
-    /// chord on the window (on) or lets it go (off). Ok false when there is no window or Windows refuses the chord; 400 with
-    /// {"ok": false, "error"} for a body that is not that shape or a key that does not parse. Key and sound default to the
-    /// last ones (at first <see cref="MarkKey.Default"/> and sound on).
+    /// POST /host/markkey {"on": bool, "key"?: "Ctrl+Shift+F9", "severeKey"?: "Ctrl+Shift+F10", "sound"?: bool} →
+    /// {"ok", "key", "error"?, "severeKey", "severeError"?}: registers the mark key and the severe mark key on the window
+    /// (on) or lets them go (off). Ok false when there is no window or Windows refuses the mark key; severeError when it
+    /// refuses the severe mark key; 400 with {"ok": false, "error"} for a body that is not that shape, a key that does not
+    /// parse, or the same chord for both. Keys and sound default to the last ones (at first <see cref="MarkKey.Default"/>,
+    /// <see cref="MarkKey.SevereDefault"/> and sound on).
     /// </summary>
     private static async Task MarkKeyAsync(HttpContext http, HostContext ctx)
     {
@@ -364,7 +369,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         JsonElement body = Body(http);
         JsonElement value;
         bool? on = null, sound = ctx.MarkKey.Sound;
-        string? key = null;
+        string? key = null, severeKey = null;
         string? problem = null;
         if (body.ValueKind != JsonValueKind.Object) problem = "The body must be a JSON object.";
         else
@@ -376,6 +381,11 @@ internal sealed partial class HostServer : IAsyncDisposable
             {
                 if (value.ValueKind == JsonValueKind.String) key = value.GetString();
                 else problem = "key must be text such as \"Ctrl+Shift+F9\".";
+            }
+            if (body.TryGetProperty("severeKey", out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind == JsonValueKind.String) severeKey = value.GetString();
+                else problem = "severeKey must be text such as \"Ctrl+Shift+F10\".";
             }
             if (body.TryGetProperty("sound", out value) && value.ValueKind != JsonValueKind.Null)
             {
@@ -389,26 +399,27 @@ internal sealed partial class HostServer : IAsyncDisposable
             return;
         }
         MarkKeyResult result;
-        try { result = await ctx.MarkKey.SetAsync(on.Value, key, sound.Value); }
+        try { result = await ctx.MarkKey.SetAsync(on.Value, key, sound.Value, severeKey); }
         catch (ArgumentException e)
         {
             await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { ok = false, error = e.Message });
             return;
         }
-        object reply = result.Error is null
-            ? new { ok = result.Ok, key = result.Key }
-            : new { ok = result.Ok, key = result.Key, error = result.Error };
+        var reply = new Dictionary<string, object?> { ["ok"] = result.Ok, ["key"] = result.Key };
+        if (result.Error is not null) reply["error"] = result.Error;
+        reply["severeKey"] = result.SevereKey;
+        if (result.SevereError is not null) reply["severeError"] = result.SevereError;
         await WriteJsonAsync(http, StatusCodes.Status200OK, reply);
     }
 
-    /// <summary>{"what": "run", "path"}: 204 and Explorer, or 400/404 {"ok": false, "error"}.</summary>
-    private static async Task OpenRunAsync(HttpContext http, HostContext ctx, JsonElement body)
+    /// <summary>{"what": "run" or "incident", "path"}: 204 and Explorer, or 400/404 {"ok": false, "error"}.</summary>
+    private static async Task OpenRunAsync(HttpContext http, HostContext ctx, JsonElement body, bool incident = false)
     {
         string? path = body.TryGetProperty("path", out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() : null;
         (int status, string? problem) = path is null
-            ? (StatusCodes.Status400BadRequest, "path must name a run folder.")
-            : RunFolderProblem(path, ctx.RunsDir);
+            ? (StatusCodes.Status400BadRequest, incident ? "path must name an incident folder." : "path must name a run folder.")
+            : incident ? IncidentFolderProblem(path, ctx.RunsDir) : RunFolderProblem(path, ctx.RunsDir);
         if (problem is not null)
         {
             HostLog.Write($"Not opening {path}: {problem}");
@@ -442,6 +453,30 @@ internal sealed partial class HostServer : IAsyncDisposable
         if (!Directory.Exists(full)) return (StatusCodes.Status404NotFound, $"{full} does not exist.");
         if (new DirectoryInfo(full).Attributes.HasFlag(FileAttributes.ReparsePoint))
             return (Bad, "path is a junction or link, not a run folder.");
+        return (0, null);
+    }
+
+    /// <summary>
+    /// Why <paramref name="path"/> is not an incident folder (status and reason), or (0, null) when it is: a full path
+    /// without "." or ".." parts, an existing folder (not a link) directly inside the "incidents" folder of a run folder
+    /// (<see cref="RunFolderProblem"/>).
+    /// </summary>
+    internal static (int Status, string? Problem) IncidentFolderProblem(string path, string runs)
+    {
+        const int Bad = StatusCodes.Status400BadRequest;
+        if (!Path.IsPathFullyQualified(path)) return (Bad, "path must be a full path.");
+        if (path.Split('\\', '/').Any(part => part is "." or "..")) return (Bad, "path must not contain . or .. parts.");
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string? incidents = Path.GetDirectoryName(full);
+        if (incidents is null || !string.Equals(Path.GetFileName(incidents), "incidents", StringComparison.OrdinalIgnoreCase))
+            return (Bad, "path is not an incident folder: it must be directly inside a run's incidents folder.");
+        string? run = Path.GetDirectoryName(incidents);
+        (int status, string? problem) = run is null ? (Bad, "path is not inside a run folder.") : RunFolderProblem(run, runs);
+        if (problem is not null) return (status, "path is not inside a run folder: " + problem);
+        if (File.Exists(full)) return (Bad, "path is a file, not an incident folder.");
+        if (!Directory.Exists(full)) return (StatusCodes.Status404NotFound, $"{full} does not exist.");
+        if (new DirectoryInfo(full).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            return (Bad, "path is a junction or link, not an incident folder.");
         return (0, null);
     }
 

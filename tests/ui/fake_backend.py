@@ -56,6 +56,7 @@ PICKED_GAME = 'D:\\Spiele\\Rise of Nations'           # what the folder window "
 PICKED_WORKSPACE = 'D:\\Agent\\RoN-RV-Debugger'
 RUNS = USER + '\\AppData\\Local\\RoN-RV-Debugger\\runs'
 MARK_KEY = 'Ctrl+Shift+F9'
+SEVERE_KEY = 'Ctrl+Shift+F10'
 PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'
 
 
@@ -346,6 +347,8 @@ class World:
         self.menu_start = False      # a Start the Game (Main Menu) start: Play locked on LMH until a battle
         self.you = None              # the You card (Recorder.card()) while a You run lives, and after its end
         self.marked_key = None       # the mark key the host holds registered (/host/markkey), or None
+        self.marked_severe = None    # ... and the severe mark key beside it
+        self.debug = None            # the debug status (op_debug_status) of the session, kept after its game ends
         self.stream_opens = 0        # GET /stream.mjpg count (a You game must not open the picture stream)
         self.busy = None
         self.last_start = False
@@ -384,6 +387,9 @@ class World:
                         defeated=True, techs=(1, 0, 0, 0))])
         self._agent_running()
         self._backlog_playing()
+        self.debug.update(problems=12, severe=1, last={
+            'kind': 'error', 'text': 'Pathing: no route for unit 412', 'at': '11:02',
+            'folder': self.debug['folder'] + '\\incidents\\01-11.02-error'})
 
     def _scene_online(self):
         me = full_player(1, 'Agent Smith', 'British', you=True, age='Medieval', age_index=2, score=1530)
@@ -457,6 +463,8 @@ class World:
         self.t_game = time.time()
         self.players = players
         self.last_start = True
+        self.debug = {'mode': 'multiplayer' if mp else 'single', 'problems': 0, 'severe': 0, 'last': None,
+                      'folder': RUNS + '\\2026-12-08-%03d' % (10 + self.next_id)}
 
     def _start_you(self, recording, playing=True):
         self.player = 'you'
@@ -466,6 +474,7 @@ class World:
         self.game['playing'] = playing
         self.you = {'recording': recording, 'lines': 1, 'warnings': 0, 'shots': 0, 'last': None, 'ended': None,
                     'run': RUNS + '\\2026-12-07-%03d' % (4 + self.next_id)}
+        self.debug['folder'] = self.you['run']
 
     def play_locked(self):
         return self.menu_start and self.player == 'agent' and not (self.game and self.game['playing'])
@@ -601,6 +610,7 @@ class World:
                     'online': self.online, 'play_mode': self.play_mode, 'sight': self.sight,
                     'player': self.player, 'recording': self.recording, 'play_locked': self.play_locked(),
                     'you': dict(self.you) if self.you else None,
+                    'debug': json.loads(json.dumps(self.debug)) if self.debug else None,
                     'unread': sum(1 for m in self.messages.values() if not m['read'])}
 
     # event fan-out
@@ -944,10 +954,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/__fake/calls':
             with w.lock:
                 return self._json(200, {'scenario': w.scenario, 'calls': list(w.calls),
-                                        'streams': w.stream_opens, 'marked_key': w.marked_key})
+                                        'streams': w.stream_opens, 'marked_key': w.marked_key,
+                                        'marked_severe': w.marked_severe})
         if path == '/host/info':
             with w.lock:
                 return self._json(200, {'version': '0.1.0', 'build': 'fake', 'mode': w.mode, 'markKey': MARK_KEY,
+                                        'severeKey': SEVERE_KEY,
                                         'engine': dict(w.engine), 'setupDone': w.settings['setupDone'],
                                         'agent': dict(w.agent)})
         if path == '/host/settings':
@@ -1186,6 +1198,24 @@ def engine_post(w, path, b):
             return 200, {'error': 'no game is running'}
         return 200, {'path': USER + '\\Pictures\\RoN-RV-Debugger\\viewer-0001.png', 'width': 1280, 'height': 720,
                      'game_frame': w.frame_now()}
+    if path == '/api/mark' and b.get('severe') is True:
+        # the severe mark (the You card, the debug status in the agent's games): an incident of its own
+        if not w.game or not w.debug:
+            return 200, {'error': 'no game is being recorded'}
+        d = w.debug
+        d['severe'] += 1
+        d['problems'] += 1
+        at = '%02d:%02d' % divmod((w.frame_now() or 0) // FPS, 60)
+        name = '%02d-%s-mark' % (d['severe'], at.replace(':', '.'))
+        who = 'you (button)' if w.player == 'you' else 'the person (button)'
+        d['last'] = {'kind': 'mark', 'text': 'severe mark: marked by ' + who, 'at': at,
+                     'folder': d['folder'] + '\\incidents\\' + name}
+        if w.you and not w.you['ended']:
+            w.you['shots'] += 1
+            w.you['lines'] += 2
+            w.you['last'] = {'kind': 'severe', 'text': 'severe mark: marked by you (button)', 'frame': w.frame_now()}
+        return 200, {'mark': 'button', 'severe': True,
+                     'lines': ['severe mark (Severe mark)', 'saved in incidents\\' + name]}
     if path == '/api/mark':
         if not w.you or w.you['ended']:
             return 200, {'error': 'no game of yours is running'}
@@ -1298,6 +1328,10 @@ def host_write(w, method, path, b):
             if not isinstance(b.get('path'), str) or not b['path'].startswith(RUNS):
                 return 400, {'error': 'path must be a run folder'}
             return 204, None
+        if b.get('what') == 'incident':
+            if not isinstance(b.get('path'), str) or not b['path'].startswith(RUNS) or '\\incidents\\' not in b['path']:
+                return 400, {'error': 'path must be an incident folder'}
+            return 204, None
         if b.get('what') not in ('workspace', 'reports', 'logs', 'shots', 'notices'):
             return 400, {'error': 'what must be workspace, reports, logs, shots or notices'}
         return 204, None
@@ -1305,12 +1339,16 @@ def host_write(w, method, path, b):
         return 200, {'ok': True}
     if path == '/host/markkey':
         key = b.get('key') or MARK_KEY
-        if not isinstance(b.get('on'), bool) or not isinstance(key, str):
+        severe = b.get('severeKey') or SEVERE_KEY
+        if not isinstance(b.get('on'), bool) or not isinstance(key, str) or not isinstance(severe, str):
             return 400, {'error': 'on must be true or false, key a chord such as Ctrl+Shift+F9'}
+        if key == severe:
+            return 400, {'ok': False, 'error': 'The severe mark key %s is the mark key too; pick another.' % key}
         if b['on'] and key == 'Ctrl+Alt+F1':
-            return 200, {'ok': False, 'key': key, 'error': 'another program holds Ctrl+Alt+F1'}
+            return 200, {'ok': False, 'key': key, 'error': 'another program holds Ctrl+Alt+F1', 'severeKey': severe}
         w.marked_key = key if b['on'] else None
-        return 200, {'ok': True, 'key': key}
+        w.marked_severe = severe if b['on'] else None
+        return 200, {'ok': True, 'key': key, 'severeKey': severe}
     if path == '/host/pick-folder':
         if w.mode != 'window':
             return 409, {'error': 'no window'}

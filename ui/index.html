@@ -135,6 +135,37 @@
           <ol class="modpop-list" id="modPopList"></ol>
         </div>
       </span>
+      <span class="dbg" id="dbg" data-mode="single" hidden>
+        <button type="button" class="dbg-sum" id="dbgBtn" aria-haspopup="dialog" aria-expanded="false"
+          aria-controls="dbgPop">
+          <span class="dbg-mode" id="dbgMode">
+            <svg class="dbg-lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/>
+              <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>
+            <span id="dbgModeText"></span>
+          </span>
+          <span class="vh">Debug session:</span>
+          <span class="dbg-n"><b id="dbgProblems">0</b> <span id="dbgProblemsL">problems</span></span>
+          <span class="dbg-n dbg-n-severe" id="dbgSevereBox"><b id="dbgSevere">0</b> severe</span>
+          <svg class="mod-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="modpop dbgpop" id="dbgPop" role="dialog" aria-labelledby="dbgPopTitle" hidden>
+          <h2 class="modpop-title" id="dbgPopTitle">This game's debug session</h2>
+          <p class="modpop-sub" id="dbgPopSub">Every game the debugger starts is recorded, whoever plays.</p>
+          <div class="dbg-last" id="dbgLast" hidden>
+            <p class="dbg-last-l">Last severe problem</p>
+            <p class="dbg-last-text" id="dbgLastText"></p>
+            <button type="button" class="btn btn-quiet btn-small" id="dbgLastOpen"
+              title="Open this problem's folder in Explorer: incident.txt first, then the agent's guess.md">Open folder</button>
+          </div>
+          <p class="dbgpop-none" id="dbgNone">No severe problem so far.</p>
+          <p class="dbgpop-acts">
+            <button type="button" class="btn btn-quiet btn-small" id="dbgOpen"
+              title="Open this game's run folder: the timeline, the logs, the incidents">Open session folder</button>
+            <button type="button" class="btn btn-quiet btn-small btn-severe" id="dbgMark" hidden
+              title="Something is badly wrong: save this moment as a severe problem, with a dump, for the agent's guess">Severe mark</button>
+          </p>
+        </div>
+      </span>
       <dl class="facts" id="facts"></dl>
       <span class="link" id="link" data-kind="connecting">Connecting</span>
     </div>
@@ -179,12 +210,14 @@
           <p class="yc-last" id="youLast"><span class="yc-last-l">Last trigger</span> <span id="youLastText">None
             yet</span></p>
           <p class="yc-key" id="youKey">Something looks wrong but raises no error? Press <kbd id="youKeyName">Ctrl+Shift+F9</kbd>
-            in the game to mark the moment.</p>
+            in the game to mark the moment, or <kbd id="youSevereKeyName">Ctrl+Shift+F10</kbd> when it is badly wrong.</p>
           <div class="yc-actions" id="youPlayActs">
             <button type="button" class="btn btn-go" id="youFront"
               title="Put the game's window in front of this one">Bring game to front</button>
             <button type="button" class="btn btn-quiet" id="youMark"
               title="Save a screenshot of this moment, with the seconds before it, and a line in the timeline">Mark now</button>
+            <button type="button" class="btn btn-quiet btn-severe" id="youSevere"
+              title="Something is badly wrong: save this moment as a severe problem, in a folder with a dump, for the agent's guess">Severe mark</button>
             <button type="button" class="btn btn-danger" id="youEnd" title="Stop the game and close it">End game</button>
           </div>
           <div class="yc-actions" id="youEndActs" hidden>
@@ -563,6 +596,10 @@
         <label class="set-check"><input type="checkbox" id="setRecording">
           <span>Record the match
             <span class="set-hint">The game's own replay, kept in the run folder, whoever plays. Each start window can change it.</span></span></label>
+      </fieldset>
+      <fieldset class="set-group">
+        <legend class="dlg-h">Debug sessions</legend>
+        <p class="set-hint set-lede">Every game the debugger starts is recorded as a debug session, whoever plays.</p>
         <label class="set-check"><input type="checkbox" id="setSteam">
           <span>Start with Steam
             <span class="set-hint">Off: no mods load (the game lists mods only with Steam signed in)</span></span></label>
@@ -577,8 +614,16 @@
           </span></div>
         <p class="set-hint" id="setMarkHint">Click the box, then press the keys. It marks a moment while you play;
           use a key the game doesn't, with Ctrl, Alt or Shift. Not F12: Steam takes it for screenshots.</p>
+        <div class="set-row"><label class="set-l" for="setSevereKey">Severe mark key</label>
+          <span class="markkey">
+            <input class="rule-v markkey-in" id="setSevereKey" type="text" readonly spellcheck="false"
+              aria-describedby="setSevereHint">
+            <button type="button" class="btn btn-link btn-small" id="setSevereReset">Default</button>
+          </span></div>
+        <p class="set-hint" id="setSevereHint">For a moment that is badly wrong: it saves a folder with a dump, and the
+          agent writes its guess there. Not the same key as the mark key.</p>
         <label class="set-check"><input type="checkbox" id="setMarkSound">
-          <span>Play a short sound when the mark key is pressed</span></label>
+          <span>Play a short sound when a mark key is pressed</span></label>
       </fieldset>
       <fieldset class="set-group">
         <legend class="dlg-h">The window</legend>

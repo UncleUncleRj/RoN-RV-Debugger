@@ -162,6 +162,24 @@ class SevereMarkTest(unittest.TestCase):
         self.assertIn('Guess: no agent guess yet', (first.path / 'incident.txt').read_text(encoding='utf-8'))
 
 
+    def test_debug_status(self):
+        # docs/debug-sessions.md "The window": the toolbar's debug status, from the session's Recorder (no game call)
+        rep = self.d.handle({'op': 'debug_status'})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data'], {'mode': 'single', 'problems': 0, 'severe': 0, 'last': None, 'folder': ''})
+        rec = self.recorder()
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        rec.mp = True
+        got = self.d.handle({'op': 'debug_status'})['data']
+        inc = rec.book.incidents[0]
+        self.assertEqual((got['mode'], got['severe'], got['folder']), ('multiplayer', 1, str(self.run)))
+        self.assertGreaterEqual(got['problems'], 1)
+        self.assertEqual(got['last'], {'kind': 'mark', 'text': 'severe mark: marked by the person (button)',
+                                       'folder': str(inc.path), 'at': '00:03'})
+        import rules
+        self.assertIsNone(rules.you_refusal('debug_status'))
+
+
 class DaemonTalkTest(unittest.TestCase):
     def test_messages_reach_the_agent_once(self):
         d = Daemon(sym=S, types=P)

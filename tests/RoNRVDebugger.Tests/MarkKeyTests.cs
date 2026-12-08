@@ -6,24 +6,33 @@ using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger.Tests;
 
-/// <summary>The window's side of the mark key, recorded: what was registered, and what Windows answers.</summary>
+/// <summary>The window's side of the mark keys, recorded: what was registered under which id, and what Windows answers.</summary>
 internal sealed class FakeHotKeys : IHotKeys
 {
-    public List<(uint Mods, uint Vk)> Registered { get; } = [];
-    public int Unregistered { get; private set; }
+    public List<(int Id, uint Mods, uint Vk)> All { get; } = [];
+    public List<int> UnregisteredIds { get; } = [];
 
-    /// <summary>What the next registration answers (null = Windows took the chord).</summary>
+    /// <summary>The mark key's registrations (id "RP").</summary>
+    public List<(uint Mods, uint Vk)> Registered => All.Where(r => r.Id == MarkKeyService.HotKeyId).Select(r => (r.Mods, r.Vk)).ToList();
+
+    /// <summary>How often the mark key was let go.</summary>
+    public int Unregistered => UnregisteredIds.Count(id => id == MarkKeyService.HotKeyId);
+
+    /// <summary>What the next registrations answer (null = Windows took the chord).</summary>
     public string? Refusal { get; set; }
 
-    public Task<string?> RegisterAsync(uint mods, uint vk)
+    /// <summary>Only these ids are refused (null: <see cref="Refusal"/> applies to every id).</summary>
+    public HashSet<int>? RefuseOnly { get; set; }
+
+    public Task<string?> RegisterAsync(int id, uint mods, uint vk)
     {
-        Registered.Add((mods, vk));
-        return Task.FromResult(Refusal);
+        All.Add((id, mods, vk));
+        return Task.FromResult(RefuseOnly is null || RefuseOnly.Contains(id) ? Refusal : null);
     }
 
-    public Task UnregisterAsync()
+    public Task UnregisterAsync(int id)
     {
-        Unregistered++;
+        UnregisteredIds.Add(id);
         return Task.CompletedTask;
     }
 }
@@ -143,7 +152,7 @@ public sealed class MarkKeyTests
         var service = new MarkKeyService(() => keys, () => null, _ => { });
 
         MarkKeyResult on = await service.SetAsync(true, "shift+alt+f11", sound: true);
-        Assert.Equal(new MarkKeyResult(true, "Alt+Shift+F11", null), on);
+        Assert.Equal(new MarkKeyResult(true, "Alt+Shift+F11", null, MarkKey.SevereDefault), on);
         Assert.Equal((Alt | Shift | NoRepeat, 0x7Au), Assert.Single(keys.Registered));
         Assert.True(service.On);
 
@@ -156,7 +165,7 @@ public sealed class MarkKeyTests
         Assert.False(service.Sound);
 
         MarkKeyResult off = await service.SetAsync(false, null, sound: false);
-        Assert.Equal(new MarkKeyResult(true, "Alt+Shift+F11", null), off);
+        Assert.Equal(new MarkKeyResult(true, "Alt+Shift+F11", null, MarkKey.SevereDefault), off);
         Assert.Equal(2, keys.Unregistered);
         Assert.False(service.On);
     }
@@ -206,6 +215,75 @@ public sealed class MarkKeyTests
         await service.PressedAsync();
         Assert.Equal(2, engine.Requests.Count);
         Assert.Single(beeps);
+    }
+
+    [Fact]
+    public void Severe_default_is_not_the_mark_key_and_the_game_does_not_bind_it()
+    {
+        (uint mods, uint vk) = MarkKey.Parse(MarkKey.SevereDefault);
+        Assert.Equal(MarkKey.SevereDefault, MarkKey.Format(mods, vk));
+        Assert.NotEqual(MarkKey.Default, MarkKey.SevereDefault);
+        Assert.NotEqual(0x7Bu, vk);
+        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "engine", "ronkeys.md"));
+        Assert.Contains("- Ctrl+F10 |", table);
+        Assert.DoesNotMatch(new Regex("^- " + Regex.Escape(MarkKey.SevereDefault) + @"[ |(]", RegexOptions.Multiline), table);
+    }
+
+    [Fact]
+    public async Task SevereKeyRegistersSecondId()
+    {
+        using var engine = new RecordingEngine();
+        var keys = new FakeHotKeys();
+        var beeps = new List<uint>();
+        var service = new MarkKeyService(() => keys, () => engine.Client, beep => { lock (beeps) beeps.Add(beep); });
+
+        MarkKeyResult on = await service.SetAsync(true, null, sound: true, severeKey: "ctrl+alt+f11");
+        Assert.Equal(new MarkKeyResult(true, MarkKey.Default, null, "Ctrl+Alt+F11"), on);
+        Assert.Equal([(MarkKeyService.HotKeyId, Ctrl | Shift | NoRepeat, 0x78u),
+            (MarkKeyService.SevereHotKeyId, Ctrl | Alt | NoRepeat, 0x7Au)], keys.All);
+        Assert.Equal(0x5253, MarkKeyService.SevereHotKeyId); // "RS", beside the mark key's "RP"
+        Assert.True(service.SevereOn);
+
+        // The severe mark key's press asks the engine for the severe mark, as the person's key.
+        await service.PressedAsync(MarkKeyService.SevereHotKeyId);
+        JsonElement args = Assert.Single(engine.Requests).GetProperty("args");
+        Assert.Equal("mark", engine.Requests[0].GetProperty("op").GetString());
+        Assert.Equal("viewer", args.GetProperty("_source").GetString());
+        Assert.Equal("key", args.GetProperty("via").GetString());
+        Assert.True(args.GetProperty("severe").GetBoolean());
+        await service.PressedAsync(MarkKeyService.HotKeyId);
+        Assert.False(engine.Requests[1].GetProperty("args").TryGetProperty("severe", out _));
+        Assert.Equal([MarkKeyService.BeepOk, MarkKeyService.BeepOk], beeps);
+
+        // Off lets both go; a refused severe key leaves the mark key on and says why.
+        await service.SetAsync(false, null, sound: true);
+        Assert.Equal([MarkKeyService.HotKeyId, MarkKeyService.SevereHotKeyId], keys.UnregisteredIds);
+        Assert.False(service.On || service.SevereOn);
+        keys.Refusal = "Hot key is already registered.";
+        keys.RefuseOnly = [MarkKeyService.SevereHotKeyId];
+        MarkKeyResult half = await service.SetAsync(true, null, sound: true);
+        Assert.True(half.Ok);
+        Assert.Null(half.Error);
+        Assert.Contains("Ctrl+Alt+F11", half.SevereError);
+        Assert.True(service.On);
+        Assert.False(service.SevereOn);
+        await service.PressedAsync(severe: true); // not registered: nothing sent
+        Assert.Equal(2, engine.Requests.Count);
+    }
+
+    [Fact]
+    public async Task SameKeyRefused()
+    {
+        var keys = new FakeHotKeys();
+        var service = new MarkKeyService(() => keys, () => null, _ => { });
+
+        var e = await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync(true, "Ctrl+Shift+F9", true, " control + shift + f9 "));
+        Assert.Contains("Ctrl+Shift+F9", e.Message);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync(true, MarkKey.SevereDefault, true));
+        Assert.Empty(keys.All);
+        Assert.False(service.On || service.SevereOn);
+        Assert.Equal(MarkKey.Default, service.Key); // a refused pair changes nothing
+        Assert.Equal(MarkKey.SevereDefault, service.SevereKey);
     }
 
     [Fact]

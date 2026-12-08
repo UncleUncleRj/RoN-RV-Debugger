@@ -53,7 +53,7 @@ internal sealed class DesktopWindow : IHotKeys
     private NativePlacement placementBeforeFullScreen;
     private nint styleBeforeFullScreen;
     private DateTime lastReload = DateTime.MinValue;
-    private bool hotKeyRegistered;
+    private readonly HashSet<int> hotKeysRegistered = [];
 
     /// <summary>Keeps the window procedure rooted for the window's whole life.</summary>
     public DesktopWindow(HostServer server, HostContext context, Options options)
@@ -444,21 +444,22 @@ internal sealed class DesktopWindow : IHotKeys
     }
 
     /// <summary>
-    /// POST /host/markkey: RegisterHotKey for this window, on its own thread (from any thread). Null when Windows took the
-    /// chord, else its reason; the window's WM_HOTKEY then asks the engine for a mark.
+    /// POST /host/markkey: RegisterHotKey for this window as <paramref name="id"/> (the mark key or the severe mark key),
+    /// on its own thread (from any thread). Null when Windows took the chord, else its reason; the window's WM_HOTKEY then
+    /// asks the engine for a mark.
     /// </summary>
-    public Task<string?> RegisterAsync(uint mods, uint vk) => OnWindowThreadAsync<string?>(() =>
+    public Task<string?> RegisterAsync(int id, uint mods, uint vk) => OnWindowThreadAsync<string?>(() =>
     {
-        if (hotKeyRegistered) UnregisterHotKey(handle, MarkKeyService.HotKeyId);
-        hotKeyRegistered = RegisterHotKey(handle, MarkKeyService.HotKeyId, mods, vk);
-        return hotKeyRegistered ? null : new Win32Exception(Marshal.GetLastWin32Error()).Message;
+        if (hotKeysRegistered.Remove(id)) UnregisterHotKey(handle, id);
+        if (!RegisterHotKey(handle, id, mods, vk)) return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+        hotKeysRegistered.Add(id);
+        return null;
     }, "the window is closed");
 
-    /// <summary>Lets go of the mark key, on the window's thread.</summary>
-    public Task UnregisterAsync() => OnWindowThreadAsync<string?>(() =>
+    /// <summary>Lets go of id's chord, on the window's thread.</summary>
+    public Task UnregisterAsync(int id) => OnWindowThreadAsync<string?>(() =>
     {
-        if (hotKeyRegistered) UnregisterHotKey(handle, MarkKeyService.HotKeyId);
-        hotKeyRegistered = false;
+        if (hotKeysRegistered.Remove(id)) UnregisterHotKey(handle, id);
         return null;
     }, null);
 
@@ -534,15 +535,19 @@ internal sealed class DesktopWindow : IHotKeys
                 return 0;
             case WmHotKey:
                 // Off the window's thread: the engine takes a moment to make the mark's screenshot.
-                if (wParam == MarkKeyService.HotKeyId) _ = Task.Run(context.MarkKey.PressedAsync);
+                if (wParam == MarkKeyService.HotKeyId || wParam == MarkKeyService.SevereHotKeyId)
+                {
+                    int id = (int)wParam;
+                    _ = Task.Run(() => context.MarkKey.PressedAsync(id));
+                }
                 return 0;
             case DispatchMessageId:
                 while (callbacks.TryDequeue(out var callback)) callback.Callback(callback.State);
                 return 0;
             case WmDestroy:
                 closed = true;
-                if (hotKeyRegistered) UnregisterHotKey(window, MarkKeyService.HotKeyId);
-                hotKeyRegistered = false;
+                foreach (int id in hotKeysRegistered) UnregisterHotKey(window, id);
+                hotKeysRegistered.Clear();
                 controller?.Close();
                 PostQuitMessage(0);
                 return 0;

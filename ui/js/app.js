@@ -47,6 +47,7 @@ async function main() {
       if (agent && settings.startAgentWithGame !== false) agent.startWithGame();
     },
     markKeyDefault: infoR.data && infoR.data.markKey,
+    severeKeyDefault: infoR.data && infoR.data.severeKey,
     onLayout: () => { if (agent) agent.onLayout(); },
     isMainScreen: () => document.body.dataset.screen === 'main',
   });

@@ -242,7 +242,14 @@ class ViewerServer:
             debug_mode = d.debug_mode(g) if g and hasattr(d, 'debug_mode') else 'single'
         except Exception:
             debug_mode = 'single'
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'debug_mode': debug_mode,
+        try:
+            # the toolbar's debug status (op_debug_status), with the mode as read above
+            debug = d.debug_status(g) if hasattr(d, 'debug_status') else None
+            if debug is not None:
+                debug['mode'] = debug_mode
+        except Exception:
+            debug = None
+        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),
@@ -414,6 +421,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, {'error': str(e)})
         if path in ('/api/mark', '/api/front'):     # the You card's Mark now and Bring game to front
             op, args = ('mark', {}) if path == '/api/mark' else ('window', {'action': 'front'})
+            if path == '/api/mark' and body:        # {"severe": true}: Severe mark (the You card, the debug status)
+                try:
+                    if (json.loads(body.decode('utf-8') or '{}') or {}).get('severe') is True:
+                        args = {'severe': True}
+                except (ValueError, AttributeError):
+                    return self._json(400, {'error': 'the request must be JSON {"severe": true | false}'})
             rep = d.handle({'op': op, 'args': dict(args, _source='viewer')})
             return self._json(200, rep.get('data') if rep.get('ok') else {'error': rep.get('error')})
         try:

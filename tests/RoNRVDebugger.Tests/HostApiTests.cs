@@ -15,8 +15,10 @@ public sealed class HostApiTests : IDisposable
     {
         JsonElement info = await host.JsonAsync(HttpMethod.Get, "/host/info");
 
-        Assert.Equal(new[] { "version", "build", "mode", "engine", "setupDone", "agent" },
+        Assert.Equal(new[] { "version", "build", "mode", "engine", "setupDone", "agent", "markKey", "severeKey" },
             info.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(MarkKey.Default, info.GetProperty("markKey").GetString());
+        Assert.Equal(MarkKey.SevereDefault, info.GetProperty("severeKey").GetString());
         Assert.Equal(SourceTree.ProjectVersion(), info.GetProperty("version").GetString());
         Assert.Equal("dev", info.GetProperty("build").GetString());
         Assert.Equal("browser", info.GetProperty("mode").GetString());
@@ -299,16 +301,47 @@ public sealed class HostApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_incident_opens_only_an_incident_folder_of_a_run()
+    {
+        // The debug status's Open folder: a severe problem's folder, <runs>\<run>\incidents\<NN-mm.ss-kind>.
+        string runs = Path.Combine(host.Home, "state", "runs");
+        string run = Directory.CreateDirectory(Path.Combine(runs, "2026-12-08-001 Zoë")).FullName;
+        string incident = Directory.CreateDirectory(Path.Combine(run, "incidents", "01-03.07-error")).FullName;
+        Directory.CreateDirectory(Path.Combine(run, "shots", "x"));
+        static string Body(string path) => JsonSerializer.Serialize(new { what = "incident", path });
+
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", Body(incident)));
+        Assert.Equal(incident, Assert.Single(host.Opened));
+        string[] refused =
+        [
+            run,                                                  // the run itself (what: run opens that)
+            Path.Combine(run, "incidents"),                       // the incidents folder
+            Path.Combine(run, "shots", "x"),                      // not under incidents
+            Path.Combine(run, "incidents", "02-04.00-freeze"),    // missing
+            Path.Combine(run, "incidents", "..", "shots"),        // a ..-path
+            Path.Combine(host.Dir.Folder("elsewhere"), "incidents", "01-00.00-mark"),
+        ];
+        foreach (string path in refused)
+        {
+            using var response = await host.SendAsync(HttpMethod.Post, "/host/open", Body(path));
+            Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"{path}: {response.StatusCode}");
+        }
+        Assert.Single(host.Opened);
+    }
+
+    [Fact]
     public async Task Markkey_registers_on_the_window_and_lets_go()
     {
         var keys = new FakeHotKeys();
         host.Context.HotKeys = keys;
 
         JsonElement on = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"ctrl+shift+f9","sound":true}""");
-        Assert.Equal(new[] { "ok", "key" }, on.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(new[] { "ok", "key", "severeKey" }, on.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.True(on.GetProperty("ok").GetBoolean());
         Assert.Equal("Ctrl+Shift+F9", on.GetProperty("key").GetString());
+        Assert.Equal(MarkKey.SevereDefault, on.GetProperty("severeKey").GetString());
         Assert.Equal((2u | 4u | 0x4000u, 0x78u), Assert.Single(keys.Registered));
+        Assert.Equal(2, keys.All.Count); // the severe mark key beside it
         Assert.True(host.Context.MarkKey.On);
         Assert.True(host.Context.MarkKey.Sound);
 
@@ -330,6 +363,16 @@ public sealed class HostApiTests : IDisposable
         JsonElement windowless = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"Alt+F10"}""");
         Assert.False(windowless.GetProperty("ok").GetBoolean());
         Assert.Contains("window", windowless.GetProperty("error").GetString());
+        Assert.Contains("window", windowless.GetProperty("severeError").GetString());
+
+        // The severe mark key: its own chord; the same chord as the mark key is a 400.
+        host.Context.HotKeys = keys = new FakeHotKeys();
+        JsonElement severe = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"Ctrl+Shift+F9","severeKey":"ctrl+alt+f12"}""");
+        Assert.Equal("Ctrl+Alt+F12", severe.GetProperty("severeKey").GetString());
+        Assert.Contains((MarkKeyService.SevereHotKeyId, 2u | 1u | 0x4000u, 0x7Bu), keys.All);
+        using var same = await host.SendAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"Alt+F7","severeKey":"alt+f7"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
+        Assert.Contains("mark key too", TestJson.Parse(await same.Content.ReadAsStringAsync()).GetProperty("error").GetString());
     }
 
     [Fact]
@@ -347,6 +390,7 @@ public sealed class HostApiTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"key":"F9"}"""));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":"yes"}"""));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":7}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"severeKey":false}"""));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"sound":1}"""));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", "[true]"));
         Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", "{nope"));
