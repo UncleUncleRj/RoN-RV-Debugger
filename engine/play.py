@@ -172,6 +172,7 @@ class PlayOps:
         self.streams = 0                    # open MJPEG streams: capture stays wanted while > 0
         self.stream_rate = 15
         self.stream_quality = 80
+        self._you_want = None               # (rate, quality) of a You game's frame ring while its Recorder runs
         self._audio = None
         self._audio_pid = None
         self._audio_lock = threading.Lock()
@@ -190,7 +191,7 @@ class PlayOps:
                 self._reader = FrameReader(pid) if pid else None
                 self._reader_pid = pid
                 if self._reader:
-                    self._reader.want(self.streams > 0, self.stream_rate, self.stream_quality)
+                    self._capture_want(self._reader)
             r = self._reader
         if need and r is None:
             raise RuntimeError('no game: run "start" or "attach" first')
@@ -238,17 +239,27 @@ class PlayOps:
                 'peak': round(min(1.0, h['peak_q15'] / 32767.0), 4),
                 'ds_buffers': h['ds_buffers'], 'error': audio_error_text(h['hook_state'], h['error_hr'])}
 
+    def _capture_want(self, r):
+        """What the capture DLL is asked for: while a You game's Recorder runs, its ring's rate and quality (the
+        person's frame rate comes first: a viewer stream never raises it); else frames while a viewer stream is
+        open; else nothing."""
+        you = getattr(self, '_you_want', None)
+        if you:
+            r.want(True, you[0], you[1])
+        else:
+            r.want(self.streams > 0, self.stream_rate, self.stream_quality)
+
     def stream_open(self):
         self.streams += 1
         r = self.frames(need=False)
         if r:
-            r.want(True, self.stream_rate, self.stream_quality)
+            self._capture_want(r)
 
     def stream_close(self):
         self.streams = max(0, self.streams - 1)
         r = self.frames(need=False)
         if r and self.streams == 0:
-            r.want(False, self.stream_rate, self.stream_quality)
+            self._capture_want(r)
 
     def audio_open(self):
         self.audio_streams += 1
@@ -282,7 +293,8 @@ class PlayOps:
         # nothing, and the slot still holds the picture of the last look, however old (a look once returned
         # frame 5894 at frame 6151, in 0 ms).
         seq0 = r.get('seq')
-        if self.streams == 0:
+        own = self.streams == 0 and not getattr(self, '_you_want', None)    # a You game's ring keeps its own rate
+        if own:
             r.want(True, self.stream_rate, quality)
         try:
             f = r.latest(FRESH_WAIT_S, after=seq0)
@@ -290,8 +302,8 @@ class PlayOps:
             if not fresh:
                 f = r.latest(0.05)
         finally:
-            if self.streams == 0:
-                r.want(False, self.stream_rate, self.stream_quality)
+            if own:
+                self._capture_want(r)
         if not f:
             raise RuntimeError('no frame within %g s (is the game drawing? "status" shows drawn/flips)' % FRESH_WAIT_S)
         after = self._draw_counts(g)

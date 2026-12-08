@@ -15,6 +15,7 @@ from pathlib import Path
 QUIET_RISE2 = {'Fullscreen': '0', 'Windowed Width': '1920', 'Windowed Height': '1080',     # 1080p (user, 2026-11-29)
                'Sound Enabled': '0', 'SkipIntroMovies': '1'}
 RISE2_SECTION = 'RISE OF NATIONS'
+RECORD_DIR_KEY = 'RecordGameDirectory'    # rise.ini: the folder the game records into (You play: the run's)
 DEFAULT_SIZE = '1920x1080'
 
 

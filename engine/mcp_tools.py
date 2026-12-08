@@ -116,6 +116,17 @@ TOOLS = [
                     'button does the same as the Americans.',
      'inputSchema': _schema({'nation': _s('The nation to play: a row the nation list shows without scrolling '
                                           '(Americans to Germans).', default='Americans')})},
+    {'name': 'menu', 'op': 'menu', 'timeout': 30 * 8 + 180,
+     'description': "Close any running game and start the game at its main menu (the window's Start the Game (Main "
+                    'Menu)). For you: headless, on Play-by-LMH, the Play switch locked there until a battle starts '
+                    '(then the user may flip it); play the menus by look, mouse and hotkeys. player "you" opens it '
+                    'for the person to play themselves (You play: you then only read and talk).',
+     'inputSchema': _schema({'player': _s('Who plays it.', enum=['agent', 'you'], default='agent')})},
+    {'name': 'mark', 'op': 'mark', 'timeout': DEFAULT_TIMEOUT,
+     'description': "Only while the person plays their own game (You play): mark this moment in its recording, a "
+                    'screenshot with the frames before it and a line in the timeline. Use it when the person asks '
+                    'you to note something; never act in their game.',
+     'inputSchema': _schema()},
     {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
                     'positions, ids and how many are hurt; for you also your buildings (type, id, tile, queue '

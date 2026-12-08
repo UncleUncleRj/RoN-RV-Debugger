@@ -560,25 +560,44 @@ function playRelease() {
 // Game::loop: a match is running, so the next match start gets its press
 function playRearm() { if (!pb.held) pb.armed = true; }
 
+// RON Revived's PLAY wait asking GetAsyncKeyState for vk from ret: true when the answer must be "down" (the held
+// Enter, seen once); a Space query arms the press. Anything else: false, the caller's own answer stands.
+function playKey(vk, ret) {
+  if (!(pb.auto && (vk === VK_SPACE || (vk === VK_RETURN && pb.held)) && fromRevived(ret))) return false;
+  if (vk === VK_SPACE) {
+    if (pb.armed && !pb.held && !isMp()) {
+      pb.armed = false;
+      pb.held = true;
+      pb.presses++;
+      pb.timer = setTimeout(playRelease, PLAY_HOLD_MS);
+      send({type: 'play', frame: frame(), text: 'pressed PLAY (RON Revived)'});
+    }
+    return false;
+  }
+  playRelease();                    // seen down once: its next query sees the release
+  return true;
+}
+
 // GetAsyncKeyState in headless runs: the virtual keys, plus the Enter press RON Revived's PLAY wait gets
 function asyncKeyState(code, ret) {
   const vk = code & 0xFF;
   let down = (vi.keys[vk] & 0x80) !== 0;
-  if (pb.auto && (vk === VK_SPACE || (vk === VK_RETURN && pb.held)) && fromRevived(ret)) {
-    if (vk === VK_SPACE) {
-      if (pb.armed && !pb.held && !isMp()) {
-        pb.armed = false;
-        pb.held = true;
-        pb.presses++;
-        pb.timer = setTimeout(playRelease, PLAY_HOLD_MS);
-        send({type: 'play', frame: frame(), text: 'pressed PLAY (RON Revived)'});
-      }
-    } else {
-      down = true;
-      playRelease();                // seen down once: its next query sees the release
-    }
-  }
+  if (playKey(vk, ret)) down = true;
   return down ? -32768 : 0;
+}
+
+// GetAsyncKeyState in the person's own game (You play): the real answer, except the Enter press RON Revived's
+// PLAY wait gets (an attach, not a replacement: the person's keys reach the game as always)
+function youKeyHook() {
+  const a = findExport(['user32.dll'], 'GetAsyncKeyState');
+  if (!a) return false;
+  keep.push(Interceptor.attach(a, {
+    onEnter(args) { this.vk = args[0].toInt32() & 0xFF; this.ret = this.returnAddress; },
+    onLeave(rv) {
+      if ((this.vk === VK_SPACE || this.vk === VK_RETURN) && playKey(this.vk, this.ret)) rv.replace(ptr(0xFFFF8000));
+    },
+  }));
+  return true;
 }
 // -- end of RON Revived's PLAY ------------------------------------------------------------------------
 
@@ -772,6 +791,186 @@ function teamsArm(opts) {
 }
 // ---- end of Battle teams
 
+// ---- You play (Python: youplay.py, game.py on_you; docs/you-play.md) ----------------------------------------
+// The person plays the game in its own window; these hooks only read and send {type: 'you', kind, frame, ...}
+// messages for the Recorder. The one write: the profile's "Record games" bit (PlayerProfile::prefs, cfg.prefs, bit
+// cfg.recordBit), set in memory only at Game::run's test of it (cfg.recordTest, before the recording check;
+// LoadGame::load_game's own test runs inside the same window) and put back at the first Game::loop after it, so the
+// profile file never sees it. Nothing is forced, and no command is sent, while a multiplayer match runs.
+const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null,
+             lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, errs: {}};
+const YOU_CMD_MAX = 64;               // bytes of a command sent
+const YOU_GROUP_MAX = 200;            // ids of a group resolved to types
+const YOU_ERR_PER_S = 5;              // the same error report at most this often a second (the rest counted)
+
+function youSend(m) { m.type = 'you'; if (m.frame === undefined) m.frame = frame(); send(m); }
+
+function youConsolePlay() {
+  try { return va(you.cfg.consoleRef).readPointer().add(you.cfg.consolePlay).readS32(); } catch (e) { return -1; }
+}
+
+function youType(who, id) {
+  try {
+    if (!(who >= 0 && who < 8) || !(id >= 0 && id < IDS)) return -1;
+    const arr = va(you.cfg.objectsRef).readPointer().add(0x14 + 0x1C * who).readPointer();
+    if (arr.isNull()) return -1;
+    const p = arr.add(4 * id).readPointer();
+    return p.isNull() ? -1 : evType(p);
+  } catch (e) {
+    return -1;
+  }
+}
+
+function youMp() {
+  if (!isMp()) return false;
+  if (!you.mpSent) { you.mpSent = true; youSend({kind: 'mp', on: true}); }
+  return true;
+}
+
+// Game::loop: the match runs, so the forced bit goes back (the profile is never saved with it)
+function youLoop() {
+  if (!you.recordSet) return;
+  try {
+    const p = va(you.cfg.prefs);
+    p.writeU32((p.readU32() & ~you.cfg.recordBit) >>> 0);
+  } catch (e) { /* keep going */ }
+  you.recordSet = false;
+}
+
+// the 100 ms timer: the match, pause, speed and the window's focus (d3dgl's MessageHandler::is_active)
+function youPoll() {
+  const m = playing() !== 0;
+  if (m !== you.lastMatch) {
+    if (you.lastMatch !== null || m) youSend({kind: 'match', on: m});
+    you.lastMatch = m;
+    you.mpSent = false;
+    if (!m) youLoop();                // a run that never reached Game::loop: the bit back all the same
+  }
+  const pz = isPaused();
+  if (pz !== you.lastPause) { if (you.lastPause !== null) youSend({kind: 'pause', on: pz}); you.lastPause = pz; }
+  const sp = st.speedAddr ? st.speedAddr.readS32() : null;
+  if (sp !== you.lastSpeed) { if (you.lastSpeed !== null) youSend({kind: 'speed', value: sp}); you.lastSpeed = sp; }
+  if (hl.d3) {
+    const a = hl.d3.isActive.readS32() !== 0;
+    if (a !== you.lastActive) {
+      youSend({kind: 'active', on: a});
+      you.lastActive = a;
+      if (a) you.activeSince = Date.now();
+    }
+  }
+}
+
+// Scene::render: a gap between two drawn frames longer than cfg.gapMs while the window stayed active in a match
+function youDraw() {
+  const now = Date.now();
+  const last = you.lastDraw;
+  you.lastDraw = now;
+  if (!last || last < you.activeSince || you.lastActive === false || !playing()) return;
+  const gap = now - last;
+  if (gap > you.cfg.gapMs) youSend({kind: 'draw-gap', ms: gap});
+}
+
+function youInstall(c) {
+  you.cfg = c;
+  you.on = true;
+  const out = {record: false, cmd: false, error: false, msgbox: 0};
+  if (c.recordForce) {
+    keep.push(Interceptor.attach(va(c.recordTest), {
+      onEnter() {
+        if (youMp()) return;          // a multiplayer match: nothing forced
+        try {
+          const p = va(c.prefs);
+          const v = p.readU32();
+          const forced = (v & c.recordBit) === 0;
+          if (forced) { p.writeU32((v | c.recordBit) >>> 0); you.recordSet = true; }
+          youSend({kind: 'record', forced: forced});
+        } catch (e) { youSend({kind: 'record', forced: false, error: e.message}); }
+      },
+    }));
+    out.record = true;
+  }
+  // CommandPackage::process(Command *): every command on its way to its handler; the length is its return value
+  keep.push(Interceptor.attach(va(c.process), {
+    onEnter(args) { this.pkg = this.context.ecx; this.cmd = args[0]; },
+    onLeave(rv) {
+      try {
+        if (youMp()) return;
+        const play = this.pkg.add(4).readS32();
+        if (play !== youConsolePlay()) return;          // only the person's own commands
+        const len = rv.toInt32();
+        const n = Math.max(0, Math.min(len, YOU_CMD_MAX));
+        const m = {kind: 'cmd', play: play, len: len, hex: n ? hex(this.cmd.readByteArray(n)) : ''};
+        if (n >= 3 && this.cmd.readU8() === 0) {        // a group: [00][count][who] + count shorts (0 = the last)
+          const count = this.cmd.add(1).readU8();
+          const who = this.cmd.add(2).readU8();
+          if (count > 0) {
+            const ids = [];
+            const types = [];
+            for (let i = 0; i < Math.min(count, YOU_GROUP_MAX); i++) {
+              const id = this.cmd.add(3 + 2 * i).readU16();
+              ids.push(id);
+              types.push(youType(who, id));
+            }
+            m.group = {who: who, ids: ids, types: types};
+          }
+        }
+        youSend(m);
+      } catch (e) { /* an unreadable command is skipped */ }
+    },
+  }));
+  out.cmd = true;
+  // Error::report(int level, String const &msg, ...): every report, its level and the calling function
+  keep.push(Interceptor.attach(va(c.report), {
+    onEnter(args) {
+      try {
+        const level = args[0].toInt32();
+        const text = stringText(args[1]);
+        const caller = toVa(this.returnAddress);
+        const key = level + '|' + caller + '|' + text;
+        const now = Date.now();
+        let e = you.errs[key];
+        if (!e || now - e.t >= 1000) e = you.errs[key] = {t: now, n: 0, dropped: 0, carry: e ? e.dropped : 0};
+        if (++e.n > YOU_ERR_PER_S) { e.dropped++; return; }      // a report in a loop: counted, not sent
+        const m = {kind: 'error', level: level, text: text, caller: caller};
+        if (e.n === 1 && e.carry) m.dropped = e.carry;             // the same report left out in the second before
+        youSend(m);
+      } catch (err) { /* unreadable: skipped */ }
+      const keys = Object.keys(you.errs);
+      if (keys.length > 500) you.errs = {};
+    },
+  }));
+  out.error = true;
+  // message boxes show as always (an attach, not the headless replacement); caption and text are logged
+  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
+  if (mbt) {
+    keep.push(Interceptor.attach(mbt, {
+      onEnter(args) {
+        try {
+          youSend({kind: 'msgbox', caption: args[2].isNull() ? '' : args[2].readUtf16String(),
+                   text: args[1].isNull() ? '' : args[1].readUtf16String()});
+        } catch (e) { /* unreadable */ }
+      },
+    }));
+    out.msgbox++;
+  }
+  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    keep.push(Interceptor.attach(a, {
+      onEnter(args) {
+        try {
+          const pp = args[0];
+          const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
+          youSend({kind: 'msgbox', caption: rd(pp.add(12).readPointer()), text: rd(pp.add(8).readPointer())});
+        } catch (e) { /* unreadable */ }
+      },
+    }));
+    out.msgbox++;
+  }
+  return out;
+}
+// ---- end of You play
+
 rpc.exports = {
   early(opts) {
     const exe = Process.enumerateModules()[0];
@@ -829,6 +1028,7 @@ rpc.exports = {
       }
       out.quiet = !!(sfw && sw && swp && bwt);
     }
+    if (opts.you) out.youKeys = youKeyHook();     // RON Revived's PLAY in the person's own game (You play)
     if (opts.d3dgl) {
       hl.cfg = opts.d3dgl;
       hl.draw = !!(opts.headless && opts.draw);
@@ -917,11 +1117,15 @@ rpc.exports = {
     // Two pump points: System::modal_idle (menus and modal loops) and Game::loop (called straight
     // from Game::run during a match, where modal_idle is not called). Nested calls don't re-drain.
     keep.push(Interceptor.attach(va(v.modal_idle), { onEnter() { pump(); } }));
-    keep.push(Interceptor.attach(va(v.game_loop), { onEnter() { st.loopCalls++; playRearm(); pump(); } }));
+    keep.push(Interceptor.attach(va(v.game_loop), {
+      onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); pump(); },
+    }));
     // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
     // when neither pump point is being called
-    setInterval(() => { holdActive(); checkWaits(); }, 100);
-    if (v.scene_render) keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; } }));
+    setInterval(() => { holdActive(); checkWaits(); if (you.on) youPoll(); }, 100);
+    if (v.scene_render) {
+      keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; if (you.on) youDraw(); } }));
+    }
     st.modalPtr = v.window_modal ? va(v.window_modal) : null;
     cap.path = cfg.capDll || null;
     cap.muteHost = cfg.muteHost !== false;
@@ -958,7 +1162,9 @@ rpc.exports = {
         onLeave() { if (wide) delete st.odsInW[this.threadId]; },
       }));
     }
-    return {base: BASE.toString(), size: SIZE};
+    const out = {base: BASE.toString(), size: SIZE};
+    if (cfg.you) out.you = youInstall(cfg.you);
+    return out;
   },
 
   // A new Conquer the World campaign without its two pop-up windows, each answered once and then restored:
