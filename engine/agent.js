@@ -919,11 +919,13 @@ function youInstall(c) {
     },
   }));
   out.cmd = true;
-  // Error::report(int level, String const &msg, ...): every report, its level and the calling function
+  // Error::report(int, String const &msg, int, String const &, unsigned char *ignore_always, int level): every
+  // report, its level and the calling function. The level is the last argument: each call site pushes it as a number
+  // just before its ignore_always byte (Atlas base-library.html; e.g. LoadGame::walk_test 0x0043DB3F push 3)
   keep.push(Interceptor.attach(va(c.report), {
     onEnter(args) {
       try {
-        const level = args[0].toInt32();
+        const level = args[5].toInt32();
         const text = stringText(args[1]);
         const caller = toVa(this.returnAddress);
         const key = level + '|' + caller + '|' + text;
