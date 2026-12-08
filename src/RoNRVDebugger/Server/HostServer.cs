@@ -178,6 +178,10 @@ internal sealed partial class HostServer : IAsyncDisposable
         }));
         app.MapGet("/host/events", (HttpContext http) => StreamEventsAsync(http, ctx.Events, app.Lifetime.ApplicationStopping));
         app.MapPost("/host/open", (HttpContext http) => OpenAsync(http, ctx));
+        app.MapPost("/host/foreground", () => ctx.AllowForeground()
+            ? Results.Json(new { ok = true })
+            : Results.Json(new { ok = false, error = "Windows did not let this program pass on the foreground." }));
+        app.MapPost("/host/markkey", (HttpContext http) => MarkKeyAsync(http, ctx));
 
         app.MapEngineProxy(ctx);
         app.MapAgentEndpoints(ctx, terminal);
@@ -300,13 +304,21 @@ internal sealed partial class HostServer : IAsyncDisposable
         await WriteJsonAsync(http, StatusCodes.Status200OK, result);
     }
 
-    /// <summary>POST /host/open {"what": workspace|reports|logs|shots|notices}: shows that folder in Explorer.</summary>
+    /// <summary>
+    /// POST /host/open {"what": workspace|reports|logs|shots|notices}: shows that folder in Explorer; {"what": "run",
+    /// "path"} shows a run folder (see <see cref="RunFolderProblem"/>).
+    /// </summary>
     private static async Task OpenAsync(HttpContext http, HostContext ctx)
     {
         if (!await ReadBodyAsync(http)) return;
         JsonElement body = Body(http);
         string? what = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("what", out JsonElement value)
             && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (what == "run")
+        {
+            await OpenRunAsync(http, ctx, body);
+            return;
+        }
         string? workspace = ctx.Settings.WorkspaceDir;
         // Our own folders are made on demand; the workspace and the notices come from setup and the runtime.
         (string? Folder, bool Create)? target = what switch
@@ -320,7 +332,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         };
         if (target is null)
         {
-            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { error = "what must be workspace, reports, logs, shots or notices." });
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { error = "what must be workspace, reports, logs, shots, notices or run." });
             return;
         }
         (string? folder, bool create) = target.Value;
@@ -338,6 +350,99 @@ internal sealed partial class HostServer : IAsyncDisposable
             return;
         }
         http.Response.StatusCode = StatusCodes.Status204NoContent;
+    }
+
+    /// <summary>
+    /// POST /host/markkey {"on": bool, "key"?: "Ctrl+Shift+F9", "sound"?: bool} → {"ok", "key", "error"?}: registers the
+    /// chord on the window (on) or lets it go (off). Ok false when there is no window or Windows refuses the chord; 400 with
+    /// {"ok": false, "error"} for a body that is not that shape or a key that does not parse. Key and sound default to the
+    /// last ones (at first <see cref="MarkKey.Default"/> and sound on).
+    /// </summary>
+    private static async Task MarkKeyAsync(HttpContext http, HostContext ctx)
+    {
+        if (!await ReadBodyAsync(http)) return;
+        JsonElement body = Body(http);
+        JsonElement value;
+        bool? on = null, sound = ctx.MarkKey.Sound;
+        string? key = null;
+        string? problem = null;
+        if (body.ValueKind != JsonValueKind.Object) problem = "The body must be a JSON object.";
+        else
+        {
+            if (body.TryGetProperty("on", out value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                on = value.GetBoolean();
+            else problem = "on must be true or false.";
+            if (body.TryGetProperty("key", out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind == JsonValueKind.String) key = value.GetString();
+                else problem = "key must be text such as \"Ctrl+Shift+F9\".";
+            }
+            if (body.TryGetProperty("sound", out value) && value.ValueKind != JsonValueKind.Null)
+            {
+                if (value.ValueKind is JsonValueKind.True or JsonValueKind.False) sound = value.GetBoolean();
+                else problem = "sound must be true or false.";
+            }
+        }
+        if (problem is not null || on is null)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { ok = false, error = problem });
+            return;
+        }
+        MarkKeyResult result;
+        try { result = await ctx.MarkKey.SetAsync(on.Value, key, sound.Value); }
+        catch (ArgumentException e)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { ok = false, error = e.Message });
+            return;
+        }
+        object reply = result.Error is null
+            ? new { ok = result.Ok, key = result.Key }
+            : new { ok = result.Ok, key = result.Key, error = result.Error };
+        await WriteJsonAsync(http, StatusCodes.Status200OK, reply);
+    }
+
+    /// <summary>{"what": "run", "path"}: 204 and Explorer, or 400/404 {"ok": false, "error"}.</summary>
+    private static async Task OpenRunAsync(HttpContext http, HostContext ctx, JsonElement body)
+    {
+        string? path = body.TryGetProperty("path", out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+        (int status, string? problem) = path is null
+            ? (StatusCodes.Status400BadRequest, "path must name a run folder.")
+            : RunFolderProblem(path, ctx.RunsDir);
+        if (problem is not null)
+        {
+            HostLog.Write($"Not opening {path}: {problem}");
+            await WriteJsonAsync(http, status, new { ok = false, error = problem });
+            return;
+        }
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path!));
+        try { ctx.OpenFolder(folder); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status500InternalServerError, new { ok = false, error = $"Explorer did not open {folder}: {e.Message}" });
+            return;
+        }
+        http.Response.StatusCode = StatusCodes.Status204NoContent;
+    }
+
+    /// <summary>
+    /// Why <paramref name="path"/> is not a run folder (status and reason), or (0, null) when it is: a full path without
+    /// "." or ".." parts, an existing folder (not a file, not a junction or link) directly inside <paramref name="runs"/>.
+    /// </summary>
+    internal static (int Status, string? Problem) RunFolderProblem(string path, string runs)
+    {
+        const int Bad = StatusCodes.Status400BadRequest;
+        if (!Path.IsPathFullyQualified(path)) return (Bad, "path must be a full path.");
+        if (path.Split('\\', '/').Any(part => part is "." or "..")) return (Bad, "path must not contain . or .. parts.");
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runs));
+        if (!string.Equals(Path.GetDirectoryName(full), root, StringComparison.OrdinalIgnoreCase))
+            return (Bad, "path is not a run folder: it must be directly inside the engine's runs folder.");
+        if (File.Exists(full)) return (Bad, "path is a file, not a run folder.");
+        if (!Directory.Exists(full)) return (StatusCodes.Status404NotFound, $"{full} does not exist.");
+        if (new DirectoryInfo(full).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            return (Bad, "path is a junction or link, not a run folder.");
+        return (0, null);
     }
 
     /// <summary>GET /host/events: Server-Sent Events, one "data: {json}" per host event, until the page or the server goes.</summary>

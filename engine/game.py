@@ -16,8 +16,8 @@ from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_
                     exe_variant, runs_root, sha256_file)
 from paths import Ctx
 from rules import classify_start
-from settings import (DEFAULT_SIZE, QUIET_RISE2, RISE2_SECTION, RONDBG_OWNS, Backup, parse_size, autostart, diff,
-                      get_ini, listing, new_run_dir, rondbg_owner, set_ini)
+from settings import (DEFAULT_SIZE, QUIET_RISE2, RECORD_DIR_KEY, RISE2_SECTION, RONDBG_OWNS, Backup, parse_size,
+                      autostart, diff, get_ini, ini_value, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
 AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
@@ -27,7 +27,36 @@ FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program di
                 '(in Task Manager if you cannot see its window).')
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
 MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin loader loads them at start)
+PLAYERS = ('agent', 'you')       # who plays a started game (docs/you-play.md)
+# You play: what agent.js hooks in the person's game (docs/you-play.md; docs/plans/2026-12-07-you-play.md Tasks 3-4)
+YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0x1000000 (Record games), before the
+                                 # recording check; LoadGame::load_game's own test runs inside the same window
+YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
+YOU_RECORD_BIT = 0x1000000       # the profile option "Record games"
+YOU_PROCESS = 0x0094A700         # CommandPackage::process(Command *) -> the command's length; package +4 play
+YOU_REPORT = 0x00A2E550          # Error::report(int, String const &msg, int, String const &, uchar *, int level)
+YOU_CONSOLE_REF = 0x00C06210     # MiscAccess::console (a pointer); Console +0x2A0 play: the local seat
+YOU_CONSOLE_PLAY = 0x2A0
+YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
+YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
+                                 # on record_game at every match end (0x00585A64, 0x00585B4C)
+YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@PlayerProfile@@QAEHXZ: writes prefs
+                                 # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
+                                 # forced bit is set: agent.js takes the bit out for the save and puts it back after
+YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
 _SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
+
+
+def ini_path(path):
+    """A path as set_ini takes it for rise.ini (the game reads it in the system's ANSI code page): the path itself,
+    else its 8.3 short form, else None when neither can be written in that code page."""
+    for text in (str(path), winproc.short_path(path)):
+        if text:
+            try:
+                return ini_value(text)
+            except UnicodeEncodeError:
+                continue
+    return None
 
 
 def d3dgl_offsets():
@@ -112,6 +141,10 @@ class Game:
         self._events_file = None
         self.mute_host = False
         self.audio_hooks = False
+        self.player = 'agent'            # who plays (start's player); 'you': the person (docs/you-play.md)
+        self.recording = False
+        self.on_you = None               # the daemon's: a You game's messages for its Recorder (_tell_you)
+        self.on_end = None               # the daemon's: called once with finalize's why
 
     @property
     def types(self):
@@ -128,10 +161,25 @@ class Game:
                # the setup's option bytes, GameInfo::data in Game::info (gamekind.py)
                'options': t.member('Game', 'info').offset + t.member('GameInfo', 'data').offset}
         cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
-        return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
-                'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
-                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
-                'revivedWinmm': revived_winmm()}
+        cfg = {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
+               'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
+               'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
+               'revivedWinmm': revived_winmm()}
+        if getattr(self, 'player', 'agent') == 'you':
+            cfg['you'] = self.you_cfg()
+        return cfg
+
+    def you_cfg(self):
+        """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
+        wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
+        at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
+        hooks, focus, draw gaps, pause, speed and the match."""
+        from events import OBJECTS_REF
+        return {'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
+                'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
+                'process': YOU_PROCESS, 'report': YOU_REPORT,
+                'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
+                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':
@@ -148,6 +196,11 @@ class Game:
                 except Exception:
                     pass
             return
+        if ev.get('type') == 'you':
+            # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring
+            self._tell_you(ev)
+            self._write_event(ev)
+            return
         hub = getattr(self, 'hub', None)
         if ev.get('type') == 'play':
             # the agent pressed RON Revived's PLAY: a line of the game's log, and an entry in the action feed
@@ -161,6 +214,18 @@ class Game:
             self.events.append(ev)
             self.cond.notify_all()
         self._write_event(ev)
+        if ev.get('type') in ('log', 'popup'):
+            self._tell_you(ev)
+
+    def _tell_you(self, ev):
+        """on_you (the daemon's, for the Recorder of a You game) gets every 'you' message and the 'log', 'popup' and
+        'detached' events; a failing callback never stops the message flow."""
+        cb = getattr(self, 'on_you', None)
+        if cb:
+            try:
+                cb(ev)
+            except Exception:
+                pass
 
     def _write_event(self, ev):
         if self._events_file:
@@ -182,6 +247,8 @@ class Game:
             self.events.append(ev)
             self.cond.notify_all()
         self._write_event(ev)
+        if pid == self.pid:
+            self._tell_you(ev)
         if pid == self.pid and not self._starting and reason in ('process-terminated', 'process-replaced'):
             threading.Thread(target=self.finalize, args=('game exited: ' + reason,), daemon=True).start()
 
@@ -206,15 +273,25 @@ class Game:
 
     def start(self, autostart_on=False, overrides=None, switches=None, steam=False, loud=False, logs=False,
               reveal=False, deadline=30, early_hooks=None, loads=False, headless=True, draw=True,
-              activation='pointer', size=DEFAULT_SIZE, next_game=None, teams=None):
+              activation='pointer', size=DEFAULT_SIZE, next_game=None, teams=None, player='agent', recording=True):
+        """player 'you' (docs/you-play.md): the person plays in the game's own window, with their own rise2.ini display
+        and sound settings and their own mouse and keyboard; the game's logs are on (rise.ini AllowLogs), and with
+        recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; agent.js forces
+        the profile's Record games option in memory only)."""
+        if player not in PLAYERS:
+            raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
+        self.player = player
+        self.recording = bool(recording) and player == 'you'
+        you = player == 'you'
+        logs = bool(logs or you)
         self._early_hooks = early_hooks or []
         self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (agent.js teams)
         self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
         self.size_wh = parse_size(size)
         if activation not in ('pointer', 'patch'):
             raise ValueError('activation must be pointer or patch')
-        # a loud run has its own window and focus: never headless
-        self.headless = {'on': bool(headless and not loud), 'draw': bool(draw), 'activation': activation}
+        # a loud run and the person's own game have their own window and focus: never headless
+        self.headless = {'on': bool(headless and not loud and not you), 'draw': bool(draw), 'activation': activation}
         with self.lock:
             coexistence_guard()
             # an earlier run's leftovers; raises if that run's game is still running
@@ -229,9 +306,14 @@ class Game:
             self.owned = True
             self._finalized = False
             self.before = listing(USER_DIR)
-            names = ['rise2.ini', 'autostart.ini'] + (['rise.ini'] if logs else [])
+            # the person's own game: what they change in it (options the game writes into rise2.ini and rise.ini)
+            # stays; only what the start wrote is put back: rise2.ini when it writes any (reveal), and in rise.ini
+            # only its two keys
+            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini'] + \
+                (['rise.ini'] if logs and not you else [])
+            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])} if you else None
             self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
-            self.backup.save(names, run=str(self.run))
+            self.backup.save(names, run=str(self.run), keys=keys)
             self._starting = True
             try:
                 return self._start_after_backup(names, digest, recovered, autostart_on, overrides, switches,
@@ -251,36 +333,64 @@ class Game:
                     shutil.copy2(BACKUP_DIR / n, self.run / ('original-' + n))
             dll = cap_dll()
             draw = self.headless['draw']
-            self.mute_host = not loud
-            self.audio_hooks = bool((draw or loud) and dll)
-            keys = {} if loud else dict(QUIET_RISE2)
-            if not loud:
+            you = self.player == 'you'
+            # the person's own game: their speakers, their settings; no sound for the viewer (the You card shows no
+            # picture or sound)
+            self.mute_host = not (loud or you)
+            self.audio_hooks = bool((draw or loud) and dll and not you)
+            keys = {} if (loud or you) else dict(QUIET_RISE2)
+            if not (loud or you):
                 keys['Windowed Width'], keys['Windowed Height'] = (str(v) for v in self.size_wh)
                 # Enable in-game sound when the capture DLL can intercept and silence WASAPI on the host PC;
                 # --no-draw speed benchmarks and runs without the DLL keep Sound Enabled=0.
                 keys['Sound Enabled'] = '1' if (draw and dll) else '0'
-            keys['SkipIntroMovies'] = '1'
+            if not you:                         # the person's intro movies stay as they have them
+                keys['SkipIntroMovies'] = '1'
             if reveal:
                 keys['StartReveal'] = '1'
-            r2 = (USER_DIR / 'rise2.ini').read_bytes()
-            for k, v in keys.items():
-                r2 = set_ini(r2, RISE2_SECTION, k, v)
-            self.backup.write('rise2.ini', r2)
+            if keys:                            # a You start without reveal leaves rise2.ini as it is
+                r2 = (USER_DIR / 'rise2.ini').read_bytes()
+                for k, v in keys.items():
+                    r2 = set_ini(r2, RISE2_SECTION, k, v)
+                self.backup.write('rise2.ini', r2)
             ap = USER_DIR / 'autostart.ini'
             if autostart_on:
                 base = ap.read_bytes() if ap.exists() else b'[CONTROL]\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\n'
                 self.backup.write('autostart.ini', autostart(base, overrides or {}))
             elif ap.exists() and get_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART') not in (None, '0'):
                 self.backup.write('autostart.ini', set_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART', '0'))
+            record_dir, record_note = None, None
             if logs:
                 ri = USER_DIR / 'rise.ini'
                 data = ri.read_bytes() if ri.exists() else b''
-                self.backup.write('rise.ini', set_ini(data, 'RISE OF NATIONS', 'AllowLogs', '1'))
+                data = set_ini(data, RISE2_SECTION, 'AllowLogs', '1')
+                if self.recording:
+                    # the game's recordings of this run go into the run folder (PlayerProfile::
+                    # get_record_game_directory: the key replaces Documents\My Games\Rise of Nations\Recorded Games,
+                    # no trailing backslash, made with _wmkdir)
+                    record_dir = self.run / 'recording'
+                    record_dir.mkdir(parents=True, exist_ok=True)
+                    value = ini_path(record_dir)
+                    if value is None:
+                        # the system's code page has no bytes for the run folder's name: the game records into its
+                        # own Recorded Games folder
+                        record_note = ('the run folder cannot be named in rise.ini in the system code page: the game '
+                                       'records into its own Recorded Games folder')
+                        record_dir.rmdir()
+                        record_dir = None
+                    else:
+                        data = set_ini(data, RISE2_SECTION, RECORD_DIR_KEY, value)
+                self.backup.write('rise.ini', data)
             argv = [str(EXE)] + list(switches or [])
             self.info = {'run': str(self.run), 'exe_sha256': digest, 'exe_variant': self.exe_variant, 'argv': argv, 'steam': steam, 'loud': loud,
                          'logs': logs, 'autostart': autostart_on, 'overrides': overrides or {},
                          'settings_written': keys, 'recovered_before_start': recovered, 'attempts': [],
-                         'started': time.strftime('%Y-%m-%d %H:%M:%S')}
+                         'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'player': self.player,
+                         'recording': self.recording}
+            if record_dir is not None:
+                self.info['record_dir'] = str(record_dir)
+            if record_note:
+                self.info['record_dir_note'] = record_note
             cfg = self.agent_cfg()
             outcome = None
             for attempt in (1, 2):
@@ -292,7 +402,8 @@ class Game:
                 try:
                     self._load_agent(pid)
                     hd = self.headless
-                    early = self.rpc.early({'warmup': True, 'nosteam': not steam, 'quiet': not loud,
+                    early = self.rpc.early({'warmup': True, 'nosteam': not steam, 'quiet': not (loud or you),
+                                            'you': you,
                                             'loads': bool(loads), 'headless': hd['on'], 'draw': hd['draw'],
                                             'activation': hd['activation'],
                                             'd3dgl': d3dgl_cfg(),
@@ -398,7 +509,21 @@ class Game:
             self._save_info()
             return self.summary()
 
+    def _you_close_recording(self):
+        """A You game ending by our hand (End, Restart, a new start): the game finishes its recording first, as at
+        every match end. The window's close does not end a match, so the process is killed and the recording stayed
+        plain and possibly incomplete (live check 2026-12-07). Only while a match plays; never in multiplayer."""
+        if self.player != 'you' or not self.owned or not self.rpc or not self.alive():
+            return None
+        try:
+            r = self.job('you_record_close', {}, 5000)
+        except Exception as e:
+            r = {'closed': False, 'why': '%s: %s' % (type(e).__name__, e)}
+        self.info['recording_closed'] = r
+        return r
+
     def stop(self, why='stop'):
+        self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
@@ -468,7 +593,13 @@ class Game:
             self.info['altered'] = self.altered
             self._save_info()
             self.rpc = None
-            return out
+        cb = getattr(self, 'on_end', None)        # the daemon's: a You game's Recorder finishes (outside the lock)
+        if cb:
+            try:
+                cb(why)
+            except Exception:
+                pass
+        return out
 
     def _save_info(self):
         if self.run:

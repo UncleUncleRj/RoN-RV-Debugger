@@ -22,6 +22,14 @@ up with the MCP server, the skill, and the rules spread over AGENTS.md and memor
 that anyone with the game can start the program and start debugging, with the same tools and the
 same agent behaviour.
 
+**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You**
+under Who plays, the game is not headless: it opens in front, in its own window, with the person's own
+display and sound settings, and they play it with their own mouse and keyboard. The agent only reads and
+talks (`rules.YOU_ALLOWED`); the engine's Recorder (`engine/youplay.py`) writes everything about the match
+into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary)
+for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
+menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals:
@@ -321,6 +329,14 @@ goes back to the old viewer's Talk to Agent and feed.
   - Its user-data folder is in the home folder.
   - It runs with `--autoplay-policy=no-user-gesture-required`, so sound plays without a first click.
   - If the WebView2 runtime is missing, the program says so clearly and gives the link.
+- **You play** (0.4.0, `docs/you-play.md`). Start new game has **Who plays** (Agent | You) at its top, and
+  the New battle and Conquer the World windows repeat it with a Recording box; Settings keeps the default
+  (Who plays for new games, Recording, the mark key `Ctrl+Shift+F9` and its sound). While the person
+  plays, the picture pane shows the You card (Recording, counts of timeline lines, errors and
+  screenshots, the last trigger, Bring game to front, Mark now); the Play and Sight switches are disabled
+  for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
+  host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
+  to the engine as the person's own action.
 
 ## 7. Setup (first run)
 

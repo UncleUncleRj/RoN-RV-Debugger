@@ -8,7 +8,10 @@
 // states follow the engine's talk-state event as well as message-read/-answered, and button messages never
 // read "Read, no answer yet"; agent events (C4) and new games are handed to app.js; the layout leaves room
 // for the agent's side; and the events stream opens only while the host says the engine runs.
-import {prefs} from './api.js';
+// You play (0.4.0): Who plays (Agent | You) before every start, Start the Game (Main Menu), and while the person
+// plays a game themselves the You card in the picture's place (no picture or sound stream), the host's mark key,
+// and the agent's switches at rest; a Main Menu start for the agent locks Play on LMH until a battle starts.
+import {prefs, request, why} from './api.js';
 
 export function startViewer(host) {
   const FPS = 15;               // game frames per second of game time
@@ -47,6 +50,14 @@ export function startViewer(host) {
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
+    battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
+    ctwYou: $('ctwYou'),
+    youCard: $('youCard'), youRec: $('youRec'), youRecText: $('youRecText'), youTitle: $('youTitle'), youSub: $('youSub'),
+    youLines: $('youLines'), youWarnings: $('youWarnings'), youWarnBox: $('youWarnBox'), youShots: $('youShots'),
+    youLast: $('youLast'), youLastText: $('youLastText'), youKey: $('youKey'), youKeyName: $('youKeyName'),
+    youPlayActs: $('youPlayActs'), youEndActs: $('youEndActs'), youFront: $('youFront'), youMark: $('youMark'),
+    youEnd: $('youEnd'), youReview: $('youReview'), youOpen: $('youOpen'), youClose: $('youClose'),
+    youRun: $('youRun'), youRunLine: $('youRunLine'),
   };
 
   // ---- state -------------------------------------------------------------------------------------------
@@ -59,6 +70,9 @@ export function startViewer(host) {
     pointer: null,            // {x, y} in game client pixels
     lastSeen: {action: 0, log: 0, popup: 0, agent: 0},   // newest event time per type (skip replays)
     reconnecting: false, actions: 0, logs: 0, popups: 0,
+    // You play: who plays the next start (Agent | You, prefs whoPlays), the card of the person's run
+    who: prefs.get('whoPlays', 'agent') === 'you' ? 'you' : 'agent',
+    youShown: false, youLast: null, youDismissed: null,
   };
   let gotFirstStatus;
   const firstStatus = new Promise((ok) => { gotFirstStatus = ok; });
@@ -310,6 +324,9 @@ export function startViewer(host) {
     box.addEventListener('focusout', armFsIdle);
   }
 
+  // the picture and sound streams: for a game the agent plays, not for one the person plays in its own window
+  function youPlays() { return !!S.game && !!S.status && S.status.player === 'you'; }
+  function wantStream() { return !!S.game && !youPlays(); }
   const streamSrc = (n) => api('stream.mjpg', 'r=' + n);
   function startStream() {
     clearTimeout(S.retryTimer); S.retryTimer = 0;
@@ -329,7 +346,7 @@ export function startViewer(host) {
   function scheduleRetry() {
     S.streamOn = false; S.hasFrame = false;
     if (!S.retryTimer) {
-      S.retryTimer = setTimeout(() => { S.retryTimer = 0; if (S.game && S.engine === 'running') startStream(); }, RETRY_MS);
+      S.retryTimer = setTimeout(() => { S.retryTimer = 0; if (wantStream() && S.engine === 'running') startStream(); }, RETRY_MS);
     }
     renderPicState();
   }
@@ -339,7 +356,7 @@ export function startViewer(host) {
       if (S.streamOn || S.retryTimer) stopStream();
       if (S.audioOn) stopAudioStream();
     } else {
-      if (S.game && !S.streamOn) startStream();
+      if (wantStream() && !S.streamOn) startStream();
       syncAudioStream();
     }
   });
@@ -485,7 +502,7 @@ export function startViewer(host) {
   }
 
   function syncAudioStream(restart) {
-    if (S.muted || !S.game || S.engine !== 'running' || document.hidden) {
+    if (S.muted || !wantStream() || S.engine !== 'running' || document.hidden) {
       if (S.audioOn || S.audioRetry) stopAudioStream();
       else renderSoundBtn();
       return;
@@ -588,6 +605,13 @@ export function startViewer(host) {
   function renderPicState() {
     let title = '', sub = '';
     const g = S.game;
+    if (S.youShown) {
+      // the You card holds the picture's place: no placeholder, no picture under it
+      el.placeholder.hidden = true;
+      el.stage.classList.add('blank');
+      el.stage.classList.remove('stale');
+      return;
+    }
     if (S.engine === 'starting') {
       title = 'Starting the engine';
       sub = 'It loads the game’s symbols first. This takes a few seconds.';
@@ -931,9 +955,11 @@ export function startViewer(host) {
     } else {
       el.clock.textContent = gameTime(g.frame);
       el.frameno.textContent = isNum(g.frame) ? 'frame ' + num(g.frame) : 'frame –';
-      if (g.paused) setState('Paused', 'paused');
-      else if (g.playing) setState(g.mp ? 'Playing, multiplayer' : 'Playing', 'playing');
-      else setState('In the menus', 'menu');
+      const you = st && st.player === 'you';
+      if (g.paused) setState(you ? 'You paused' : 'Paused', 'paused');
+      else if (g.playing) setState((you ? 'You are playing' : 'Playing') + (g.mp ? ', multiplayer' : ''), 'playing');
+      else if (st && st.play_locked) setState('In the menus: Play-by-LMH until a battle starts', 'menu');
+      else setState(you ? 'You are in the menus' : 'In the menus', 'menu');
       setExe(g.exe_variant);
     }
     renderKind(g ? st.kind : null);
@@ -1089,7 +1115,10 @@ export function startViewer(host) {
     if (g && g.input && isNum(g.input.x) && !S.pointer) placePointer(g.input.x, g.input.y);
     else if (g && g.input && isNum(g.input.x) && !g.input.busy &&
              (Math.abs(g.input.x - S.pointer.x) > 1 || Math.abs(g.input.y - S.pointer.y) > 1)) placePointer(g.input.x, g.input.y);
-    if (!g) {
+    // a game the person plays draws in its own window, with its own sound: no picture or sound stream here
+    // (each would cost them frame rate for a picture nobody watches)
+    const youPlay = !!g && st.player === 'you';
+    if (!g || youPlay) {
       el.pointer.hidden = true; S.pointer = null;
       if (S.streamOn || S.hasFrame || S.retryTimer) stopStream();
       if (S.audioOn || S.audioRetry) stopAudioStream();
@@ -1102,6 +1131,8 @@ export function startViewer(host) {
       if (!S.muted && !S.audioOn && !S.audioRetry) syncAudioStream();
     }
     S.runKey = key;
+    renderYou();
+    syncMarkKey();
     renderStatus();
     renderPicState();
     renderRoster(g && g.playing && Array.isArray(st.players) ? st.players : null, g);
@@ -1194,8 +1225,9 @@ export function startViewer(host) {
     if (p.defeated) t.li.dataset.defeated = '1'; else delete t.li.dataset.defeated;
     t.tag.hidden = !p.defeated;
     setText(t.tag, p.defeated ? 'Defeated' : '');
-    // the local player is the agent's seat
-    setText(t.who, [p.nation, p.you ? 'Agent' : p.human ? 'human' : 'computer'].filter(Boolean).join(', ')
+    // the local player is the agent's seat, or the person's in a game they play themselves
+    const mine = (S.status || {}).player === 'you' ? 'You' : 'Agent';
+    setText(t.who, [p.nation, p.you ? mine : p.human ? 'human' : 'computer'].filter(Boolean).join(', ')
       .replace(/^./, (c) => c.toUpperCase()));
     setText(t.age, (p.age || '–') + ' Age');
     t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
@@ -1293,6 +1325,8 @@ export function startViewer(host) {
     stopStream();
     stopAudioStream();
     renderRoster(null, null);
+    renderYou();
+    syncMarkKey();
   }
   // the host's engine state (C7): running opens the stream; anything else closes it
   function setEngine(e) {
@@ -1393,12 +1427,35 @@ export function startViewer(host) {
   // every part of both switches says what the two make together: its own text first, then the combination
   const switchParts = [el.playmode, el.sightmode].flatMap((g) => [g, ...g.querySelectorAll('button')]);
   for (const b of switchParts) b.dataset.tip = b.title || b.getAttribute('aria-label') || '';
+  // A Main Menu start for the agent locks Play on LMH while no battle runs (the engine's play_locked); while the
+  // person plays (You), neither switch applies: both rest, disabled, and say why
+  const PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)';
+  const YOU_SWITCH_REASON = 'You are playing this game yourself: the agent’s switches do not apply';
   function renderPlayMode() {
     renderPlay();
     renderSight();
     const [name, about] = combo();
     const now = 'The agent is now ' + name.toLowerCase() + '. ' + about;
     for (const b of switchParts) b.title = b.dataset.tip ? b.dataset.tip + '. ' + now : now;
+    const st = S.status || {};
+    const you = youPlays();
+    const locked = !you && !!st.play_locked;
+    if (locked) el.playmode.dataset.locked = '1'; else delete el.playmode.dataset.locked;
+    for (const g of [el.playmode, el.sightmode]) {
+      if (you) g.dataset.you = '1'; else delete g.dataset.you;
+    }
+    if (locked || you) {
+      for (const b of [el.playmode, ...el.playmode.querySelectorAll('button')]) {
+        if (b.tagName === 'BUTTON') b.disabled = true;
+        b.title = locked ? PLAY_LOCK_REASON : YOU_SWITCH_REASON;
+      }
+    }
+    if (you) {
+      for (const b of [el.sightmode, ...el.sightmode.querySelectorAll('button')]) {
+        if (b.tagName === 'BUTTON') b.disabled = true;
+        b.title = YOU_SWITCH_REASON;
+      }
+    }
   }
 
   // ---- screenshot ------------------------------------------------------------------------------------------
@@ -1427,6 +1484,162 @@ export function startViewer(host) {
     }
   });
 
+  // ---- You play: the card in the picture's place, and the mark key --------------------------------------------
+  // While the person plays a game themselves (status.player 'you'), the engine's Recorder card (status.you) shows
+  // what is being kept. After the end the card stays with where it all went, until the next game or Back to the
+  // viewer; an engine that drops the card at the end leaves the last one we saw, marked as ended.
+  const MARK_DEFAULT = 'Ctrl+Shift+F9';
+  const markKey = () => String(prefs.get('markKey', host.markKeyDefault || MARK_DEFAULT) || MARK_DEFAULT);
+  const markSound = () => prefs.get('markSound', true) !== false;
+  function lastText(last) {
+    if (!last) return 'None yet';
+    if (typeof last === 'string') return last;
+    const at = isNum(last.frame) ? gameTime(last.frame) + ' ' : '';
+    return at + [last.kind, last.text].filter(Boolean).join(': ');
+  }
+  function renderYou() {
+    const st = S.status || {};
+    let c = st.you || null;
+    if (c) S.youLast = c;
+    else if (S.youLast && !S.game) {
+      // the engine dropped the card: keep the last one, ended
+      if (!S.youLast.ended) S.youLast = Object.assign({}, S.youLast, {ended: 'the game closed'});
+      c = S.youLast;
+    } else if (S.game) S.youLast = null;
+    const runKey = c ? String(c.run || '') : null;
+    const show = !!c && runKey !== S.youDismissed && (st.player === 'you' ? !!S.game || !!c.ended : !!c.ended && !S.game);
+    const was = S.youShown;
+    S.youShown = show;
+    el.youCard.hidden = !show;
+    if (show) el.screen.dataset.you = '1'; else delete el.screen.dataset.you;
+    if (!show) { if (was) renderPicState(); return; }
+    const ended = !!c.ended;
+    el.youCard.dataset.state = ended ? 'ended' : 'playing';
+    el.youRec.dataset.on = c.recording ? '1' : '0';
+    setText(el.youRecText, ended ? (c.recording ? 'Recorded' : 'Not recorded') : (c.recording ? 'Recording' : 'Not recording'));
+    el.youRec.title = c.recording ? 'The game’s own recording of each match goes into the run folder'
+      : 'Recording is off: no replay; the timeline, the logs and the screenshots are kept all the same';
+    const atMenu = S.game && !S.game.playing;
+    setText(el.youTitle, ended ? 'Your game ended' : atMenu ? 'The game is yours, at its menus'
+      : 'You are playing in the game window');
+    setText(el.youSub, ended
+      ? 'It ended: ' + c.ended + '. The agent has been told where the logs are; it reviews them when you ask.'
+      : atMenu ? 'It runs in its own window. Start a match there; the debugger records each one, and the agent keeps ' +
+        'its hands off.'
+        : 'The agent keeps its hands off. Everything about the match goes into its run folder, for the agent to ' +
+          'review when you ask.');
+    setText(el.youLines, num(c.lines));
+    setText(el.youWarnings, num(c.warnings));
+    if (isNum(c.warnings) && c.warnings > 0) el.youWarnBox.dataset.some = '1'; else delete el.youWarnBox.dataset.some;
+    setText(el.youShots, num(c.shots));
+    const lt = lastText(c.last);
+    setText(el.youLastText, lt);
+    el.youLast.title = c.last ? lt : '';
+    setText(el.youKeyName, markKey());
+    el.youKey.hidden = ended;
+    el.youPlayActs.hidden = ended;
+    el.youEndActs.hidden = !ended;
+    el.youRunLine.hidden = !c.run;
+    setText(el.youRun, c.run || '');
+    if (!was) renderPicState();
+  }
+  // the mark key: registered by the host while a game the person plays runs, and given back once it ends
+  let markOn = null, markBusy = false, markFailed = null;
+  async function syncMarkKey(force) {
+    const want = youPlays() ? markKey() : null;
+    if (markBusy || (want === markOn && !force)) return;
+    markBusy = true;
+    try {
+      if (markOn && (force || want !== markOn)) {
+        await request('POST', '/host/markkey', {on: false, key: markOn, sound: markSound()}, 8000).catch(() => null);
+        markOn = null;
+      }
+      if (want) {
+        const r = await request('POST', '/host/markkey', {on: true, key: want, sound: markSound()}, 8000);
+        markOn = want;          // a refused key is not tried again until it changes: Mark now still works
+        if (!r.ok || !r.data || r.data.ok === false || r.data.error) {
+          markFailed = want;
+          say('The mark key ' + want + ' did not register: ' + (r.data && r.data.error || why(r)) +
+            '. Choose another in Settings; Mark now on the card still works.', 'err');
+        } else markFailed = null;
+      }
+    } catch (e) {
+      markOn = want;
+      say('The mark key did not register: ' + (e && e.message || e) + '. Mark now on the card still works.', 'err');
+    } finally {
+      markBusy = false;
+      if ((youPlays() ? markKey() : null) !== markOn) setTimeout(syncMarkKey, 0);
+    }
+  }
+  async function hostPost(path, body) {
+    const r = await request('POST', path, body || {}, 8000);
+    if (!r.ok || (r.data && r.data.error)) throw new Error(why(r));
+    return r.data;
+  }
+  async function engineJson(path, body, ms) {
+    const r = await post(path, {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}, ms || 10000);
+    let d = null;
+    try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+    if (!r.ok && !d.error) d.error = 'the engine answered ' + r.status;
+    return d;
+  }
+  // foreground rights for the game before a You start or Bring game to front (Windows refuses a window that
+  // takes the front unasked); a refusal here only means the game may open behind this window
+  async function grantFront() {
+    try { await hostPost('/host/foreground'); return true; } catch (_) { return false; }
+  }
+  el.youFront.addEventListener('click', async () => {
+    el.youFront.disabled = true;
+    try {
+      await grantFront();
+      const d = await engineJson('api/front');
+      if (d.error) say('The game window did not come to the front: ' + d.error, 'err');
+      else say('', '');
+    } catch (e) {
+      say('The game window did not come to the front: ' + (e && e.message || e), 'err');
+    } finally {
+      el.youFront.disabled = false;
+    }
+  });
+  el.youMark.addEventListener('click', async () => {
+    el.youMark.disabled = true;
+    try {
+      const d = await engineJson('api/mark', {}, 15000);
+      if (d.error) say('Not marked: ' + d.error, 'err');
+      else say('Marked: a screenshot of this moment, with the seconds before it, and a line in the timeline.', 'ok');
+    } catch (e) {
+      say('Not marked: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    } finally {
+      el.youMark.disabled = false;
+    }
+  });
+  el.youEnd.addEventListener('click', () => press('end'));
+  el.youReview.addEventListener('click', async () => {
+    if (isFullscreen()) await toggleFullscreen();       // full screen has no Talk box
+    el.talkText.value = 'Review my last match';
+    el.talkText.dispatchEvent(new Event('input'));
+    el.talkText.focus();
+    el.talkText.setSelectionRange(el.talkText.value.length, el.talkText.value.length);
+    talkHint('Press Enter to send it. The agent reads summary.txt in the run folder first.');
+  });
+  el.youOpen.addEventListener('click', async () => {
+    const run = S.youLast && S.youLast.run;
+    if (!run) return;
+    try {
+      await hostPost('/host/open', {what: 'run', path: run});
+      say('Opened the run folder in Explorer.', 'ok');
+    } catch (e) {
+      el.shotmsg.dataset.kind = 'err';
+      el.shotmsg.replaceChildren('The run folder did not open (' + (e && e.message || e) + '). It is ',
+        h('code', null, run));
+    }
+  });
+  el.youClose.addEventListener('click', () => {
+    S.youDismissed = S.youLast ? String(S.youLast.run || '') : null;
+    renderYou();
+    el.newBtn.focus();
+  });
+
   // ---- End game / Restart game: the second click within 4 s does it --------------------------------------------
   // (Start new game opens a setup window instead: the window is the confirmation)
   const BUTTONS = {
@@ -1452,7 +1665,11 @@ export function startViewer(host) {
       if (isArmed) b.dataset.armed = '1'; else delete b.dataset.armed;
       b.setAttribute('aria-busy', busy === k ? 'true' : 'false');
     }
-    const starting = busy === 'battle' || busy === 'ctw' || busy === 'quick';
+    // the You card's End game is the toolbar's, in the same state
+    el.youEnd.disabled = el.end.disabled;
+    el.youEnd.textContent = el.end.textContent;
+    if (el.end.dataset.armed) el.youEnd.dataset.armed = '1'; else delete el.youEnd.dataset.armed;
+    const starting = busy === 'battle' || busy === 'ctw' || busy === 'quick' || busy === 'menu';
     el.newBtn.disabled = !!busy || !S.connected;
     el.newBtn.setAttribute('aria-busy', starting ? 'true' : 'false');
     setText(el.newLabel, starting ? WAIT_WHAT[busy] : 'Start new game');
@@ -1463,7 +1680,7 @@ export function startViewer(host) {
   // The engine's busy flag decides; a click's own request (and the moment before the next status names the
   // engine's work) holds it up too, so the overlay never blinks off in between.
   const WAIT_WHAT = {end: 'Ending the game…', restart: 'Restarting the game…', battle: 'Starting the battle…',
-    ctw: 'Starting the campaign…', quick: 'Starting the match…'};
+    ctw: 'Starting the campaign…', quick: 'Starting the match…', menu: 'Starting the game…'};
   const WAIT_HOLD_MS = 4000;
   let waitHold = null, waitTimer = 0;
   function holdWait(kind) {
@@ -1515,8 +1732,23 @@ export function startViewer(host) {
   el.end.addEventListener('click', () => press('end'));
   el.restart.addEventListener('click', () => press('restart'));
 
-  // ---- Start new game: a menu of three: two open a setup window, Random Quick Match starts at once ------------
-  const menuItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
+  // ---- Start new game: Who plays (Agent | You) heads a menu of four: two open a setup window, Random Quick Match
+  // and Start the Game (Main Menu) start at once. Who plays is one choice, remembered (prefs whoPlays), shown
+  // in the menu, in both setup windows and in Settings, and every start sends it.
+  const startItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
+  const whoItems = () => [...el.newMenu.querySelectorAll('[role=menuitemradio]')];
+  // the arrows walk the checked Who plays choice, then the starts; Left and Right switch Who plays
+  const menuItems = () => [whoItems().find((b) => b.dataset.who === S.who), ...startItems()];
+  function setWho(v, save = true) {
+    S.who = v === 'you' ? 'you' : 'agent';
+    if (save) prefs.set('whoPlays', S.who);
+    el.newMenu.dataset.who = S.who;
+    for (const b of whoItems()) b.setAttribute('aria-checked', b.dataset.who === S.who ? 'true' : 'false');
+    for (const i of document.querySelectorAll('input[name="battleWho"], input[name="ctwWho"]')) i.checked = i.value === S.who;
+    if (el.battleDlg.open && B.cat && B.setup) renderBattle();
+    if (el.ctwDlg.open) renderCtw();
+  }
+  const recordingDefault = () => prefs.get('recordingDefault', true) !== false;
   function setNewMenu(open) {
     if (!open) {
       if (el.newMenu.hidden) return;
@@ -1525,11 +1757,13 @@ export function startViewer(host) {
       return;
     }
     for (const o of Object.keys(armed)) disarm(o);
+    setWho(S.who, false);
     el.newMenu.hidden = false;
     el.newBtn.setAttribute('aria-expanded', 'true');
-    const items = menuItems();
-    items.forEach((b, i) => { b.tabIndex = i ? -1 : 0; });
-    items[0].focus();
+    for (const b of [...whoItems(), ...startItems()]) b.tabIndex = -1;
+    const first = startItems()[0];
+    first.tabIndex = 0;
+    first.focus();
   }
   el.newBtn.addEventListener('click', () => setNewMenu(el.newMenu.hidden));
   el.newBtn.addEventListener('keydown', (e) => {
@@ -1543,45 +1777,72 @@ export function startViewer(host) {
     else if (e.key === 'ArrowUp') j = (i - 1 + items.length) % items.length;
     else if (e.key === 'Home') j = 0;
     else if (e.key === 'End') j = items.length - 1;
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && i === 0) {
+      setWho(e.key === 'ArrowLeft' ? 'agent' : 'you');
+      j = 0;
+    }
     else if (e.key === 'Escape') { e.preventDefault(); setNewMenu(false); el.newBtn.focus(); return; }
     else if (e.key === 'Tab') { setNewMenu(false); return; }
     e.stopPropagation();          // M, F, T and Space inside the menu are not the page's shortcuts
     if (j === null) return;
     e.preventDefault();
-    items.forEach((b) => { b.tabIndex = -1; });
-    items[j].tabIndex = 0;
-    items[j].focus();
+    const now = menuItems();
+    for (const b of [...whoItems(), ...startItems()]) b.tabIndex = -1;
+    now[j].tabIndex = 0;
+    now[j].focus();
   });
-  for (const b of menuItems()) {
+  for (const b of whoItems()) {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();        // the menu stays open: Who plays is chosen before a start
+      setWho(b.dataset.who);
+      for (const x of [...whoItems(), ...startItems()]) x.tabIndex = -1;
+      b.tabIndex = 0;
+      b.focus();
+    });
+  }
+  for (const b of startItems()) {
     b.addEventListener('click', () => {
       setNewMenu(false);
       if (b.dataset.new === 'battle') openBattle();
-      else if (b.dataset.new === 'quick') startQuick();
+      else if (b.dataset.new === 'quick') startNow('quick');
+      else if (b.dataset.new === 'menu') startNow('menu');
       else openCtw();
     });
   }
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
 
-  // ---- Random Quick Match: no window; the engine rolls the match (Wire + Engine) and the agent is told ---------
-  async function startQuick() {
+  // ---- Random Quick Match and Start the Game (Main Menu): no window, the engine starts at once ------------------
+  // Quick: the engine rolls the match (Wire + Engine for the agent). Main Menu: the game opens at its main menu;
+  // for the agent, Play stays on LMH until a battle starts. With You either opens in the game's own window,
+  // Recording as Settings has it.
+  const NOW = {
+    quick: {path: 'api/quick', name: 'Random Quick Match', going: 'Starting a Random Quick Match…',
+      agent: 'Starting a Random Quick Match; the agent has been told.',
+      you: 'Starting a Random Quick Match in the game’s own window; the debugger records it.'},
+    menu: {path: 'api/menu', name: 'The game', going: 'Starting the game at its main menu…',
+      agent: 'Starting the game at its main menu; the agent has been told. Play-by-LMH until a battle starts.',
+      you: 'Starting the game at its main menu, in its own window. It is yours from there.'},
+  };
+  async function startNow(kind) {
     if (posting) return;
-    posting = 'quick';
-    holdWait('quick');
+    const spec = NOW[kind], player = S.who;
+    posting = kind;
+    holdWait(kind);
     renderButtons();
-    say('Starting a Random Quick Match…', 'busy');
+    say(spec.going, 'busy');
     let ok = false;
     try {
-      const r = await post('api/quick', null, 15000);
-      let d = null;
-      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
-      if (d.error) say('Random Quick Match not started: ' + d.error, 'err');
+      const body = {player};
+      if (player === 'you') { body.recording = recordingDefault(); await grantFront(); }
+      const d = await engineJson(spec.path, body, 15000);
+      if (d.error) say(spec.name + ' not started: ' + d.error, 'err');
       else {
         ok = true;
-        say('Starting a Random Quick Match; the agent has been told.', 'busy');
-        if (host.onGameStarting) host.onGameStarting('quick');
+        say(spec[player], 'busy');
+        if (host.onGameStarting) host.onGameStarting(kind, player);
       }
     } catch (e) {
-      say('Random Quick Match not started: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+      say(spec.name + ' not started: the engine did not answer (' + (e && e.message || e) + ')', 'err');
     } finally {
       posting = null;
       if (!ok) waitHold = null;
@@ -1675,8 +1936,9 @@ export function startViewer(host) {
       return 'Pick a team for each player. Random lets the game deal teams out, as its own setup screen does' +
         (ts.choices.includes('None') ? '; None leaves a player on no team. ' : '. ') + names;
     }
-    if (ts.kind === 'fixed') return B.setup.options.gamestyles + ' sets the teams: the agent on team ' +
-      ts.fixed.agent + ', the computers on team ' + ts.fixed.computers + '. ' + names;
+    if (ts.kind === 'fixed') return B.setup.options.gamestyles + ' sets the teams: ' +
+      (S.who === 'you' ? 'you' : 'the agent') + ' on team ' + ts.fixed.agent + ', the computers on team ' +
+      ts.fixed.computers + '. ' + names;
     return (B.setup.players.length < 2 ? '' : 'Every player plays alone in this style. ') + names;
   }
   function teamCell(p, i, ts) {
@@ -1706,11 +1968,14 @@ export function startViewer(host) {
     el.plTeamHead.hidden = !withTeam;
     setText(el.plNote, teamNote(ts));
     const rows = st.players.map((p, i) => {
-      const tr = h('tr', i === 0 ? 'pl-agent' : null);
+      const tr = h('tr', i === 0 ? (S.who === 'you' ? 'pl-you' : 'pl-agent') : null);
       const n = h('th', 'pl-n', String(i + 1));
       n.scope = 'row';
       const nameCell = h('td', 'pl-name');
-      if (i === 0) {
+      if (i === 0 && S.who === 'you') {
+        // the game names the person's seat from their own profile
+        nameCell.append(h('span', 'pl-cpu', 'Your profile name'), h('span', 'pl-tag pl-tag-you', 'You'));
+      } else if (i === 0) {
         const inp = h('input', 'pl-input');
         inp.type = 'text'; inp.maxLength = 30; inp.value = p.name || cat.agent_name; inp.spellcheck = false;
         inp.setAttribute('aria-label', 'Player 1 name');
@@ -1837,7 +2102,23 @@ export function startViewer(host) {
     else if (t.name === 'agentSight') B.agent.sight = t.value;
     renderAgent();
   });
+  // With You: no Agent group (Play and Sight describe how the agent plays); a Recording switch instead
+  for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) {
+    i.addEventListener('change', () => { B.recording = i.value === 'on'; });
+  }
+  for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) {
+    i.addEventListener('change', () => { if (i.checked) setWho(i.value); });
+  }
   function renderBattle() {
+    const you = S.who === 'you';
+    el.battleDlg.dataset.who = S.who;
+    setText(el.battleSub, you ? 'The game’s own setup choices. You play player 1 in the game’s own window; the ' +
+      'debugger records the match.' : 'The game’s own setup choices. The agent plays player 1, and the match ' +
+      'starts unpaused.');
+    el.agentGroup.hidden = you;
+    el.battleRecGroup.hidden = !you;
+    for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) i.checked = (i.value === 'on') === B.recording;
+    for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) i.checked = i.value === S.who;
     renderPlayers();
     renderRules();
     renderAgent();
@@ -1846,6 +2127,7 @@ export function startViewer(host) {
   }
   async function openBattle() {
     B.agent = Object.assign({}, AGENT_DEFAULT);
+    B.recording = recordingDefault();
     openDialog(el.battleDlg);
     if (!B.cat) {
       el.battleDlg.dataset.loading = '1';
@@ -1880,21 +2162,26 @@ export function startViewer(host) {
     if (B.busy || !B.cat) return;
     const st = B.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
+    const player = S.who, you = player === 'you';
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
-      handicap: p.handicap, team: p.team || 'Random', name: i === 0 ? p.name : undefined})), seed: st.seed || null,
-      agent: {play: B.agent.play, sight: B.agent.sight}};
+      handicap: p.handicap, team: p.team || 'Random', name: i === 0 && !you ? p.name : undefined})),
+      seed: st.seed || null};
+    if (!you) setup.agent = {play: B.agent.play, sight: B.agent.sight};
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
+      const body = {setup, player};
+      if (you) { body.recording = B.recording; await grantFront(); }
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({setup})}, 15000);
+        body: JSON.stringify(body)}, 15000);
       let d = null;
       try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) { dlgMsg(el.battleMsg, 'Not started: ' + d.error, 'err'); return; }
       prefs.set('battle', JSON.parse(JSON.stringify(st)));
       closeDialog(el.battleDlg);
-      say('Starting a new battle. It takes about 20 s; the agent has been told.', 'busy');
-      if (host.onGameStarting) host.onGameStarting('battle');
+      say(you ? 'Starting your battle. It opens in the game’s own window in about 20 s; the debugger records it.'
+        : 'Starting a new battle. It takes about 20 s; the agent has been told.', 'busy');
+      if (host.onGameStarting) host.onGameStarting('battle', player);
     } catch (err) {
       dlgMsg(el.battleMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
@@ -1913,13 +2200,33 @@ export function startViewer(host) {
     } catch (_) { /* below */ }
     return nations || ['Random', 'Americans'];
   }
+  let ctwRecording = true;
+  function renderCtw() {
+    const you = S.who === 'you';
+    el.ctwDlg.dataset.who = S.who;
+    for (const i of el.ctwDlg.querySelectorAll('input[name="ctwWho"]')) i.checked = i.value === S.who;
+    for (const i of el.ctwDlg.querySelectorAll('input[name="ctwRec"]')) i.checked = (i.value === 'on') === ctwRecording;
+    setText(el.ctwSub, you ? 'The game opens at its Conquer the World campaign screen, in its own window, and it ' +
+      'is yours from there.' : 'The Entire World, from the first turn. The agent plays the nation you pick.');
+    el.ctwNationRow.hidden = you;
+    el.ctwYou.hidden = !you;
+    setText(el.ctwStart, you ? 'Open the campaign screen' : 'Start campaign');
+  }
+  for (const i of el.ctwDlg.querySelectorAll('input[name="ctwWho"]')) {
+    i.addEventListener('change', () => { if (i.checked) setWho(i.value); });
+  }
+  for (const i of el.ctwDlg.querySelectorAll('input[name="ctwRec"]')) {
+    i.addEventListener('change', () => { ctwRecording = i.value === 'on'; });
+  }
   async function openCtw() {
+    ctwRecording = recordingDefault();
+    renderCtw();
     openDialog(el.ctwDlg);
     dlgMsg(el.ctwMsg, runningNote());
     const list = await loadNations();
     if (!list.includes(ctwNation)) ctwNation = list.includes('Americans') ? 'Americans' : list[0];
     el.ctwNation.replaceChildren(...list.map((n) => option(n, n, n === ctwNation)));
-    el.ctwNation.focus();
+    if (S.who === 'you') el.ctwStart.focus(); else el.ctwNation.focus();
   }
   el.ctwNation.addEventListener('change', () => { ctwNation = el.ctwNation.value; });
   el.ctwCancel.addEventListener('click', () => closeDialog(el.ctwDlg));
@@ -1928,17 +2235,22 @@ export function startViewer(host) {
     if (ctwBusy) return;
     ctwBusy = true; el.ctwStart.disabled = true;
     dlgMsg(el.ctwMsg, 'Starting…');
+    const player = S.who, you = player === 'you';
     try {
+      const body = {nation: ctwNation, player};
+      if (you) { body.recording = ctwRecording; await grantFront(); }
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({nation: ctwNation})}, 15000);
+        body: JSON.stringify(body)}, 15000);
       let d = null;
       try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
       if (d.error) { dlgMsg(el.ctwMsg, 'Not started: ' + d.error, 'err'); return; }
-      prefs.set('ctwNation', ctwNation);
+      if (!you) prefs.set('ctwNation', ctwNation);
       closeDialog(el.ctwDlg);
-      say('Starting a new Conquer the World campaign as ' + (ctwNation === 'Random' ? 'a random nation'
+      say(you ? 'Opening the game at the Conquer the World campaign screen, in its own window. Pick your ' +
+        'campaign there; the debugger records from the start.'
+        : 'Starting a new Conquer the World campaign as ' + (ctwNation === 'Random' ? 'a random nation'
         : 'the ' + ctwNation) + '. It takes about 12 s; the agent has been told.', 'busy');
-      if (host.onGameStarting) host.onGameStarting('ctw');
+      if (host.onGameStarting) host.onGameStarting('ctw', player);
     } catch (err) {
       dlgMsg(el.ctwMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
@@ -2055,10 +2367,16 @@ export function startViewer(host) {
 
   syncTheater();
   syncFullscreenUI();
+  setWho(S.who, false);
   renderStatus();
   renderPicState();
 
   return {
+    // Who plays the next start, as Settings shows and sets it; the mark key's choices after Settings saved them
+    getWho: () => S.who,
+    setWho: (v) => setWho(v),
+    markKey,
+    markKeyChanged: () => { syncMarkKey(true); renderYou(); },
     setEngine,
     firstStatus,
     say,

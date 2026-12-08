@@ -29,15 +29,18 @@ SAMPLE = {
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'sonnet', 'ron-eyes': 'haiku'}
-RULES = ('rules/play.md', 'rules/report.md')   # read on demand, named in CLAUDE.md's "Read when" table
+RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md')   # read on demand, named in CLAUDE.md's "Read when" table
 OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
 SEEDED = ('ronplay.md', 'reports/README.md')
 RENDERED = {'rvdbg.cmd': 'templates/rvdbg.cmd.tmpl', '.mcp.json': 'templates/mcp.json.tmpl'}
 SESSION_TEMPLATES = ('session-settings.json.tmpl', 'kickstart.txt', 'resume.txt')
+# The You play runs (engine: state_path('runs')) under the host's default home, read-only; home-relative, so no
+# placeholder: a --home elsewhere is not covered and prompts.
+RUNS_RULE = 'Read(~/AppData/Local/RoN-RV-Debugger/state/runs/**)'
 ALLOW = ('mcp__rvdbg__*', 'Bash(./rvdbg.cmd *)', 'PowerShell(./rvdbg.cmd *)', 'PowerShell(.\\rvdbg.cmd *)',
-         'Read(./**)', 'Glob', 'Grep', 'Edit(./ronplay.md)', 'Edit(./reports/**)', 'Write(./reports/**)')
+         'Read(./**)', RUNS_RULE, 'Glob', 'Grep', 'Edit(./ronplay.md)', 'Edit(./reports/**)', 'Write(./reports/**)')
 RESUME = ('The program restarted this session: check `status`, re-arm `inbox --wait 3600` in the background, '
           'then carry on.')
 # Text that belongs to the developer's own workspace, never to a pack someone else gets.
@@ -149,7 +152,7 @@ class PackTest(unittest.TestCase):
 
     def test_manifest_files_exist(self):
         m = manifest()
-        self.assertEqual(m['version'], '0.3.2')
+        self.assertEqual(m['version'], '0.4.0')
         self.assertEqual(m['rendered'], RENDERED)
         self.assertEqual(len(m['owned']), len(set(m['owned'])), 'an owned path is listed twice')
         self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')
@@ -290,6 +293,19 @@ class PackTest(unittest.TestCase):
         self.assertNotIn('shell', hook)
         self.assertEqual(hook['command'], SAMPLE['PYTHON'])
         self.assertEqual(hook['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\rondbg.py', 'agent-event', '--stdin'])
+
+    def test_runs_folder_read_only(self):
+        """The agent reads a You play run without a prompt, and nothing may change it."""
+        for data in (json.loads(read(AGENT / '.claude' / 'settings.json')),
+                     json.loads(render(read(TEMPLATES / 'session-settings.json.tmpl'), SAMPLE, json_escape=True))):
+            allow = data['permissions']['allow']
+            self.assertIn(RUNS_RULE, allow)
+            self.assertEqual([r for r in allow if 'runs' in r and not r.startswith('Read(')], [])
+        # The rule's path is the host's default home + state + the engine's runs folder.
+        src = ROOT / 'src' / 'RoNRVDebugger'
+        self.assertIn('Path.Combine(local, "RoN-RV-Debugger")', read(src / 'App' / 'Options.cs'))
+        self.assertIn('Path.Combine(Home, "state")', read(src / 'Server' / 'HostContext.cs'))
+        self.assertIn("state_path('runs')", read(ROOT / 'engine' / 'common.py'))
 
     def test_workspace_settings_shape(self):
         data = json.loads(read(AGENT / '.claude' / 'settings.json'))

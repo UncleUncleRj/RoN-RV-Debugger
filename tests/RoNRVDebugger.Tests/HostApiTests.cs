@@ -207,6 +207,58 @@ public sealed class HostApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_run_opens_only_a_run_folder_of_the_engine()
+    {
+        string runs = Path.Combine(host.Home, "state", "runs");
+        Assert.Equal(runs, host.Context.RunsDir);
+        string run = Directory.CreateDirectory(Path.Combine(runs, "2026-12-07-001 Zoë")).FullName;
+        Directory.CreateDirectory(Path.Combine(run, "shots"));
+        File.WriteAllText(Path.Combine(runs, "run.txt"), "x");
+        string outside = host.Dir.Folder("elsewhere");
+
+        static string Body(string path) => JsonSerializer.Serialize(new { what = "run", path });
+
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", Body(run)));
+        Assert.Equal(run, Assert.Single(host.Opened));
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", Body(run + "\\")));
+        Assert.Equal(run, host.Opened[^1]);
+
+        // A junction inside runs that leads elsewhere.
+        string junction = Path.Combine(runs, "2026-12-07-002");
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            ["/c", "mklink", "/J", junction, outside]) { CreateNoWindow = true, RedirectStandardOutput = true }))
+            mklink!.WaitForExit();
+        Assert.True(Directory.Exists(junction));
+
+        string[] refused =
+        [
+            outside,                                            // not under runs
+            runs,                                               // runs itself
+            Path.Combine(run, "shots"),                         // not a direct child
+            Path.Combine(runs, "run.txt"),                      // a file
+            Path.Combine(runs, "2026-12-07-404"),               // missing
+            Path.Combine(runs, "x", "..", Path.GetFileName(run)), // a ..-path, even one that lands inside
+            Path.Combine(runs, "..", "runs", Path.GetFileName(run)),
+            Path.Combine(runs, "..", "..", "elsewhere"),
+            "runs\\" + Path.GetFileName(run),                   // not a full path
+            junction,                                           // a junction game
+        ];
+        foreach (string path in refused)
+        {
+            using var response = await host.SendAsync(HttpMethod.Post, "/host/open", Body(path));
+            Assert.True(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"{path}: {response.StatusCode}");
+            JsonElement error = TestJson.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(error.GetProperty("ok").GetBoolean());
+            Assert.False(string.IsNullOrEmpty(error.GetProperty("error").GetString()), path);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"run"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"run","path":7}"""));
+        Assert.Equal(2, host.Opened.Count);
+        Directory.Delete(junction); // the junction only, not what it leads to
+        Assert.True(Directory.Exists(outside));
+    }
+
+    [Fact]
     public async Task Static_files_are_served_without_caching()
     {
         using var script = await host.SendAsync(HttpMethod.Get, "/app.js");
@@ -220,6 +272,86 @@ public sealed class HostApiTests : IDisposable
         Assert.Equal("text/javascript", module.Content.Headers.ContentType?.MediaType);
 
         Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Get, "/missing.js"));
+    }
+
+    [Fact]
+    public async Task Foreground_lets_any_process_take_the_foreground()
+    {
+        int calls = 0;
+        bool grant = true;
+        host.Context.AllowForeground = () => { calls++; return grant; };
+
+        JsonElement granted = await host.JsonAsync(HttpMethod.Post, "/host/foreground", "{}");
+        Assert.Equal("""{"ok":true}""", granted.GetRawText());
+        Assert.Equal(1, calls);
+
+        grant = false;
+        JsonElement refused = await host.JsonAsync(HttpMethod.Post, "/host/foreground");
+        Assert.False(refused.GetProperty("ok").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(refused.GetProperty("error").GetString()));
+        Assert.Equal(2, calls);
+
+        // Behind the guard like every host route.
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Post, "/host/foreground", "{}", cookie: false));
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Post, "/host/foreground", "{}",
+            edit: r => r.Headers.Add("Origin", "http://evil.example")));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Markkey_registers_on_the_window_and_lets_go()
+    {
+        var keys = new FakeHotKeys();
+        host.Context.HotKeys = keys;
+
+        JsonElement on = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"ctrl+shift+f9","sound":true}""");
+        Assert.Equal(new[] { "ok", "key" }, on.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.True(on.GetProperty("ok").GetBoolean());
+        Assert.Equal("Ctrl+Shift+F9", on.GetProperty("key").GetString());
+        Assert.Equal((2u | 4u | 0x4000u, 0x78u), Assert.Single(keys.Registered));
+        Assert.True(host.Context.MarkKey.On);
+        Assert.True(host.Context.MarkKey.Sound);
+
+        JsonElement off = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":false,"sound":false}""");
+        Assert.True(off.GetProperty("ok").GetBoolean());
+        Assert.Equal("Ctrl+Shift+F9", off.GetProperty("key").GetString());
+        Assert.Equal(1, keys.Unregistered);
+        Assert.False(host.Context.MarkKey.On);
+
+        // The key is optional (the last one, at first the default); Windows refusing is ok: false with its reason.
+        keys.Refusal = "Hot key is already registered.";
+        JsonElement refused = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true}""");
+        Assert.False(refused.GetProperty("ok").GetBoolean());
+        Assert.Equal(MarkKey.Default, refused.GetProperty("key").GetString());
+        Assert.Contains("already registered", refused.GetProperty("error").GetString());
+
+        // No window (--browser): ok: false.
+        host.Context.HotKeys = null;
+        JsonElement windowless = await host.JsonAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"Alt+F10"}""");
+        Assert.False(windowless.GetProperty("ok").GetBoolean());
+        Assert.Contains("window", windowless.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Markkey_refuses_bad_requests()
+    {
+        var keys = new FakeHotKeys();
+        host.Context.HotKeys = keys;
+
+        using var badKey = await host.SendAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":"Ctrl+Banana"}""");
+        Assert.Equal(HttpStatusCode.BadRequest, badKey.StatusCode);
+        JsonElement error = TestJson.Parse(await badKey.Content.ReadAsStringAsync());
+        Assert.False(error.GetProperty("ok").GetBoolean());
+        Assert.Contains("Banana", error.GetProperty("error").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"key":"F9"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":"yes"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"key":7}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true,"sound":1}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", "[true]"));
+        Assert.Equal(HttpStatusCode.BadRequest, await host.StatusAsync(HttpMethod.Post, "/host/markkey", "{nope"));
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Post, "/host/markkey", """{"on":true}""", cookie: false));
+        Assert.Empty(keys.Registered);
     }
 
     [Fact]

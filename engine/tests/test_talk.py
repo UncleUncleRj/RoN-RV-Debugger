@@ -55,6 +55,11 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(lines[0], 'MESSAGE FROM THE USER (viewer, game time 1:00): hi')
         self.assertTrue(lines[1].startswith('THE USER ENDED THE GAME (viewer)'))
 
+    def test_you_and_menu_lines(self):
+        lines = message_lines([{'kind': 'you', 'text': 'a', 'frame': None}, {'kind': 'menu', 'text': 'b', 'frame': None}])
+        self.assertEqual(lines[0], "THE USER'S OWN GAME (YOU PLAY) (viewer): a")
+        self.assertEqual(lines[1], 'THE USER STARTED THE GAME AT ITS MAIN MENU (viewer): b')
+
 
 class DaemonTalkTest(unittest.TestCase):
     def test_messages_reach_the_agent_once(self):

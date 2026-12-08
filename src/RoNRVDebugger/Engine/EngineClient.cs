@@ -42,7 +42,7 @@ internal sealed class EngineException(string message, Exception? inner = null) :
 /// <summary>
 /// Sends one request to the engine's TCP port (contract C3): a JSON line {"id","op","args","token"} out, a JSON line back.
 /// The args carry "_source": "host", so the engine never treats the host as the agent (it hands an agent the person's
-/// unread Talk messages).
+/// unread Talk messages); a request that passes "_source": "viewer" (the person's own mark key) keeps it.
 /// </summary>
 internal sealed class EngineClient(Func<EnginePortFile?> portFile)
 {
@@ -67,7 +67,9 @@ internal sealed class EngineClient(Func<EnginePortFile?> portFile)
         EnginePortFile port = portFile() ?? throw new EngineException(NotRunning);
         JsonObject arguments = JsonSerializer.SerializeToNode(args) as JsonObject
             ?? throw new ArgumentException("The arguments must serialise to a JSON object.", nameof(args));
-        arguments["_source"] = "host";
+        // Only the person's own action (the mark key) may say "viewer"; anything else is the host.
+        bool viewer = arguments["_source"] is JsonValue given && given.TryGetValue(out string? source) && source == "viewer";
+        arguments["_source"] = viewer ? "viewer" : "host";
         var request = new JsonObject
         {
             ["id"] = Interlocked.Increment(ref lastId),

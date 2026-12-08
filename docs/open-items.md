@@ -2,6 +2,25 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## You play (0.4.0, 2026-12-07, `docs/you-play.md`)
+
+- **Next step (user's choice, 2026-12-07):** replay in the debugger: open a run's `recording\*.rcx` and
+  step through it beside its timeline.
+- **Conquer the World with You:** the hand-over at the campaign screen was not confirmed live. In the one
+  run, the game's window was behind another window for the whole 60 s wait (an inactive game neither
+  pumps nor draws), and the person's own settings play the intro movies; once in front, the game showed
+  the person's saved Alexander campaign. Decide whether the wait should count only while the window is
+  active, and check what the game opens when the profile has a campaign in progress.
+- **Error reports at level 2 or 3** were not seen in a real game. A forced level-2 `Error::report` through
+  `call` closed the fullscreen game about half a second after its box appeared, with no crash report;
+  cause not found. Level-1 reports from the game were logged as warnings.
+- Not seen live: Start the Game (Main Menu) for either player; a multiplayer match in a You run; the
+  game-window rule against false freezes (added after a CtW battle logged one); the Play and Sight
+  switches disabled during a You game (UI tests only).
+- The agent's rule for reading run folders covers the default home only, not a `--home` run.
+- At 3840x2160 a trigger writes about 11 MB (20 ring frames of ~560 KB plus the shot), so the 500 MB cap
+  is reached after about 45 triggers.
+
 ## Notices and chat (2026-12-02, `docs/notices-and-chat.md`)
 
 Seen live (a headless single-player battle): the log, red warnings and their folding (POPULATION LIMIT REACHED,

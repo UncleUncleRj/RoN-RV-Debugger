@@ -6,12 +6,13 @@ import {prefs} from './api.js';
 
 const REGIONS = [
   {key: 'toolbar', sel: '#bar', name: 'Toolbar',
-    text: 'Start, restart or end a game, choose how the agent acts (Play-by-Wire: orders to the engine; ' +
-      'Play-by-LMH: mouse and hotkeys) and what it may know (Sight: only what is In sight, or everything the ' +
-      'Engine knows), and see what the engine is doing.'},
+    text: 'Start, restart or end a game, and choose who plays it (the agent, or you in the game’s own window); ' +
+      'choose how the agent acts (Play-by-Wire: orders to the engine; Play-by-LMH: mouse and hotkeys) and what ' +
+      'it may know (Sight: only what is In sight, or everything the Engine knows), and see what the engine is doing.'},
   {key: 'viewer', sel: '#picture', name: 'Game viewer',
     text: 'The game, live. It runs hidden from your desktop; you watch it here while the agent plays. Space ' +
-      'pauses a solo game, T is theater mode, F is full screen.'},
+      'pauses a solo game, T is theater mode, F is full screen. When you play yourself, a card here shows ' +
+      'what is being recorded.'},
   {key: 'players', sel: '#players', name: 'Players', text: 'Every player’s age, score and resources.'},
   {key: 'panel', sel: '#agent-pane', name: 'Claude Code and Game output',
     text: 'Claude Code is the agent itself, on your own Claude login: watch it work, answer its questions, or ' +

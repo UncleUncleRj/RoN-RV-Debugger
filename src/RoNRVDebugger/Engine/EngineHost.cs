@@ -23,9 +23,10 @@ internal sealed class EngineHost : IAsyncDisposable
     private volatile EngineState? startFailure;
 
     private EngineHost(HostContext ctx, EngineProcess? process, Func<EngineStartInfo>? startInfo, EngineHttpTarget? external,
-        EngineClient client)
+        EngineClient client, string? stateDir)
     {
         this.ctx = ctx;
+        StateDir = stateDir;
         this.process = process;
         this.startInfo = startInfo;
         this.external = external;
@@ -35,16 +36,20 @@ internal sealed class EngineHost : IAsyncDisposable
         ctx.EngineStatus = () => State;
     }
 
+    /// <summary>The engine's state folder (RVDBG_STATE): the host's own, or --engine-state's; null when not known.</summary>
+    public string? StateDir { get; }
+
     /// <summary>An engine this program starts: with <paramref name="startInfo"/>, or by default from the saved settings.</summary>
     public static EngineHost Owned(HostContext ctx, JobObject? job, Func<EngineStartInfo>? startInfo = null)
     {
         var process = new EngineProcess(job);
-        return new EngineHost(ctx, process, startInfo ?? (() => EngineStartInfo.FromSettings(ctx)), null, process.Client);
+        return new EngineHost(ctx, process, startInfo ?? (() => EngineStartInfo.FromSettings(ctx)), null, process.Client, ctx.StateDir);
     }
 
     /// <summary>An engine that runs already: proxied to <paramref name="target"/>; its port file is in <paramref name="stateDir"/> when given.</summary>
     public static EngineHost External(HostContext ctx, EngineHttpTarget target, string? stateDir) =>
-        new(ctx, null, null, target, stateDir is null ? new EngineClient(() => null) : EngineClient.ForStateDir(stateDir));
+        new(ctx, null, null, target, stateDir is null ? new EngineClient(() => null) : EngineClient.ForStateDir(stateDir),
+            stateDir);
 
     /// <summary>
     /// The program's engine: with --engine-http the running one at that URL, whose secret is --engine-secret, or the

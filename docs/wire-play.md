@@ -166,6 +166,13 @@ when it is pressed (a switch flipped during the match stays flipped), and the ag
 them. Made with the
 frontend-design skill, in the window's existing style.
 
+### Start the Game (Main Menu) (0.4.0, `docs/you-play.md`)
+
+The game opens at its main menu and the agent plays the menus by look, mouse and hotkeys, so the Play
+switch is locked on Play-by-LMH until a battle starts (`Daemon.play_locked`). Then it unlocks and stays on
+LMH until the person flips it; back at the menus it locks again. Sight follows the single-player default.
+With You under Who plays, the game opens at its main menu in its own window and is the person's.
+
 ### Random Quick Match
 
 A third item in **Start new game**, beside New battle and New Conquer the World campaign. No window: it

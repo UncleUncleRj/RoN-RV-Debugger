@@ -40,6 +40,9 @@ const SPEC = {
   // the game screen for the first time: the Guide lies over it
   'first-guide': {visible: [...MAIN, '#guide'], hidden: ['#setup', '#engine-banner'], layout: 'main',
     settle: "!document.querySelector('#guide').hidden"},
+  // the person plays in the game's own window: the You card holds the picture's place, no play controls
+  'you-playing': {visible: [...MAIN, '#youCard'], hidden: ['#setup', '#engine-banner', '#transport', '#placeholder'],
+    layout: 'main'},
 };
 // the Guide's frames: one per region shown, each frame and its tag inside the window, no two tags overlapping
 const GUIDE_REGIONS = ['toolbar', 'viewer', 'players', 'panel', 'talk', 'actions'];
@@ -155,6 +158,10 @@ const KEYS = {
   '?': {key: '?', code: 'Slash', windowsVirtualKeyCode: 191, text: '?'},
   ArrowUp: {key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38},
   ArrowDown: {key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40},
+  ArrowLeft: {key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37},
+  ArrowRight: {key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39},
+  F8: {key: 'F8', code: 'F8', windowsVirtualKeyCode: 119},
+  F12: {key: 'F12', code: 'F12', windowsVirtualKeyCode: 123},
 };
 function keyFor(ch) {
   if (KEYS[ch]) return KEYS[ch];
@@ -407,6 +414,87 @@ const CHECKS = {
         'POST /api/knowledge engine at once (not online)');
       await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'engine'", 'Engine shown again');
     }],
+    ['who plays remembered: Agent | You heads the menu of four, and Settings shows it', async (p, out) => {
+      await p.click('#newBtn');
+      await p.waitFor("!document.querySelector('#newMenu').hidden", 'the menu open');
+      const starts = await p.eval("[...document.querySelectorAll('#newMenu [role=menuitem]')].map((b) => b.dataset.new).join()");
+      expect(starts === 'battle,ctw,quick,menu', 'four starts, Main Menu last (got ' + starts + ')');
+      expect((await p.text('#newMenu [data-new="menu"] .ng-title')) === 'Start the Game (Main Menu)', 'the Main Menu item');
+      expect(await p.eval("document.querySelector('#newMenu [data-who=\"agent\"]').getAttribute('aria-checked')") === 'true',
+        'Agent is the default');
+      expect(await p.eval("document.activeElement && document.activeElement.dataset.new === 'battle'"),
+        'the first start has the focus, not Who plays');
+      await p.click('#newMenu [data-who="you"]');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.whoPlays === 'you',
+        'PUT /host/prefs whoPlays you');
+      expect(await p.vis('#newMenu') === 'visible', 'the menu stays open after Who plays');
+      expect(await p.vis('#newMenu [data-new="ctw"] .ng-sub[data-for="you"]') === 'visible' &&
+        await p.vis('#newMenu [data-new="ctw"] .ng-sub[data-for="agent"]') === 'hidden', 'each start says what You means');
+      await sleep(250);
+      await p.shot(join(out, 'ready-1600-newmenu-you.png'));
+      // the arrows: Left and Right switch Who plays where it has the focus
+      await p.key('ArrowLeft');
+      await p.waitFor("document.querySelector('#newMenu').dataset.who === 'agent'", 'ArrowLeft picks Agent');
+      await p.key('ArrowRight');
+      await p.waitFor("document.querySelector('#newMenu').dataset.who === 'you'", 'ArrowRight picks You');
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#newMenu').hidden", 'the menu closed');
+      await p.click('#settingsBtn');
+      await p.waitFor("document.querySelector('#settingsDlg').open", 'the settings window');
+      expect(await p.eval("document.querySelector('input[name=\"setWho\"][value=\"you\"]').checked"),
+        'Settings shows Who plays: You');
+      expect(await p.eval("document.querySelector('#setRecording').checked && document.querySelector('#setMarkSound').checked"),
+        'Recording default and the mark sound are on');
+      expect(await p.eval("document.querySelector('#setMarkKey').value") === 'Ctrl+Shift+F9', 'the default mark key');
+      await p.click('#settingsCancel');
+      await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
+    }],
+    ['battle with You hides agent options and shows recording; no agent comes with it', async (p, out) => {
+      const before = (await p.calls()).length;
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-new="battle"]');
+      await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
+        'the New battle window');
+      expect(await p.eval("document.querySelector('input[name=\"battleWho\"][value=\"you\"]').checked"),
+        'the window shows Who plays: You');
+      expect(await p.vis('#agentGroup') === 'hidden', 'no Agent group with You');
+      expect(await p.vis('#battleRecGroup') === 'visible', 'the Recording switch with You');
+      expect(await p.eval("document.querySelector('input[name=\"battleRec\"][value=\"on\"]').checked"), 'Recording On by default');
+      expect(await p.eval("!document.querySelector('#plRows tr:first-child .pl-input')"), 'no name box: the profile names you');
+      expect((await p.text('#plRows tr:first-child .pl-tag')) === 'You', 'player 1 is tagged You');
+      expect((await p.text('#battleSub')).includes('You play player 1'), 'the window says you play');
+      await p.shot(join(out, 'ready-1600-battle-you.png'));
+      // Agent in the window brings the Agent group back, and You again hides it
+      await p.click('input[name="battleWho"][value="agent"]');
+      await p.waitFor("document.querySelector('#agentGroup').checkVisibility() && " +
+        "!document.querySelector('#battleRecGroup').checkVisibility()", 'Agent shows the Agent group');
+      expect((await p.text('#plRows tr:first-child .pl-tag')) === 'Agent', 'player 1 is the agent again');
+      await p.click('input[name="battleWho"][value="you"]');
+      await p.waitFor("document.querySelector('#battleRecGroup').checkVisibility()", 'You shows Recording again');
+      await p.click('input[name="battleRec"][value="off"]');
+      await p.click('#battleStart');
+      const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
+      expect(sent.body.player === 'you' && sent.body.recording === false, 'player you, recording off sent (got ' +
+        JSON.stringify({player: sent.body.player, recording: sent.body.recording}) + ')');
+      expect(!sent.body.setup.agent, 'no Agent choices sent for You');
+      expect(sent.body.setup.players[0].name === undefined, 'no player 1 name sent for You');
+      const calls = (await p.calls()).slice(before);
+      const fg = calls.findIndex((c) => c.path === '/host/foreground'), bt = calls.findIndex((c) => c.path === '/api/battle');
+      expect(fg >= 0 && fg < bt, 'foreground rights asked before the start');
+      await p.waitFor(visible('#youCard'), 'the You card once the game runs', 8000);
+      await p.waitCall((c) => c.path === '/host/markkey' && c.body && c.body.on === true, 'POST /host/markkey on');
+      await sleep(600);
+      expect(!(await p.calls()).slice(before).some((c) => c.path === '/host/agent/start'), 'no agent started for You');
+      expect((await p.text('#youRecText')) === 'Not recording', 'the card says Recording is off');
+      expect(await p.vis('#transport') === 'hidden', 'no play controls on the card');
+      expect(await p.eval("document.querySelector('#pmSwitch').disabled && document.querySelector('#smSwitch').disabled"),
+        'Play and Sight rest while you play');
+      // back to Agent for the checks after this one
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-who="agent"]');
+      await p.key('Escape');
+      await p.waitFor("document.querySelector('#newMenu').dataset.who === 'agent'", 'Who plays back on Agent');
+    }],
     ['New battle starts the game and the agent with it', async (p, out) => {
       await p.click('#newBtn');
       await p.click('#newMenu [data-new="battle"]');
@@ -450,7 +538,8 @@ const CHECKS = {
       await p.eval("(() => { const s = document.querySelector('#rule-gamestyles'); s.value = 'Teams of 2';" +
         " s.dispatchEvent(new Event('change')); })()");
       await p.click('#battleStart');
-      const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
+      const sent = await p.waitCall((c) => c.path === '/api/battle' && c.body && c.body.player === 'agent',
+        'POST /api/battle as the agent');
       expect(sent.body && sent.body.setup && sent.body.setup.players.map((x) => x.team).join() === '1,2,1,2',
         'the picked teams are sent');
       const ag = sent.body.setup.agent || {};
@@ -487,6 +576,56 @@ const CHECKS = {
       await p.waitFor("document.querySelector('#waitover').hidden", 'the overlay gone once the match runs', 8000);
       await p.waitFor("document.querySelector('#playmode').dataset.mode === 'wire' && " +
         "document.querySelector('#sightmode').dataset.sight === 'engine'", 'a quick match plays Wire + Engine', 4000);
+    }],
+    ['ctw with You has no nation: the game opens at the campaign screen', async (p, out) => {
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-new="ctw"]');
+      await p.waitFor("document.querySelector('#ctwDlg').open && document.querySelectorAll('#ctwNation option').length > 3",
+        'the CtW window');
+      expect(await p.vis('#ctwNationRow') === 'visible' && await p.vis('#ctwYou') === 'hidden', 'Agent: the nation');
+      await p.click('input[name="ctwWho"][value="you"]');
+      await p.waitFor("!document.querySelector('#ctwNationRow').checkVisibility() && " +
+        "document.querySelector('#ctwYou').checkVisibility()", 'You: no nation, the campaign screen note');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.whoPlays === 'you',
+        'Who plays in the window is the same choice');
+      expect((await p.text('#ctwYou')).includes('campaign screen'), 'the note names the campaign screen');
+      expect((await p.text('#ctwStart')) === 'Open the campaign screen', 'the start button says what happens');
+      await p.shot(join(out, 'ready-1600-ctw-you.png'));
+      await p.click('#ctwStart');
+      const sent = await p.waitCall((c) => c.path === '/api/ctw', 'POST /api/ctw');
+      expect(sent.body.player === 'you' && sent.body.recording === true, 'player you, recording on (got ' +
+        JSON.stringify(sent.body) + ')');
+      await p.waitFor(visible('#youCard'), 'the You card', 8000);
+      await p.waitFor("document.querySelector('#youTitle').textContent.includes('menus')", 'the card says the menus');
+    }],
+    ['menu item starts main menu; play switch locked at menus for the agent', async (p, out) => {
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-who="agent"]');
+      await p.click('#newMenu [data-new="menu"]');
+      const sent = await p.waitCall((c) => c.path === '/api/menu', 'POST /api/menu');
+      expect(sent.body.player === 'agent' && !('recording' in sent.body), 'player agent (got ' + JSON.stringify(sent.body) + ')');
+      expect(!(await p.eval("document.querySelector('dialog[open]')")), 'no window opens');
+      await p.waitFor("!!document.querySelector('#playmode').dataset.locked", 'Play locked at the menus', 8000);
+      expect(await p.eval("document.querySelector('#pmSwitch').disabled && " +
+        "document.querySelector('.pm-label[data-mode=\"wire\"]').disabled"), 'the Play switch is disabled');
+      expect((await p.eval("document.querySelector('#playmode').title")).includes('until a battle starts'),
+        'the switch says why');
+      expect(await p.eval("document.querySelector('#playmode').dataset.mode") === 'lmh', 'Play-by-LMH');
+      expect(!(await p.eval("document.querySelector('#smSwitch').disabled")), 'Sight stays the person\'s');
+      expect((await p.text('#state')).includes('until a battle starts'), 'the status line says why');
+      await p.shot(join(out, 'ready-1600-menu-locked.png'));
+      // the person's Main Menu start: the game at its menus, theirs
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-who="you"]');
+      await p.click('#newMenu [data-new="menu"]');
+      const mine = await p.waitCall((c) => c.path === '/api/menu' && c.body && c.body.player === 'you',
+        'POST /api/menu as you');
+      expect(mine.body.recording === true, 'the Recording default goes with it');
+      await p.waitFor(visible('#youCard'), 'the You card', 8000);
+      expect(!(await p.eval("document.querySelector('#playmode').dataset.locked")), 'no Play lock while you play');
+      await p.click('#newBtn');
+      await p.click('#newMenu [data-who="agent"]');
+      await p.key('Escape');
     }],
     ['Open reports asks the host to open the folder', async (p) => {
       await p.click('#reports');
@@ -754,6 +893,100 @@ const CHECKS = {
       await p.waitFor("document.querySelector('#shotmsg').textContent.includes('acts by orders to the engine')",
         'the message after the switch is about acting');
       expect(!(await p.text('#shotmsg')).includes('every command'), 'no "every command" claim');
+    }],
+  ],
+  'you-playing': [
+    ['you card shows: the counts, the last trigger, no picture stream, the agent switches at rest', async (p, out) => {
+      expect((await p.text('#youTitle')) === 'You are playing in the game window', 'the card title');
+      expect((await p.text('#youRecText')) === 'Recording', 'Recording on');
+      expect((await p.text('#youLines')) === '214' && (await p.text('#youWarnings')) === '3' &&
+        (await p.text('#youShots')) === '2', 'the three counts');
+      expect((await p.text('#youLastText')).includes('Pathing: no route'), 'the last trigger');
+      expect((await p.text('#youKeyName')) === 'Ctrl+Shift+F9', 'the mark key named');
+      expect((await p.text('#youRun')).includes('2026-12-07-004'), 'the run folder');
+      const r = await p.eval("fetch('/__fake/calls').then((r) => r.json())");
+      expect(r.streams === 0, 'no picture stream opened (' + r.streams + ')');
+      expect(!(await p.eval("document.querySelector('#pic').getAttribute('src')")), 'no picture source');
+      expect(await p.eval("document.querySelector('#pmSwitch').disabled && document.querySelector('#smSwitch').disabled"),
+        'Play and Sight rest');
+      expect((await p.eval("document.querySelector('#sightmode').title")).includes('playing this game yourself'),
+        'the switches say why');
+      expect((await p.text('#tiles .tile[data-you] .tile-who')).includes('You'), 'your seat says You');
+      expect((await p.text('#state')) === 'You are playing', 'the status line');
+    }],
+    ['markkey on while you game runs', async (p) => {
+      const c = await p.waitCall((x) => x.path === '/host/markkey' && x.body && x.body.on === true, 'POST /host/markkey on');
+      expect(c.body.key === 'Ctrl+Shift+F9' && c.body.sound === true, 'the default chord with its sound (got ' +
+        JSON.stringify(c.body) + ')');
+    }],
+    ['Mark now and Bring game to front', async (p, out) => {
+      await p.click('#youMark');
+      await p.waitCall((c) => c.path === '/api/mark', 'POST /api/mark');
+      await p.waitFor("document.querySelector('#youShots').textContent === '3'", 'the shot counted');
+      await p.waitFor("document.querySelector('#youLastText').textContent.includes('marked by you')", 'the mark is last');
+      expect((await p.text('#shotmsg')).startsWith('Marked'), 'the message says marked');
+      const before = (await p.calls()).length;
+      await p.click('#youFront');
+      await p.waitCall((c) => c.path === '/api/front', 'POST /api/front');
+      const calls = (await p.calls()).slice(before);
+      const fg = calls.findIndex((c) => c.path === '/host/foreground'), fr = calls.findIndex((c) => c.path === '/api/front');
+      expect(fg >= 0 && fg < fr, 'foreground rights before the front request');
+      await p.shot(join(out, 'you-playing-1600-card.png'));
+      await p.size(1280, 720);
+      await sleep(500);
+      await p.shot(join(out, 'you-playing-1280x720-card.png'));
+      const fits = await p.eval(`(() => { const c = document.querySelector('#youCard .yc-inner').getBoundingClientRect(),
+        pic = document.querySelector('#picture').getBoundingClientRect();
+        return c.width <= pic.width + 1 && c.left >= pic.left - 1; })()`);
+      expect(fits, 'the card fits the picture at 1280 x 720');
+      await p.size(1600, 900);
+      await sleep(300);
+    }],
+    ['a new mark key in Settings takes the old one off and registers the new one', async (p, out) => {
+      await p.click('#settingsBtn');
+      await p.waitFor("document.querySelector('#settingsDlg').open", 'the settings window');
+      await p.eval("document.querySelector('#setMarkKey').focus(), true");
+      expect((await p.eval("document.querySelector('#setMarkKey').value")).startsWith('Press'), 'the box listens');
+      await p.chord('F12', 0);
+      expect((await p.text('#setMarkHint')).includes('Steam'), 'F12 alone is refused');
+      await p.chord('F8', 2 | 8);
+      expect((await p.eval("document.querySelector('#setMarkKey').value")) === 'Ctrl+Shift+F8', 'the chord captured (got ' +
+        await p.eval("document.querySelector('#setMarkKey').value") + ')');
+      await p.shot(join(out, 'you-playing-1600-settings.png'));
+      const before = (await p.calls()).length;
+      await p.click('#settingsSave');
+      await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
+      await p.waitCall((c) => c.path === '/host/markkey' && c.body && c.body.on === true && c.body.key === 'Ctrl+Shift+F8',
+        'the new key registered');
+      const calls = (await p.calls()).slice(before).filter((c) => c.path === '/host/markkey');
+      expect(calls[0].body.on === false, 'the old key goes off first');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.markKey === 'Ctrl+Shift+F8',
+        'PUT /host/prefs markKey');
+      await p.waitFor("document.querySelector('#youKeyName').textContent === 'Ctrl+Shift+F8'", 'the card names the new key');
+    }],
+    ['you card hides after End: the end, Review fills the Talk box, the run folder, the mark key off', async (p, out) => {
+      await p.click('#youEnd');
+      expect((await p.text('#youEnd')).includes('Click again'), 'the first click arms End game');
+      await p.click('#youEnd');
+      await p.waitCall((c) => c.path === '/api/end', 'POST /api/end');
+      await p.waitFor("document.querySelector('#youCard').dataset.state === 'ended'", 'the card shows the end', 8000);
+      expect((await p.text('#youSub')).includes('End pressed'), 'how it ended');
+      expect((await p.text('#youRecText')) === 'Recorded', 'Recorded');
+      expect(await p.vis('#youEndActs') === 'visible' && await p.vis('#youPlayActs') === 'hidden', 'the end buttons');
+      await p.waitCall((c) => c.path === '/host/markkey' && c.body && c.body.on === false, 'POST /host/markkey off');
+      await p.shot(join(out, 'you-playing-1600-ended.png'));
+      const before = (await p.calls()).length;
+      await p.click('#youReview');
+      expect((await p.eval("document.querySelector('#talkText').value")) === 'Review my last match', 'the Talk box filled');
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'talkText'"), 'the Talk box focused');
+      await sleep(400);
+      expect(!(await p.calls()).slice(before).some((c) => c.path === '/api/say'), 'not sent');
+      await p.click('#youOpen');
+      const op = await p.waitCall((c) => c.path === '/host/open' && c.body && c.body.what === 'run', 'POST /host/open run');
+      expect(op.body.path.endsWith('2026-12-07-004'), 'the run folder path');
+      await p.click('#youClose');
+      await p.waitFor("document.querySelector('#youCard').hidden", 'the card hides');
+      await p.waitFor("document.querySelector('#phTitle').textContent.includes('No game running')", 'the viewer back');
     }],
   ],
   'agent-waiting': [

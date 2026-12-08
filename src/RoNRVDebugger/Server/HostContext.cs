@@ -30,6 +30,7 @@ internal sealed class HostContext
         Events = events;
         Runtime = runtime;
         AgentStatus = () => AgentState.None(Settings.UseOwnClaudeSetup ? "own" : "isolated");
+        MarkKey = new MarkKeyService(() => HotKeys, () => Engine?.Client, Desk.Beep);
     }
 
     /// <summary>The program's version (the project's Version), as /host/info and the engine (RVDBG_VERSION) show it.</summary>
@@ -42,6 +43,9 @@ internal sealed class HostContext
 
     /// <summary>&lt;home&gt;\state, the engine's RVDBG_STATE (C1).</summary>
     public string StateDir => Path.Combine(Home, "state");
+
+    /// <summary>The engine's run folders, &lt;its state&gt;\runs (engine common.runs_root): ours unless --engine-state names another.</summary>
+    public string RunsDir => Path.Combine(Engine?.StateDir ?? StateDir, "runs");
 
     /// <summary>&lt;home&gt;\logs.</summary>
     public string LogsDir => Path.Combine(Home, "logs");
@@ -70,6 +74,15 @@ internal sealed class HostContext
     /// window while it is open. Null: no window (--browser).
     /// </summary>
     public Func<string, string?, Task<string?>>? PickFolder { get; set; }
+
+    /// <summary>The window's hotkeys (RegisterHotKey on its thread); set by the window while it is open. Null: no window (--browser).</summary>
+    public IHotKeys? HotKeys { get; set; }
+
+    /// <summary>The mark key (POST /host/markkey, the window's WM_HOTKEY).</summary>
+    public MarkKeyService MarkKey { get; }
+
+    /// <summary>POST /host/foreground: lets any process take the foreground once (AllowSetForegroundWindow(ASFW_ANY)).</summary>
+    public Func<bool> AllowForeground { get; set; } = Desk.AllowAnyForeground;
 
     /// <summary>The engine's state; set by the engine process.</summary>
     public Func<EngineState> EngineStatus { get; set; } = () => EngineState.Stopped;

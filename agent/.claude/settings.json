@@ -6,6 +6,7 @@
       "PowerShell(./rvdbg.cmd *)",
       "PowerShell(.\\rvdbg.cmd *)",
       "Read(./**)",
+      "Read(~/AppData/Local/RoN-RV-Debugger/state/runs/**)",
       "Glob",
       "Grep",
       "Edit(./ronplay.md)",

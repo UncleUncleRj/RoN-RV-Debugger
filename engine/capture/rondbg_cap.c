@@ -30,7 +30,8 @@
 
 /* -- video shared memory (Local\rondbg-frame-<pid>) ------------------------------------------- */
 #define CAP_MAGIC 0x46424452u   /* 'RDBF' */
-#define CAP_VERSION 3u   /* 2: crop_* for PNG requests; 3: shot_w (resize) and shot_q (JPEG) */
+#define CAP_VERSION 4u   /* 2: crop_* for PNG requests; 3: shot_w (resize) and shot_q (JPEG); 4: a shot that
+                            cannot be made is answered (png_size 0), capture goes on */
 #define HEADER_BYTES 128u
 #define SLOT_BYTES (8u << 20)
 #define MAP_BYTES (HEADER_BYTES + 3u * SLOT_BYTES)   /* two JPEG slots, one PNG slot */
@@ -714,7 +715,16 @@ static void publish_png(const CpuFrame *whole)
         ? encode(&GUID_ContainerFormatJpeg, f, g_slots + 2u * SLOT_BYTES, SLOT_BYTES, q / 100.0f, &size)
         : encode(&GUID_ContainerFormatPng, f, g_slots + 2u * SLOT_BYTES, SLOT_BYTES, 0.0f, &size);
     if (!ok) {
-        fail(ERR_TOO_BIG, g_hdr->error_hr);       /* a screenshot that cannot be made must say so */
+        /* a screenshot that cannot be made must say so: answered with png_size 0 (error_hr the encoder's), and
+           only this shot fails. A 4K PNG does not fit its slot; stopping all capture then (version 3) also ended
+           the stream and every later shot, the JPEG of the same frame included (live check 2026-12-07). */
+        g_hdr->png_size = 0;
+        g_hdr->png_width = f->w;
+        g_hdr->png_height = f->h;
+        g_hdr->png_frame = f->frame;
+        MemoryBarrier();
+        g_hdr->shot_done = f->shot;
+        SetEvent(g_ready_event);
         return;
     }
     g_hdr->png_size = size;

@@ -11,6 +11,7 @@ This file is the core. The rest waits in files you read only when their moment c
 |---|---|
 | `rules/play.md` | before you act in a match or look at the game: the Play and Sight switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` reads it while the match loads. |
 | `rules/report.md` | when you write a bug report: the skeleton, what to take out |
+| `rules/review.md` | reviewing a game the person played (You play): the run folder, the timeline |
 | `ronplay.md` | play notes: grep it when an action fails |
 | `ronkeys.md` | every hotkey: grep it, never read it whole |
 | `revived.md` | when RON Revived or the plugin loader is involved |
@@ -32,6 +33,7 @@ Ask which job only when it is unclear.
 
 ## Handing a match over
 Hand every match the person starts to `ron-player` at once, even while it loads: it reads its notes during the load. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
+Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; the game's chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with a two-line brief: what was started, what the person asked for this run.
 3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. When it ends, start the inbox wait again and act on its report (skill `rvdbg-play`, "The ron-player agent").
@@ -66,8 +68,8 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 | Act by orders (Wire) | `order` `army` `group` |
 | Act by hand | `click` `move` `drag` `wheel` `key` `type` |
 | View and game time | `camera` `pause` `resume` `step` `unpause` `wait` |
-| Games (when asked) | `start` `quick_match` `ctw` `restart` `stop` |
+| Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |
 | Talk | `inbox` `reply` `chat` `notices` |
-| Keep a picture | `screenshot` |
+| Keep a picture | `screenshot` `mark` |
 | Engine (the lookups need no game) | `atlas` `sym` `members` `find_class` `get` `dump` `trace` `count` `watch` `results` `hooks` `unhook` `console` |
 | Change memory (ask first) | `set` `call` |

@@ -28,18 +28,34 @@
             <span id="newLabel">Start new game</span>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div class="newgame-menu" id="newMenu" role="menu" aria-label="Start new game" hidden>
+          <div class="newgame-menu" id="newMenu" role="menu" aria-label="Start new game" hidden data-who="agent">
+            <div class="ng-who" role="group" aria-labelledby="ngWhoL">
+              <span class="ng-who-l" id="ngWhoL">Who plays</span>
+              <span class="seg seg-who">
+                <button type="button" role="menuitemradio" class="seg-btn" data-who="agent" aria-checked="true"
+                  tabindex="-1" title="The agent plays the game; you watch it here">Agent</button>
+                <button type="button" role="menuitemradio" class="seg-btn" data-who="you" aria-checked="false"
+                  tabindex="-1" title="You play in the game's own window; the debugger records the match for the agent to review">You</button>
+              </span>
+            </div>
             <button type="button" role="menuitem" class="ng-item" data-new="battle" tabindex="-1">
               <span class="ng-title">New battle…</span>
-              <span class="ng-sub">A match on a map, set up as in the game's setup screen</span>
+              <span class="ng-sub" data-for="agent">A match on a map, set up as in the game's setup screen</span>
+              <span class="ng-sub" data-for="you">A match you set up here, then play in the game's own window</span>
             </button>
             <button type="button" role="menuitem" class="ng-item" data-new="ctw" tabindex="-1">
               <span class="ng-title">New Conquer the World campaign…</span>
-              <span class="ng-sub">The Entire World, as the nation you pick</span>
+              <span class="ng-sub" data-for="agent">The Entire World, as the nation you pick</span>
+              <span class="ng-sub" data-for="you">The game opens at its campaign screen; you choose the rest there</span>
             </button>
             <button type="button" role="menuitem" class="ng-item" data-new="quick" tabindex="-1">
               <span class="ng-title">Random Quick Match</span>
               <span class="ng-sub">A random map and size, 2 to 8 players on fixed teams, random rules. Starts at once</span>
+            </button>
+            <button type="button" role="menuitem" class="ng-item" data-new="menu" tabindex="-1">
+              <span class="ng-title">Start the Game (Main Menu)</span>
+              <span class="ng-sub" data-for="agent">The game's main menu; the agent goes on from there by mouse and hotkeys</span>
+              <span class="ng-sub" data-for="you">The game's main menu, in its own window; everything after it is yours</span>
             </button>
           </div>
         </span>
@@ -49,6 +65,8 @@
           title="Stop the game and close it">End game</button>
       </div>
       <div class="playmode" id="playmode" role="group" aria-label="How the agent plays" data-mode="wire">
+        <svg class="pm-lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/>
+          <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>
         <button type="button" class="pm-label" data-mode="wire" aria-pressed="true"
           title="Play-by-Wire: in a match the agent acts by orders to the engine. What it may know is set by Sight">Play-by-Wire</button>
         <button type="button" class="pm-switch" id="pmSwitch" role="switch" aria-checked="false"
@@ -146,6 +164,38 @@
         <p class="ph-title" id="phTitle">Connecting to the engine</p>
         <p class="ph-sub" id="phSub"></p>
       </div>
+      <section class="youcard" id="youCard" aria-labelledby="youTitle" data-state="playing" hidden>
+        <div class="yc-inner">
+          <p class="yc-rec" id="youRec" data-on="1"><span class="yc-dot" aria-hidden="true"></span><span
+            id="youRecText">Recording</span></p>
+          <h2 class="yc-title" id="youTitle">You are playing in the game window</h2>
+          <p class="yc-sub" id="youSub">The agent keeps its hands off. Everything about the match goes into its run
+            folder, for the agent to review when you ask.</p>
+          <dl class="yc-counts">
+            <div class="yc-count"><dt>Timeline lines</dt><dd id="youLines">0</dd></div>
+            <div class="yc-count" id="youWarnBox"><dt>Errors and warnings</dt><dd id="youWarnings">0</dd></div>
+            <div class="yc-count"><dt>Screenshots</dt><dd id="youShots">0</dd></div>
+          </dl>
+          <p class="yc-last" id="youLast"><span class="yc-last-l">Last trigger</span> <span id="youLastText">None
+            yet</span></p>
+          <p class="yc-key" id="youKey">Something looks wrong but raises no error? Press <kbd id="youKeyName">Ctrl+Shift+F9</kbd>
+            in the game to mark the moment.</p>
+          <div class="yc-actions" id="youPlayActs">
+            <button type="button" class="btn btn-go" id="youFront"
+              title="Put the game's window in front of this one">Bring game to front</button>
+            <button type="button" class="btn btn-quiet" id="youMark"
+              title="Save a screenshot of this moment, with the seconds before it, and a line in the timeline">Mark now</button>
+            <button type="button" class="btn btn-danger" id="youEnd" title="Stop the game and close it">End game</button>
+          </div>
+          <div class="yc-actions" id="youEndActs" hidden>
+            <button type="button" class="btn btn-go" id="youReview"
+              title="Put “Review my last match” in Talk to Agent, for you to send">Review with the agent</button>
+            <button type="button" class="btn btn-quiet" id="youOpen">Open run folder</button>
+            <button type="button" class="btn btn-link" id="youClose">Back to the viewer</button>
+          </div>
+          <p class="yc-run" id="youRunLine">Run folder <code class="path" id="youRun"></code></p>
+        </div>
+      </section>
       <p class="frozen" id="frozen" role="status" hidden></p>
       <div class="waitover" id="waitover" role="status" aria-live="polite" hidden>
         <div class="wo-card">
@@ -346,9 +396,18 @@
 
 <dialog class="dlg" id="battleDlg" aria-labelledby="battleTitle">
   <form class="dlg-form" id="battleForm" method="dialog" novalidate>
-    <header class="dlg-head">
+    <header class="dlg-head dlg-head-who">
       <h2 class="dlg-title" id="battleTitle">New battle</h2>
-      <p class="dlg-sub">The game's own setup choices. The agent plays player 1, and the match starts unpaused.</p>
+      <p class="dlg-sub" id="battleSub">The game's own setup choices. The agent plays player 1, and the match starts unpaused.</p>
+      <div class="who" role="radiogroup" aria-labelledby="battleWhoL">
+        <span class="who-l" id="battleWhoL">Who plays</span>
+        <span class="seg seg-who">
+          <label class="seg-opt" title="The agent plays player 1; you watch it here">
+            <input type="radio" name="battleWho" value="agent" checked><span>Agent</span></label>
+          <label class="seg-opt" title="You play player 1 in the game's own window; the debugger records the match">
+            <input type="radio" name="battleWho" value="you"><span>You</span></label>
+        </span>
+      </div>
     </header>
     <div class="dlg-body" id="battleBody">
       <section class="dlg-players" aria-labelledby="plHead">
@@ -384,6 +443,20 @@
           </div>
           <p class="dlg-note" id="agentCombo">A bot with the engine open.</p>
         </fieldset>
+        <fieldset class="agent-group" id="battleRecGroup" hidden>
+          <legend class="dlg-h">You play</legend>
+          <div class="rule-row">
+            <span class="rule-l" id="battleRecL">Recording</span>
+            <div class="seg" role="radiogroup" aria-labelledby="battleRecL">
+              <label class="seg-opt" title="The game records the match: a replay you can watch in the game, kept with the logs">
+                <input type="radio" name="battleRec" value="on" checked><span>On</span></label>
+              <label class="seg-opt" title="No replay; the timeline, logs and screenshots are kept all the same">
+                <input type="radio" name="battleRec" value="off"><span>Off</span></label>
+            </div>
+          </div>
+          <p class="dlg-note">The game opens in its own window, in front, with your display and sound settings. The
+            timeline, the game's logs and screenshots at errors go into a run folder for the agent to review.</p>
+        </fieldset>
       </section>
       <section class="dlg-rules" id="ruleGroups" aria-label="Rules"></section>
     </div>
@@ -399,14 +472,37 @@
 
 <dialog class="dlg dlg-small" id="ctwDlg" aria-labelledby="ctwTitle">
   <form class="dlg-form" id="ctwForm" method="dialog" novalidate>
-    <header class="dlg-head">
+    <header class="dlg-head dlg-head-who">
       <h2 class="dlg-title" id="ctwTitle">New Conquer the World campaign</h2>
-      <p class="dlg-sub">The Entire World, from the first turn. The agent plays the nation you pick.</p>
+      <p class="dlg-sub" id="ctwSub">The Entire World, from the first turn. The agent plays the nation you pick.</p>
+      <div class="who" role="radiogroup" aria-labelledby="ctwWhoL">
+        <span class="who-l" id="ctwWhoL">Who plays</span>
+        <span class="seg seg-who">
+          <label class="seg-opt" title="The agent plays the nation you pick; you watch it here">
+            <input type="radio" name="ctwWho" value="agent" checked><span>Agent</span></label>
+          <label class="seg-opt" title="You play in the game's own window, from its campaign screen on">
+            <input type="radio" name="ctwWho" value="you"><span>You</span></label>
+        </span>
+      </div>
     </header>
     <div class="dlg-body">
-      <div class="rule-row">
+      <div class="rule-row" id="ctwNationRow">
         <label class="rule-l" for="ctwNation">Nation</label>
         <select class="rule-v" id="ctwNation"></select>
+      </div>
+      <div id="ctwYou" hidden>
+        <div class="rule-row">
+          <span class="rule-l" id="ctwRecL">Recording</span>
+          <div class="seg" role="radiogroup" aria-labelledby="ctwRecL">
+            <label class="seg-opt" title="The game records each battle it can: a replay kept with the logs">
+              <input type="radio" name="ctwRec" value="on" checked><span>On</span></label>
+            <label class="seg-opt" title="No replay; the timeline, logs and screenshots are kept all the same">
+              <input type="radio" name="ctwRec" value="off"><span>Off</span></label>
+          </div>
+        </div>
+        <p class="dlg-note">The game opens in its own window at the Conquer the World campaign screen: choose the
+          campaign and your nation there. The game never records Conquer the World battles; the timeline, the
+          logs and screenshots at errors are kept for the agent to review.</p>
       </div>
     </div>
     <footer class="dlg-foot">
@@ -453,6 +549,29 @@
             <span class="set-hint">Adds your own settings, hooks, plugins and MCP servers to the agent's session.
               Off keeps the agent the same on every PC.</span></span></label>
         <p class="set-hint">The model and the setup choice apply from the next agent start.</p>
+      </fieldset>
+      <fieldset class="set-group">
+        <legend class="dlg-h">Who plays</legend>
+        <div class="set-row"><span class="set-l" id="setWhoL">New games</span>
+          <span class="seg seg-who" role="radiogroup" aria-labelledby="setWhoL">
+            <label class="seg-opt"><input type="radio" name="setWho" value="agent" checked><span>Agent</span></label>
+            <label class="seg-opt"><input type="radio" name="setWho" value="you"><span>You</span></label>
+          </span></div>
+        <p class="set-hint">The same choice as Who plays in Start new game. With You, the game opens in its own window
+          and the debugger records the match for the agent to review.</p>
+        <label class="set-check"><input type="checkbox" id="setRecording">
+          <span>Record the match when you play
+            <span class="set-hint">The game's own replay, kept in the run folder. Each start window can change it.</span></span></label>
+        <div class="set-row"><label class="set-l" for="setMarkKey">Mark key</label>
+          <span class="markkey">
+            <input class="rule-v markkey-in" id="setMarkKey" type="text" readonly spellcheck="false"
+              aria-describedby="setMarkHint">
+            <button type="button" class="btn btn-link btn-small" id="setMarkReset">Default</button>
+          </span></div>
+        <p class="set-hint" id="setMarkHint">Click the box, then press the keys. It marks a moment while you play;
+          use a key the game doesn't, with Ctrl, Alt or Shift. Not F12: Steam takes it for screenshots.</p>
+        <label class="set-check"><input type="checkbox" id="setMarkSound">
+          <span>Play a short sound when the mark key is pressed</span></label>
       </fieldset>
       <fieldset class="set-group">
         <legend class="dlg-h">The window</legend>

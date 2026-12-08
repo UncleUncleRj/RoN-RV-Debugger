@@ -168,6 +168,8 @@ def message_lines(msgs):
                 'restart': 'THE USER RESTARTED THE MATCH',
                 'ctw': 'THE USER STARTED A NEW CTW GAME', 'battle': 'THE USER STARTED A NEW BATTLE',
                 'quick': 'THE USER STARTED A RANDOM QUICK MATCH',
+                'menu': 'THE USER STARTED THE GAME AT ITS MAIN MENU',
+                'you': "THE USER'S OWN GAME (YOU PLAY)",
                 'pause': 'THE USER PAUSED THE MATCH', 'resume': 'THE USER RESUMED THE MATCH',
                 'speed': 'THE USER CHANGED THE GAME SPEED', 'notice': 'NOTE FROM THE ENGINE'}.get(
                     m['kind'], 'FROM THE USER')

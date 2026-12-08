@@ -18,10 +18,11 @@ Tool calls below are written as `tool(argument=value)`.
 - Solo match (no opponent, nothing attacks): `solo=true` instead of `autostart`.
 - Random Quick Match: `quick_match()`: 2 to 8 players on fixed teams, a random map and rules; the reply names the roll, `restart` replays it.
 - Conquer the World: `ctw(nation="Americans")`, any nation or Random; about 11 s to the strategic map. Never with `-automation`.
+- Start the Game (Main Menu): `menu()`: the game's main menu, Play-by-LMH until a battle starts.
 - Options: `set=["PLAYER0_TRIBE=Americans", ...]` (option names in the game's language).
 - Steam stays out (the default) except online (skill `rvdbg-online`). Ask before `headless=false` or `loud=true`.
 - The reply must say `drawing`. If it says `NOT drawing`, stop and check `status`.
-- When the person starts a game from the window you get `THE USER STARTED A NEW BATTLE`, `THE USER STARTED A RANDOM QUICK MATCH`, `THE USER STARTED A NEW CTW GAME` or `THE USER RESTARTED THE MATCH`: wait for `status`, then play.
+- When the person starts a game from the window you get `THE USER STARTED A NEW BATTLE`, `THE USER STARTED A RANDOM QUICK MATCH`, `THE USER STARTED A NEW CTW GAME` or `THE USER RESTARTED THE MATCH`: wait for `status`, then play. If it says You play, the person plays: hands off (a review only when asked, `rules/review.md`).
 
 ## The two switches (the person's alone)
 `status` names both. **Play**: Play-by-Wire (you act by `order` and `army`) or Play-by-LMH (you act by mouse and hotkeys, as a person). **Sight**: In sight (you know only what the player could see) or Engine (everything the engine knows; lines In sight would hide are marked `[engine]`). Single-player starts begin on Wire + Engine unless New battle's Agent options say otherwise; online starts on LMH + In sight. During a match:

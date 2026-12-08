@@ -116,6 +116,18 @@ def format_reply(rep, max_lines=20):
     return lines + msgs
 
 
+def _you_flags(a, extra=''):
+    a.add_argument('--you', action='store_true', help="the person plays it themselves in the game's own window "
+                   '(You play): the agent only reads and talks, the debugger records' + extra)
+    a.add_argument('--no-recording', action='store_true', help='with --you: no game recording of it (the logs '
+                   'and screenshots stay)')
+
+
+def _you_args(ns):
+    """--you / --no-recording -> the request's player and recording."""
+    return {'player': 'you' if ns.you else 'agent', 'recording': not ns.no_recording}
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
@@ -145,6 +157,7 @@ def build_parser():
     a.add_argument('--online', action='store_true',
                    help='online multiplayer, sight only: Steam on, the main menu, then only pictures, panel, '
                         'modal, keys and input (everything else refused)')
+    _you_flags(a)
     a = sub.add_parser('unpause', help='wait for the match, then unpause it if paused (console "pause")')
     a.add_argument('--timeout', type=float, default=180)
     a = sub.add_parser('results', help='calls recorded by start --trace')
@@ -161,6 +174,12 @@ def build_parser():
     a = sub.add_parser('ctw', help='close any game, start a new Conquer the World campaign (The Entire World) '
                        'through the menus, up to the strategic map')
     a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
+    _you_flags(a, ' (the game opens at the campaign screen; --nation does not apply)')
+    a = sub.add_parser('menu', help='close any game, start the game at its main menu (Start the Game (Main Menu)): '
+                       'for the agent on Play-by-LMH, locked until a battle starts')
+    _you_flags(a)
+    sub.add_parser('mark', help="mark this moment of the person's own game (You play): a screenshot with the frames "
+                   'before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
     a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
@@ -395,6 +414,8 @@ def to_request(ns):
                 'trace': ns.trace, 'n': ns.n, 'unpause': ns.unpause, 'loads': ns.loads,
                 'headless': not ns.visible, 'draw': not ns.no_draw, 'activation': ns.activation,
                 'size': ns.size, 'solo': ns.solo, 'online': ns.online}
+        if ns.you:
+            args.update(_you_args(ns))
         return 'start', args, ns.deadline * 8 + 180
     if c == 'results':
         return 'results', {'id': ns.id}, timeout
@@ -461,7 +482,13 @@ def to_request(ns):
                 args[k] = True
         return 'order', args, timeout
     if c == 'ctw':
+        if ns.you:
+            return 'ctw', _you_args(ns), 400
         return 'ctw', {'nation': ns.nation}, 400
+    if c == 'menu':
+        return 'menu', _you_args(ns) if ns.you else {}, 30 * 8 + 180
+    if c == 'mark':
+        return 'mark', {}, timeout
     if c == 'step':
         return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
     if c == 'inbox':
@@ -587,6 +614,9 @@ def main(argv=None):
     utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)
+    if op != 'agent_event':
+        # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
+        args.pop('_source', None)
     pid = _daemon_pid() if op == 'shutdown' else None
     rep = request(op, args, timeout)
     if pid and rep.get('ok'):
