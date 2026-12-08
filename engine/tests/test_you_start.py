@@ -227,8 +227,9 @@ class YouGameStartTest(unittest.TestCase):
         self.assertIsNone(get_ini(ri, 'RISE OF NATIONS', 'RecordGameDirectory'))
         g.stop()
 
-    def test_headless_skips_msgbox_attach(self):
-        # agent.js youInstall leaves the message boxes to the headless replacement (it answers them and sends popup)
+    def test_message_boxes_one_replacement(self):
+        # agent.js: one replacement of the message boxes for every start (boxHooks): a headless game's is on from
+        # early (every box answered), a visible game's from youInstall (answered during a match, shown at the menus)
         h = GameHarness(self)
         g = h.game()
         g.start(autostart_on=True)
@@ -245,7 +246,15 @@ class YouGameStartTest(unittest.TestCase):
         g.stop()
         src = (Path(game.__file__).parent / 'agent.js').read_text(encoding='utf-8')
         body = src[src.index('function youInstall(c)'):src.index('// ---- end of You play')]
-        self.assertIn('if (!c.headless)', body)
+        self.assertIn('out.msgbox = boxHooks(!!c.headless);', body)
+        self.assertNotIn('youMsgboxes', src)
+        box = src[src.index('function boxHooks(headless)'):src.index('function headlessWindowHooks(opts)')]
+        self.assertEqual(box.count('Interceptor.replace('), 2)
+        self.assertEqual(box.count('if (boxHidden()) return popup('), 2)       # in a match: answered, not shown
+        self.assertEqual(box.count('popupNote(c, t, null, true);'), 2)         # at the menus: shown, still sent
+        self.assertIn('function boxHidden() { return bx.headless || playing() !== 0; }', src)
+        hl = src[src.index('function headlessWindowHooks(opts)'):src.index('function headlessInputHooks()')]
+        self.assertIn('boxHooks(true);', hl)
 
     def test_recording_off_writes_no_record_dir(self):
         h = GameHarness(self)
@@ -689,8 +698,10 @@ class FakeRecorder:
 
 
 def fake_modules():
+    import youplay as real                  # the real LineGate: the daemon's message log throttle
     yp = types.ModuleType('youplay')
     yp.Recorder = FakeRecorder
+    yp.LineGate = real.LineGate
     yp.default_plugin_logs = lambda g: {'ron_camera.log': Path(g) / 'x.log'}
     yp.crash_dir = lambda g: Path(g) / 'crash'
     yp.func_namer = lambda sym: (lambda va: None)
@@ -775,7 +786,8 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(kw['on_severe'], d._on_severe)
         self.assertEqual((kw['match_text'], kw['installed_text']), (d.match_text, d.installed_text))
         self.assertEqual(kw['game_log'].parts[-2:], ('Logs', 'gamelog.txt'))
-        self.assertIn('post_line', kw)
+        self.assertEqual(kw['post_line'], d._post_line)          # the message log line (errors on screen)
+        self.assertIsNotNone(d._line_gate)
         book = incident.Book(self.games[-1].run, clock=lambda: 1_800_000_000.0, free_bytes=lambda p: 1 << 40, player='agent')
         inc = book.open('error', 'Something broke', frame=30, game_time='00:02')
         told = []

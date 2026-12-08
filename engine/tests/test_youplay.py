@@ -482,7 +482,8 @@ class RecorderTest(unittest.TestCase):
         self.assertRegex(text, r'before\\ +3 frames \(frames 10\.\.30\)')
         self.assertRegex(text, r'match-log\.txt +written')
         self.assertEqual([i.folder for i in self.severe], ['incidents\\01-00.02-error'])
-        self.assertEqual(self.posted, ['[Debugger] severe problem saved (error)'])
+        self.assertEqual(self.posted, ['[Debugger] warning: Safe to Ignore: PROBABLY a warning',
+                                       '[Debugger] severe problem saved (error)'])
         self.clock.t += 3
         self.you('error', 90, level=3, text='Fatal thing', caller=0x401000)
         self.assertEqual(self.incident_dirs(), ['01-00.02-error', '02-00.06-fatal'])
@@ -736,6 +737,46 @@ class RecorderTest(unittest.TestCase):
         self.you('mp', 60, on=False)                 # off from the game while the match goes on
         modes = [ln for ln in self.lines() if 'multiplayer debug mode' in ln]
         self.assertEqual([ln.rsplit(' ', 1)[1] for ln in modes], ['on', 'off', 'on', 'off'])
+
+
+    # -- errors on screen (docs/debug-sessions.md): the lines offered to the game's message log ---------------------
+    def test_severe_line_text(self):
+        self.make_scripts()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 20, level=3, text='Out of memory', caller=0)
+        self.clock.t += 3
+        self.you('error', 60, level=2, text='Unit lost its path', caller=0)
+        self.clock.t += 3
+        self.you('error', 61, level=2, text='Unit lost its path', caller=0)     # the same problem: no second line
+        self.assertEqual(self.posted, ['[Debugger] severe problem saved (fatal)',
+                                       '[Debugger] severe problem saved (error)'])
+
+    def test_problem_lines_offered_in_a_match(self):
+        log = self.game / 'plugins' / 'loader.log'
+        log.write_bytes(b'')
+        self.make_scripts()
+        self.you('error', None, level=1, text='a warning at the menus', caller=0)       # no message log there
+        self.rec.on_event({'type': 'popup', 'frame': None, 'caption': 'Rise of Nations', 'text': 'Menu box',
+                           'answer': None, 'shown': True})
+        self.assertEqual(self.posted, [])
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.you('error', 16, level=1, text='Safe to Ignore:\r\n  PROBABLY a warning', caller=0)
+        self.script(17, 'ERROR: Line 12: unknown name')
+        self.script(18, 'compiling the scenario script')                       # script output, not an error
+        with open(log, 'ab') as f:
+            f.write(b'plugin X: load failed\r\n')
+        self.frames_tick(30)
+        self.rec.on_event({'type': 'popup', 'frame': 31, 'caption': 'Rise of Nations', 'text': 'Out of memory',
+                           'answer': 5, 'shown': False})
+        self.assertEqual(self.posted, ['[Debugger] warning: Safe to Ignore: PROBABLY a warning',
+                                       '[Debugger] script: ERROR: Line 12: unknown name',
+                                       '[Debugger] plugin: loader.log: plugin X: load failed',
+                                       '[Debugger] box: Rise of Nations: Out of memory'])
+        box = self.kinds('msgbox')
+        self.assertTrue(box[0].endswith('"Rise of Nations": Menu box (shown)'), box[0])
+        self.assertTrue(box[1].endswith('"Rise of Nations": Out of memory (not shown: answered 5)'), box[1])
 
 
 class AdapterTest(unittest.TestCase):

@@ -432,8 +432,14 @@ class Daemon(PlayOps):
                 ' cloaked' if w.get('cloaked') else '', ' toolwindow' if w.get('toolwindow') else '',
                 ' TAKES CLICKS' if w.get('hit') else ''))
         for pu in s.get('popups') or []:
-            lines.append('pop-up at frame %s answered %s: %s: %s' % (pu['frame'], pu['answer'], pu['caption'],
-                                                                     ' '.join(pu['text'].split())[:160]))
+            lines.append('pop-up at frame %s %s: %s: %s' % (
+                pu['frame'], 'shown' if pu.get('shown') else 'answered %s' % pu['answer'], pu['caption'],
+                ' '.join(pu['text'].split())[:160]))
+        dl = s.get('dbgline') or {}
+        if dl.get('posted') or dl.get('dropped') or dl.get('error'):
+            lines.append('game lines: %d posted, %d dropped%s' % (dl.get('posted', 0), dl.get('dropped', 0),
+                                                                  ', last error: %s' % dl['error'] if dl.get('error')
+                                                                  else ''))
         if s.get('headlessError'):
             lines.append('headless problem: ' + s['headlessError'])
         s['capture'] = self.capture_status()
@@ -1214,7 +1220,7 @@ class Daemon(PlayOps):
     def _on_gametext(self, ev):
         """One line from the Game text hooks (the Frida thread: no calls to the game here)."""
         kind, text, frame = ev.get('kind'), gametext.clean(ev.get('text')), ev.get('frame')
-        if not text:
+        if not text or gametext.is_ours(text):        # our own message log lines (dbgline): not notices
             return
         frame = frame if isinstance(frame, int) and frame >= 0 else None
         if kind == 'chat':
@@ -1513,12 +1519,14 @@ class Daemon(PlayOps):
             pass
         return None
 
-    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True, steam=True):
+    def viewer_button(self, which, nation=None, setup=None, player='agent', recording=True, steam=True,
+                      game_lines=True):
         """End game / Restart game / a new CtW campaign / a new battle / a Random Quick Match / Start the Game (Main
         Menu) from the viewer: done at once (the agent may be busy), and told to the agent as a message. The work
         runs in the background; the viewer follows it through status. player: who plays the start ('agent', or 'you':
         the person plays it themselves, You play; recording: the game's own recording of it; steam: the window's Start
-        with Steam, for every start but Restart, which keeps the start's)."""
+        with Steam, for every start but Restart, which keeps the start's; game_lines: Show errors in the game, for this
+        start and the ones after it until the window says otherwise)."""
         if which not in ('end', 'restart', 'ctw', 'battle', 'quick', 'menu'):
             raise ValueError('unknown button %r' % which)
         if player not in PLAYERS:
@@ -1549,6 +1557,8 @@ class Daemon(PlayOps):
             roll = battle.new_roll()
             cat = battle.catalog()
             _sets, summary = battle.overrides(battle.quick_match(cat, random.Random(roll)), cat)
+        if which != 'end':
+            self.game_lines = bool(game_lines)
         self.busy = which
 
         def say(kind, text):
@@ -1719,8 +1729,9 @@ class Daemon(PlayOps):
                                    plugin_logs=youplay.default_plugin_logs(GAME), crash_dir=youplay.crash_dir(GAME),
                                    status_line=self._you_status_line, func_name=youplay.func_namer(self.sym),
                                    recording=bool(self.recording), background=True, player=self.player,
-                                   on_severe=self._on_severe, post_line=None, match_text=self.match_text,
+                                   on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
                                    installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt')
+            self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:
             _log('you: the Recorder did not start: %s: %s' % (type(e).__name__, e))
@@ -1768,6 +1779,10 @@ class Daemon(PlayOps):
                 rec.tick()
             except Exception as e:      # one failed tick (a game closing under it) never ends the recording
                 _log('you: tick failed: %s: %s' % (type(e).__name__, e))
+            try:
+                self._line_flush()      # a line the throttle held back, once its gap has passed
+            except Exception as e:
+                _log('you: game line failed: %s: %s' % (type(e).__name__, e))
 
     def _you_end(self, how='ended'):
         """Finish the Recorder of the person's game (once; Recorder.finish is idempotent) and stop its tick."""
@@ -1801,6 +1816,35 @@ class Daemon(PlayOps):
                     self._capture_want(r)
             except Exception:
                 pass
+
+    # -- errors on screen (docs/debug-sessions.md "Errors on screen") ---------------------------------------------
+    def _post_line(self, text):
+        """The Recorder's post_line (on its worker thread): a problem's line for the game's message log, through the
+        session's LineGate (the same text once per 30 s, a line per 2 s, the rest folded), then agent.js dbgline,
+        which queues it for the next Game::loop. Nothing when Show errors in the game is off."""
+        gate = self._line_gate
+        if not self.game_lines or gate is None:
+            return None
+        line = gate.offer(text)
+        return self._send_line(line) if line else None
+
+    def _line_flush(self):
+        """Each second: what the LineGate still holds, once it may show."""
+        gate = self._line_gate
+        if not self.game_lines or gate is None:
+            return None
+        line = gate.flush()
+        return self._send_line(line) if line else None
+
+    def _send_line(self, line):
+        """agent.js dbgline: the one game call the multiplayer debug mode keeps (it only queues; the game thread adds
+        the line at its next Game::loop)."""
+        g = self.game
+        rpc = getattr(g, 'rpc', None) if g is not None else None
+        if rpc is None:
+            return None
+        cfg = gametext.line_config(getattr(g, 'sym', None) or self.sym)
+        return self._plan_call('dbgline', lambda: rpc.dbgline(line, cfg))
 
     def _on_severe(self, inc, crash=None):
         """The Recorder's on_severe: a severe problem's incident folder has its shot and text files; add the dump,

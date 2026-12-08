@@ -450,10 +450,16 @@ const CHECKS = {
       expect(await p.eval("document.querySelector('#setSteam').checked"), 'Start with Steam on by default');
       expect((await p.text('#setSteam + span')).includes('Off: no mods load'), 'the Steam note');
       await p.click('#setSteam');
+      // Show errors in the game: on by default; turned off here, every start sends it (the battle below)
+      expect(await p.eval("document.querySelector('#setGameLines').checked"), 'Show errors in the game on by default');
+      expect((await p.text('#setGameLines + span')).includes('message log'), 'the Show errors note');
+      await p.click('#setGameLines');
       await p.click('#settingsSave');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.startWithSteam === false,
         'PUT /host/prefs startWithSteam false');
+      await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.gameLines === false,
+        'PUT /host/prefs gameLines false');
     }],
     ['battle with You hides agent options and shows recording; no agent comes with it', async (p, out) => {
       const before = (await p.calls()).length;
@@ -486,6 +492,7 @@ const CHECKS = {
       expect(sent.body.player === 'you' && sent.body.recording === false, 'player you, recording off sent (got ' +
         JSON.stringify({player: sent.body.player, recording: sent.body.recording}) + ')');
       expect(sent.body.steam === false, 'Start with Steam off in Settings is sent (got ' + sent.body.steam + ')');
+      expect(sent.body.game_lines === false, 'Show errors in the game off is sent (got ' + sent.body.game_lines + ')');
       expect(!sent.body.setup.agent, 'no Agent choices sent for You');
       expect(sent.body.setup.players[0].name === undefined, 'no player 1 name sent for You');
       const calls = (await p.calls()).slice(before);

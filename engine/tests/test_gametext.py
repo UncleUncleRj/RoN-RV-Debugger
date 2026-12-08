@@ -114,6 +114,16 @@ class DaemonTest(unittest.TestCase):
         self.d._on_gametext({'kind': 'log', 'text': 'Bob has entered the Classical Age', 'frame': 9})
         self.assertEqual(self.d.inbox.take(wait=0.2), [])
 
+    def test_debugger_lines_not_notices(self):
+        d = self.d
+        d._on_gametext({'type': 'gametext', 'kind': 'log', 'text': '[Debugger] warning: Safe to Ignore', 'frame': 9})
+        d._on_gametext({'type': 'gametext', 'kind': 'log', 'text': '[Debugger] severe problem saved (error)'})
+        self.assertEqual(d.notices.recent(5), [])
+        self.assertNotIn('messages', d.handle({'op': 'status'}))
+        self.assertIsNone(Notices().add('log', '[Debugger] box: Rise of Nations: x'))
+        d._on_gametext({'kind': 'log', 'text': 'Bob says [Debugger] is a word', 'frame': 9})   # only at the start
+        self.assertEqual(len(d.notices.recent(5)), 1)
+
     def test_unknown_kind_and_empty_text_dropped(self):
         self.d._on_gametext({'kind': 'feedback', 'text': '  '})
         self.d._on_gametext({'kind': 'bogus', 'text': 'x'})

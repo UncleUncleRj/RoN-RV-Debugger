@@ -26,6 +26,10 @@ The run folder (spec "The run folder"):
 
 Triggers: a script error in the debug output (writer class from func_name, a script class, and the text an error);
 a plugin log line matching PLUGIN_TRIGGER; mark. Not: message boxes, level 1, draw gaps.
+Errors on screen (docs/debug-sessions.md): while a match plays, every problem that is not severe (a level 1 report, a
+script error, a plugin log's error or warning line, a message box not shown) is offered to post_line as
+`[Debugger] <kind>: <message>` (line_text), and a severe problem's new incident as `[Debugger] severe problem saved
+(<kind>)`; on the worker thread. The daemon throttles them with a LineGate and hands them to the game.
 Limits: the same trigger text (digits stripped) once per SAME_TEXT_S; any trigger once per ANY_S (marks exempt);
 max_shots or max_bytes per run (marks and incidents count) -> `shot skipped (limit)`.
 
@@ -69,6 +73,14 @@ SAMPLE_S = 0.25
 PNG_TIMEOUT_S = 5.0
 JPEG_FALLBACK = 90
 TEXT_CAP = 400
+# errors on screen (docs/debug-sessions.md "Errors on screen"): `[Debugger] <kind>: <message>` in the game's message
+# log, cut to LINE_MAX characters; the same text (digits apart) at most once per LINE_SAME_S, any line at most once
+# per LINE_ANY_S, the rest folded into LINE_MORE
+LINE_PREFIX = '[Debugger]'
+LINE_MAX = 120
+LINE_SAME_S = 30.0
+LINE_ANY_S = 2.0
+LINE_MORE = ' (+%d more, see the timeline)'
 PLUGIN_READ_CAP = 1 << 20           # bytes read from one plugin log per tick
 LOG_CAP = 2 << 20                   # bytes of one log in an incident's match-log.txt (its end kept)
 
@@ -185,6 +197,78 @@ def game_time(frame):
 
 def _key(stem_kind, text):
     return stem_kind + ':' + re.sub(r'\d+', '', text)
+
+
+def _cut(text, cap):
+    return text if len(text) <= cap else text[:max(0, cap - 3)] + '...'
+
+
+def line_text(kind, message):
+    """A line for the game's message log: `[Debugger] <kind>: <message>`, one line, cut to LINE_MAX characters
+    (kinds: warning, error, fatal, script, plugin, box)."""
+    return _cut('%s %s: %s' % (LINE_PREFIX, kind, one_line(message, 10 * LINE_MAX)), LINE_MAX)
+
+
+def severe_line(kind):
+    """The line of a severe problem's new incident."""
+    return '%s severe problem saved (%s)' % (LINE_PREFIX, kind)
+
+
+class LineGate:
+    """The message log's throttle: offer(text) gives the line to post now, or None when it is held back (the same
+    text, digits apart, within same_s of its last showing; any line within any_s of the last one). A posted line
+    names how many were held back since the last one (LINE_MORE), cut so the whole stays LINE_MAX. flush() (each
+    second) shows what is still held once any_s has passed: the newest line held only by the any_s gap, or after
+    same_s the bare count. Thread-safe."""
+
+    def __init__(self, clock, same_s=LINE_SAME_S, any_s=LINE_ANY_S):
+        self.clock, self.same_s, self.any_s = clock, float(same_s), float(any_s)
+        self.lock = threading.Lock()
+        self._last_any = None
+        self._last_by_key = {}
+        self._held = 0                      # lines not posted since the last one
+        self._pending = None                # the newest of them that only the any_s gap held back
+
+    def offer(self, text):
+        with self.lock:
+            now = self.clock()
+            key = re.sub(r'\d+', '', text)
+            last = self._last_by_key.get(key)
+            same = last is not None and now - last < self.same_s
+            gap = self._last_any is not None and now - self._last_any < self.any_s
+            if same or gap:
+                self._held += 1
+                if not same:
+                    self._pending = text
+                return None
+            return self._post(text, now, self._held)
+
+    def flush(self):
+        with self.lock:
+            if not self._held:
+                return None
+            now = self.clock()
+            if self._last_any is not None and now - self._last_any < self.any_s:
+                return None
+            if self._pending is not None:
+                return self._post(self._pending, now, self._held - 1)
+            if self._last_any is None or now - self._last_any >= self.same_s:
+                n = self._held
+                self._held = 0
+                self._last_any = now
+                return LINE_PREFIX + LINE_MORE % n
+            return None
+
+    def _post(self, text, now, more):
+        self._held, self._pending = 0, None
+        self._last_any = now
+        self._last_by_key[re.sub(r'\d+', '', text)] = now
+        if len(self._last_by_key) > 500:
+            self._last_by_key = {k: t for k, t in self._last_by_key.items() if now - t < self.same_s}
+        if not more:
+            return _cut(text, LINE_MAX)
+        tail = LINE_MORE % more
+        return _cut(text, LINE_MAX - len(tail)) + tail
 
 
 def _free_bytes(path):
@@ -353,8 +437,7 @@ class Recorder:
             elif typ == 'log':
                 self._log(ev)
             elif typ == 'popup':
-                self._see(ev.get('frame'))
-                self._write('msgbox', '"%s": %s' % (one_line(ev.get('caption'), 80), one_line(ev.get('text'))))
+                self._popup(ev)
             elif typ == 'detached':
                 self._detached(ev)
             elif typ in ('event', 'note'):
@@ -402,6 +485,7 @@ class Recorder:
                 self._severe('fatal' if level >= 3 else 'error', text, f, inc_text=msg, where=where)
             else:
                 self._write('warning', text, f)
+                self._offer('warning', msg)
         elif kind == 'msgbox':
             self._write('msgbox', '"%s": %s' % (one_line(ev.get('caption'), 80), one_line(ev.get('text'))), f)
         elif kind == 'active':
@@ -446,6 +530,26 @@ class Recorder:
                         f)
         else:
             self._write('note', 'you hook %s: %s' % (kind, one_line(json.dumps(ev, default=str), 200)), f)
+
+    def _popup(self, ev):
+        """A message box (agent.js's replacement, every start): during a match it was not shown (answered, its text
+        offered to the message log); at the menus a visible game showed it (shown), a headless one answered it."""
+        f = ev.get('frame')
+        self._see(f)
+        cap, text = one_line(ev.get('caption'), 80), one_line(ev.get('text'))
+        how = 'shown' if ev.get('shown') else 'not shown: answered %s' % ev.get('answer')
+        self._write('msgbox', '"%s": %s (%s)' % (cap, text, how), f)
+        if not ev.get('shown'):
+            self._offer('box', '%s: %s' % (cap, text) if cap else text)
+
+    def _offer(self, kind, message):
+        """Offer a problem's line to the game's message log (post_line: the daemon throttles it and hands it to the
+        game). Only while a match plays (the menus have no message log); on the worker thread, never under the lock
+        of Frida's message thread or this Recorder's."""
+        if self.post_line is None or not self.match:
+            return
+        text = line_text(kind, message)
+        self._job('game line', lambda: self.post_line(text))
 
     def _match(self, on, f):
         with self.lock:
@@ -499,6 +603,7 @@ class Recorder:
             return
         if SCRIPT_ERROR.search(msg):
             self._trigger('script', 'script', msg, f)
+            self._offer('script', msg)
         else:
             self._write('script', msg, f)
 
@@ -636,6 +741,7 @@ class Recorder:
                             self._trigger('plugin', 'plugin', text, None)
                         else:
                             self._write('plugin', text)
+                        self._offer('plugin', text)
 
     def _crash_listing(self):
         out = {}
@@ -849,6 +955,8 @@ class Recorder:
                                      where=where, mode='multiplayer' if self.mp else 'single')
             except OSError as e:
                 self._write('severe', '%s (no incident folder: %s)' % (text, one_line(e, 160)), frame)
+                if kind in ('error', 'fatal'):
+                    self._offer(kind, inc_text or text)
                 return None
             if inc is None:
                 old = self.book.find(kind, inc_text or text, where)
@@ -866,7 +974,7 @@ class Recorder:
         match-log.txt, incident.txt, then on_severe (the daemon's dump and agent message)."""
         if self.post_line is not None:
             try:
-                self.post_line('[Debugger] severe problem saved (%s)' % inc.kind)
+                self.post_line(severe_line(inc.kind))
             except Exception as e:
                 self._write('note', 'severe line not posted: %s: %s' % (type(e).__name__, one_line(e, 160)))
         if revived:

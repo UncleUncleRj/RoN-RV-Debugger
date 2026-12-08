@@ -353,14 +353,65 @@ function cloakWindow(h) {
 
 const POPUP_ANSWER = {0: 1, 1: 1, 2: 5, 3: 7, 4: 7, 5: 2, 6: 11};   // OK, OK, IGNORE, NO, NO, CANCEL, CONTINUE
 
+// a message box not shown: answered with the choice that lets the game go on, logged, sent (popup)
 function popup(caption, text, type) {
   const answer = POPUP_ANSWER[type & 0xF] || 1;
-  hl.popups.push({frame: frame(), caption: caption, text: text, answer: answer});
-  if (hl.popups.length > 50) hl.popups.shift();
-  send({type: 'popup', frame: frame(), caption: caption, text: text, answer: answer});
-  send({type: 'log', src: 'P', frame: frame(), text: 'pop-up "' + caption + '": ' + text.replace(/\s+/g, ' ').slice(0, 300) +
-        ' -> answered ' + answer});
+  popupNote(caption, text, answer, false);
   return answer;
+}
+
+function popupNote(caption, text, answer, shown) {
+  hl.popups.push({frame: frame(), caption: caption, text: text, answer: answer, shown: shown});
+  if (hl.popups.length > 50) hl.popups.shift();
+  send({type: 'popup', frame: frame(), caption: caption, text: text, answer: answer, shown: shown});
+  send({type: 'log', src: 'P', frame: frame(), text: 'pop-up "' + caption + '": ' + text.replace(/\s+/g, ' ').slice(0, 300) +
+        (shown ? ' -> shown' : ' -> answered ' + answer)});
+}
+
+// The game's message boxes, every start (docs/debug-sessions.md "No pop-ups during a match"): MessageBoxTimeoutW and
+// MessageBoxIndirectW/A replaced once. While a match plays (or in a headless game, where nobody could see one) the
+// box is not shown: popup() answers it and sends it. At the menus of a visible game it shows as always (the original
+// through a NativeFunction on the target, which bypasses the replacement) and is sent as shown. A severe report's
+// incident is opened by the Error::report hook (youInstall), which runs before the report reaches its box.
+const bx = {on: false, headless: false, n: 0};
+
+function boxHidden() { return bx.headless || playing() !== 0; }
+
+function boxHooks(headless) {
+  if (bx.on) return bx.n;
+  bx.on = true;
+  bx.headless = !!headless;
+  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
+  if (mbt) {
+    const orig = new NativeFunction(mbt, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
+    const cb = new NativeCallback((h, text, caption, type, lang, ms) => {
+      const t = text.isNull() ? '' : text.readUtf16String();
+      const c = caption.isNull() ? '' : caption.readUtf16String();
+      if (boxHidden()) return popup(c, t, type);
+      popupNote(c, t, null, true);
+      return orig(h, text, caption, type, lang, ms);
+    }, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
+    Interceptor.replace(mbt, cb);
+    keep.push(cb);
+    bx.n++;
+  }
+  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
+    const a = findExport(['user32.dll'], name);
+    if (!a) continue;
+    const orig = new NativeFunction(a, 'int', ['pointer'], 'stdcall');
+    const cb = new NativeCallback((pp) => {
+      const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
+      const c = rd(pp.add(12).readPointer());
+      const t = rd(pp.add(8).readPointer());
+      if (boxHidden()) return popup(c, t, pp.add(16).readU32());
+      popupNote(c, t, null, true);
+      return orig(pp);
+    }, 'int', ['pointer'], 'stdcall');
+    Interceptor.replace(a, cb);
+    keep.push(cb);
+    bx.n++;
+  }
+  return bx.n;
 }
 
 function headlessWindowHooks(opts) {
@@ -406,26 +457,7 @@ function headlessWindowHooks(opts) {
     }));
   }
   // message boxes can't be seen in a headless run: log them, answer them, never show them
-  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
-  if (mbt) {
-    const cb = new NativeCallback((h, text, caption, type, lang, ms) => {
-      const t = text.isNull() ? '' : text.readUtf16String();
-      const c = caption.isNull() ? '' : caption.readUtf16String();
-      return popup(c, t, type);
-    }, 'int', ['pointer', 'pointer', 'pointer', 'uint', 'uint16', 'uint'], 'stdcall');
-    Interceptor.replace(mbt, cb);
-    keep.push(cb);
-  }
-  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
-    const a = findExport(['user32.dll'], name);
-    if (!a) continue;
-    const cb = new NativeCallback((pp) => {
-      const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
-      return popup(rd(pp.add(12).readPointer()), rd(pp.add(8).readPointer()), pp.add(16).readU32());
-    }, 'int', ['pointer'], 'stdcall');
-    Interceptor.replace(a, cb);
-    keep.push(cb);
-  }
+  boxHooks(true);
   // hands off the user's devices: nothing in the game may move, confine or synthesise them
   blockCall('ClipCursor', 'int', ['pointer'], 1);
   blockCall('SetCursorPos', 'int', ['int', 'int'], 1);
@@ -1033,40 +1065,11 @@ function youInstall(c) {
     },
   }));
   out.error = true;
-  // a headless game's message boxes are the headless replacement's (it answers each and sends popup): no attach
-  if (!c.headless) youMsgboxes(out);
+  // the message boxes: one replacement for every start (boxHooks; a headless game's is already on)
+  out.msgbox = boxHooks(!!c.headless);
   return out;
 }
 
-// message boxes show as always (an attach, not the headless replacement); caption and text are logged
-function youMsgboxes(out) {
-  const mbt = findExport(['user32.dll'], 'MessageBoxTimeoutW');
-  if (mbt) {
-    keep.push(Interceptor.attach(mbt, {
-      onEnter(args) {
-        try {
-          youSend({kind: 'msgbox', caption: args[2].isNull() ? '' : args[2].readUtf16String(),
-                   text: args[1].isNull() ? '' : args[1].readUtf16String()});
-        } catch (e) { /* unreadable */ }
-      },
-    }));
-    out.msgbox++;
-  }
-  for (const [name, wide] of [['MessageBoxIndirectW', true], ['MessageBoxIndirectA', false]]) {
-    const a = findExport(['user32.dll'], name);
-    if (!a) continue;
-    keep.push(Interceptor.attach(a, {
-      onEnter(args) {
-        try {
-          const pp = args[0];
-          const rd = (q) => (q.isNull() ? '' : (wide ? q.readUtf16String() : q.readAnsiString()));
-          youSend({kind: 'msgbox', caption: rd(pp.add(12).readPointer()), text: rd(pp.add(8).readPointer())});
-        } catch (e) { /* unreadable */ }
-      },
-    }));
-    out.msgbox++;
-  }
-}
 // ---- end of You play
 
 // ---- Mod list: the game's own list of mods (Python: installed.py; docs/debug-sessions.md) -----------------------
@@ -1253,7 +1256,7 @@ rpc.exports = {
     // from Game::run during a match, where modal_idle is not called). Nested calls don't re-drain.
     keep.push(Interceptor.attach(va(v.modal_idle), { onEnter() { pump(); } }));
     keep.push(Interceptor.attach(va(v.game_loop), {
-      onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); pump(); },
+      onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); if (dl.q.length) dbglineDrain(); pump(); },
     }));
     // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
     // when neither pump point is being called
@@ -1452,6 +1455,7 @@ rpc.exports = {
       gameType: st.gameTypeAddr ? st.gameTypeAddr.readS32() : null,
       opts: st.optAddr ? Array.from(new Uint8Array(st.optAddr.readByteArray(OPT_BYTES))) : null,
       events: evStatus(),
+      dbgline: {queued: dl.q.length, posted: dl.posted, dropped: dl.dropped, error: dl.error},
     };
   },
 
@@ -1547,6 +1551,9 @@ rpc.exports = {
 
   // the Game text section (Python: gametext.py): the hooks on, once per game process
   gametextOn(cfg) { return gtOn(cfg); },
+
+  // errors on screen (docs/debug-sessions.md): a line for the game's message log, added at the next Game::loop
+  dbgline(text, cfg) { return dbglineQueue(text, cfg); },
 };
 
 // == tile query (job 'tile', tiles.py) ====================================================================
@@ -2648,3 +2655,55 @@ function chatRun(a) {
   return out;
 }
 // ---- end of Game text
+
+// ---- Errors on screen (Python: daemon._post_line, youplay.LineGate; docs/debug-sessions.md "Errors on screen") ----
+// rpc dbgline(text) queues a line; the game thread adds it at the next Game::loop onEnter (never inside the error's
+// own call): MessageWin::add_simple_message(String const &, int duration, int ping), thiscall on the message window
+// object (cfg.msgwin), as LeaderOut::display_chat adds a chat line (duration -3: twice the profile's message length;
+// ping 0). The text goes in as a String the game owns: a borrowed one (String(wchar_t const *) stores our pointer,
+// +0xA = 1) would be kept as that pointer by the entry's String::operator=, and ours is freed at once; an owned one
+// (dup_string, as the chat job makes it) is shared by its count, so both of ours are closed after the call. Dropped
+// when the window's tell flag (+0x604) is clear (every add tests it), when it waited over DL_MAX_AGE_MS, or past
+// DL_MAX_QUEUE. The line is drawn on this machine only: nothing in it is sent or checksummed.
+const DL_MAX_QUEUE = 10;
+const DL_MAX_AGE_MS = 10000;
+const DL_PER_LOOP = 2;
+const dl = {q: [], cfg: null, posted: 0, dropped: 0, error: null};
+
+function dbglineQueue(text, cfg) {
+  if (cfg) dl.cfg = cfg;
+  dl.q.push({text: String(text || ''), t: Date.now()});
+  while (dl.q.length > DL_MAX_QUEUE) { dl.q.shift(); dl.dropped++; }
+  return {queued: dl.q.length, posted: dl.posted, dropped: dl.dropped, error: dl.error};
+}
+
+function dbglineDrain() {
+  const c = dl.cfg;
+  if (!c) { dl.dropped += dl.q.length; dl.q = []; return; }
+  const win = va(c.msgwin);
+  for (let i = 0; i < DL_PER_LOOP && dl.q.length; i++) {
+    const it = dl.q.shift();
+    if (!it.text || Date.now() - it.t > DL_MAX_AGE_MS) { dl.dropped++; continue; }
+    try {
+      if (win.add(c.tell).readU8() === 0) { dl.dropped++; continue; }
+      const w = Memory.allocUtf16String(it.text);
+      const b = Memory.alloc(0x40);
+      const s = Memory.alloc(0x40);
+      new NativeFunction(va(c.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(b, w);
+      new NativeFunction(va(c.string_default), 'pointer', ['pointer'], 'thiscall')(s);
+      const dtor = new NativeFunction(va(c.string_dtor), 'void', ['pointer'], 'thiscall');
+      try {
+        new NativeFunction(va(c.string_dup), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(b, s, 0, -1);
+        new NativeFunction(va(c.fn), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(win, s, c.duration, c.ping);
+        dl.posted++;
+      } finally {
+        dtor(s);
+        dtor(b);
+      }
+    } catch (e) {
+      dl.dropped++;
+      dl.error = '' + e.message;
+    }
+  }
+}
+// ---- end of Errors on screen

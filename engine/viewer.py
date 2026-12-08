@@ -425,17 +425,20 @@ class _Handler(BaseHTTPRequestHandler):
                     nation, setup = req.get('nation'), req.get('setup')
                     player, recording = req.get('player', 'agent'), req.get('recording', True)
                     steam = req.get('steam', True)
+                    game_lines = req.get('game_lines', True)
                 except (ValueError, AttributeError):
                     return self._json(400, {'error': 'the request must be JSON {"nation": ...}, {"setup": ...}, '
                                                      '{"player": "agent" | "you", "recording": true | false, '
-                                                     '"steam": true | false}'})
+                                                     '"steam": true | false, "game_lines": true | false}'})
                 if player not in PLAYERS:
                     return self._json(400, {'error': 'player must be "agent" or "you", not %r' % (player,)})
                 if not isinstance(recording, bool):
                     return self._json(400, {'error': 'recording must be true or false'})
                 if not isinstance(steam, bool):
                     return self._json(400, {'error': 'steam must be true or false'})
-                kw = {'player': player, 'recording': recording, 'steam': steam}
+                if not isinstance(game_lines, bool):
+                    return self._json(400, {'error': 'game_lines must be true or false'})
+                kw = {'player': player, 'recording': recording, 'steam': steam, 'game_lines': game_lines}
                 if player == 'you' and path == '/api/ctw':
                     nation = None               # the person chooses at the campaign screen
             return self._json(200, d.viewer_button(path.rsplit('/', 1)[1], nation=nation, setup=setup, **kw))

@@ -180,8 +180,8 @@ class Game:
         at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
         hooks, focus, draw gaps, pause, speed, the match and a multiplayer turn waiting for another player
         (waitFlag). Every start has them (docs/debug-sessions.md): player
-        says who plays; headless: the message boxes are the headless replacement's (it answers them and sends popup),
-        so youInstall attaches nothing to them."""
+        says who plays; headless: the message boxes' one replacement (agent.js boxHooks) is already on, answering
+        every box; in a visible game youInstall puts it on: boxes during a match answered, at the menus shown."""
         from events import OBJECTS_REF
         return {'player': getattr(self, 'player', 'agent'),
                 'headless': bool((getattr(self, 'headless', None) or {}).get('on')),

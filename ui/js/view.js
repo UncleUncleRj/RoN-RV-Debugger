@@ -924,7 +924,8 @@ export function startViewer(host) {
     const box = h('div', 'pop-body');
     box.append(h('strong', 'pop-cap', ev.caption ? clip(ev.caption, 120) : 'Pop-up'));
     if (ev.text) box.append(h('p', 'pop-text', clip(ev.text, 600)));
-    box.append(h('p', 'pop-ans', ev.answer ? 'Answered: ' + clip(ev.answer, 80) : 'Not answered'));
+    box.append(h('p', 'pop-ans', ev.shown ? 'Shown in the game' :
+      ev.answer ? 'Answered: ' + clip(ev.answer, 80) : 'Not answered'));
     li.append(when, box);
     el.logs.prepend(li);
     S.popups++;
@@ -1752,6 +1753,8 @@ export function startViewer(host) {
   const recordingDefault = () => prefs.get('recordingDefault', true) !== false;
   // Settings' Start with Steam, sent by every start (Restart keeps the start's); the online start always has Steam
   const steamOn = () => prefs.get('startWithSteam', true) !== false;
+  // Settings' Show errors in the game: the problems' lines in the game's message log (every start sends it)
+  const gameLinesOn = () => prefs.get('gameLines', true) !== false;
   function setNewMenu(open) {
     if (!open) {
       if (el.newMenu.hidden) return;
@@ -1836,7 +1839,7 @@ export function startViewer(host) {
     let ok = false;
     try {
       // every start is recorded as Settings has it, whoever plays (the agent's games too)
-      const body = {player, steam: steamOn(), recording: recordingDefault()};
+      const body = {player, steam: steamOn(), recording: recordingDefault(), game_lines: gameLinesOn()};
       if (player === 'you') await grantFront();
       const d = await engineJson(spec.path, body, 15000);
       if (d.error) say(spec.name + ' not started: ' + d.error, 'err');
@@ -2175,7 +2178,7 @@ export function startViewer(host) {
     B.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
-      const body = {setup, player, steam: steamOn(), recording: B.recording};
+      const body = {setup, player, steam: steamOn(), recording: B.recording, game_lines: gameLinesOn()};
       if (you) await grantFront();
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
@@ -2243,7 +2246,8 @@ export function startViewer(host) {
     const player = S.who, you = player === 'you';
     try {
       // the agent's campaign: Recording as Settings has it (the window's switch is the person's)
-      const body = {nation: ctwNation, player, steam: steamOn(), recording: you ? ctwRecording : recordingDefault()};
+      const body = {nation: ctwNation, player, steam: steamOn(), recording: you ? ctwRecording : recordingDefault(),
+                    game_lines: gameLinesOn()};
       if (you) await grantFront();
       const r = await post('api/ctw', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
