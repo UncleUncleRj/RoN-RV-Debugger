@@ -40,8 +40,11 @@ game quickly by the interface").
 - **Where:** since 2026-12-09 (user: "I would like the revived switch to be near or a part of the Revived version
   pill") the switch is the tail of the plugins pill in the status row (`RoN: Revived 2026.12.08 ⌄ | switch`): one
   outline, the pill's end squared and the tail's border its divider. With no game (no pill) the tail stands alone
-  with its name `Revived`; joined to a pill the name steps back (the pill names the game, the tooltip and the
-  switch's label name the setting) and returns in honey while a change waits for the next start. To keep the
+  with the pill's own words and the installed version (`RoN: Revived 2026.12.08 | switch`; user 2026-12-09: "it
+  shows the revived switch but not the version info like I asked"): `revived.state` reads the version from the
+  plugin's `.ini` (the winmm build's version resource), and the tooltip names it too. Joined to a pill the name
+  steps back (the pill names the game, the tooltip and the switch's label name the setting) and returns as the
+  short `Revived` in honey while a change waits for the next start. To keep the
   status row's width, the kind-of-game pill beside it is cut 5 characters shorter while the tail shows (its
   tooltip has the text whole). Built first (0.5.1) as a switch `Revived` in the controls row after Sight. Shown
   whenever RON Revived is installed through the loader (its DLL and ini in `plugins\`), with or without a game.

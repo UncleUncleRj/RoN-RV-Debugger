@@ -363,6 +363,12 @@ const CHECKS = {
       expect(await p.eval("document.querySelector('#mods').contains(document.querySelector('#revived'))"),
         'the switch lives with the plugins pill, in the status row');
       expect(await p.vis('#revived .rv-name') === 'visible', 'no game, no pill: the switch names itself');
+      const alone = await p.eval("document.querySelector('#revived .rv-name').innerText");
+      expect(alone === 'RoN: Revived 2026.12.08', 'alone it reads like the pill, the installed version included (got "' +
+        alone + '")');
+      expect((await p.eval("document.querySelector('#revived').title")).startsWith('RoN: Revived 2026.12.08 is on'),
+        'the tooltip names the version');
+      await p.shot(join(out, 'ready-1600-revived-alone.png'));
       expect(await p.eval("document.querySelector('#rvSwitch').getAttribute('aria-checked')") === 'true', 'on at first');
       await p.click('#rvSwitch');
       const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived');
@@ -941,6 +947,8 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#rvDlg').open", 'the popup closes');
       await p.waitFor("document.querySelector('#revived').dataset.pending === '1'", 'the next-start ring shown');
       expect(await p.vis('#revived .rv-name') === 'visible', 'the name shows beside the Modded Game pill');
+      expect((await p.eval("document.querySelector('#revived .rv-name').innerText")) === 'Revived',
+        'joined, the name is the short "Revived": the pill beside it names the game');
       expect((await p.eval("document.querySelector('#revived').title")).includes('keeps that until it restarts'),
         'the tooltip says the change waits for the next start');
       expect((await p.text('#shotmsg')).includes('keeps going'), 'the message says the game keeps going');

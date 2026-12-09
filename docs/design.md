@@ -350,7 +350,8 @@ goes back to the old viewer's Talk to Agent and feed.
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
 - **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). The tail of the plugins pill in the status
-  row (since 2026-12-09; first after the Sight switch), named `Revived` when it stands alone: RON
+  row (since 2026-12-09; first after the Sight switch), named `RoN: Revived` and the installed version when it
+  stands alone (no game, no pill): RON
   Revived on or off in `plugins\load-order.txt` for the next start, the person's alone. With a game running
   it asks first (Enable / Disable RoN: Revived: Apply & Restart, Apply & Wait, Cancel); a multiplayer
   Apply & Restart says a goodbye in the chat before the game closes. A honey ring while the running game has

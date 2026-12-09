@@ -51,7 +51,7 @@ export function startViewer(host) {
     battleReset: $('battleReset'), battleCancel: $('battleCancel'), battleStart: $('battleStart'),
     ctwDlg: $('ctwDlg'), ctwForm: $('ctwForm'), ctwNation: $('ctwNation'), ctwMsg: $('ctwMsg'),
     ctwCancel: $('ctwCancel'), ctwStart: $('ctwStart'),
-    revived: $('revived'), rvSwitch: $('rvSwitch'), rvDlg: $('rvDlg'), rvForm: $('rvForm'), rvTitle: $('rvTitle'), rvByeRow: $('rvByeRow'),
+    revived: $('revived'), rvVer: $('rvVer'), rvSwitch: $('rvSwitch'), rvDlg: $('rvDlg'), rvForm: $('rvForm'), rvTitle: $('rvTitle'), rvByeRow: $('rvByeRow'),
     rvBye: $('rvBye'), rvMsg: $('rvMsg'), rvRestart: $('rvRestart'), rvWait: $('rvWait'), rvCancel: $('rvCancel'),
     battleSub: $('battleSub'), battleRecGroup: $('battleRecGroup'), battleRecLegend: $('battleRecLegend'),
     battleRecNote: $('battleRecNote'), ctwSub: $('ctwSub'), ctwNationRow: $('ctwNationRow'),
@@ -1216,11 +1216,14 @@ export function startViewer(host) {
     el.rvSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
     el.rvSwitch.setAttribute('aria-label', 'RoN: Revived ' + (on ? 'on' : 'off') + ' at the next start');
     if (r.pending) el.revived.dataset.pending = '1'; else delete el.revived.dataset.pending;
+    // the installed version: shown while the switch stands alone (no game, so no plugins pill to name it)
+    setText(el.rvVer, r.version ? ' ' + r.version : '');
     const why = !r.available ? (r.reason || 'RoN: Revived is not installed as a plugin')
       : !S.connected ? 'The engine is not connected'
       : st.busy ? 'Wait until the debugger has finished what it is doing' : '';
     el.rvSwitch.disabled = !!why || rvBusy;
-    el.revived.title = why || 'RoN: Revived is ' + (on ? 'on' : 'off') + ' for the next start' +
+    el.revived.title = why || 'RoN: Revived' + (r.version ? ' ' + r.version : '') + ' is ' + (on ? 'on' : 'off') +
+      ' for the next start' +
       (r.pending ? ': the running game started with it ' + (on ? 'off' : 'on') + ' and keeps that until it restarts'
         : '') + '. Click to turn it ' + (on ? 'off' : 'on') + '.';
   }

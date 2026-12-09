@@ -11,6 +11,7 @@ from pathlib import Path
 
 import gamefind
 import installed
+import mods
 from gametext import CHAT_MAX
 
 GOODBYE = ('RoN: Revived Debugger - Sorry! I had to force exit the game. This could be to change a setting, to fix '
@@ -71,19 +72,29 @@ def edit_order(text, plugin, on):
 
 
 def state(game_dir):
-    """The switch's state -> {'installed', 'available', 'reason', 'plugin', 'on'}. installed: RON Revived is here, as
-    a plugin or as the older winmm.dll build; available: the switch works (a plugin, and the loader installed);
-    reason: why it does not; on: the setting the next start uses (not listed counts as on)."""
+    """The switch's state -> {'installed', 'available', 'reason', 'plugin', 'on', 'version'}. installed: RON Revived
+    is here, as a plugin or as the older winmm.dll build; available: the switch works (a plugin, and the loader
+    installed); reason: why it does not; on: the setting the next start uses (not listed counts as on); version: the
+    installed one (the plugin's .ini, the winmm build's version resource; None when unknown), which the window shows
+    on the switch while no game runs."""
     game = Path(game_dir)
-    if gamefind.revived_winmm(game) is not None:
-        return {'installed': True, 'available': False, 'reason': WINMM, 'plugin': None, 'on': None}
+    winmm = gamefind.revived_winmm(game)
+    if winmm is not None:
+        try:
+            version = gamefind.file_version(winmm)
+        except OSError:
+            version = None
+        return {'installed': True, 'available': False, 'reason': WINMM, 'plugin': None, 'on': None,
+                'version': version}
     plugin = plugin_id(game)
     if plugin is None:
-        return {'installed': False, 'available': False, 'reason': None, 'plugin': None, 'on': None}
+        return {'installed': False, 'available': False, 'reason': None, 'plugin': None, 'on': None, 'version': None}
     on = installed._load_order(game / 'plugins').get(plugin.lower(), (None, True))[1]
+    version = mods.plugin_meta(game / 'plugins', plugin)['version']
     if not (game / gamefind.LOADER_DLL).is_file():
-        return {'installed': True, 'available': False, 'reason': NO_LOADER, 'plugin': plugin, 'on': on}
-    return {'installed': True, 'available': True, 'reason': None, 'plugin': plugin, 'on': on}
+        return {'installed': True, 'available': False, 'reason': NO_LOADER, 'plugin': plugin, 'on': on,
+                'version': version}
+    return {'installed': True, 'available': True, 'reason': None, 'plugin': plugin, 'on': on, 'version': version}
 
 
 def set_on(game_dir, on):

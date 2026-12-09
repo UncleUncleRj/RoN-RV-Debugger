@@ -104,13 +104,14 @@ class SetOn(GameFolder):
 class State(GameFolder):
     def test_state_nothing_installed(self):
         self.assertEqual(revived.state(self.game), {'installed': False, 'available': False, 'reason': None,
-                                                    'plugin': None, 'on': None})
+                                                    'plugin': None, 'on': None, 'version': None})
 
     def test_state_without_loader(self):
         self.install(loader=False)
         st = revived.state(self.game)
         self.assertEqual((st['installed'], st['available'], st['plugin']), (True, False, 'RON Revived'))
         self.assertEqual(st['reason'], 'The plugin loader (shfolder.dll) is not installed')
+        self.assertEqual(st['version'], '2026.12.08')
 
     def test_state_winmm_build(self):
         (self.game / 'winmm.dll').write_bytes(b'MZ')
@@ -118,14 +119,22 @@ class State(GameFolder):
         st = revived.state(self.game)
         self.assertEqual((st['installed'], st['available']), (True, False))
         self.assertEqual(st['reason'], 'The older RON Revived build (winmm.dll) has no on/off switch')
+        self.assertIsNone(st['version'])                    # no version resource in this DLL
 
     def test_state_plugin_with_loader(self):
         self.install()
         self.order.write_text('# h\nOther\n-RON Revived\n', encoding='utf-8')
         self.assertEqual(revived.state(self.game), {'installed': True, 'available': True, 'reason': None,
-                                                    'plugin': 'RON Revived', 'on': False})
+                                                    'plugin': 'RON Revived', 'on': False, 'version': '2026.12.08'})
         self.order.write_text('# h\nOther\n', encoding='utf-8')
         self.assertTrue(revived.state(self.game)['on'])     # not listed: the loader appends it, turned on
+
+    def test_state_version_from_the_plugins_own_ini(self):
+        # the window shows it on the switch while no game runs (the plugins pill needs a running game)
+        self.install(stem='Revived2', ini='[Plugin]\nName=RON Revived\nVersion=  2026.12.09  \n')
+        self.assertEqual(revived.state(self.game)['version'], '2026.12.09')
+        (self.plugins / 'Revived2.ini').write_text('[Plugin]\nName=RON Revived\n', encoding='utf-8')
+        self.assertIsNone(revived.state(self.game)['version'])
 
     def test_plugin_id_by_ini_name(self):
         self.install(stem='Revived2', ini='[Plugin]\nName=ron revived\n')

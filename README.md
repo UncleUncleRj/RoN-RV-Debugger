@@ -77,7 +77,8 @@ match for you.
   toolbar, set how the agent acts and what it may know during a match (next section). Only you can
   switch them; the agent cannot.
 - **Revived**, the switch at the end of the RoN: Revived pill (below the toolbar's buttons; on its own,
-  named Revived, when no game runs), turns RON Revived on or off for the next start. It is shown when
+  named RoN: Revived with the installed version, when no game runs), turns RON Revived on or off for the
+  next start. It is shown when
   RON Revived is installed through the plugin loader. With no game running, a click saves the change at
   once. With a game running, a window asks first: **Apply & Restart** saves it and starts the game again
   (a battle replays the same match where it can), **Apply & Wait** saves it and leaves the game running

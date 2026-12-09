@@ -329,10 +329,11 @@ code, .path { font-family: var(--mono); }
 .mod[aria-expanded="true"] .mod-chev { rotate: 180deg; }
 /* RoN: Revived at the next start (the person's alone): the switch is the plugins pill's tail, behind a divider in
    the pill's own line, so what the game runs and what the next start loads read as one object. With no game (no
-   pill) the tail stands alone with its name. Joined to the pill the name steps back (the pill names the game; the
-   tooltip and the switch's label name the setting), which keeps the status row's width as it was, and returns in
-   honey, with a honey ring on the switch, while the next start differs from the running game (the tooltip says so
-   in words). The knob right and verdigris mean on. */
+   pill) the tail stands alone with the pill's own words, the installed version included ("RoN: Revived 2026.12.08"),
+   so the object reads the same with and without a game. Joined to the pill the name steps back (the pill names the
+   game; the tooltip and the switch's label name the setting), which keeps the status row's width as it was, and
+   returns as the short "Revived" in honey, with a honey ring on the switch, while the next start differs from the
+   running game (the tooltip says so in words). The knob right and verdigris mean on. */
 .rvseg {
   display: inline-flex; align-items: center; gap: 7px;
   height: 24px; padding: 0 4px 0 10px; border-radius: 12px; border: 1px solid var(--rule);
@@ -357,6 +358,7 @@ code, .path { font-family: var(--mono); }
 .mods > .mod:hover, .mods > .mod:focus-visible { position: relative; z-index: 1; }
 .mods:has(> .mod[data-kind="revived"]:not([hidden])) > .rvseg:not([data-pending]) { border-color: rgb(111 179 165 / 0.6); }
 .mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) .rv-name { display: none; }
+.mods:has(> .mod:not([hidden])) > .rvseg :is(.rv-full, .rv-ver) { display: none; }
 .mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) { padding-left: 6px; }
 /* the tail's width comes out of the kind of game's pill, whose text is cut with an ellipsis anyway (its tooltip has
    it whole), so the facts beside the row keep their lines */
