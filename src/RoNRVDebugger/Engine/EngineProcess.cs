@@ -30,6 +30,12 @@ internal sealed record EngineStartInfo
 
     public bool AutoPlay { get; init; } = true;
 
+    /// <summary>
+    /// RVDBG_TAKE_OVER: the person pressed Restart engine, so the engine may stop a standalone rondbg that runs a game
+    /// to take the engine slot; at program start it stops only an idle one (devtools\rondbg\slot.py).
+    /// </summary>
+    public bool TakeOver { get; init; }
+
     /// <summary>RVDBG_ATLAS: online or bundled.</summary>
     public string Atlas { get; init; } = "online";
 
@@ -68,6 +74,7 @@ internal sealed record EngineStartInfo
             ["RVDBG_HTTP_PORT"] = HttpPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["RVDBG_HTTP_SECRET"] = Secret,
             ["RVDBG_AUTO_PLAY"] = AutoPlay ? "1" : "0",
+            ["RVDBG_TAKE_OVER"] = TakeOver ? "1" : "0",
             ["RVDBG_ATLAS"] = Atlas,
             ["RVDBG_USER_SHOTS"] = UserShots,
             ["RVDBG_VERSION"] = Version,
@@ -86,6 +93,12 @@ internal sealed record EngineStartInfo
 internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
 {
     private const int LoggedOutputLines = 2000;
+
+    /// <summary>The start of an engine's stderr line that says why it could not start (slot.py, appmode.py).</summary>
+    private const string ErrorPrefix = "error: ";
+
+    /// <summary>How long a failed start's stderr may lag behind its exit before the banner falls back to the exit code.</summary>
+    private static readonly TimeSpan ErrorLineWait = TimeSpan.FromSeconds(1);
 
     private readonly object gate = new();
     private EngineState state = EngineState.Stopped;
@@ -184,6 +197,12 @@ internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
         };
         run.Process.OutputDataReceived += log;
         run.Process.ErrorDataReceived += log;
+        run.Process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) run.ErrorClosed.TrySetResult();
+            else if (e.Data.StartsWith(ErrorPrefix, StringComparison.Ordinal))
+                lock (gate) run.ErrorLine = e.Data[ErrorPrefix.Length..].Trim();
+        };
         run.Process.BeginOutputReadLine();
         run.Process.BeginErrorReadLine();
         _ = WatchAsync(run);
@@ -297,11 +316,17 @@ internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
         }
 
         int code = await run.Exited.ConfigureAwait(false);
+        // An engine that never ran says why on stderr (another engine holds the slot); the handle can signal before
+        // that line is read, so it gets a moment, not the whole stream, which a game the engine started may hold open.
+        if (!run.Stopping && run.PortFile is null)
+            await Task.WhenAny(run.ErrorClosed.Task, Task.Delay(ErrorLineWait)).ConfigureAwait(false);
         RemovePortFile(file, run.Pid);
         lock (gate)
         {
             current = null;
-            Change(run.Stopping ? EngineState.Stopped : new EngineState("failed", run.Failure ?? $"engine exited (code {code})"));
+            string? said = run.PortFile is null ? run.ErrorLine : null; // a running engine's old line is no reason
+            Change(run.Stopping ? EngineState.Stopped
+                : new EngineState("failed", run.Failure ?? said ?? $"engine exited (code {code})"));
         }
         HostLog.Write($"Engine (pid {run.Pid}) exited with code {code}{(run.Stopping ? "" : " on its own")}.");
         run.Process.Dispose();
@@ -383,6 +408,12 @@ internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
         public EnginePortFile? PortFile { get; set; }
         public bool Stopping { get; set; }
         public string? Failure { get; set; }
+
+        /// <summary>The last "error: " line on the engine's stderr, without the prefix.</summary>
+        public string? ErrorLine { get; set; }
+
+        /// <summary>Completes when the engine's stderr has ended.</summary>
+        public TaskCompletionSource ErrorClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>
         /// Waits on the process handle itself: Process.WaitForExitAsync also waits for the end of the redirected output,

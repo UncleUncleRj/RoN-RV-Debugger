@@ -193,7 +193,11 @@ The engine is rondbg. It began in `engine/` as a copy of rondbg 2.5.0 (plus numb
   `decomp\ron-ee-6674863f\runs` when rondbg sits inside one (`RVDBG_RUNS` overrides; with `RVDBG_STATE`
   they stay in that state folder), and its own viewer page from `viewer\` (`view` opens it).
 
-Both share the daemon mutex `Local\rvdbg-daemon`, so only one of them drives the game at a time. The
+Both share the daemon mutex `Local\rvdbg-daemon` (the engine slot), so only one of them drives the game at a
+time. The app takes the slot back (`devtools/rondbg/slot.py`, 2026-12-09): when a standalone rondbg holds it,
+the app's engine asks it to shut down at program start if it is idle, and on Restart engine
+(`RVDBG_TAKE_OVER=1`) even while it runs a game. Otherwise the engine exits with code 3 and an
+`error: <sentence>` line on stderr, which the host shows in its engine banner. The
 app-mode differences sit in few places (`devtools/rondbg/appmode.py` and call sites marked "# app mode").
 `devtools/rondbg/UPSTREAM.md` keeps the copy's history.
 

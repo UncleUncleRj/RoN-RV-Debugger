@@ -28,13 +28,19 @@ HERE = Path(__file__).resolve().parent
 APP = os.environ.get('RVDBG_APP') == '1'
 
 
+def standalone_state():
+    """Standalone rondbg's default state folder, %LOCALAPPDATA%\\rondbg\\state (app mode: where the engine looks
+    for a standalone rondbg that holds the engine slot, slot.py)."""
+    local = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
+    return Path(local) / 'rondbg' / 'state'
+
+
 def _state_folder():
     if os.environ.get('RVDBG_STATE'):
         return Path(os.environ['RVDBG_STATE'])
     if APP:
         raise SystemExit('error: RVDBG_STATE must name the state folder in app mode (RVDBG_APP=1)')
-    local = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
-    return Path(local) / 'rondbg' / 'state'     # standalone rondbg: never the app's state folder
+    return standalone_state()       # standalone rondbg: never the app's state folder
 
 
 STATE = _state_folder()

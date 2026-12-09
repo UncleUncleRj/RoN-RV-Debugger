@@ -32,6 +32,7 @@ from play import PlayOps  # noqa: E402
 import events  # noqa: E402
 import gametext  # noqa: E402
 import revived  # noqa: E402
+import slot  # noqa: E402  app mode: the engine slot
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
                    console_allowed, debug_call_refusal, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
@@ -3013,14 +3014,24 @@ def _idle_watch(d):
 
 
 def _single_instance():
-    """A named mutex: the second daemon started at the same moment sees it and exits."""
+    """The engine slot, a named mutex: its handle while this daemon holds it, None while another daemon does.
+    The handle CreateMutexW gives for a mutex that exists already is closed at once: kept, it would hold the
+    mutex alive after the other daemon exits, and slot.take could never get the slot."""
     import ctypes
     k32 = ctypes.WinDLL('kernel32', use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
     h = k32.CreateMutexW(None, False, appmode.MUTEX)    # app mode: Local\rvdbg-daemon
-    if not h or ctypes.get_last_error() == 183:          # ERROR_ALREADY_EXISTS
+    if not h:
+        return None
+    if ctypes.get_last_error() == 183:                   # ERROR_ALREADY_EXISTS
+        k32.CloseHandle(h)
         return None
     return h
+
+
+def _slot_log(line):      # app mode: the host logs the engine's stderr
+    print(line, file=sys.stderr, flush=True)
 
 
 def _write_port_file(path, port, http_port, token):     # app mode
@@ -3035,8 +3046,14 @@ def _write_port_file(path, port, http_port, token):     # app mode
 def serve():
     TMP.mkdir(parents=True, exist_ok=True)
     mutex = _single_instance()
+    if mutex is None and appmode.APP:      # app mode: take the slot back from a standalone rondbg (slot.py)
+        take_over = os.environ.get('RVDBG_TAKE_OVER', '').strip() == '1'     # the person pressed Restart engine
+        mutex, why = slot.take(_single_instance, appmode.standalone_state() / 'port.json', take_over, _slot_log)
+        if mutex is None:
+            print('error: ' + why, file=sys.stderr, flush=True)     # the host's banner shows the sentence
+            raise SystemExit(slot.BUSY_EXIT)
     if mutex is None:
-        print('another rvdbg engine is running; exiting', file=sys.stderr)    # app mode
+        print('another rvdbg engine is running; exiting', file=sys.stderr)
         return
     appmode.use_state_tmp()     # app mode: Frida's temporary files in <state>\tmp, old ones deleted
     d = Daemon()

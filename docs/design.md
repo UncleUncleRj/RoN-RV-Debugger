@@ -509,7 +509,10 @@ The conversion:
 - **App mode** (`--app`, or the environment the host sets):
   - The home folder is `%LOCALAPPDATA%\RoN-RV-Debugger`. It holds the port file, the logs, the restore
     marker and the INI backups (moved out of `%TEMP%`), the caches, `runs\` and the pictures.
-  - The mutex is `Local\rvdbg-daemon`, and the ports come from the host.
+  - The mutex is `Local\rvdbg-daemon`, and the ports come from the host. A standalone rondbg that holds it
+    is asked to shut down: at program start only an idle one, on Restart engine (`RVDBG_TAKE_OVER=1`) also
+    one that runs a game (`slot.py`, 2026-12-09). What stays in the way is an `error: ` line on stderr and
+    exit code 3; the host shows the sentence as the engine's error.
   - There is no idle exit.
   - `view` reports the window instead of opening a browser.
   - The port file carries the version and a token.
