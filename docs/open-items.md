@@ -2,6 +2,20 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The RoN: Revived switch (0.5.1, 2026-12-08, `docs/revived-switch.md`)
+
+Built and covered by the engine and UI tests; not tried live (the user tries new UI features and reports,
+2026-12-08). To watch for:
+- **Restart after turning Revived off** when the match used Revived-only content (Romania, Revived's maps): what
+  autostart falls back to, and whether Restart's report lists it clearly.
+- **The goodbye's two lines** in an online lobby and match: whether the game's flood check lets the second line
+  through within the 10 s of retries, and whether 2 s is enough for the last line to go out before the game closes.
+- **The online lobby's window class**: the goodbye is typed only in `SetupWin`; if the lobby is another class, the
+  goodbye is skipped there (the report says so).
+- **The loader's scripts** after a flip (the launcher swap in `patriots.exe`, a console for a moment) under the
+  debugger's own start, which runs `riseofnations.exe` directly.
+- **Known, left alone:** Apply in the game's own Plugins panel after Apply & Wait overwrites our change.
+
 ## Debug sessions (0.5.0, 2026-12-08)
 
 Design `docs/debug-sessions.md` ("As built" for the differences). Engine, host and UI tests pass (engine 818,

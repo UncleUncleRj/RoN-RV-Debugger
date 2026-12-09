@@ -1,6 +1,6 @@
 # The RoN: Revived switch: turn RON Revived on or off and restart
 
-Design, 2026-12-08. Status: approach chosen by the user 2026-12-08. Applies to RoN-RV-Debugger only (`engine/`,
+Design, 2026-12-08. Status: built 2026-12-08 (0.5.1; "As built" at the end); not yet tried live. Applies to RoN-RV-Debugger only (`engine/`,
 `ui/`); the plugin loader and RON Revived are not changed. Version 0.5.1.
 
 ## Intent
@@ -37,13 +37,13 @@ game quickly by the interface").
 
 ## Our calls (the person may correct them)
 
-- **Where:** a switch `RoN: Revived  Off | On` in the status row, beside the mod pill (`#modBtn`), in the style of
-  the Play and Sight switches. Shown whenever RON Revived is installed through the loader (its DLL and ini in
+- **Where:** a switch `Revived` in the controls row, after the Sight switch, in the style of the Play and Sight
+  switches (first planned for the status row beside the mod pill, which pushed other cards off a 900 px window). Shown whenever RON Revived is installed through the loader (its DLL and ini in
   `plugins\`), with or without a game. Its look is the designer's (frontend-design skill). "RoN: Revived" is the
   name the pill already uses (`mods.LABELS`).
 - **What it shows:** the setting in `load-order.txt` (what the next start uses), not what the running game
   loaded; the pill keeps showing the running game's plugins. While the two differ (after Apply & Wait) the switch
-  carries a small "applies at next start" note.
+  wears a honey ring and its tooltip says the running game keeps the other setting until it restarts.
 - **No game running:** a flip writes the file at once, without the popup.
 - **Restart offline** works as Restart game (`op_restart`): a battle replays the same match where it can, a Main
   Menu start opens the main menu again, a Conquer the World start begins a new campaign. A match that used
@@ -89,3 +89,24 @@ debugger shows the file as the loader left it.
 - Live, on a mirror copy of the game (`devtools/game-mirror`, loader 1.2 + RON Revived), never the live install:
   flip off and on with no game; Apply & Restart and Apply & Wait offline; the scripts' launcher swap; the
   goodbye's two lines in an online lobby and the flood check's gap.
+
+## As built (0.5.1)
+
+- `engine/revived.py`: `state`, `set_on` (temporary file + swap), `edit_order`, `goodbye_lines`, `GOODBYE`.
+  `daemon.py`: `revived_status` (the status field `revived`: installed, available, reason, plugin, on, loaded,
+  pending, multiplayer, goodbye), `set_revived(on, action, goodbye)` with action `write` or `restart`,
+  `_say_goodbye`, and `_chat_command` (the Play-by-Wire chat, shared with `op_chat`). `viewer.py`:
+  `POST /api/revived`.
+- **Apply & Restart** writes the file at once (not between the end and the new start: the write is safe while the
+  game runs, and an end that fails would otherwise lose the change), then on a thread says the goodbye
+  (multiplayer only), waits `GOODBYE_GAP_S` (2 s), and runs Restart game; with nothing to restart it opens the
+  main menu. The viewer's Restart button is refused online, but this path calls Restart directly, which starts an
+  online start again the way it was made.
+- **The goodbye** goes through the chat command in a match (any Play mode: it is the person's goodbye, not the
+  agent's play), retrying a flood-check refusal each second for up to `GOODBYE_RETRY_S` (10 s); outside a match
+  only in the game's setup room (`SetupWin`), where the room's chat line takes it. Anywhere else (a menu, a
+  window over the lobby) it is skipped, because typed letters there would act as hotkeys; the report says so.
+- **The agent** is told each change (`revived` message kind); it has no tool for the switch.
+- **Not tried live yet** (the person tries it, user 2026-12-08): the loader's scripts after a flip, a Restart that
+  pins a Revived-only nation after turning Revived off, the flood check's gap between the goodbye's two lines,
+  and whether the online lobby's window class is `SetupWin`.

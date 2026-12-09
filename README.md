@@ -76,6 +76,15 @@ match for you.
 - **Play** (`Play-by-Wire | Play-by-LMH`) and **Sight** (`In sight | Engine`), the two switches in the
   toolbar, set how the agent acts and what it may know during a match (next section). Only you can
   switch them; the agent cannot.
+- **Revived**, the switch after Sight, turns RON Revived on or off for the next start. It is shown when
+  RON Revived is installed through the plugin loader. With no game running, a click saves the change at
+  once. With a game running, a window asks first: **Apply & Restart** saves it and starts the game again
+  (a battle replays the same match where it can), **Apply & Wait** saves it and leaves the game running
+  until you end or restart it (the switch then wears a yellow ring), **Cancel** changes nothing. In an
+  online game Apply & Restart first says a goodbye to the other players in the chat (you can edit it or
+  clear it), then closes the game and opens it again; you rejoin or host from the lobby. The change is
+  the plugin loader's own setting (`plugins\load-order.txt`), so Steam's Play follows it too, and the
+  loader runs RON Revived's install or uninstall script at that start (a console window for a moment).
 - **Talk to Agent** (on the right) sends the agent a message about the match: `Enter` sends,
   `Shift+Enter` starts a new line. The agent reads it with its next command, even in the middle of a
   move. Messages are numbered, and **Agent actions** below shows when the agent has read and answered
