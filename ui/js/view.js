@@ -1182,7 +1182,7 @@ export function startViewer(host) {
     el.rvBye.value = r.goodbye || '';
     dlgMsg(el.rvMsg, '');
     openDialog(el.rvDlg);
-    el.rvRestart.focus();
+    el.rvCancel.focus();        // a held Enter on the switch repeats into here: never onto Apply & Restart
   }
   function rvDialogButtons(disabled) {
     for (const b of [el.rvRestart, el.rvWait, el.rvCancel]) b.disabled = disabled;

@@ -281,6 +281,27 @@ class DaemonSwitch(GameFolder):
                                       ('command', revived.goodbye_lines(revived.GOODBYE)[1]), ('restart',)])
         self.assertIn('after a goodbye in the chat', self.messages()[0])
 
+    def test_goodbye_in_match_guards_chat_prefix(self):
+        # a line starting with a chat mode or command character (: @ * ! ; /) would go to another audience or be
+        # read as a command: a leading space, as op_chat adds
+        self.d.game = FakeGame(MULTI)
+        self.d.last_start = {'menu': True}
+        self.d.set_revived(False, 'restart', goodbye=':) Sorry all')
+        self.wait()
+        self.assertEqual(self.calls, [('command', ' :) Sorry all'), ('restart',)])
+
+    def test_goodbye_in_match_recorded(self):
+        # each line said in a match is in the action log, as op_chat's lines are
+        self.d.game = FakeGame(MULTI)
+        self.d.last_start = {'menu': True}
+        rec = []
+        self.d._record = lambda kind, args, result, t0, frame: rec.append((kind, args))
+        self.d._frame_now = lambda: 7
+        self.d.set_revived(False, 'restart', goodbye='Bye all!')
+        self.wait()
+        self.assertEqual([r for r in rec if r[0] == 'chat_send'],
+                         [('chat_send', {'text': 'Bye all!', 'to': 'all', 'how': 'command'})])
+
     def test_goodbye_in_the_room_typed(self):
         self.d.game = FakeGame(LOBBY)
         self.d.online = True

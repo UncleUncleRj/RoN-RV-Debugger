@@ -910,6 +910,9 @@ const CHECKS = {
       const order = await p.eval("[...document.querySelectorAll('#rvDlg .dlg-foot button')]" +
         ".map((b) => b.textContent.trim()).join('|')");
       expect(order === 'Apply & Restart|Apply & Wait|Cancel', 'the buttons in order (got ' + order + ')');
+      // a held Enter on the switch repeats into the popup: the first focus must be the harmless button
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'rvCancel'"),
+        'Cancel focused first, not Apply & Restart');
       await p.shot(join(out, 'playing-1600-revived-popup.png'));
       await p.click('#rvCancel');
       await p.waitFor("!document.querySelector('#rvDlg').open", 'Cancel closes it');

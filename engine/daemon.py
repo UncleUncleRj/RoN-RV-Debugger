@@ -1773,15 +1773,23 @@ class Daemon(PlayOps):
         if st and st.get('playing'):
             for line in lines:
                 text, to = gametext.chat_check(line, 'all')
+                if text[0] in gametext.CHAT_PREFIXES:
+                    text = ' ' + text               # as op_chat: else the game reads a mode or command character
                 end = time.time() + revived.GOODBYE_RETRY_S
                 while True:
                     try:
-                        self._chat_command(g, text, to)
+                        t0 = time.time()
+                        said = self._chat_command(g, text, to)
                         break
                     except Exception as e:
                         if 'flood check' not in str(e) or time.time() >= end:
                             return 'the goodbye was not sent (%s); the game restarts all the same' % e
                         time.sleep(1.0)
+                try:                                # in the action log, as op_chat's lines
+                    self._record('chat_send', {'text': text.strip(), 'to': to, 'how': 'command'},
+                                 {'lines': [said]}, t0, self._frame_now())
+                except Exception:
+                    pass
             return None
         import ctw
         try:
