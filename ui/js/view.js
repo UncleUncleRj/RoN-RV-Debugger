@@ -2082,7 +2082,7 @@ export function startViewer(host) {
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
 
   // ---- Random Quick Match and Start the Game (Main Menu): no window, the engine starts at once ------------------
-  // Quick: the engine rolls the match (Wire + Engine for the agent). Main Menu: the game opens at its main menu;
+  // Quick: the engine rolls the match (Hybrid, shroud on, for the agent). Main Menu: the game opens at its main menu;
   // for the agent, Play stays on LMH until a battle starts. With You either opens in the game's own window,
   // Recording as Settings has it.
   const NOW = {

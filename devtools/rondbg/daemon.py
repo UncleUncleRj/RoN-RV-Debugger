@@ -594,7 +594,7 @@ class Daemon(PlayOps):
                  activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None,
                  player='agent', recording=True, main_menu=False):
         """agent: the start's Agent options {'play', 'sight'} (battle.agent_options); without them a single-player
-        start is on Play-by-Wire + Engine and an online one on Play-by-LMH + In sight. Restart passes the switches
+        start is on Hybrid with Sees Through Shroud on and an online one on Hybrid with it off. Restart passes the switches
         as they are at Restart (op_restart).
         player 'you' (You play, docs/you-play.md): the person plays in the game's own window with their own settings
         and input, never unpaused, no agent name, Sight on Engine; the agent only reads and talks (handle), and a
@@ -1092,7 +1092,7 @@ class Daemon(PlayOps):
     def op_battle(self, setup, player='agent', recording=True, steam=True):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
         (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
-        on the window's Agent options (setup['agent']; default Play-by-Wire + Engine). player 'you': the person's
+        on the window's Agent options (setup['agent']; default Hybrid, shroud on). player 'you': the person's
         own match (You play): no -automation, never unpaused, the Agent options do not apply."""
         import battle
         return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording, steam=steam)
@@ -1129,7 +1129,7 @@ class Daemon(PlayOps):
     @_lifecycle
     def op_quick_match(self, seed=None, player='agent', recording=True, steam=True):
         """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
-        a random map, size and rules (battle.quick_match), the agent on Play-by-Wire + Engine. seed: the roll
+        a random map, size and rules (battle.quick_match), the agent on Hybrid, shroud on. seed: the roll
         (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
         import battle
         import random
@@ -1222,9 +1222,9 @@ class Daemon(PlayOps):
     EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
 
     def _events_sync(self, force=False):
-        """The agent's event hooks follow the switches: on while events may be used (Wire, or LMH + Engine), off on
-        LMH + In sight (the agent detaches them and empties its ring). On In sight the agent keeps only your events
-        and what you see, and a switch to it drops what was kept for Engine. No call to the game when nothing
+        """The agent's event hooks follow the switches: on while events may be used (Wire, Hybrid, or LMH with the shroud
+        on), off on LMH with it off (the agent detaches them and empties its ring). With the shroud off the agent keeps
+        only your events and what you see, and a switch to off drops what was kept with it on. No call to the game when nothing
         changed; force: read your player again (events does, a new match may seat you elsewhere). -> the state."""
         g = self.game
         rpc = getattr(g, 'rpc', None) if g is not None else None

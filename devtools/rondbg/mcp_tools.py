@@ -274,7 +274,8 @@ TOOLS = [
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
                     'its controls with their text and click points, no picture. press clicks one by its number, '
-                    'name or text (a click: during a match refused on Play-by-Wire, on Hybrid with why).',
+                    'name or text: on Wire and Hybrid the engine presses a button, check box or drop button (no mouse); '
+                    'another control is clicked (during a match refused on Play-by-Wire, on Hybrid with why).',
      'inputSchema': _schema({'press': _s('A control to click: its number in the list, or its name or text.'),
                              'why': WHY,
                              'all': _b('List every visible control, not only buttons and text.', default=False)})},
