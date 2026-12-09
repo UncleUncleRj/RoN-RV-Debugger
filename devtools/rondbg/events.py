@@ -79,13 +79,14 @@ TREASURY_KEY, CAP_OFF, CAP_KEY = 0x8221, 0x4C, 0x8932      # leader block: treas
 CITIZEN_FIRST, CITIZEN_LAST = 0x32, 0x35
 IDLE_OFF = 0xDC                       # UnitData: the order list's head node; 0 = no order
 DIPLOS_OFF = 0x74                     # LeaderData::diplos[8]: 0 war, 1 peace, 2 alliance
-DIP_OFF, DIP_BYTES = 0x692C, 0x5C     # LeaderData::dip, Diplomacy[8]: +0 agree, +8 treaty, +0xC offers[6], +0x3C attacks[8]
+DIP_OFF, DIP_BYTES = 0x692C, 0x5C     # LeaderData::dip, Diplomacy[8]: +0 agree, +8 treaty, +0xC offers, +0x3C attacks
 DIP_TREATY, DIP_OFFERS, DIP_ATTACKS = 0x8, 0xC, 0x3C
 STANCES = ('war', 'peace', 'alliance')
 TREATIES = {1: 'peace', 2: 'alliance'}
 # the diplo entry's outcome (agent.js, the respond hook): the line's words
 DIPLO_OUTCOMES = {1: 'proposes', 2: 'accepts your offer', 3: 'gives you', 4: 'rejects your offer',
-                  5: 'rejects the terms on the table', 6: 'withdraws its offer', 7: 'could not agree (too few resources)'}
+                  5: 'rejects the terms on the table', 6: 'withdraws its offer',
+                  7: 'could not agree (too few resources)'}
 
 
 def entry(kind, frame, who, id=-1, x=-1, y=-1, type=-1, a=-1, b=-1, seen=0, me=0):

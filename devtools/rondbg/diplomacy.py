@@ -5,7 +5,7 @@ The read (`diplomacy`): what the player's own Diplomacy panel shows (IFaceDiplo:
 player it lists (LEADER_VALID and LEADER_ACTIVE, or the match decided, or LeaderData::defeat_type 6 or 7), your stance
 with each one you have met (LeaderData::treaties[x] & 1; the panel greys out the others and those with & 4), their
 chat state with you, and the deal on the table with each (the pair of Diplomacy records, leaders[a].dip[b]: who has
-agreed, the treaty, the goods each side gives, the joint attacks). With Sees Through Shroud on it adds the stances
+agreed, the treaty, the goods each side gives, the joint attacks). With Matrix Vision on it adds the stances
 between the other players, marked as engine knowledge; with it off nothing about a pair you are not in.
 
 The verbs (`diplomacy VERB PLAYER ...`): each a player command through the CommandPackage, the same bytes the
@@ -77,7 +77,7 @@ CITY_NAME = 0x90                    # CityData::name (String)
 B_CITY = 0x72                       # a building's city index (short; Options::exec's rename case reads it)
 OBJ_BUILDING = 0x20                 # object +8 flags: a building (process_rename_city renames only then)
 
-# -- the commands (stock VAs; each checked against its disassembly: the command byte, add_command's length, ret) ---------
+# -- the commands (stock VAs; each checked against its disassembly: the command byte, add_command's length, ret) ------
 ISSUE = {
     'treaty': (0x00942100, 0x25, 0x0D),          # (leader, whom, treaty): -1 none, 1 peace, 2 alliance
     'declare': (0x00942200, 0x26, 0x0D),         # (leader, whom, cancel_alliance)
@@ -318,6 +318,8 @@ def _player(s, arg, verb):
     if not alive(s, x):
         raise ValueError('refused: player %d is out of the match' % p)
     if not met(s, x):
+        # the panel greys out a player not met (treaties & 1) or with & 4; whether the commands themselves are refused
+        # then is not read (Live), so Wire refuses as the panel does
         raise ValueError('refused: you have not met player %d yet (the Diplomacy panel greys them out until you '
                          'meet)' % p)
     return x
@@ -464,7 +466,7 @@ def plan(verb, s, args, insight=True):
         calls += [_call('propose_attack', x, q, 1) for q in attacks]
         calls.append(_call('accept', x))
         # IFaceDiploNeg::update_visibility: the offer and demand buttons need teams that may change, mutual allies, or
-        # a neutral (the same is inferred for the treaty and attack spots)
+        # a neutral (the same is inferred for the treaty and attack spots: Live)
         checks = [{'check': 'teams', 'whom': x, 'ally_ok': bool(give or ask) and not (treaty or attacks)}]
     elif v == 'accept':
         if not theirs:
@@ -556,7 +558,8 @@ def sent_line(p, res):
 
 def outcome(verb, before, after, x):
     """After the turn ran, what the engine did, from the records read before and after (docs/research/
-    wire-diplomacy.md "Read-back per verb"). x: the other player's leader."""
+    wire-diplomacy.md "Read-back per verb"; static, Live: a propose read back as waiting, a gift as done at once). x:
+    the other player's leader."""
     me = after['me']
     p = x + 1
     st0, st1 = stance(before, me, x), stance(after, me, x)

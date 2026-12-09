@@ -2016,7 +2016,7 @@ const evHooks = {
   // 2 reject, 0 withdraw. Every proposal and answer passes here, a computer's (Leader::diplomacy) and a human's
   // (process_accept / process_reject) alike, and a computer's demand too (action_offer(-n), then action_respond(1)).
   // Kept: another player answering you (whom = your leader); on Engine every pair but your own answers (the op
-  // reports those). The terms are read from the actor's record about whom before the call (a deal that runs clears
+  // reports those). Static; Live: a human's answer online passes here through process_accept / process_reject. The terms are read from the actor's record about whom before the call (a deal that runs clears
   // both), the outcome after it: 1 proposes (its agree set), 2 accepts your offer (you had agreed; the table cleared),
   // 3 gives (a deal asking nothing of you ran at once), 4 rejects your offer, 5 clears the terms (a reject with no
   // offer of yours), 6 withdraws its offer, 7 could not agree (its agree unset, the table kept: too few resources).

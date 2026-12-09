@@ -365,6 +365,43 @@ All act only when `result >= 0` (OK), then `Window::pending_close`; `popup_id` i
   `CommandManager::issue_accept` to avoid the toggle, or check first.
 - ping: `Console::chat_flood_protection` (5 s).
 
+## Corrections and additions (2026-12-09, built: rondbg `diplomacy`, `order signal`, `order rename`)
+
+Static, each checked in the disassembly; the build is in `devtools/rondbg/diplomacy.py` and agent.js "Diplomacy".
+
+- **Cities stride (correction to "Rename city")**: the city list is `[0x00C09970 + who * 0x1C]` (cities + 0x10 + 0x1C
+  per player), not `who * 4`: process_rename_city computes `esi = who * 7` and reads `[esi*4 + 0xC09970]`
+  (0x009440F2..0x0094411A), as `Cities::operator[](int)` 0x0046F990 does (`citiesc + who * 0x1C`). The building's
+  city index is read through its vtable +0xAC (process) or +0x3C (Options::exec), then `+0x72` (short).
+- **The local leader**: `console+0x298` is `Console::who` (the leader index, pdb); `console+0x2A0` is `play` (the
+  setup slot). The leader record is `leaders + console.who * 0x6EEC`; the Player flags word is read with `play`
+  (`game + 0x74 + play * 0x8C`, Options::exec 0x00719D4F).
+- **Flood check online only**: `Console::chat_flood_protection` 0x007CB920 returns 0 at once unless
+  `gamec+0x820 & 4` (multiplayer) (0x007CB93A). So `LeaderOut::issue_ping` never refuses a signal in single player.
+- **The panel's list** (IFaceDiplo::update_visibility 0x008004F0): a leader with `leader_flags & 1` shows when
+  `& 2` (LEADER_ACTIVE), or the match is decided, or `defeat_type` (+0x7DC) is 6 or 7; the "who" (negotiate) button
+  is enabled only when `treaties[x] & 1` and not `& 4`; the stance spot is drawn only with `treaties[x] & 1`; "who"
+  blinks while `leaders[x].dip[local].agree == 1` and `game+0x844 & 8`. The window reads only your own stock
+  (IFaceDiploNeg::draw_current_resources 0x00802E10).
+- **do_declare_war in full order** (0x007216B0): war_blocked is read only when `gamec+0x821 & 0x10` or
+  `gamec+0x822 & 2` (a scenario or campaign); a match with locked teams passes when the local leader is neutral
+  (inline: `gamec+0x24 == 7` and its Player byte +0x78 == 8) or `LeaderData::is_neutral(whom)` 0x006EBAE0. Neither
+  `issue_declare` nor `action_declare` checks war_blocked: a command sent past the window would declare war in a
+  scenario that forbids it, so Wire checks it first.
+- **A computer's demand is a proposal**: Leader::diplomacy calls `action_offer(whom, 2, -n)` (wealth) at 0x006BE83E,
+  `action_respond(whom, 1)` at 0x006BE848, then sets `agendas[whom] |= 8` and `tribute_demanded[whom] = 1`
+  (0x006BE84D, 0x006BE85D). `action_respond` 0x006D03C0 has one exit (`ret 8` at 0x006D1351) and first clears the
+  answering leader's `tribute_demanded[whom]` and `counteroffer[whom]` (0x006D03D8, 0x006D03E0). So hooking it sees
+  every proposal and answer, a computer's and a human's.
+- `LeaderData::afford_dow(whom, cancel, int *short)` 0x006D5CE0 returns 1 when it can pay (and at once when either
+  side is at war already, or for a cancel that is not between allies); else 0 with the short resource (-1 for
+  several) in `*short`. Its price: `get_cost` of type `0x29C + whom` (war) or `0x2A4 + whom` (cancel).
+- `Game::teams_locked` 0x00594880: `game+0x24` not 0, 8 or 11. `Game::war_allowed` 0x00594670: `game+0x32` (the
+  no-war-until age) is 0, or the current age reached it, or a frame timer for that age (`game+0x550` against a table
+  entry * 900) passed under a condition Ghidra reads from DL (not resolved here).
+- `CommandManager::issue_rename_city` and `process_rename_city` check no sender: `objects[who][ox]` is dereferenced
+  without a null test (0x00944102), so the building must be alive when the command runs; Wire names only its own.
+
 ## Live probes still needed
 
 - Propose alliance to a computer (treaty 2 + accept) and read `leaders[cpu].dip[L].agree` and `diplos` over the

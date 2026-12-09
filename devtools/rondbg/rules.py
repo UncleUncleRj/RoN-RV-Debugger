@@ -201,8 +201,8 @@ def refusal(op, play, sight, mode='refused', args=None):
         return head % (name, why)
     if play == 'wire' and mode_rule(op, args or {}, 'hybrid', sight) != 'refused':
         return ('refused by Play-by-Wire (engine routes only, no mouse or keys) during a match: %s (act by order, '
-                'order use, camera, pause, step, chat; if no order can do it, tell the person: Hybrid lets the mouse '
-                'and keys help, and only they switch)' % name)
+                'order use, diplomacy, camera, pause, step, chat; if no order can do it, tell the person: Hybrid '
+                'lets the mouse and keys help, and only they switch)' % name)
     return ('refused by Play-by-LMH (look, mouse, hotkeys) during a match: %s (act by look, panel, modal, keys, '
             'click, drag, key, type; the minimap and arrow keys move the view, the pause hotkey pauses)' % name)
 

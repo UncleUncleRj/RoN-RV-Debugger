@@ -5,6 +5,7 @@ timeout (seconds for the daemon reply, or a callable args -> seconds). Not expos
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
 from diplomacy import VERBS as DIPLOMACY_VERBS
+from rules import SIGHT_TOGGLE
 from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
@@ -261,10 +262,10 @@ TOOLS = [
                              'name': _s("rename: the city's new name (at most 20 characters).")},
                             required=['verb'])},
     {'name': 'diplomacy', 'op': 'diplomacy', 'timeout': 60,
-     'description': "Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
+     'description': ("Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
                     'panel sends; never its pop-up). verb show (default): what your Diplomacy panel shows: each '
                     "player's stance with you (war, peace, alliance; not met), the deals on the table (who proposes "
-                    'what, the amounts) and what to answer; with Sees Through Shroud on also the stances between the '
+                    'what, the amounts) and what to answer; with %s on also the stances between the '
                     'other players. Verbs, each with player: war; cancel-alliance; propose (peace=true or alliance=true, '
                     "give 'food=100 timber=50', ask 'wealth=200', attack '3' for a joint attack; the terms then "
                     'Propose, one turn; gifts alone run at once); accept and reject (answer their proposal); withdraw '
@@ -273,7 +274,7 @@ TOOLS = [
                     'Refused in one line when the player could not do it (not met, already at war, an ally, too '
                     'soon after a broken alliance, teams locked, too few resources, a deal already on the table). '
                     'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY +
-                    ' Its show is' + READS.replace(' Refused', ' refused'),
+                    ' Its show is' + READS.replace(' Refused', ' refused')) % SIGHT_TOGGLE,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(DIPLOMACY_VERBS), default='show'),
                              'player': _i('The other player (a number, as state lists them).'),
                              'peace': _b('propose: peace (you must be at war).', default=False),

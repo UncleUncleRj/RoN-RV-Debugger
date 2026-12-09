@@ -2167,7 +2167,7 @@ class PlayOps:
 
     def op_diplomacy(self, verb=None, player=None, peace=False, alliance=False, give=None, ask=None, attack=None):
         """Battle diplomacy without the mouse. No verb (or show): what your Diplomacy panel shows: each player's stance
-        with you, the deals on the table (who proposes what), with Sees Through Shroud on also the other players'
+        with you, the deals on the table (who proposes what), with Matrix Vision on also the other players'
         stances. Verbs, each the game's own player command (the bytes the panel sends; never its pop-up): war P,
         cancel-alliance P, propose P [peace | alliance] [give 'food=100 ...'] [ask 'wealth=50 ...'] [attack 'Q ...'] (its
         terms, then Propose; gifts alone run at once), accept P, reject P, withdraw P. Refused in one line when the
@@ -2257,7 +2257,9 @@ class PlayOps:
 
     def _building_city(self, g, me, oid):
         """Your building's city (process_rename_city: the object's +0x72 city index into cities + 0x10 + 0x1C * who)
-        -> the CityData address, or None. Only a building (object +8 & 0x20), as process_rename_city requires."""
+        -> the CityData address, or None. Only a building (object +8 & 0x20), as process_rename_city requires. The game
+        reads +0x72 on what the building's vtable +0xAC returns; read here on the object itself, as +0x3C returns it
+        for buildings (SELF_FNS): Live for +0xAC."""
         import diplomacy
         import units
         from common import to_live
