@@ -17,6 +17,9 @@ Hooks (stock VAs, rise_z.map names); every one reads only, copying the fields it
 - converted / captured: Unit::swap_team 0x006118D0, Build::swap_team 0x00628210 (object ECX, new owner arg 1,
   the new id the return)
 - city captured / lost: Cities::capture_city 0x00733380 (capturer arg 1, the city's index arg 2, old owner arg 3)
+- diplomacy: Leader::action_respond 0x006D03C0 (the answering leader ECX, whom arg 1, r arg 2): another player
+  proposing to you, answering your offer, giving, withdrawing (a computer's demand is a proposal that asks); the terms
+  as masks, the amounts in `diplomacy`
 Script damage (the scenario function damage_object) calls Object::take_damage (vtable +0x16C, at 0x009F5C94), so
 it should make "under attack" events; one live test saw none, which is unexplained (to be probed again).
 Polled (no cheap engine hook; in the agent, on the game thread, not when `events` is read):
@@ -26,6 +29,7 @@ Polled (no cheap engine hook; in the agent, on the game thread, not when `events
   sight
 - citizen idle: your citizens (types 0x32..0x35) with no order (UnitData +0xDC, the order list's head, is 0)
 - resources low (below 100, again after rising to 150) and at the commerce cap (the leader block's flag)
+- stance: your stance with another player changed (LeaderData::diplos, both sides: war, peace, alliance)
 
 Sight. Every entry carries the agent's answer, at the moment of the event, to "does your player see it": the
 same named is_seen / is_now_seen functions sight.py's job calls (a dead object cannot be asked later). On In sight
@@ -41,7 +45,7 @@ from sight import ENGINE
 from talk import game_time
 
 KIND = {'attacked': 1, 'trained': 2, 'finished': 3, 'tech': 4, 'died': 5, 'swapped': 6, 'city': 7, 'idle': 8,
-        'spotted': 9, 'cap': 10, 'low': 11}
+        'spotted': 9, 'cap': 10, 'low': 11, 'diplo': 12, 'stance': 13}
 KIND_NAMES = {v: k for k, v in KIND.items()}
 FIELDS = ('kind', 'frame', 'who', 'id', 'x', 'y', 'type', 'a', 'b', 'seen', 'me')
 # what a and b hold per kind
@@ -66,13 +70,22 @@ SLICE = 200                           # objects the spotted sweep tests per pump
 LOW, REARM = 100, 150                 # resources low: below LOW, armed again at REARM
 
 FNS = {'take_damage': 0x00652020, 'die': 0x00647080, 'train': 0x0062F9B0, 'activate': 0x00623E20,
-       'gain_tech': 0x006DCB60, 'capture_city': 0x00733380, 'unit_swap': 0x006118D0, 'build_swap': 0x00628210}
+       'gain_tech': 0x006DCB60, 'capture_city': 0x00733380, 'unit_swap': 0x006118D0, 'build_swap': 0x00628210,
+       'respond': 0x006D03C0}
 OBJECTS_REF = 0x00C0618C              # GameAccess::objects (units.py)
 LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
 ALLY_MASK = 0x6929                    # LeaderData::ally_mask: whose sight this player shares
 TREASURY_KEY, CAP_OFF, CAP_KEY = 0x8221, 0x4C, 0x8932      # leader block: treasury, "at the cap" (Atlas players)
 CITIZEN_FIRST, CITIZEN_LAST = 0x32, 0x35
 IDLE_OFF = 0xDC                       # UnitData: the order list's head node; 0 = no order
+DIPLOS_OFF = 0x74                     # LeaderData::diplos[8]: 0 war, 1 peace, 2 alliance
+DIP_OFF, DIP_BYTES = 0x692C, 0x5C     # LeaderData::dip, Diplomacy[8]: +0 agree, +8 treaty, +0xC offers[6], +0x3C attacks[8]
+DIP_TREATY, DIP_OFFERS, DIP_ATTACKS = 0x8, 0xC, 0x3C
+STANCES = ('war', 'peace', 'alliance')
+TREATIES = {1: 'peace', 2: 'alliance'}
+# the diplo entry's outcome (agent.js, the respond hook): the line's words
+DIPLO_OUTCOMES = {1: 'proposes', 2: 'accepts your offer', 3: 'gives you', 4: 'rejects your offer',
+                  5: 'rejects the terms on the table', 6: 'withdraws its offer', 7: 'could not agree (too few resources)'}
 
 
 def entry(kind, frame, who, id=-1, x=-1, y=-1, type=-1, a=-1, b=-1, seen=0, me=0):
@@ -91,7 +104,9 @@ def hook_config(me, keep_all, fns):
             'leader_bytes': LEADER_BYTES, 'ally_mask': ALLY_MASK, 'leader_block': LEADER_BLOCK,
             'treasury_key': TREASURY_KEY, 'cap_key': CAP_KEY, 'cap_off': CAP_OFF, 'low': LOW, 'rearm': REARM,
             'citizen_first': CITIZEN_FIRST, 'citizen_last': CITIZEN_LAST, 'idle_off': IDLE_OFF,
-            'age_first': AGE_FIRST, 'age_last': AGE_LAST, 'seen_fns': list(fns.get('seen') or []),
+            'age_first': AGE_FIRST, 'age_last': AGE_LAST, 'diplos_off': DIPLOS_OFF, 'dip_off': DIP_OFF,
+            'dip_bytes': DIP_BYTES, 'dip_treaty': DIP_TREATY, 'dip_offers': DIP_OFFERS, 'dip_attacks': DIP_ATTACKS,
+            'seen_fns': list(fns.get('seen') or []),
             'now_fns': list(fns.get('now') or []), 'fns': dict(FNS)}
 
 
@@ -115,6 +130,8 @@ def _view(e, me, insight):
     own = me is not None and e['who'] == me
     sees = me is not None and e['me'] == me          # the seen bits were asked for your player
     seen = e['seen'] if sees else 0
+    if k in ('diplo', 'stance'):
+        return _diplo_view(e, me, insight, sees)
     out = {'kind': k, 'frame': e['frame'], 'player': e['who'] + 1}
     if e['id'] >= 0:
         out['id'] = e['id']
@@ -151,6 +168,60 @@ def _view(e, me, insight):
         out.pop('tile', None)
         out.pop('type', None)
     return out
+
+
+def _mask(m, names):
+    return [names[i] for i in range(len(names)) if m >> i & 1]
+
+
+def _diplo_view(e, me, insight, sees):
+    """A diplomacy entry as one side may know it. Your own pairs (another player answering you, your stance with
+    another) are on your screen as the game's chat lines, so In sight keeps them; another pair only on Engine."""
+    out = {'kind': e['kind'], 'frame': e['frame'], 'player': e['who'] + 1}
+    if e['kind'] == 'stance':
+        if insight and not sees:
+            return None
+        out.update(was=STANCES[e['a']] if 0 <= e['a'] < 3 else '?', now=STANCES[e['b']] if 0 <= e['b'] < 3 else '?')
+        return out
+    mine = sees and e['b'] == me
+    if insight and not mine:
+        return None
+    out.update(outcome=e['a'], whom=e['b'] + 1, treaty=TREATIES.get(e['type']),
+               gives=_mask(e['x'], RES) if e['x'] > 0 else [], asks=_mask(e['y'], RES) if e['y'] > 0 else [],
+               attacks=[i + 1 for i in range(8) if e['id'] > 0 and e['id'] >> i & 1])
+    return out
+
+
+def _diplo_parts(v, me):
+    """(label, subject, rest) of a diplomacy or stance event."""
+    p = v['player']
+    if v['kind'] == 'stance':
+        return 'stance', 'player %d' % p, 'now %s with you (was %s)' % (v['now'], v['was'])
+    to_me = v.get('whom') == me
+    code = v.get('outcome')
+    words = DIPLO_OUTCOMES.get(code, 'answers (%s)' % code)
+    if not to_me:
+        words = words.replace('your offer', "player %d's offer" % v['whom']).replace('gives you', 'gives player %d'
+                                                                                        % v['whom'])
+    terms = []
+    if v.get('treaty'):
+        terms.append(v['treaty'])
+    if v.get('gives'):
+        terms.append('they give %s' % ', '.join(v['gives']))
+    if v.get('asks'):
+        terms.append('they ask %s' % ', '.join(v['asks']))
+    if v.get('attacks'):
+        terms.append('a joint attack on %s' % ', '.join('player %d' % q for q in v['attacks']))
+    demand = code == 1 and v.get('asks') and not (v.get('treaty') or v.get('gives') or v.get('attacks'))
+    if demand:
+        words = 'demands tribute'
+    rest = words
+    if terms and code in (1, 2, 3, 7):
+        rest += ': ' + '; '.join(terms)
+    if code == 1 and to_me:
+        rest += ' (amounts: diplomacy; answer: diplomacy accept %d | reject %d)' % (p, p)
+    subject = 'player %d' % p + ('' if to_me else ' to player %d' % v['whom'])
+    return 'diplomacy', subject, rest
 
 
 def select(raw, me, sight):
@@ -190,6 +261,8 @@ def _whose(player, me):
 def _parts(v, me, world):
     """-> (label, subject, rest) of one event: the line is "label  subject #ids rest"."""
     k, p = v['kind'], v['player']
+    if k in ('diplo', 'stance'):
+        return _diplo_parts(v, me)
     own = p == me
     thing = _name(world, v.get('type'))
     building = v.get('id', -1) >= FIRST_BUILDING_ID

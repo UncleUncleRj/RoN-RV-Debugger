@@ -119,7 +119,7 @@ _ROWS = (
     (('run', 'run', 'run', 'run', 'refused', 'refused'), ('order', 'army')),
     # reads and events
     (('filtered', 'run', 'filtered', 'run', 'refused', 'run'),
-     ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities')),
+     ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy')),
     # the view and the clock (LMH: the minimap, the arrow keys, the pause hotkey)
     (('run', 'run', 'run', 'run', 'refused', 'refused'), ('camera', 'pause', 'resume', 'step', 'unpause')),
     # script orders (army with who: mode_rule)
@@ -138,6 +138,12 @@ _ROWS = (
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
+_ORDERS = MODE_TABLE['order']
+
+
+def diplomacy_acts(args):
+    """diplomacy with a verb other than show sends player commands (diplomacy.py): an order; without one it reads."""
+    return str((args or {}).get('verb') or 'show').strip().lower() not in ('show', '')
 
 
 def mode_rule(op, args, play, sight):
@@ -147,6 +153,8 @@ def mode_rule(op, args, play, sight):
     cells = MODE_TABLE.get(op)
     if op == 'army' and ((args or {}).get('who') is not None or str((args or {}).get('order', '')).lower() == 'explore'):
         cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
+    if op == 'diplomacy' and diplomacy_acts(args):
+        cells = _ORDERS                         # war, propose, accept ...: player commands, as order
     # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (play.py _press); a control with
     # no engine press is clicked, which op_modal itself refuses on Wire during a match
     i = MODE_CELLS.index((play, sight))
@@ -166,7 +174,7 @@ def by_hand(op, args, play, playing):
 
 # the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
 # sight
-FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities'}  # these five: your own only
+FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy'}  # these five: your own only
 
 # the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
 # within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.
@@ -256,7 +264,7 @@ def you_refusal(op, args=None):
     if op == 'modal' and (args or {}).get('press') not in (None, ''):
         return ('refused: the person is playing this game (You play): modal --press clicks in their game; modal '
                 'without it reads the window')
-    if op in YOU_ALLOWED:
+    if op in YOU_ALLOWED or (op == 'diplomacy' and not diplomacy_acts(args)):     # diplomacy without a verb reads
         return None
     return ('refused: the person is playing this game (You play): %s is not for the agent while they play (reads, '
             'talk and the documentation stay open; act only if they ask, and then only by reading)' % op.replace('_', '-'))

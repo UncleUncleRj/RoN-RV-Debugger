@@ -88,7 +88,8 @@ SPECS = {
 }
 SIEGE = {'fn': 0x00941650, 'code': 0x05, 'len': 0x0D}                               # issue_siege_attack
 VERBS = tuple(SPECS)
-VERBS_ALL = VERBS + ('use',)          # use: a button options named (plan_use)
+VERBS_ALL = VERBS + ('use', 'signal', 'rename')   # use: a button options named (plan_use); signal, rename: the leader
+                                                 # commands (diplomacy.py, PlayOps._leader_order)
 
 # the commands only `order use` sends, for a button `options` named (docs/research/buttons.md, the table): not plain
 # verbs. 'leader' acts on the player (the command's first argument is your LeaderData, not a group)

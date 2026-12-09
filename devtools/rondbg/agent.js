@@ -157,6 +157,8 @@ function runJob(j) {
       finish(j, seesQuery(a));                      // the Sight section at the end of this file
     } else if (j.kind === 'order') {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
+    } else if (j.kind === 'diplo') {
+      finish(j, diploRun(a));                       // the Diplomacy section, after Orders
     } else if (j.kind === 'chat') {
       finish(j, chatRun(a));                        // the Game text section at the end of this file
     } else if (j.kind === 'income') {
@@ -1806,9 +1808,11 @@ function seesQuery(a) {
 // The poll (spotted, citizen idle, resources) runs from the pump, on the game thread, once per cfg.poll_frames;
 // the spotted sweep tests at most cfg.slice objects per pump pass. The first sweep after the hooks attach (or after
 // a new match, seen as the frame going backwards) only learns what is in sight, so it reports nothing.
+// Diplomacy: the respond hook (another player's proposal or answer to you) and the stance poll (your stance with
+// each player), both about your own pairs, so the player knows them too (the game tells them by chat lines).
 const EVF = 11;
 const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
-             cap: 10, low: 11};
+             cap: 10, low: 11, diplo: 12, stance: 13};
 const IDS = 32768;                    // per leader: object ids as shorts (SubObjectData +0x0A)
 const ev = {on: false, cfg: null, listeners: [], hooks: [], failed: {}, ring: null, cap: 0, head: 0, n: 0,
             dropped: 0, lastHit: null, lastSpot: null, wasSeen: null, wasIdle: null, res: null, sweep: null,
@@ -2008,6 +2012,58 @@ const evHooks = {
   // Unit::swap_team / Build::swap_team(new owner): object ECX (old owner before); the new id the return
   unit_swap: null,
   build_swap: null,
+  // Leader::action_respond(whom, r) 0x006D03C0 (ECX the answering leader; one exit, ret 8): r 1 propose or accept,
+  // 2 reject, 0 withdraw. Every proposal and answer passes here, a computer's (Leader::diplomacy) and a human's
+  // (process_accept / process_reject) alike, and a computer's demand too (action_offer(-n), then action_respond(1)).
+  // Kept: another player answering you (whom = your leader); on Engine every pair but your own answers (the op
+  // reports those). The terms are read from the actor's record about whom before the call (a deal that runs clears
+  // both), the outcome after it: 1 proposes (its agree set), 2 accepts your offer (you had agreed; the table cleared),
+  // 3 gives (a deal asking nothing of you ran at once), 4 rejects your offer, 5 clears the terms (a reject with no
+  // offer of yours), 6 withdraws its offer, 7 could not agree (its agree unset, the table kept: too few resources).
+  // Entry: who the actor, id the joint-attack mask, x the goods it gives (mask), y the goods it asks (mask), type the
+  // treaty (-1 none, 1 peace, 2 alliance), a the outcome, b whom.
+  respond: {
+    onEnter(args) {
+      this.dv = null;
+      if (!ev.on || frame() <= 0) return;
+      try {
+        const c = ev.cfg;
+        const who = this.context.ecx.add(8).readS32();
+        const whom = args[0].toInt32();
+        const r = args[1].toInt32();
+        if (!(who >= 0 && who < 8 && whom >= 0 && whom < 8) || who === whom || who === c.me) return;
+        if (whom !== c.me && !c.keep_all) return;
+        const rec = evDip(who, whom);
+        const t = {treaty: rec.add(c.dip_treaty).readS32(), gives: 0, asks: 0, attacks: 0};
+        for (let g = 0; g < 6; g++) {
+          const v = rec.add(c.dip_offers + 4 * g).readS32();
+          if (v > 0) t.gives |= 1 << g; else if (v < 0) t.asks |= 1 << g;
+        }
+        for (let p = 0; p < 8; p++) if (rec.add(c.dip_attacks + 4 * p).readS32()) t.attacks |= 1 << p;
+        this.dv = {who: who, whom: whom, r: r, t: t, theirs: rec.readS32(), mine: evDip(whom, who).readS32()};
+      } catch (e) { /* unreadable */ }
+    },
+    onLeave() {
+      const d = this.dv;
+      if (!d || !ev.on) return;
+      try {
+        const c = ev.cfg;
+        const rec = evDip(d.who, d.whom);
+        const after = rec.readS32();
+        let empty = rec.add(c.dip_treaty).readS32() < 1;
+        for (let g = 0; g < 6 && empty; g++) if (rec.add(c.dip_offers + 4 * g).readS32()) empty = false;
+        for (let p = 0; p < 8 && empty; p++) if (rec.add(c.dip_attacks + 4 * p).readS32()) empty = false;
+        let code;
+        if (d.r === 0) code = 6;
+        else if (d.r === 2) code = d.mine === 1 ? 4 : 5;
+        else if (after === 1) { if (d.theirs === 1) return; code = 1; }    // already agreed: no new proposal
+        else if (!empty) code = 7;
+        else code = d.mine === 1 ? 2 : 3;
+        evPush(EVK.diplo, d.who, d.t.attacks, d.t.gives, d.t.asks, d.t.treaty, code, d.whom,
+               d.whom === c.me ? 1 : 0);
+      } catch (e) { /* unreadable */ }
+    },
+  },
 };
 const evSwap = {
   onEnter(args) {
@@ -2041,6 +2097,7 @@ function evResetPoll() {
   ev.sweep = null;
   ev.lastPoll = -1;
   ev.seeded = false;          // the first sweep only learns what is in sight (no burst of "spotted")
+  ev.dip = null;              // the stance poll: the first one only learns the stances
 }
 
 // the game frame went backwards: a new match in the same game; nothing of the last one's poll state holds
@@ -2096,6 +2153,31 @@ function evDrain() {
 }
 
 function evLeader(who) { return va(ev.cfg.leaders_va + who * ev.cfg.leader_bytes); }
+// leader a's Diplomacy record about b (LeaderData::dip +0x692C, 0x5C each; +0 agree)
+function evDip(a, b) { return evLeader(a).add(ev.cfg.dip_off + b * ev.cfg.dip_bytes); }
+
+// your stance with each other player (LeaderData::diplos +0x74, both sides: alliance when both 2, war when either 0,
+// else peace, as is_ally / is_peace read them): a change is a stance event (who the other player, a the old stance,
+// b the new). Who caused it is not read here: a declaration, a deal, a team-mate pulled along.
+function evPollDiplo() {
+  const c = ev.cfg;
+  const me = c.me;
+  const first = ev.dip === null;
+  if (first) ev.dip = [-1, -1, -1, -1, -1, -1, -1, -1];
+  for (let x = 0; x < 8; x++) {
+    if (x === me) continue;
+    let s = -1;
+    try {
+      if (evLeader(x).readU8() & 1) {
+        const a = evLeader(me).add(c.diplos_off + 4 * x).readS32();
+        const b = evLeader(x).add(c.diplos_off + 4 * me).readS32();
+        s = a === 2 && b === 2 ? 2 : (a === 0 || b === 0 ? 0 : 1);
+      }
+    } catch (e) { s = -1; }
+    if (!first && s >= 0 && ev.dip[x] >= 0 && s !== ev.dip[x]) evPush(EVK.stance, x, -1, -1, -1, -1, ev.dip[x], s, 1);
+    ev.dip[x] = s;
+  }
+}
 
 // your citizens with no order, and your resources (low, at the commerce cap)
 function evPollOwn() {
@@ -2190,6 +2272,7 @@ function evPoll() {
       if (ev.lastPoll >= 0 && f >= ev.lastPoll && f - ev.lastPoll < ev.cfg.poll_frames) return;
       ev.lastPoll = f;
       evPollOwn();
+      try { evPollDiplo(); } catch (e) { /* unreadable */ }
       ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false, seed: !ev.seeded,
                   allies: evLeader(ev.cfg.me).add(ev.cfg.ally_mask).readU8()};
     }
@@ -2561,6 +2644,111 @@ function optionsQuery(a) {
   return out;
 }
 // ---- end of Orders
+
+// ---- Diplomacy (Play-by-Wire; Python: diplomacy.py, play.py op_diplomacy and op_order signal / rename;
+// docs/research/wire-diplomacy.md)
+// Battle diplomacy and the leader commands as player commands, one job per deal: the calls go into the local package in
+// one pass, so they run in one turn and in order (a proposal's terms, then its accept). The calls:
+// - 'leader': CommandManager::issue_treaty 0x00942100 / declare / clear_all / accept / reject / tribute /
+//   demand_tribute / propose_attack (thiscall, ECX ignored: each loads command_manager itself; the first stack argument
+//   is your leader record, leaders + who * 0x6EEC, whose LeaderData::who (+8) is the sender). Each raises
+//   Error::report (a dialog) when the sender or whom is not a valid leader (leader_flags & 1, 0x0094213D), so both
+//   are tested here first and a failed test sends nothing.
+// - 'leaderout': LeaderOut::issue_ping(x, y) 0x006D3240 (ECX your leader record): Console::chat_flood_protection (it
+//   counts only online, game+0x820 & 4), then CommandManager::issue_ping 0x00942AD0.
+// - 'rename': CommandManager::issue_rename_city(who, ox, String const &) 0x009411D0 (no leader record); it copies at
+//   most 20 characters of the String into the command at once. The String is one the game owns, made as the chat job
+//   makes it.
+// None adds a group or opens a window. Before the calls: check_accept_issue, the checks Python cannot read (teams:
+// Game::teams_locked on the game and LeaderData::is_neutral on either leader, as IFaceDiplo::update_visibility enables
+// the stance button; LeaderData::afford_dow(whom, cancel, &short); Game::war_allowed), and the room for every call.
+// A call is accepted when the package grew by its command (len, online + 0..2 padding); the first that did not stops
+// the rest ('flood' for a signal that grew nothing). Nothing is written into the game but by the issue functions.
+function diploCheck(a, c, leader, game) {
+  const f1 = (fn, ptr0) => orderFn(va(fn), 'int', ['pointer'])(ptr0);
+  if (c.check === 'teams') {
+    if (f1(a.fn.teams_locked, game) === 0) return null;
+    if (f1(a.fn.is_neutral, leader) !== 0) return null;
+    if (f1(a.fn.is_neutral, va(a.leaders_va + c.whom * a.leader_bytes)) !== 0) return null;
+    return c.ally_ok && a.allied ? null : 'teams_locked';
+  }
+  if (c.check === 'afford') {
+    const out = Memory.alloc(4);
+    out.writeS32(-1);
+    const ok = orderFn(va(a.fn.afford_dow), 'int', ['pointer', 'int', 'int', 'pointer'])(leader, c.whom, c.cancel, out);
+    return ok !== 0 ? null : 'afford';
+  }
+  if (c.check === 'war_allowed') return f1(a.fn.war_allowed, game) !== 0 ? null : 'no_war';
+  return 'unchecked';
+}
+
+function diploString(a, text) {
+  // an owned String, as chatRun makes one: borrow ours, dup_string into the game's heap; both closed after the call
+  const w = Memory.allocUtf16String(text);
+  const b = Memory.alloc(0x40);
+  const s = Memory.alloc(0x40);
+  new NativeFunction(va(a.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(b, w);
+  new NativeFunction(va(a.string_default), 'pointer', ['pointer'], 'thiscall')(s);
+  new NativeFunction(va(a.string_dup), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(b, s, 0, -1);
+  return [s, b, w];
+}
+
+function diploRun(a) {
+  const out = {ok: false, frame: frame(), refused: null, grew: [], done: 0};
+  if (!(a.who >= 0 && a.who < 8)) throw new Error('no player for diplomacy: ' + a.who);
+  const cm = va(a.command_manager);
+  if (orderFn(va(a.check_accept), 'int', ['pointer'])(cm) === 0) { out.refused = 'not_accepted'; return out; }
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  const valid = (w) => w >= 0 && w < 8 && (va(a.leaders_va + w * a.leader_bytes).readU8() & 1) !== 0;
+  if (!valid(a.who)) { out.refused = 'no_leader'; return out; }
+  for (const c of a.calls) {
+    if (c.kind === 'leader' && !valid(c.args[0])) { out.refused = 'no_leader'; out.failed = c.name; return out; }
+  }
+  const game = va(a.gamec_ref).readPointer();
+  for (const c of a.checks || []) {
+    const r = diploCheck(a, c, leader, game);
+    if (r) {
+      out.refused = r;
+      if (r === 'afford') Object.assign(out, orderCostStock(a, a.dow_types[c.cancel ? 1 : 0] + c.whom));
+      return out;
+    }
+  }
+  const sizeAt = va(a.size_va);
+  let need = 0;
+  for (const c of a.calls) need += c.len + 2;
+  if (sizeAt.readS16() + need > a.package_max) { out.refused = 'package_full'; return out; }
+  const pad = a.mp ? 2 : 0;
+  for (const c of a.calls) {
+    const s0 = sizeAt.readS16();
+    if (c.kind === 'leader') {
+      const types = ['pointer', 'pointer'].concat(c.args.map(() => 'int'));
+      orderFn(va(c.fn), 'void', types).apply(null, [cm, leader].concat(c.args));
+    } else if (c.kind === 'leaderout') {
+      orderFn(va(c.fn), 'void', ['pointer', 'int', 'int'])(leader, c.args[0], c.args[1]);
+    } else if (c.kind === 'rename') {
+      const [s, b] = diploString(a, c.text);
+      try {
+        orderFn(va(c.fn), 'void', ['pointer', 'int', 'int', 'pointer'])(cm, c.args[0], c.args[1], s);
+      } finally {
+        F.dtor(s);
+        F.dtor(b);
+      }
+    } else {
+      throw new Error('unknown diplomacy call kind ' + c.kind);
+    }
+    const g = sizeAt.readS16() - s0;
+    out.grew.push(g);
+    if (!(g >= c.len && g <= c.len + pad)) {
+      out.refused = g === 0 ? (c.kind === 'leaderout' ? 'flood' : 'not_sent') : 'size_mismatch';
+      out.failed = c.name;
+      return out;
+    }
+    out.done++;
+  }
+  out.ok = true;
+  return out;
+}
+// ---- end of Diplomacy
 
 // ---- Game text (Python: gametext.py; docs/notices-and-chat.md)
 // What the game tells the player in words, and other players' chat, one send() per line ({type: 'gametext'}).

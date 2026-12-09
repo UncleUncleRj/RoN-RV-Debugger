@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
+from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
 from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
@@ -235,6 +236,16 @@ def build_parser():
     a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
     a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
     a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
+    a.add_argument('--name', help="rename: the city's new name (at most 20 characters)")
+    a = sub.add_parser('diplomacy', help="battle diplomacy by the game's own commands: show (what your Diplomacy "
+                       'panel shows), war, cancel-alliance, propose, accept, reject, withdraw')
+    a.add_argument('verb', nargs='?', default='show', choices=list(DIPLOMACY_VERBS))
+    a.add_argument('player', type=int, nargs='?', help='the other player (a number, as state lists them)')
+    a.add_argument('--peace', action='store_true', help='propose: peace')
+    a.add_argument('--alliance', action='store_true', help='propose: an alliance')
+    a.add_argument('--give', nargs='+', help='propose: goods you give, food=100 wealth=50 (not knowledge)')
+    a.add_argument('--ask', nargs='+', help='propose: goods you ask for, wealth=200')
+    a.add_argument('--attack', nargs='+', help='propose: a joint attack on these players')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
@@ -495,7 +506,7 @@ def to_request(ns):
         return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city', 'name'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:
@@ -504,6 +515,17 @@ def to_request(ns):
             if getattr(ns, k):
                 args[k] = True
         return 'order', args, timeout
+    if c == 'diplomacy':
+        args = {'verb': ns.verb}
+        if ns.player is not None:
+            args['player'] = ns.player
+        for k in ('peace', 'alliance'):
+            if getattr(ns, k):
+                args[k] = True
+        for k in ('give', 'ask', 'attack'):
+            if getattr(ns, k):
+                args[k] = ' '.join(getattr(ns, k))
+        return 'diplomacy', args, timeout
     if c == 'ctw':
         if ns.you:
             return 'ctw', dict(_you_args(ns), **_steam_args(ns)), 400
