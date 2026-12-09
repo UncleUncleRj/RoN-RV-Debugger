@@ -406,11 +406,11 @@ const CHECKS = {
       await p.click('#settingsCancel');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
     }],
-    ['the switches: Play Wire | Hybrid | LMH on Hybrid, Sees Through Shroud on, and the pair named', async (p, out) => {
-      expect(await p.vis('#sightmode') === 'visible', 'the Sees Through Shroud switch is in the toolbar');
-      expect((await p.text('#sightmode')).includes('Sees Through Shroud'), 'the switch names Sees Through Shroud');
+    ['the switches: Play Wire | Hybrid | LMH on Hybrid, Matrix Vision on, and the pair named', async (p, out) => {
+      expect(await p.vis('#sightmode') === 'visible', 'the Matrix Vision switch is in the toolbar');
+      expect((await p.text('#sightmode')).includes('Matrix Vision'), 'the switch names Matrix Vision');
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'true',
-        'Sees Through Shroud is on (knob right) in a single-player window');
+        'Matrix Vision is on (knob right) in a single-player window');
       // Play: three positions in the user's order, Hybrid pressed
       const order = await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].map((b) => b.dataset.mode).join()");
       expect(order === 'wire,hybrid,lmh', 'Play reads Wire | Hybrid | LMH (got ' + order + ')');
@@ -423,14 +423,14 @@ const CHECKS = {
       expect(tips.length === 7 && tips.every((t) => t.includes(now)),
         'every part of the switches names the pair (got ' + JSON.stringify(tips) + ')');
       expect(tips[1].startsWith('Play-by-Wire: ') && tips[3].startsWith('Play-by-LMH ') &&
-        tips[5].startsWith('Sees Through Shroud on: '), 'each part keeps its own text first');
-      // Play is how the agent acts; what it knows is the shroud switch's
+        tips[5].startsWith('Matrix Vision on: '), 'each part keeps its own text first');
+      // Play is how the agent acts; what it knows is the Matrix Vision switch's
       const wireTip = await p.eval("document.querySelector('.seg-btn[data-mode=\"wire\"]').title");
       expect(wireTip.includes('only through the engine') && !/read|every command/.test(wireTip.split('The agent now')[0]),
         'the Wire button is about acting, not reading (got "' + wireTip + '")');
       const lmhTip = await p.eval("document.querySelector('.seg-btn[data-mode=\"lmh\"]').title");
       expect(!/picture|look,|only by the picture/.test(lmhTip.split('The agent now')[0]),
-        'the LMH button leaves knowing to Sees Through Shroud (got "' + lmhTip + '")');
+        'the LMH button leaves knowing to Matrix Vision (got "' + lmhTip + '")');
       await p.click('#playmode .seg-btn[data-mode="wire"]');
       await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === 'wire', 'POST /api/playmode wire');
       await p.waitFor("document.querySelector('#playmode').dataset.mode === 'wire'", 'Wire shown');
@@ -439,7 +439,7 @@ const CHECKS = {
       await p.click('#smSwitch');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
         'POST /api/knowledge insight');
-      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'Sees Through Shroud off shown');
+      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'Matrix Vision off shown');
       await p.waitFor("document.querySelector('#smName').title" +
         ".includes('The agent now gives orders only; knows only what you can see.')", 'the tooltip follows');
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
@@ -546,7 +546,7 @@ const CHECKS = {
       expect((await p.text('#youRecText')) === 'Not recording', 'the card says Recording is off');
       expect(await p.vis('#transport') === 'hidden', 'no play controls on the card');
       expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled) && " +
-        "document.querySelector('#smSwitch').disabled"), 'Play and Sees Through Shroud rest while you play');
+        "document.querySelector('#smSwitch').disabled"), 'Play and Matrix Vision rest while you play');
       // back to Agent for the checks after this one
       await p.click('#newBtn');
       await p.click('#newMenu [data-who="agent"]');
@@ -558,11 +558,11 @@ const CHECKS = {
       await p.click('#newMenu [data-new="battle"]');
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window with its players');
-      // the Agent group: Play and Sees Through Shroud, Hybrid and on preselected
+      // the Agent group: Play and Matrix Vision, Hybrid and on preselected
       expect(await p.vis('#agentGroup') === 'visible', 'the Agent group in the New battle window');
       expect(await p.eval("document.querySelector('input[name=\"agentPlay\"][value=\"hybrid\"]').checked && " +
         "document.querySelector('input[name=\"agentSight\"][value=\"engine\"]').checked"),
-        'Hybrid and Sees Through Shroud on preselected');
+        'Hybrid and Matrix Vision on preselected');
       expect(await p.eval("[...document.querySelectorAll('input[name=\"agentPlay\"]')].map((x) => x.value).join()") ===
         'wire,hybrid,lmh', 'the three Play positions');
       await p.click('input[name="agentPlay"][value="lmh"]');
@@ -638,7 +638,7 @@ const CHECKS = {
       await p.waitFor("document.querySelector('#waitover').hidden", 'the overlay gone once the match runs', 8000);
       await p.waitFor("document.querySelector('#playmode').dataset.mode === 'hybrid' && " +
         "document.querySelector('#sightmode').dataset.sight === 'engine'",
-        'a quick match plays Hybrid, Sees Through Shroud on', 4000);
+        'a quick match plays Hybrid, Matrix Vision on', 4000);
     }],
     ['ctw with You has no nation: the game opens at the campaign screen', async (p, out) => {
       await p.click('#newBtn');
@@ -676,7 +676,7 @@ const CHECKS = {
       expect((await p.eval("document.querySelector('#playmode').title")).includes('until a battle starts'),
         'the switch says why');
       expect(await p.eval("document.querySelector('#playmode').dataset.mode") === 'lmh', 'Play-by-LMH');
-      expect(!(await p.eval("document.querySelector('#smSwitch').disabled")), 'Sees Through Shroud stays the person\'s');
+      expect(!(await p.eval("document.querySelector('#smSwitch').disabled")), 'Matrix Vision stays the person\'s');
       expect((await p.text('#state')).includes('until a battle starts'), 'the status line says why');
       await p.shot(join(out, 'ready-1600-menu-locked.png'));
       // the person's Main Menu start: the game at its menus, theirs
@@ -758,8 +758,8 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open');
       await checkGuide(p);
       const tag = await p.text('#guide .guide-frame[data-region="toolbar"] .guide-text');
-      expect(tag.includes('Hybrid') && tag.includes('Sees Through Shroud'),
-        'the Guide names Hybrid and the Sees Through Shroud switch (got "' + tag + '")');
+      expect(tag.includes('Hybrid') && tag.includes('Matrix Vision'),
+        'the Guide names Hybrid and the Matrix Vision switch (got "' + tag + '")');
       await p.shot(join(out, 'ready-1600-guide.png'));
       await p.key('Escape');
       await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
@@ -1085,9 +1085,9 @@ const CHECKS = {
       expect(await p.text('#speedName') === 'Multiplayer', 'the play controls say Multiplayer');
       expect(await p.eval("!!document.querySelector('#tiles .tile[data-shared]')"), 'the other player is private');
     }],
-    ['online starts with Sees Through Shroud off; turning it on takes a second click, then shows honey', async (p, out) => {
+    ['online starts with Matrix Vision off; turning it on takes a second click, then shows honey', async (p, out) => {
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
-        'Sees Through Shroud is off');
+        'Matrix Vision is off');
       expect((await p.eval("document.querySelector('#sightmode').title")).includes(
         'The agent now gives orders, uses the mouse when it must; knows only what you can see.'), 'Hybrid, off named');
       await p.click('#smSwitch');
@@ -1130,7 +1130,7 @@ const CHECKS = {
       expect(r.streams === 0, 'no picture stream opened (' + r.streams + ')');
       expect(!(await p.eval("document.querySelector('#pic').getAttribute('src')")), 'no picture source');
       expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled) && " +
-        "document.querySelector('#smSwitch').disabled"), 'Play and Sees Through Shroud rest');
+        "document.querySelector('#smSwitch').disabled"), 'Play and Matrix Vision rest');
       expect((await p.eval("document.querySelector('#sightmode').title")).includes('playing this game yourself'),
         'the switches say why');
       expect((await p.text('#tiles .tile[data-you] .tile-who')).includes('You'), 'your seat says You');
@@ -1356,7 +1356,7 @@ const CHECKS = {
       const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
       const ag = sent.body && sent.body.setup && sent.body.setup.agent || {};
       expect(ag.play === 'hybrid' && ag.sight === 'engine',
-        'Hybrid with Sees Through Shroud on sent by default (got ' + JSON.stringify(ag) + ')');
+        'Hybrid with Matrix Vision on sent by default (got ' + JSON.stringify(ag) + ')');
       await p.waitCall((c) => c.path === '/host/agent/start', 'POST /host/agent/start');
       expect(await p.eval("document.querySelector('#desk').dataset.theater === '1'"), 'still in theater mode');
       await p.waitFor(visible('#agentBanner'), 'the banner over the picture');

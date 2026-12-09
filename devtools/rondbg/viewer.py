@@ -432,7 +432,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, d.set_play_mode(mode))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
-        if path == '/api/knowledge':        # the Sees Through Shroud toggle ('engine' on), the person's only
+        if path == '/api/knowledge':        # the Matrix Vision toggle ('engine' on), the person's only
             try:
                 sight = (json.loads(body.decode('utf-8') or '{}') or {}).get('sight')
             except (ValueError, AttributeError):

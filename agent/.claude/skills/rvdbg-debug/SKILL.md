@@ -7,9 +7,9 @@ description: Use when something in Rise of Nations or RON Revived looks wrong an
 
 The game's own behaviour outranks any note, source or guess. Name a root cause only when a run showed it; otherwise call it a hypothesis and add one focused probe. Never claim a runtime result from source or an old log. (rule from rondbg's developers)
 
-## The Sees Through Shroud switch
-During a match the raw engine tools (`eval`, `get`, `dump`, `watch`, `trace`, `count`, `hooks`, `results`, `log`, `console`, `set`, `call`) need Sees Through Shroud on to work in full, under any Play position. With it off they are limited to what the player could see: your own side, the clock, the interface and the settings; another player's records, objects not seen now and raw addresses are refused, calls about them only counted ("N calls hidden"), the computer players' own log lines hidden, map-revealing functions and console commands refused. On Play-by-LMH with it off they are refused outright. Outside a match nothing limits them.
-- A refusal names its switch (`refused by Sees Through Shroud: off (only what the player could see) during a match: ...`). For a debugging job, ask the person to turn Sees Through Shroud on; only they flip it, and never work around it (another tool, a stop or restart, the window's routes). (rule from RoN-RV-Debugger)
+## The Matrix Vision switch
+During a match the raw engine tools (`eval`, `get`, `dump`, `watch`, `trace`, `count`, `hooks`, `results`, `log`, `console`, `set`, `call`) need Matrix Vision on to work in full, under any Play position. With it off they are limited to what the player could see: your own side, the clock, the interface and the settings; another player's records, objects not seen now and raw addresses are refused, calls about them only counted ("N calls hidden"), the computer players' own log lines hidden, map-revealing functions and console commands refused. On Play-by-LMH with it off they are refused outright. Outside a match nothing limits them.
+- A refusal names its switch (`refused by Matrix Vision: off (only what the player could see) during a match: ...`). For a debugging job, ask the person to turn Matrix Vision on; only they flip it, and never work around it (another tool, a stop or restart, the window's routes). (rule from RoN-RV-Debugger)
 - To reproduce a bug by hand on Play-by-Wire, where the mouse and keys are refused during a match, ask the person for Hybrid (each mouse or key call then takes `why`) or Play-by-LMH.
 - With it on, `state`, `units`, `seen`, `tile` and `events` give the whole picture; each line the shroud would hide is marked `[engine]`. Quote those marks in a report: they are engine knowledge, not what the player saw.
 - `events` comes from engine hooks (taking damage, dying, training, finishing, research, ages, cities, conversion). Script damage (`damage_object` through `eval`) goes through `take_damage`, so it should make under attack events, but one live test saw none (unexplained): check with `units` or `state` after it.
@@ -52,7 +52,7 @@ Paths: `root ( .member | ->member | [index] )*`, where root is a data symbol fro
 3. Count: reproduced N of M. Then the same with the feature off (its key in `ron_camera.ini`) and with RON Revived off (`revived.md`), each switched by the person.
 
 ## Changing the game
-`set`, `call`, and `eval` or `console` with `allow_sim=true` change the game: ask the person first, and say that the run is now marked altered. All of them are refused in multiplayer under every switch, and with Sees Through Shroud off they reach only your own side. `order` changes the game as a player does and leaves the run unaltered.
+`set`, `call`, and `eval` or `console` with `allow_sim=true` change the game: ask the person first, and say that the run is now marked altered. All of them are refused in multiplayer under every switch, and with Matrix Vision off they reach only your own side. `order` changes the game as a player does and leaves the run unaltered.
 
 ## Write it up
 Skill `rvdbg-report`.

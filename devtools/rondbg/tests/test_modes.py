@@ -1,4 +1,4 @@
-"""The two switches, Play (Wire | Hybrid | LMH) and the Sees Through Shroud toggle (off 'insight' | on 'engine'): one
+"""The two switches, Play (Wire | Hybrid | LMH) and the Matrix Vision toggle (off 'insight' | on 'engine'): one
 rule per op for the six combinations (docs/pure-wire.md, "Tool by tool, during a match")."""
 import sys
 import unittest
@@ -11,13 +11,13 @@ from rules import CAPTIONS, COMBINATIONS, MODE_CELLS, MODE_TABLE, SIGHT_MODES, b
 
 CELLS = (('wire', 'insight'), ('wire', 'engine'), ('hybrid', 'insight'), ('hybrid', 'engine'),
          ('lmh', 'insight'), ('lmh', 'engine'))
-SHROUD = 'refused by Sees Through Shroud: off'
+SHROUD = 'refused by Matrix Vision: off'
 
 
 class ModeRuleTest(unittest.TestCase):
     def row(self, op, want, args=None):
         """Every cell of one op's row: want is (Wire off, Wire on, Hybrid off, Hybrid on, LMH off, LMH on), on/off
-        the Sees Through Shroud toggle."""
+        the Matrix Vision toggle."""
         got = tuple(mode_rule(op, args or {}, play, sight) for play, sight in CELLS)
         self.assertEqual(got, want, op)
 
@@ -27,7 +27,7 @@ class ModeRuleTest(unittest.TestCase):
         self.assertEqual(set(CAPTIONS), set(CELLS))
 
     def test_sight_modes(self):
-        self.assertEqual(SIGHT_MODES, {'insight': 'Sees Through Shroud off', 'engine': 'Sees Through Shroud on'})
+        self.assertEqual(SIGHT_MODES, {'insight': 'Matrix Vision off', 'engine': 'Matrix Vision on'})
 
     def test_screen(self):
         for op in ('look', 'frame', 'modal', 'panel', 'keys', 'screenshot'):
@@ -81,7 +81,7 @@ class ModeRuleTest(unittest.TestCase):
         self.row('frobnicate', ('refused', 'run', 'refused', 'run', 'refused', 'run'))
 
     def test_every_daemon_op_classified(self):
-        # an op added later without a row would be refused with the shroud off: name it here on purpose instead
+        # an op added later without a row would be refused with Matrix Vision off: name it here on purpose instead
         ops = sorted(n[3:] for n in dir(Daemon) if n.startswith('op_'))
         self.assertEqual([op for op in ops if op not in MODE_TABLE], [])
 

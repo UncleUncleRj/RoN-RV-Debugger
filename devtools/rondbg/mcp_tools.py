@@ -41,16 +41,16 @@ WHY = _s('Hybrid, during a match: which order could not do it, in a few words (k
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
-# What the two switches (Play: Wire | Hybrid | LMH; Sees Through Shroud: off | on) do to a tool during a match; outside a match
+# What the two switches (Play: Wire | Hybrid | LMH; Matrix Vision: off | on) do to a tool during a match; outside a match
 # neither limits anything (rules.MODE_TABLE).
 WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'
-READS = ' Refused on Play-by-LMH with the shroud off during a match.'
+READS = ' Refused on Play-by-LMH with Matrix Vision off during a match.'
 
 
 def _raw(limit):
-    """The switch sentence of a raw engine tool: in full with the shroud on, limited with it off, refused on LMH with it
+    """The switch sentence of a raw engine tool: in full with Matrix Vision on, limited with it off, refused on LMH with it
     off."""
-    return ' During a match: in full with Sees Through Shroud on; with the shroud off %s; refused on Play-by-LMH with the shroud off.' % limit
+    return ' During a match: in full with Matrix Vision on; with Matrix Vision off %s; refused on Play-by-LMH with Matrix Vision off.' % limit
 
 
 PATHS = ('named paths of your own side, the clock, the interface and the settings only (another player\'s records, '
@@ -75,8 +75,8 @@ TOOLS = [
     {'name': 'start', 'op': 'start', 'timeout': _start_timeout,
      'description': 'Start the stock game with test settings (headless and drawing by default; settings files '
                     'backed up and restored by stop). autostart=true goes straight into a match. Returns when '
-                    'the game window is up or the start fails. A single-player start plays on Hybrid with Sees Through '
-                    'Shroud on; only the user flips the switches.',
+                    'the game window is up or the start fails. A single-player start plays on Hybrid with '
+                    'Matrix Vision on; only the user flips the switches.',
      'inputSchema': _schema({
          'autostart': _b('autostart.ini USEAUTOSTART=1: start a match directly, no menus.', default=False),
          'solo': _b('A match with no opponent, the player alone on the map (numberofplayers=0; implies '
@@ -84,7 +84,7 @@ TOOLS = [
          'set': _strs('Autostart option overrides, each "KEY=VALUE" (option names in the game\'s language).'),
          'switches': _strs('Command-line words for the game, e.g. "-automation" (removes blocking pop-ups).'),
          'steam': STEAM,
-         'online': _b('Online multiplayer: Steam on, starts at the main menu, on Hybrid with Sees Through Shroud off (in a '
+         'online': _b('Online multiplayer: Steam on, starts at the main menu, on Hybrid with Matrix Vision off (in a '
                       'match orders first, the mouse and keys when no order can do it, until the user flips a switch). Join only '
                       'a game the user names.', default=False),
          'loud': _b('No quiet settings: own window mode, sound, focus. Avoid unless asked.', default=False),
@@ -114,8 +114,8 @@ TOOLS = [
      'description': 'Close any running game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer '
                     'players) on random nations, every player on a fixed team (at least two teams), a random map, '
                     "map size and rules from the game's own lists (never an ending age at or below the starting "
-                    'age, the shortest time limits or a map too small for the players); you play on Hybrid with Sees '
-                    "Through Shroud on (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
+                    'age, the shortest time limits or a map too small for the players); you play on Hybrid with '
+                    "Matrix Vision on (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
                     'Match does the same.',
      'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.'),
                              'steam': STEAM})},
@@ -146,9 +146,9 @@ TOOLS = [
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
                     'positions, ids and how many are hurt; for you also your buildings (type, id, tile, queue '
                     'length): the ids order train / research / rally / eject and can take. enemies=true adds every '
-                    'other player (their buildings: seen). With the shroud off '
-                    'another player\'s units only when your player sees them now; with the shroud on all of them: the seen '
-                    'ones as they show with the shroud off, the rest under a line marked [engine] (each of their lines '
+                    'other player (their buildings: seen). With Matrix Vision off '
+                    'another player\'s units only when your player sees them now; with Matrix Vision on all of them: the seen '
+                    'ones as they show with Matrix Vision off, the rest under a line marked [engine] (each of their lines '
                     'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False),
@@ -196,9 +196,9 @@ TOOLS = [
                              'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
                             required=['ids'])},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'The other players\' units and buildings in text, with ids and tiles. With the shroud off only what '
+     'description': 'The other players\' units and buildings in text, with ids and tiles. With Matrix Vision off only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '
-                    'allies\' when their sight is shared); with the shroud on all of them, each line your player would not '
+                    'allies\' when their sight is shared); with Matrix Vision on all of them, each line your player would not '
                     'see marked [engine].' + READS,
      'inputSchema': _schema({'who': _i('One player (default every other player still in the game).'),
                              'max': _i('Most lines per player.', default=40)})},
@@ -209,9 +209,9 @@ TOOLS = [
                     'building lost, converted or captured, city captured or lost, spotted, citizen idle, resources '
                     'low or at the cap. Hits on your side within 10 s and 4 tiles are one line (near, what, by whom, '
                     "how many hits); your attrition one line per 30 s; other players' attrition is left out (raw=true: "
-                    'every hit). With the shroud off only your events and what your player saw of others; with the shroud on '
+                    'every hit). With Matrix Vision off only your events and what your player saw of others; with Matrix Vision on '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
-                    'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH with the shroud off '
+                    'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH with Matrix Vision off '
                     'during a match (its hooks are off there). Script damage (damage_object) goes through '
                     'take_damage, so it should make under attack events (one live test saw none: unexplained).',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
@@ -229,7 +229,7 @@ TOOLS = [
                     'type, count); research (building, type = a tech); unqueue (one building, slot); rally '
                     '(buildings, x, y); garrison (ids, target = your building); eject (buildings). ids as units '
                     'prints them; a target is an id of yours or PLAYER:ID; types by name. Refused in one line when a '
-                    'player could not give it (not yours, a target not there or not seen with the shroud off, a blocked '
+                    'player could not give it (not yours, a target not there or not seen with Matrix Vision off, a blocked '
                     'site, too few resources, not available, already researching, queue or building full). attack on '
                     'a target needs an enemy at war that your player sees now (otherwise attack-move to its tile). '
                     'order use (ids, button): press a button by the name `options` printed for those ids: upgrades, '
@@ -261,7 +261,7 @@ TOOLS = [
                     'form of order; the run is not altered, the camera not moved). Default: all your military '
                     "units. who (another seat's units; your own seat is the same as none) and explore go through "
                     "the game's script functions instead: single player only, they mark the run altered, and on "
-                    'with the shroud off only your own units (another seat refused).' + WIRE_ONLY,
+                    'with Matrix Vision off only your own units (another seat refused).' + WIRE_ONLY,
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
@@ -269,7 +269,7 @@ TOOLS = [
                              'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
                                         'military).'),
                              'idle': _b('Only units with no order.', default=False),
-                             'who': _i("Another player's units, by script (Wire or Hybrid with Sees Through Shroud on, single player).")},
+                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player).")},
                             required=['order', 'x', 'y'])},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
@@ -286,9 +286,9 @@ TOOLS = [
                     'build=NAME adds whether that building could be placed there and the game\'s reason when not '
                     '(the placement ghost\'s own check, BlockIndex names such as BLOCKED_OUTSIDE_RADIUS). The tile: '
                     'x, y in tiles; or px, py in game client pixels (the game\'s own mouse picking); default the '
-                    'virtual cursor. With the shroud off: an unexplored tile says only "unexplored", others\' objects '
-                    'only in sight now, the build check for your own player; with the shroud on the whole tile, the lines '
-                    'the shroud off would hide marked [engine].' + READS,
+                    'virtual cursor. With Matrix Vision off: an unexplored tile says only "unexplored", others\' objects '
+                    'only in sight now, the build check for your own player; with Matrix Vision on the whole tile, the lines '
+                    'Matrix Vision off would hide marked [engine].' + READS,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'px': _i('Client pixel x (instead of a tile). ' + XY), 'py': _i('Client pixel y.'),
                              'build': _s('A building type name (shown or internal) or type index: can it be '
@@ -390,9 +390,9 @@ TOOLS = [
     {'name': 'state', 'op': 'state', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Game-terms summary: game frame and game time, paused or playing, a modal window, and per '
                     'player (numbered as the game shows them) the name, nation, age, treasury and income of each '
-                    'resource, cities, military units and the four Library lines (techs 0-7). With the shroud off the '
+                    'resource, cities, military units and the four Library lines (techs 0-7). With Matrix Vision off the '
                     'other players (allies too) show only what the game shows everyone: name, nation, age, score; '
-                    'with the shroud on everything, those lines marked [engine].' + READS,
+                    'with Matrix Vision on everything, those lines marked [engine].' + READS,
      'inputSchema': _schema()},
     {'name': 'panel', 'op': 'panel', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The command panel without a picture: the interface mode (normal play, build menu ...), what '
@@ -527,7 +527,7 @@ TOOLS = [
      'description': 'List active hooks (traces, counts, watches).' + _raw('counts only'),
      'inputSchema': _schema()},
     {'name': 'unhook', 'op': 'unhook', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Remove a hook by id, or all.' + _raw('as with the shroud on'),
+     'description': 'Remove a hook by id, or all.' + _raw('as with Matrix Vision on'),
      'inputSchema': _schema({'id': _s('Hook id or "all".', default='all')})},
 
     # -- writes ------------------------------------------------------------------------------------

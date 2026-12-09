@@ -221,7 +221,7 @@ code, .path { font-family: var(--mono); }
 .pm-lock { display: none; width: 14px; height: 14px; flex: none; fill: none; stroke: var(--vellum-3);
   stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .playmode[data-locked] .pm-lock { display: block; }
-/* Sees Through Shroud: its name, then an on/off switch, set apart from Play by a rule. On is the app's on (the
+/* Matrix Vision: its name, then an on/off switch, set apart from Play by a rule. On is the app's on (the
    accent, knob right, as the Revived switch); online, on gives the agent what the other players cannot see, so
    it turns honey there and takes a second click (armed: a honey ring) */
 .sightmode { gap: 8px; padding-left: 14px; border-left: 1px solid var(--rule); }

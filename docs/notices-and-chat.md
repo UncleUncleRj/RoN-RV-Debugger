@@ -15,7 +15,7 @@ and the agent should be able to answer, by the engine on Wire and Hybrid and by 
 
 - Every line the game shows the player (red warnings, the message log, instructions, scenario messages, the
   big centre notices) reaches the agent as text, marked as a game notice, under every switch position (it is
-  on the player's screen, so Sees Through Shroud off allows it).
+  on the player's screen, so Matrix Vision off allows it).
 - Chat from the setup room and from the match reaches the agent marked as chat, with the sender and who it was
   sent to; the agent answers with one `chat` tool that works in every Play position.
 - A `train` order at the population cap says so in its reply, not only `sent`.

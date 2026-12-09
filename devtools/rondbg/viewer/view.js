@@ -1286,7 +1286,7 @@
 
   // ---- play mode: Wire | Hybrid | LMH -------------------------------------------------------
   // Only the user switches. Every start is on Hybrid; no position gives the agent more online than Hybrid, so the
-  // switch changes at once. (Sees Through Shroud is a switch in the app's toolbar; this page has none.)
+  // switch changes at once. (Matrix Vision is a switch in the app's toolbar; this page has none.)
   let pmBusy = false;
   const PM_DONE = {
     wire: 'Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.',

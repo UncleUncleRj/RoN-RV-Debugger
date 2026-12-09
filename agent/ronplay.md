@@ -38,7 +38,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - army -> `army attack-to X Y` (every military unit) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name -> `group front --ids 31 32`, then `--ids @front`
 - let time pass -> `wait seconds 30` (game events don't end it; a message does)
 - reply "the engine: nothing ..." -> the game dropped it: read the reason, check `tile --build`, resources, the queue; don't resend blindly
-- `refused by Sees Through Shroud` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
+- `refused by Matrix Vision` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
 - Hybrid: no order or engine press for the step, or the order's reply says the game did nothing -> the mouse or keys, with `--why "<reason>"`; Wire refuses them in a match -> tell the person Hybrid would let them help
 - attack refused: not at war -> the match is at peace (peace rules): build up; attack-move later, or wait for war
 - `order attack` "not in sight" / "nothing there that you can see" -> scout first, or attack-move to the tile (`order attack X Y --ids ...`, `army attack-to X Y`)

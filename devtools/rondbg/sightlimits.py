@@ -19,7 +19,7 @@ from collections import namedtuple
 
 import sightlimits_data as D
 
-HEAD = 'refused by Sees Through Shroud: off (only what the player could see) during a match: %s (%s)'
+HEAD = 'refused by Matrix Vision: off (only what the player could see) during a match: %s (%s)'
 Call = namedtuple('Call', 'name args')
 
 _IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
@@ -143,7 +143,7 @@ def _row_needs(call, row, me):
     if cls == 'pure':
         return None, [], []
     if cls not in ('shared', 'own-only', 'own-relation', 'changes-game', 'interface', 'script-state'):
-        return '%s is not classified for the shroud off' % name, [], []
+        return '%s is not classified for Matrix Vision off' % name, [], []
     pv = {p: literal(arg(p)) for p in players}
     if cls in ('own-only', 'script-state'):
         if not players:
@@ -153,17 +153,17 @@ def _row_needs(call, row, me):
                 return "%s works on script groups or values that no player owns, so it is refused" % name, [], []
         for p in players:
             if pv[p] is None:
-                return 'player argument %d of %s must be a plain number with the shroud off' % (p, name), [], []
+                return 'player argument %d of %s must be a plain number with Matrix Vision off' % (p, name), [], []
             if pv[p] != me:
                 owned = [o for o, w in objects if w == p]
                 if cls == 'own-only' and name in D.SEEN_OBJECT_OK and owned:
                     continue                    # another player's object: checked below as seen now
-                return ("%s reads player %d's own side: with the shroud off only your player (%d), or what the game shows "
+                return ("%s reads player %d's own side: with Matrix Vision off only your player (%d), or what the game shows "
                         'every player' % (name, pv[p], me)), [], []
     elif cls in ('own-relation', 'changes-game', 'interface') and players:
         if any(pv[p] is None for p in players):
             p = next(p for p in players if pv[p] is None)
-            return 'player argument %d of %s must be a plain number with the shroud off' % (p, name), [], []
+            return 'player argument %d of %s must be a plain number with Matrix Vision off' % (p, name), [], []
         if me not in pv.values():
             return '%s names no player of yours: one of its players must be you (%d)' % (name, me), [], []
         for p in D.RELATION_ME.get(name, ()):
@@ -174,19 +174,19 @@ def _row_needs(call, row, me):
     for pos, owner in objects:
         who = literal(arg(owner))
         if who is None:
-            return 'the owner of object argument %d of %s must be a plain number with the shroud off' % (pos, name), [], []
+            return 'the owner of object argument %d of %s must be a plain number with Matrix Vision off' % (pos, name), [], []
         if who == me:
             continue                                    # your own: any id, it can only name your own object
         oid = literal(arg(pos))
         if oid is None:
-            return ("object argument %d of %s is player %d's: with the shroud off its id must be a plain number, to be checked "
+            return ("object argument %d of %s is player %d's: with Matrix Vision off its id must be a plain number, to be checked "
                     'as seen' % (pos, name, who)), [], []
         need_obj.append((who, oid))
     if cls != 'interface':                              # the interface's places are screen and camera places
         for xp, yp in tiles:
             x, y = literal(arg(xp)), literal(arg(yp))
             if x is None or y is None:
-                return 'tile arguments %d,%d of %s must be plain numbers with the shroud off' % (xp, yp, name), [], []
+                return 'tile arguments %d,%d of %s must be plain numbers with Matrix Vision off' % (xp, yp, name), [], []
             need_tile.append((x, y))
     return None, need_obj, need_tile
 
@@ -199,10 +199,10 @@ def check_eval(calls, me, world=None):
     if isinstance(calls, str):
         expr = calls
         if ';' in expr or '\n' in expr or '\r' in expr:
-            return refusal('eval', 'one expression only with the shroud off (no ";" or line breaks)')
+            return refusal('eval', 'one expression only with Matrix Vision off (no ";" or line breaks)')
         names = bare_names(expr)
         if names:
-            return refusal('eval', 'only calls and plain values with the shroud off; %s is not a call' % names[0])
+            return refusal('eval', 'only calls and plain values with Matrix Vision off; %s is not a call' % names[0])
         try:
             calls = parse_calls(expr)
         except ValueError as e:
@@ -213,7 +213,7 @@ def check_eval(calls, me, world=None):
     for call in calls:
         rows = rows_for(call.name, len(call.args))
         if not rows:
-            return refusal('eval', '%s with %d argument(s) is not classified for the shroud off'
+            return refusal('eval', '%s with %d argument(s) is not classified for Matrix Vision off'
                            % (call.name, len(call.args)))
         for row in rows:                                # every overload that fits must keep to In sight
             why, objs, tls = _row_needs(call, row, me)
@@ -324,7 +324,7 @@ def check_path(path, me, slot=None, op='get', record_ok=False):
             return None
         return refusal(op, "game.info.player[%d] is another seat's: only %s" % (
             steps[2][1], ', '.join(sorted(D.PLAYER_SHARED))))
-    return refusal(op, '%s is not classified for the shroud off' % root)
+    return refusal(op, '%s is not classified for Matrix Vision off' % root)
 
 
 def check_target(ctx, path, me, slot=None, op='get', record_ok=False):
@@ -396,11 +396,11 @@ def check_console(line):
     if cmd in D.CONSOLE_SELECT_ONLY:
         if len(words) >= 2 and words[1].lower() == 'select':
             return None
-        return refusal('console', '"%s" with an id reaches any object, seen or not: with the shroud off only "%s select"'
+        return refusal('console', '"%s" with an id reaches any object, seen or not: with Matrix Vision off only "%s select"'
                        % (cmd, cmd))
     if cmd in D.REVEALING_CONSOLE:
         return refusal('console', '"%s" %s' % (cmd, D.REVEALING_CONSOLE[cmd]))
-    return refusal('console', '"%s" is not classified for the shroud off' % cmd)
+    return refusal('console', '"%s" is not classified for Matrix Vision off' % cmd)
 
 
 # -- hooks: trace, results --------------------------------------------------------------------------------------------
@@ -466,7 +466,7 @@ def filter_trace(lines, me, world=None, kind='object', leaders_base=None):
 
 
 def hidden_line(n):
-    return '(%d call(s) hidden because Sees Through Shroud is off: it shows calls about your own or seen objects only)' % n
+    return '(%d call(s) hidden because Matrix Vision is off: it shows calls about your own or seen objects only)' % n
 
 
 # -- log --------------------------------------------------------------------------------------------------------------

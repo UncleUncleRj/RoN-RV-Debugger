@@ -238,7 +238,7 @@ class AgentOptionsTest(unittest.TestCase):
         rep = d.handle({'op': 'battle', 'args': {'setup': setup}})
         self.assertTrue(rep['ok'], rep)
         self.assertEqual((d.play_mode, d.sight), ('lmh', 'insight'))
-        self.assertTrue(any('Play-by-LMH, Sees Through Shroud off' in ln for ln in rep['data']['lines']), rep['data']['lines'])
+        self.assertTrue(any('Play-by-LMH, Matrix Vision off' in ln for ln in rep['data']['lines']), rep['data']['lines'])
         # a start that names its modes starts that way: no "switched" message as if the person moved a switch
         self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
         self.assertEqual(d.last_start['agent'], {'play': 'lmh', 'sight': 'insight'})

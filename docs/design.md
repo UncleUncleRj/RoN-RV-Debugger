@@ -102,7 +102,7 @@ Anti-goals, which would make it a failure even if it works:
   backed up first and restored byte for byte.
 - **Multiplayer.** console, eval, set, call, the script orders (`army --who`, `explore`) and `camera`
   are refused. Input works only in online mode; Wire orders work, since they are player commands. Online
-  matches start on Hybrid with Sees Through Shroud off (§6, `docs/wire-play.md`).
+  matches start on Hybrid with Matrix Vision off (§6, `docs/wire-play.md`).
 - **The engine.**
   - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
   - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
@@ -214,7 +214,7 @@ The window is designed with the frontend-design skill and carries every viewer f
 inventory is `docs/research/viewer.md` §1). The regions are below; the designer decides the details.
 
 ```
-+ toolbar: Start new game v . Restart . End . Play: Wire | Hybrid | LMH . Sees Through Shroud o . Mute .
++ toolbar: Start new game v . Restart . End . Play: Wire | Hybrid | LMH . Matrix Vision o . Mute .
 |          Screenshot . Reports . Guide . Settings; status row (state, exe variant, kind of game, which game (mods), speed, drawing,
 |          sound)
 +---------------------------------------------+---------------------------+
@@ -249,7 +249,7 @@ goes back to the old viewer's Talk to Agent and feed.
     through the engine (orders, engine button presses, the camera, pause, the chat command); during a
     match the mouse and keys are refused. Hybrid: orders first, the mouse and keys only when no order or
     engine press can do it (each such step marked by hand, with its reason). Play-by-LMH: the mouse and
-    keys only. Sees Through Shroud, an on/off switch beside it: what the agent may know (on, everything
+    keys only. Matrix Vision, an on/off switch beside it: what the agent may know (on, everything
     the engine knows; off, only what the player's side could see).
   - Both are the person's alone: `POST /api/playmode {mode}` and `POST /api/knowledge {sight}`, the
     window's routes. Each change reaches the agent as a message naming the new combination.
@@ -258,12 +258,12 @@ goes back to the old viewer's Talk to Agent and feed.
     "Plays by mouse and keys; may read the whole engine", shown in every part's tooltip, in the message
     line after a change and in New battle's Agent group. No status-row chip: it cost a row (67 px at
     1600 px).
-  - Online, only turning Sees Through Shroud on arms it first: a warning, a second click within 4 s,
+  - Online, only turning Matrix Vision on arms it first: a warning, a second click within 4 s,
     then the switch shows honey while it stays on. Off is at once, and Play changes at once in every
     game: no position gives the agent more than Hybrid, where online games start.
   - The Guide's toolbar entry names both. rondbg's browser viewer has the three-way Play only.
-- **New battle's Agent group** under the player table: Play (Wire | Hybrid | LMH) and Sees Through
-  Shroud (On | Off), preselected Hybrid and On each time the window opens and on Reset (not remembered),
+- **New battle's Agent group** under the player table: Play (Wire | Hybrid | LMH) and Matrix Vision
+  (On | Off), preselected Hybrid and On each time the window opens and on Reset (not remembered),
   sent as `setup.agent: {play, sight}`. Restart game keeps the start's choice.
 - **Start new game's third item, Random Quick Match**: no window; it posts `/api/quick`, shows Please wait
   and starts the agent with the game. The status row's kind of game then reads Random Quick Match with
@@ -349,12 +349,12 @@ goes back to the old viewer's Talk to Agent and feed.
   the New battle and Conquer the World windows repeat it with a Recording box; Settings keeps the default
   (Who plays for new games, Recording, the mark key `Ctrl+Shift+F9` and its sound). While the person
   plays, the picture pane shows the You card (Recording, counts of timeline lines, errors and
-  screenshots, the last trigger, Bring game to front, Mark now); the Play and Sees Through Shroud switches are disabled
+  screenshots, the last trigger, Bring game to front, Mark now); the Play and Matrix Vision switches are disabled
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
 - **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). The tail of the plugins pill in the status
-  row (since 2026-12-09; first after the Sees Through Shroud switch), named `RoN: Revived` and the installed version when it
+  row (since 2026-12-09; first after the Matrix Vision switch), named `RoN: Revived` and the installed version when it
   stands alone (no game, no pill): RON
   Revived on or off in `plugins\load-order.txt` for the next start, the person's alone. With a game running
   it asks first (Enable / Disable RoN: Revived: Apply & Restart, Apply & Wait, Cancel); a multiplayer
@@ -436,7 +436,7 @@ Documents\RoN-RV-Debugger\
   - The rules that carry over, each with its source (`docs/research/agent-knowledge.md` §1.4):
     - play a started match at once;
     - answer every typed message by number first (`reply --to N`);
-    - the person's speed and pause are theirs, and only the person switches Play and Sees Through Shroud;
+    - the person's speed and pause are theirs, and only the person switches Play and Matrix Vision;
     - online: join only what the person names, and answer players who talk to the agent;
     - the multiplayer limits;
     - never write into the game folder;
@@ -475,9 +475,9 @@ Documents\RoN-RV-Debugger\
   with costs), `order`, `modal --press` (an engine press), `events --wait`, `state`, `seen` and `tile`; it
   looks only to check something or when the person asks. On Hybrid it plays the same way and uses the
   mouse and keys only for a step no order or engine press can do, or when an order's reply says the game
-  did nothing, giving `why` each time. On Play-by-LMH it plays by picture, mouse and hotkeys. With Sees
-  Through Shroud off it reads only what the player could see. CLAUDE.md's rule 3, `rules/play.md`'s "Play
-  and Sees Through Shroud" section, `ronplay.md`'s `## wire`, the play, online and debug skills and the ron-player agent say so.
+  did nothing, giving `why` each time. On Play-by-LMH it plays by picture, mouse and hotkeys. With Matrix
+  Vision off it reads only what the player could see. CLAUDE.md's rule 3, `rules/play.md`'s "Play
+  and Matrix Vision" section, `ronplay.md`'s `## wire`, the play, online and debug skills and the ron-player agent say so.
   The switches are the person's: a refusal names its switch, and the agent asks rather than working
   around it (another tool, a stop or restart, the window's routes).
 - **The kickstart.** The host starts `claude` in the ConPTY, with the workspace as its folder and a
@@ -571,18 +571,18 @@ The conversion:
   reasons are `docs/wire-play.md`, the engine facts `docs/research/orders.md` and
   `docs/research/events-sight.md`):
   - **The switches** (`rules.py`): `PLAY_MODES` (`wire`, `hybrid`, `lmh`) and `SIGHT_MODES` (`insight`
-    = Sees Through Shroud off, `engine` = on). `MODE_TABLE` is the spec's tool table as data, op -> one
+    = Matrix Vision off, `engine` = on). `MODE_TABLE` is the spec's tool table as data, op -> one
     cell per combination (`MODE_CELLS`: the six pairs), each `run`, `filtered`, `limited` or `refused`;
     `mode_rule` and `refusal` (one line naming the switch: "refused by Play-by-Wire (engine routes
-    only, no mouse or keys) during a match: ...", "refused by Sees Through Shroud: off (only what the
+    only, no mouse or keys) during a match: ...", "refused by Matrix Vision: off (only what the
     player could see) during a match: ...", or Play-by-LMH). `by_hand` marks Hybrid's mouse and key
     calls (and a `modal --press` that may fall back to a click) so the reason (`why`) is kept and the
     Agent actions log shows them by hand. `COMBINATIONS` is the agent's message for each pair and
-    `CAPTIONS` the window's caption. An op missing from the table is refused with the shroud off (a
+    `CAPTIONS` the window's caption. An op missing from the table is refused with Matrix Vision off (a
     test checks every `op_*` has a row). `Daemon.mode_of` applies it to every agent request during a
     match (outside a match everything runs; the viewer's own requests are never limited) and puts the
-    mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Sees
-    Through Shroud to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
+    mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
+    Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
   - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `agent.js`'s Orders section): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
@@ -594,14 +594,14 @@ The conversion:
     (order class or queue length, read back after the turn; online after `rules.order_wait_frames`).
     Orders mark the run played, never altered. `army` move / attack-to / patrol is a short form of
     `order` for the agent's own military; `army --who N` and `explore` stay script functions (Wire
-    and Hybrid only, single player, marking the run altered; with the shroud off own units only).
+    and Hybrid only, single player, marking the run altered; with Matrix Vision off own units only).
   - **Sight** (`sight.py`, the `sees` job): one job per read asks the game's own named `is_seen` /
     `is_now_seen` virtuals and `WorldData::was_seen` / `is_seen` for the objects and tiles at hand;
     anything unanswered counts as not seen. `state`, `units`, `seen`, `tile` and `can` filter through
-    it with Sees Through Shroud off (other players by the shared fields only; their objects only while
+    it with Matrix Vision off (other players by the shared fields only; their objects only while
     seen now; tiles only explored, `tiles.insight_view` an allowlist); with it on they give the whole
     picture and mark what the shroud would hide `[engine] `.
-  - **The shroud-off limits** (`sightlimits.py`, `sightlimits_data.py`): `eval` checked call by call
+  - **The limits for Matrix Vision off** (`sightlimits.py`, `sightlimits_data.py`): `eval` checked call by call
     against the 873 classified script functions (the generated block, `make_sightlimits_data.py` from
     `docs/research/script-functions-sight.tsv`), `get`/`dump`/`watch`/`set` paths against own-side
     allowlists, `call` (only `Leader::can_pay`), `console` (an allowlist), `trace`/`results` (calls on
@@ -610,14 +610,14 @@ The conversion:
     `Object::die`, `Build::train`, `Build::activate`, `Leader::gain_tech`, `Cities::capture_city`,
     `Unit::swap_team` and `Build::swap_team`, and a poll from the pump (spotted, citizen idle,
     resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
-    carries whether your player saw it at that moment; with the shroud off only yours and what was seen
-    pass. The hooks are attached only while `events` may be used (off on LMH with the shroud off;
+    carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
+    pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
     `Daemon._events_sync`).
   - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
-    Hybrid, a single-player one with Sees Through Shroud on, an online one with it off (a Main Menu start
+    Hybrid, a single-player one with Matrix Vision on, an online one with it off (a Main Menu start
     keeps Play on LMH until a battle starts); `restart` keeps the start's choice.
 
 ## 10. Build and packaging
@@ -664,7 +664,7 @@ build.ps1            one command: capture DLL, payload, publish
   - `test_orders.py`: each verb's byte layout against the map's `issue_*` addresses, the refusals
     (hidden and missing targets read the same), splitting, the online wait, `army` on orders and its
     script form, and a Node harness that runs the real Orders section of `agent.js` on fake memory;
-  - `test_sight.py`: the filtered reads with Sees Through Shroud off and on, the tile allowlist, and the `sees` job
+  - `test_sight.py`: the filtered reads with Matrix Vision off and on, the tile allowlist, and the `sees` job
     in the Node harness;
   - `test_sightlimits.py`: the limits of each raw tool, the masking of pointers, and that the
     generated script-function block is current;
@@ -672,10 +672,10 @@ build.ps1            one command: capture DLL, payload, publish
     section in the Node harness (attach failures, ring overflow, the polls);
   - `test_can.py`: your buildings in `units`, `can`'s reasons and refusals, and its job in the harness;
   - additions to `test_battle.py` (Agent options; 1,000 Random Quick Match rolls each checked),
-    `test_daemon.py` (start defaults, the multiplayer move to Sees Through Shroud off, the switch messages),
+    `test_daemon.py` (start defaults, the multiplayer move to Matrix Vision off, the switch messages),
     `test_viewer.py` (`/api/knowledge`, `/api/quick`) and `test_gamekind.py`.
 - **UI, the switches:** `tests/ui/ui-check.mjs` checks both switches (order, tooltips, the online
-  arming of Sees Through Shroud), the New battle Agent group reaching `/api/battle`, and Random Quick
+  arming of Matrix Vision), the New battle Agent group reaching `/api/battle`, and Random Quick
   Match posting `/api/quick`; `devtools/rondbg/tests/test_ui_captions.py` checks the window's captions against
   `rules.CAPTIONS`.
 - **Host.**
@@ -691,8 +691,8 @@ build.ps1            one command: capture DLL, payload, publish
   - RON Revived's PLAY pressed (the live install has `play_button=1`);
   - the Claude Code panel starts Claude Code, connects, and answers one Talk message;
   - closing the window restores everything;
-  - Wire play: the order verbs (all but repair and an attack on an enemy at war), events, `seen`, `can`, the shroud-off limits, two Random Quick Matches and
-    a Restart of one. The acceptance match on Wire with Sight In sight (Sees Through Shroud off today;
+  - Wire play: the order verbs (all but repair and an attack on an enemy at war), events, `seen`, `can`, the limits for Matrix Vision off, two Random Quick Matches and
+    a Restart of one. The acceptance match on Wire with Sight In sight (Matrix Vision off today;
     run 2026-12-02-012, 1v1): 33 game minutes
     played by 1,884 orders through `units`, `can`, `events` and `state`, with no `look`, `click` or
     `eval`, and the run not marked altered; the army fought. The match did not end: its Custom rules had

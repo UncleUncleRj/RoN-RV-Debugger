@@ -762,7 +762,7 @@ export function startViewer(host) {
     ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
     quick: 'You started a Random Quick Match',
     pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
-    playmode: 'You switched the play mode', sight: 'You switched Sees Through Shroud', revived: 'You switched RoN: Revived'};
+    playmode: 'You switched the play mode', sight: 'You switched Matrix Vision', revived: 'You switched RoN: Revived'};
   const msgs = new Map();       // message number -> {kind, state, read, answered, el}
   function msgFor(id) {
     let m = msgs.get(id);
@@ -1563,13 +1563,13 @@ export function startViewer(host) {
     renderPicState();
   }
 
-  // ---- the two switches: Play (Wire | Hybrid | LMH) and Sees Through Shroud (on | off) ------------------------
+  // ---- the two switches: Play (Wire | Hybrid | LMH) and Matrix Vision (on | off) ------------------------
   // Play is how the agent acts: Play-by-Wire only through the engine (orders, button presses, the camera, pause;
   // in a match and on the Conquer the World map the mouse and keys are refused), Hybrid by orders first and the
   // mouse and keys only when no order can do it (each such step marked by hand), Play-by-LMH only by the mouse and
-  // keys. Sees Through Shroud is what it may know: on, everything the engine knows; off, only what the player's
-  // side could see. Only the person switches. Every start is on Hybrid; single player with Sees Through Shroud
-  // on, online with it off. Online, turning Sees Through Shroud on takes a second click within ARM_MS after a
+  // keys. Matrix Vision is what it may know: on, everything the engine knows; off, only what the player's
+  // side could see. Only the person switches. Every start is on Hybrid; single player with Matrix Vision
+  // on, online with it off. Online, turning Matrix Vision on takes a second click within ARM_MS after a
   // warning, and the switch shows honey while it stays on; a game that stops being online disarms it. Play has no
   // such guard: no position gives the agent more online than Hybrid, where online games start. What the two make
   // together (CAPTIONS, the engine's rules.CAPTIONS word for word: tests/test_ui_captions.py) is in the tooltip of
@@ -1589,10 +1589,10 @@ export function startViewer(host) {
     lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
   };
   const SIGHT_DONE = {
-    engine: 'Turned Sees Through Shroud on: the agent may know everything the engine knows.',
-    insight: 'Turned Sees Through Shroud off: in a match the agent knows only what the player could see.',
+    engine: 'Turned Matrix Vision on: the agent may know everything the engine knows.',
+    insight: 'Turned Matrix Vision off: in a match the agent knows only what the player could see.',
   };
-  const SIGHT_WARN = 'This is an online game: Sees Through Shroud lets the agent know what the other players ' +
+  const SIGHT_WARN = 'This is an online game: Matrix Vision lets the agent know what the other players ' +
     'cannot see. Keep it off. Click again within 4 s to turn it on anyway.';
   const playNow = () => { const m = (S.status || {}).play_mode; return CAPTIONS[m + '-engine'] ? m : 'hybrid'; };
   const sightNow = () => ((S.status || {}).sight === 'insight' ? 'insight' : 'engine');
@@ -1632,7 +1632,7 @@ export function startViewer(host) {
     }
     clearTimeout(sightArmed); sightArmed = 0;      // the second click: the warning has done its work
     sightBusy = true; renderPlayMode();
-    try { await sendSwitch('api/knowledge', {sight: want}, 'sight', 'Sees Through Shroud', SIGHT_DONE); }
+    try { await sendSwitch('api/knowledge', {sight: want}, 'sight', 'Matrix Vision', SIGHT_DONE); }
     finally { sightBusy = false; renderPlayMode(); }
   }
   for (const b of el.playmode.querySelectorAll('.seg-btn')) b.addEventListener('click', () => setPlay(b.dataset.mode));
@@ -2082,7 +2082,7 @@ export function startViewer(host) {
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
 
   // ---- Random Quick Match and Start the Game (Main Menu): no window, the engine starts at once ------------------
-  // Quick: the engine rolls the match (Hybrid, shroud on, for the agent). Main Menu: the game opens at its main menu;
+  // Quick: the engine rolls the match (Hybrid, Matrix Vision on, for the agent). Main Menu: the game opens at its main menu;
   // for the agent, Play stays on LMH until a battle starts. With You either opens in the game's own window,
   // Recording as Settings has it.
   const NOW = {
@@ -2358,7 +2358,7 @@ export function startViewer(host) {
     });
     el.ruleGroups.replaceChildren(...groups);
   }
-  // the Agent group: Play and Sees Through Shroud for this battle, Hybrid with it on at every opening (the
+  // the Agent group: Play and Matrix Vision for this battle, Hybrid with it on at every opening (the
   // single-player default)
   const AGENT_DEFAULT = {play: 'hybrid', sight: 'engine'};
   function renderAgent() {

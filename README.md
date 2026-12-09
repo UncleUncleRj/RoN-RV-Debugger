@@ -53,7 +53,7 @@ match for you.
   - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
     screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
     each player, or leave it on Random and the game deals the teams. The **Agent** group sets how the
-    agent plays this battle: **Play** (Wire, Hybrid or LMH) and **Sees Through Shroud** (On or Off), the
+    agent plays this battle: **Play** (Wire, Hybrid or LMH) and **Matrix Vision** (On or Off), the
     two switches below, with a line saying what the pair means. It starts on Hybrid and On each time the
     window opens, and Restart game keeps what you chose.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick. With You, the game
@@ -74,7 +74,7 @@ match for you.
   click to confirm.
 - **The play controls** on the picture slow the game down, pause it and speed it up (keys `-`, `Space`
   and `=`) in single-player matches. The speed and pause you set are yours: the agent leaves them alone.
-- **Play** (`Wire | Hybrid | LMH`) and **Sees Through Shroud** (on or off), the two switches in the
+- **Play** (`Wire | Hybrid | LMH`) and **Matrix Vision** (on or off), the two switches in the
   toolbar, set how the agent acts and what it may know during a match (next section). Only you can
   switch them; the agent cannot.
 - **Revived**, the switch at the end of the RoN: Revived pill (below the toolbar's buttons; on its own,
@@ -200,7 +200,7 @@ included. The program records it from the first moment the game starts until it 
     reason, and **Agent actions** marks it by hand with that reason.
   - **Play-by-LMH** (look, mouse, hotkeys): only its virtual mouse and keyboard, as a person does; no
     orders.
-- **Sees Through Shroud: what the agent may know.** It works with every Play position. **Off:** the
+- **Matrix Vision: what the agent may know.** It works with every Play position. **Off:** the
   agent knows only what your player could see in the game: its own side whole; the other players only
   as the game shows them to everyone (name, nation, age, score); their units and buildings only while
   your side sees them; the map only where it has been explored. **On:** it may know everything the
@@ -210,19 +210,19 @@ included. The program records it from the first moment the game starts until it 
 Together (the window shows the same line in the switches' tooltips, after each change and in New
 battle):
 
-| | **Sees Through Shroud off** | **Sees Through Shroud on** |
+| | **Matrix Vision off** | **Matrix Vision on** |
 |---|---|---|
 | **Play-by-Wire** | Gives orders only; knows only what you can see | Gives orders only; sees everything |
 | **Hybrid** | Gives orders, uses the mouse when it must; knows only what you can see | Gives orders, uses the mouse when it must; sees everything |
 | **Play-by-LMH** | Plays by mouse and keys; knows only the screen | Plays by mouse and keys; may read the whole engine |
 
 - **Where they start:** every game starts on **Hybrid**. Single-player games (New battle, Conquer the
-  World, Random Quick Match) start with Sees Through Shroud **on**, unless New battle's Agent group says
+  World, Random Quick Match) start with Matrix Vision **on**, unless New battle's Agent group says
   otherwise; online games with it **off**. A match that turns out to be multiplayer moves it to off,
   and the agent is told. Start the Game (Main Menu) keeps Play on LMH until a battle starts.
 - **A change takes effect at once,** and the agent is told what it may now use. A tool a switch does
   not allow is refused with the switch's name; the agent then asks you rather than working around it.
-- **Online,** turning Sees Through Shroud on needs a second click within 4 seconds after a warning, and
+- **Online,** turning Matrix Vision on needs a second click within 4 seconds after a warning, and
   the switch shows honey while it is on. Play changes at once in every game: no position gives the
   agent more than Hybrid, where online games start.
 - **Outside a match** (the menus, setup, the lobby) neither switch limits anything.

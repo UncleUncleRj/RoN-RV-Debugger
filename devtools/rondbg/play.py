@@ -1701,7 +1701,7 @@ class PlayOps:
         filtered = self._filtered()
         if filtered and player != me:
             # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
-            raise ValueError('with the shroud off a build check is for your own player only (leave out who)')
+            raise ValueError('with Matrix Vision off a build check is for your own player only (leave out who)')
         args = self._tile_args(w, player)
         if x is not None:
             args.update(tx=int(x), ty=int(y))

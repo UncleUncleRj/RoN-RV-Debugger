@@ -46,7 +46,7 @@ COLOURS = 8                         # PLAYERn_WHO: the player's colour slot (ris
 NAME_MAX = 30
 AGENT_NAME = 'Agent Smith'          # player 1 is the agent's seat (daemon.AGENT_NAME)
 SEED_MAX = 0x7FFFFFFF
-AGENT_DEFAULT = {'play': 'hybrid', 'sight': 'engine'}  # the Agent options: Hybrid, Sees Through Shroud on
+AGENT_DEFAULT = {'play': 'hybrid', 'sight': 'engine'}  # the Agent options: Hybrid, Matrix Vision on
 
 # Teams & Allies, by its place in the game's list (rise.pdb GameStyleIndex; the list is in that order in every
 # language): 'none' = every player alone (the setup screen sets no teams), 'fixed' = the game deals them
@@ -285,7 +285,7 @@ def _teams(players, ts):
 
 def agent_options(setup):
     """The battle's Agent options, {'play': 'wire' | 'hybrid' | 'lmh', 'sight': 'insight' | 'engine'} (sight: the
-    Sees Through Shroud toggle, 'engine' on), from setup['agent'] (missing or empty: Hybrid with the toggle on, the
+    Matrix Vision toggle, 'engine' on), from setup['agent'] (missing or empty: Hybrid with the toggle on, the
     single-player default). A wrong value raises ValueError."""
     a = setup.get('agent') if isinstance(setup, dict) else None
     if a in (None, ''):
@@ -306,7 +306,7 @@ def agent_options(setup):
 
 
 def agent_text(agent):
-    """'Hybrid, Sees Through Shroud on' for agent options."""
+    """'Hybrid, Matrix Vision on' for agent options."""
     return '%s, %s' % (PLAY_MODES[agent['play']], SIGHT_MODES[agent['sight']])
 
 
@@ -448,7 +448,7 @@ def quick_match(cat, rng):
     style where each player picks a team, every player on team 1-4 with at least two teams and, from 3 players
     on, fewer teams than players (never everyone alone); map, size and
     every other rule random from the catalog's lists, leaving out what makes the match pointless (see above).
-    Handicaps stay at the list's first entry (Standard); the agent plays on Hybrid, Sees Through Shroud on."""
+    Handicaps stay at the list's first entry (Standard); the agent plays on Hybrid, Matrix Vision on."""
     lists = cat['lists']
     n = rng.randint(2, MAX_PLAYERS)
     styles = lists.get('gamestyles') or []

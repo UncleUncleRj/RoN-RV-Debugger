@@ -95,17 +95,17 @@ def input_allowed(mp, online=False):
 # The two switches (docs/pure-wire.md, "The switches"; docs/wire-play.md for Sight's filter and limits). Play: how
 # the agent acts: Play-by-Wire only by engine routes (orders, order use, camera, pause, the chat command; no mouse or
 # keys during a match), Hybrid by orders first and the mouse and keys when no order can do it, Play-by-LMH (look,
-# mouse, hotkeys) only by the mouse and keys, as a person. Sight, the toggle "Sees Through Shroud": off ('insight')
+# mouse, hotkeys) only by the mouse and keys, as a person. Sight, the toggle "Matrix Vision": off ('insight')
 # the agent knows only what the player could see; on ('engine') everything the engine knows. Every start sets
 # Hybrid, with the toggle on in single player and off online; only the user switches, in the viewer. Outside a
 # match neither switch limits anything; the multiplayer refusals in the ops apply on top in every combination.
 PLAY_MODES = {'wire': 'Play-by-Wire', 'hybrid': 'Hybrid', 'lmh': 'Play-by-LMH'}
-SIGHT_MODES = {'insight': 'Sees Through Shroud off', 'engine': 'Sees Through Shroud on'}
-SIGHT_TOGGLE = 'Sees Through Shroud'
+SIGHT_MODES = {'insight': 'Matrix Vision off', 'engine': 'Matrix Vision on'}
+SIGHT_TOGGLE = 'Matrix Vision'
 
 # What an op may do during a match in each combination: 'run'; 'filtered' (runs, its answer limited to what the
 # player could see); 'limited' (runs within the sight limits on what goes in and comes out); 'refused'.
-# Shroud-on cells are 'run': the op gives the whole picture. Cells in the order of MODE_CELLS.
+# Matrix Vision on cells are 'run': the op gives the whole picture. Cells in the order of MODE_CELLS.
 MODE_CELLS = (('wire', 'insight'), ('wire', 'engine'), ('hybrid', 'insight'), ('hybrid', 'engine'),
               ('lmh', 'insight'), ('lmh', 'engine'))
 HAND_OPS = ('move', 'click', 'drag', 'wheel', 'key', 'type', 'input_test')
@@ -142,7 +142,7 @@ _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
 
 def mode_rule(op, args, play, sight):
     """-> 'run' | 'filtered' | 'limited' | 'refused' for an op during a match (names as Daemon.handle sees them,
-    '-' as '_'). An op not in MODE_TABLE is refused with the shroud off (fail closed) and runs with it on."""
+    '-' as '_'). An op not in MODE_TABLE is refused with Matrix Vision off (fail closed) and runs with it on."""
     op = op.replace('-', '_')
     cells = MODE_TABLE.get(op)
     if op == 'army' and ((args or {}).get('who') is not None or str((args or {}).get('order', '')).lower() == 'explore'):
@@ -175,21 +175,21 @@ LIMITS_BUILT = {'eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'res
 
 # until the In sight filter and limits are built, the other 'filtered' and 'limited' ops fail closed with these
 # reasons
-NOT_BUILT = {'filtered': 'its shroud-off filter is not built yet: not filtered yet',
-             'limited': 'its shroud-off limits are not classified yet'}
+NOT_BUILT = {'filtered': 'its filter for Matrix Vision off is not built yet: not filtered yet',
+             'limited': 'its limits for Matrix Vision off are not classified yet'}
 
 
 def refusal(op, play, sight, mode='refused', args=None):
-    """The one line for an op the switches refuse, naming the switch that refuses it: Sees Through Shroud when
+    """The one line for an op the switches refuse, naming the switch that refuses it: Matrix Vision when
     turning it on would let it run, else Play-by-Wire when Hybrid would, else Play-by-LMH. mode 'filtered' /
-    'limited': a shroud-off op whose filter or limits are not built."""
+    'limited': an op whose filter or limits for Matrix Vision off are not built."""
     name = op.replace('_', '-')
     head = 'refused by %s: off (only what the player could see) during a match: %%s (%%s)' % SIGHT_TOGGLE
     if mode in NOT_BUILT:
         return head % (name, NOT_BUILT[mode])
     if sight == 'insight' and mode_rule(op, args or {}, play, 'engine') != 'refused':
-        why = ('Play-by-LMH with the shroud off is the screen only: look, panel, modal, keys, and the mouse and '
-               'hotkeys' if play == 'lmh' else 'not classified for the shroud off, so refused')
+        why = ('Play-by-LMH with Matrix Vision off is the screen only: look, panel, modal, keys, and the mouse and '
+               'hotkeys' if play == 'lmh' else 'not classified for Matrix Vision off, so refused')
         return head % (name, why)
     if play == 'wire' and mode_rule(op, args or {}, 'hybrid', sight) != 'refused':
         return ('refused by Play-by-Wire (engine routes only, no mouse or keys) during a match: %s (act by order, '

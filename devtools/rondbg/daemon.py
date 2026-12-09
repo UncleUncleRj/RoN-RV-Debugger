@@ -139,7 +139,7 @@ class Daemon(PlayOps):
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
         self.play_mode = 'hybrid'   # 'wire', 'hybrid' or 'lmh' (rules.PLAY_MODES); each start sets its default
-        self.sight = 'engine'       # Sees Through Shroud: 'engine' on, 'insight' off (rules.SIGHT_MODES); each start sets its default
+        self.sight = 'engine'       # Matrix Vision: 'engine' on, 'insight' off (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
         self._companions = None     # the companion DLLs' maps for dumps (_companion_maps), loaded at the first dump
@@ -403,7 +403,7 @@ class Daemon(PlayOps):
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
 
     def set_sight(self, mode):
-        """The viewer's Sees Through Shroud toggle: 'engine' on, 'insight' off (only the user switches; the agent is
+        """The viewer's Matrix Vision toggle: 'engine' on, 'insight' off (only the user switches; the agent is
         told)."""
         if mode not in SIGHT_MODES:
             raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
@@ -594,7 +594,7 @@ class Daemon(PlayOps):
                  activation='pointer', size='1920x1080', solo=False, next_game=None, online=False, agent=None,
                  player='agent', recording=True, main_menu=False):
         """agent: the start's Agent options {'play', 'sight'} (battle.agent_options); without them a single-player
-        start is on Hybrid with Sees Through Shroud on and an online one on Hybrid with it off. Restart passes the switches
+        start is on Hybrid with Matrix Vision on and an online one on Hybrid with it off. Restart passes the switches
         as they are at Restart (op_restart).
         player 'you' (You play, docs/you-play.md): the person plays in the game's own window with their own settings
         and input, never unpaused, no agent name, Sight on Engine; the agent only reads and talks (handle), and a
@@ -614,8 +614,8 @@ class Daemon(PlayOps):
                                           ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
                    if on]
             if agent is not None:       # not a flag: the New battle window's setting (battle.agent_options)
-                bad.append('Agent options (a New battle window setting; an online start is on Hybrid with Sees '
-                           'Through Shroud off, and the user switches in the viewer)')
+                bad.append('Agent options (a New battle window setting; an online start is on Hybrid with '
+                           'Matrix Vision off, and the user switches in the viewer)')
             if bad:
                 raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
                                  'and drawing, and joins a game through the game\'s own lobby' % ', '.join(bad))
@@ -724,7 +724,7 @@ class Daemon(PlayOps):
                          'shows what the game made of them' % ', '.join(
                              'player %d %s' % (n + 1, name.get(b, 'team %d' % (b + 1))) for n, b in sorted(teams.items())))
         if self.online:
-            lines.append('online mode, Hybrid with Sees Through Shroud off: Steam on; at the menus and in the lobby every command '
+            lines.append('online mode, Hybrid with Matrix Vision off: Steam on; at the menus and in the lobby every command '
                          'works; in a match orders first, the mouse and keys when no order can do it (the user can switch modes in the '
                          'viewer). Join only a game the user names; after an order in a match each input waits '
                          'two turns (at most 2.5 s) before it reports')
@@ -1092,7 +1092,7 @@ class Daemon(PlayOps):
     def op_battle(self, setup, player='agent', recording=True, steam=True):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
         (battle.overrides checks every value against the game's lists), unpaused, with -automation, the agent
-        on the window's Agent options (setup['agent']; default Hybrid, shroud on). player 'you': the person's
+        on the window's Agent options (setup['agent']; default Hybrid, Matrix Vision on). player 'you': the person's
         own match (You play): no -automation, never unpaused, the Agent options do not apply."""
         import battle
         return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording, steam=steam)
@@ -1129,7 +1129,7 @@ class Daemon(PlayOps):
     @_lifecycle
     def op_quick_match(self, seed=None, player='agent', recording=True, steam=True):
         """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
-        a random map, size and rules (battle.quick_match), the agent on Hybrid, shroud on. seed: the roll
+        a random map, size and rules (battle.quick_match), the agent on Hybrid, Matrix Vision on. seed: the roll
         (the same roll gives the same match); without one a new roll. Restart replays the same roll."""
         import battle
         import random
@@ -1222,10 +1222,10 @@ class Daemon(PlayOps):
     EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
 
     def _events_sync(self, force=False):
-        """The agent's event hooks follow the switches: on while events may be used (Wire, Hybrid, or LMH with the shroud
-        on), off on LMH with it off (the agent detaches them and empties its ring). With the shroud off the agent keeps
-        only your events and what you see, and a switch to off drops what was kept with it on. No call to the game when nothing
-        changed; force: read your player again (events does, a new match may seat you elsewhere). -> the state."""
+        """The agent's event hooks follow the switches: on while events may be used (Wire, Hybrid, or LMH with Matrix
+        Vision on), off on LMH with it off (the agent detaches them and empties its ring). With Matrix Vision off the
+        agent keeps only your events and what you see, and a switch to off drops what was kept with it on. No call to
+        the game when nothing changed; force: read your player again (events does, a new match may seat you elsewhere). -> the state."""
         g = self.game
         rpc = getattr(g, 'rpc', None) if g is not None else None
         with self._ev_lock:
@@ -1377,9 +1377,9 @@ class Daemon(PlayOps):
     @staticmethod
     def _events_line(ev):
         if not ev['on']:
-            return 'events: hooks off (Play-by-LMH with the shroud off)'
-        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (shroud on)' if ev['keep_all'] else
-                                             'yours and what you see (shroud off)')
+            return 'events: hooks off (Play-by-LMH with Matrix Vision off)'
+        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (Matrix Vision on)' if ev['keep_all'] else
+                                             'yours and what you see (Matrix Vision off)')
         if ev['failed']:
             line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
         return line
@@ -2850,7 +2850,7 @@ class Daemon(PlayOps):
         lines = ['%d %s lines%s' % (len(evs), 'console' if console else 'debug-output',
                                     ', last %d:' % len(sel) if len(sel) < len(evs) else ':')]
         if hidden:
-            lines.append('  (%d line(s) hidden because Sees Through Shroud is off: it hides the game log, the command manager, script '
+            lines.append('  (%d line(s) hidden because Matrix Vision is off: it hides the game log, the command manager, script '
                          'output and any writer not classified)' % hidden)
         for e in sel:
             if e['type'] == 'detached':
@@ -2891,11 +2891,11 @@ class Daemon(PlayOps):
         t = self.types()
         name = self.sym.name_at(va).split('(')[0]
         if name not in sightlimits.D.CALL_METHODS:
-            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for the shroud off (only %s): a method may '
+            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for Matrix Vision off (only %s): a method may '
                                                            "read the computer's planning or the other players"
                                                    % (name, ', '.join(sorted(sightlimits.D.CALL_METHODS)))))
         if sig.conv != 'thiscall' or sig.static:
-            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; with the shroud off call a method '
+            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; with Matrix Vision off call a method '
                                                            'of your own record, this named by its path' % fn))
         this = str(given[0]).strip() if given else ''
         if not this or re.fullmatch(r'[-+]?(0[xX][0-9a-fA-F]+|\d+)', this):

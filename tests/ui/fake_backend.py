@@ -345,7 +345,7 @@ class World:
         self.players = None
         self.online = False
         self.play_mode = 'hybrid'    # the Play switch: 'wire', 'hybrid' or 'lmh'
-        self.sight = 'engine'        # Sees Through Shroud: 'engine' (on) or 'insight' (off)
+        self.sight = 'engine'        # Matrix Vision: 'engine' (on) or 'insight' (off)
         self.player = 'agent'        # who plays the running game: 'agent' or 'you' (You play)
         self.recording = True
         self.menu_start = False      # a Start the Game (Main Menu) start: Play locked on LMH until a battle
@@ -414,7 +414,7 @@ class World:
                  'age': 'Medieval', 'age_index': 2, 'score': 1810, 'defeated': False, 'shared': True}
         self._start_game(players=[me, other], mp=True)
         self.online = True
-        self.play_mode = 'hybrid'    # online starts: Hybrid with Sees Through Shroud off
+        self.play_mode = 'hybrid'    # online starts: Hybrid with Matrix Vision off
         self.sight = 'insight'
         self.last_start = False
         self._agent_running()
@@ -1226,9 +1226,9 @@ def engine_post(w, path, b):
             return 200, {'error': 'sight must be one of insight, engine'}
         if sight != w.sight:
             w.sight = sight
-            w._say('Turned Sees Through Shroud %s.' % ('off' if sight == 'insight' else 'on'), time.time(),
+            w._say('Turned Matrix Vision %s.' % ('off' if sight == 'insight' else 'on'), time.time(),
                    w.frame_now(), kind='sight', live=True)
-        return 200, {'sight': sight, 'name': 'Sees Through Shroud ' + ('off' if sight == 'insight' else 'on')}
+        return 200, {'sight': sight, 'name': 'Matrix Vision ' + ('off' if sight == 'insight' else 'on')}
     if path == '/api/revived':
         on, action, bye = b.get('on'), b.get('action'), b.get('goodbye', '')
         if not isinstance(on, bool) or action not in ('write', 'restart') or not isinstance(bye, (str, type(None))):
@@ -1307,7 +1307,7 @@ def engine_post(w, path, b):
             return 200, {'error': 'nothing to restart: this engine has not started a game yet'}
         if which == 'battle' and not isinstance(b.get('setup'), dict):
             return 200, {'error': 'the request must carry a setup'}
-        # the switches each start sets (engine: battle.overrides' agent, default Hybrid, Sees Through Shroud on)
+        # the switches each start sets (engine: battle.overrides' agent, default Hybrid, Matrix Vision on)
         agent = {'play': 'hybrid', 'sight': 'engine'}
         if which == 'battle':
             agent.update(b['setup'].get('agent') or {})

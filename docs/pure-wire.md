@@ -1,4 +1,4 @@
-# Pure Wire and Hybrid: three Play positions and Sees Through Shroud
+# Pure Wire and Hybrid: three Play positions and Matrix Vision
 
 Design, 2026-12-09. Status: built 2026-12-09 (engine, app and viewer; "As built" at the end). Applies to
 RoN-RV-Debugger (`devtools/rondbg/`, `ui/`). Engine facts behind it: `docs/research/wire-units.md`,
@@ -16,14 +16,14 @@ and diplomacy".
 
 1. **Play has three positions** (`rules.PLAY_MODES`): Play-by-Wire (`wire`), Hybrid (`hybrid`), Play-by-LMH
    (`lmh`). Decisions row 30.
-2. **Sight is one toggle, "Sees Through Shroud"** (the user's name). On (`engine`) = the agent may know everything
+2. **Sight is one toggle, "Matrix Vision"** (the user's name). On (`engine`) = the agent may know everything
    the engine knows; off (`insight`) = only what the player's side could see. It works with every Play position,
    Hybrid included (the user chose that over leaving it out of Hybrid). Row 31.
-3. **Defaults:** every start is Hybrid; single player with the shroud toggle on, online with it off. Row 32.
+3. **Defaults:** every start is Hybrid; single player with Matrix Vision on, online with it off. Row 32.
 4. **Pure Wire first, then Hybrid:** battle diplomacy and tribute, the unit and building commands Wire lacked,
    pressing a window's button without a click, and the whole Conquer the World map. Left out (our call): game speed
    (the person's), resign and quit (`stop` covers them), cheats, control-group hotkeys. Row 33.
-5. **The online guard** (row 34): only turning Sees Through Shroud on in an online game takes a second click
+5. **The online guard** (row 34): only turning Matrix Vision on in an online game takes a second click
    within 4 s after a warning. Play changes at once everywhere: no position gives the agent more than Hybrid, where
    online games start. The old rule (LMH online, a second click to leave it) is gone.
 
@@ -32,10 +32,10 @@ and diplomacy".
 | Position | During a match the agent acts by | Refused during a match |
 |---|---|---|
 | Play-by-Wire | engine routes: `order`, `order use`, `army`, engine button presses (`modal --press`), `camera`, `pause`/`step`/`resume`, `chat` (the game's chat command) | the mouse and keys (`move`, `click`, `drag`, `wheel`, `key`, `type`, `input_test`), and a `modal --press` on a control the engine cannot press |
-| Hybrid | everything Wire has, plus the mouse and keys when no order or engine press can do it, or an order's reply says the game did nothing | nothing more than the shroud toggle refuses |
+| Hybrid | everything Wire has, plus the mouse and keys when no order or engine press can do it, or an order's reply says the game did nothing | nothing more than Matrix Vision refuses |
 | Play-by-LMH | the screen, mouse and keys: `look`, `panel`, `modal`, `keys`, `click`, `drag`, `key`, `type` (`modal --press` clicks) | orders, `camera` and the clock (the minimap, arrow keys and pause hotkey do those) |
 
-- **Sees Through Shroud off** limits what the agent may read, in every position: `state`, `units`, `seen`, `tile`,
+- **Matrix Vision off** limits what the agent may read, in every position: `state`, `units`, `seen`, `tile`,
   `events`, `can`, `options`, `sites`, `cities` answer only what the player could see; the raw engine tools and
   script orders run within the limits of `docs/wire-play.md`. On Play-by-LMH with the toggle off the agent has the
   screen only.
@@ -43,9 +43,9 @@ and diplomacy".
   (no input in a multiplayer game unless started `--online`) apply on top in every combination. A Main Menu start
   keeps Play on LMH until a battle starts (`docs/you-play.md`).
 - **Only the person switches**, in the app's toolbar or the New battle window. The agent reads the pair in `status`
-  ("play: Hybrid, Sees Through Shroud on") and in each refusal, which names the switch that refused and what the
+  ("play: Hybrid, Matrix Vision on") and in each refusal, which names the switch that refused and what the
   person could change.
-- A match found to be multiplayer moves the toggle to off ("This match is multiplayer: Sees Through Shroud moved
+- A match found to be multiplayer moves the toggle to off ("This match is multiplayer: Matrix Vision moved
   to off.").
 
 ### Hybrid's fallbacks
@@ -59,7 +59,7 @@ orders by itself. An engine button press is not "by hand"; a `modal --press` tha
 
 `rules.MODE_TABLE`, one row per group of ops; cells in the order Wire+off, Wire+on, Hybrid+off, Hybrid+on,
 LMH+off, LMH+on. `run` runs; `filtered` runs with its answer limited to what the player could see; `limited` runs
-within the shroud-off limits; `refused` is refused with one line naming the switch (`rules.refusal`).
+within the limits for Matrix Vision off; `refused` is refused with one line naming the switch (`rules.refusal`).
 
 | Ops | Wire off | Wire on | Hybrid off | Hybrid on | LMH off | LMH on |
 |---|---|---|---|---|---|---|
@@ -78,19 +78,19 @@ with the toggle off and runs with it on (fail closed). `tests/test_modes.py` hol
 
 ## In the window
 
-- **Toolbar:** "Play" with a three-way segmented control (Wire | Hybrid | LMH), then the "Sees Through Shroud"
+- **Toolbar:** "Play" with a three-way segmented control (Wire | Hybrid | LMH), then the "Matrix Vision"
   switch (on = verdigris, knob right). On in an online game it shows honey; the first click toward on in an online
   game arms it (honey outline) and says why; a second click within 4 s turns it on.
 - **What the pair means** (`rules.CAPTIONS`, shown in the switches' tooltips, the message after a change and the
   New battle window; `tests/test_ui_captions.py` keeps `ui/js/view.js` in step):
 
-| | Sees Through Shroud off | on |
+| | Matrix Vision off | on |
 |---|---|---|
 | Play-by-Wire | Gives orders only; knows only what you can see | Gives orders only; sees everything |
 | Hybrid | Gives orders, uses the mouse when it must; knows only what you can see | Gives orders, uses the mouse when it must; sees everything |
 | Play-by-LMH | Plays by mouse and keys; knows only the screen | Plays by mouse and keys; may read the whole engine |
 
-- **New battle window, Agent group:** Play (Wire | Hybrid | LMH, Hybrid preselected) and Sees Through Shroud
+- **New battle window, Agent group:** Play (Wire | Hybrid | LMH, Hybrid preselected) and Matrix Vision
   (On | Off, On preselected), with the caption below.
 - **rondbg's browser viewer** has the three-way Play only (`viewer/view.js`).
 - Routes and values are unchanged: `/api/playmode {mode}` takes `wire`, `hybrid`, `lmh`; `/api/knowledge {sight}`

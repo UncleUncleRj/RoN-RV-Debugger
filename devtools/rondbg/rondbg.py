@@ -198,8 +198,8 @@ def build_parser():
                    'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too: with the shroud off only "
-                   'those your player sees now; with the shroud on all, the unseen under a line marked [engine]')
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: with Matrix Vision off only "
+                   'those your player sees now; with Matrix Vision on all, the unseen under a line marked [engine]')
     a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
     a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
     a.add_argument('name', nargs='?')
@@ -213,8 +213,8 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
-    a = sub.add_parser('seen', help="the other players' units and buildings in text: with the shroud off only those "
-                       'your player sees now; with the shroud on all, marked [engine]')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: with Matrix Vision off only those "
+                       'your player sees now; with Matrix Vision on all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
@@ -257,7 +257,7 @@ def build_parser():
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
-    a.add_argument('--who', type=int, help="another player's units, by script (Wire or Hybrid with Sees Through Shroud on, single player)")
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire or Hybrid with Matrix Vision on, single player)")
     a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
     a.add_argument('--idle', action='store_true', help='only units with no order')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
@@ -273,7 +273,7 @@ def build_parser():
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
     a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
-                                      'ids, tile); shroud off: yours and what you saw; shroud on: all, marked [engine]')
+                                      'ids, tile); Matrix Vision off: yours and what you saw; Matrix Vision on: all, marked [engine]')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
     a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')

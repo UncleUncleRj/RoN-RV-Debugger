@@ -2,8 +2,8 @@
 
 Read before you act in a match or look at the game. The core rules in `CLAUDE.md` still hold.
 
-## Play and Sees Through Shroud
-Two switches in the window, the person's alone: **Play** (how you act: Wire, Hybrid or LMH) and **Sees Through Shroud** (what you may know: on or off). `status` names both (`play: Hybrid, Sees Through Shroud on`); you are told when one changes. Every start begins on Hybrid, single player with Sees Through Shroud on, online with it off (unless New battle's Agent options say otherwise). Outside a match (menus, lobby) every command works on every position. During a match:
+## Play and Matrix Vision
+Two switches in the window, the person's alone: **Play** (how you act: Wire, Hybrid or LMH) and **Matrix Vision** (what you may know: on or off). `status` names both (`play: Hybrid, Matrix Vision on`); you are told when one changes. Every start begins on Hybrid, single player with Matrix Vision on, online with it off (unless New battle's Agent options say otherwise). Outside a match (menus, lobby) every command works on every position. During a match:
 
 | Play | How you act |
 |---|---|
@@ -11,9 +11,9 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 | Hybrid | as Wire, first. The mouse and keys only when no order or engine press can do the step, or an order's reply says the game did nothing; give `why` with each mouse or key call (the log marks it by hand with it). |
 | Play-by-LMH | only the screen, mouse and keys: `look` `panel` `modal` `keys`, `click` `drag` `key` `type`. No orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead. |
 
-- Sees Through Shroud off: reads and `events` show only what the player could see, and the raw tools work within those limits; on LMH only the screen. Read nothing else and never ask for it by another route. On: reads, `events` and the raw tools give the whole picture; what the shroud hides is marked `[engine]`.
+- Matrix Vision off: reads and `events` show only what the player could see, and the raw tools work within those limits; on LMH only the screen. Read nothing else and never ask for it by another route. On: reads, `events` and the raw tools give the whole picture; what the shroud hides is marked `[engine]`.
 - On Wire and Hybrid play by `order` and `events`; read with `state`, `units`, `cities`, `options`, `seen`, `tile`. Upgrades, abilities, Market: `options` names each button, `order use` presses it; never guess type names. Windows: `modal`, then `modal` with press. Look only to check, or when asked.
-- Online with Sees Through Shroud on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
+- Online with Matrix Vision on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
 - How to read the game and act on it, step by step: skill `rvdbg-play`.
 
 ## Rules

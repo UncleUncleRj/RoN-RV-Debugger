@@ -3,7 +3,7 @@
 Design, 2026-12-01 (switches reworked 2026-12-02). Status: approved by the user 2026-12-02 and built.
 Changed 2026-12-09 (user): Play-by-Wire became engine routes only (no mouse or keys during a match), so
 Play got a third position, Hybrid, for the steps no order can do yet; Sight became one on/off switch,
-Sees Through Shroud; every start is on Hybrid.
+Matrix Vision; every start is on Hybrid.
 Applies to RoN-RV-Debugger only (its `devtools/rondbg/`, `ui/`, `agent/`); rondbg is no longer developed
 and is not changed.
 
@@ -16,7 +16,7 @@ The app's play modes are to be real ways of playing, not "every command" vs. "a 
   back from the engine's hooks, with little looking (user: "shouldn't involve much looking").
 - **Hybrid** plays by orders first and uses the mouse and keys only where no order can do the step.
 
-A second switch, **Sees Through Shroud**, decides how much the engine tells the agent: off, only what the
+A second switch, **Matrix Vision**, decides how much the engine tells the agent: off, only what the
 player could see in the game; on, everything the engine knows (user: "a switch that enables the engine to
 give more data to the agent").
 
@@ -31,12 +31,12 @@ change the game only on this machine, and nothing limits what the agent may read
    click ends in, so an order is a real player command: it travels online like a click, it is in the
    replay, and it can do nothing a player cannot.
 2. **Two switches in the toolbar, both the person's alone:** Play (`Wire | Hybrid | LMH`, 2026-12-09) and
-   Sees Through Shroud (on | off). What each combination does is in "The two switches" below.
-3. **With Sees Through Shroud off, the agent knows only what the player could see in the game**: its own
+   Matrix Vision (on | off). What each combination does is in "The two switches" below.
+3. **With Matrix Vision off, the agent knows only what the player could see in the game**: its own
    side whole; other players only as the game shares them (the shared fields of the Players strip,
    `play.shared_view`); other players' units and buildings only while the player's side sees them (fog of
    war). **On, the engine gives the agent more:** the whole picture, through the same tools.
-4. **Where Sees Through Shroud starts depends on the kind of game:** on in single player, off in
+4. **Where Matrix Vision starts depends on the kind of game:** on in single player, off in
    multiplayer.
 5. **The window's Players strip keeps showing what it shows now**: it is the person's, not the agent's.
 6. **The switches are designed with the frontend-design skill.**
@@ -60,7 +60,7 @@ change the game only on this machine, and nothing limits what the agent may read
 ## Anti-goals (a failure even if it works)
 
 - An order that changes the game outside the command stream (desync online, altered run, cheating).
-- Sees Through Shroud off leaking what the player could not see (a unit in the fog, another player's treasury) through
+- Matrix Vision off leaking what the player could not see (a unit in the fog, another player's treasury) through
   any route: order replies and refusals, events, `units`, `state`, `tile`, error messages.
 - Changing the person's selection, camera or interface mode to issue an order (they watch the game).
 
@@ -85,7 +85,7 @@ The switches answer two separate questions, so every combination means something
   (`hybrid`): everything Wire has, plus the mouse and keys when no order or engine press can do the step,
   or an order's reply says the game did nothing. Play-by-LMH (`lmh`): by the screen, mouse and hotkeys,
   as a person; no orders.
-- **Sees Through Shroud: what the agent may know.** Off (`insight`): what the player could see in the
+- **Matrix Vision: what the agent may know.** Off (`insight`): what the player could see in the
   game. On (`engine`): everything the engine knows. It works with every Play position.
 
 ### The six combinations
@@ -93,7 +93,7 @@ The switches answer two separate questions, so every combination means something
 The window's caption for each pair (`rules.CAPTIONS`) is in its tooltips, in its message after a change
 and in the New battle window.
 
-| | **Sees Through Shroud off** | **Sees Through Shroud on** |
+| | **Matrix Vision off** | **Matrix Vision on** |
 |---|---|---|
 | **Play-by-Wire** | "Gives orders only; knows only what you can see". **A bot playing fair.** Orders and engine presses; events and reads as text, limited to what the player could see. The raw engine tools and the script orders work, limited the same way (below). Looking allowed, seldom needed. | "Gives orders only; sees everything". **A bot with the engine open.** Orders; events and reads give the whole picture, marked as engine knowledge; the raw engine tools and the script orders work. For debugging and testing. |
 | **Hybrid** | "Gives orders, uses the mouse when it must; knows only what you can see". As Wire off, plus the mouse and keys where no order can do it, each step with a reason. | "Gives orders, uses the mouse when it must; sees everything". As Wire on, plus the mouse and keys where no order can do it, each step with a reason. |
@@ -101,9 +101,9 @@ and in the New battle window.
 
 ### Tool by tool, during a match
 
-Y = works, Filtered = works, limited to what the player could see, Limited = works within the shroud-off
+Y = works, Filtered = works, limited to what the player could see, Limited = works within the Matrix Vision off
 limits below, Whole = works, whole picture marked as engine knowledge, – = refused with a one-line reason
-naming the switch that refuses it. "Off" and "on" are Sees Through Shroud.
+naming the switch that refuses it. "Off" and "on" are Matrix Vision.
 
 | Tools | Wire, off | Wire, on | Hybrid, off | Hybrid, on | LMH, off | LMH, on |
 |---|---|---|---|---|---|---|
@@ -136,30 +136,30 @@ Rules around the table:
   multiplayer game (they run on one machine and desync the others). Wire orders work in multiplayer,
   since they are player commands.
 - **Where the switches start** (user, 2026-12-09): every start (solo battle, CtW, New battle, Random
-  Quick Match, online) is on **Hybrid**; single player with Sees Through Shroud **on**, online with it
+  Quick Match, online) is on **Hybrid**; single player with Matrix Vision **on**, online with it
   **off**, unless the New battle window's Agent options say otherwise. A match found to be multiplayer
-  moves Sees Through Shroud to off, and the agent is told ("This match is multiplayer: Sees Through Shroud
+  moves Matrix Vision to off, and the agent is told ("This match is multiplayer: Matrix Vision
   moved to off."). A Main Menu start is the exception for Play (below).
-- **Online, only turning Sees Through Shroud on** takes a second click within 4 s after a warning, and
+- **Online, only turning Matrix Vision on** takes a second click within 4 s after a warning, and
   the switch shows honey while it is on in an online game. Play changes at once in every game: no
   position gives the agent more than Hybrid, where online games start.
 - **A change takes effect at once.** The agent gets a message naming the new combination and what it now
-  may and may not use; `status` names both switches (`play: Hybrid, Sees Through Shroud on`).
+  may and may not use; `status` names both switches (`play: Hybrid, Matrix Vision on`).
 - **Looking on Wire and Hybrid** is allowed but not the way to play: the agent's instructions
   (`agent/CLAUDE.md`, `ronplay.md`, the play skill, the ron-player agent) say to play by orders and events
   and look only to check something or when the person asks.
-- Event hooks run only while `events` may be used (Wire, Hybrid, or LMH with Sees Through Shroud on);
+- Event hooks run only while `events` may be used (Wire, Hybrid, or LMH with Matrix Vision on);
   on LMH with it off they are off.
-- LMH with Sees Through Shroud off stays the screen only: no raw tools, limited or not (they are not a
+- LMH with Matrix Vision off stays the screen only: no raw tools, limited or not (they are not a
   person's). **Our call.**
 
-### The raw tools with Sees Through Shroud off (user, 2026-12-02: "should work in sight mode as well, but should be limited")
+### The raw tools with Matrix Vision off (user, 2026-12-02: "should work in sight mode as well, but should be limited")
 
-The principle: **Sees Through Shroud off limits what the agent learns, not what it may do.** Changing the game still
+The principle: **Matrix Vision off limits what the agent learns, not what it may do.** Changing the game still
 needs `allow_sim` / `allow_write` as today and marks the run altered, and the multiplayer refusals apply
 on top. What goes into each tool and what comes out of it must stay within what the player could see:
 
-| Tool | Limit with Sees Through Shroud off |
+| Tool | Limit with Matrix Vision off |
 |---|---|
 | `eval` (the game's script functions) | Each call is checked before it runs. Player arguments: the agent's own player, or another player only in functions that return what the game shares (age, score, name, nation, team, defeated). Unit and building ids: own, or seen now. Tiles: explored. Functions that reveal the map (`set_explored` and the like) are refused. |
 | Script orders (`army --who`, `explore`) | Own units only; ordering another seat is refused. |
@@ -171,13 +171,13 @@ on top. What goes into each tool and what comes out of it must stay within what 
 
 The classification (which script functions return shared facts or reveal the map, which named paths are
 the player's own side, which log lines are the AI's) is a table in `devtools/rondbg/`, built from the Atlas's
-script-function reference and `rise.pdb` names; anything not classified is refused with the shroud off, not let
+script-function reference and `rise.pdb` names; anything not classified is refused with Matrix Vision off, not let
 through.
 
 ### In the window
 
 - Play is a three-way control in the toolbar (`Wire | Hybrid | LMH`), route `POST /api/playmode {mode}`;
-  Sees Through Shroud is an on/off switch beside it, route `POST /api/knowledge {sight}` (`engine` on,
+  Matrix Vision is an on/off switch beside it, route `POST /api/knowledge {sight}` (`engine` on,
   `insight` off). Both are the person's only. The pair's caption is in the tooltip of every part of
   both. Look, wording, the warning, and the Guide overlay entry are made with the frontend-design skill.
   rondbg's browser viewer has the three-way Play only.
@@ -187,7 +187,7 @@ through.
 ### New battle: the Agent options
 
 The New battle window gets an **Agent** group with two choices for that battle: **Play** (Wire, Hybrid
-or LMH) and **Sees Through Shroud** (On or Off), with Hybrid and On preselected, and the pair's caption
+or LMH) and **Matrix Vision** (On or Off), with Hybrid and On preselected, and the pair's caption
 below. The battle starts with the switches set that way; the toolbar switches still change them during the match. Restart game keeps them as they are
 when it is pressed (a switch flipped during the match stays flipped), and the agent's message names
 them. Made with the
@@ -197,7 +197,7 @@ frontend-design skill, in the window's existing style.
 
 The game opens at its main menu and the agent plays the menus by look, mouse and hotkeys, so the Play
 switch is locked on Play-by-LMH until a battle starts (`Daemon.play_locked`). Then it unlocks and stays on
-LMH until the person flips it; back at the menus it locks again. Sees Through Shroud follows the
+LMH until the person flips it; back at the menus it locks again. Matrix Vision follows the
 single-player default (on).
 With You under Who plays, the game opens at its main menu in its own window and is the person's.
 
@@ -214,7 +214,7 @@ starts at once.
   resources, victory conditions and the rest), leaving out choices that make the match pointless or end
   it at once: an ending age at or below the starting age, the shortest time limits, Scenario rules and
   Saved Game (`battle.NOT_OFFERED`). **Our call** for the exact exclusions.
-- **Agent:** Hybrid, Sees Through Shroud on.
+- **Agent:** Hybrid, Matrix Vision on.
 - The toolbar's kind-of-game line names what was rolled (map, size, players, teams), and Restart game
   replays the same roll (settings, nations, teams and map seed pinned, as Restart does today).
 - It goes through the same start path as New battle (`battle.overrides`), so the checks there apply.
@@ -239,7 +239,7 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
 
 - Units and buildings are named by the ids `units` prints; unit types and techs by their game names.
 - An order a player could not give is refused before it is sent, with the reason in one line: not our
-  object, a target we do not see (with the shroud off), an unknown type, a site where the building cannot stand
+  object, a target we do not see (with Matrix Vision off), an unknown type, a site where the building cannot stand
   (`tile --build`'s verdict, `BuildTypeData::blocked_site`), a city at the city limit
   (`LeaderData::at_city_limit`, which `Options::picked_spot` asks for a city type other than the Forbidden City), too few
   resources (the line gives the cost, `TypeData::get_cost` as `can_pay_cost` asks it, and the stock), a tech
@@ -255,7 +255,7 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
 - Orders do not touch the person's selection, camera or interface mode.
 - `army` stays as a short form of `order` for the agent's own military (move, attack-to, patrol).
   `army --who N` (another seat's units) and `explore` (no command code) remain script functions: single
-  player only, and they mark the run altered as today; with Sees Through Shroud off own units only
+  player only, and they mark the run altered as today; with Matrix Vision off own units only
   (explore with your own units, another seat refused), as the table above says. **Our call.**
 
 ## Information
@@ -264,14 +264,14 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
 `events [--wait S]` (like `inbox --wait`; one line each, with frame, ids, tile): under attack (own unit or
 building, `Object::take_damage`), unit trained, building finished, research done, age reached, citizen
 idle, unit lost, building lost, enemy spotted, city captured or lost, resources low or at the cap. With
-Sees Through Shroud off only the player's own events and what it sees of others pass; on, also what
+Matrix Vision off only the player's own events and what it sees of others pass; on, also what
 happens to other players. Which functions to hook is found by RE (`ron-re`, the Atlas first); each finding goes on the
 Atlas.
 
 **Reads, pulled.** `state`, `units`, `tile`, the Players data and a new `seen` (other players' objects,
 with tiles) pass through one sight filter:
 
-- With Sees Through Shroud off:
+- With Matrix Vision off:
   - own side: everything;
   - other players, allies included: the shared fields only (allies' units and buildings come through the
     sight test, which already includes shared vision: the `ally_mask` the `is_seen` tests read, Atlas
@@ -297,7 +297,7 @@ with tiles) pass through one sight filter:
 - Random Quick Match starts a match from the menu with a different roll each time and Restart replays it;
   the New battle Agent options start a battle on the chosen switches.
 
-- A solo match against the computer played start to end on Wire with Sees Through Shroud off (the
+- A solo match against the computer played start to end on Wire with Matrix Vision off (the
   switches set by hand), with no `look` needed for the economy and army, and the run not marked altered
   by orders.
 - Each cell of the tool table checked by tests (`devtools/rondbg/tests`), and the combinations tried once live.
@@ -310,16 +310,16 @@ with tiles) pass through one sight filter:
 |---|---|
 | Wire: the agent sends orders to the engine | the `order` tool and `army` on player commands (Orders) |
 | Wire: information from the engine's hooks, not looking | `events` and the reads (Information); the agent's instructions |
-| LMH: look, mouse, hotkeys, the human way | LMH acts only by mouse and hotkeys; with Sees Through Shroud off it knows only the screen |
+| LMH: look, mouse, hotkeys, the human way | LMH acts only by mouse and hotkeys; with Matrix Vision off it knows only the screen |
 | Orders by approach 1, the game's own player commands | Orders; approaches 2 and 3 not built |
-| Limit what the agent knows to what a player could see, when the switch says so | the sight filter and refusals, with Sees Through Shroud off only |
+| Limit what the agent knows to what a player could see, when the switch says so | the sight filter and refusals, with Matrix Vision off only |
 | The interface sees what is shared today (the player slots) | the Players strip unchanged; the agent gets the same shared fields of other players |
-| A toolbar switch that makes the engine give the agent more data | Sees Through Shroud: on, every read and event gives the whole picture, the raw tools work; person only, agent told |
+| A toolbar switch that makes the engine give the agent more data | Matrix Vision: on, every read and event gives the whole picture, the raw tools work; person only, agent told |
 | The switch made with frontend-design | the skill is used for both switches' look, wording, warning and Guide entry |
-| Where the shroud switch starts depends on single player or multiplayer | on for single player, off for multiplayer |
+| Where the Matrix Vision switch starts depends on single player or multiplayer | on for single player, off for multiplayer |
 | Exactly what the Play and Sight switches do together | "The two switches": the six combinations and the tool table |
-| Raw engine tools and script orders work on In sight too, but limited | "The raw tools with Sees Through Shroud off" |
-| Wire is engine routes only; Hybrid for what no order can do yet; Sight renamed Sees Through Shroud (2026-12-09) | "The two switches"; every start on Hybrid |
+| Raw engine tools and script orders work on In sight too, but limited | "The raw tools with Matrix Vision off" |
+| Wire is engine routes only; Hybrid for what no order can do yet; Sight renamed Matrix Vision (2026-12-09) | "The two switches"; every start on Hybrid |
 | Agent play and sight options in the new game setup window | New battle: the Agent options |
 | Random Quick Match: random map, size, 2 to 8 players, fixed teams, random settings | Random Quick Match |
 | All of it in the app, not rondbg | `devtools/rondbg/`, `ui/`, `agent/` only |

@@ -2,9 +2,9 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
-## Play's three positions and Sees Through Shroud (2026-12-09, `docs/wire-play.md`)
+## Play's three positions and Matrix Vision (2026-12-09, `docs/wire-play.md`)
 
-Play is Wire, Hybrid or LMH, and Sight became the on/off switch Sees Through Shroud (user decisions,
+Play is Wire, Hybrid or LMH, and Sight became the on/off switch Matrix Vision (user decisions,
 2026-12-09). Built and covered by the engine and UI tests; not tried live (the user tries new UI features and
 reports). Still being built:
 - **New Wire orders** for unit commands, battle diplomacy and the Conquer the World map
@@ -124,8 +124,8 @@ Known limits:
   `call` closed the fullscreen game about half a second after its box appeared, with no crash report;
   cause not found. Level-1 reports from the game were logged as warnings.
 - Not seen live: Start the Game (Main Menu) for either player; a multiplayer match in a You run; the
-  game-window rule against false freezes (added after a CtW battle logged one); the Play and Sees Through
-  Shroud switches disabled during a You game (UI tests only).
+  game-window rule against false freezes (added after a CtW battle logged one); the Play and Matrix Vision
+  switches disabled during a You game (UI tests only).
 - The agent's rule for reading run folders covers the default home only, not a `--home` run.
 - At 3840x2160 a trigger writes about 11 MB (20 ring frames of ~560 KB plus the shot), so the 500 MB cap
   is reached after about 45 triggers.
@@ -189,14 +189,14 @@ Deferred minors from the 0.3.0 review:
 ## Wire play and Sight (0.2.0)
 
 Not yet seen live:
-- **The acceptance match was not played to a win.** Run 2026-12-02-012 played 33 game minutes on Wire with Sight In sight (Sees Through Shroud off today) by orders and events alone, but the match did not end: its Custom rules had no time-limit victory, and the scripted decision loop stayed in the Ancient Age.
+- **The acceptance match was not played to a win.** Run 2026-12-02-012 played 33 game minutes on Wire with Sight In sight (Matrix Vision off today) by orders and events alone, but the match did not end: its Custom rules had no time-limit victory, and the scripted decision loop stayed in the Ancient Age.
 - **City captured or lost events** (`Cities::capture_city`, its argument order from its messages only). They also carry no tile or name yet (the `Cities` list layout was not read).
 - **Resources at the cap** (the leader block's `^ 0x8932` flag decoding). Resources low was seen.
 - **The research/grant split.** `Leader::gain_tech` is "research done" only when called from `Build::finished` or `Build::queue_up` (`events.RESEARCH_SITES`, return addresses from the disassembly); everything else is "techs granted". Static only. The addresses are the stock exe's: a patched exe (CBP) may differ.
 - **An attack order on an enemy at war** (command 0x04), and **repair** (sent as swarm-around with order 13, as the interface does). Attack on a player at peace is refused, as the interface refuses it.
 - **`can`'s cost per call:** about 600 `can_make` calls per building in one job on the game thread, unmeasured. There is no cap on the ids per call.
 - **Orders arriving on another machine** online, with no desync: needs a second player.
-- **An enemy at the edge of sight** walking in and out of `seen` with Sees Through Shroud off, compared with the picture.
+- **An enemy at the edge of sight** walking in and out of `seen` with Matrix Vision off, compared with the picture.
 
 Fixed from the logs of match 2026-12-02-003 (not yet seen live): the city-limit check, the cost and stock on
 a "too few resources" refusal, the population line in `state`, dead ids left out of an order, the before/after
@@ -209,12 +209,12 @@ Known gaps and bugs:
 - **Explore is a script order** (`unit_explore_order`, the run marked altered); the Scout's own auto-explore
   (`Options::do_auto_explore`) has no player-command path here yet.
 - **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).
-- **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity with Sees Through Shroud off.** The spec's table allows these ops with it off, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
-- **Fogged enemy buildings are hidden with Sees Through Shroud off.** The game draws a building seen once in its last known state; with the shroud off the agent sees another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
+- **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity with Matrix Vision off.** The spec's table allows these ops with it off, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
+- **Fogged enemy buildings are hidden with Matrix Vision off.** The game draws a building seen once in its last known state; with Matrix Vision off the agent sees another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
 - Fixed 2026-12-09: **`ronplay.md` was seeded, not owned**, so an existing workspace never got the new `## wire` section. It is merged now (design section 8).
 - **No `rvdbg quick` CLI command**: Random Quick Match is reachable from MCP (`quick_match`) and the window only.
-- With Sees Through Shroud off, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
-- With Sees Through Shroud off, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
+- With Matrix Vision off, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
+- With Matrix Vision off, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.
 - **Re-probe: `damage_object` made no events in one live test though it calls `take_damage`** (`ScenarioFuncSet::damage_object` calls vtable +0x16C at `0x009F5C94`, `Object::take_damage` in all 13 vtables; the live "0 calls" was run 2026-12-02-009).
 - With the unit-ceiling plugin (ids past 32767, or past 2000 units) the events' fixed per-player arrays and the units/buildings split by id are wrong, as in `units.py`.
 
@@ -222,7 +222,7 @@ Deferred minors (from the reviews):
 - `rules._ROWS` has an `explore` row that names no op (explore is an `army` argument; `mode_rule` handles it).
 - `mode_of` asks the game's status once per agent request, in every mode.
 - `window` is in the Always row, so on LMH the agent may bring the game window forward or minimise it.
-- After a single-player start reaches a multiplayer match, the window shows Sees Through Shroud on until the agent's next request moves it to off.
+- After a single-player start reaches a multiplayer match, the window shows Matrix Vision on until the agent's next request moves it to off.
 - `op_start` sets `online` before it validates the Agent options.
 - The toolbar's Random Quick Match label can stay on a later Quick Battle started from the game's menus.
 - `orders`: `order_type_index` duplicates a name resolver; `gather_max` is read as a signed byte; `orderSizeVerdict` can be ambiguous online when 2n is near the command length; `--ids` before `x y` needs `--`; `takes()` swallows read errors; the outcome check matches the substring ": nothing"; an unreadable `is_enemy` reads "not at war".
