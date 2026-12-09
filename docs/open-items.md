@@ -15,6 +15,12 @@ Built and covered by the engine and UI tests; not tried live (the user tries new
 - **The loader's scripts** after a flip (the launcher swap in `patriots.exe`, a console for a moment) under the
   debugger's own start, which runs `riseofnations.exe` directly.
 - **Known, left alone:** Apply in the game's own Plugins panel after Apply & Wait overwrites our change.
+- **A UI check flaked once** (2026-12-09, `build.ps1 -Test` after merging main into `claude/ui-pill`): in `playing`,
+  "RoN: Revived switch with a game" timed out waiting for `POST /api/revived (Apply & Wait)` (6 s), and the next
+  check, "after Restart engine a new #1 starts unread", timed out on `POST /api/say`, probably from the first. The
+  same code passed 106/106 just before and right after. Ruled out: a missed click (`click` calls the element's
+  `click()`), a busy fake backend (`ThreadingHTTPServer`), disabled popup buttons (only during an apply). Not ruled
+  out: machine load or the page's request timing. If it comes back, log the page's requests around the click.
 
 ## Debug sessions (0.5.0, 2026-12-08)
 

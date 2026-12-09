@@ -360,6 +360,9 @@ const CHECKS = {
   'ready': [
     ['RoN: Revived switch: no game, a flip saves at once; locked and hidden states', async (p, out) => {
       await p.waitFor(visible('#revived'), 'the RoN: Revived switch shown');
+      expect(await p.eval("document.querySelector('#mods').contains(document.querySelector('#revived'))"),
+        'the switch lives with the plugins pill, in the status row');
+      expect(await p.vis('#revived .rv-name') === 'visible', 'no game, no pill: the switch names itself');
       expect(await p.eval("document.querySelector('#rvSwitch').getAttribute('aria-checked')") === 'true', 'on at first');
       await p.click('#rvSwitch');
       const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived');
@@ -783,6 +786,18 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card opens');
       expect(!(await p.eval("document.querySelector('#dbgSevereBox').dataset.new")), 'looked at: no longer new');
       expect((await p.text('#dbgLastText')) === '11:02 error: Pathing: no route for unit 412', 'the last severe problem');
+      // the problems the count counts: the latest five lines, newest last, the rest named by count
+      expect(await p.vis('#dbgRecent') === 'visible', 'the problem lines listed');
+      expect(await p.eval("document.querySelectorAll('#dbgList li').length") === 5, 'five lines');
+      const lastLine = (await p.text('#dbgList li:last-child .dbg-line')).replace(/\s+/g, ' ').trim();
+      expect((await p.text('#dbgList li:last-child .dbg-at')) === '11:30' &&
+        lastLine === 'Game warning Safe to Ignore: PROBABLY a warning', 'newest last (got "' + lastLine + '")');
+      expect((await p.text('#dbgList li:nth-child(2) .dbg-rep')) === '×3', 'a repeat counted on its line');
+      expect((await p.text('#dbgMore')) === '5 earlier problems are in timeline.txt in the session folder.',
+        'the rest by count (got "' + await p.text('#dbgMore') + '")');
+      expect(await p.vis('#dbgNone') === 'hidden', 'a severe problem: no "none severe" line');
+      await sleep(250);   // past the card's opening fade
+      await p.shot(join(out, 'playing-1600-debug-problems.png'));
       expect(await p.vis('#dbgMark') === 'visible', 'Severe mark in the agent\'s game');
       await sleep(250);   // past the card's opening fade
       await p.shot(join(out, 'playing-1600-debug.png'));
@@ -925,6 +940,7 @@ const CHECKS = {
       expect(c.body.on === false && c.body.action === 'write', 'Apply & Wait writes (got ' + JSON.stringify(c.body) + ')');
       await p.waitFor("!document.querySelector('#rvDlg').open", 'the popup closes');
       await p.waitFor("document.querySelector('#revived').dataset.pending === '1'", 'the next-start ring shown');
+      expect(await p.vis('#revived .rv-name') === 'visible', 'the name shows beside the Modded Game pill');
       expect((await p.eval("document.querySelector('#revived').title")).includes('keeps that until it restarts'),
         'the tooltip says the change waits for the next start');
       expect((await p.text('#shotmsg')).includes('keeps going'), 'the message says the game keeps going');
@@ -976,6 +992,16 @@ const CHECKS = {
   'online': [
     ['RoN: Revived switch online: the goodbye box, sent with Apply & Restart', async (p, out) => {
       await p.waitFor(visible('#revived'), 'the switch shown');
+      // the switch is the RoN: Revived pill's tail: one outline, no second "Revived" beside the pill's own name
+      await p.waitFor("document.querySelector('#modBtn').dataset.kind === 'revived'", 'the RoN: Revived pill');
+      const tail = await p.eval(`(() => { const a = document.querySelector('#modBtn').getBoundingClientRect(),
+        b = document.querySelector('#revived').getBoundingClientRect();
+        return Math.abs(a.top - b.top) < 1 && Math.abs(a.right - 1 - b.left) < 1.5; })()`);
+      expect(tail, 'the switch joined to the right end of the RoN: Revived pill');
+      expect(await p.vis('#revived .rv-name') === 'hidden', 'the pill names it already: no second name');
+      expect((await p.eval("document.querySelector('#rvSwitch').getAttribute('aria-label')")).startsWith('RoN: Revived'),
+        'the switch keeps its accessible name');
+      await p.shot(join(out, 'online-1600-revived-pill.png'));
       await p.click('#rvSwitch');
       await p.waitFor("document.querySelector('#rvDlg').open", 'the popup open');
       await p.waitFor(visible('#rvByeRow'), 'the goodbye box shown');
@@ -997,9 +1023,31 @@ const CHECKS = {
       await p.click('#dbgBtn');
       await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card');
       expect(await p.vis('#dbgLast') === 'hidden' && await p.vis('#dbgNone') === 'visible', 'no severe problem yet');
+      expect((await p.text('#dbgNone')) === 'No problem so far.' && await p.vis('#dbgRecent') === 'hidden',
+        'no problem: nothing listed');
       expect((await p.text('#dbgPopSub')).includes('only reads the game'), 'the card says why');
       await sleep(250);   // past the card's opening fade
       await p.shot(join(out, 'online-1600-debug.png'));
+      // "1 problem 0 severe" (the person's report, 2026-12-09): the card shows that problem, and that it is not severe
+      const fakeDebug = (o) => "fetch('/__fake/debug', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
+        'body: ' + JSON.stringify(JSON.stringify(o)) + '}).then((r) => r.json())';
+      await p.eval(fakeDebug({problems: 1, recent: [{at: '02:14', kind: 'plugin', n: 1,
+        text: 'RON Revived.log: warning: hotkey F9 is taken'}]}));
+      await p.waitFor("document.querySelector('#dbgProblems').textContent === '1'", 'one problem counted');
+      expect(await p.eval("document.querySelectorAll('#dbgList li').length") === 1, 'that problem listed');
+      expect((await p.text('#dbgRecentL')) === 'The problem', 'its heading');
+      expect((await p.text('#dbgList')).includes('hotkey F9 is taken'), 'its text');
+      expect((await p.text('#dbgNone')) === 'It is not severe.', 'and that it is not severe');
+      expect(await p.vis('#dbgMore') === 'hidden', 'nothing more to name');
+      await p.shot(join(out, 'online-1600-debug-one-problem.png'));
+      // an engine that sends only the count: the card names the count and where it is recorded
+      await p.eval(fakeDebug({problems: 2, recent: null}));
+      await p.waitFor("document.querySelector('#dbgProblems').textContent === '2'", 'two problems counted');
+      expect((await p.text('#dbgMore')) === '2 problems are recorded in timeline.txt in the session folder.',
+        'the count and where (got "' + await p.text('#dbgMore') + '")');
+      expect(await p.vis('#dbgList') === 'hidden', 'no empty list');
+      await p.eval(fakeDebug({problems: 0, recent: []}));
+      await p.waitFor("document.querySelector('#dbgProblems').textContent === '0'", 'back to none');
       await p.key('Escape');
     }],
     ['online limits: no Restart, no Start new game, LMH on', async (p) => {

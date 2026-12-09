@@ -268,6 +268,13 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
   window's style.
 - No toast or pop-up when an incident is saved (decision 11): the debug status shows the last severe problem with
   **Open folder**.
+- **What the count counts:** "problems" is every problem line of the timeline (kinds `severe`, `warning`,
+  `script`, `plugin`: `youplay.TRIGGER_KINDS`, `Recorder.card()['warnings']`), severe ones included; each repeat
+  of a folded line counts once. Since 2026-12-09 the card lists the latest of those lines (`debug_status`
+  `recent`: at most 5, `{at, kind, text, n}`, oldest first, a repeat counted on its line), newest last, names
+  the earlier ones by count ("N earlier problems are in timeline.txt"), and says when none is severe (user: "it
+  shows 1 problem, but when clicked it shows no problems"). Before, the card showed only the last severe problem,
+  so "1 problem 0 severe" opened on "No severe problem so far".
 - **Severe mark** on the You card and in the debug status (agent games).
 - **Settings:** Start with Steam (On), Show errors in the game (On), the mark key and the severe mark key (defaults
   the builder's, not keys the game uses, not F12).

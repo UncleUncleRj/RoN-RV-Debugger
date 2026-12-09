@@ -498,21 +498,27 @@ class Daemon(PlayOps):
 
     def op_debug_status(self):
         """The window's debug status (docs/debug-sessions.md "The window"): the session's mode, its problems (every
-        error and warning the timeline counted, severe ones included) and severe problems (its incidents), the last
-        incident ({kind, text, folder: its full path, at: game time}) and the session (run) folder; '' before the
-        first start."""
+        error and warning the timeline counted, severe ones included), the latest of those lines (recent: [{at, kind,
+        text, n}], oldest first, Recorder.recent_problems) and severe problems (its incidents), the last incident
+        ({kind, text, folder: its full path, at: game time}) and the session (run) folder; '' before the first
+        start."""
         return self.debug_status()
 
     def debug_status(self, status=None):
         """op_debug_status; status: a Game.status() already read (the viewer's second's status), else debug_mode
         reads one."""
         rec = self.recorder
-        out = {'mode': self.debug_mode(status), 'problems': 0, 'severe': 0, 'last': None, 'folder': ''}
+        out = {'mode': self.debug_mode(status), 'problems': 0, 'recent': [], 'severe': 0, 'last': None,
+               'folder': ''}
         if rec is None:
             return out
         out['folder'] = str(rec.run)
         try:
             out['problems'] = int(rec.card().get('warnings') or 0)
+        except Exception:
+            pass
+        try:
+            out['recent'] = rec.recent_problems()
         except Exception:
             pass
         with rec.book.lock:

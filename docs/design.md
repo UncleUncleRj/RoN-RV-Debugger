@@ -349,7 +349,8 @@ goes back to the old viewer's Talk to Agent and feed.
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
-- **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). `Revived` after the Sight switch: RON
+- **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). The tail of the plugins pill in the status
+  row (since 2026-12-09; first after the Sight switch), named `Revived` when it stands alone: RON
   Revived on or off in `plugins\load-order.txt` for the next start, the person's alone. With a game running
   it asks first (Enable / Disable RoN: Revived: Apply & Restart, Apply & Wait, Cancel); a multiplayer
   Apply & Restart says a goodbye in the chat before the game closes. A honey ring while the running game has
@@ -357,7 +358,8 @@ goes back to the old viewer's Talk to Agent and feed.
 - **Debug sessions** (0.5.0, `docs/debug-sessions.md` "The window"). The status row carries a debug
   status pill after the mods pill: the session's problem and severe counts (the severe count turns madder
   once there is one, with a filled chip while it is unseen) and a Multiplayer debug chip online. It opens a
-  card: the mode, the last severe problem with Open folder (`/host/open` `what: "incident"`), Open session
+  card: the mode, the latest problem lines the count counts (the last five, newest last, with their game
+  time; since 2026-12-09), the last severe problem with Open folder (`/host/open` `what: "incident"`), Open session
   folder, and Severe mark in agent games. The You card adds a Severe mark button. The host registers a
   second hot key, the severe mark key (`Ctrl+Shift+F10`, id `0x5253`, beside the mark key's `0x5250`).
   Settings has a Debug sessions group: Start with Steam, Show errors in the game, both keys, the mark

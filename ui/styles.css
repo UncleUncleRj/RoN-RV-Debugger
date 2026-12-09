@@ -254,16 +254,6 @@ code, .path { font-family: var(--mono); }
   .sightmode .pm-name { display: none; }
 }
 
-/* Revived | switch: RoN: Revived at the next start (the person's alone), set apart by a rule as Sight is. The knob
-   right and the pill's own verdigris mean on; when the running game started with the other setting, a honey ring
-   says the change waits for the next start (the tooltip says so in words) */
-.rvmode { padding-left: 14px; border-left: 1px solid var(--rule); }
-.rvmode[hidden] { display: none; }
-.rvmode[data-on="1"] .pm-name { color: var(--verdigris); }
-.rvmode[data-on="1"] .pm-switch { background: var(--verdigris); }
-.rvmode[data-on="1"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
-.rvmode[data-pending] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
-.rvmode[data-pending] .pm-name { color: var(--honey); }
 
 /* the sound button: Mute / Unmute / Enable sound, with a three-bar meter while it plays */
 .btn-sound { background: transparent; padding: 0 11px; }
@@ -337,6 +327,40 @@ code, .path { font-family: var(--mono); }
 .mod:not([data-kind="vanilla"]):hover { border-color: var(--verdigris); }
 .mod:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
 .mod[aria-expanded="true"] .mod-chev { rotate: 180deg; }
+/* RoN: Revived at the next start (the person's alone): the switch is the plugins pill's tail, behind a divider in
+   the pill's own line, so what the game runs and what the next start loads read as one object. With no game (no
+   pill) the tail stands alone with its name. Joined to the pill the name steps back (the pill names the game; the
+   tooltip and the switch's label name the setting), which keeps the status row's width as it was, and returns in
+   honey, with a honey ring on the switch, while the next start differs from the running game (the tooltip says so
+   in words). The knob right and verdigris mean on. */
+.rvseg {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 24px; padding: 0 4px 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 500 14px/1 var(--ui); color: var(--vellum-3); white-space: nowrap;
+}
+.rvseg[hidden] { display: none; }
+.rv-name { cursor: pointer; }
+.rvseg .pm-switch { width: 30px; height: 16px; border-radius: 8px; }
+.rvseg .pm-knob { width: 12px; height: 12px; }
+.rvseg .pm-switch:focus-visible { border-radius: 8px; outline-offset: 2px; }
+.rvseg .pm-switch:disabled { cursor: default; opacity: 0.5; }
+.rvseg:has(.pm-switch:disabled) .rv-name { cursor: default; opacity: 0.6; }
+.rvseg[data-on="1"] .rv-name { color: var(--verdigris); }
+.rvseg[data-on="1"] .pm-switch { background: var(--verdigris); }
+.rvseg[data-on="1"] .pm-knob { transform: translateX(14px); background: var(--on-accent); }
+.rvseg[data-pending] { border-color: rgb(227 179 90 / 0.6); background: var(--honey-soft); }
+.rvseg[data-pending] .rv-name { color: var(--honey); }
+.rvseg[data-pending] .pm-switch { box-shadow: 0 0 0 2px var(--honey); }
+/* joined: the pill's right end and the tail's left end go square, and the tail's border is the divider */
+.mods:has(> .rvseg:not([hidden])) > .mod { border-radius: 12px 0 0 12px; }
+.mods:has(> .mod:not([hidden])) > .rvseg { margin-left: -1px; padding-left: 8px; border-radius: 0 12px 12px 0; }
+.mods > .mod:hover, .mods > .mod:focus-visible { position: relative; z-index: 1; }
+.mods:has(> .mod[data-kind="revived"]:not([hidden])) > .rvseg:not([data-pending]) { border-color: rgb(111 179 165 / 0.6); }
+.mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) .rv-name { display: none; }
+.mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) { padding-left: 6px; }
+/* the tail's width comes out of the kind of game's pill, whose text is cut with an ellipsis anyway (its tooltip has
+   it whole), so the facts beside the row keep their lines */
+.bar-status:has(.rvseg:not([hidden])) .kind { max-width: 29ch; }
 .mod-count { height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px;
   font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--rule); }
 .modpop {
@@ -388,6 +412,25 @@ code, .path { font-family: var(--mono); }
   margin: 0 -3px; border-radius: 9px; background: var(--madder); }
 .dbg-n-severe[data-new], .dbg-n-severe[data-new] b { color: #24100f; }
 .dbgpop { width: 380px; left: auto; right: 0; }   /* the pill sits at the row's right: open leftwards */
+.dbgpop[data-side="right"] { left: 0; right: auto; }   /* wrapped to the row's start: open rightwards */
+/* the problem lines behind the count, newest last: game time, then what kind and its text; a honey rule for a
+   problem, madder for a severe one, as the severe count and the last severe problem below wear */
+.dbg-recent { margin: 0 0 10px; }
+.dbg-recent[hidden] { display: none; }
+.dbg-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.dbg-list li {
+  display: grid; grid-template-columns: 3.2em minmax(0, 1fr); column-gap: 8px; align-items: baseline;
+  padding: 5px 0 5px 10px; border-left: 3px solid rgb(227 179 90 / 0.55);
+}
+.dbg-list li + li { border-top: 1px solid var(--rule-2); }
+.dbg-list li[data-kind="severe"] { border-left-color: var(--madder); }
+.dbg-at { font-size: 13px; color: var(--vellum-3); font-variant-numeric: lining-nums tabular-nums; }
+.dbg-line { font-size: 13.5px; line-height: 1.4; color: var(--vellum-2); overflow-wrap: anywhere; }
+.dbg-kind { font-weight: 700; color: var(--vellum); }
+.dbg-list li[data-kind="severe"] .dbg-kind { color: var(--madder); }
+.dbg-rep { margin-left: 4px; font-size: 12.5px; font-weight: 700; color: var(--vellum-3); white-space: nowrap; }
+.dbg-more { margin: 6px 0 0; font-size: 13px; color: var(--vellum-3); }
+.dbg-more[hidden] { display: none; }
 .dbg-last { margin: 0 0 10px; padding: 8px 0 8px 10px; border-left: 3px solid var(--madder); }
 .dbg-last[hidden] { display: none; }
 .dbg-last-l { margin: 0; font-size: 13px; color: var(--vellum-3); }
