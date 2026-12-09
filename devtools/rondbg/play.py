@@ -63,7 +63,7 @@ FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
           'resume', 'step'}                                                                   # recorded by handle
 SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order',
-               'diplomacy'}                                                                   # record their own
+               'diplomacy', 'campaign'}                                                       # record their own
 
 
 class PressNotButton(RuntimeError):
@@ -1031,7 +1031,7 @@ class PlayOps:
             if r.get('disabled'):
                 raise RuntimeError('%r is disabled (dimmed)' % name)
             play = getattr(self, 'play_mode', 'hybrid')
-            wire_match = play == 'wire' and getattr(self._tl, 'playing', False)
+            wire_match = play == 'wire' and getattr(self._tl, 'playing', False)    # a match, or the CtW map
             if play != 'lmh':
                 why = None
                 if windows.engine_pressable(r['class']):
@@ -1041,9 +1041,10 @@ class PlayOps:
                         why = str(e)
                 if wire_match:
                     raise RuntimeError(
-                        'refused by Play-by-Wire (engine routes only, no mouse or keys) during a match: %r is a %s, '
-                        'and %s; Hybrid lets the mouse click it, and only the person switches'
-                        % (name, r['class'], why or 'only buttons and check boxes have an engine press'))
+                        'refused by Play-by-Wire (engine routes only, no mouse or keys) %s: %r is a %s, and %s; '
+                        'Hybrid lets the mouse click it, and only the person switches'
+                        % ('on the Conquer the World map' if getattr(self._tl, 'on_map', False) else 'during a match',
+                           name, r['class'], why or 'only buttons and check boxes have an engine press'))
             if not r.get('center'):
                 raise RuntimeError('%r has no place on screen' % (windows.label(r) or r['name']))
             out = self.op_click(*r['center'])

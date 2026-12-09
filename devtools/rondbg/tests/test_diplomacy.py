@@ -1,7 +1,7 @@
 """Battle diplomacy and the leader commands by Wire (diplomacy.py, PlayOps.op_diplomacy and order signal / rename, the
 agent's 'diplo' job, the diplo and stance events; docs/research/wire-diplomacy.md). Each verb is the game's own player
 command, refused in one line before anything is sent when the player could not do it; the read shows what the
-player's Diplomacy panel shows, and with the shroud off nothing about a pair the player is not in."""
+player's Diplomacy panel shows, and with Matrix Vision off nothing about a pair the player is not in."""
 import json
 import shutil
 import struct
@@ -131,7 +131,7 @@ class PlanTest(unittest.TestCase):
         self.assertIn('third player', refused(self, 'propose', snap(), player=2, attack='1'))
         allies = snap(stances={(0, 2): 2})
         self.assertIn('current allies', refused(self, 'propose', allies, player=2, attack='3'))
-        # their alliance with the target is not yours to know with the shroud off: the game would cancel the deal
+        # their alliance with the target is not yours to know with Matrix Vision off: the game would cancel the deal
         theirs = snap(stances={(1, 2): 2})
         D.plan('propose', theirs, {'player': 2, 'attack': '3'}, insight=True)
         with self.assertRaises(ValueError):

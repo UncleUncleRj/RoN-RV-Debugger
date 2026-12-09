@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
 from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
+from campaign import VERBS as CAMPAIGN_VERBS  # noqa: E402
 from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
@@ -275,6 +276,14 @@ def build_parser():
     a.add_argument('--who', type=int, help="another player's units, by script (Wire or Hybrid with Matrix Vision on, single player)")
     a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
     a.add_argument('--idle', action='store_true', help='only units with no order')
+    a = sub.add_parser('campaign', help='the Conquer the World map by the engine (Play-by-Wire): show, map, wait, '
+                       'move ARMY TERRITORY, stay ARMY, end, fight, place/remove/build/buy TERRITORY, vassal/peace/'
+                       'ally/war/negotiate NATION, card CARD TERRITORY, buy-card, pick N, click TERRITORY, cancel')
+    a.add_argument('verb', nargs='?', default='show', choices=list(CAMPAIGN_VERBS))
+    a.add_argument('what', nargs='?', help='the army, card or choice (or the territory / nation for one-word verbs)')
+    a.add_argument('to', nargs='?', help='the territory or nation')
+    a.add_argument('--max', type=int, help='map: most territories to list (default 200)')
+    a.add_argument('--timeout', type=float, help='wait: most seconds (default 30, at most 120)')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -469,6 +478,12 @@ def to_request(ns):
         return 'restart', {}, 30 * 8 + 400
     if c == 'modal':
         return 'modal', {'press': ns.press, 'all': ns.all}, timeout
+    if c == 'campaign':
+        args = {'verb': ns.verb}
+        for k in ('what', 'to', 'max', 'timeout'):
+            if getattr(ns, k) is not None:
+                args[k] = getattr(ns, k)
+        return 'campaign', args, 150 if ns.verb == 'wait' else timeout
     if c == 'camera':
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
