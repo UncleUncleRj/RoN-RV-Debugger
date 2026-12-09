@@ -1,7 +1,7 @@
 # You play: the person plays, the debugger records
 
 Design, 2026-12-04. Status: approach chosen by the user 2026-12-04 (logs and pictures now; replay in the
-debugger as the next step). Applies to RoN-RV-Debugger only (`engine/`, `ui/`, `src/`, `agent/`); rondbg is
+debugger as the next step). Applies to RoN-RV-Debugger only (`devtools/rondbg/`, `ui/`, `src/`, `agent/`); rondbg is
 not changed.
 
 **Changed in 0.5.0 (2026-12-08):** debug sessions (`docs/debug-sessions.md`) changed several decisions below:
@@ -121,7 +121,7 @@ For how far "review later" goes, the user chose:
 
 **In the engine.** The start operations (`op_battle`, `op_quick_match`, `op_ctw`, a main-menu start, and
 `op_start` under them) take a who-plays argument (name is the builder's). A You start is built on the existing `loud` and `logs`
-paths (`engine/game.py` `start`):
+paths (`devtools/rondbg/game.py` `start`):
 - Not headless: no cloak, on the taskbar, drawing normally.
 - The person's own `rise2.ini` display and sound settings: none of `QUIET_RISE2` (fullscreen stays fullscreen,
   sound stays on, intro movies as they have them); sound to their speakers, not muted in-process.
@@ -130,7 +130,7 @@ paths (`engine/game.py` `start`):
 - Brought to the front once its window exists, with focus (the host grants foreground rights, e.g.
   `AllowSetForegroundWindow`, since the person just clicked in the app).
 - **Off for You** (check what the `loud` path already turns off; anything still on must go): the hooks that
-  keep the person's devices away from the game ("hands off the user's devices", `engine/agent.js`), and the
+  keep the person's devices away from the game ("hands off the user's devices", `devtools/rondbg/agent.js`), and the
   message-box replacement (`MessageBoxTimeoutW` / `MessageBoxIndirect*`). Message boxes show normally and are
   logged (caption, text, time).
 - **Kept:** RON Revived's PLAY button is still pressed by the engine (an autostart waits for it otherwise);
@@ -143,11 +143,11 @@ paths (`engine/game.py` `start`):
 
 **Conquer the World as You: reaching the campaign screen.** Today's `op_ctw` cannot be reused: it clicks
 fixed points of a 1920x1080 window with virtual input, and virtual input needs a hidden window
-(`engine/play.py`: "virtual input needs a headless run"), while a You game has the person's own display
+(`devtools/rondbg/play.py`: "virtual input needs a headless run"), while a You game has the person's own display
 settings (perhaps fullscreen, another size) and real input. One step is needed, the main menu's Conquer the
 World button, done in a way that:
 - works at any window size and in fullscreen (no fixed points: either call what the button calls, on the
-  game thread, or press the button found in the window tree, `engine/windows.py`);
+  game thread, or press the button found in the window tree, `devtools/rondbg/windows.py`);
 - does not move the person's cursor or fight their mouse (if it is a press, the person's input is held off
   for that moment only and given back at once);
 - stops there: the `ctwskip` nation preselection and the New Campaign step are not used for You.
@@ -216,7 +216,7 @@ In the existing run folder (`runs\<date>-<nnn>\` under the app's home):
   package's current group `+0x0C`: count and unit types) and the arguments the builder can decode (target tile
   or object, the type to train, research or build). A command not decoded prints its code, handler name and
   bytes. Only the person's commands appear (computer players send none).
-- **The person's events:** the existing event hooks (attacked, died, trained, finished; `engine/events.py`),
+- **The person's events:** the existing event hooks (attacked, died, trained, finished; `devtools/rondbg/events.py`),
   merged the way `events` merges them.
 - **A status line every 60 s of game time:** stock, income per minute, population and cap, age, score, unit
   counts; for the other players, what the Players strip shows.
@@ -246,7 +246,7 @@ In the existing run folder (`runs\<date>-<nnn>\` under the app's home):
 
 **What a screenshot holds:**
 - The next drawn frame as a full-size PNG, through the capture DLL's existing shot request
-  (`engine/framebuf.py`: `shot_req` / `shot_done`). The DLL copies each finished frame inside
+  (`devtools/rondbg/framebuf.py`: `shot_req` / `shot_done`). The DLL copies each finished frame inside
   `D3D11GLSys::flip` before Present, so a visible or fullscreen window works as a hidden one does.
 - The frames before: the daemon keeps a ring of the last ~5 s at ~4 frames/s as small JPEGs (reduced size)
   from the DLL's JPEG slots. The ring lives in the daemon, so it survives a game crash.

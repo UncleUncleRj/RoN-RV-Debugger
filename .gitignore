@@ -10,8 +10,7 @@ obj/
 __pycache__/
 *.pyc
 # The capture DLL is built, never committed
-engine/capture/build/
-
-# devtools (moved from the RoN workspace root 2026-12-09): rondbg's build output
 devtools/rondbg/capture/build/
+
+# old rondbg testers' zips (package.py, retired 2026-12-09)
 devtools/rondbg/dist/

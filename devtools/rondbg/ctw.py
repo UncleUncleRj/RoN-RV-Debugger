@@ -5,7 +5,7 @@ campaign setup screen; the nation list and the nation's introduction are answere
 nextGame, ctwskip); two clicks remain, on the setup screen, made with the same virtual input as play and
 checked against the game's modal window (Window::modal and the class of its vtable) and the setup window's
 fields. Click points are client pixels of the 1920x1080 window rondbg makes by default (another --size moves
-them). notes/archive/headless-play-history.md "Conquer the World".
+them). notes/headless-play.md "Conquer the World".
 """
 import struct
 import time
@@ -164,6 +164,23 @@ def summary(g):
             'unowned': [n['name'] for n in nodes if n['owner'] < 0]}
 
 
+def shared_summary(s):
+    """summary() as the player may know it on In sight: the map's owners, ages and stances stay (the campaign map
+    shows them); the other nations' tribute and strength go (not shown to the player, so not let through)."""
+    if not s:
+        return s
+    out = dict(s)
+    leaders = []
+    for ld in s.get('leaders') or []:
+        if ld is s.get('you'):
+            leaders.append(dict(ld))
+            out['you'] = leaders[-1]
+        else:
+            leaders.append(dict(ld, tribute=None, strength=None))
+    out['leaders'] = leaders
+    return out
+
+
 def summary_lines(s):
     if not s:
         return []
@@ -180,8 +197,9 @@ def summary_lines(s):
     # not at peace, or someone's vassal); the rest are counted
     plain = [ld for ld in rivals if len(ld['names']) <= 1 and ld.get('stance') == 'peace' and ld['vassal_of'] < 0]
     for ld in (ld for ld in rivals if ld not in plain):
-        lines.append('  %s (%s): %d, tribute %d%s: %s' % (
-            ld['nation'], ld.get('stance', '?'), len(ld['names']), ld['tribute'],
+        lines.append('  %s (%s): %d%s%s: %s' % (
+            ld['nation'], ld.get('stance', '?'), len(ld['names']),
+            '' if ld.get('tribute') is None else ', tribute %d' % ld['tribute'],
             ', vassal of %s' % s['leaders'][ld['vassal_of']]['nation'] if 0 <= ld['vassal_of'] < len(s['leaders']) else '',
             ', '.join(ld['names'][:8]) + (' ...' if len(ld['names']) > 8 else '')))
     if plain:

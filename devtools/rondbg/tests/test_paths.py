@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from common import MAP, PDB  # noqa: E402
 from paths import Ctx, PathError, evaluate, format_value, parse  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402

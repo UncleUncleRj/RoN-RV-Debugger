@@ -6,7 +6,8 @@ one state folder, and the call sites that differ from upstream carry the comment
 (engine/UPSTREAM.md). The RoN-RV-Debugger host sets the environment:
 
   RVDBG_APP=1        app mode
-  RVDBG_STATE        the state folder; required in app mode, else %LOCALAPPDATA%\\RoN-RV-Debugger\\state
+  RVDBG_STATE        the state folder; required in app mode, else (standalone rondbg)
+                     %LOCALAPPDATA%\\rondbg\\state, apart from the app's
   RVDBG_VERSION      the program's version; else version.txt beside this file (the build writes it),
                      else 0.0.0-dev
   RVDBG_USER_SHOTS   the user's own screenshots; else <Pictures>\\RoN-RV-Debugger
@@ -33,7 +34,7 @@ def _state_folder():
     if APP:
         raise SystemExit('error: RVDBG_STATE must name the state folder in app mode (RVDBG_APP=1)')
     local = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
-    return Path(local) / PRODUCT / 'state'
+    return Path(local) / 'rondbg' / 'state'     # standalone rondbg: never the app's state folder
 
 
 STATE = _state_folder()

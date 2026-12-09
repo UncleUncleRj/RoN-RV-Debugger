@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from framebuf import (AUDIO_FIELDS, AUDIO_RING_FRAMES, AudioReader, AudioWriter, FrameReader, FrameWriter,  # noqa: E402
                       audio_error_text, error_text, HEADER_FIELDS)
 
@@ -74,6 +75,23 @@ class FramebufTest(unittest.TestCase):
         f = self.r.request_png(2.0)
         t.join()
         self.assertEqual((f.kind, f.width, f.height, f.game_frame, f.data), ('png', 640, 480, 9, b'\x89PNGxx'))
+
+    def test_a_shot_too_big_fails_alone(self):
+        def answer():
+            for _ in range(100):
+                req = self.w.header()['shot_req']
+                if req:
+                    self.w.fail_png(req, 0x88982F71)
+                    return
+                time.sleep(0.01)
+        t = threading.Thread(target=answer)
+        t.start()
+        with self.assertRaises(RuntimeError) as cm:
+            self.r.request_png(2.0)
+        t.join()
+        self.assertIn('did not fit', str(cm.exception))
+        self.assertIn('0x88982f71', str(cm.exception))
+        self.assertIsNone(self.r.error())                  # the capture itself goes on
 
     def test_png_timeout_names_the_cause(self):
         with self.assertRaises(TimeoutError) as cm:

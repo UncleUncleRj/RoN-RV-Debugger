@@ -9,7 +9,7 @@ namespace RoNRVDebugger;
 internal static class MarkKey
 {
     /// <summary>
-    /// The mark key unless the person picks another: free in the game's hotkey table (engine\ronkeys.md binds F9,
+    /// The mark key unless the person picks another: free in the game's hotkey table (devtools\rondbg\ronkeys.md binds F9,
     /// Ctrl+F9, Shift+F9, Alt+F9 and Ctrl+Alt+F9, not this) and not F12, Steam's screenshot key.
     /// </summary>
     public const string Default = "Ctrl+Shift+F9";

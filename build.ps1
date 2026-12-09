@@ -6,7 +6,7 @@ Builds RoN-RV-Debugger: the capture DLL, the payload, and the single-file exe in
     powershell -File build.ps1 [-Test] [-NoCapture] [-Python python]
 
 In order:
-  1. the capture DLL (engine\capture\build.ps1), unless -NoCapture, which uses the one already built;
+  1. the capture DLL (devtools\rondbg\capture\build.ps1), unless -NoCapture, which uses the one already built;
   2. with -Test: the engine, agent, build, host and UI tests;
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
      with -Test, tests\build\check_payload.py then checks the real payload;
@@ -28,7 +28,7 @@ $root = $PSScriptRoot
 $buildDir = Join-Path $root 'build'
 $logs = Join-Path $buildDir 'logs'
 $project = Join-Path $root 'src\RoNRVDebugger\RoNRVDebugger.csproj'
-$captureDll = Join-Path $root 'engine\capture\build\rondbg_cap.dll'
+$captureDll = Join-Path $root 'devtools\rondbg\capture\build\rondbg_cap.dll'
 $payloadDir = Join-Path $buildDir 'payload'
 $payloadZip = Join-Path $buildDir 'payload.zip'
 $publishDir = Join-Path $buildDir 'publish'
@@ -106,17 +106,17 @@ Write-Output "RoN-RV-Debugger $version"
 
 # 1. The capture DLL.
 if ($NoCapture) {
-    if (-not (Test-Path $captureDll)) { throw "-NoCapture, but $captureDll is not built (run engine\capture\build.ps1)" }
+    if (-not (Test-Path $captureDll)) { throw "-NoCapture, but $captureDll is not built (run devtools\rondbg\capture\build.ps1)" }
     Write-Step "capture DLL: kept ($captureDll)"
 } else {
     Write-Step 'capture DLL'
-    & (Join-Path $root 'engine\capture\build.ps1') -Python $Python
+    & (Join-Path $root 'devtools\rondbg\capture\build.ps1') -Python $Python
 }
 
 # 2. The test suites.
 if ($Test) {
     Write-Step 'tests'
-    Invoke-Logged 'engine-tests' $Python @('-P', '-E', '-m', 'unittest', 'discover', '-s', 'tests') (Join-Path $root 'engine')
+    Invoke-Logged 'engine-tests' $Python @('-P', '-E', '-m', 'unittest', 'discover', '-s', 'tests') (Join-Path $root 'devtools\rondbg')
     Invoke-Logged 'agent-tests' $Python @('-P', '-E', (Join-Path $root 'tests\agent\test_pack.py'))
     Invoke-Logged 'build-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_payload.py'))
     Invoke-Logged 'host-tests' 'dotnet' @('test', (Join-Path $root 'tests\RoNRVDebugger.Tests'), '--nologo')

@@ -1,15 +1,22 @@
 """Talking with the agent (inbox, viewer routes), the match controls, and the play helpers added with them:
 key names, interface changes after input, zoom rectangles, the crop request."""
+import io
 import json
+import os
 import sys
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import rondbg  # noqa: E402
+import talk  # noqa: E402
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from framebuf import FrameReader  # noqa: E402
@@ -17,7 +24,7 @@ from pdbtypes import PdbTypes  # noqa: E402
 from play import PlayOps, key_text  # noqa: E402
 from rondbg import format_reply  # noqa: E402
 from symbols import Symbols  # noqa: E402
-from talk import Inbox, message_lines  # noqa: E402
+from talk import Inbox, message_lines, reminder_lines  # noqa: E402
 from viewer import ViewerServer  # noqa: E402
 
 S = Symbols.load(MAP)
@@ -48,6 +55,145 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(lines[0], 'MESSAGE FROM THE USER (viewer, game time 1:00): hi')
         self.assertTrue(lines[1].startswith('THE USER ENDED THE GAME (viewer)'))
 
+    def test_you_and_menu_lines(self):
+        lines = message_lines([{'kind': 'you', 'text': 'a', 'frame': None}, {'kind': 'menu', 'text': 'b', 'frame': None}])
+        self.assertEqual(lines[0], "THE USER'S OWN GAME (YOU PLAY) (viewer): a")
+        self.assertEqual(lines[1], 'THE USER STARTED THE GAME AT ITS MAIN MENU (viewer): b')
+
+
+    def test_severe_kind_wakes_and_needs_no_answer(self):
+        # docs/debug-sessions.md "The agent's guess": a severe problem's line wakes inbox --wait, reaches the agent as
+        # it is (no viewer heading) and asks no answer
+        text = ('SEVERE PROBLEM #1: error: Out of memory at 03:07; folder C:\\runs\\r\\incidents\\01-03.07-error; '
+                'write your guess to guess.md there')
+        box = Inbox()
+        threading.Timer(0.2, lambda: box.post(text, kind='severe', frame=2805)).start()
+        t0 = time.time()
+        got = box.take(wait=5)
+        self.assertLess(time.time() - t0, 3)
+        self.assertEqual([m['kind'] for m in got], ['severe'])
+        self.assertEqual(message_lines(got), [text])
+        self.assertEqual(box.states(), [{'n': 1, 'kind': 'severe', 'state': 'no-answer-needed'}])
+        self.assertEqual(box.pending(), [])
+        d = Daemon(sym=S, types=P)
+        d.inbox.post(text, kind='severe')
+        self.assertEqual(d.handle({'op': 'status'})['messages'], [text])
+        self.assertNotIn('messages', d.handle({'op': 'status'}))      # never a "Please respond" reminder
+
+
+class SevereMarkTest(unittest.TestCase):
+    """The severe mark (op mark with severe) and the agent's message about a severe problem (Daemon._tell_severe),
+    through a real Recorder of the session."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp(prefix='severe-'))
+        self.run = self.tmp / 'runs' / '2026-12-08-001'
+        self.run.mkdir(parents=True)
+        self.d = Daemon(sym=S, types=P)
+        self.rec = None
+
+    def tearDown(self):
+        import shutil
+        if self.rec is not None and self.rec.ended is None:
+            self.rec.finish('test over')
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def recorder(self, **kw):
+        import commands
+        import youplay
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_youplay import Clock, FakeShots
+        args = dict(clock=Clock(), shots=FakeShots(), say=lambda t: None, decoder=commands.Decoder(), type_name=str,
+                    plugin_logs={}, crash_dir=None, status_line=lambda: None, background=False, player='agent',
+                    on_severe=self.d._on_severe, match_text=lambda: 'Match: Quick Battle\r\n',
+                    installed_text=lambda: 'Plugins\r\n', free_bytes=lambda p: 100 * 2 ** 30)
+        args.update(kw)
+        self.rec = youplay.Recorder(self.run, **args)
+        self.rec.start('a test match')
+        self.rec.on_event({'type': 'you', 'kind': 'match', 'frame': 45, 'on': True})
+        self.d.recorder = self.rec
+        return self.rec
+
+    def test_mark_severe_opens_incident(self):
+        rec = self.recorder()
+        rep = self.d.handle({'op': 'mark', 'args': {'severe': True}})        # the agent's tool, when the person asks
+        self.assertTrue(rep['ok'], rep.get('error'))
+        inc = rec.book.incidents[0]
+        self.assertEqual((inc.n, inc.kind, inc.text), (1, 'mark', 'severe mark: marked by the agent'))
+        self.assertIn('saved in ' + inc.folder, rep['data']['lines'])
+        text = (inc.path / 'incident.txt').read_text(encoding='utf-8')
+        self.assertRegex(text, r'dump\.txt +not made \(the game had ended\)')        # the dump came first
+        self.assertIn('Guess: no agent guess yet', text)
+        # the agent's message: after the files and the dump, in the reply that made it
+        self.assertIn('SEVERE PROBLEM #1: mark: severe mark: marked by the agent at 00:03; folder %s; write your '
+                      'guess to guess.md there' % inc.path, rep['messages'])
+        self.assertEqual(self.d.inbox.pending(), [])
+        # the person's Severe mark button and the severe mark key; an ordinary mark stays ordinary
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'via': 'key', 'severe': True}})
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer'}})
+        self.assertEqual([i.text for i in rec.book.incidents],
+                         ['severe mark: marked by the agent', 'severe mark: marked by the person (button)',
+                          'severe mark: marked by the person (key)'])
+        # guess.md written: the Recorder's tick turns incident.txt's guess line
+        (inc.path / 'guess.md').write_text('# What happened\r\n', encoding='utf-8')
+        rec.tick()
+        self.assertIn('Guess: written (guess.md)', (inc.path / 'incident.txt').read_text(encoding='utf-8'))
+        # the MCP tool takes severe
+        import mcp_tools
+        tool = next(t for t in mcp_tools.TOOLS if t['name'] == 'mark')
+        self.assertEqual(tool['inputSchema']['properties']['severe']['type'], 'boolean')
+        import rules
+        self.assertIsNone(rules.you_refusal('mark', {'severe': True}))       # allowed in a You game too
+
+    def test_no_agent_message_past_the_cap(self):
+        # past the session's incident cap the folder holds incident.txt only, the agent is not messaged
+        rec = self.recorder()
+        rec.book.max_incidents = 1
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        rep = self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        first, second = rec.book.incidents
+        told = [m['text'] for m in self.d.inbox.unread()]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
+        self.assertIn('Guess: no agent guess (limit)', (second.path / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertIn('Guess: no agent guess yet', (first.path / 'incident.txt').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(p.name for p in second.path.iterdir()), ['incident.txt'])
+
+    def test_agent_told_under_the_cap_when_the_dump_limit_skipped_it(self):
+        # the dump-size limit (or low disk) leaves incident 1 with incident.txt only; it is under the 20-incident
+        # cap, so the agent is told all the same (it keys on the incident count, not on the dump)
+        rec = self.recorder()
+        rec.book.add_dump_bytes(rec.book.max_dump_bytes)
+        rep = self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        inc = rec.book.incidents[0]
+        self.assertEqual(inc.capped, 'limit')
+        told = [m['text'] for m in self.d.inbox.unread()]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(told[0].startswith('SEVERE PROBLEM #1: mark: '), told)
+        self.assertIn('Guess: no agent guess yet', (inc.path / 'incident.txt').read_text(encoding='utf-8'))
+
+
+    def test_debug_status(self):
+        # docs/debug-sessions.md "The window": the toolbar's debug status, from the session's Recorder (no game call)
+        rep = self.d.handle({'op': 'debug_status'})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data'], {'mode': 'single', 'problems': 0, 'severe': 0, 'last': None, 'folder': ''})
+        rec = self.recorder()
+        self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
+        rec.mp = True
+        got = self.d.handle({'op': 'debug_status'})['data']
+        inc = rec.book.incidents[0]
+        self.assertEqual((got['mode'], got['severe'], got['folder']), ('multiplayer', 1, str(self.run)))
+        self.assertGreaterEqual(got['problems'], 1)
+        self.assertEqual(got['last'], {'kind': 'mark', 'text': 'severe mark: marked by the person (button)',
+                                       'folder': str(inc.path), 'at': '00:03'})
+        import rules
+        self.assertIsNone(rules.you_refusal('debug_status'))
+
 
 class DaemonTalkTest(unittest.TestCase):
     def test_messages_reach_the_agent_once(self):
@@ -57,7 +203,10 @@ class DaemonTalkTest(unittest.TestCase):
         self.assertNotIn('messages', rep)               # the viewer's own request does not take it
         rep = d.handle({'op': 'status'})
         self.assertEqual(rep['messages'], ['MESSAGE FROM THE USER #1 (viewer): Build a church'])
-        # delivered once; until the agent replies, a reminder names it by number (not the text again)
+        # delivered once; until the agent replies, a reminder names it by number, with the text only the first time
+        # (a stopped background wait may have taken it and printed it to nobody)
+        self.assertEqual(d.handle({'op': 'status'})['messages'],
+                         ['Please respond to message #1 (reply --to 1)', 'Message #1 said: Build a church'])
         self.assertEqual(d.handle({'op': 'status'})['messages'], ['Please respond to message #1 (reply --to 1)'])
         self.assertNotIn('messages', d.handle({'op': 'reply', 'args': {'text': 'On it'}}))
         self.assertNotIn('messages', d.handle({'op': 'status'}))
@@ -95,6 +244,39 @@ class DaemonTalkTest(unittest.TestCase):
         d.handle({'op': 'reply', 'args': {'text': 'Sending the Scout'}})
         self.assertEqual(d.inbox.pending(), [])
 
+    def test_a_wait_whose_shell_is_gone_takes_nothing(self):
+        import subprocess
+        import winproc
+        self.assertEqual(winproc.ancestors(os.getpid(), 1), [os.getppid()])
+        d = Daemon(sym=S, types=P)
+        shell = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        try:
+            threading.Timer(0.3, shell.kill).start()
+            threading.Timer(0.8, lambda: d.inbox.post('learn: queue buildings')).start()
+            t0 = time.time()
+            rep = d.handle({'op': 'inbox', 'args': {'wait': 10, 'watch': [shell.pid]}})
+            self.assertLess(time.time() - t0, 5)
+            self.assertEqual(rep['data']['messages'], [])
+        finally:
+            shell.kill()
+            shell.wait()
+        time.sleep(0.8)
+        self.assertEqual([m['text'] for m in d.inbox.unread()], ['learn: queue buildings'])     # still unread
+        # a live shell: the wait takes the message as before
+        rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [os.getpid()]}})
+        self.assertEqual(len(rep['data']['messages']), 1)
+        # a pid that is gone before the wait starts: nothing taken
+        d.inbox.post('second')
+        rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [shell.pid]}})
+        self.assertEqual(rep['data']['messages'], [])
+
+    def test_cli_wait_sends_its_shells(self):
+        ns = rondbg.build_parser().parse_args(['inbox', '--wait', '60'])
+        op, args, _ = rondbg.to_request(ns)
+        self.assertEqual(args['watch'][0], os.getppid())
+        ns = rondbg.build_parser().parse_args(['inbox'])
+        self.assertNotIn('watch', rondbg.to_request(ns)[1])
+
     def test_inbox_op_and_reply(self):
         d = Daemon(sym=S, types=P)
         d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Press Esc'}})
@@ -114,6 +296,87 @@ class DaemonTalkTest(unittest.TestCase):
         self.assertIn('nothing to restart', rep['error'])
         self.assertRaises(RuntimeError, d.viewer_button, 'end')
         self.assertRaises(ValueError, d.viewer_button, 'nope')
+
+
+class TalkFixesTest(unittest.TestCase):
+    """The window's Talk fixes: typed newlines are kept, button messages need no answer, and Claude Code's hook
+    events reach the window without taking the agent's messages."""
+
+    def test_say_keeps_newlines(self):
+        d = Daemon(sym=S, types=P)
+        self.assertTrue(d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'a\r\nb'}})['ok'])
+        self.assertEqual(d.inbox.unread()[0]['text'], 'a\nb')
+        self.assertEqual(d.actions.last['args']['text'], 'a\nb')          # the feed's copy too
+        self.assertEqual(d.handle({'op': 'status'})['messages'], ['MESSAGE FROM THE USER #1 (viewer): a\nb'])
+        box = Inbox()
+        box.post('  first   line \r\n\r\nsecond\rthird\n\n')
+        self.assertEqual(box.unread()[0]['text'], 'first line\n\nsecond\nthird')
+        box.post('x' * 2500)
+        self.assertEqual(len(box.unread()[-1]['text']), 2000)
+        self.assertRaises(ValueError, box.post, ' \r\n \n')
+
+    def test_button_messages_need_no_answer(self):
+        box = Inbox()
+        # what viewer_button('end') posts (through op_say) when the window's End game (/api/end) is pressed
+        box.post('Pressed End game: the game is stopped and closed (run 2026-12-01-001). Do not start another '
+                 'unless asked.', kind='end')
+        taken = box.take()
+        self.assertEqual([m['kind'] for m in taken], ['end'])
+        self.assertEqual(talk.message_state(taken[0]), 'no-answer-needed')
+        self.assertEqual(box.states(), [{'n': 1, 'kind': 'end', 'state': 'no-answer-needed'}])
+        self.assertEqual(reminder_lines(box.pending()), [])
+        box.post('Build a farm')                         # a typed message: unread, read, answered
+        self.assertEqual(box.states()[-1], {'n': 2, 'kind': 'say', 'state': 'unread'})
+        box.take()
+        self.assertEqual(box.states()[-1]['state'], 'read')
+        box.answer([2])
+        self.assertEqual(box.states()[-1]['state'], 'answered')
+
+    def test_agent_event_pushes_hub_event(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Build a church'}})
+        seen = []
+        publish = d.hub.publish
+        d.hub.publish = lambda ev: (seen.append(ev), publish(ev))
+        rep = d.handle({'op': 'agent_event', 'args': {'_source': 'hook', 'kind': 'permission_prompt',
+                                                       'message': 'Claude needs your permission to use Bash'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertNotIn('messages', rep)                  # a hook is not the agent: it takes no message
+        agent = [ev for ev in seen if ev.get('type') == 'agent']
+        self.assertEqual(len(agent), 1, seen)
+        self.assertEqual(set(agent[0]), {'type', 'kind', 'message', 't'})
+        self.assertEqual((agent[0]['kind'], agent[0]['message']),
+                         ('permission_prompt', 'Claude needs your permission to use Bash'))
+        self.assertLess(abs(agent[0]['t'] - time.time()), 60)
+        self.assertEqual([m['text'] for m in d.inbox.unread()], ['Build a church'])
+        # Play-by-LMH limits the agent during a match, not the hook
+        d.play_mode = 'lmh'
+        d.game = types.SimpleNamespace(rpc=types.SimpleNamespace(status=lambda: {'mp': False, 'playing': True,
+                                                                                 'frame': 5}),
+                                       alive=lambda: True)
+        rep = d.handle({'op': 'agent_event', 'args': {'_source': 'hook', 'kind': 'idle_prompt', 'message': ''}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(len(d.inbox.unread()), 1)
+
+    def test_agent_event_cli(self):
+        parse = rondbg.build_parser().parse_args
+        op, args, timeout = rondbg.to_request(parse(['agent-event', '--kind', 'idle_prompt',
+                                                     '--message', 'Waiting for you']))
+        self.assertEqual((op, args), ('agent_event', {'kind': 'idle_prompt', 'message': 'Waiting for you',
+                                                      '_source': 'hook'}))
+        self.assertLessEqual(timeout, 30)
+        # the Notification hook: Claude Code's event as JSON on stdin (read as UTF-8 whatever the code page)
+        hook = {'session_id': 's', 'transcript_path': 't', 'cwd': 'c', 'hook_event_name': 'Notification',
+                'message': 'Claude needs your permission to use Bash', 'notification_type': 'permission_prompt'}
+        stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook).encode('utf-8')), encoding='cp1252')
+        with mock.patch.object(sys, 'stdin', stdin):
+            op, args, _t = rondbg.to_request(parse(['agent-event', '--stdin']))
+        self.assertEqual((op, args), ('agent_event', {'kind': 'permission_prompt', '_source': 'hook',
+                                                      'message': 'Claude needs your permission to use Bash'}))
+        raw = json.dumps({'hook_event_name': 'Notification', 'message': 'Zoë waits'}, ensure_ascii=False)
+        self.assertEqual(rondbg.hook_event(raw.encode('utf-8')), ('Notification', 'Zoë waits'))
+        with self.assertRaises(SystemExit):
+            rondbg.hook_event(b'not json')
 
 
 class ViewerRoutesTest(unittest.TestCase):
@@ -248,7 +511,7 @@ class UserShotsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d, run = self.make(tmp)
             user = Path(tmp) / 'Pictures' / 'rondbg'
-            with mock.patch.dict(os.environ, {'RONDBG_USER_SHOTS': str(user)}):
+            with mock.patch.dict(os.environ, {'RVDBG_USER_SHOTS': str(user)}):     # app mode
                 r = d.op_screenshot(name='viewer', user=True)
             p = Path(r['path'])
             self.assertEqual(p.parent, user)

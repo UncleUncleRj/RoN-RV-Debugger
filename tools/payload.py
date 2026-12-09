@@ -5,7 +5,7 @@ r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its fir
 
 <out> (emptied first) gets:
   python\    Python's Windows embeddable package, with frida in Lib\site-packages
-  engine\    the engine without tests\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
+  engine\    the engine, from devtools\rondbg (rondbg), without tests\, viewer\, dist\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
              plus version.txt
   ui\        the window's page
   agent\     the workspace template, dot-folders included
@@ -44,9 +44,10 @@ FRIDA_WHEEL = 'frida-%s-cp37-abi3-win_amd64.whl' % FRIDA_VERSION
 FRIDA_WHEEL_SHA256 = '9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69'
 
 CSPROJ = Path('src') / 'RoNRVDebugger' / 'RoNRVDebugger.csproj'
-CAPTURE_DLL = Path('engine') / 'capture' / 'build' / 'rondbg_cap.dll'
-SOURCES = ('engine', 'ui', 'agent', 'notices')
-PAYLOAD = ('python',) + SOURCES
+ENGINE_SOURCE = Path('devtools') / 'rondbg'     # the engine's source is rondbg (2026-12-09); the payload keeps engine\
+CAPTURE_DLL = ENGINE_SOURCE / 'capture' / 'build' / 'rondbg_cap.dll'
+SOURCES = {'engine': ENGINE_SOURCE, 'ui': Path('ui'), 'agent': Path('agent'), 'notices': Path('notices')}  # payload: source
+PAYLOAD = ('python',) + tuple(SOURCES)
 SITE_PACKAGES = 'Lib\\site-packages'
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 ZIP_ATTR = 0x20  # FILE_ATTRIBUTE_ARCHIVE, the same on every entry
@@ -90,11 +91,11 @@ def read_version(root):
 
 
 def check_sources(root):
-    for name in SOURCES:
-        if not (root / name).is_dir():
-            raise PayloadError('missing folder %s' % (root / name))
+    for source in SOURCES.values():
+        if not (root / source).is_dir():
+            raise PayloadError('missing folder %s' % (root / source))
     if not (root / CAPTURE_DLL).is_file():
-        raise PayloadError('%s is missing: build it first with engine\\capture\\build.ps1' % (root / CAPTURE_DLL))
+        raise PayloadError('%s is missing: build it first with devtools\\rondbg\\capture\\build.ps1' % (root / CAPTURE_DLL))
 
 
 def check_out(out):
@@ -214,12 +215,12 @@ def skip_caches(folder, names):
 
 
 def engine_filter(engine):
-    """copytree's ignore for the engine: no tests\\, caches or capture sources; only the built capture DLL."""
+    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL."""
     def ignore(folder, names):
         skip = skip_caches(folder, names)
         rel = Path(folder).relative_to(engine).parts
         if rel == ():
-            skip |= {'tests'} & set(names)
+            skip |= {'tests', 'viewer', 'dist'} & set(names)
         elif rel == ('capture',):
             skip |= set(names) - {'build'}
         elif rel == ('capture', 'build'):
@@ -237,7 +238,7 @@ def build(root, out, python_zip, wheel, version):
     site = python / SITE_PACKAGES
     site.mkdir(parents=True, exist_ok=True)
     licence = install_wheel(wheel, site)
-    shutil.copytree(root / 'engine', out / 'engine', ignore=engine_filter(root / 'engine'))
+    shutil.copytree(root / ENGINE_SOURCE, out / 'engine', ignore=engine_filter(root / ENGINE_SOURCE))
     (out / 'engine' / 'version.txt').write_bytes(version.encode('ascii'))
     for name in ('ui', 'agent', 'notices'):
         shutil.copytree(root / name, out / name, ignore=skip_caches)

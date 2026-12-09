@@ -9,12 +9,32 @@ A typed message (kind `say`) wants an answer. It reaches the agent with its numb
 a `reply` answers it (`reply --to 12`, or a plain `reply` for every message read so far). User, 2026-11-30:
 messages went unanswered; the number instead of the whole text again was the user's idea.
 Both directions go into the run's actions.jsonl as `say` (user) and `reply` (agent) actions.
+
+App mode (the RoN-RV-Debugger window): a typed message keeps its line breaks (Shift+Enter), and each message
+has a state the window shows, also after it reconnects (message_state, Inbox.states).
 """
 import threading
 import time
 
 MAX_TEXT = 2000
 KEEP = 500
+
+
+def clean_text(text):       # app mode: line breaks are kept
+    """A message's text: CRLF and a lone CR become LF and every line break stays; spaces and tabs inside a
+    line collapse to one space; empty lines at the start and the end go; at most MAX_TEXT characters."""
+    lines = str(text or '').replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    return '\n'.join(' '.join(line.split()) for line in lines).strip('\n')[:MAX_TEXT]
+
+
+def message_state(m):       # app mode
+    """What the window shows for a message: a typed one is unread, read or answered; any other kind (a button
+    the user pressed) is no-answer-needed, and never waits for a reply."""
+    if m['kind'] != 'say':
+        return 'no-answer-needed'
+    if m.get('answered') is not None:
+        return 'answered'
+    return 'unread' if m.get('read') is None else 'read'
 
 
 class Inbox:
@@ -24,15 +44,21 @@ class Inbox:
         self.msgs = []          # {'id', 't', 'frame', 'kind', 'text', 'read', 'answered'}
         self.seq = 0
 
-    def post(self, text, kind='say', frame=None):
-        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed (the viewer's buttons)."""
-        text = ' '.join(str(text or '').split())[:MAX_TEXT]
+    def post(self, text, kind='say', frame=None, extra=None):
+        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
+        sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
+        chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer);
+        severe (the engine's line about a severe problem's incident, Daemon._tell_severe: wakes the agent, asks no
+        answer; the agent writes its guess into the incident folder)."""
+        text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
         with self.cond:
             self.seq += 1
             m = {'id': self.seq, 't': round(time.time(), 3), 'frame': frame, 'kind': kind, 'text': text,
                  'read': None, 'answered': None}
+            if extra:
+                m.update(extra)
             self.msgs.append(m)
             del self.msgs[:-KEEP]
             self.cond.notify_all()
@@ -42,12 +68,20 @@ class Inbox:
         with self.cond:
             return [dict(m) for m in self.msgs if m['read'] is None]
 
-    def take(self, wait=0.0, stop=None):
+    def states(self):           # app mode
+        """Every kept message's number, kind and state (message_state), oldest first."""
+        with self.cond:
+            return [{'n': m['id'], 'kind': m['kind'], 'state': message_state(m)} for m in self.msgs]
+
+    def take(self, wait=0.0, stop=None, abandon=None):
         """The unread messages, marked read; with wait, blocks until at least one arrives (or the time is
-        up, or stop() is true). Returns [] when nothing came."""
+        up, or stop() is true). Returns [] when nothing came. abandon(): checked before each look, true when
+        nobody would read the answer (the wait's shell is gone): returns [] and leaves every message unread."""
         end = time.time() + max(0.0, float(wait or 0))
         with self.cond:
             while True:
+                if abandon and abandon():
+                    return []
                 fresh = [m for m in self.msgs if m['read'] is None]
                 if fresh or time.time() >= end or (stop and stop()):
                     break
@@ -65,6 +99,17 @@ class Inbox:
         with self.cond:
             return [dict(m) for m in self.msgs if m['kind'] == 'say' and m['read'] is not None
                     and m.get('answered') is None]
+
+    def remind(self, skip=()):
+        """pending() without the ids in skip, for reminder_lines. A message's first reminder has 'first' set (and
+        carries its text); every later one only its number."""
+        with self.cond:
+            out = []
+            for m in self.msgs:
+                if m['kind'] == 'say' and m['read'] is not None and m.get('answered') is None and m['id'] not in skip:
+                    out.append(dict(m, first=not m.get('reminded')))
+                    m['reminded'] = True
+            return out
 
     def answer(self, ids=None):
         """The agent replied: the typed messages it names (ids), or every one it has read, count as answered.
@@ -98,25 +143,40 @@ def game_time(frame):
 
 
 def reminder_lines(msgs):
-    """One line naming the read but unanswered messages by number, until the agent replies."""
+    """One line naming the read but unanswered messages by number, until the agent replies. A message's first
+    reminder (Inbox.remind sets 'first') adds a line with its text: a reader stopped while it waited may have taken
+    the message and printed it to nobody (2026-12-02: a lesson lost that way got a blind answer)."""
     ids = ['#%d' % m['id'] for m in msgs]
     if not ids:
         return []
     if len(ids) == 1:
-        return ['Please respond to message %s (reply --to %s)' % (ids[0], ids[0][1:])]
-    return ['Please respond to messages %s (reply --to N for each, or one reply for all)' % ', '.join(ids)]
+        out = ['Please respond to message %s (reply --to %s)' % (ids[0], ids[0][1:])]
+    else:
+        out = ['Please respond to messages %s (reply --to N for each, or one reply for all)' % ', '.join(ids)]
+    out += ['Message #%d said: %s' % (m['id'], ' / '.join(m['text'].split('\n'))) for m in msgs if m.get('first')]
+    return out
 
 
 def message_lines(msgs):
     """The lines an agent sees for unread messages (appended to any reply)."""
     out = []
     for m in msgs:
+        if m['kind'] == 'chat':
+            from gametext import chat_text
+            out.append(chat_text(m))
+            continue
+        if m['kind'] == 'severe':       # the line as the engine wrote it: SEVERE PROBLEM #n: ...
+            out.append(m['text'])
+            continue
         when = game_time(m.get('frame'))
         head = {'say': 'MESSAGE FROM THE USER', 'end': 'THE USER ENDED THE GAME',
                 'restart': 'THE USER RESTARTED THE MATCH',
                 'ctw': 'THE USER STARTED A NEW CTW GAME', 'battle': 'THE USER STARTED A NEW BATTLE',
+                'quick': 'THE USER STARTED A RANDOM QUICK MATCH',
+                'menu': 'THE USER STARTED THE GAME AT ITS MAIN MENU',
+                'you': "THE USER'S OWN GAME (YOU PLAY)",
                 'pause': 'THE USER PAUSED THE MATCH', 'resume': 'THE USER RESUMED THE MATCH',
-                'speed': 'THE USER CHANGED THE GAME SPEED'}.get(
+                'speed': 'THE USER CHANGED THE GAME SPEED', 'notice': 'NOTE FROM THE ENGINE'}.get(
                     m['kind'], 'FROM THE USER')
         num = ' #%d' % m['id'] if m['kind'] == 'say' and m.get('id') is not None else ''
         out.append('%s%s (viewer%s): %s' % (head, num, ', game time ' + when if when else '', m['text']))

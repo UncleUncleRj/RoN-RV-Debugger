@@ -1,6 +1,7 @@
 """One game process under Frida: start (with test settings) or attach, events, stop and restore."""
 import collections
 import json
+import os
 import shutil
 import threading
 import time
@@ -8,18 +9,64 @@ from pathlib import Path
 
 import frida
 
+import gamefind
 import winproc
 from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
                     D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
                     exe_variant, runs_root, sha256_file)
 from paths import Ctx
 from rules import classify_start
-from settings import DEFAULT_SIZE, QUIET_RISE2, RISE2_SECTION, Backup, parse_size, autostart, diff, get_ini, listing, new_run_dir, set_ini
+from settings import (DEFAULT_SIZE, QUIET_RISE2, RECORD_DIR_KEY, RISE2_SECTION, RONDBG_OWNS, Backup, parse_size,
+                      autostart, diff, get_ini, ini_value, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
 AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
 OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
 _D3DGL = {}
+FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '
+                '(in Task Manager if you cannot see its window).')
+PLAY_LINE = 'play: pressed PLAY (RON Revived)'
+MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin loader loads them at start)
+PLAYERS = ('agent', 'you')       # who plays a started game (docs/you-play.md)
+# You play: what agent.js hooks in the person's game (docs/you-play.md; docs/archive/plans/2026-12-07-you-play.md Tasks 3-4)
+YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0x1000000 (Record games), before the
+                                 # recording check; LoadGame::load_game's own test runs inside the same window
+YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
+YOU_RECORD_BIT = 0x1000000       # the profile option "Record games"
+YOU_PROCESS = 0x0094A700         # CommandPackage::process(Command *) -> the command's length; package +4 play
+YOU_REPORT = 0x00A2E550          # Error::report(int, String const &msg, int, String const &, uchar *, int level)
+YOU_CONSOLE_REF = 0x00C06210     # MiscAccess::console (a pointer); Console +0x2A0 play: the local seat
+YOU_CONSOLE_PLAY = 0x2A0
+YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
+YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
+                                 # on record_game at every match end (0x00585A64, 0x00585B4C)
+YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@PlayerProfile@@QAEHXZ: writes prefs
+                                 # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
+                                 # forced bit is set: agent.js takes the bit out for the save and puts it back after
+YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
+YOU_WAIT_FLAG = 0x00EA5148       # CommandManager::message_set (+0x151E8 of command_manager, 0x00E8FF60): 1 while a
+                                 # multiplayer turn waits for another player's commands and the game shows "Waiting on
+                                 # <player>" (CommandManager::process_turn sets it after 1 s, 0x0093F744; clears it when
+                                 # the turn runs, 0x0093FB59)
+_SPAWNED = set()       # every game pid this engine started (pruned to the running ones at each check)
+
+
+def crash_reply(id_):
+    """The reply that releases a crash-filter's waiting thread: its own message type per id (agent.js crashCatch
+    waits on recv('crash-dumped-' + id)), so two threads crashing at once never take each other's reply."""
+    return {'type': 'crash-dumped-%s' % id_, 'id': id_}
+
+
+def ini_path(path):
+    """A path as set_ini takes it for rise.ini (the game reads it in the system's ANSI code page): the path itself,
+    else its 8.3 short form, else None when neither can be written in that code page."""
+    for text in (str(path), winproc.short_path(path)):
+        if text:
+            try:
+                return ini_value(text)
+            except UnicodeEncodeError:
+                continue
+    return None
 
 
 def d3dgl_offsets():
@@ -40,6 +87,38 @@ def cap_dll():
     """The capture DLL, when it is built (capture/build.ps1); without it there are no pictures."""
     p = HERE / 'capture' / 'build' / 'rondbg_cap.dll'
     return str(p) if p.exists() else None
+
+
+def auto_play():
+    """RVDBG_AUTO_PLAY: '0' leaves RON Revived's PLAY button to the agent (it presses Enter itself); unset or
+    anything else lets the engine press it at each match start of a headless run (agent.js)."""
+    return os.environ.get('RVDBG_AUTO_PLAY', '1').strip() != '0'
+
+
+def revived_winmm():
+    """True when the older RON Revived build (winmm.dll and ron_camera.ini in the game folder) is there: its PLAY
+    wait runs in that winmm.dll, so agent.js answers it there too (cfg revivedWinmm)."""
+    return gamefind.revived_winmm(GAME) is not None
+
+
+def game_pids():
+    """The pids of every running riseofnations.exe."""
+    return [p.pid for p in frida.get_local_device().enumerate_processes() if p.name.lower() == 'riseofnations.exe']
+
+
+def coexistence_guard(foreign=True):
+    """One-way coexistence (upstream rondbg cannot see this engine): refuse while rondbg's restore marker names a
+    running game, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
+    riseofnations.exe runs that this engine did not start. Runs before any backup or restore. (A game an earlier
+    engine of this program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
+    if rondbg_owner(winproc.game_running, exclude=TMP):     # its marker names its game: a reused pid is no game
+        raise RuntimeError(RONDBG_OWNS)
+    if foreign:
+        running = game_pids()
+        _SPAWNED.intersection_update(running)
+        for pid in running:
+            if pid not in _SPAWNED:
+                raise RuntimeError(FOREIGN_GAME % pid)
 
 
 def current_variant():
@@ -72,6 +151,11 @@ class Game:
         self._events_file = None
         self.mute_host = False
         self.audio_hooks = False
+        self.player = 'agent'            # who plays (start's player); 'you': the person (docs/you-play.md)
+        self.recording = False
+        self.on_you = None               # the daemon's: the game's messages for the session's Recorder (_tell_you)
+        self.on_end = None               # the daemon's: called once with finalize's why
+        self.on_crash = None             # the daemon's: a crash before the game dies (crash-filter); returns at once
 
     @property
     def types(self):
@@ -84,11 +168,35 @@ class Game:
         sem = t.member('TurnControl', 'semaphore')               # BitMask<8>; its byte array holds bit 0
         off = {'frame': t.member('Game', 'frame').offset, 'playing': t.member('Game', 'playing').offset,
                'pause': sem.offset + t.member('BitMask<8>', 'ptr').offset,
-               'speed': t.member('TurnControl', 'speed').offset}           # 0 Very Slow .. 3 Fast (4 replays)
+               'speed': t.member('TurnControl', 'speed').offset,           # 0 Very Slow .. 3 Fast (4 replays)
+               # the setup's option bytes, GameInfo::data in Game::info (gamekind.py)
+               'options': t.member('Game', 'info').offset + t.member('GameInfo', 'data').offset}
         cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
-        return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
-                'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
-                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks}
+        cfg = {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
+               'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
+               'muteHost': self.mute_host, 'audioHooks': self.audio_hooks, 'autoPlay': auto_play(),
+               'revivedWinmm': revived_winmm()}
+        if getattr(self, 'owned', False):     # every start is a debug session (docs/debug-sessions.md); not an attach
+            cfg['you'] = self.you_cfg()
+        return cfg
+
+    def you_cfg(self):
+        """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
+        wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
+        at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
+        hooks, focus, draw gaps, pause, speed, the match and a multiplayer turn waiting for another player
+        (waitFlag). Every start has them (docs/debug-sessions.md): player
+        says who plays; headless: the message boxes' one replacement (agent.js boxHooks) is already on, answering
+        every box; in a visible game youInstall puts it on: boxes during a match answered, at the menus shown."""
+        from events import OBJECTS_REF
+        return {'player': getattr(self, 'player', 'agent'),
+                'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
+                'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
+                'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
+                'process': YOU_PROCESS, 'report': YOU_REPORT,
+                'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
+                'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
+                'waitFlag': YOU_WAIT_FLAG}
 
     def _on_message(self, msg, _data):
         if msg.get('type') == 'send':
@@ -96,13 +204,58 @@ class Game:
         else:
             ev = {'type': 'agent-error', 'text': msg.get('description', ''), 'stack': msg.get('stack', '')[:2000]}
         ev['t'] = round(time.time(), 3)
+        if ev.get('type') == 'gametext':
+            # the game's text for the player and other players' chat (gametext.py): the daemon keeps and records them
+            cb = getattr(self, 'on_gametext', None)
+            if cb:
+                try:
+                    cb(ev)
+                except Exception:
+                    pass
+            return
+        if ev.get('type') == 'crash-filter':
+            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is Frida's
+            # message thread, which also delivers every RPC reply: on_crash hands the dump to a thread of its own and
+            # returns. Nobody to dump it: the game goes on at once.
+            self._write_event(ev)
+            cb = getattr(self, 'on_crash', None)
+            try:
+                if cb is None:
+                    raise LookupError('no crash handler')
+                cb(ev)
+            except Exception:
+                self.post(crash_reply(ev.get('id')))
+            return
+        if ev.get('type') == 'you':
+            # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring
+            self._tell_you(ev)
+            self._write_event(ev)
+            return
         hub = getattr(self, 'hub', None)
+        if ev.get('type') == 'play':
+            # the agent pressed RON Revived's PLAY: a line of the game's log, and an entry in the action feed
+            ev = {'type': 'log', 'src': 'H', 'frame': ev.get('frame'), 'text': PLAY_LINE, 'play': True, 't': ev['t']}
+            if hub:
+                hub.publish({'type': 'action', 't': ev['t'], 'frame': ev['frame'], 'source': 'engine', 'op': 'play',
+                             'args': {}, 'result': {'lines': [PLAY_LINE]}, 'ms': 0})
         if hub and ev.get('type') in ('log', 'popup', 'console', 'agent-error', 'detached'):
             hub.publish(ev)
         with self.cond:
             self.events.append(ev)
             self.cond.notify_all()
         self._write_event(ev)
+        if ev.get('type') in ('log', 'popup'):
+            self._tell_you(ev)
+
+    def _tell_you(self, ev):
+        """on_you (the daemon's, for the session's Recorder: every start, whoever plays) gets every 'you' message and
+        the 'log', 'popup' and 'detached' events; a failing callback never stops the message flow."""
+        cb = getattr(self, 'on_you', None)
+        if cb:
+            try:
+                cb(ev)
+            except Exception:
+                pass
 
     def _write_event(self, ev):
         if self._events_file:
@@ -124,6 +277,8 @@ class Game:
             self.events.append(ev)
             self.cond.notify_all()
         self._write_event(ev)
+        if pid == self.pid:
+            self._tell_you(ev)
         if pid == self.pid and not self._starting and reason in ('process-terminated', 'process-replaced'):
             threading.Thread(target=self.finalize, args=('game exited: ' + reason,), daemon=True).start()
 
@@ -134,6 +289,17 @@ class Game:
         self.script.on('message', self._on_message)
         self.script.load()
         self.rpc = self.script.exports_sync
+
+    def post(self, msg):
+        """A message to the agent script (its recv); False when there is no script or the post failed."""
+        sc = self.script
+        if sc is None:
+            return False
+        try:
+            sc.post(msg)
+            return True
+        except Exception:
+            return False
 
     # -- lifecycle --------------------------------------------------------------------------------
     def alive(self):
@@ -148,15 +314,29 @@ class Game:
 
     def start(self, autostart_on=False, overrides=None, switches=None, steam=False, loud=False, logs=False,
               reveal=False, deadline=30, early_hooks=None, loads=False, headless=True, draw=True,
-              activation='pointer', size=DEFAULT_SIZE, next_game=None):
+              activation='pointer', size=DEFAULT_SIZE, next_game=None, teams=None, player='agent', recording=True):
+        """player 'you' (docs/you-play.md): the person plays in the game's own window, with their own rise2.ini display
+        and sound settings and their own mouse and keyboard; the game's logs are on (rise.ini AllowLogs), and with
+        recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; agent.js forces
+        the profile's Record games option in memory only).
+        Every start is a debug session (docs/debug-sessions.md): whoever plays, the logs are on and recording applies
+        (the agent's games too); rise.ini gets back only the start's two keys, as for You."""
+        if player not in PLAYERS:
+            raise ValueError('player must be one of %s' % ', '.join(PLAYERS))
+        self.player = player
+        self.recording = bool(recording)
+        you = player == 'you'
+        logs = True                         # every start (the logs argument stays for old callers)
         self._early_hooks = early_hooks or []
+        self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (agent.js teams)
         self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
         self.size_wh = parse_size(size)
         if activation not in ('pointer', 'patch'):
             raise ValueError('activation must be pointer or patch')
-        # a loud run has its own window and focus: never headless
-        self.headless = {'on': bool(headless and not loud), 'draw': bool(draw), 'activation': activation}
+        # a loud run and the person's own game have their own window and focus: never headless
+        self.headless = {'on': bool(headless and not loud and not you), 'draw': bool(draw), 'activation': activation}
         with self.lock:
+            coexistence_guard()
             # an earlier run's leftovers; raises if that run's game is still running
             recovered = Backup.recover(MARKER, is_running=winproc.game_running)
             digest, variant = current_variant()
@@ -169,9 +349,13 @@ class Game:
             self.owned = True
             self._finalized = False
             self.before = listing(USER_DIR)
-            names = ['rise2.ini', 'autostart.ini'] + (['rise.ini'] if logs else [])
+            # what the game itself writes during the run (options into rise2.ini and rise.ini) stays; only what the
+            # start wrote is put back: rise2.ini when it writes any (always for the agent, for You only with
+            # reveal), and in rise.ini only its two keys (every start turns the logs on)
+            names = (['rise2.ini'] if reveal or not you else []) + ['autostart.ini']
+            keys = {'rise.ini': (RISE2_SECTION, ['AllowLogs', RECORD_DIR_KEY])}
             self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
-            self.backup.save(names, run=str(self.run))
+            self.backup.save(names, run=str(self.run), keys=keys)
             self._starting = True
             try:
                 return self._start_after_backup(names, digest, recovered, autostart_on, overrides, switches,
@@ -191,47 +375,77 @@ class Game:
                     shutil.copy2(BACKUP_DIR / n, self.run / ('original-' + n))
             dll = cap_dll()
             draw = self.headless['draw']
-            self.mute_host = not loud
-            self.audio_hooks = bool((draw or loud) and dll)
-            keys = {} if loud else dict(QUIET_RISE2)
-            if not loud:
+            you = self.player == 'you'
+            # the person's own game: their speakers, their settings; no sound for the viewer (the You card shows no
+            # picture or sound)
+            self.mute_host = not (loud or you)
+            self.audio_hooks = bool((draw or loud) and dll and not you)
+            keys = {} if (loud or you) else dict(QUIET_RISE2)
+            if not (loud or you):
                 keys['Windowed Width'], keys['Windowed Height'] = (str(v) for v in self.size_wh)
                 # Enable in-game sound when the capture DLL can intercept and silence WASAPI on the host PC;
                 # --no-draw speed benchmarks and runs without the DLL keep Sound Enabled=0.
                 keys['Sound Enabled'] = '1' if (draw and dll) else '0'
-            keys['SkipIntroMovies'] = '1'
+            if not you:                         # the person's intro movies stay as they have them
+                keys['SkipIntroMovies'] = '1'
             if reveal:
                 keys['StartReveal'] = '1'
-            r2 = (USER_DIR / 'rise2.ini').read_bytes()
-            for k, v in keys.items():
-                r2 = set_ini(r2, RISE2_SECTION, k, v)
-            self.backup.write('rise2.ini', r2)
+            if keys:                            # a You start without reveal leaves rise2.ini as it is
+                r2 = (USER_DIR / 'rise2.ini').read_bytes()
+                for k, v in keys.items():
+                    r2 = set_ini(r2, RISE2_SECTION, k, v)
+                self.backup.write('rise2.ini', r2)
             ap = USER_DIR / 'autostart.ini'
             if autostart_on:
                 base = ap.read_bytes() if ap.exists() else b'[CONTROL]\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\n'
                 self.backup.write('autostart.ini', autostart(base, overrides or {}))
             elif ap.exists() and get_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART') not in (None, '0'):
                 self.backup.write('autostart.ini', set_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART', '0'))
+            record_dir, record_note = None, None
             if logs:
                 ri = USER_DIR / 'rise.ini'
                 data = ri.read_bytes() if ri.exists() else b''
-                self.backup.write('rise.ini', set_ini(data, 'RISE OF NATIONS', 'AllowLogs', '1'))
+                data = set_ini(data, RISE2_SECTION, 'AllowLogs', '1')
+                if self.recording:
+                    # the game's recordings of this run go into the run folder (PlayerProfile::
+                    # get_record_game_directory: the key replaces Documents\My Games\Rise of Nations\Recorded Games,
+                    # no trailing backslash, made with _wmkdir)
+                    record_dir = self.run / 'recording'
+                    record_dir.mkdir(parents=True, exist_ok=True)
+                    value = ini_path(record_dir)
+                    if value is None:
+                        # the system's code page has no bytes for the run folder's name: the game records into its
+                        # own Recorded Games folder
+                        record_note = ('the run folder cannot be named in rise.ini in the system code page: the game '
+                                       'records into its own Recorded Games folder')
+                        record_dir.rmdir()
+                        record_dir = None
+                    else:
+                        data = set_ini(data, RISE2_SECTION, RECORD_DIR_KEY, value)
+                self.backup.write('rise.ini', data)
             argv = [str(EXE)] + list(switches or [])
             self.info = {'run': str(self.run), 'exe_sha256': digest, 'exe_variant': self.exe_variant, 'argv': argv, 'steam': steam, 'loud': loud,
                          'logs': logs, 'autostart': autostart_on, 'overrides': overrides or {},
                          'settings_written': keys, 'recovered_before_start': recovered, 'attempts': [],
-                         'started': time.strftime('%Y-%m-%d %H:%M:%S')}
+                         'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'player': self.player,
+                         'recording': self.recording}
+            if record_dir is not None:
+                self.info['record_dir'] = str(record_dir)
+            if record_note:
+                self.info['record_dir_note'] = record_note
             cfg = self.agent_cfg()
             outcome = None
             for attempt in (1, 2):
                 t0 = time.time()
                 pid = self.dev.spawn(str(EXE), argv=argv, cwd=str(GAME))
+                _SPAWNED.add(pid)
                 self.pid = pid
                 self.backup.set_pid(pid)          # so no later restore runs under this game
                 try:
                     self._load_agent(pid)
                     hd = self.headless
-                    early = self.rpc.early({'warmup': True, 'nosteam': not steam, 'quiet': not loud,
+                    early = self.rpc.early({'warmup': True, 'nosteam': not steam, 'quiet': not (loud or you),
+                                            'you': you,
                                             'loads': bool(loads), 'headless': hd['on'], 'draw': hd['draw'],
                                             'activation': hd['activation'],
                                             'd3dgl': d3dgl_cfg(),
@@ -242,6 +456,10 @@ class Game:
                     inst = self.rpc.install(cfg)
                     for hid, va, spec in self._early_hooks:      # in place before the game's first instruction
                         self.rpc.hook(hid, va, spec)
+                    if self._teams:                              # a battle's teams (battle.py)
+                        self.info['teams'] = self.rpc.teams({
+                            'initRules': self.sym.addr('Game::init_rules_and_teams'),
+                            'teams': [[n, b] for n, b in sorted(self._teams.items())]})
                 except Exception:
                     winproc.kill(pid)
                     raise
@@ -257,6 +475,14 @@ class Game:
             if outcome == 'ok' and self.headless['on'] and self.headless['draw']:
                 self.info['drawing'] = self._check_drawing()
             self.info['headless'] = self.headless
+            # what SteamAPI_Init returned (agent.js early): None with Steam kept out, or while it has not run yet
+            # (status() fills it in once known)
+            self.info['steam_signed_in'] = None
+            if steam and outcome == 'ok':
+                try:
+                    self._steam_seen(self.rpc.status())
+                except Exception:
+                    pass
             self._save_info()
             if outcome != 'ok':
                 raise RuntimeError('start failed: %s (both attempts; run folder %s)' % (outcome, self.run.name))
@@ -313,6 +539,7 @@ class Game:
 
     def attach(self, pid=None):
         with self.lock:
+            coexistence_guard(foreign=False)          # attaching is how a game started elsewhere is used
             if pid is None:
                 procs = [p for p in self.dev.enumerate_processes() if p.name.lower() == 'riseofnations.exe']
                 if not procs:
@@ -332,7 +559,22 @@ class Game:
             self._save_info()
             return self.summary()
 
+    def _you_close_recording(self):
+        """A You game, or any recorded game (the Recording switch applies to every start), ending by our hand (End,
+        Restart, a new start): the game finishes its recording first, as at every match end. The window's close does
+        not end a match, so the process is killed and the recording stayed plain and possibly incomplete (live check
+        2026-12-07). Only while a match plays; never in multiplayer."""
+        if not (self.player == 'you' or self.recording) or not self.owned or not self.rpc or not self.alive():
+            return None
+        try:
+            r = self.job('you_record_close', {}, 5000)
+        except Exception as e:
+            r = {'closed': False, 'why': '%s: %s' % (type(e).__name__, e)}
+        self.info['recording_closed'] = r
+        return r
+
     def stop(self, why='stop'):
+        self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
@@ -402,7 +644,13 @@ class Game:
             self.info['altered'] = self.altered
             self._save_info()
             self.rpc = None
-            return out
+        cb = getattr(self, 'on_end', None)        # the daemon's: a You game's Recorder finishes (outside the lock)
+        if cb:
+            try:
+                cb(why)
+            except Exception:
+                pass
+        return out
 
     def _save_info(self):
         if self.run:
@@ -435,6 +683,7 @@ class Game:
         if not self.rpc or not self.alive():
             return None
         s = self.rpc.status()
+        self._steam_seen(s)
         s.update({'pid': self.pid, 'run': self.run.name if self.run else None, 'owned': self.owned,
                   'exe_variant': getattr(self, 'exe_variant', None)})
         w = winproc.main_window(self.pid)
@@ -448,6 +697,24 @@ class Game:
         else:
             s['window'] = None
         return s
+
+    def _steam_seen(self, s):
+        """run.json steam_signed_in: what SteamAPI_Init returned (status steamInit), once it is known."""
+        got = (s or {}).get('steamInit')
+        if got is None or not self.info.get('steam') or self.info.get('steam_signed_in') is not None:
+            return
+        self.info['steam_signed_in'] = bool(got)
+        self._save_info()
+
+    def mod_paths(self):
+        """The full paths of the DLLs loaded in the game process (mods.py), asked again at most every 10 s."""
+        now = time.time()
+        c = getattr(self, '_mods_cache', None)
+        if c and now - c[0] < MODS_EVERY_S:
+            return c[1]
+        paths = list(self.rpc.modpaths()) if self.rpc and self.alive() else []
+        self._mods_cache = (now, paths)
+        return paths
 
     def summary(self):
         s = self.status() or {}

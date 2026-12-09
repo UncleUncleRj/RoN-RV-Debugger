@@ -2,129 +2,72 @@
 import hashlib
 import json
 import os
-import struct
 from pathlib import Path
 
-VERSION = '2.5.0'                 # the tester package (package.py) is named after it
-DEFAULT_GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Rise of Nations"
-STEAM_APP = '287450'
+import appmode  # app mode: RoN-RV-Debugger's folders, names and version
+import gamefind  # the game folder and the exe hashes (setup_check.py uses them too)
+
+VERSION = appmode.VERSION                           # app mode
+DEFAULT_GAME = gamefind.DEFAULT_GAME
+STEAM_APP = gamefind.STEAM_APP
 HERE = Path(__file__).resolve().parent
-LOCAL_DIR = Path(os.environ.get('LOCALAPPDATA', os.environ.get('TEMP', '.'))) / 'rondbg'
-CONFIG_FILE = LOCAL_DIR / 'config.json'
-
-
-def _steam_libraries():
-    """Steam library folders, from the registry and steamapps\\libraryfolders.vdf."""
-    roots = []
-    try:
-        import winreg
-        for hive, key, name in ((winreg.HKEY_CURRENT_USER, r'Software\Valve\Steam', 'SteamPath'),
-                                (winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\WOW6432Node\Valve\Steam', 'InstallPath')):
-            try:
-                with winreg.OpenKey(hive, key) as k:
-                    roots.append(Path(winreg.QueryValueEx(k, name)[0]))
-            except OSError:
-                pass
-    except ImportError:
-        pass
-    libs = []
-    for r in roots:
-        libs.append(r)
-        vdf = r / 'steamapps' / 'libraryfolders.vdf'
-        try:
-            import re
-            for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding='utf-8', errors='replace')):
-                libs.append(Path(m.group(1).replace('\\\\', '\\')))
-        except OSError:
-            pass
-    return libs
+CONFIG_FILE = appmode.state_path('config.json')     # app mode: never %LOCALAPPDATA%\rondbg
 
 
 def find_game():
-    """The game folder: RON_DIR, else config.json's "game", else the default Steam path, else any
-    Steam library that has app 287450."""
-    if os.environ.get('RON_DIR'):
-        return Path(os.environ['RON_DIR'])
-    try:
-        cfg = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
-        if cfg.get('game') and (Path(cfg['game']) / 'riseofnations.exe').exists():
-            return Path(cfg['game'])
-    except (OSError, ValueError):
-        pass
-    if (Path(DEFAULT_GAME) / 'riseofnations.exe').exists():
-        return Path(DEFAULT_GAME)
-    for lib in _steam_libraries():
-        p = lib / 'steamapps' / 'common' / 'Rise of Nations'
-        if (p / 'riseofnations.exe').exists():
-            return p
-    return Path(DEFAULT_GAME)
+    """The game folder: RON_DIR, else config.json's "game" (only if it holds riseofnations.exe), else what
+    gamefind finds (the default Steam path, any Steam library that has app 287450), else the default path."""
+    arg = None
+    if not os.environ.get('RON_DIR'):
+        try:
+            cfg = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
+            if cfg.get('game') and (Path(cfg['game']) / 'riseofnations.exe').exists():
+                arg = cfg['game']
+        except (OSError, ValueError):
+            pass
+    return gamefind.find_game(arg)[0] or Path(DEFAULT_GAME)
 
 
 GAME = find_game()
 EXE = GAME / 'riseofnations.exe'
 MAP = GAME / 'sbl' / 'rise_z.map'
 PDB = GAME / 'sbl' / 'rise.pdb'
-STOCK_SHA256 = '30478a44b577cb11ebcbbbf53d3e93ba02fd2aacf3bdefa6552c9b6449625079'
+STOCK_SHA256 = gamefind.STOCK_SHA256
 IMAGE_BASE = 0x400000
 
 USER_DIR = Path(os.environ['APPDATA']) / 'Microsoft Games' / 'Rise of Nations'
-TMP = Path(os.environ.get('TEMP', os.environ.get('TMP', '.'))) / 'rondbg'
-PORT_FILE = TMP / 'port'
+TMP = appmode.STATE                     # app mode: <state> holds what %TEMP%\rondbg held
+CACHE_DIR = appmode.state_path('cache')     # app mode: symbol, type, hash and Atlas caches
+PORT_FILE = appmode.PORT_FILE           # app mode
 MARKER = TMP / 'restore.json'
 BACKUP_DIR = TMP / 'backup'
 
 
-def project_root():
-    """The RoN project root: the first parent holding decomp/ron-ee-6674863f."""
-    for p in [HERE] + list(HERE.parents):
-        if (p / 'decomp' / 'ron-ee-6674863f').is_dir():
-            return p
-    raise RuntimeError('cannot find the project root (decomp/ron-ee-6674863f) above ' + str(HERE))
+# app mode: no project_root() or in_project(). Nothing walks up the folder tree to a RoN workspace.
+WORKSPACE_RUNS = ('decomp', 'ron-ee-6674863f', 'runs')
 
 
-def in_project():
-    try:
-        project_root()
-        return True
-    except RuntimeError:
-        return False
-
-
-def runs_root():
-    """Run folders: the project's decomp runs folder, or %LOCALAPPDATA%\\rondbg\\runs for a tester's copy
-    (RONDBG_RUNS overrides both)."""
-    if os.environ.get('RONDBG_RUNS'):
-        return Path(os.environ['RONDBG_RUNS'])
-    if in_project():
-        return project_root() / 'decomp' / 'ron-ee-6674863f' / 'runs'
-    return LOCAL_DIR / 'runs'
+def runs_root(here=HERE):
+    """Run folders. App mode, or a state folder given in RVDBG_STATE: <state>\\runs. Standalone rondbg with its
+    default state (2026-12-09, as rondbg did before the engine): RVDBG_RUNS, else the runs folder of the RoN
+    workspace rondbg sits in (the first parent holding decomp\\ron-ee-6674863f), else <state>\\runs."""
+    if not appmode.APP and not os.environ.get('RVDBG_STATE'):
+        if os.environ.get('RVDBG_RUNS'):
+            return Path(os.environ['RVDBG_RUNS'])
+        for p in Path(here).parents:
+            if (p / 'decomp' / 'ron-ee-6674863f').is_dir():
+                return p.joinpath(*WORKSPACE_RUNS)
+    return appmode.state_path('runs')   # app mode
 
 
 def user_shots_dir():
-    """Where the user's own screenshots (the viewer's Save screenshot) go: <Pictures>\\rondbg, Pictures being
-    the Windows known folder (it follows OneDrive or a moved folder); RONDBG_USER_SHOTS overrides it. The
-    agent's screenshots stay in the run folder."""
-    if os.environ.get('RONDBG_USER_SHOTS'):
-        return Path(os.environ['RONDBG_USER_SHOTS'])
-    pictures = Path.home() / 'Pictures'
-    try:
-        import ctypes
-        import uuid
-        guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID('33E28130-4E1E-4676-835A-98395C3BC3BB').bytes_le)
-        out = ctypes.c_wchar_p()
-        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) == 0:
-            pictures = Path(out.value)
-            ctypes.windll.ole32.CoTaskMemFree(out)
-    except Exception:
-        pass
-    return pictures / 'rondbg'
+    """Where the user's own screenshots (the window's Save screenshot) go: RVDBG_USER_SHOTS, else
+    <Pictures>\\RoN-RV-Debugger. The agent's screenshots stay in the run folder."""
+    return appmode.user_shots()         # app mode
 
 
 def pdb_types_script():
-    bundled = HERE / 'vendor' / 'pdb_types.py'          # the tester package carries a copy
-    if bundled.exists():
-        return bundled
-    return project_root() / 'decomp' / 'ron-ee-6674863f' / 'scripts' / 'pdb_types.py'
+    return HERE / 'vendor' / 'pdb_types.py'     # app mode: the engine's own copy (engine/UPSTREAM.md)
 
 
 # Engine entry points the agent needs, by the map's names (resolved through Symbols at start-up).
@@ -144,6 +87,7 @@ AGENT_SYMBOLS = {
     'window_modal': '?modal@Window@@2PAV1@A',    # non-null while a modal window swallows input
     'system_init': '?init@System@@QAEHPADPAUHINSTANCE__@@@Z',            # loads graphics + sound; load capture DLL first
     'on_activate_app': '?OnActivateApp@SysMessageHandler@@UAEXHK@Z',     # calls soundsys->on_focus(active)
+    'game_type': '?game_type@@3W4GameIndex@@A',  # GameIndex: the mode Main::run_game_loop runs (gamekind.py)
 }
 # Console reply lines live in ConsoleWin::text, a ConsLinkList (LinkListBase of LLNode<String>):
 # (class, member) pairs whose offsets the agent needs, read from rise.pdb at start-up.
@@ -185,29 +129,14 @@ def bytes_match(data, pattern):
     return all(p == '??' or int(p, 16) == data[i] for i, p in enumerate(pairs))
 
 
-LAA_FLAG = 0x20  # IMAGE_FILE_LARGE_ADDRESS_AWARE in the PE FileHeader's Characteristics
-
-
 def exe_variant(data):
     """'stock' for the stock exe; 'stock+4gb' for the stock exe with the 4 GB (LAA) flag set, whatever
-    the PE CheckSum (a tool that sets the flag may also write one; the stock exe has 0); None otherwise."""
-    if hashlib.sha256(data).hexdigest() == STOCK_SHA256:
-        return 'stock'
-    if len(data) < 0x40:
-        return None
-    pe = struct.unpack_from('<I', data, 0x3C)[0]
-    if pe + 92 > len(data) or data[pe:pe + 4] != b'PE\0\0':
-        return None
-    ch = struct.unpack_from('<H', data, pe + 22)[0]
-    if not ch & LAA_FLAG:
-        return None
-    b = bytearray(data)
-    struct.pack_into('<H', b, pe + 22, ch & ~LAA_FLAG)
-    struct.pack_into('<I', b, pe + 88, 0)
-    return 'stock+4gb' if hashlib.sha256(b).hexdigest() == STOCK_SHA256 else None
+    the PE CheckSum (a tool that sets the flag may also write one; the stock exe has 0); None otherwise.
+    gamefind.EXE_HASHES is the table; STOCK_SHA256 is read at each call."""
+    return gamefind.exe_variant(data, {**gamefind.EXE_HASHES, STOCK_SHA256: 'stock'})
 
 
-def sha256_file(path, cache=TMP / 'hash-cache.json'):
+def sha256_file(path, cache=CACHE_DIR / 'hash-cache.json'):    # app mode: in <state>\cache
     """SHA-256 of a file, cached on (size, mtime)."""
     st = os.stat(path)
     key = '%s|%d|%d' % (path, st.st_size, st.st_mtime_ns)

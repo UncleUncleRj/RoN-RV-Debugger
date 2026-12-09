@@ -119,6 +119,8 @@ class FrameReader(_Shared):
         while time.time() < end:
             if self.get('shot_done') == req:
                 h = self.header()
+                if not h['png_size']:           # version 4: this shot could not be made (a 4K PNG), capture goes on
+                    raise RuntimeError('screenshot failed: ' + error_text(5, h['error_hr']))
                 return Frame(req, h['png_width'], h['png_height'], h['png_frame'], int(time.time() * 1000), 'png',
                              self.slot(2, h['png_size']))
             err = self.error()
@@ -158,6 +160,12 @@ class FrameWriter(_Shared):
         self.mm[start:start + len(data)] = data
         for k, v in (('png_size', len(data)), ('png_width', w), ('png_height', h), ('png_frame', frame)):
             self.put(k, v)
+        self.put('shot_done', req)
+
+    def fail_png(self, req, hr):
+        """A shot that could not be made (capture DLL version 4)."""
+        self.put('png_size', 0)
+        self.put('error_hr', hr)
         self.put('shot_done', req)
 
 

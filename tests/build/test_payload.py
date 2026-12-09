@@ -44,12 +44,14 @@ def csproj(version):
 def make_fixture(base):
     """A repository root, a fake embeddable Python zip and a fake frida wheel under base."""
     root = base / 'repo'
-    write(root / 'engine' / 'daemon.py', 'print("daemon")\n')
-    write(root / 'engine' / 'rondbg.py', 'print("rondbg")\n')
-    write(root / 'engine' / 'tests' / 'test_x.py', 'pass\n')
-    write(root / 'engine' / '__pycache__' / 'x.pyc', b'\x00\x00pyc')
-    write(root / 'engine' / 'capture' / 'build' / 'rondbg_cap.dll', b'MZ not a real dll')
-    write(root / 'engine' / 'capture' / 'src.c', 'int x;\n')
+    write(root / 'devtools' / 'rondbg' / 'daemon.py', 'print("daemon")\n')
+    write(root / 'devtools' / 'rondbg' / 'rondbg.py', 'print("rondbg")\n')
+    write(root / 'devtools' / 'rondbg' / 'tests' / 'test_x.py', 'pass\n')
+    write(root / 'devtools' / 'rondbg' / '__pycache__' / 'x.pyc', b'\x00\x00pyc')
+    write(root / 'devtools' / 'rondbg' / 'capture' / 'build' / 'rondbg_cap.dll', b'MZ not a real dll')
+    write(root / 'devtools' / 'rondbg' / 'capture' / 'src.c', 'int x;\n')
+    write(root / 'devtools' / 'rondbg' / 'viewer' / 'index.html', '<!doctype html>\n')   # standalone rondbg's page
+    write(root / 'devtools' / 'rondbg' / 'dist' / 'rondbg-2.0.0.zip', b'PK old zip')
     write(root / 'ui' / 'index.html', '<!doctype html>\n')
     write(root / 'agent' / 'manifest.json', '{"version": "0.1.0"}\n')
     write(root / 'agent' / '.claude' / 'settings.json', '{}\n')
@@ -133,6 +135,8 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((out / 'engine' / 'version.txt').read_bytes(), b'0.1.0')
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['agent', 'engine', 'notices', 'python', 'ui'])
         self.assertFalse((out / 'engine' / 'tests').exists())
+        self.assertFalse((out / 'engine' / 'viewer').exists())
+        self.assertFalse((out / 'engine' / 'dist').exists())
         self.assertEqual(list(out.rglob('__pycache__')), [])
         self.assertEqual(list(out.rglob('*.pyc')), [])
         self.assertEqual(files_under(out / 'engine' / 'capture'), ['build/rondbg_cap.dll'])
@@ -167,7 +171,7 @@ class PayloadTests(unittest.TestCase):
     def test_zip_is_deterministic(self):
         zip1, zip2 = self.base / 'z1' / 'payload.zip', self.base / 'z2' / 'payload.zip'
         p1, out1 = self.built('--zip', zip1, out=self.base / 'out1')
-        os.utime(self.root / 'engine' / 'daemon.py', (1_000_000_000, 1_000_000_000))  # touched between runs
+        os.utime(self.root / 'devtools' / 'rondbg' / 'daemon.py', (1_000_000_000, 1_000_000_000))  # touched between runs
         p2, _ = self.built('--zip', zip2, out=self.base / 'out2')
         self.assertEqual(zip1.read_bytes(), zip2.read_bytes())
         build1, build2 = (zip1.parent / 'payload.build').read_bytes(), (zip2.parent / 'payload.build').read_bytes()
@@ -243,8 +247,8 @@ class PayloadTests(unittest.TestCase):
         self.assertFalse((self.base / 'out').exists())
 
     def test_missing_capture_dll_is_an_error(self):
-        (self.root / 'engine' / 'capture' / 'build' / 'rondbg_cap.dll').unlink()
-        self.assertOneError(self.build(), 'rondbg_cap.dll', 'engine\\capture\\build.ps1')
+        (self.root / 'devtools' / 'rondbg' / 'capture' / 'build' / 'rondbg_cap.dll').unlink()
+        self.assertOneError(self.build(), 'rondbg_cap.dll', 'devtools\\rondbg\\capture\\build.ps1')
 
     def test_missing_input_file_is_an_error(self):
         missing = self.base / 'inputs' / 'nothing-here.zip'

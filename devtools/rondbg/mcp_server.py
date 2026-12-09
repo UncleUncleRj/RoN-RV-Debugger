@@ -1,26 +1,31 @@
-"""rondbg MCP server: stdio, newline-delimited JSON-RPC 2.0, standard library only.
+"""The rvdbg MCP server (rondbg's): stdio, newline-delimited JSON-RPC 2.0, standard library only.
 
-  python -P -E devtools/rondbg/mcp_server.py
+  python -P -E engine/mcp_server.py
 
-Exposes the tools in mcp_tools.py; each call goes to the rondbg daemon (started on first use) through
+Exposes the tools in mcp_tools.py; each call goes to the engine's daemon (started on first use) through
 rondbg.request, so the CLI and the MCP client drive the same game. stdout carries only JSON-RPC; logs go
-to stderr.
+to stderr. App mode: RoN-RV-Debugger runs the engine, so this never starts one; without it every tool
+answers rondbg.NOT_RUNNING.
 """
 import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appmode  # noqa: E402  app mode
 import mcp_tools  # noqa: E402
 import rondbg  # noqa: E402
+from common import VERSION  # noqa: E402  app mode
 
 DEFAULT_PROTOCOL = '2025-06-18'
-SERVER_INFO = {'name': 'rondbg', 'version': '2'}
-INSTRUCTIONS = ('Drives Rise of Nations for debugging. The game runs headless: its window is hidden, so you '
-                'see it only through look. Start with start (autostart=true for a match), then look. '
+SERVER_INFO = {'name': 'rvdbg', 'version': VERSION}     # app mode
+INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '   # app mode
+                'headless: its own window is hidden, so you see it only through look, while the user watches '
+                'it in the RoN-RV-Debugger window. Start with start (autostart=true for a match), then look. '
                 'Coordinates are the game\'s client pixels as in the picture. Input is refused in multiplayer; '
                 'set and call need allow_write=true. stop ends the game. Lines starting "MESSAGE FROM THE USER" '
-                '(or "THE USER ENDED/RESTARTED") are what the user did in the viewer: act on them, answer with reply.')
+                '(or "THE USER ENDED/RESTARTED") are what the user did in the RoN-RV-Debugger window: act on '
+                'them, answer with reply.')
 FRAME_WIDTH = 1280
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
@@ -29,12 +34,14 @@ _daemon_checked = False
 
 
 def log(*a):
-    print('rondbg-mcp:', *a, file=sys.stderr, flush=True)
+    print('rvdbg-mcp:', *a, file=sys.stderr, flush=True)    # app mode
 
 
 # -- daemon calls ----------------------------------------------------------------------------------
 def _ensure_daemon():
     global _daemon_checked
+    if appmode.APP:     # app mode: the program starts the engine, never a client
+        return
     if not _daemon_checked:
         s = rondbg.ensure_daemon()
         try:
@@ -59,7 +66,8 @@ def _request(op, args, timeout):
 def _lines(rep):
     msgs = list(rep.get('messages') or [])          # what the user wrote in the viewer meanwhile
     if not rep.get('ok'):
-        out = ['error: ' + str(rep.get('error', '?'))]
+        err = str(rep.get('error', '?'))
+        out = [err if err == rondbg.NOT_RUNNING else 'error: ' + err]     # app mode: that sentence as it is
         if rep.get('trace'):
             out += rep['trace'].rstrip().splitlines()[-3:]
         return out + msgs
@@ -243,18 +251,12 @@ def handle(msg):
 
 
 def main(stdin=None, stdout=None):
+    if stdin is None and stdout is None:
+        rondbg.utf8_stdio(newline='\n')     # app mode: UTF-8 both ways, and a stray byte ends nothing
     if stdin is None:
         stdin = sys.stdin
-        try:
-            stdin.reconfigure(encoding='utf-8')
-        except (AttributeError, ValueError):
-            pass
     if stdout is None:
         stdout = sys.stdout
-        try:
-            stdout.reconfigure(encoding='utf-8', newline='\n')
-        except (AttributeError, ValueError):
-            pass
     log('ready (pid %d)' % os.getpid())
     for line in stdin:
         line = line.strip()

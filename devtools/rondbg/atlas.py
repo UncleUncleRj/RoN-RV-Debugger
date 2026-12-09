@@ -1,10 +1,9 @@
 """The Engine Atlas as data: section search over its pages, and the script-function table.
 
-Sources, in order: the local RoN-Engine-Atlas checkout (deploy/re/*.html) when there is one above this
-folder (developers: it is ahead of the site until a push); otherwise the public Atlas at
-riseofnations-dev.neocities.org, fetched and cached for a day (testers have no checkout); otherwise, offline,
-the index the tester package carries (vendor/atlas-index.json, made by package.py). RONDBG_ATLAS=online
-or =bundled picks one. Each section is one h2/h3 with its text and the evidence badges in it.
+Sources, in order: the public Atlas at riseofnations-dev.neocities.org, fetched and cached for a day;
+otherwise, offline, the bundled index (vendor/atlas-index.json). RVDBG_ATLAS=online (the default) or
+=bundled picks one. App mode: no local RoN-Engine-Atlas checkout is looked for (rondbg used one when it
+found it above its folder). Each section is one h2/h3 with its text and the evidence badges in it.
 """
 import html
 import json
@@ -16,7 +15,7 @@ from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from common import HERE, LOCAL_DIR, TMP, VERSION
+from common import CACHE_DIR, HERE, VERSION  # app mode
 
 Hit = namedtuple('Hit', 'page anchor heading text evidence score')
 ScriptFn = namedtuple('ScriptFn', 'name ret params addr page')
@@ -29,12 +28,12 @@ _ROW = re.compile(r'<tr><td><code>([A-Za-z0-9_]+)</code>( \*)?</td><td><code>([^
 BUNDLED = HERE / 'vendor' / 'atlas-index.json'
 SITE = 'https://riseofnations-dev.neocities.org/'          # the Atlas's homepage (its package.json)
 PUBLIC = SITE + 're/'
-ONLINE_CACHE = LOCAL_DIR / 'atlas-online.json'
+ONLINE_CACHE = CACHE_DIR / 'atlas-online.json'     # app mode
 ONLINE_MAX_AGE = 24 * 3600
 
 
 def _get(url, timeout=30):
-    req = urllib.request.Request(url, headers={'User-Agent': 'rondbg/' + VERSION})
+    req = urllib.request.Request(url, headers={'User-Agent': 'rvdbg/' + VERSION})    # app mode
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode('utf-8', 'replace')
 
@@ -77,14 +76,7 @@ def load_online(cache=ONLINE_CACHE, max_age=ONLINE_MAX_AGE, get=_get):
     return data
 
 
-def atlas_pages_dir():
-    for p in [HERE] + list(HERE.parents):
-        d = p / 'RoN-Engine-Atlas' / 'deploy' / 're'
-        if d.is_dir():
-            return d
-    return None
-
-
+# app mode: no atlas_pages_dir(). Nothing walks up the folder tree to a RoN-Engine-Atlas checkout.
 def _text(fragment):
     t = _TAG.sub(' ', fragment)
     return re.sub(r'\s+', ' ', html.unescape(t)).strip()
@@ -132,9 +124,9 @@ class AtlasIndex:
         self.source = source
 
     @classmethod
-    def load(cls, pages_dir=None, cache=TMP / 'atlas-index.json', get=_get):
-        want = os.environ.get('RONDBG_ATLAS', '').lower()
-        pages_dir = Path(pages_dir) if pages_dir else (None if want in ('online', 'bundled') else atlas_pages_dir())
+    def load(cls, pages_dir=None, cache=CACHE_DIR / 'atlas-index.json', get=_get):    # app mode
+        want = os.environ.get('RVDBG_ATLAS', '').lower()    # app mode
+        pages_dir = Path(pages_dir) if pages_dir else None  # app mode: only a folder given here
         if pages_dir and pages_dir.is_dir():
             stamp = [[f.name, f.stat().st_size, f.stat().st_mtime_ns] for f in sorted(pages_dir.glob('*.html'))]
             try:
@@ -157,7 +149,7 @@ class AtlasIndex:
                 return cls(data, 'online Atlas %s (fetched %s)' % (SITE, when))
         if BUNDLED.exists():
             return cls(json.loads(BUNDLED.read_text(encoding='utf-8')), 'bundled index (the online Atlas was not reachable)')
-        raise RuntimeError('no Engine Atlas: no local checkout, %s not reachable, and no bundled index' % SITE)
+        raise RuntimeError('no Engine Atlas: %s not reachable, and no bundled index' % SITE)    # app mode
 
     def search(self, query, max=5):
         q = query.strip()

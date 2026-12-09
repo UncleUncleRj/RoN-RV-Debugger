@@ -25,7 +25,7 @@ same agent behaviour.
 **The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You**
 under Who plays, the game is not headless: it opens in front, in its own window, with the person's own
 display and sound settings, and they play it with their own mouse and keyboard. The agent only reads and
-talks (`rules.YOU_ALLOWED`); the engine's Recorder (`engine/youplay.py`) writes everything about the match
+talks (`rules.YOU_ALLOWED`); the engine's Recorder (`devtools/rondbg/youplay.py`) writes everything about the match
 into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary)
 for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
 menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
@@ -139,8 +139,8 @@ Anti-goals, which would make it a failure even if it works:
 **Where the engine lives** (owner, 2026-11-30): rondbg 2.5.0 is copied into this repository and
 converted here, and `devtools/rondbg` stays as it is. The alternatives were moving it here, or
 building from `devtools/rondbg`. Later (owner, 2026-12-09) rondbg itself moved into this repository
-as well, unchanged, at `devtools/rondbg` with `devtools/unit-stress` and `devtools/game-mirror`; the
-engine still goes its own way (`engine/UPSTREAM.md`).
+as well, unchanged, at `devtools/rondbg` with `devtools/unit-stress` and `devtools/game-mirror`, and the
+same day the engine took its place there: rondbg and the engine are one module again (section 9).
 
 **The host:** .NET 10 and WebView2 on a raw Win32 window, as SC4-DevTools does. It is chosen because
 it is proven, makes one self-contained exe, and is the owner's own pattern. The alternatives:
@@ -240,7 +240,7 @@ goes back to the old viewer's Talk to Agent and feed.
   - the second-click confirmations;
   - online mode and its limits (the kind of game reads Online multiplayer);
   - the New battle and CtW windows; New battle also has a Team column (a team per player in the team
-    styles, which plain autostart cannot set: the engine writes them as the match starts, `engine/README.md`
+    styles, which plain autostart cannot set: the engine writes them as the match starts, `devtools/rondbg/README.md`
     "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **The two switches** (owner, 2026-12-02; design `docs/wire-play.md`, "The two switches").
@@ -491,11 +491,16 @@ first the copy stayed portable, so later rondbg fixes could be ported the way RO
 ported into Revived-Mod:
 - the module and function structure stays;
 - the app-mode changes are kept in few places;
-- `engine/UPSTREAM.md` records the base commit and the port steps.
+- `devtools/rondbg/UPSTREAM.md` records the base commit and the port steps.
 
 **Since 2026-12-02 the engine goes its own way** (owner): rondbg is no longer developed, and nothing is
-ported in either direction. `engine/UPSTREAM.md` keeps the copy's history; the module structure stays
+ported in either direction. `devtools/rondbg/UPSTREAM.md` keeps the copy's history; the module structure stays
 only because it works, not for ports.
+
+**Since 2026-12-09 the engine is rondbg** (owner): the engine moved from `engine/` into
+`devtools/rondbg/`, replacing the frozen rondbg 2.5.0 there, and rondbg is developed again as the engine.
+The app runs it in app mode and installs it as `engine\`; Claude Code runs the same code standalone
+(`docs/developers.md`, "The engine and rondbg").
 
 The conversion:
 
@@ -592,7 +597,8 @@ The repository layout:
 ```
 src/RoNRVDebugger/   the C# host
 ui/                  the window's page (html, css, js; vendor/xterm)
-engine/              the copied engine (+ capture/, vendor/, tests/)
+devtools/rondbg/     the engine, which is rondbg (+ capture/, vendor/, viewer/, tests/)
+devtools/unit-stress/, devtools/game-mirror/   tools that drive rondbg
 agent/               the workspace template (CLAUDE.md, notes, skills, agents, settings)
 tests/               host tests, UI checks (headless Edge over CDP, no npm)
 docs/                design, plans, research

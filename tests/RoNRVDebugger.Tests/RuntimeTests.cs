@@ -25,13 +25,13 @@ public sealed class RuntimeTests : IDisposable
     [Fact]
     public void Dev_mode_paths()
     {
-        string repo = Repo("engine", "ui", "agent");
+        string repo = Repo(Path.Combine("devtools", "rondbg"), "ui", "agent");
         string bin = FakePython("py bin");
         Options options = Options.Parse(["--dev", repo, "--home", dir.PathOf("home")]);
 
         RuntimePaths paths = Runtime.Resolve(options, path: $"{dir.PathOf("nothing here")};\"{bin}\"");
 
-        Assert.Equal(Path.Combine(repo, "engine"), paths.Engine);
+        Assert.Equal(Path.Combine(repo, "devtools", "rondbg"), paths.Engine);
         Assert.Equal(Path.Combine(repo, "ui"), paths.Ui);
         Assert.Equal(Path.Combine(repo, "agent"), paths.Agent);
         Assert.Equal(Path.Combine(repo, "notices"), paths.Notices);
@@ -42,7 +42,7 @@ public sealed class RuntimeTests : IDisposable
     [Fact]
     public void Dev_mode_skips_the_store_alias_and_needs_python()
     {
-        string repo = Repo("engine", "ui", "agent");
+        string repo = Repo(Path.Combine("devtools", "rondbg"), "ui", "agent");
         string alias = FakePython(Path.Combine("AppData", "Local", "Microsoft", "WindowsApps"));
         string bin = FakePython("real python");
         Options options = Options.Parse(["--dev", repo]);

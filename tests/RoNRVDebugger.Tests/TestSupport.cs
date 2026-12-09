@@ -88,7 +88,7 @@ internal sealed class TestHost : IDisposable
     public TestHost(string index = "", IReadOnlyList<int>? ports = null)
     {
         Repo = Dir.Folder("repo");
-        foreach (string name in new[] { "engine", "ui", "agent" })
+        foreach (string name in new[] { Path.Combine("devtools", "rondbg"), "ui", "agent" })
             Directory.CreateDirectory(Path.Combine(Repo, name));
         File.WriteAllText(Path.Combine(Repo, "ui", "index.html"), index);
         File.WriteAllText(Path.Combine(Repo, "ui", "app.js"), "export const ready = 1;\n");
@@ -210,7 +210,7 @@ internal static class FakeEngine
     {
         using var dir = new TempDir();
         string repo = dir.Folder("repo");
-        foreach (string name in new[] { "engine", "ui", "agent" })
+        foreach (string name in new[] { Path.Combine("devtools", "rondbg"), "ui", "agent" })
             Directory.CreateDirectory(Path.Combine(repo, name));
         return Runtime.Resolve(new Options { Home = dir.PathOf("home"), Dev = repo }).Python;
     }

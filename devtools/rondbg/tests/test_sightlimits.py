@@ -18,7 +18,7 @@ import sightlimits_data as D  # noqa: E402
 import test_sight  # noqa: E402
 from test_sight import P, S  # noqa: E402
 
-TSV = Path(__file__).resolve().parents[2] / 'docs' / 'research' / 'script-functions-sight.tsv'
+TSV = Path(__file__).resolve().parents[3] / 'docs' / 'research' / 'script-functions-sight.tsv'
 LEADERS = S.addr('leaders')
 OBJ_TAKE_DAMAGE = S.addr('Object::take_damage')
 

@@ -1,12 +1,17 @@
 # Upstream: rondbg
 
+**Since 2026-12-09 this folder is both** (owner): the engine moved from `engine/` into `devtools/rondbg/`
+and replaced the frozen rondbg 2.5.0 that had been moved here unchanged from the RoN workspace's root
+repository the same day. rondbg is developed again, as the engine: one module, run by the app in app mode
+and by Claude Code on its own (`docs/developers.md`, "The engine and rondbg"). What rondbg 2.5.0 had that
+the engine had dropped came back: its viewer page (`viewer/`, served when standalone) and run folders in the
+RoN workspace. Its testers' zip (`package.py`) did not: the app's installer replaced it. Old rondbg's
+history before the move is in the root repository; git follows the 42 files the two shared.
+
+Everything below is the history of the copy: `engine/` in it is this folder before 2026-12-09.
+
 `engine/` is rondbg, the debugger in the RoN workspace's `devtools/rondbg`, copied here and converted
 into RoN-RV-Debugger's engine. rondbg itself was never changed for this program.
-
-Since 2026-12-09 rondbg itself lives in this repository too, at `devtools/rondbg` (with
-`devtools/unit-stress` and `devtools/game-mirror`, the tools that use it), moved unchanged from the
-RoN workspace's root repository; it is still frozen. Its history before the move, and the
-`devtools/rondbg` paths and commits named below, are in that root repository.
 
 **The engine now goes its own way** (owner, 2026-12-02). rondbg is no longer developed, and nothing is
 ported in either direction: no rondbg commits come here, and the engine's changes (Wire play and Sight,
