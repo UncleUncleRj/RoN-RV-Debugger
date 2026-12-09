@@ -456,6 +456,24 @@ class RecorderTest(unittest.TestCase):
         d = self.run / 'incidents'
         return sorted(p.name for p in d.iterdir()) if d.is_dir() else []
 
+    def test_recent_problems_behind_the_count(self):
+        # the window's debug card lists the problem lines its count counts: the latest few, a repeat counted on one
+        self.make()
+        self.you('match', 0, on=True)
+        self.you('error', 40, level=1, text='Safe to Ignore: PROBABLY a warning')
+        self.you('error', 41, level=1, text='Safe to Ignore: PROBABLY a warning')
+        got = self.rec.recent_problems()
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]['kind'], got[0]['n'], got[0]['text']),
+                         ('warning', 2, 'WARNING: Safe to Ignore: PROBABLY a warning'))
+        self.assertEqual(got[0]['at'], youplay.game_time(41))
+        for i in range(youplay.RECENT_PROBLEMS + 2):
+            self.you('error', 50 + i, level=1, text='other %d' % i)
+        got = self.rec.recent_problems()
+        self.assertEqual(len(got), youplay.RECENT_PROBLEMS)
+        self.assertEqual(got[-1]['text'], 'WARNING: other %d' % (youplay.RECENT_PROBLEMS + 1))
+        self.assertEqual(self.rec.card()['warnings'], 2 + youplay.RECENT_PROBLEMS + 2)
+
     def test_level2_is_severe_level1_is_line(self):
         self.make()
         self.you('match', 0, on=True)

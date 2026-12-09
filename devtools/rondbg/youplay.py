@@ -93,6 +93,7 @@ SCRIPT_CLASSES = {'Compiler', 'yyFlexLexer', 'Lexer', 'LexerFileEntry', 'OpCode'
                   'StructType', 'ConstType', 'LocalScriptType'}
 SCRIPT_ERROR = re.compile(r'(?i)script error|compile error|\berror\b')
 TRIGGER_KINDS = ('severe', 'warning', 'script', 'plugin')       # the card's "warnings"
+RECENT_PROBLEMS = 5                 # the window's debug card lists this many of the latest problem lines
 REVIVED_TEXT = 'RON Revived crash report'           # a revived-crash incident's identity: one per session
 REVIVED_JOIN_S = 60.0               # RON Revived's crash files this soon after a crash incident go into its folder
 
@@ -356,6 +357,7 @@ class Recorder:
         self.t0 = None
         self.date0 = None
         self.counts = Counter()
+        self.recent = deque(maxlen=RECENT_PROBLEMS)  # the latest problem lines (TRIGGER_KINDS), for the debug card
         self.lines = 0
         self.last_trigger = None
         self.matches = []                   # {'start': frame, 'end': frame or None, 'how': text}
@@ -1118,26 +1120,45 @@ class Recorder:
     def _format(self, kind, text, frame):
         return '%s  %6s  %-7s  %s' % (game_time(frame), '-' if frame is None else frame, kind, text)
 
-    def _emit(self, kind, text, frame):
+    def _emit(self, kind, text, frame, count=True):
         line = self._format(kind, text, frame)
         if self._tl:
             self._tl.write(line + '\n')
             self._tl.flush()
         self.lines += 1
-        self.counts[kind] += 1
+        if count:
+            self.counts[kind] += 1
         return line
 
     def _flush_fold(self):
         if self._fold:
             kind, text, n, frame, _t = self._fold
             self._fold = None
-            self._emit(kind, '%s (x%d)' % (text, n), frame)
+            self._emit(kind, '%s (x%d)' % (text, n), frame, count=False)   # _write counted each repeat as it came
+
+    def _note_problem(self, kind, text, frame):
+        """Keep the latest problem lines for the window's debug card; a repeat of the last one counts on it (n), as
+        the timeline folds it. Under self.lock."""
+        last = self.recent[-1] if self.recent else None
+        if last is not None and last['kind'] == kind and last['_text'] == text:
+            last['n'] += 1
+            last['at'] = game_time(frame)
+            return
+        self.recent.append({'at': game_time(frame), 'kind': kind, 'text': one_line(text, 160), 'n': 1, '_text': text})
+
+    def recent_problems(self) -> list:
+        """The latest problem lines, oldest first: [{at: game time, kind, text, n: times in a row}] (RECENT_PROBLEMS
+        at most); every one is counted in card()'s warnings, the window's problems."""
+        with self.lock:
+            return [{k: v for k, v in p.items() if k != '_text'} for p in self.recent]
 
     def _write(self, kind, text, frame=None):
         """One timeline line; returns it (None when folded into a repeat)."""
         with self.lock:
             f = frame if frame is not None else self.frame
             now = self.clock()
+            if kind in TRIGGER_KINDS:
+                self._note_problem(kind, text, f)
             if self._prev == (kind, text) and self._prev_t is not None and now - self._prev_t <= FOLD_S:
                 self._prev_t = now
                 if self._fold:

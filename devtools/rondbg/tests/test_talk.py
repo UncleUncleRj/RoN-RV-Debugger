@@ -181,7 +181,8 @@ class SevereMarkTest(unittest.TestCase):
         # docs/debug-sessions.md "The window": the toolbar's debug status, from the session's Recorder (no game call)
         rep = self.d.handle({'op': 'debug_status'})
         self.assertTrue(rep['ok'], rep.get('error'))
-        self.assertEqual(rep['data'], {'mode': 'single', 'problems': 0, 'severe': 0, 'last': None, 'folder': ''})
+        self.assertEqual(rep['data'], {'mode': 'single', 'problems': 0, 'recent': [], 'severe': 0, 'last': None,
+                                       'folder': ''})
         rec = self.recorder()
         self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})
         rec.mp = True
@@ -189,6 +190,10 @@ class SevereMarkTest(unittest.TestCase):
         inc = rec.book.incidents[0]
         self.assertEqual((got['mode'], got['severe'], got['folder']), ('multiplayer', 1, str(self.run)))
         self.assertGreaterEqual(got['problems'], 1)
+        # the problem lines behind the count reach the window too (the severe one among them), each with its time
+        self.assertTrue(got['recent'] and len(got['recent']) <= got['problems'], got['recent'])
+        self.assertEqual(got['recent'][-1]['kind'], 'severe')
+        self.assertEqual(set(got['recent'][-1]), {'at', 'kind', 'text', 'n'})
         self.assertEqual(got['last'], {'kind': 'mark', 'text': 'severe mark: marked by the person (button)',
                                        'folder': str(inc.path), 'at': '00:03'})
         import rules
