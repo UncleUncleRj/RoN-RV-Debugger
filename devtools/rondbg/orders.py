@@ -120,7 +120,8 @@ GARRISON = dict(SPECS['garrison'])
 BUILDMASK = {'fn': 0x00941F80, 'code': 0x21, 'len': 0x09}      # issue_buildmask(group, mask, _): Airbase repeat
 VERBS = tuple(SPECS)
 MORE_VERBS = VERBS[VERBS.index('eject') + 1:]                   # planned by _plan_more
-VERBS_ALL = VERBS + ('use',)          # use: a button options named (plan_use)
+VERBS_ALL = VERBS + ('use', 'signal', 'rename')   # use: a button options named (plan_use); signal, rename: the leader
+                                                 # commands (diplomacy.py, PlayOps._leader_order)
 
 # the commands only `order use` sends, for a button `options` named (docs/research/buttons.md, the table): not plain
 # verbs. 'leader' acts on the player (the command's first argument is your LeaderData, not a group)

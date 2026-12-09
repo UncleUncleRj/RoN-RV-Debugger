@@ -4,6 +4,8 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
+from diplomacy import VERBS as DIPLOMACY_VERBS
+from rules import SIGHT_TOGGLE
 from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
@@ -244,7 +246,9 @@ TOOLS = [
                     'order use (ids, button): press a button by the name `options` printed for those ids: upgrades, '
                     'training, research, abilities (target or x, y when the ability aims), Market sell/buy, the City '
                     "Center's 'send idle Citizens' buttons; button 'endless' with on=true or off=true for the "
-                    'endless queue. Several buildings: each pressed on its own. '
+                    'endless queue. Several buildings: each pressed on its own. signal (x, y): a map signal at the '
+                    'tile, as the ping button sends it. rename (ids = one of your buildings, name): its city takes '
+                    'the name (at most 20 characters), without the rename pop-up. '
                     'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
                              'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
@@ -266,8 +270,30 @@ TOOLS = [
                                           '"sell timber", "ability Forced March", "endless").'),
                              'on': _b('endless (use), auto-explore, transport, repeat: turn it on.', default=False),
                              'off': _b('endless (use), auto-explore, transport, repeat: turn it off.',
-                                       default=False)},
+                                       default=False),
+                             'name': _s("rename: the city's new name (at most 20 characters).")},
                             required=['verb'])},
+    {'name': 'diplomacy', 'op': 'diplomacy', 'timeout': 60,
+     'description': ("Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
+                    'panel sends; never its pop-up). verb show (default): what your Diplomacy panel shows: each '
+                    "player's stance with you (war, peace, alliance; not met), the deals on the table (who proposes "
+                    'what, the amounts) and what to answer; with %s on also the stances between the '
+                    'other players. Verbs, each with player: war; cancel-alliance; propose (peace=true or alliance=true, '
+                    "give 'food=100 timber=50', ask 'wealth=200', attack '3' for a joint attack; the terms then "
+                    'Propose, one turn; gifts alone run at once); accept and reject (answer their proposal); withdraw '
+                    "(clear the table with them). A computer answers on its next strategy pass: events shows "
+                    '"diplomacy" lines for proposals and answers to you and "stance" lines when a stance changes. '
+                    'Refused in one line when the player could not do it (not met, already at war, an ally, too '
+                    'soon after a broken alliance, teams locked, too few resources, a deal already on the table). '
+                    'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY +
+                    ' Its show is' + READS.replace(' Refused', ' refused')) % SIGHT_TOGGLE,
+     'inputSchema': _schema({'verb': _s('What to do.', enum=list(DIPLOMACY_VERBS), default='show'),
+                             'player': _i('The other player (a number, as state lists them).'),
+                             'peace': _b('propose: peace (you must be at war).', default=False),
+                             'alliance': _b('propose: an alliance.', default=False),
+                             'give': _s("propose: goods you give, 'food=100 wealth=50' (not knowledge)."),
+                             'ask': _s("propose: goods you ask for, 'wealth=200'."),
+                             'attack': _s("propose: a joint attack on these players, '3 4'.")})},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
                     'form of order; the run is not altered, the camera not moved). Default: all your military '
