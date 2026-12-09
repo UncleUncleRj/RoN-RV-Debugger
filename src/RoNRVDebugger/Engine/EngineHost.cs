@@ -83,11 +83,14 @@ internal sealed class EngineHost : IAsyncDisposable
     {
         if (process is null) return;
         lifecycle.Wait();
-        try { StartLocked(); }
+        try { StartLocked(takeOver: false); }
         finally { lifecycle.Release(); }
     }
 
-    /// <summary>Stops the engine (as on close), then starts it again with the saved settings.</summary>
+    /// <summary>
+    /// Stops the engine (as on close), then starts it again with the saved settings. This is the person's Restart engine, so
+    /// the new engine may stop a standalone rondbg that holds the engine slot even while it runs a game (RVDBG_TAKE_OVER).
+    /// </summary>
     public async Task RestartAsync()
     {
         if (process is null) throw new InvalidOperationException("The engine runs outside RoN-RV-Debugger.");
@@ -96,7 +99,7 @@ internal sealed class EngineHost : IAsyncDisposable
         {
             HostLog.Write("Restarting the engine.");
             await process.StopAsync(StopGrace).ConfigureAwait(false);
-            StartLocked();
+            StartLocked(takeOver: true);
         }
         finally { lifecycle.Release(); }
     }
@@ -130,7 +133,9 @@ internal sealed class EngineHost : IAsyncDisposable
     /// <summary>Kills an engine this program started without asking it (the last way out; StopAsync is the orderly one).</summary>
     public ValueTask DisposeAsync() => process?.DisposeAsync() ?? ValueTask.CompletedTask;
 
-    private void StartLocked()
+    /// <summary>Starts the engine unless it starts or runs already.</summary>
+    /// <param name="takeOver">True for the person's Restart engine: the engine may stop a standalone rondbg's game.</param>
+    private void StartLocked(bool takeOver)
     {
         EngineState now = process!.State;
         if (now.State is "starting" or "running") return;
@@ -146,6 +151,7 @@ internal sealed class EngineHost : IAsyncDisposable
             Publish(startFailure);
             return;
         }
+        if (takeOver) info = info with { TakeOver = true };
         startFailure = null;
         try { process.Start(info); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException

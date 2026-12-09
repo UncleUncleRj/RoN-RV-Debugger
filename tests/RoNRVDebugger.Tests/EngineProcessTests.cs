@@ -41,6 +41,7 @@ public sealed class EngineProcessTests
         Assert.Matches("^[0-9a-f]{32}$", Var("RVDBG_HTTP_SECRET"));
         Assert.Equal(info.Secret, Var("RVDBG_HTTP_SECRET"));
         Assert.Equal("0", Var("RVDBG_AUTO_PLAY"));
+        Assert.Equal("0", Var("RVDBG_TAKE_OVER"));
         Assert.Equal("online", Var("RVDBG_ATLAS"));
         Assert.Equal(ctx.ShotsDir, Var("RVDBG_USER_SHOTS"));
         Assert.Equal(SourceTree.ProjectVersion(), Var("RVDBG_VERSION"));
@@ -84,6 +85,40 @@ public sealed class EngineProcessTests
         Assert.Null(engine.PortFile);
         // The dead engine's port file goes, so clients say the engine is not running.
         Assert.False(File.Exists(Path.Combine(info.StateDir, "port.json")));
+    }
+
+    [Fact]
+    public async Task A_start_that_says_why_it_ends_shows_that_sentence()
+    {
+        using var dir = new TempDir();
+        string script = dir.PathOf("busy.py");
+        File.WriteAllText(script, "import sys\nprint('error: an older line', file=sys.stderr)\n" +
+            "print('error: a standalone rvdbg engine (pid 7) is running a game', file=sys.stderr)\nsys.exit(3)\n");
+        await using var engine = new EngineProcess(job: null);
+        engine.Start(FakeEngine.Info(dir) with { DaemonScript = script });
+
+        await FakeEngine.WaitForAsync(() => engine.State, "failed", TimeSpan.FromSeconds(5));
+
+        Assert.Equal("a standalone rvdbg engine (pid 7) is running a game", engine.State.Error);
+    }
+
+    [Fact]
+    public async Task Restart_engine_lets_the_engine_take_over_the_slot()
+    {
+        using var dir = new TempDir();
+        HostContext ctx = FakeEngine.Context(dir);
+        await using EngineHost host = EngineHost.Owned(ctx, job: null, () => FakeEngine.Info(dir));
+        string Var(string name) =>
+            FakeEngine.RecordedEnvironment(Path.Combine(dir.Root, "state")).GetProperty("env").GetProperty(name).GetString()!;
+
+        host.Start();
+        await FakeEngine.WaitForAsync(() => host.State, "running", StartWithin);
+        Assert.Equal("0", Var("RVDBG_TAKE_OVER"));
+
+        await host.RestartAsync();
+        await FakeEngine.WaitForAsync(() => host.State, "running", StartWithin);
+        Assert.Equal("1", Var("RVDBG_TAKE_OVER"));
+        await host.StopAsync();
     }
 
     [Fact]
