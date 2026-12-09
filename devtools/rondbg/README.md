@@ -131,7 +131,11 @@ the command name, `--max` and `--json` before it.
   vtables (`Local\rondbg-audio-<pid>`): while a viewer listens it writes mixed stereo 16-bit PCM (`<= 48 kHz`)
   into a 1 MiB ring, and unless `--loud` was given it passes `AUDCLNT_BUFFERFLAGS_SILENT` so the host PC's own
   speakers stay silent (`SysMessageHandler::OnActivateApp` is also held active so `DSSLSys::on_focus` keeps
-  playing while hidden). Both video and audio copy only while someone listens.
+  playing while hidden). Both video and audio copy only while someone listens. The DLL pins the modules of
+  the objects it keeps (the device, its context and the swap chain: `d3d11.dll`, `dxgi.dll`; `dsound.dll` and
+  `AudioSes.dll` for the audio hooks) until the process ends: at shut-down the game unloads `d3dgl.dll`, and
+  with it `d3d11.dll`, while the graphics driver's threads still run (`bighuge_close`; the same with or without
+  this DLL). A thread that ran on in `d3d11.dll` crashed the game on its way out before 2026-12-09.
 - Input is posted window messages to the game window plus the faked key and cursor queries; each action
   waits a game pass or two between its parts and reports the frame, and whether a modal window was open
   before (the game may have taken the input) or after it. The pointer starts at the window's centre: at

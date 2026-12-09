@@ -859,6 +859,22 @@ static void drain(void)
     }
 }
 
+/* Pins the module that implements a COM object (the one holding its vtable) until the process ends. At
+   shut-down the game unloads its renderer (bighuge_close: graphsys close, then FreeLibrary of d3dgl.dll, the
+   only module that imports d3d11.dll), which unmaps d3d11.dll while the graphics driver stays loaded with its
+   threads, some with d3d11.dll code on their stacks (probed 2026-12-09, with and without this DLL). A thread
+   that runs on in d3d11.dll then crashes the game on its way out (app run 2026-12-09-007: ucrtbase!memcpy
+   under a d3d11.dll frame, then "invalid exception handler" in the unmapped d3d11.dll). The objects held here
+   would also be released through unmapped code if the game restarted its renderer (System::init_graphics runs
+   bighuge_close first). Pinned as init_audio_hooks pins dsound.dll and AudioSes.dll. */
+static void pin_owner(const void *com_obj)
+{
+    HMODULE m;
+    if (com_obj)
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                           (LPCWSTR)*(void *const *)com_obj, &m);
+}
+
 static void on_flip(IDXGISwapChain *sc, uint32_t game_frame)
 {
     LARGE_INTEGER t0, t1, fq;
@@ -874,6 +890,9 @@ static void on_flip(IDXGISwapChain *sc, uint32_t game_frame)
         if (g_dev) ID3D11Device_Release(g_dev);
         g_dev = dev;
         ID3D11Device_GetImmediateContext(g_dev, &g_ctx);
+        pin_owner(g_dev);                         /* d3d11.dll (or whatever implements the device) */
+        pin_owner(g_ctx);
+        pin_owner(sc);                            /* dxgi.dll */
         g_w = g_h = 0;
     } else if (dev) {
         ID3D11Device_Release(dev);
