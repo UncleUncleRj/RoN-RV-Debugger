@@ -2,7 +2,7 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
-## Play's three positions, Matrix Vision and the new Wire commands (2026-12-09, `docs/pure-wire.md`)
+## Play's three positions, Matrix Vision and the new Wire commands (0.7.0, 2026-12-09, `docs/pure-wire.md`)
 
 Play is Wire, Hybrid or LMH, and Sight became the on/off switch Matrix Vision (user decisions,
 2026-12-09). Wire gained the rest of the unit and building commands, battle diplomacy (`diplomacy`) and the
