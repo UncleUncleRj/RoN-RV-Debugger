@@ -451,4 +451,4 @@ Static reading again (ron.py pseudocode and disassembly, pdb_types.py); what `de
   `ConquestNegotiateWin::exec(int, ScriptConquestDiploOffer*)` ret 8.
 - **The map is up** (`campaign.map_up`): `[cg+0x1328]` set, the country count (cg+0x840) nonzero, and that window is
   `Window::modal` or on `Window::modal_stack` (an inline `Window*[4]` at 0x00E3339C, count `Window::modal_count`
-  0x00E33504; `Window::set_modal` 0x00A55460 pushes the previous modal window there).
+  0x00E33504; `Window::set_modal` 0x00A55460 pushes the window itself there, then makes it `Window::modal`; corrected 2026-12-09).
