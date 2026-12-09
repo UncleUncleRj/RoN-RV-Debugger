@@ -1,5 +1,7 @@
 # RoN-RV-Debugger Desktop App Implementation Plan
 
+> Archived 2026-12-09: built as v0.1.0, the desktop app (2026-12-01). Its checkboxes were never ticked, so they do not show what was done.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build `RoN-RV-Debugger.exe`: rondbg's engine plus a native window with the person's own Claude Code in a terminal pane, all in one exe someone can be handed.

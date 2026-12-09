@@ -28,7 +28,7 @@ FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program di
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
 MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin loader loads them at start)
 PLAYERS = ('agent', 'you')       # who plays a started game (docs/you-play.md)
-# You play: what agent.js hooks in the person's game (docs/you-play.md; docs/plans/2026-12-07-you-play.md Tasks 3-4)
+# You play: what agent.js hooks in the person's game (docs/you-play.md; docs/archive/plans/2026-12-07-you-play.md Tasks 3-4)
 YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0x1000000 (Record games), before the
                                  # recording check; LoadGame::load_game's own test runs inside the same window
 YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
