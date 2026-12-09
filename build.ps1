@@ -6,6 +6,8 @@ Builds RoN-RV-Debugger: the capture DLL, the payload, and the single-file exe in
     powershell -File build.ps1 [-Test] [-NoCapture] [-Python python]
 
 In order:
+  0. a warning (repeated at the end) when the agent's workspace holds lessons or tips agent\ronplay.md lacks
+     (tools\pull_lessons.py --check);
   1. the capture DLL (devtools\rondbg\capture\build.ps1), unless -NoCapture, which uses the one already built;
   2. with -Test: the engine, agent, build, host and UI tests;
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
@@ -104,6 +106,15 @@ function Invoke-UiCheck {
 $started = [Diagnostics.Stopwatch]::StartNew()
 Write-Output "RoN-RV-Debugger $version"
 
+# 0. Lessons and tips in the agent's workspace that agent\ronplay.md lacks: a build without them ships without them
+#    (tools\pull_lessons.py). A warning only: the build goes on.
+$lessons = @(& $Python -P -E (Join-Path $root 'tools\pull_lessons.py') --check 2>&1)
+$lessonsWaiting = $LASTEXITCODE -ne 0
+if ($lessonsWaiting) {
+    Write-Warning ("the agent's workspace has lines agent\ronplay.md lacks; run tools\pull_lessons.py, commit, " +
+        "and build again:`n" + ($lessons -join "`n"))
+}
+
 # 1. The capture DLL.
 if ($NoCapture) {
     if (-not (Test-Path $captureDll)) { throw "-NoCapture, but $captureDll is not built (run devtools\rondbg\capture\build.ps1)" }
@@ -119,6 +130,7 @@ if ($Test) {
     Invoke-Logged 'engine-tests' $Python @('-P', '-E', '-m', 'unittest', 'discover', '-s', 'tests') (Join-Path $root 'devtools\rondbg')
     Invoke-Logged 'agent-tests' $Python @('-P', '-E', (Join-Path $root 'tests\agent\test_pack.py'))
     Invoke-Logged 'build-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_payload.py'))
+    Invoke-Logged 'pull-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_pull_lessons.py'))
     Invoke-Logged 'host-tests' 'dotnet' @('test', (Join-Path $root 'tests\RoNRVDebugger.Tests'), '--nologo')
     Invoke-UiCheck
 }
@@ -152,3 +164,4 @@ $mb = [math]::Round((Get-Item $distExe).Length / 1MB, 1)
 $zipMb = [math]::Round((Get-Item $payloadZip).Length / 1MB, 1)
 Write-Output ("built {0}: {1} MB (payload {2} MB, build {3}) in {4} s" -f $distExe, $mb, $zipMb, $buildId,
     [math]::Round($started.Elapsed.TotalSeconds))
+if ($lessonsWaiting) { Write-Warning "built without the workspace's newest lessons (see the warning at the start)" }

@@ -33,7 +33,8 @@ RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md', 'rules/incident.
 OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
-SEEDED = ('ronplay.md', 'reports/README.md')
+SEEDED = ('reports/README.md',)
+MERGED = ('ronplay.md',)    # the template plus the lines written there (NotesMerge.cs, tools/pull_lessons.py)
 RENDERED = {'rvdbg.cmd': 'templates/rvdbg.cmd.tmpl', '.mcp.json': 'templates/mcp.json.tmpl'}
 SESSION_TEMPLATES = ('session-settings.json.tmpl', 'kickstart.txt', 'resume.txt')
 # The You play runs (engine: state_path('runs')) under the host's default home, read-only; home-relative, so no
@@ -160,14 +161,15 @@ class PackTest(unittest.TestCase):
         self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')
         self.assertEqual(sorted(set(OWNED) - set(m['owned'])), [], 'C9 owned paths missing from the manifest')
         self.assertEqual(sorted(m['seeded']), sorted(SEEDED))
-        for path in m['owned'] + m['seeded']:
+        self.assertEqual(sorted(m['merged']), sorted(MERGED))
+        for path in m['owned'] + m['seeded'] + m['merged']:
             self.assertTrue((AGENT / m['rendered'].get(path, path)).is_file(), path)
         for name in SESSION_TEMPLATES:
             self.assertTrue((TEMPLATES / name).is_file(), name)
 
     def test_manifest_lists_every_file(self):
         m = manifest()
-        listed = set(m['owned']) | set(m['seeded'])
+        listed = set(m['owned']) | set(m['seeded']) | set(m['merged'])
         sources = set(m['rendered'].values()) | {'templates/' + n for n in SESSION_TEMPLATES}
         for path in map(rel, pack_files()):
             if path == 'manifest.json':
@@ -352,7 +354,7 @@ class PackTest(unittest.TestCase):
         self.assertIn('send this file to whoever gave you RoN-RV-Debugger', text)
 
     def test_placeholders_only_in_templates(self):
-        """Owned and seeded files are copied as they are: a placeholder there would reach the person unfilled."""
+        """Owned, seeded and merged files are copied as they are: a placeholder there would reach the person unfilled."""
         hits = [rel(p) for p in pack_files() if not rel(p).startswith('templates/') and '{{' in read(p)]
         self.assertEqual(hits, [])
 

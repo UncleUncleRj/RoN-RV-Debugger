@@ -1,0 +1,75 @@
+{
+  "about": "The merge of a 'merged' workspace file (agent/manifest.json, such as ronplay.md), shared by tools/pull_lessons.py (into the repository) and NotesMerge.cs (into the workspace at program start). Each case: the target's lines, the workspace's lines, the base (the template the program last wrote into the workspace; null when there is none), skip (lines pulled before) and the expected result. The tests join lines with CRLF and end the file with one.",
+  "cases": [
+    {
+      "name": "nothing added: the target as it is",
+      "target": ["# notes", "## a", "- x"],
+      "workspace": ["# notes", "## a", "- x"],
+      "base": null, "skip": [],
+      "expected": ["# notes", "## a", "- x"]
+    },
+    {
+      "name": "lessons go to the end of their section, in their order",
+      "target": ["# notes", "## a", "- x", "", "## lessons"],
+      "workspace": ["# notes", "## a", "- x", "", "## lessons", "- L1", "- L2"],
+      "base": null, "skip": [],
+      "expected": ["# notes", "## a", "- x", "", "## lessons", "- L1", "- L2"]
+    },
+    {
+      "name": "a tip goes to the end of its section, before the blank line",
+      "target": ["## a", "- x", "", "## b", "- y"],
+      "workspace": ["## a", "- x", "- new", "", "## b", "- y"],
+      "base": null, "skip": [],
+      "expected": ["## a", "- x", "- new", "", "## b", "- y"]
+    },
+    {
+      "name": "the base tells old template lines from added ones",
+      "target": ["## a", "- x2"],
+      "workspace": ["## a", "- x1", "- mine"],
+      "base": ["## a", "- x1"], "skip": [],
+      "expected": ["## a", "- x2", "- mine"]
+    },
+    {
+      "name": "without a base, every line the target lacks counts as added",
+      "target": ["## a", "- x2"],
+      "workspace": ["## a", "- x1"],
+      "base": null, "skip": [],
+      "expected": ["## a", "- x2", "- x1"]
+    },
+    {
+      "name": "a line pulled before is not added again",
+      "target": ["## a"],
+      "workspace": ["## a", "- p", "- q"],
+      "base": null, "skip": ["- p"],
+      "expected": ["## a", "- q"]
+    },
+    {
+      "name": "a section the target lacks goes at the end",
+      "target": ["## a", "- x"],
+      "workspace": ["## a", "- x", "", "## z", "- z1"],
+      "base": null, "skip": [],
+      "expected": ["## a", "- x", "", "## z", "- z1"]
+    },
+    {
+      "name": "lines before the first heading stay there",
+      "target": ["# notes", "intro", "", "## a"],
+      "workspace": ["# notes", "intro", "more", "", "## a"],
+      "base": null, "skip": [],
+      "expected": ["# notes", "intro", "more", "", "## a"]
+    },
+    {
+      "name": "trailing spaces make no new line; a twin is added once; headings and blank lines are never added",
+      "target": ["## a", "- x"],
+      "workspace": ["## a", "- x  ", "- n", "### sub", "", "- n"],
+      "base": null, "skip": [],
+      "expected": ["## a", "- x", "- n"]
+    },
+    {
+      "name": "several sections keep the workspace's order of first sight",
+      "target": ["## a", "- x", "", "## b", "- y", "", "## lessons"],
+      "workspace": ["## a", "- x", "", "## b", "- y", "- b1", "", "## lessons", "- L1", "", "## a", "- a1"],
+      "base": null, "skip": [],
+      "expected": ["## a", "- x", "- a1", "", "## b", "- y", "- b1", "", "## lessons", "- L1"]
+    }
+  ]
+}
