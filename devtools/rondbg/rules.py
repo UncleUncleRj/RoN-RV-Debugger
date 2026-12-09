@@ -117,6 +117,9 @@ _ROWS = (
     (_HANDS, HAND_OPS),
     # orders: own units, as player commands
     (('run', 'run', 'run', 'run', 'refused', 'refused'), ('order', 'army')),
+    # the Conquer the World map by the engine (campaign.py): its acts are engine routes (refused on LMH); its reads
+    # are filtered with Matrix Vision off (the other nations' tribute and the armies the map does not show)
+    (('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), ('campaign',)),
     # reads and events
     (('filtered', 'run', 'filtered', 'run', 'refused', 'run'),
      ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities')),
@@ -155,9 +158,20 @@ def mode_rule(op, args, play, sight):
     return cells[i]
 
 
+def map_rule(op, args, play, sight):
+    """-> the rule for op while the Conquer the World map is up and no battle plays (daemon.mode_of): the Play switch
+    counts for the hands (refused on Play-by-Wire; Hybrid logs them "by hand") and for the campaign op (an engine route:
+    refused on Play-by-LMH, filtered with Matrix Vision off); everything else runs as at the menus."""
+    op = op.replace('-', '_')
+    if op in HAND_OPS or op == 'campaign':
+        return mode_rule(op, args, play, sight)
+    return 'run'
+
+
 def by_hand(op, args, play, playing):
-    """True when op is (or, for modal --press, may fall back to) the mouse or keys on Hybrid during a match: the
-    reason is kept, and the Agent actions log marks a mouse or key action "by hand" (an engine press is not)."""
+    """True when op is (or, for modal --press, may fall back to) the mouse or keys on Hybrid during a match or on the
+    Conquer the World map (playing: either): the reason is kept, and the Agent actions log marks a mouse or key action
+    "by hand" (an engine press is not)."""
     op = (op or '').replace('-', '_')
     if play != 'hybrid' or not playing:
         return False
@@ -166,7 +180,7 @@ def by_hand(op, args, play, playing):
 
 # the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
 # sight
-FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities'}  # these five: your own only
+FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'campaign'}  # these five: your own only
 
 # the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
 # within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.
@@ -179,12 +193,14 @@ NOT_BUILT = {'filtered': 'its shroud-off filter is not built yet: not filtered y
              'limited': 'its shroud-off limits are not classified yet'}
 
 
-def refusal(op, play, sight, mode='refused', args=None):
+def refusal(op, play, sight, mode='refused', args=None, on_map=False):
     """The one line for an op the switches refuse, naming the switch that refuses it: Sees Through Shroud when
     turning it on would let it run, else Play-by-Wire when Hybrid would, else Play-by-LMH. mode 'filtered' /
-    'limited': a shroud-off op whose filter or limits are not built."""
+    'limited': a shroud-off op whose filter or limits are not built. on_map: refused on the Conquer the World map
+    (map_rule), not in a match."""
     name = op.replace('_', '-')
-    head = 'refused by %s: off (only what the player could see) during a match: %%s (%%s)' % SIGHT_TOGGLE
+    where = 'on the Conquer the World map' if on_map else 'during a match'
+    head = 'refused by %s: off (only what the player could see) %s: %%s (%%s)' % (SIGHT_TOGGLE, where)
     if mode in NOT_BUILT:
         return head % (name, NOT_BUILT[mode])
     if sight == 'insight' and mode_rule(op, args or {}, play, 'engine') != 'refused':
@@ -192,11 +208,15 @@ def refusal(op, play, sight, mode='refused', args=None):
                'hotkeys' if play == 'lmh' else 'not classified for the shroud off, so refused')
         return head % (name, why)
     if play == 'wire' and mode_rule(op, args or {}, 'hybrid', sight) != 'refused':
+        if on_map:
+            return ('refused by Play-by-Wire (engine routes only, no mouse or keys) on the Conquer the World map: %s '
+                    '(act by campaign and modal --press; if they cannot do it, tell the person: Hybrid lets the mouse '
+                    'and keys help, and only they switch)' % name)
         return ('refused by Play-by-Wire (engine routes only, no mouse or keys) during a match: %s (act by order, '
                 'order use, camera, pause, step, chat; if no order can do it, tell the person: Hybrid lets the mouse '
                 'and keys help, and only they switch)' % name)
-    return ('refused by Play-by-LMH (look, mouse, hotkeys) during a match: %s (act by look, panel, modal, keys, '
-            'click, drag, key, type; the minimap and arrow keys move the view, the pause hotkey pauses)' % name)
+    return ('refused by Play-by-LMH (look, mouse, hotkeys) %s: %s (act by look, panel, modal, keys, click, drag, key, '
+            'type; the minimap and arrow keys move the view, the pause hotkey pauses)' % (where, name))
 
 
 _FAIR = 'reads and events show only what the player could see; the raw engine tools and script orders work within ' \

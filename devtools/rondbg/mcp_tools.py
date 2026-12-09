@@ -4,6 +4,7 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
+from campaign import VERBS as CAMPAIGN_VERBS, WAIT_MAX_S as CAMPAIGN_WAIT_MAX_S
 from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
@@ -271,6 +272,28 @@ TOOLS = [
                              'idle': _b('Only units with no order.', default=False),
                              'who': _i("Another player's units, by script (Wire or Hybrid with Sees Through Shroud on, single player).")},
                             required=['order', 'x', 'y'])},
+    {'name': 'campaign', 'op': 'campaign',
+     'timeout': lambda a: CAMPAIGN_WAIT_MAX_S + 30 if a.get('verb') == 'wait' else DEFAULT_TIMEOUT,
+     'description': 'The Conquer the World strategic map by the engine, no mouse (Play-by-Wire; each act is the click '
+                    "the person would make, with its own checks, and a refusal comes back as the game's line). "
+                    'Verbs: show (default: the phase, your armies with their neighbours, cards, territories, the other '
+                    'nations); map (every territory with its owner, level and neighbours); wait (until the other '
+                    "nations' turns end or a window needs you, timeout s); move (what = army number or the territory "
+                    'it stands on, to = territory: a move, or an attack on an enemy; the game may ask, e.g. to declare '
+                    'war); stay (what = army: take its move or attack back); end (Next Turn: the game asks "Are you '
+                    'sure"); fight (Start: the chosen battle); place / remove (to = territory, when the game asks for '
+                    'new armies or one less); build (to = your territory: one level up); buy (to = a territory to '
+                    'buy); vassal, peace, ally, war, negotiate (to = a nation); card (what = card in your hand, to = '
+                    'territory: a strategic card); buy-card (a bonus card for tribute, then pick); pick (what = the '
+                    'choice in the card, wonder or battle-cards window); click (to = territory, in the picking mode '
+                    'on); cancel (the right click). A window the act opens (a question, the news) is answered with '
+                    'modal / modal --press.' + WIRE_ONLY,
+     'inputSchema': _schema({'verb': _s('What to do.', enum=list(CAMPAIGN_VERBS), default='show'),
+                             'what': _s('The army (number or territory), card (number or name) or choice (number or '
+                                        'name), by verb.'),
+                             'to': _s('The territory (name or number) or nation, by verb.'),
+                             'max': _i('map: most territories to list.', default=200),
+                             'timeout': _n('wait: most seconds to wait.', default=30)})},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
                     'its controls with their text and click points, no picture. press clicks one by its number, '

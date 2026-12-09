@@ -7,7 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from daemon import Daemon  # noqa: E402
-from rules import CAPTIONS, COMBINATIONS, MODE_CELLS, MODE_TABLE, SIGHT_MODES, by_hand, mode_rule, refusal  # noqa: E402
+from rules import (CAPTIONS, COMBINATIONS, MODE_CELLS, MODE_TABLE, SIGHT_MODES, by_hand, map_rule, mode_rule,  # noqa: E402
+                   refusal)
 
 CELLS = (('wire', 'insight'), ('wire', 'engine'), ('hybrid', 'insight'), ('hybrid', 'engine'),
          ('lmh', 'insight'), ('lmh', 'engine'))
@@ -44,6 +45,12 @@ class ModeRuleTest(unittest.TestCase):
     def test_orders(self):
         for op in ('order', 'army'):
             self.row(op, ('run', 'run', 'run', 'run', 'refused', 'refused'))
+
+    def test_campaign(self):
+        # the Conquer the World map by the engine: an engine route (refused on LMH), its reads filtered with Matrix Vision
+        # off
+        self.row('campaign', ('filtered', 'run', 'filtered', 'run', 'refused', 'refused'))
+        self.row('campaign', ('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), {'verb': 'move'})
 
     def test_reads(self):
         for op in ('state', 'units', 'seen', 'tile'):
@@ -84,6 +91,52 @@ class ModeRuleTest(unittest.TestCase):
         # an op added later without a row would be refused with the shroud off: name it here on purpose instead
         ops = sorted(n[3:] for n in dir(Daemon) if n.startswith('op_'))
         self.assertEqual([op for op in ops if op not in MODE_TABLE], [])
+
+    def test_map_rule(self):
+        # on the Conquer the World map (no battle): the hands and campaign follow the Play switch, the rest runs
+        def row(op, args=None):
+            return tuple(map_rule(op, args or {}, play, sight) for play, sight in CELLS)
+        for op in ('move', 'click', 'drag', 'wheel', 'key', 'type'):
+            self.assertEqual(row(op), ('refused', 'refused', 'run', 'run', 'run', 'run'), op)
+        self.assertEqual(row('campaign'), ('filtered', 'run', 'filtered', 'run', 'refused', 'refused'))
+        for op in ('state', 'eval', 'set', 'camera', 'order', 'modal', 'look', 'frobnicate'):
+            self.assertEqual(row(op), ('run',) * 6, op)
+        self.assertEqual(row('modal', {'press': 'Yes'}), ('run',) * 6)
+
+    def test_map_refusal_wording(self):
+        for sight in ('insight', 'engine'):
+            text = refusal('click', 'wire', sight, on_map=True)
+            self.assertTrue(text.startswith('refused by Play-by-Wire (engine routes only, no mouse or keys) on the '
+                                            'Conquer the World map: click'), text)
+            self.assertIn('campaign', text)
+        text = refusal('campaign', 'lmh', 'engine', on_map=True)
+        self.assertTrue(text.startswith('refused by Play-by-LMH (look, mouse, hotkeys) on the Conquer the World map'))
+        self.assertIn('during a match', refusal('click', 'wire', 'engine'))
+
+    def test_mode_of_on_the_map(self):
+        import threading
+        d = Daemon.__new__(Daemon)
+        d._tl = threading.local()
+        d._modes_lock = threading.Lock()
+        d.menu_start = False
+        d._mp_match = False
+        d.play_mode, d.sight = 'wire', 'engine'
+        d._in_match = lambda: None
+        d._on_ctw_map = lambda: True
+        self.assertEqual(d.mode_of('click'), 'refused')
+        self.assertTrue(d._tl.playing and d._tl.on_map)
+        self.assertEqual(d.mode_of('eval'), 'run')
+        d.play_mode = 'hybrid'
+        self.assertEqual(d.mode_of('click'), 'run')
+        self.assertTrue(by_hand('click', {}, d.play_mode, d._tl.playing))     # logged "by hand" on the map too
+        d._on_ctw_map = lambda: False
+        self.assertEqual(d.mode_of('click'), 'run')                           # the menus
+        self.assertFalse(d._tl.playing or d._tl.on_map)
+        d._in_match = lambda: {'playing': 1, 'mp': False}
+        d._on_ctw_map = lambda: self.fail('the map is not read during a match')
+        d.play_mode = 'wire'
+        self.assertEqual(d.mode_of('click'), 'refused')
+        self.assertFalse(d._tl.on_map)
 
     def test_by_hand(self):
         self.assertTrue(by_hand('click', {}, 'hybrid', True))

@@ -155,6 +155,15 @@ class PressTest(unittest.TestCase):
         self.assertIn('ListBox2', str(e.exception))
         self.assertEqual(self.clicks, [])
 
+    def test_wire_refuses_a_click_on_the_campaign_map(self):
+        # daemon.mode_of: the Conquer the World map counts as a match does for the hands (rules.map_rule)
+        self.d._tl.on_map = True
+        with self.assertRaises(RuntimeError) as e:
+            self.press(FakeGame(), 'Maps', 'wire')
+        self.assertTrue(str(e.exception).startswith('refused by Play-by-Wire (engine routes only, no mouse or keys) '
+                                                    'on the Conquer the World map'), str(e.exception))
+        self.assertEqual(self.clicks, [])
+
     def test_wire_refuses_a_button_the_agent_will_not_press(self):
         g = FakeGame(defer_error='not a button: no engine press for this control (its on_left_click is 0x534250)')
         with self.assertRaises(RuntimeError) as e:

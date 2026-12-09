@@ -406,3 +406,49 @@ Atlas: `conquest.html#diplomacy`, `#asking` (prices, propose_peace, offer script
   click sound only.
 - open: Live checks still needed: the BasePop id mapping (-1 Yes, -2 No, 1..n custom), the safe-point test
   in a real campaign, and nuke targeting (mode 10).
+
+## 13. Found while building `campaign` (2026-12-09)
+
+Static reading again (ron.py pseudocode and disassembly, pdb_types.py); what `devtools/rondbg/campaign.py` and agent.js
+"Campaign" rest on. "Live" marks what a run must confirm.
+
+- **The game's refusal line**: `ConquestWin::add_error` 0x0076C7B0 stores the text in the String at `ConquestWin+0x59BC`
+  and `timeGetTime()` at `+0x59D0` (disassembly 0x0076C7B9..0x0076C7CA). A changed `+0x59D0` after a call means the game
+  refused with that text: the wire act reports it word for word.
+- **Territory links**: `ConquestNode::links` (+0x90, ObjectArray<ConquestLink>): count +0x94, list +0xA0, 0xA4 bytes an
+  entry, +0 the node it leads to (`ConquestNode::has_link_to` 0x007A6350). `ConquestNode+0xA8` (the "marked" flag of
+  sections 6-8) is `card_target` in rise.pdb.
+- **The attacks offered this turn**: `ConquestGame::find_available_links` 0x00794D80 (thiscall on cg, 2 stack args, ret
+  8; the second is never read) fills the PtrArray at cg+0x8C4 (count +0x8C8, pointers +0x8D4); each entry is
+  `{int to, int from}`, read so by `ConquestIFace::on_button_clicked` and `drop_piece` (`find_link_index(from, to)`).
+  Inferred order (Live: `campaign` after `campaign move` onto an enemy).
+- **Leaders**: their count is at cg+0x18C (`ConquestLeader::need_new_armies` 0x007A01E0 loops on it).
+- **The right click** (`ConquestWin::on_right_click` 0x00779B20, thiscall(x, y), ret 8) does nothing while a Teleport card
+  plays; else it leaves picking modes 0, 2, 8 and 9 (also `fouche_tribe` +0x154 = -1) and puts a picked-up army back
+  (`drop_piece(player, piece, -1, 0)`). Modes 3-6 are left only by the diplomacy window's `close` (picking_node = -1).
+- **The diplomacy window's buttons** do not test any state themselves (`ConquestDiploWin::on_button_clicked`
+  0x00748B30); `negotiate` is disabled while `no_negotiation_text` is set (`ConquestDiploWin::update_visibility`
+  0x007496D0 and `on_redraw`). The map click refuses every mode but 3-6 and 8 while that window is shown, so the army
+  clicks need it closed.
+- **Arming a card** (`ConquestIFace::on_left_click` 0x00761FE0) first writes `picking_node = -1`, `selected_card = -1`
+  and stops there when the mode was 0: clicking a card while one is armed only disarms it.
+- **Card data**: `[cg+0xA50] + type x 0x58`: +0x0 and +0x14 the two name Strings (`ConquestBonusCard::get_name`
+  0x00788D20, with `$` parts filled per type), +0x3C strategic (`is_strategic` 0x007888A0), +0x40 tactical
+  (`is_tactical` 0x00788550). Types: the `ConquestBonusCardType` enum (rise.pdb, 38 values).
+- **Prices** (`GameAccess::constants`): a card `min(+0xA28 + +0xA2C x ConquestLeader::num_cards_purchased (+0x34),
+  +0xA30)` (`can_buy_bonus_card` 0x007A1740, `buy_bonus_card` 0x007A1B60, which returns quietly when the player cannot
+  pay); a level `+0xA20 + +0xA24 x level`, refused above level 6 (`can_buy_infra` 0x007A1770, pure).
+- **ConquestWonderWin**: `avail_wonders` (+0x4B0) count +0x4B4, data +0x4C0; its click writes `t` (+0x4AC) =
+  `avail_wonders[i]` (`on_left_click` 0x0075B3D0). `t` is a global type index: the name is
+  `[[types+0x14] + 4t] + 0x74` (TypeData::display_name; `ConquestWonderWin::on_redraw` 0x0075B520, `types` 0x00E85DC8).
+- **ConquestPickCardWin**: `index` (+0x4DC) is 0..2 into `choices` (+0x4AC); `buy_bonus_card` copies
+  `ConquestWin+0x4FF0 + 0x10 x index` (pick_win+0x4AC) into the hand.
+- **ConquestCardWin spot calls** take three arguments (slot, list, `RectTemplate<short>*`), ret 0xC (rise_z.map
+  `?on_spot_left_click@ConquestCardWin@@UAEHHHPAU?$RectTemplate@F@@@Z`); the slot is not bounds-checked below, so
+  `slot = position - cur_avail` works for any position. A refused card (`can_drop_card` 0x00746A90) shows a BasePop.
+- **Calling conventions checked** (rise_z.map `QAE`/`UAE` = thiscall): `set_card_targets(tribe, index, SimpleArray*)`
+  ret 0xC (ConquestMouseover::set_bonus_card passes 0); `play_strategic_card` never reads ECX (it loads cg itself);
+  `ConquestNegotiateWin::exec(int, ScriptConquestDiploOffer*)` ret 8.
+- **The map is up** (`campaign.map_up`): `[cg+0x1328]` set, the country count (cg+0x840) nonzero, and that window is
+  `Window::modal` or on `Window::modal_stack` (an inline `Window*[4]` at 0x00E3339C, count `Window::modal_count`
+  0x00E33504; `Window::set_modal` 0x00A55460 pushes the previous modal window there).

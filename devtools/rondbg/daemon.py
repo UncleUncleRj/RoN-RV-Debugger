@@ -28,6 +28,7 @@ import winproc  # noqa: E402
 from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
 from common import IMAGE_BASE, MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
+from campaign import CampaignOps  # noqa: E402
 from play import PlayOps  # noqa: E402
 import events  # noqa: E402
 import gametext  # noqa: E402
@@ -35,8 +36,8 @@ import revived  # noqa: E402
 import slot  # noqa: E402  app mode: the engine slot
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, HAND_OPS, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES,  # noqa: E402
-                   SIGHT_MODES, SIGHT_TOGGLE, by_hand, console_allowed, debug_call_refusal, decode_arg, mode_rule,
-                   refusal, trace_spec, you_refusal)
+                   SIGHT_MODES, SIGHT_TOGGLE, by_hand, console_allowed, debug_call_refusal, decode_arg, map_rule,
+                   mode_rule, refusal, trace_spec, you_refusal)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -111,7 +112,7 @@ def _lifecycle(fn):
     return wrapper
 
 
-class Daemon(PlayOps):
+class Daemon(PlayOps, CampaignOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -249,7 +250,8 @@ class Daemon(PlayOps):
         mode = 'run'
         self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
         self._tl.by_hand = None                          # Hybrid: the mouse or keys during a match (rules.by_hand)
-        self._tl.playing = False                         # mode_of: a match plays
+        self._tl.playing = False                         # mode_of: a match plays, or the CtW map is up
+        self._tl.on_map = False                          # mode_of: the Conquer the World map is up (no battle)
         # Hybrid's reason for using the mouse or keys (why=): taken off before the op runs, kept in the action log
         hand_why = args.pop('why', None) if op.replace('-', '_') in HAND_OPS + ('modal',) else None
         trusted = args.get('_source') in ('viewer', 'host') or (args.get('_source') == 'hook' and op == 'agent_event')
@@ -271,7 +273,8 @@ class Daemon(PlayOps):
             # them; LIMITS_BUILT: sightlimits.py limits them, the op checks what goes in and comes out)
             unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
             if mode == 'refused' or unbuilt:
-                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode, args)}
+                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode, args,
+                                                                 on_map=self._tl.on_map)}
             self._tl.recheck = (op, args)
             if by_hand(op, args, self.play_mode, self._tl.playing):
                 self._tl.by_hand = str(hand_why).strip() if hand_why not in (None, '') else 'no reason given'
@@ -332,15 +335,18 @@ class Daemon(PlayOps):
             return {'playing': True}
 
     def mode_of(self, op, args=None):
-        """What the switches let op do now (rules.mode_rule): 'run' outside a match. A match that turns out
+        """What the switches let op do now (rules.mode_rule): 'run' outside a match, but on the Conquer the World map
+        the Play switch counts for the mouse and keys and for campaign (rules.map_rule). A match that turns out
         multiplayer moves Sight to In sight once, as it starts, and the agent is told."""
         s = self._in_match()
-        self._tl.playing = bool(s)
+        on_map = not s and self._on_ctw_map()
+        self._tl.playing = bool(s) or on_map
+        self._tl.on_map = on_map
         self._menu_lock_sync(bool(s))
         with self._modes_lock:
             if not s:
                 self._mp_match = False
-                return 'run'
+                return map_rule(op, args or {}, self.play_mode, self.sight) if on_map else 'run'
             moved = False
             if s.get('mp') and not self.online and not self._mp_match:    # an online start chose its own
                 self._mp_match = True
@@ -348,6 +354,18 @@ class Daemon(PlayOps):
         if moved:
             self._tell_modes('notice', 'This match is multiplayer: %s moved to off.' % SIGHT_TOGGLE)
         return mode_rule(op.replace('-', '_'), args or {}, self.play_mode, self.sight)
+
+    def _on_ctw_map(self):
+        """True while the Conquer the World map (or a window over it) holds the input and no battle plays
+        (campaign.map_up); False when it cannot be read."""
+        g = self.game
+        if not g or not g.rpc:
+            return False
+        try:
+            import campaign
+            return bool(g.alive() and campaign.map_up(g))
+        except Exception:
+            return False
 
     def _tell_modes(self, kind, head):
         """The agent's message on a switch: what changed, then the combination and what it may use."""
