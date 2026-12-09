@@ -356,7 +356,7 @@ class World:
         self.last_start = False
         # the RoN: Revived switch (revived.state; POST /__fake/revived changes it for the checks); revived_loaded:
         # what the running game loaded after an Apply & Restart (None: from mods)
-        self.revived = {'installed': True, 'available': True, 'reason': None, 'on': True}
+        self.revived = {'installed': True, 'available': True, 'reason': None, 'on': True, 'version': '2026.12.08'}
         self.revived_loaded = None
         self.frame0 = 0
         self.agent_event = None      # (delay, kind, message) sent after /events connects
