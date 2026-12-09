@@ -139,6 +139,9 @@ def _you_args(ns):
     return {'player': 'you' if ns.you else 'agent', 'recording': not ns.no_recording}
 
 
+WHY_HELP = 'Hybrid, during a match: which order could not do it (the Agent actions log marks it "by hand")'
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
@@ -195,8 +198,8 @@ def build_parser():
                    'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
-                   'those your player sees now; on Engine all, the unseen under a line marked [engine]')
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: with the shroud off only "
+                   'those your player sees now; with the shroud on all, the unseen under a line marked [engine]')
     a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
     a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
     a.add_argument('name', nargs='?')
@@ -210,8 +213,8 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
-    a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
-                       'your player sees now; on Engine all, marked [engine]')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: with the shroud off only those "
+                       'your player sees now; with the shroud on all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
@@ -254,12 +257,13 @@ def build_parser():
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
-    a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire or Hybrid with Sees Through Shroud on, single player)")
     a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
     a.add_argument('--idle', action='store_true', help='only units with no order')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('camera', help='move the view for the user watching (tiles), or follow units every 5 s')
     a.add_argument('x', type=int, nargs='?')
     a.add_argument('y', type=int, nargs='?')
@@ -269,7 +273,7 @@ def build_parser():
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
     a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
-                                      'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
+                                      'ids, tile); shroud off: yours and what you saw; shroud on: all, marked [engine]')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
     a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
@@ -342,6 +346,7 @@ def build_parser():
     a = sub.add_parser('move', help='move the virtual pointer (client pixels, as in a screenshot)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('click', help='click at x y (virtual input; headless runs)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
@@ -349,6 +354,7 @@ def build_parser():
     a.add_argument('--double', action='store_true')
     a.add_argument('--shift', action='store_true', help='hold Shift (places several buildings, adds to a selection)')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('drag', help='drag from x1 y1 to x2 y2')
     for k in ('x1', 'y1', 'x2', 'y2'):
         a.add_argument(k, type=int)
@@ -356,10 +362,12 @@ def build_parser():
     a.add_argument('--steps', type=int, default=12)
     a.add_argument('--shift', action='store_true', help='hold Shift')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('wheel', help='mouse wheel at x y, delta notches (+ away from you)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('delta', type=int)
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('key', help='press a key (a, F5, enter, esc, space, arrows, 0x41...) or --command NAME')
     a.add_argument('key', nargs='?')
     a.add_argument('--command', help='a game command name from its key bindings')
@@ -368,8 +376,10 @@ def build_parser():
     a.add_argument('--alt', action='store_true')
     a.add_argument('--hold', dest='hold_ms', type=int, default=0, help='hold the key for ms')
     a.add_argument('--force', action='store_true', help='press a --command key even outside its menu')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('type', help='type text into the game (chat, console, a name box)')
     a.add_argument('text')
+    a.add_argument('--why', help=WHY_HELP)
     sub.add_parser('input-test', help='check from inside the game that only virtual input reaches it')
     a = sub.add_parser('atlas', help='search the Engine Atlas (page#section, evidence, text)')
     a.add_argument('query')
@@ -627,6 +637,8 @@ def main(argv=None):
     utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)
+    if getattr(ns, 'why', None):
+        args['why'] = ns.why          # Hybrid: why the mouse or keys (the Agent actions log's "by hand")
     if op != 'agent_event':
         # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
         args.pop('_source', None)

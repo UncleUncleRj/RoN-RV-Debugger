@@ -34,8 +34,9 @@ import gametext  # noqa: E402
 import revived  # noqa: E402
 import slot  # noqa: E402  app mode: the engine slot
 import sight  # noqa: E402
-from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
-                   console_allowed, debug_call_refusal, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
+from rules import (COMBINATIONS, FILTER_BUILT, HAND_OPS, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES,  # noqa: E402
+                   SIGHT_MODES, SIGHT_TOGGLE, by_hand, console_allowed, debug_call_refusal, decode_arg, mode_rule,
+                   refusal, trace_spec, you_refusal)
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -137,8 +138,8 @@ class Daemon(PlayOps):
         self.last_start = None      # the arguments of the last start, for restart
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
-        self.play_mode = 'wire'     # 'wire' or 'lmh' (rules.PLAY_MODES); each start sets its default
-        self.sight = 'engine'       # 'insight' or 'engine' (rules.SIGHT_MODES); each start sets its default
+        self.play_mode = 'hybrid'   # 'wire', 'hybrid' or 'lmh' (rules.PLAY_MODES); each start sets its default
+        self.sight = 'engine'       # Sees Through Shroud: 'engine' on, 'insight' off (rules.SIGHT_MODES); each start sets its default
         self._mp_match = False      # the multiplayer match now playing has had its move to In sight
         self._modes_lock = threading.Lock()
         self._companions = None     # the companion DLLs' maps for dumps (_companion_maps), loaded at the first dump
@@ -247,6 +248,10 @@ class Daemon(PlayOps):
         args = dict(req.get('args') or {})
         mode = 'run'
         self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
+        self._tl.by_hand = None                          # Hybrid: the mouse or keys during a match (rules.by_hand)
+        self._tl.playing = False                         # mode_of: a match plays
+        # Hybrid's reason for using the mouse or keys (why=): taken off before the op runs, kept in the action log
+        hand_why = args.pop('why', None) if op.replace('-', '_') in HAND_OPS + ('modal',) else None
         trusted = args.get('_source') in ('viewer', 'host') or (args.get('_source') == 'hook' and op == 'agent_event')
         if not trusted and self.you_playing() and \
                 os.environ.get('RVDBG_YOU_DEV', '').strip() != '1':
@@ -266,8 +271,10 @@ class Daemon(PlayOps):
             # them; LIMITS_BUILT: sightlimits.py limits them, the op checks what goes in and comes out)
             unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
             if mode == 'refused' or unbuilt:
-                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode)}
+                return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode, args)}
             self._tl.recheck = (op, args)
+            if by_hand(op, args, self.play_mode, self._tl.playing):
+                self._tl.by_hand = str(hand_why).strip() if hand_why not in (None, '') else 'no reason given'
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
@@ -328,6 +335,7 @@ class Daemon(PlayOps):
         """What the switches let op do now (rules.mode_rule): 'run' outside a match. A match that turns out
         multiplayer moves Sight to In sight once, as it starts, and the agent is told."""
         s = self._in_match()
+        self._tl.playing = bool(s)
         self._menu_lock_sync(bool(s))
         with self._modes_lock:
             if not s:
@@ -338,13 +346,13 @@ class Daemon(PlayOps):
                 self._mp_match = True
                 moved, self.sight = self.sight != 'insight', 'insight'
         if moved:
-            self._tell_modes('notice', 'This match is multiplayer: Sight moved to In sight.')
+            self._tell_modes('notice', 'This match is multiplayer: %s moved to off.' % SIGHT_TOGGLE)
         return mode_rule(op.replace('-', '_'), args or {}, self.play_mode, self.sight)
 
     def _tell_modes(self, kind, head):
         """The agent's message on a switch: what changed, then the combination and what it may use."""
         text = '%s Now %s' % (head, COMBINATIONS[(self.play_mode, self.sight)])
-        if self.online and (self.play_mode == 'wire' or self.sight == 'engine'):
+        if self.online and self.sight == 'engine':
             text += ' This is an online game: do not read anything the other players cannot see.'
         self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': kind, 'text': text}})
 
@@ -380,7 +388,8 @@ class Daemon(PlayOps):
                 self._tell_modes('playmode', 'Back at the menus: Play is locked on Play-by-LMH until a battle starts.')
 
     def set_play_mode(self, mode):
-        """The viewer's Play-by-Wire / Play-by-LMH switch (only the user switches; the agent is told)."""
+        """The viewer's Play switch: Play-by-Wire, Hybrid or Play-by-LMH (only the user switches; the agent is
+        told)."""
         if mode not in PLAY_MODES:
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
         if self.player == 'you':
@@ -394,7 +403,8 @@ class Daemon(PlayOps):
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
 
     def set_sight(self, mode):
-        """The viewer's In sight / Engine switch (only the user switches; the agent is told)."""
+        """The viewer's Sees Through Shroud toggle: 'engine' on, 'insight' off (only the user switches; the agent is
+        told)."""
         if mode not in SIGHT_MODES:
             raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
         if self.player == 'you':
@@ -402,7 +412,7 @@ class Daemon(PlayOps):
         before, self.sight = self.sight, mode
         if mode != before:
             self._events_sync_quiet()
-            self._tell_modes('sight', 'Switched Sight to %s.' % SIGHT_MODES[mode])
+            self._tell_modes('sight', 'Turned %s %s.' % (SIGHT_TOGGLE, 'on' if mode == 'engine' else 'off'))
         return {'sight': mode, 'name': SIGHT_MODES[mode]}
 
     def _game(self):
@@ -576,7 +586,7 @@ class Daemon(PlayOps):
         return None
 
     def _modes_line(self):
-        return 'play: %s, sight: %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
+        return 'play: %s, %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])
 
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=True, loud=False, logs=False,
@@ -604,8 +614,8 @@ class Daemon(PlayOps):
                                           ('no-draw', not draw), ('loud', loud), ('next-game', next_game is not None))
                    if on]
             if agent is not None:       # not a flag: the New battle window's setting (battle.agent_options)
-                bad.append('Agent options (a New battle window setting; an online start is on Play-by-LMH + In '
-                           'sight, and the user switches in the viewer)')
+                bad.append('Agent options (a New battle window setting; an online start is on Hybrid with Sees '
+                           'Through Shroud off, and the user switches in the viewer)')
             if bad:
                 raise ValueError('online mode cannot be combined with %s: it starts at the main menu, headless '
                                  'and drawing, and joins a game through the game\'s own lobby' % ', '.join(bad))
@@ -614,7 +624,7 @@ class Daemon(PlayOps):
             raise RuntimeError('a game is still running or not cleaned up (pid %d); "stop" it first' % self.game.pid)
         self.online = bool(online)
         agent = agent_options({'agent': agent}) if agent is not None else None     # a wrong one fails here
-        self.play_mode, self.sight = ('lmh', 'insight') if self.online else ('wire', 'engine')
+        self.play_mode, self.sight = ('hybrid', 'insight') if self.online else ('hybrid', 'engine')
         if agent:               # set as the start's own: no "switched" message, the reply names them
             self.play_mode, self.sight = agent['play'], agent['sight']
         self._mp_match = False
@@ -714,8 +724,8 @@ class Daemon(PlayOps):
                          'shows what the game made of them' % ', '.join(
                              'player %d %s' % (n + 1, name.get(b, 'team %d' % (b + 1))) for n, b in sorted(teams.items())))
         if self.online:
-            lines.append('online mode, Play-by-LMH + In sight: Steam on; at the menus and in the lobby every command '
-                         'works; in a match only look, panel, modal, keys and input (the user can switch modes in the '
+            lines.append('online mode, Hybrid with Sees Through Shroud off: Steam on; at the menus and in the lobby every command '
+                         'works; in a match orders first, the mouse and keys when no order can do it (the user can switch modes in the '
                          'viewer). Join only a game the user names; after an order in a match each input waits '
                          'two turns (at most 2.5 s) before it reports')
         if agent:
@@ -1341,7 +1351,7 @@ class Daemon(PlayOps):
         g = self._game()
         t0 = time.time()
         playing = self._in_match() is not None
-        if playing and self.play_mode == 'wire':
+        if playing and self.play_mode in ('wire', 'hybrid'):
             line = self._chat_command(g, text, to)
             how = 'command'
         else:
@@ -1367,9 +1377,9 @@ class Daemon(PlayOps):
     @staticmethod
     def _events_line(ev):
         if not ev['on']:
-            return 'events: hooks off (Play-by-LMH + In sight)'
-        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (Engine)' if ev['keep_all'] else
-                                             'yours and what you see (In sight)')
+            return 'events: hooks off (Play-by-LMH with the shroud off)'
+        line = 'events: %d hooks on, %s' % (len(ev['hooks']), 'every player (shroud on)' if ev['keep_all'] else
+                                             'yours and what you see (shroud off)')
         if ev['failed']:
             line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
         return line
@@ -2840,7 +2850,7 @@ class Daemon(PlayOps):
         lines = ['%d %s lines%s' % (len(evs), 'console' if console else 'debug-output',
                                     ', last %d:' % len(sel) if len(sel) < len(evs) else ':')]
         if hidden:
-            lines.append('  (%d line(s) hidden by Sight: In sight hides the game log, the command manager, script '
+            lines.append('  (%d line(s) hidden because Sees Through Shroud is off: it hides the game log, the command manager, script '
                          'output and any writer not classified)' % hidden)
         for e in sel:
             if e['type'] == 'detached':
@@ -2881,11 +2891,11 @@ class Daemon(PlayOps):
         t = self.types()
         name = self.sym.name_at(va).split('(')[0]
         if name not in sightlimits.D.CALL_METHODS:
-            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for In sight (only %s): a method may '
+            raise RuntimeError(sightlimits.refusal('call', '%s is not classified for the shroud off (only %s): a method may '
                                                            "read the computer's planning or the other players"
                                                    % (name, ', '.join(sorted(sightlimits.D.CALL_METHODS)))))
         if sig.conv != 'thiscall' or sig.static:
-            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; on In sight call a method '
+            raise RuntimeError(sightlimits.refusal('call', '%s has no this to attribute; with the shroud off call a method '
                                                            'of your own record, this named by its path' % fn))
         this = str(given[0]).strip() if given else ''
         if not this or re.fullmatch(r'[-+]?(0[xX][0-9a-fA-F]+|\d+)', this):

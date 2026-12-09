@@ -424,7 +424,7 @@ class YouDaemonTest(unittest.TestCase):
         self.assertTrue(kw['autostart_on'])
         self.assertFalse(d.last_start['unpause'])
         self.assertEqual((d.player, d.recording, d.last_start['player']), ('you', False, 'you'))
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         self.assertEqual(self.begun, ['new battle: Small map'])
         self.assertEqual(d.last_start['you_setup'], 'new battle: Small map')
         # the agent's battle: as before

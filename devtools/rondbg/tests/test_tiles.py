@@ -304,7 +304,7 @@ class TileOpTest(unittest.TestCase):
         d.play_mode, d.sight = 'lmh', 'insight'
         rep = d.handle({'op': 'tile', 'args': {'x': 1, 'y': 1}})
         self.assertFalse(rep['ok'])
-        self.assertIn('refused by Sight', rep['error'])
+        self.assertIn('refused by Sees Through Shroud', rep['error'])
         self.assertEqual(d.game.jobs, [])
 
 

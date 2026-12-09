@@ -14,7 +14,7 @@ import time
 import appmode  # app mode
 from actions import ActionLog, Hub
 from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
-from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
+from rules import HAND_OPS, ORDER_WAIT_S, input_allowed, order_wait_frames
 import sight
 import vinput
 
@@ -512,6 +512,9 @@ class PlayOps:
 
     # -- action log -------------------------------------------------------------------------------
     def _record(self, op, args, result, t0, frame=None):
+        hand = getattr(self._tl, 'by_hand', None)       # Hybrid: the mouse or keys during a match (Daemon.handle)
+        if hand is not None and op in HAND_OPS:
+            args = dict(args or {}, by_hand=hand)
         return self.actions.record(self.source, op, args, result, (time.time() - t0) * 1000, frame)
 
     def after_op(self, op, args, data, error, t0):
@@ -1624,7 +1627,7 @@ class PlayOps:
         filtered = self._filtered()
         if filtered and player != me:
             # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
-            raise ValueError('on In sight a build check is for your own player only (leave out who)')
+            raise ValueError('with the shroud off a build check is for your own player only (leave out who)')
         args = self._tile_args(w, player)
         if x is not None:
             args.update(tx=int(x), ty=int(y))

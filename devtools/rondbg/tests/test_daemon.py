@@ -238,7 +238,7 @@ class DaemonTest(unittest.TestCase):
 
     def test_lmh_refuses_in_a_match(self):
         d = Daemon(sym=S, types=P)
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         d.play_mode = 'lmh'
         d.game = FakeGame()
         d.game.rpc.status = lambda: {'mp': True, 'playing': True, 'frame': 5}
@@ -256,23 +256,23 @@ class DaemonTest(unittest.TestCase):
         self.assertTrue(rep['error'].startswith('refused by Play-by-LMH'), rep['error'])
         d.sight = 'insight'                                     # LMH + In sight: state is the Sight switch's
         rep = d.handle({'op': 'state'})
-        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertTrue(rep['error'].startswith('refused by Sees Through Shroud: off'), rep['error'])
         d.play_mode = 'wire'                                    # Wire + In sight: eval runs within its limits
         d._me = lambda g: 1
         rep = d.handle({'op': 'eval', 'args': {'expr': 'num_military_units(2)'}})
-        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertTrue(rep['error'].startswith('refused by Sees Through Shroud: off'), rep['error'])
         self.assertIn("player 2's own side", rep['error'])
         self.assertEqual(d.game.rpc.jobs, [])
         d.op_frobnicate = lambda **kw: {'lines': []}            # a 'limited' op without its limits: refused
-        with mock.patch.dict('rules.MODE_TABLE', {'frobnicate': ('limited', 'run', 'refused', 'run')}):
+        with mock.patch.dict('rules.MODE_TABLE', {'frobnicate': ('limited', 'run', 'limited', 'run', 'refused', 'run')}):
             rep = d.handle({'op': 'frobnicate'})
         self.assertIn('not classified yet', rep['error'])
         rep = d.handle({'op': 'state'})                         # Wire + In sight: state runs, filtered (sight.py)
         self.assertNotIn('refused by', rep.get('error') or '')
         d.op_frobnicate = lambda **kw: {'lines': []}            # a 'filtered' op without its filter: refused
-        with mock.patch.dict('rules.MODE_TABLE', {'frobnicate': ('filtered', 'run', 'refused', 'run')}):
+        with mock.patch.dict('rules.MODE_TABLE', {'frobnicate': ('filtered', 'run', 'filtered', 'run', 'refused', 'run')}):
             rep = d.handle({'op': 'frobnicate'})
-        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertTrue(rep['error'].startswith('refused by Sees Through Shroud: off'), rep['error'])
         self.assertIn('not filtered yet', rep['error'])
         rep = d.handle({'op': 'eval', 'args': {'expr': 'get_age(1)', '_source': 'viewer'}})
         self.assertNotIn('refused by', rep.get('error') or '')   # the person's own requests are not limited
@@ -303,9 +303,9 @@ class DaemonTest(unittest.TestCase):
         d = Daemon(sym=S, types=P, game_factory=lambda dd: Stops())
         d.play_mode, d.sight = 'lmh', 'insight'
         self.assertIn('fake: no game', d.handle({'op': 'start', 'args': {'autostart': True}})['error'])
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         self.assertIn('fake: no game', d.handle({'op': 'start', 'args': {'online': True}})['error'])
-        self.assertEqual((d.play_mode, d.sight), ('lmh', 'insight'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'insight'))
 
     def test_mp_match_forces_insight(self):
         d = Daemon(sym=S, types=P)
@@ -316,7 +316,7 @@ class DaemonTest(unittest.TestCase):
         msgs = d.handle({'op': 'inbox'})['data']['messages']
         self.assertEqual(d.sight, 'insight')
         self.assertEqual(len(msgs), 1)
-        self.assertIn('In sight', msgs[0]['text'])
+        self.assertIn('Sees Through Shroud moved to off', msgs[0]['text'])
         self.assertIn('multiplayer', msgs[0]['text'])
         self.assertTrue(message_lines(msgs)[0].startswith('NOTE FROM THE ENGINE'), message_lines(msgs))
         d.sight = 'engine'                                       # the person moves it back: it stays there
@@ -337,20 +337,21 @@ class DaemonTest(unittest.TestCase):
         d = Daemon(sym=S, types=P)
         with self.assertRaises(ValueError):
             d.set_sight('blind')
-        self.assertEqual(d.set_sight('insight'), {'sight': 'insight', 'name': 'In sight'})
-        self.assertEqual(d.set_sight('engine'), {'sight': 'engine', 'name': 'Engine'})
+        self.assertEqual(d.set_sight('insight'), {'sight': 'insight', 'name': 'Sees Through Shroud off'})
+        self.assertEqual(d.set_sight('engine'), {'sight': 'engine', 'name': 'Sees Through Shroud on'})
         msgs = d.handle({'op': 'inbox'})['data']['messages']
         self.assertEqual(len(msgs), 2)
-        self.assertIn('Play-by-Wire + In sight', msgs[0]['text'])
-        self.assertIn('Play-by-Wire + Engine', msgs[1]['text'])
+        self.assertIn('Turned Sees Through Shroud off', msgs[0]['text'])
+        self.assertIn('Hybrid, Sees Through Shroud off', msgs[0]['text'])
+        self.assertIn('Hybrid, Sees Through Shroud on', msgs[1]['text'])
         d.set_sight('engine')                                    # no change: no message
         self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
         d.set_play_mode('lmh')                                   # the Play switch names the combination too
-        self.assertIn('Play-by-LMH + Engine', d.handle({'op': 'inbox'})['data']['messages'][0]['text'])
+        self.assertIn('Play-by-LMH, Sees Through Shroud on', d.handle({'op': 'inbox'})['data']['messages'][0]['text'])
 
     def test_status_names_both_switches(self):
         d = Daemon(sym=S, types=P)
-        self.assertIn('play: Play-by-Wire, sight: Engine', d.handle({'op': 'status'})['data']['lines'])
+        self.assertIn('play: Hybrid, Sees Through Shroud on', d.handle({'op': 'status'})['data']['lines'])
 
     def test_lmh_menus_take_any_command(self):
         d = Daemon(sym=S, types=P)
@@ -547,7 +548,7 @@ class QuickMatchTest(unittest.TestCase):
         self.assertEqual(d.last_start['setup'], want)
         self.assertEqual(d.last_start['quick']['roll'], 5)
         self.assertEqual(d.last_start['quick']['players'], len(want['players']))
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         self.assertTrue(rep['data']['lines'][0].startswith('Random Quick Match, roll 5: '), rep['data']['lines'])
         # restart replays the same roll: the same overrides, the roll kept for the toolbar
         self.assertTrue(d.handle({'op': 'restart'})['ok'])
@@ -562,14 +563,14 @@ class QuickMatchTest(unittest.TestCase):
         # the switches as they are at Restart, not the start's defaults; the reply names the combination
         d = self.daemon()
         self.assertTrue(d.handle({'op': 'start', 'args': {'autostart': True, 'solo': True}})['ok'])
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         d.set_sight('insight')                                   # the person flips Sight during the match
         d.handle({'op': 'inbox'})
         rep = d.handle({'op': 'restart'})
         self.assertTrue(rep['ok'], rep)
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'insight'))
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'insight'))
         text = '\n'.join(rep['data']['lines'])
-        self.assertIn('kept as they were at Restart: Play-by-Wire + In sight', text)
+        self.assertIn('kept as they were at Restart: Hybrid, Sees Through Shroud off', text)
         self.assertNotIn("the start's Agent options", text)
         self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])    # no "switched" message
 
@@ -585,7 +586,7 @@ class QuickMatchTest(unittest.TestCase):
         rep = d.handle({'op': 'restart'})
         self.assertTrue(rep['ok'], rep)
         self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
-        self.assertIn('Play-by-Wire + Engine', '\n'.join(rep['data']['lines']))
+        self.assertIn('Play-by-Wire, Sees Through Shroud on', '\n'.join(rep['data']['lines']))
         self.assertEqual(d.last_start['setup'], setup)           # the battle's setup still replays
         self.assertEqual(QuickMatchTest.G.seen[0]['overrides'], QuickMatchTest.G.seen[1]['overrides'])
 
@@ -612,7 +613,7 @@ class QuickMatchTest(unittest.TestCase):
         msgs = d.handle({'op': 'inbox'})['data']['messages']
         self.assertEqual(len(msgs), 1)
         self.assertIn('Pressed Restart game', msgs[0]['text'])
-        self.assertIn('on Play-by-Wire + In sight', msgs[0]['text'])
+        self.assertIn('on Play-by-Wire, Sees Through Shroud off', msgs[0]['text'])
 
     def test_quick_route(self):
         # the viewer's button: refused online and while busy, else started in the background and told

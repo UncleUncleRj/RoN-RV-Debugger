@@ -467,7 +467,7 @@ class SwitchTest(unittest.TestCase):
         for op in ('state', 'units', 'seen', 'tile'):
             rep = d.handle({'op': op})
             self.assertFalse(rep['ok'], op)
-            self.assertIn('refused by Sight', rep['error'])
+            self.assertIn('refused by Sees Through Shroud', rep['error'])
 
     def test_mcp_and_cli(self):
         t = mcp_tools.BY_NAME['seen']
@@ -479,7 +479,7 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(args, {'who': None, 'max': 60})
         self.assertNotIn('seen or not', build_parser()._subparsers._group_actions[0].choices['units'].format_help())
         for name in ('state', 'units', 'tile'):
-            self.assertIn('In sight', mcp_tools.BY_NAME[name]['description'], name)
+            self.assertIn('shroud off', mcp_tools.BY_NAME[name]['description'], name)
 
 
 BLOCK_BEGIN = '// ---- Sight'
