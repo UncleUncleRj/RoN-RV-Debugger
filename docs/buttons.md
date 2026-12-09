@@ -1,7 +1,7 @@
 # Buttons by name, and the agent's wishlist
 
 Design, 2026-12-03. Status: approved by the user 2026-12-03 and built (0.3.0; plan
-`docs/plans/2026-12-03-buttons.md`, engine facts `docs/research/buttons.md`).
+`docs/archive/plans/2026-12-03-buttons.md`, engine facts `docs/research/buttons.md`).
 Applies to RoN-RV-Debugger only (`engine/`, `agent/`, docs); rondbg is not changed.
 
 ## Intent

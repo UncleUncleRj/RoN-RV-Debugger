@@ -1,5 +1,7 @@
 # Notices and chat: implementation plan
 
+> Archived 2026-12-09: built as GAME NOTICE / CHAT FROM to the agent, the chat and notices tools (2026-12-02). Its checkboxes were never ticked, so they do not show what was done.
+
 > For agentic workers: run task by task; each ends with its tests passing and a commit.
 
 **Goal:** what the game tells the player in text (warnings, the log, instructions, centre notices) and other

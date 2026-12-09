@@ -1,5 +1,7 @@
 # Terminal panel and region guide: implementation plan
 
+> Archived 2026-12-09: built as the person's own Claude Code in a panel (2026-12-01). Its checkboxes were never ticked, so they do not show what was done.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Claude Code's terminal moves from the top of the right column into a VS Code-style panel under the

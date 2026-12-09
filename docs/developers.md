@@ -239,7 +239,7 @@ lists) are edited in place, each with its reason. `test_sightlimits` fails when 
 
 ## You play: how the pieces fit
 
-Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
+Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
 
 - **Start.** `start`, `battle`, `quick_match`, `ctw` and `menu` take `player` (`agent` | `you`) and
   `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
@@ -288,7 +288,7 @@ Design `docs/you-play.md`, plan `docs/plans/2026-12-07-you-play.md`.
 ## Debug sessions: how the pieces fit
 
 Design `docs/debug-sessions.md` (its "As built" section lists where the build differs), plan
-`docs/plans/2026-12-08-debug-sessions.md`.
+`docs/archive/plans/2026-12-08-debug-sessions.md`.
 
 - **Every start** passes `steam` (default `True`; `--no-steam` in the CLI, `steam` on the MCP start tools,
   `body.steam` from the window) and `recording`; the online start forces Steam. `agent.js early` watches

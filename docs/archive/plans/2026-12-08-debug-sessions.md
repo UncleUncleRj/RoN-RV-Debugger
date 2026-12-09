@@ -1,5 +1,7 @@
 # Debug sessions: implementation plan
 
+> Archived 2026-12-09: built as v0.5.0, debug sessions (2026-12-08); `docs/debug-sessions.md`. Its checkboxes were never ticked, so they do not show what was done.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

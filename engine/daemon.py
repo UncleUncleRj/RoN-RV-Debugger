@@ -72,7 +72,7 @@ SEVERE_TEXT = 300            # the problem's text in the agent's SEVERE PROBLEM 
 
 
 def you_start_text(what, run, recording):
-    """The agent's line as the person's own game starts (docs/plans/2026-12-07-you-play.md Task 2)."""
+    """The agent's line as the person's own game starts (docs/archive/plans/2026-12-07-you-play.md Task 2)."""
     text = ('The person started %s and is playing it themselves (You play). Hands off: do not act in the game; read '
             'only if they ask. ' % what)
     if recording:
