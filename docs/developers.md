@@ -199,6 +199,7 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 | Piece | Python | In the game (`agent.js`) |
 |---|---|---|
 | The switches | `rules.py` (`MODE_TABLE`, `COMBINATIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `viewer.py` (`/api/playmode`, `/api/knowledge`) | none |
+| The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `daemon.py` (`revived_status`, `set_revived`, `_say_goodbye`, `_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
 | Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, section `// ---- Orders` |
 | Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
 | In sight limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |

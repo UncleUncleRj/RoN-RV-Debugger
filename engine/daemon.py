@@ -31,6 +31,7 @@ from paths import PathError, evaluate, format_value  # noqa: E402
 from play import PlayOps  # noqa: E402
 import events  # noqa: E402
 import gametext  # noqa: E402
+import revived  # noqa: E402
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES,  # noqa: E402
                    console_allowed, debug_call_refusal, decode_arg, mode_rule, refusal, trace_spec, you_refusal)
@@ -52,7 +53,9 @@ PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.
 PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 VIEWER_FILE = TMP / 'viewer.json'
 BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a New CtW Game',
-                'battle': 'Start a New Battle', 'quick': 'Random Quick Match', 'menu': 'Start the Game (Main Menu)'}
+                'battle': 'Start a New Battle', 'quick': 'Random Quick Match', 'menu': 'Start the Game (Main Menu)',
+                'revived': 'Apply & Restart'}
+REVIVED_ACTIONS = ('write', 'restart')       # the RoN: Revived switch (docs/revived-switch.md)
 PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.md)
 YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample, log tails, status, freeze check)
 YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder's feed may take to empty
@@ -1300,6 +1303,26 @@ class Daemon(PlayOps):
         got = self.notices.recent(int(max or 20))
         return {'notices': got, 'lines': gametext.notice_lines(got) or ['no game notices yet']}
 
+    def _chat_command(self, g, text, to):
+        """A chat line by the game's own chat command, in a match (LeaderOut::issue_chat on your leader, as the chat
+        box's Enter: its flood check, taunt numbers and chat commands) -> the result line; RuntimeError when the game
+        refuses it. text and to as op_chat has checked them."""
+        import orders
+        res = g.job('chat', {'text': text, 'mode': gametext.CHAT_MODES[to], 'who': self._me(g) - 1,
+                             'command_manager': orders.COMMAND_MANAGER, 'check_accept': orders.CHECK_ACCEPT,
+                             'package_size': orders.PACKAGE_SIZE, 'leaders_va': gametext.LEADERS_VA,
+                             'leader_bytes': gametext.LEADER_BYTES,
+                             'issue_chat': g.sym.addr(gametext.SYMBOLS['issue_chat']),
+                             'string_wctor': g.sym.addr(gametext.SYMBOLS['string_wctor']),
+                             'string_default': g.sym.addr(gametext.SYMBOLS['string_default']),
+                             'string_dup': g.sym.addr(gametext.SYMBOLS['string_dup'])}, 5000) or {}
+        if not res.get('sent'):
+            why = {'not_accepted': 'the game takes no commands now (a replay, or not playing)',
+                   'not_sent': 'the game did not send it (its flood check: wait a few seconds; or a chat '
+                               'command)'}.get(res.get('refused'), str(res.get('refused')))
+            raise RuntimeError('chat refused: ' + why)
+        return 'said to %s (the chat command): %s' % (gametext.AUDIENCE_WORDS[to], text.strip())
+
     def op_chat(self, text, to='all'):
         """Say a line in the game's chat. In a match on Play-by-Wire: the game's own chat command (LeaderOut::
         issue_chat, as the chat box's Enter: flood check, taunt numbers); on Play-by-LMH: the chat hotkey (to all
@@ -1312,21 +1335,7 @@ class Daemon(PlayOps):
         t0 = time.time()
         playing = self._in_match() is not None
         if playing and self.play_mode == 'wire':
-            import orders
-            res = g.job('chat', {'text': text, 'mode': gametext.CHAT_MODES[to], 'who': self._me(g) - 1,
-                                 'command_manager': orders.COMMAND_MANAGER, 'check_accept': orders.CHECK_ACCEPT,
-                                 'package_size': orders.PACKAGE_SIZE, 'leaders_va': gametext.LEADERS_VA,
-                                 'leader_bytes': gametext.LEADER_BYTES,
-                                 'issue_chat': g.sym.addr(gametext.SYMBOLS['issue_chat']),
-                                 'string_wctor': g.sym.addr(gametext.SYMBOLS['string_wctor']),
-                                 'string_default': g.sym.addr(gametext.SYMBOLS['string_default']),
-                                 'string_dup': g.sym.addr(gametext.SYMBOLS['string_dup'])}, 5000) or {}
-            if not res.get('sent'):
-                why = {'not_accepted': 'the game takes no commands now (a replay, or not playing)',
-                       'not_sent': 'the game did not send it (its flood check: wait a few seconds; or a chat '
-                                   'command)'}.get(res.get('refused'), str(res.get('refused')))
-                raise RuntimeError('chat refused: ' + why)
-            line = 'said to %s (the chat command): %s' % (gametext.AUDIENCE_WORDS[to], text.strip())
+            line = self._chat_command(g, text, to)
             how = 'command'
         else:
             if playing:
@@ -1666,6 +1675,134 @@ class Daemon(PlayOps):
 
         threading.Thread(target=work, name='viewer-' + which, daemon=True).start()
         return {'started': which}
+
+    # -- the RoN: Revived switch (revived.py; docs/revived-switch.md) ----------------------------------------------
+    def _multiplayer(self, st):
+        """A multiplayer game or lobby: the agent's online start, or a game status gamekind calls online or LAN."""
+        if self.online:
+            return True
+        if not st:
+            return False
+        import gamekind
+        try:
+            return (gamekind.describe(st, online=False) or {}).get('where') not in (None, 'single')
+        except Exception:
+            return bool(st.get('mp'))
+
+    def revived_status(self, st=None, mods_info=None):
+        """The window's switch: revived.state (the setting the next start uses) plus loaded (RON Revived among the
+        running game's plugins; None without a game), pending (a running game that loaded otherwise), multiplayer
+        (Apply & Restart says the goodbye first) and the goodbye's default text."""
+        import common
+        out = dict(revived.state(common.GAME))
+        loaded = None
+        if st is not None and mods_info is not None:
+            import gamefind
+            want = gamefind.REVIVED.lower()
+            loaded = any(str(p.get('name') or '').lower() == want for p in mods_info.get('plugins') or ())
+        out['loaded'] = loaded
+        out['pending'] = bool(loaded is not None and out.get('on') is not None and out['on'] != loaded)
+        out['multiplayer'] = self._multiplayer(st)
+        out['goodbye'] = revived.GOODBYE
+        return out
+
+    def set_revived(self, on, action, goodbye=None):
+        """The person's RoN: Revived switch (the window's route; the agent has no tool for it). action 'write': no game,
+        or Apply & Wait: load-order.txt now, the running game left as it is. 'restart': Apply & Restart: the file now,
+        then in the background, in a multiplayer game or lobby, the goodbye said to all players and a short wait,
+        then the restart (op_restart, or the main menu when this daemon started nothing). The agent is told."""
+        if action not in REVIVED_ACTIONS:
+            raise ValueError('action must be one of %s' % ', '.join(REVIVED_ACTIONS))
+        on = bool(on)
+        running = bool(self.game and self.game.needs_stop())
+        if action == 'restart' and not running:
+            raise ValueError('no game is running: Apply writes the setting for the next start')
+        if self.busy:
+            raise RuntimeError('still busy with %s' % self.busy)
+        import common
+        word = 'on' if on else 'off'
+
+        def say(text):
+            self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'revived', 'text': text}})
+        if action == 'write':
+            got = revived.set_on(common.GAME, on)
+            say('The person turned RoN: Revived %s for the next start (plugins\\load-order.txt).%s' % (
+                word, ' The running game is unchanged until it restarts.' if running else ''))
+            return dict(got, action=action)
+        self.busy = 'revived'
+        try:
+            got = revived.set_on(common.GAME, on)
+            g = self.game
+            st = None
+            try:
+                st = g.rpc.status() if g and g.rpc else None
+            except Exception:
+                st = None
+            lines = revived.goodbye_lines(goodbye) if self._multiplayer(st) else []
+        except Exception:
+            self.busy = None
+            raise
+        say('Pressed Apply & Restart: RoN: Revived is turned %s and the game restarts%s. Wait for it (rvdbg status), '
+            'then carry on.' % (word, ', after a goodbye in the chat' if lines else ''))
+
+        def work():
+            try:
+                if lines:
+                    problem = self._say_goodbye(g, st, lines)
+                    if problem:
+                        say('Apply & Restart: ' + problem)
+                    time.sleep(revived.GOODBYE_GAP_S)
+                if self.last_start:
+                    rep = self.handle({'op': 'restart', 'args': {'_source': 'viewer'}})
+                else:
+                    rep = self.handle({'op': 'menu', 'args': {'_source': 'viewer', 'player': self.player}})
+                if not rep.get('ok'):
+                    say('Apply & Restart: %s' % rep.get('error'))
+            except Exception as e:  # pragma: no cover - reported, not raised
+                say('Apply & Restart: %s' % e)
+            finally:
+                self.busy = None
+
+        threading.Thread(target=work, name='viewer-revived', daemon=True).start()
+        return dict(got, action=action, started='revived')
+
+    def _say_goodbye(self, g, st, lines):
+        """The goodbye's lines to all players: in a match by the game's chat command (a flood refusal retried each
+        second for up to revived.GOODBYE_RETRY_S), in the setup room by its chat line (op_chat); anywhere else
+        nothing is typed, as the letters would be the menus' hotkeys. -> what went wrong, or None."""
+        if st and st.get('playing'):
+            for line in lines:
+                text, to = gametext.chat_check(line, 'all')
+                if text[0] in gametext.CHAT_PREFIXES:
+                    text = ' ' + text               # as op_chat: else the game reads a mode or command character
+                end = time.time() + revived.GOODBYE_RETRY_S
+                while True:
+                    try:
+                        t0 = time.time()
+                        said = self._chat_command(g, text, to)
+                        break
+                    except Exception as e:
+                        if 'flood check' not in str(e) or time.time() >= end:
+                            return 'the goodbye was not sent (%s); the game restarts all the same' % e
+                        time.sleep(1.0)
+                try:                                # in the action log, as op_chat's lines
+                    self._record('chat_send', {'text': text.strip(), 'to': to, 'how': 'command'},
+                                 {'lines': [said]}, t0, self._frame_now())
+                except Exception:
+                    pass
+            return None
+        import ctw
+        try:
+            room = ctw.modal_window(g)[0] == 'SetupWin'
+        except Exception:
+            room = False
+        if not room:
+            return 'no goodbye: the game is not in the game\'s setup room or a match, where the chat is'
+        for line in lines:
+            rep = self.handle({'op': 'chat', 'args': {'_source': 'viewer', 'text': line, 'to': 'all'}})
+            if not rep.get('ok'):
+                return 'the goodbye was not sent (%s); the game restarts all the same' % rep.get('error')
+        return None
 
     # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
     def op_mark(self, via=None, severe=False):

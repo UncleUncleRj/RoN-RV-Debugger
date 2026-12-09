@@ -281,6 +281,9 @@ const termSize = `(() => { const t = document.querySelector('#term'), s = t && t
   if (!t || !s) return 'no terminal';
   const a = t.getBoundingClientRect(), b = s.getBoundingClientRect();
   return 'a ' + Math.round(b.width) + ' px screen in a ' + Math.round(a.width) + ' px pane'; })()`;
+// the fake world's RoN: Revived switch state, changed for a check (POST /__fake/revived)
+const fakeRevived = (o) => "fetch('/__fake/revived', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
+  'body: ' + JSON.stringify(JSON.stringify(o)) + '}).then((r) => r.json())';
 const visible = (sel) => `(() => { const e = document.querySelector('${sel}');
   return !!e && e.checkVisibility() && e.getBoundingClientRect().width > 0; })()`;
 function expect(cond, what) { if (!cond) throw new Error(what); }
@@ -355,6 +358,25 @@ const CHECKS = {
     }],
   ],
   'ready': [
+    ['RoN: Revived switch: no game, a flip saves at once; locked and hidden states', async (p, out) => {
+      await p.waitFor(visible('#revived'), 'the RoN: Revived switch shown');
+      expect(await p.eval("document.querySelector('#rvSwitch').getAttribute('aria-checked')") === 'true', 'on at first');
+      await p.click('#rvSwitch');
+      const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived');
+      expect(c.body.on === false && c.body.action === 'write' && !('goodbye' in c.body),
+        'off, write, no goodbye (got ' + JSON.stringify(c.body) + ')');
+      expect(!(await p.eval("document.querySelector('#rvDlg').open")), 'no popup without a game');
+      await p.waitFor("document.querySelector('#revived').dataset.on === '0'", 'the switch shows Off');
+      expect((await p.text('#shotmsg')).includes('RoN: Revived is off'), 'the message says off');
+      expect(!(await p.eval("document.querySelector('#revived').dataset.pending")), 'nothing pending without a game');
+      await p.shot(join(out, 'ready-1600-revived-off.png'));
+      await p.eval(fakeRevived({available: false, reason: 'The plugin loader (shfolder.dll) is not installed'}));
+      await p.waitFor("document.querySelector('#rvSwitch').disabled", 'the switch locked');
+      expect((await p.eval("document.querySelector('#revived').title")).includes('shfolder.dll'), 'the reason as its title');
+      await p.eval(fakeRevived({installed: false}));
+      await p.waitFor("document.querySelector('#revived').hidden", 'the switch hidden when RoN: Revived is not installed');
+      await p.eval(fakeRevived({installed: true, available: true, reason: null, on: true}));     // as it was
+    }],
     ['with no session, Ctrl+` gives Start the keyboard, and pressed again collapses the panel', async (p) => {
       await p.blur();
       await p.chord('`', 2);
@@ -878,6 +900,46 @@ const CHECKS = {
       await p.waitCall((c) => c.path === '/api/control' && c.body && c.body.action === 'toggle', 'POST /api/control');
       await p.waitFor("document.querySelector('#play').dataset.state === 'paused'", 'the play button paused');
     }],
+    ['RoN: Revived switch with a game: the popup; Cancel, Apply & Wait, Apply & Restart', async (p, out) => {
+      await p.waitFor(visible('#revived'), 'the switch shown');
+      await p.click('#rvSwitch');
+      await p.waitFor("document.querySelector('#rvDlg').open", 'the popup open');
+      expect((await p.text('#rvTitle')) === 'Disable RoN: Revived', 'its title');
+      expect((await p.text('#rvSub')) === 'The game must be restarted for changes to be applied.', 'its sentence');
+      expect(await p.vis('#rvByeRow') !== 'visible', 'no goodbye in a single-player game');
+      const order = await p.eval("[...document.querySelectorAll('#rvDlg .dlg-foot button')]" +
+        ".map((b) => b.textContent.trim()).join('|')");
+      expect(order === 'Apply & Restart|Apply & Wait|Cancel', 'the buttons in order (got ' + order + ')');
+      // a held Enter on the switch repeats into the popup: the first focus must be the harmless button
+      expect(await p.eval("document.activeElement && document.activeElement.id === 'rvCancel'"),
+        'Cancel focused first, not Apply & Restart');
+      await p.shot(join(out, 'playing-1600-revived-popup.png'));
+      await p.click('#rvCancel');
+      await p.waitFor("!document.querySelector('#rvDlg').open", 'Cancel closes it');
+      expect(!(await p.calls()).some((c) => c.path === '/api/revived'), 'Cancel posts nothing');
+      expect(await p.eval("document.querySelector('#revived').dataset.on") === '1', 'the switch stays On');
+      await p.click('#rvSwitch');
+      await p.waitFor("document.querySelector('#rvDlg').open", 'the popup again');
+      await p.click('#rvWait');
+      const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived (Apply & Wait)');
+      expect(c.body.on === false && c.body.action === 'write', 'Apply & Wait writes (got ' + JSON.stringify(c.body) + ')');
+      await p.waitFor("!document.querySelector('#rvDlg').open", 'the popup closes');
+      await p.waitFor("document.querySelector('#revived').dataset.pending === '1'", 'the next-start ring shown');
+      expect((await p.eval("document.querySelector('#revived').title")).includes('keeps that until it restarts'),
+        'the tooltip says the change waits for the next start');
+      expect((await p.text('#shotmsg')).includes('keeps going'), 'the message says the game keeps going');
+      await p.shot(join(out, 'playing-1600-revived-pending.png'));
+      await p.click('#rvSwitch');
+      await p.waitFor("document.querySelector('#rvDlg').open", 'the popup to enable');
+      expect((await p.text('#rvTitle')) === 'Enable RoN: Revived', 'the Enable title');
+      await p.click('#rvRestart');
+      const r = await p.waitCall((x) => x.path === '/api/revived' && x.body && x.body.action === 'restart',
+        'POST /api/revived (Apply & Restart)');
+      expect(r.body.on === true && !('goodbye' in r.body), 'on, restart, no goodbye offline (got ' +
+        JSON.stringify(r.body) + ')');
+      await p.waitFor("document.querySelector('#revived').dataset.on === '1'", 'On again');
+      await p.waitFor("!document.querySelector('#revived').dataset.pending", 'nothing pending after the restart');
+    }],
     ['End game takes a second click', async (p, out) => {
       await p.click('#end');
       expect((await p.text('#end')).includes('Click again'), 'the first click arms End game');
@@ -912,6 +974,20 @@ const CHECKS = {
     }],
   ],
   'online': [
+    ['RoN: Revived switch online: the goodbye box, sent with Apply & Restart', async (p, out) => {
+      await p.waitFor(visible('#revived'), 'the switch shown');
+      await p.click('#rvSwitch');
+      await p.waitFor("document.querySelector('#rvDlg').open", 'the popup open');
+      await p.waitFor(visible('#rvByeRow'), 'the goodbye box shown');
+      expect((await p.eval("document.querySelector('#rvBye').value")).startsWith('RoN: Revived Debugger - Sorry!'),
+        'the default goodbye');
+      await p.shot(join(out, 'online-1600-revived-goodbye.png'));
+      await p.eval("(() => { document.querySelector('#rvBye').value = 'Back in a minute!'; return true; })()");
+      await p.click('#rvRestart');
+      const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived');
+      expect(c.body.action === 'restart' && c.body.goodbye === 'Back in a minute!' && c.body.on === false,
+        'restart with the edited goodbye (got ' + JSON.stringify(c.body) + ')');
+    }],
     ['the debug status says Multiplayer debug', async (p, out) => {
       await p.waitFor("!document.querySelector('#dbg').hidden", 'the debug status shows');
       expect((await p.eval("document.querySelector('#dbg').dataset.mode")) === 'multiplayer', 'the multiplayer mode');

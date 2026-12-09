@@ -64,6 +64,7 @@ Summary "Players" + count + Hide/Show pill (remembered). Eight tiles (players 1-
 | POST `/api/battle` | `{setup:{options:{key:name}, players:[{tribe,who,handicap,name?}], seed}}` -> `{started}`; `battle.overrides` validates first |
 | POST `/api/control` | `{action: pause|resume|toggle|slower|faster}` -> `{done, paused, speed}` |
 | POST `/api/playmode` | `{mode: wire|lmh}` -> `{play_mode, name}` |
+| POST `/api/revived` | `{on: bool, action: write|restart, goodbye?}` -> `{plugin, on, changed, action[, started]}`; restart works on a thread, `busy` `revived` in status (RoN-RV-Debugger 0.5.1) |
 
 Failures are 200 `{error}` (online refusal, busy, no game, bad value); 400 bad JSON; 413 over 8,192 bytes (bodies up to 1 MiB are drained first: a Windows reset fix).
 

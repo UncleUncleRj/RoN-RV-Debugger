@@ -347,6 +347,11 @@ goes back to the old viewer's Talk to Agent and feed.
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
+- **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). `Revived` after the Sight switch: RON
+  Revived on or off in `plugins\load-order.txt` for the next start, the person's alone. With a game running
+  it asks first (Enable / Disable RoN: Revived: Apply & Restart, Apply & Wait, Cancel); a multiplayer
+  Apply & Restart says a goodbye in the chat before the game closes. A honey ring while the running game has
+  the other setting.
 - **Debug sessions** (0.5.0, `docs/debug-sessions.md` "The window"). The status row carries a debug
   status pill after the mods pill: the session's problem and severe counts (the severe count turns madder
   once there is one, with a filled chip while it is unseen) and a Multiplayer debug chip online. It opens a

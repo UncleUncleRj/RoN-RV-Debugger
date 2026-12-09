@@ -34,7 +34,7 @@ API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
        '/api/front')
 POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
-         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front')
+         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived')
 STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
 PLAYERS = ('agent', 'you')
 MAX_BODY = 8192
@@ -238,6 +238,11 @@ class ViewerServer:
         except Exception:
             mods_info = None
         try:
+            # the RoN: Revived switch (docs/revived-switch.md): the setting for the next start, and the running game's
+            revived = d.revived_status(g, mods_info) if hasattr(d, 'revived_status') else None
+        except Exception:
+            revived = None
+        try:
             # the multiplayer debug mode (docs/debug-sessions.md): the toolbar's badge
             debug_mode = d.debug_mode(g) if g and hasattr(d, 'debug_mode') else 'single'
         except Exception:
@@ -249,7 +254,7 @@ class ViewerServer:
                 debug['mode'] = debug_mode
         except Exception:
             debug = None
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'debug_mode': debug_mode, 'debug': debug,
+        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),
@@ -417,6 +422,20 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(400, {'error': 'the request must be JSON {"sight": "insight" | "engine"}'})
             try:
                 return self._json(200, d.set_sight(sight))
+            except Exception as e:
+                return self._json(200, {'error': str(e)})
+        if path == '/api/revived':          # the RoN: Revived switch, the person's only (docs/revived-switch.md)
+            try:
+                req = json.loads(body.decode('utf-8') or '{}')
+            except ValueError:
+                req = None
+            if not isinstance(req, dict) or not isinstance(req.get('on'), bool) or \
+                    req.get('action') not in ('write', 'restart') or \
+                    not isinstance(req.get('goodbye', ''), (str, type(None))):
+                return self._json(400, {'error': 'the request must be JSON {"on": true | false, "action": '
+                                                 '"write" | "restart", "goodbye": "..."}'})
+            try:
+                return self._json(200, d.set_revived(req['on'], req['action'], req.get('goodbye')))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
         if path in ('/api/mark', '/api/front'):     # the You card's Mark now and Bring game to front

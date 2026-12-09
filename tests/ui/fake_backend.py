@@ -55,6 +55,8 @@ CLAUDE = {'path': USER + '\\.local\\bin\\claude.exe', 'version': '2.1.333', 'fou
 PICKED_GAME = 'D:\\Spiele\\Rise of Nations'           # what the folder window "chooses" (POST /host/pick-folder)
 PICKED_WORKSPACE = 'D:\\Agent\\RoN-RV-Debugger'
 RUNS = USER + '\\AppData\\Local\\RoN-RV-Debugger\\runs'
+GOODBYE = ('RoN: Revived Debugger - Sorry! I had to force exit the game. This could be to change a setting, to fix '
+           'a bug, or some other reason. A human likely chose to do this. Take care!')     # engine/revived.py
 MARK_KEY = 'Ctrl+Shift+F9'
 SEVERE_KEY = 'Ctrl+Shift+F10'
 PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'
@@ -352,6 +354,10 @@ class World:
         self.stream_opens = 0        # GET /stream.mjpg count (a You game must not open the picture stream)
         self.busy = None
         self.last_start = False
+        # the RoN: Revived switch (revived.state; POST /__fake/revived changes it for the checks); revived_loaded:
+        # what the running game loaded after an Apply & Restart (None: from mods)
+        self.revived = {'installed': True, 'available': True, 'reason': None, 'on': True}
+        self.revived_loaded = None
         self.frame0 = 0
         self.agent_event = None      # (delay, kind, message) sent after /events connects
         self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
@@ -582,6 +588,16 @@ class World:
                 'plugins': [revived, {'file': 'Bigger Maps.dll', 'name': 'Bigger Maps', 'version': '0.3',
                                       'author': None, 'description': None}]}
 
+    def revived_status(self, g):
+        r = dict(self.revived)
+        loaded = None
+        if g:
+            loaded = self.revived_loaded if self.revived_loaded is not None else any(
+                p['name'] == 'RON Revived' for p in (self.mods(g) or {}).get('plugins') or ())
+        r.update(loaded=loaded, pending=bool(loaded is not None and r.get('on') is not None and r['on'] != loaded),
+                 multiplayer=bool(self.online or (g and g.get('mp'))), goodbye=GOODBYE)
+        return r
+
     # the engine's status snapshot (viewer.py snapshot())
     def frame_now(self):
         g = self.game
@@ -604,7 +620,7 @@ class World:
                     'audio': {'state': 'hooked', 'sample_rate': 48000, 'error': None, 'callbacks': 1234,
                               'active_cbs': 345} if g else None,
                     'players': self.players if g and g['playing'] else None,
-                    'kind': self.kind(g), 'mods': self.mods(g),
+                    'kind': self.kind(g), 'mods': self.mods(g), 'revived': self.revived_status(g),
                     'streams': 1 if g else 0, 'audio_streams': 1 if g else 0, 'url': '', 't': round(time.time(), 3),
                     'busy': self.busy, 'can_restart': bool(self.last_start) and not self.online,
                     'online': self.online, 'play_mode': self.play_mode, 'sight': self.sight,
@@ -913,6 +929,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409, {'error': 'no fake world: load the page first'})
         with w.lock:
             w.calls.append({'method': method, 'path': path, 'body': body, 't': round(time.time() - w.t0, 3)})
+        if path == '/__fake/revived':                  # the checks set the switch's state (installed, reason, ...)
+            with w.lock:
+                w.revived.update(body if isinstance(body, dict) else {})
+            return self._json(200, dict(w.revived))
         if path.startswith('/api/'):
             if w.engine['state'] != 'running':
                 return self._json(503, {'error': 'engine not running'})
@@ -1193,6 +1213,27 @@ def engine_post(w, path, b):
             w._say('Switched Sight to %s.' % ('In sight' if sight == 'insight' else 'Engine'), time.time(),
                    w.frame_now(), kind='sight', live=True)
         return 200, {'sight': sight, 'name': 'In sight' if sight == 'insight' else 'Engine'}
+    if path == '/api/revived':
+        on, action, bye = b.get('on'), b.get('action'), b.get('goodbye', '')
+        if not isinstance(on, bool) or action not in ('write', 'restart') or not isinstance(bye, (str, type(None))):
+            return 400, {'error': 'the request must be JSON {"on": true | false, "action": "write" | "restart"}'}
+        if not w.revived['available']:
+            return 200, {'error': w.revived['reason'] or 'RON Revived is not installed as a plugin'}
+        if action == 'restart' and not w.game:
+            return 200, {'error': 'no game is running: Apply writes the setting for the next start'}
+        if w.busy:
+            return 200, {'error': 'still busy with %s' % w.busy}
+        changed = w.revived['on'] != on
+        w.revived['on'] = on
+        word = 'on' if on else 'off'
+        if action == 'restart':
+            w.revived_loaded = on
+            w._say('Pressed Apply & Restart: RoN: Revived is turned %s and the game restarts.' % word, time.time(),
+                   w.frame_now(), kind='revived', live=True)
+            return 200, {'plugin': 'RON Revived', 'on': on, 'changed': changed, 'action': action, 'started': 'revived'}
+        w._say('The person turned RoN: Revived %s for the next start (plugins\\load-order.txt).' % word, time.time(),
+               w.frame_now() if w.game else 0, kind='revived', live=True)
+        return 200, {'plugin': 'RON Revived', 'on': on, 'changed': changed, 'action': action}
     if path == '/api/screenshot':
         if not w.game:
             return 200, {'error': 'no game is running'}

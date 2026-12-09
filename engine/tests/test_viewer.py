@@ -225,6 +225,15 @@ class FakeDaemon:
             return {'ok': False, 'error': 'the game has no visible window'}
         return {'ok': False, 'error': 'unknown op'}
 
+    def revived_status(self, st=None, mods_info=None):
+        return {'installed': True, 'available': True, 'on': True, 'pending': False}
+
+    def set_revived(self, on, action, goodbye=None):
+        if action not in ('write', 'restart'):
+            raise ValueError('action must be write or restart')
+        self.revived = (on, action, goodbye)
+        return {'on': on, 'changed': True, 'action': action}
+
     def play_locked(self):
         return getattr(self, 'locked', False)
 
@@ -376,6 +385,27 @@ class ServerTest(unittest.TestCase):
         code, _body = self.post('/api/menu', {'player': 'you', 'recording': 'yes'})
         self.assertEqual(code, 400)
         self.assertIsNone(self.v.daemon.pressed)
+
+    def test_revived_route(self):
+        code, body = self.post('/api/revived', {'on': False, 'action': 'restart', 'goodbye': 'Bye!'})
+        self.assertEqual((code, body), (200, {'on': False, 'changed': True, 'action': 'restart'}))
+        self.assertEqual(self.v.daemon.revived, (False, 'restart', 'Bye!'))
+        code, body = self.post('/api/revived', {'on': True, 'action': 'write'})
+        self.assertEqual(self.v.daemon.revived, (True, 'write', None))
+        for bad in ({'on': 'yes', 'action': 'write'}, {'action': 'write'}, {'on': True, 'action': 'later'},
+                    {'on': True, 'action': 'write', 'goodbye': 5}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post('/api/revived', bad)[0], 400)
+        self.assertEqual(self.v.daemon.revived, (True, 'write', None))
+        req = urllib.request.Request('http://127.0.0.1:%d/api/revived' % self.v.port, data=b'not json',
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req, timeout=5).close()
+        with cm.exception as e:
+            self.assertEqual(e.code, 400)
+
+    def test_status_has_revived(self):
+        self.assertEqual(self.v.snapshot()['revived']['on'], True)
 
     def test_knowledge_route(self):
         code, body = self.post('/api/knowledge', {'sight': 'insight'})
