@@ -1,0 +1,472 @@
+"""One game process under Frida: start (with test settings) or attach, events, stop and restore."""
+import collections
+import json
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import frida
+
+import winproc
+from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
+                    D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
+                    exe_variant, runs_root, sha256_file)
+from paths import Ctx
+from rules import classify_start
+from settings import DEFAULT_SIZE, QUIET_RISE2, RISE2_SECTION, Backup, parse_size, autostart, diff, get_ini, listing, new_run_dir, set_ini
+from symbols import Symbols
+
+AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
+OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
+_D3DGL = {}
+
+
+def d3dgl_offsets():
+    """{key: offset from d3dgl.dll's load address} for D3DGL_SYMBOLS, from the renderer's map (cached)."""
+    if not _D3DGL:
+        sym = Symbols.load(D3DGL_MAP)
+        for k, name in D3DGL_SYMBOLS.items():
+            _D3DGL[k] = sym.addr(name) - D3DGL_IMAGE
+    return dict(_D3DGL)
+
+
+def d3dgl_cfg():
+    """What the agent needs to find and check the renderer's flag and its two readers."""
+    return {'off': d3dgl_offsets(), 'orig': {k: [o, b] for k, (o, b) in D3DGL_ORIGINAL.items()}}
+
+
+def cap_dll():
+    """The capture DLL, when it is built (capture/build.ps1); without it there are no pictures."""
+    p = HERE / 'capture' / 'build' / 'rondbg_cap.dll'
+    return str(p) if p.exists() else None
+
+
+def current_variant():
+    digest = sha256_file(EXE)
+    return digest, ('stock' if digest == STOCK_SHA256 else exe_variant(EXE.read_bytes()))
+
+
+class Game:
+    def __init__(self, sym, types_fn):
+        self.sym = sym
+        self._types_fn = types_fn
+        self.dev = frida.get_local_device()
+        self.pid = None
+        self.session = None
+        self.script = None
+        self.rpc = None
+        self.base = None
+        self.size = None
+        self.run = None
+        self.backup = None
+        self.before = None
+        self.info = {}
+        self.owned = False
+        self.altered = []
+        self.events = collections.deque(maxlen=50000)
+        self.cond = threading.Condition()
+        self.lock = threading.RLock()
+        self._finalized = False
+        self._starting = False
+        self._events_file = None
+        self.mute_host = False
+        self.audio_hooks = False
+
+    @property
+    def types(self):
+        return self._types_fn()
+
+    # -- agent plumbing ---------------------------------------------------------------------------
+    def agent_cfg(self):
+        va = {k: self.sym.addr(v) for k, v in AGENT_SYMBOLS.items()}
+        t = self.types
+        sem = t.member('TurnControl', 'semaphore')               # BitMask<8>; its byte array holds bit 0
+        off = {'frame': t.member('Game', 'frame').offset, 'playing': t.member('Game', 'playing').offset,
+               'pause': sem.offset + t.member('BitMask<8>', 'ptr').offset,
+               'speed': t.member('TurnControl', 'speed').offset}           # 0 Very Slow .. 3 Fast (4 replays)
+        cons = {k: t.member(c, m).offset for k, (c, m) in CONSOLE_LIST_FIELDS.items()}
+        return {'va': va, 'off': off, 'cons': cons, 'mp': list(MP_FLAG), 'automation': AUTOMATION_FLAG_VA,
+                'budgetMs': 2, 'd3dgl': d3dgl_cfg(), 'capDll': cap_dll(),
+                'muteHost': self.mute_host, 'audioHooks': self.audio_hooks}
+
+    def _on_message(self, msg, _data):
+        if msg.get('type') == 'send':
+            ev = msg['payload']
+        else:
+            ev = {'type': 'agent-error', 'text': msg.get('description', ''), 'stack': msg.get('stack', '')[:2000]}
+        ev['t'] = round(time.time(), 3)
+        hub = getattr(self, 'hub', None)
+        if hub and ev.get('type') in ('log', 'popup', 'console', 'agent-error', 'detached'):
+            hub.publish(ev)
+        with self.cond:
+            self.events.append(ev)
+            self.cond.notify_all()
+        self._write_event(ev)
+
+    def _write_event(self, ev):
+        if self._events_file:
+            try:
+                with open(self._events_file, 'a', encoding='utf-8', newline='\r\n') as f:
+                    f.write(json.dumps(ev, default=str) + '\n')
+            except OSError:
+                pass
+
+    def _on_detached(self, pid, *args):
+        # frida's Python binding passed a Session object where the reason text was expected (17.x):
+        # take the reason text wherever it is, and the crash report as text. A detach event that
+        # could not be written killed the daemon, and the daemon's exit took the game down (2026-11-25).
+        reason = next((a for a in args if isinstance(a, str)), str(args[0]) if args else '?')
+        crash = next((a for a in args if a is not None and 'crash' in type(a).__name__.lower()), None)
+        ev = {'type': 'detached', 'pid': pid, 'reason': reason, 'crash': str(crash) if crash else None,
+              't': time.time()}
+        with self.cond:
+            self.events.append(ev)
+            self.cond.notify_all()
+        self._write_event(ev)
+        if pid == self.pid and not self._starting and reason in ('process-terminated', 'process-replaced'):
+            threading.Thread(target=self.finalize, args=('game exited: ' + reason,), daemon=True).start()
+
+    def _load_agent(self, pid):
+        self.session = self.dev.attach(pid)
+        self.session.on('detached', lambda *args, pid=pid: self._on_detached(pid, *args))
+        self.script = self.session.create_script(AGENT_SRC)
+        self.script.on('message', self._on_message)
+        self.script.load()
+        self.rpc = self.script.exports_sync
+
+    # -- lifecycle --------------------------------------------------------------------------------
+    def alive(self):
+        return winproc.alive(self.pid)
+
+    def needs_stop(self):
+        """True while stop() still has work: a started game not yet finalized (even if its process has
+        just exited), or an attached game we are still attached to."""
+        if self.owned:
+            return not self._finalized
+        return self.rpc is not None and self.alive()
+
+    def start(self, autostart_on=False, overrides=None, switches=None, steam=False, loud=False, logs=False,
+              reveal=False, deadline=30, early_hooks=None, loads=False, headless=True, draw=True,
+              activation='pointer', size=DEFAULT_SIZE, next_game=None):
+        self._early_hooks = early_hooks or []
+        self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
+        self.size_wh = parse_size(size)
+        if activation not in ('pointer', 'patch'):
+            raise ValueError('activation must be pointer or patch')
+        # a loud run has its own window and focus: never headless
+        self.headless = {'on': bool(headless and not loud), 'draw': bool(draw), 'activation': activation}
+        with self.lock:
+            # an earlier run's leftovers; raises if that run's game is still running
+            recovered = Backup.recover(MARKER, is_running=winproc.game_running)
+            digest, variant = current_variant()
+            self.exe_variant = variant
+            if variant is None:
+                raise RuntimeError('refusing %s: SHA-256 %s is neither the stock exe nor the stock exe with '
+                                   'the 4 GB flag' % (EXE, digest))
+            self.run = new_run_dir(runs_root())
+            self._events_file = self.run / 'events.jsonl'
+            self.owned = True
+            self._finalized = False
+            self.before = listing(USER_DIR)
+            names = ['rise2.ini', 'autostart.ini'] + (['rise.ini'] if logs else [])
+            self.backup = Backup(USER_DIR, MARKER, BACKUP_DIR)
+            self.backup.save(names, run=str(self.run))
+            self._starting = True
+            try:
+                return self._start_after_backup(names, digest, recovered, autostart_on, overrides, switches,
+                                                steam, loud, logs, reveal, deadline, loads)
+            except Exception as e:
+                self._starting = False
+                self.finalize('start error: %s' % e)
+                raise
+            finally:
+                self._starting = False
+
+    def _start_after_backup(self, names, digest, recovered, autostart_on, overrides, switches, steam, loud,
+                            logs, reveal, deadline, loads=False):
+        with self.lock:
+            for n in names:
+                if (BACKUP_DIR / n).exists() and (USER_DIR / n).exists():
+                    shutil.copy2(BACKUP_DIR / n, self.run / ('original-' + n))
+            dll = cap_dll()
+            draw = self.headless['draw']
+            self.mute_host = not loud
+            self.audio_hooks = bool((draw or loud) and dll)
+            keys = {} if loud else dict(QUIET_RISE2)
+            if not loud:
+                keys['Windowed Width'], keys['Windowed Height'] = (str(v) for v in self.size_wh)
+                # Enable in-game sound when the capture DLL can intercept and silence WASAPI on the host PC;
+                # --no-draw speed benchmarks and runs without the DLL keep Sound Enabled=0.
+                keys['Sound Enabled'] = '1' if (draw and dll) else '0'
+            keys['SkipIntroMovies'] = '1'
+            if reveal:
+                keys['StartReveal'] = '1'
+            r2 = (USER_DIR / 'rise2.ini').read_bytes()
+            for k, v in keys.items():
+                r2 = set_ini(r2, RISE2_SECTION, k, v)
+            self.backup.write('rise2.ini', r2)
+            ap = USER_DIR / 'autostart.ini'
+            if autostart_on:
+                base = ap.read_bytes() if ap.exists() else b'[CONTROL]\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\n'
+                self.backup.write('autostart.ini', autostart(base, overrides or {}))
+            elif ap.exists() and get_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART') not in (None, '0'):
+                self.backup.write('autostart.ini', set_ini(ap.read_bytes(), 'CONTROL', 'USEAUTOSTART', '0'))
+            if logs:
+                ri = USER_DIR / 'rise.ini'
+                data = ri.read_bytes() if ri.exists() else b''
+                self.backup.write('rise.ini', set_ini(data, 'RISE OF NATIONS', 'AllowLogs', '1'))
+            argv = [str(EXE)] + list(switches or [])
+            self.info = {'run': str(self.run), 'exe_sha256': digest, 'exe_variant': self.exe_variant, 'argv': argv, 'steam': steam, 'loud': loud,
+                         'logs': logs, 'autostart': autostart_on, 'overrides': overrides or {},
+                         'settings_written': keys, 'recovered_before_start': recovered, 'attempts': [],
+                         'started': time.strftime('%Y-%m-%d %H:%M:%S')}
+            cfg = self.agent_cfg()
+            outcome = None
+            for attempt in (1, 2):
+                t0 = time.time()
+                pid = self.dev.spawn(str(EXE), argv=argv, cwd=str(GAME))
+                self.pid = pid
+                self.backup.set_pid(pid)          # so no later restore runs under this game
+                try:
+                    self._load_agent(pid)
+                    hd = self.headless
+                    early = self.rpc.early({'warmup': True, 'nosteam': not steam, 'quiet': not loud,
+                                            'loads': bool(loads), 'headless': hd['on'], 'draw': hd['draw'],
+                                            'activation': hd['activation'],
+                                            'd3dgl': d3dgl_cfg(),
+                                            'nextGame': self._next_game and {
+                                                'type': int(self._next_game),
+                                                'loadFromConfig': self.sym.addr('GameInfo::load_from_config'),
+                                                'gameRef': self.sym.addr('GameAccess::game')}})
+                    inst = self.rpc.install(cfg)
+                    for hid, va, spec in self._early_hooks:      # in place before the game's first instruction
+                        self.rpc.hook(hid, va, spec)
+                except Exception:
+                    winproc.kill(pid)
+                    raise
+                self.base, self.size = int(inst['base'], 16), inst['size']
+                self.dev.resume(pid)
+                outcome, waited = self._watch_start(pid, t0, deadline)
+                self.info['attempts'].append({'pid': pid, 'outcome': outcome, 'seconds': round(waited, 1),
+                                              'early': early})
+                if outcome == 'ok':
+                    break
+                winproc.kill(pid)
+                winproc.wait_exit(pid, 10)
+            if outcome == 'ok' and self.headless['on'] and self.headless['draw']:
+                self.info['drawing'] = self._check_drawing()
+            self.info['headless'] = self.headless
+            self._save_info()
+            if outcome != 'ok':
+                raise RuntimeError('start failed: %s (both attempts; run folder %s)' % (outcome, self.run.name))
+            self._starting = False
+            return self.summary()
+
+    def _flips_rise(self, seconds):
+        t0 = time.time()
+        first = None
+        while time.time() - t0 < seconds:
+            try:
+                n = self.rpc.status().get('flips', 0)
+            except Exception:
+                return False
+            if first is None:
+                first = n
+            elif n > first + 5:
+                return True
+            time.sleep(0.5)
+        return False
+
+    def _check_drawing(self, seconds=15):
+        """Headless runs must draw: if holding the flag by pointer gives no frames, patch its readers
+        (user decision 2026-11-29: the patch is the fallback)."""
+        mode = self.headless['activation']
+        if self._flips_rise(seconds):
+            return {'activation': mode, 'ok': True}
+        if mode == 'pointer':
+            try:
+                self.rpc.setactivation('patch')
+            except Exception as e:
+                return {'activation': 'pointer', 'ok': False, 'fallback_error': str(e)}
+            self.headless['activation'] = 'patch'
+            ok = self._flips_rise(seconds)
+            return {'activation': 'patch', 'ok': ok, 'fell_back': True}
+        return {'activation': mode, 'ok': False}
+
+    def _watch_start(self, pid, t0, deadline):
+        samples = collections.deque()
+        while True:
+            el = time.time() - t0
+            if not winproc.alive(pid):
+                return 'exited', el
+            win = winproc.main_window(pid)
+            c = winproc.cpu_ms(pid)
+            samples.append((el, c))
+            while samples and el - samples[0][0] > 5:
+                samples.popleft()
+            recent = (c - samples[0][1]) if (c is not None and samples[0][1] is not None and el > 5) else None
+            r = classify_start(el, bool(win), recent, deadline)
+            if r != 'waiting':
+                return r, el
+            time.sleep(0.5)
+
+    def attach(self, pid=None):
+        with self.lock:
+            if pid is None:
+                procs = [p for p in self.dev.enumerate_processes() if p.name.lower() == 'riseofnations.exe']
+                if not procs:
+                    raise RuntimeError('no riseofnations.exe is running')
+                pid = procs[0].pid
+            self.pid = int(pid)
+            self.exe_variant = current_variant()[1]
+            self.run = new_run_dir(runs_root())
+            self._events_file = self.run / 'events.jsonl'
+            self.owned = False
+            self._finalized = False
+            self.backup = None
+            self.info = {'run': str(self.run), 'attached': self.pid, 'started': time.strftime('%Y-%m-%d %H:%M:%S')}
+            self._load_agent(self.pid)
+            inst = self.rpc.install(self.agent_cfg())
+            self.base, self.size = int(inst['base'], 16), inst['size']
+            self._save_info()
+            return self.summary()
+
+    def stop(self, why='stop'):
+        with self.lock:
+            pid = self.pid
+            if pid and winproc.alive(pid):
+                if self.owned:
+                    w = winproc.main_window(pid)
+                    if w:
+                        winproc.post_close(w[0])
+                    if not winproc.wait_exit(pid, 8):
+                        winproc.kill(pid)
+                        winproc.wait_exit(pid, 10)
+                else:
+                    self._detach()
+            return self.finalize(why)
+
+    def _detach(self):
+        try:
+            if self.script:
+                self.script.unload()
+        except Exception:
+            pass
+        try:
+            if self.session:
+                self.session.detach()
+        except Exception:
+            pass
+
+    def finalize(self, why):
+        with self.lock:
+            if self._finalized:
+                return {'already': True, 'run': self.run.name if self.run else None}
+            out = {'why': why, 'run': self.run.name if self.run else None}
+            if self.owned and self.pid and winproc.alive(self.pid):
+                winproc.kill(self.pid)
+                winproc.wait_exit(self.pid, 10)
+            if self.backup:
+                # raises (and leaves _finalized False, so stop can retry) if the game still runs
+                out['restored'] = self.backup.restore(is_running=winproc.game_running)
+            self._finalized = True
+            if self.before is not None:
+                added, changed, removed = diff(self.before, listing(USER_DIR))
+                strip = lambda xs: [x for x in xs if x not in OUR_FILES]   # noqa: E731
+                out['user_folder'] = {'added': strip(added), 'changed': strip(changed), 'removed': strip(removed)}
+                copied, total = [], 0
+                for rel in strip(added) + strip(changed):
+                    if rel.lower().startswith('logs\\'):
+                        src = USER_DIR / rel
+                        try:
+                            sz = src.stat().st_size
+                        except OSError:
+                            continue
+                        if total + sz <= 20 << 20:
+                            dst = self.run / 'game-logs' / Path(rel).name
+                            try:
+                                dst.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(src, dst)
+                            except OSError:
+                                continue
+                            copied.append(rel)
+                            total += sz
+                out['copied_logs'] = copied
+            try:                                  # the agent's throwaway picture (rondbg look)
+                (TMP / 'look.jpg').unlink()
+            except OSError:
+                pass
+            self.info['end'] = out
+            self.info['ended'] = time.strftime('%Y-%m-%d %H:%M:%S')
+            self.info['altered'] = self.altered
+            self._save_info()
+            self.rpc = None
+            return out
+
+    def _save_info(self):
+        if self.run:
+            (self.run / 'run.json').write_text(json.dumps(self.info, indent=1), encoding='utf-8')
+
+    # -- access -----------------------------------------------------------------------------------
+    def need(self):
+        if not self.rpc or not self.alive():
+            raise RuntimeError('no game: run "start" or "attach" first')
+
+    def read(self, addr, n):
+        self.need()
+        try:
+            return bytes.fromhex(self.rpc.readabs(addr, n))
+        except frida.core.RPCException as e:
+            raise MemoryError(str(e))
+
+    def ctx(self):
+        self.need()
+        return Ctx(self.sym, self.types, self.read, self.base, self.size)
+
+    def job(self, kind, args, deadline_ms):
+        self.need()
+        try:
+            return self.rpc.job(kind, args, deadline_ms)
+        except frida.core.RPCException as e:
+            raise RuntimeError(str(e))
+
+    def status(self):
+        if not self.rpc or not self.alive():
+            return None
+        s = self.rpc.status()
+        s.update({'pid': self.pid, 'run': self.run.name if self.run else None, 'owned': self.owned,
+                  'exe_variant': getattr(self, 'exe_variant', None)})
+        w = winproc.main_window(self.pid)
+        if w:
+            r = winproc.window_rect(w[0])
+            ex = winproc.ex_style(w[0])
+            s['window'] = {'title': w[1], 'minimised': w[4], 'foreground': winproc.foreground_is(self.pid),
+                           'rect': r, 'onscreen': bool(r and winproc.is_onscreen(r, winproc.virtual_screen())),
+                           'toolwindow': bool(ex & winproc.WS_EX_TOOLWINDOW),
+                           'cloaked': winproc.is_cloaked(w[0]), 'hit': winproc.hit_at_centre(w[0])}
+        else:
+            s['window'] = None
+        return s
+
+    def summary(self):
+        s = self.status() or {}
+        s.update({k: self.info.get(k) for k in ('run', 'attempts', 'steam', 'loud') if k in self.info})
+        return s
+
+    def events_since(self, idx, types=None):
+        with self.cond:
+            evs = list(self.events)
+        return [e for e in evs[idx:] if types is None or e.get('type') in types], len(evs)
+
+    def wait_event(self, pred, timeout):
+        end = time.time() + timeout
+        with self.cond:
+            while True:
+                for e in reversed(self.events):
+                    if pred(e):
+                        return e
+                left = end - time.time()
+                if left <= 0:
+                    return None
+                self.cond.wait(min(left, 0.5))

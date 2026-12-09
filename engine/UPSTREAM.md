@@ -3,6 +3,11 @@
 `engine/` is rondbg, the debugger in the RoN workspace's `devtools/rondbg`, copied here and converted
 into RoN-RV-Debugger's engine. rondbg itself was never changed for this program.
 
+Since 2026-12-09 rondbg itself lives in this repository too, at `devtools/rondbg` (with
+`devtools/unit-stress` and `devtools/game-mirror`, the tools that use it), moved unchanged from the
+RoN workspace's root repository; it is still frozen. Its history before the move, and the
+`devtools/rondbg` paths and commits named below, are in that root repository.
+
 **The engine now goes its own way** (owner, 2026-12-02). rondbg is no longer developed, and nothing is
 ported in either direction: no rondbg commits come here, and the engine's changes (Wire play and Sight,
 `docs/wire-play.md`) do not go back. Change `engine/` directly. This file keeps the copy's history and
