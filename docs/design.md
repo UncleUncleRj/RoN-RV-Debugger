@@ -353,6 +353,10 @@ goes back to the old viewer's Talk to Agent and feed.
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
   host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
   to the engine as the person's own action.
+- **Three Play positions and Matrix Vision** (0.7.0, `docs/pure-wire.md`). Play is Wire | Hybrid | LMH and
+  Sight is the on/off switch Matrix Vision (the toolbar above). Wire presses a window's buttons through the
+  engine, without the mouse, and gained the rest of the unit and building orders, battle diplomacy
+  (`diplomacy`) and the Conquer the World map (`campaign`); Hybrid logs each mouse or key fallback.
 - **The RoN: Revived switch** (0.5.1, `docs/revived-switch.md`). The tail of the plugins pill in the status
   row (since 2026-12-09; first after the Matrix Vision switch), named `RoN: Revived` and the installed version when it
   stands alone (no game, no pill): RON

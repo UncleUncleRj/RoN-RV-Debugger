@@ -1,6 +1,6 @@
 # Pure Wire and Hybrid: three Play positions and Matrix Vision
 
-Design, 2026-12-09. Status: built 2026-12-09 (engine, app and viewer; "As built" at the end). Applies to
+Design, 2026-12-09. Status: built 2026-12-09 (0.7.0; engine, app and viewer; "As built" at the end). Applies to
 RoN-RV-Debugger (`devtools/rondbg/`, `ui/`). Engine facts behind it: `docs/research/wire-units.md`,
 `wire-diplomacy.md`, `wire-ctw.md`. Sight's filter and limits are unchanged: `docs/wire-play.md`.
 
