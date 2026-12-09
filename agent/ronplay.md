@@ -3,7 +3,7 @@ Read before a match. Mid-game: action failed / did nothing / stuck -> grep here 
 Add a line the moment a fix works, with the Edit tool (a shell append asks permission and stops the match). Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven.
 User msgs = orders/preferences, not corrections; `!` only when user says "wrong" or game shows a failure.
 User msgs starting `learn` / `correction` / `remember` / `from now on` = lessons: write each under `## the person's lessons` at once.
-Gameplay only (no engine internals). One line each; edit a line rather than add a twin.
+Gameplay only (no engine internals). One line each; edit a line rather than add a twin. A tip serves both Play modes: no Wire/LMH tags.
 `(web)` = from strategy guides, unproven here: a match that confirms one drops its `?`; one that fails gets `!`.
 Every hotkey, by what must be selected: ronkeys.md (beside this file). Look a key up there, never guess.
 Commands are in CLI form (`key . --shift`, `look --zoom minimap`): with the rvdbg tools, pass the same as arguments.
@@ -143,6 +143,9 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - banked 1000+ of everything at 15:00 = too slow spending -> every few minutes: Library techs, age up, buildings; resources in the bank do nothing
 - parallel research: several techs at one building type (Temples, etc.) -> start each at a DIFFERENT building, not one queue; or double-click a building (selects all of that type on screen) and click the techs: they spread over the queues (user tip)
 - many Scholars (or any unit): set the building to the endless queue instead of clicking N times (pays as it goes, not all wealth at once); if some never appeared, restart the queue (user tip)
+- Merchant can't claim a rare resource (gather needs a building; `tile` shows "goods X #id at"; BLOCKED_RARE on a build site = rare there) -> ask the person or play LMH
+- Scholars show "idle" when universities are full (7 slots each) -> don't keep endless Scholars on; caravans: `order move` onto an ally/own city gives wealth
+- Citizen endless queue stops when food is short -> re-train + endless on; Market buy/sell via `order use <market> "buy metal"`
 
 ## defend
 - ? fight with units of your current age: one age ahead beats the older units easily -> age up before the big fight (web)
@@ -182,3 +185,24 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! War Party again lost (20 vs 22 soldiers + city training Phalanx): army fought on at 50% losses -> retreat (army move back) at half strength; kill their city's trained units near it only with a full group
 
 ## the person's lessons (their `learn` / `correction` messages, terse, in their words; newest last)
+- ! camera: don't follow a scout around the map; put the camera where the action is
+- ! Market early, then Merchants to rare resources as soon as any are found
+- use the Market to your benefit as much as possible (trade techs, caravans, buy/sell)
+- one defensive Tower per city at least
+- ! research order: science first, then commerce, then civic and military as needed
+- upgrade military and defensive techs
+- build several buildings at once with several citizens; queue up buildings with citizens
+- ! correction: use the build queue / endless queue in cities and Universities (Citizens, Scholars) so units are paid as they start, not all up front
+- ! correction: never send Scouts with attacking forces (`army` with no ids takes ALL military incl. Scout -> pass ids); the Senator IS a general: keep it with the attack group for bonuses (user)
+- send civilians (Citizens, Scholars) into the city/tower to garrison while that city is under attack (`order garrison` ids -> city id)
+- ! send Supply Wagons with the army into enemy land or attrition wipes it (user); moving 20 units ~70 tiles unsupplied hurt all of them before any fight; strike only when close, or bring wagons
+- fight target priority (user): generals/heroes first, then Supply Wagons, then artillery (`order attack target PLAYER:ID`)
+- ! correction: when defending a city fight until every last man dies, never retreat from it
+- build one of each building type in each city (user)
+- build a Senate in the most protected and largest city asap
+- learn: upgrade techs every age at temples/churches, towers, forts, granaries, lumber mills, smelters/steel mills, universities and all military buildings (options -> order use)
+- ! correction: with 3+ cities build several Caravans (one per city pair, more per Commerce level), not just one
+- ! correction: use Supply Wagons and cavalry/vehicles with the army
+- ! correction: never build a city far away from resources (check forest, mountain, oil near it with `sites` before founding)
+- learn: short of a resource you need -> raise its collection rate (more gatherers/camps/mines, Commerce) unless you will have enough very soon
+- ! correction: place more buildings in every city early (Temples/Churches, Markets, Libraries, Granaries, Towers, etc.), don't leave Citizens idle and resources banked

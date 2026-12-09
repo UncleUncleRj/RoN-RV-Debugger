@@ -414,6 +414,16 @@ Documents\RoN-RV-Debugger\
   reports\                bug reports the agent writes
 ```
 
+- **`ronplay.md` is merged** (`agent\manifest.json` "merged", 2026-12-09): at each start the workspace's copy becomes
+  the template plus the lines written there since the program last wrote it (the person's lessons, the agent's own
+  tips), each at the end of its section (`src\RoNRVDebugger\Setup\NotesMerge.cs`). The template as last written is
+  kept in `.rvdbg\base\`, which tells an added line from a template line that a newer template changed or dropped.
+  Owned files are ours and seeded files (`reports\README.md`) are the person's once written.
+- **The lessons are dev notes** (user, 2026-12-09): they belong in the repository's `agent\ronplay.md`, so every build
+  teaches every agent. `tools\pull_lessons.py` pulls the added lines there (the same merge, the same cases:
+  `tests\build\notes_merge_cases.json`) and records them in `.rvdbg\pulled\`; a pulled line later deleted or reworded
+  in `agent\` leaves the workspace too (kept in `.rvdbg\removed\`). `build.ps1` warns when lines wait.
+
 - **The CLAUDE.md outline:**
   - The agent's role, and the person's four jobs: play, reproduce, debug, report.
   - The rules that carry over, each with its source (`docs/research/agent-knowledge.md` §1.4):
