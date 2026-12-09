@@ -96,9 +96,10 @@ def world(**kw):
 
 class VerbsTest(unittest.TestCase):
     def test_verbs_cover_spec(self):
-        self.assertEqual(set(orders.VERBS), {'move', 'attack', 'patrol', 'guard', 'halt', 'stance', 'gather', 'build',
-                                             'repair', 'train', 'research', 'unqueue', 'rally', 'garrison', 'eject'})
-        self.assertEqual(len(orders.VERBS), 15)
+        first = {'move', 'attack', 'patrol', 'guard', 'halt', 'stance', 'gather', 'build', 'repair', 'train',
+                 'research', 'unqueue', 'rally', 'garrison', 'eject'}
+        self.assertEqual(set(orders.VERBS) - set(orders.MORE_VERBS), first)     # the rest: test_wire_units
+        self.assertEqual(len(orders.VERBS), 15 + len(orders.MORE_VERBS))
         # every verb names the CommandManager::issue_* function the ledger gives for it
         for verb in orders.VERBS:
             va = orders.SPECS[verb]['fn']

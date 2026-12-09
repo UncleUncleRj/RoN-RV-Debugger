@@ -391,3 +391,36 @@ Note: the Atlas command table (`sync.html#commands`) lists 0x0D "Transport" and 
    check ownership itself.
 8. **Interface-only side effects** skipped by a direct call and harmless: `SelectGroup::flash` / `flashing`,
    `Options::reset`, sounds, `Console::ping_target`.
+
+## Built (2026-12-09, `orders.py` `_plan_more`; static checks, not run)
+
+Rechecked against the disassembly while building the verbs; corrections and new facts:
+
+- **Layouts**: every `issue_*` row above matches its machine code (command byte, stores, length pushed, `ret`); the
+  rotate angles are exactly `degrees / 360 * 2^32` truncated (15 -> 0x0AAAAAAA, -5 -> 0xFC71C71D).
+- **Unit unqueue** is a carrier's aircraft queue: `Unit::action_unqueue` 0x005E1F20 decrements `num_queued` (+0xA0)
+  and the count of `LeaderData::current_upgrade(0x134)` (0x134 is the Fighter Bomber line the Carrier builds);
+  `process_unqueue` calls it with 1 when the object is a unit (vtable +0x1C == 0). The slot is not stored (+9 = 0).
+- **166 with a slot**: exec's second argument is the slot; negative becomes -5 with Alt, -10 with Ctrl (dis
+  0x0071B760..0x0071B77A). The stop spell is sent once per queueless unit, each time with the whole selection.
+- **170's argument** is `id * 8 + who` (dis 0x0071B887..0x0071B8A0), from the panel's garrison icons, not an Option.
+- **Alarm direction**: `Group::action_alarm` keeps two flags: after one city's alarm is raised (`local_40 = 1`, pseudo
+  143) it rings no all clear in the same press, and after one all clear (`local_3c = 1`, pseudo 368) it raises no
+  alarm; so a group of buildings with mixed cities does one direction only. Wire sends one building per city whose
+  state differs.
+- **Trade endpoints** (closes the open item): `execute_at_cursor` passes the clicked object as endpoint 1 (`esi`,
+  `[ebp-0x14]`) and `Console::find_second_target` 0x007C57B0 as endpoint 2: `find_target_daemon` over a +-5 px box
+  around the same cursor point (`console+0x330/+0x334`), i.e. a second object under the click, usually none.
+  `Console::verify_trade` takes ECX = the console (`[ebx+0x298]` the local player). Live: endpoint 2's who when none
+  is found (Wire sends -1, -1).
+- **Garrison room** (flee to): `picked_spot` 0xC calls vtable +0x178 of the building's BuildData; in every building
+  vtable (Build, BuildOut, BuildData, Wall, WallOut, WallData) that slot is `WallData::get_garrison_limit`
+  0x0063ED40 = `BuildTypeData::get_garrison_limit(type, who)`.
+- **Attack ground**, more of `picked_spot` 0x22 (dis 0x00723312..0x007233E2): for an ocean spot the owner is taken
+  from the nearest land cell; when every member is a missile (`GroupData::count` pair equals the group size) and the
+  owner has tech 0x2B5 (`LeaderData::has_preq`), "Enemy has a missile shield!  Launch aborted!" (I `unbuilt_cities`
+  0xE6DC). Wire checks only the peace test (missiles: Live).
+- **project** 0x0092CF40: ECX = angle, EDX = distance, stack x, y, out x, out y; x + d sin(a), y - d cos(a)
+  (`sin_table` on the folded angle, then on angle + 0x40000000).
+- **About face / advance** leader: `GroupData::find_leader` on the selection; the army group is `unit +0x80` (an index
+  into the groups at 0x00E85F20, 0x9D4 each). Wire uses the first non-Citizen id and its own position and facing.

@@ -218,23 +218,27 @@ def build_parser():
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
-                       'rally, garrison, eject; use --button NAME presses a button options named')
+                       'rally, garrison, eject, and the unit and building commands (disband, cancel, alarm, formation, '
+                       'rotate, follow, flee-to, aircraft, trade, come-out, ...); use --button NAME presses a button '
+                       'options named')
     a.add_argument('verb', choices=list(ORDER_VERBS))
     a.add_argument('x', type=int, nargs='?', help='tile x')
     a.add_argument('y', type=int, nargs='?', help='tile y')
     a.add_argument('--ids', nargs='+', help='your unit or building ids, as units prints them (1 2 3 or 1,2,3)')
     a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
-    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
+    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index; '
+                   'formation: line, refused, envelop, echelon-right, echelon-left, next, previous')
     a.add_argument('--count', type=int, help='how many to train (1 to 20)')
     a.add_argument('--stance', help='aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: gather, '
                    'build-and-gather, build, stand')
-    a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
+    a.add_argument('--slot', type=int, help='unqueue, cancel: the queue position, from 0')
+    a.add_argument('--angle', type=float, help='rotate: degrees to turn, negative = left (the buttons turn 15)')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
     a.add_argument('--city', help='build: no tile, the best spot sites finds in this city of yours (index or name)')
     a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
-    a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
-    a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
+    a.add_argument('--on', action='store_true', help='endless (use), auto-explore, transport, repeat: turn it on')
+    a.add_argument('--off', action='store_true', help='endless (use), auto-explore, transport, repeat: turn it off')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
@@ -495,7 +499,7 @@ def to_request(ns):
         return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city', 'angle'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:
