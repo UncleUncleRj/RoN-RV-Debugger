@@ -1,0 +1,1447 @@
+"""The daemon's play operations: screenshots, frames, virtual input, the viewer. A mixin of Daemon.
+
+Everything an agent does to the game through these goes into the run's actions.jsonl and the viewer's
+action feed (actions.ActionLog). notes/headless-play.md sections 2-4 and 7.
+"""
+import base64
+import json
+import re
+import struct
+import threading
+import time
+
+from actions import ActionLog, Hub
+from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
+from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
+import vinput
+
+len_ = len      # op_watch has a parameter called len
+
+
+# Engine Atlas facts used here (players.html "The leader record" and "The encoded block", hotkeys.html)
+LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
+TREASURY_KEY, RATE_KEY, AGE_KEY = 0x8221, 0x872, 0x62766
+RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
+AGES = ('Ancient', 'Classical', 'Medieval', 'Gunpowder', 'Enlightenment', 'Industrial', 'Modern', 'Information')
+TECH_LINES, TECH_OFF, TECH_KEY = ('military', 'civic', 'commerce', 'science'), 0xE8, 0x63187   # block +0xE8..
+# LeaderData (rise.pdb): +0x0 flags (1 exists, 4 human, 0x40 defeated), +0xC tribe, +0x3F8 city_num (what the
+# script function num_cities returns, 0x009E92F0). Military units as ScenarioFuncSet::num_military_units
+# (0x009E9EF0) counts them: the words at leader+0x5762 + 2i for 0x160 unit types, the i-th type being entry
+# 50 + i of the unit-type list ([[0x00C061FC] + 0x10]), skipping types whose category (TypeData::cat, +0x14) is 5.
+LEAD_FLAGS, LEAD_TRIBE, LEAD_CITIES, LEAD_COUNTS = 0x0, 0xC, 0x3F8, 0x5762
+UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
+GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
+KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
+READONLY_PREFIXES = ('get_', 'is_', 'num_', 'find_', 'has_', 'can_', 'count', 'population', 'score',
+                     'resource_position', 'timer_expired', 'involved_', 'object_near', 'building_near')
+# script functions that only move the view (ScenarioFuncSet::move_camera sets the camera's pan target at
+# MiscAccess::camera+0x2A0..+0x2B0, tile * 192 + 96): no allow_sim, and the run is not marked altered
+VIEW_ONLY = ('move_camera', 'jump_camera', 'center_camera_on')
+FOLLOW_S = 5.0          # the camera follow: how often it moves to the units it follows
+FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
+
+LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
+          'resume', 'step'}                                                                   # recorded by handle
+SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot'}               # record their own
+FRESH_WAIT_S = 3.0      # how long look waits for a picture made after it asked
+STALE_FRAMES = 15       # a picture more than this many game frames (1 s) behind the game is called old
+GRID_X0, GRID_DX, GRID_UP, GRID_DY = 32, 63, 145, 40     # command-button centres: x0 + dx*col, height - up + dy*row
+# named parts for look --zoom: x, y (from the bottom when the last item is true), width (None: to the right
+# edge), height; the bottom bar's layout is fixed pixels (Atlas hud.html#layout), checked at 1920x1080
+ZOOMS = {'minimap': (316, 190, 340, 190, True), 'commands': (0, 190, 320, 190, True),
+         'selection': (650, 170, None, 170, True), 'resources': (0, 0, 320, 90, False),
+         'top': (0, 0, None, 90, False),
+         'play': (0, 0, None, 885, False)}       # the map above the bottom panel (the playing field)
+SETTLE_PASSES = 4       # message-pump passes to let an input's effect land before reading the interface
+
+# Engine Atlas facts for reading the interface (hud.html#commands, hotkeys.html#tables, nations.html#names-icons)
+# one PtrArray per family, each indexed by the global type index (length +0x4, pointer list +0x10):
+# unittypes, buildtypes, techtypes, goodtypes, spelltypes, itemtypes, govtypes, bonustypes
+TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
+TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
+OBJECTS_REF = 0x00C0618C                                        # GameAccess::objects (a reference)
+MODES = {0: 'normal play', 1: 'build menu', 2: 'stances', 3: 'government', 4: 'script editor', 19: 'diplomacy',
+         20: 'diplomacy (negotiating)'}
+CONDITIONS = {-1: '', -2: 'a building selected', -3: 'units selected', -4: 'a building selected',
+              -5: 'aircraft selected', -6: 'land or sea units selected'}
+MOUSE_NAMES = {1: 'Wheel Up', 2: 'Wheel Down', 3: 'Middle'}
+
+
+# What the game shows every player about the others: name and nation, human, agent or computer, defeated, the age (the
+# Diplomacy window, IFaceDiplo::draw_player_area -> draw_player_age, no multiplayer test) and the score (the
+# score list). Resources, cities, army and research only for our own seat.
+SHARED_FIELDS = ('player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age', 'age_index', 'score')
+
+
+def shared_view(rows):
+    """players() rows as a multiplayer game shares them: our own seat whole, the others' public fields only."""
+    return [r if r.get('you') else dict({k: r.get(k) for k in SHARED_FIELDS}, shared=True) for r in rows]
+
+
+def key_text(key, mouse=0):
+    """A key-map key as the hotkey screen would say it: Ctrl+Shift+F, Wheel Up, '-' for none."""
+    vkc = key & 0xFFFF
+    mods = [m for bit, m in ((0x20000, 'Ctrl'), (0x40000, 'Alt'), (0x10000, 'Shift')) if key & bit]
+    if vkc:
+        names = {v: k for k, v in reversed(list(vinput.NAMES.items())) if len(k) > 1 and not k.startswith('oem')}
+        if 0x30 <= vkc <= 0x5A:
+            base = chr(vkc)
+        elif vkc in names:
+            base = names[vkc].capitalize() if not names[vkc].startswith('f') else names[vkc].upper()
+        else:
+            base = {0xBB: '=', 0xBC: ',', 0xBD: '-', 0xBE: '.', 0xBF: '/', 0xBA: ';', 0xDE: "'", 0xDB: '[',
+                    0xDD: ']', 0xDC: '\\', 0xC0: '`'}.get(vkc, '0x%02X' % vkc)
+    elif mouse:
+        base = MOUSE_NAMES.get(mouse, 'Mouse %d' % mouse if mouse < 4 else 'Extra %d' % (mouse - 3))
+    else:
+        return '-'
+    return '+'.join(mods + [base])
+
+
+class PlayOps:
+    @property
+    def source(self):
+        return getattr(self._tl, 'source', 'cli')
+
+    @source.setter
+    def source(self, v):
+        self._tl.source = v
+
+    def _play_init(self):
+        self._tl = threading.local()       # requests arrive on several threads: the source is per request
+        self.hub = Hub()
+        self.actions = ActionLog(self.hub)
+        self._reader = None
+        self._reader_pid = None
+        self._reader_lock = threading.Lock()
+        self.streams = 0                    # open MJPEG streams: capture stays wanted while > 0
+        self.stream_rate = 15
+        self.stream_quality = 80
+        self._audio = None
+        self._audio_pid = None
+        self._audio_lock = threading.Lock()
+        self.audio_streams = 0              # open /audio.pcm streams: audio ring stays wanted while > 0
+        self.viewer = None
+
+    # -- frames & audio ---------------------------------------------------------------------------
+    def frames(self, need=True):
+        """The capture reader for the current game (made again when the game changes)."""
+        g = self.game
+        pid = g.pid if g and g.rpc and g.alive() else None
+        with self._reader_lock:
+            if pid != self._reader_pid:
+                if self._reader:
+                    self._reader.close()
+                self._reader = FrameReader(pid) if pid else None
+                self._reader_pid = pid
+                if self._reader:
+                    self._reader.want(self.streams > 0, self.stream_rate, self.stream_quality)
+            r = self._reader
+        if need and r is None:
+            raise RuntimeError('no game: run "start" or "attach" first')
+        return r
+
+    def audio(self, need=True):
+        """The audio ring reader for the current game (made again when the game changes)."""
+        g = self.game
+        pid = g.pid if g and g.rpc and g.alive() else None
+        with self._audio_lock:
+            if pid != self._audio_pid:
+                if self._audio:
+                    self._audio.close()
+                self._audio = AudioReader(pid) if pid else None
+                self._audio_pid = pid
+                if self._audio:
+                    self._audio.want(self.audio_streams > 0)
+            r = self._audio
+        if need and r is None:
+            raise RuntimeError('no game: run "start" or "attach" first')
+        return r
+
+    def capture_status(self):
+        r = self.frames(need=False)
+        if not r:
+            return None
+        h = r.header()
+        return {'ready': h['magic'] != 0, 'wanted': h['wanted'], 'seq': h['seq'], 'width': h['width'],
+                'game_frame': h['game_frame'] if h['seq'] else None,
+                'height': h['height'], 'copied': h['copied'], 'encoded': h['encoded'], 'encode_ms': h['encode_ms'],
+                'copy_us': h['copy_us'], 'error': error_text(h['error'], h['error_hr'])}
+
+    def audio_status(self):
+        r = self.audio(need=False)
+        if not r:
+            return None
+        h = r.header()
+        if not h['magic']:
+            return {'ready': False, 'state': 'off', 'wanted': 0, 'sample_rate': 0, 'channels': 2,
+                    'callbacks': 0, 'active_cbs': 0, 'peak': 0.0, 'error': None}
+        st = AUDIO_STATES.get(h['hook_state'], 'unknown')
+        return {'ready': h['hook_state'] == 1, 'state': st, 'wanted': h['wanted'], 'mute_host': bool(h['mute_host']),
+                'sample_rate': h['sample_rate'], 'channels': h['channels'] or 2,
+                'callbacks': h['callbacks'], 'active_cbs': h['active_cbs'],
+                'peak': round(min(1.0, h['peak_q15'] / 32767.0), 4),
+                'ds_buffers': h['ds_buffers'], 'error': audio_error_text(h['hook_state'], h['error_hr'])}
+
+    def stream_open(self):
+        self.streams += 1
+        r = self.frames(need=False)
+        if r:
+            r.want(True, self.stream_rate, self.stream_quality)
+
+    def stream_close(self):
+        self.streams = max(0, self.streams - 1)
+        r = self.frames(need=False)
+        if r and self.streams == 0:
+            r.want(False, self.stream_rate, self.stream_quality)
+
+    def audio_open(self):
+        self.audio_streams += 1
+        r = self.audio(need=False)
+        if r:
+            r.want(True)
+
+    def audio_close(self):
+        self.audio_streams = max(0, self.audio_streams - 1)
+        r = self.audio(need=False)
+        if r and self.audio_streams == 0:
+            r.want(False)
+
+    def _need_capture(self, r):
+        if not r.ready():
+            raise RuntimeError('capture is not running in this game yet (it starts with the renderer; '
+                               'is the capture DLL built? powershell -File devtools/rondbg/capture/build.ps1)')
+        err = r.error()
+        if err:
+            raise RuntimeError('capture stopped: ' + err)
+
+    def op_frame(self, max_width=1280, quality=80, look=False):
+        """The latest picture as base64 JPEG (for MCP image content). look: the agent is looking, so the
+        viewer's feed says so (the viewer's own picture requests and screenshot replies pass False)."""
+        t0 = time.time()
+        g = self._game()
+        r = self.frames()
+        self._need_capture(r)
+        before = self._draw_counts(g)
+        # Only a picture encoded after this request counts: without a viewer stream the capture DLL encodes
+        # nothing, and the slot still holds the picture of the last look, however old (a look once returned
+        # frame 5894 at frame 6151, in 0 ms).
+        seq0 = r.get('seq')
+        if self.streams == 0:
+            r.want(True, self.stream_rate, quality)
+        try:
+            f = r.latest(FRESH_WAIT_S, after=seq0)
+            fresh = f is not None
+            if not fresh:
+                f = r.latest(0.05)
+        finally:
+            if self.streams == 0:
+                r.want(False, self.stream_rate, self.stream_quality)
+        if not f:
+            raise RuntimeError('no frame within %g s (is the game drawing? "status" shows drawn/flips)' % FRESH_WAIT_S)
+        after = self._draw_counts(g)
+        now = after.get('frame')
+        lag = (now - f.game_frame) if isinstance(now, int) else None
+        warn = None
+        if not fresh:
+            drew = (after.get('flips') or 0) - (before.get('flips') or 0)
+            warn = ('OLD PICTURE: no new picture in %g s, so this one is from frame %d while the game is at frame %s. '
+                    % (FRESH_WAIT_S, f.game_frame, now) +
+                    ('The game drew %d frames meanwhile, so the capture is not saving them (status shows the '
+                     'capture error, if any).' % drew if drew > 0 else
+                     'The game drew nothing meanwhile: its hidden window stopped drawing (status: drawn, flips, '
+                     'activation cleared).'))
+        elif lag is not None and lag > STALE_FRAMES:
+            warn = ('OLD PICTURE: frame %d, the game is %d frames (%.1f s of game time) further on.'
+                    % (f.game_frame, lag, lag / 15.0))
+        if look:
+            res = {'frame': f.game_frame}
+            if warn:
+                res.update(stale=True, warning=warn, game_frame_now=now)
+            self._record('look', {}, res, t0, f.game_frame)
+        lines = ['frame %d, %dx%d, %d KB JPEG%s' % (f.game_frame, f.width, f.height, len(f.data) // 1024,
+                                                    ', the game is at frame %d' % now if lag else '')]
+        if warn:
+            lines.insert(0, warn)
+        return {'jpeg_b64': base64.b64encode(f.data).decode('ascii'), 'width': f.width, 'height': f.height,
+                'game_frame': f.game_frame, 'game_frame_now': now, 'stale': bool(warn), 'warning': warn,
+                'lines': lines}
+
+    def _draw_counts(self, g):
+        try:
+            st = g.rpc.status()
+            return {'frame': st.get('frame'), 'flips': st.get('flips'), 'drawn': st.get('drawn')}
+        except Exception:
+            return {}
+
+    def _minimap_rect(self, g):
+        """The minimap's (x, y, w, h) on screen from its window (IFaceMiniMap), or None (then the stock place).
+        Stock it sits in the bottom panel's mid_window (IFaceMainBase +0x8F8); RON Revived's folded interface
+        makes it a child of the game view (MiscAccess::console) at the top right."""
+        import windows
+        from paths import root_value
+        try:
+            ctx = g.ctx()
+            for root in ('MiscAccess::console', 'MiscAccess::iface_main'):
+                p = struct.unpack('<I', ctx.read(root_value(ctx, root).addr, 4))[0]
+                if p:
+                    r = windows.rect_of(windows.controls(g, p), 'IFaceMiniMap')
+                    if r:
+                        return r
+        except Exception:
+            return None
+        return None
+
+    def _zoom_rect(self, zoom, w, h):
+        """(x, y, w, h) of a named part of the screen or of "x,y,w,h" (picture pixels)."""
+        z = str(zoom).strip().lower()
+        if z in ZOOMS:
+            x, y_from_bottom_or_top, zw, zh, bottom = ZOOMS[z]
+            if zw is None:
+                zw = w - x
+            return x, (h - y_from_bottom_or_top) if bottom else y_from_bottom_or_top, zw, zh
+        try:
+            x, y, zw, zh = (int(v) for v in re.split(r'[,\s]+', z))
+        except ValueError:
+            raise ValueError('zoom wants %s or "x,y,w,h" in picture pixels' % ', '.join(sorted(ZOOMS)))
+        if zw <= 0 or zh <= 0:
+            raise ValueError('zoom width and height must be positive')
+        return x, y, zw, zh
+
+    def _look_zoom(self, zoom=None, width=None, quality=None):
+        """Part of the screen (zoom; default the whole picture) at any width (default the part's own size),
+        as PNG, or JPEG at quality when given (or whenever width shrinks it: tokens follow pixels, not
+        bytes, so the format only changes the file size). Small things such as the minimap, a tooltip or a
+        button's number need their own pixels; a whole picture shown scaled down loses them."""
+        from common import TMP
+        g = self._game()
+        r = self.frames()
+        self._need_capture(r)
+        t0 = time.time()
+        st = self.capture_status() or {}
+        size = getattr(g, 'size_wh', None) or (st.get('width') or 1920, st.get('height') or 1080)
+        rect = None
+        if zoom and str(zoom).strip().lower() == 'minimap':
+            rect = self._minimap_rect(g)        # where the game has it: RON Revived moves it to the top right
+        if rect is None:
+            rect = self._zoom_rect(zoom, *size) if zoom else (0, 0, size[0], size[1])
+        width = int(width) if width else 0
+        if width and not 16 <= width <= 8192:
+            raise ValueError('width must be 16..8192 pixels')
+        q = int(quality) if quality else (80 if width and width < rect[2] else 0)
+        if q and not 1 <= q <= 100:
+            raise ValueError('quality must be 1..100')
+        f = r.request_png(6.0, crop=rect, width=width, jpeg=q)
+        path = TMP / ('look-zoom.jpg' if q else 'look-zoom.png')
+        path.write_bytes(f.data)
+        now = self._draw_counts(g).get('frame')
+        self._record('look', {k: v for k, v in (('zoom', zoom and str(zoom)), ('width', width or None)) if v},
+                     {'frame': f.game_frame}, t0, f.game_frame)
+        scale = rect[2] / float(f.width) if f.width else 1.0
+        lines = ['%s (frame %d, %dx%d of the part %d,%d,%dx%d; overwritten by the next one)' % (
+            path, f.game_frame, f.width, f.height, rect[0], rect[1], rect[2], rect[3])]
+        if abs(scale - 1.0) > 0.001 or rect[0] or rect[1]:
+            lines.append('to click a point seen at (px, py): x = %d + px * %.3g, y = %d + py * %.3g' % (
+                rect[0], scale, rect[1], rect[3] / float(f.height) if f.height else 1.0))
+        full_w = size[0]
+        if width and f.width != width and abs(f.width - rect[2]) <= 1:
+            lines.append('the capture DLL is older than this rondbg and did not resize: rebuild it '
+                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+        elif rect[2] < full_w and f.width == full_w:
+            lines.append('the capture DLL is older than this rondbg and sent the whole picture: rebuild it '
+                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+        if isinstance(now, int) and now - f.game_frame > STALE_FRAMES:
+            lines.insert(0, 'OLD PICTURE: frame %d, the game is at frame %d' % (f.game_frame, now))
+        return {'path': str(path), 'x': rect[0], 'y': rect[1], 'width': f.width, 'height': f.height,
+                'scale': scale, 'jpeg': bool(q), 'game_frame': f.game_frame, 'lines': lines}
+
+    def op_look(self, zoom=None, width=None, quality=None):
+        """The current picture as one throwaway JPEG (%TEMP%\\rondbg\\look.jpg, overwritten each time): for an
+        agent to see the game. Nothing is saved in the run folder or shown as an action; `screenshot` is for
+        pictures worth keeping. zoom: a part instead (minimap, commands, selection, resources, top, play,
+        or "x,y,w,h"); width: that many pixels wide (fewer pixels, fewer tokens; the reply says how to turn
+        its points back into game pixels); quality: JPEG quality."""
+        from common import TMP
+        if zoom or width or quality:
+            return self._look_zoom(zoom, width, quality)
+        r = self.op_frame(look=True)
+        path = TMP / 'look.jpg'
+        path.write_bytes(base64.b64decode(r['jpeg_b64']))
+        lines = ['%s (frame %d, %dx%d; overwritten by the next look)' % (path, r['game_frame'], r['width'],
+                                                                        r['height'])]
+        if r.get('warning'):
+            lines.insert(0, r['warning'])
+        return {'path': str(path), 'width': r['width'], 'height': r['height'], 'game_frame': r['game_frame'],
+                'stale': r['stale'], 'warning': r['warning'], 'lines': lines}
+
+    def op_screenshot(self, name=None, user=False):
+        """Save the next drawn frame as a lossless PNG in the run folder, with a JSON sidecar. user: a screenshot
+        the user took (the viewer's button): it goes to their own folder (common.user_shots_dir), named by
+        date, time, run and frame, with no sidecar (actions.jsonl records it)."""
+        g = self._game()
+        r = self.frames()
+        self._need_capture(r)
+        t0 = time.time()
+        f = r.request_png(6.0)
+        if user:
+            from common import user_shots_dir
+            folder = user_shots_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            run = g.run.name if g.run else 'run'
+            path = folder / ('%s run %s frame %d.png' % (time.strftime('%Y-%m-%d %H-%M-%S'), run.rsplit('-', 1)[-1],
+                                                          f.game_frame))
+            path.write_bytes(f.data)
+            self._record('screenshot', {'name': name, 'user': True}, {'path': str(path)}, t0, f.game_frame)
+            return {'path': str(path), 'width': f.width, 'height': f.height, 'game_frame': f.game_frame,
+                    'lines': ['saved %s (%dx%d, frame %d, %d KB)' % (path, f.width, f.height, f.game_frame,
+                                                                      len(f.data) // 1024)]}
+        shots = g.run / 'shots'
+        shots.mkdir(parents=True, exist_ok=True)
+        n = len(list(shots.glob('*.png'))) + 1
+        safe = re.sub(r'[^A-Za-z0-9_.-]+', '-', name).strip('-')[:40] if name else ''
+        path = shots / ('%03d-f%d%s.png' % (n, f.game_frame, '-' + safe if safe else ''))
+        path.write_bytes(f.data)
+        last = self.actions.last
+        side = {'game_frame': f.game_frame, 'width': f.width, 'height': f.height,
+                'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'last_action': last}
+        path.with_suffix('.json').write_text(json.dumps(side, indent=1, default=str), encoding='utf-8')
+        self._record('screenshot', {'name': name}, {'path': path.name}, t0, f.game_frame)
+        return {'path': str(path), 'width': f.width, 'height': f.height, 'game_frame': f.game_frame,
+                'lines': ['saved %s (%dx%d, frame %d, %d KB)' % (path, f.width, f.height, f.game_frame,
+                                                                  len(f.data) // 1024)]}
+
+    def op_clean_shots(self, run=None, keep=None):
+        """Delete a run's saved screenshots (PNG + sidecar) except those whose name contains a word in keep.
+        run: a run folder name; default the current or last run."""
+        from common import runs_root
+        if run:
+            folder = runs_root() / run
+        elif self.game and self.game.run:
+            folder = self.game.run
+        else:
+            raise ValueError('no run yet: name one with --run')
+        shots = folder / 'shots'
+        keep = [k.lower() for k in (keep or [])]
+        gone, kept = 0, []
+        for png in sorted(shots.glob('*.png')) if shots.is_dir() else []:
+            if any(k in png.name.lower() for k in keep):
+                kept.append(png.name)
+                continue
+            for f in (png, png.with_suffix('.json')):
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            gone += 1
+        if shots.is_dir() and not any(shots.iterdir()):
+            shots.rmdir()
+        return {'deleted': gone, 'kept': kept,
+                'lines': ['%s: deleted %d screenshot(s)%s' % (folder.name, gone,
+                                                              ', kept ' + ', '.join(kept) if kept else '')]}
+
+    # -- action log -------------------------------------------------------------------------------
+    def _record(self, op, args, result, t0, frame=None):
+        return self.actions.record(self.source, op, args, result, (time.time() - t0) * 1000, frame)
+
+    def after_op(self, op, args, data, error, t0):
+        """Called by Daemon.handle: log console/memory/lifecycle commands, and failed actions (not lookups
+        that failed before any input, such as a hotkey name guessed wrong)."""
+        if getattr(self._tl, 'quiet', False):
+            return
+        if op in LOGGED or (error and op in SELF_LOGGED):
+            if error:
+                result = {'error': error}
+            else:
+                lines = (data or {}).get('lines') or []
+                result = {'lines': lines[:3]}
+            frame = None
+            try:
+                if self.game and self.game.rpc and op not in ('stop', 'start'):
+                    frame = self.game.rpc.status().get('frame')
+            except Exception:
+                frame = None
+            self._record(op, args, result, t0, frame)
+
+    # -- viewer -----------------------------------------------------------------------------------
+    def op_view(self, open=True):
+        """The viewer's address; opens it as a tab in Brave unless open is false or a tab is open."""
+        if not self.viewer:
+            raise RuntimeError('the viewer is not running in this daemon')
+        url = self.viewer.url
+        tabs = self.hub.clients()          # each open viewer page holds one event connection
+        if open and not tabs and time.time() - getattr(self.viewer, 'started', 0) < 120:
+            # a new daemon, same address: a tab left open from the last one reconnects within seconds
+            end = time.time() + 8
+            while time.time() < end and not tabs:
+                time.sleep(0.5)
+                tabs = self.hub.clients()
+        lines = ['viewer: ' + url,
+                 'viewer tabs connected: %d' % tabs + (' (it reconnects by itself after a restart: '
+                                                       'do not open another)' if tabs else '')]
+        browser = None
+        if open and tabs:
+            # a browser keeps at most 6 connections to one site and each tab holds 2 (picture and events):
+            # a third tab leaves the page's buttons waiting for a free connection that never comes
+            lines.append('not opened: a viewer tab is already open')
+            open = False
+        if open:
+            import winproc
+            browser = winproc.open_in_browser(url)
+            lines.append('opened in ' + browser)
+        return {'url': url, 'browser': browser, 'tabs': tabs, 'lines': lines}
+
+    # -- virtual input ----------------------------------------------------------------------------
+    def _input(self, op, args, steps):
+        g = self._game()
+        st = g.rpc.status()
+        online = getattr(self, 'online', False)
+        ok, why = input_allowed(st.get('mp'), online)
+        if not ok:
+            raise RuntimeError(why)
+        if st.get('mode') == 'visible':
+            raise RuntimeError('virtual input needs a headless run (this one has a visible window, where '
+                               'your own mouse and keyboard are the input)')
+        t0 = time.time()
+        ui0 = self._ui(g)
+        res = g.job('input', {'steps': steps}, 15000)
+        g.info['played'] = True        # run.json: this run received input (not "altered": that is console/memory)
+        self._settle(g)
+        wait = None
+        if online and st.get('playing') and not res.get('modalBefore') and not res.get('paused') \
+                and op in ('click', 'drag', 'key', 'type'):
+            # online an order runs a turn after the turn it was given in: report what it did, not the moment before
+            wait = self._order_wait(g, res.get('frame') or st.get('frame') or 0)
+        ui1 = self._ui(g)
+        if ui1.get('placing'):
+            ui1['placing_name'] = self.type_name(g, ui1['placing']) or 'type %d' % ui1['placing']
+        before, after = res.get('modalBefore'), res.get('modal')
+        note = ''
+        if not st.get('playing'):
+            pass        # at the menus every screen is a modal window: no warning
+        elif before:
+            note = ' - a modal window was already open: it may have taken the input instead'
+        elif after:
+            note = ' - a modal window is open now'
+        lines = ['%s done at frame %s%s%s' % (op, res.get('frame'), note,
+                                             ' - the game is paused' if res.get('paused') else '')]
+        changes, nothing = self.ui_changes(op, args, ui0, ui1)
+        if after and not before:
+            nothing = None
+        lines += ['  ' + c for c in changes] + (['  ' + nothing] if nothing else [])
+        if wait:
+            lines.append('  order wait: the match did not move in %.1f s (waiting on another player?)' % (
+                wait['ms'] / 1000.0) if wait['stalled'] else
+                '  order wait: ran %d of %d frames (two turns) in %d ms' % (wait['ran'], wait['frames'], wait['ms']))
+        result = {'frame': res.get('frame'), 'modal': after, 'modal_before': before, 'paused': res.get('paused'),
+                  'changes': changes, 'no_change': bool(nothing), 'ui': {k: ui1.get(k) for k in ('mode', 'selected')}}
+        if wait:
+            result['order_wait'] = wait
+        self._record(op, args, result, t0, res.get('frame'))
+        return dict(result, lines=lines)
+
+    def _turn_length(self, g):
+        """Frames in the current turn (TurnControl::turn_length, +0x3C), or None when it cannot be read."""
+        try:
+            from paths import read_number
+            return int(read_number(g.ctx(), 'turn_control.turn_length'))
+        except Exception:
+            return None
+
+    def _order_wait(self, g, f0):
+        """Wait until the match has run two turns past frame f0, at most ORDER_WAIT_S: an order given online is
+        sent at the end of its turn and runs on every machine a turn later (Atlas sync.html#commands)."""
+        frames = order_wait_frames(self._turn_length(g))
+        t0 = time.time()
+        end = t0 + ORDER_WAIT_S
+        f = f0
+        while True:
+            try:
+                f = g.rpc.status().get('frame', f)
+            except Exception:
+                break
+            if f >= f0 + frames or time.time() >= end:
+                break
+            time.sleep(0.02)
+        ran = max(0, f - f0)
+        return {'frames': frames, 'ran': ran, 'ms': int((time.time() - t0) * 1000), 'stalled': ran == 0}
+
+    @staticmethod
+    def _settle(g, passes=SETTLE_PASSES, limit_s=0.5):
+        """Let the game's message pump run a few more passes: a click's selection is applied after the
+        input job returns, so reading it at once missed a deselect."""
+        try:
+            p0 = g.rpc.status()['pumpCalls']
+            end = time.time() + limit_s
+            while time.time() < end and g.rpc.status()['pumpCalls'] < p0 + passes:
+                time.sleep(0.01)
+        except Exception:
+            pass
+
+    def op_move(self, x, y):
+        return self._input('move', {'x': x, 'y': y}, vinput.steps('move', x=x, y=y))
+
+    def _modal_now(self, g):
+        """(pointer, class) of the window that holds the game's input (Window::modal), or (0, None)."""
+        import windows
+        from paths import root_value
+        ctx = g.ctx()
+        p = struct.unpack('<I', ctx.read(root_value(ctx, 'Window::modal').addr, 4))[0]
+        return p, (windows._class(ctx, p) if p else None)
+
+    def _control_at(self, g, x, y):
+        """The control of the modal window under the point: the deepest that contains it, front first."""
+        import windows
+        p, _cls = self._modal_now(g)
+        if not p:
+            return None
+        best = None
+        for r in windows.controls(g, p):
+            l, t, rr, b = r['screen']
+            if l <= x < rr and t <= y < b and (best is None or r['depth'] > best['depth']):
+                best = r
+        return best
+
+    def op_click(self, x, y, button='left', double=False, shift=False, ctrl=False):
+        # on a window, say which control the click lands on: the Ready box of a game setup stayed disabled
+        # (until Apply Changes) through a dozen clicks that each reported only "no change"
+        hit = None
+        try:
+            g = self._game()
+            if g.rpc.status().get('modal'):
+                hit = self._control_at(g, x, y)
+        except Exception:
+            hit = None
+        out = self._input('click', {'x': x, 'y': y, 'button': button, 'double': double, 'shift': shift,
+                                    'ctrl': ctrl},
+                          vinput.steps('click', x=x, y=y, button=button, double=double, shift=shift, ctrl=ctrl))
+        if hit:
+            import windows
+            lab = windows.label(hit)
+            extra = ['  on %s%s%s' % (hit['class'], ' %s' % hit['name'] if hit.get('name') else '',
+                                      ' "%s"' % lab if lab and lab != hit.get('name') else '')]
+            if hit.get('disabled'):
+                extra.append('  that control is DISABLED (dimmed): the click did nothing; something else comes '
+                             'first ("modal" lists what is enabled; a game setup wants Apply Changes)')
+            out['lines'][1:1] = extra
+            out['control'] = {k: hit.get(k) for k in ('class', 'name', 'caption', 'text', 'disabled')}
+        return out
+
+    def op_drag(self, x1, y1, x2, y2, button='left', steps=12, shift=False, ctrl=False):
+        return self._input('drag', {'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2, 'button': button, 'shift': shift,
+                                    'ctrl': ctrl},
+                           vinput.steps('drag', x1=x1, y1=y1, x2=x2, y2=y2, button=button, n=steps, shift=shift,
+                                        ctrl=ctrl))
+
+    def op_wheel(self, x, y, delta):
+        return self._input('wheel', {'x': x, 'y': y, 'delta': delta}, vinput.steps('wheel', x=x, y=y, delta=delta))
+
+    def op_key(self, key=None, command=None, ctrl=False, shift=False, alt=False, hold_ms=0, force=False):
+        if command:
+            key, mods, row = self.hotkey_for(command)
+            ctrl, shift, alt = ctrl or mods.get('ctrl'), shift or mods.get('shift'), alt or mods.get('alt')
+            g = self._game()
+            mode = self._ui(g).get('mode')
+            if row['mode'] not in (0, mode) and mode is not None and not force:
+                # KeyMap::lookup tries the current mode's rows, then normal play's: in normal play a build-menu
+                # key means another command (the woodcutter's camp key opened the Wonders page)
+                self._tl.quiet = True
+                raise RuntimeError('not pressed: %s works only in the %s, and the interface is in %s, where '
+                                   'that key means something else. %s' % (
+                                       row['name'], MODES.get(row['mode'], 'mode %d' % row['mode']),
+                                       MODES.get(mode, 'mode %d' % mode),
+                                       'Select a Citizen and open the build menu first (OPTION_BUILD, key B).'
+                                       if row['mode'] == 1 else 'force=true presses it anyway.'))
+            if row['mode'] == 0 and mode and not force:
+                taken = [r for r in self._keymap(g).values() if r['mode'] == mode and r['key'] == row['key']
+                         and r['mouse'] == row['mouse']]
+                if taken:
+                    self._tl.quiet = True
+                    raise RuntimeError('not pressed: in the %s that key is %s, not %s (Esc leaves the menu; '
+                                       'force=true presses it anyway)' % (MODES.get(mode, 'mode %d' % mode),
+                                                                          taken[0]['name'], row['name']))
+        if not key:
+            raise ValueError('key needs a key name (a, F5, enter, esc, 0x41...) or --command')
+        if not force and vinput.vk(key) != 0x1B:
+            # during a match a window that holds the input takes the key: Enter on the end of a battle pressed
+            # its default button, Quit. Esc is for closing windows and goes through.
+            g = self._game()
+            st = g.rpc.status()
+            if st.get('playing') and st.get('modal'):
+                p, cls = self._modal_now(g)
+                if p:
+                    self._tl.quiet = True
+                    raise RuntimeError('not pressed: the %s window holds the input, so the key would go to it '
+                                       '(Enter presses its default button). "modal" lists its buttons and "modal '
+                                       '--press" presses one; Esc closes most windows; force=true presses the key '
+                                       'anyway' % cls)
+        return self._input('key', {'key': key, 'command': command, 'ctrl': ctrl, 'shift': shift, 'alt': alt},
+                           vinput.steps('key', key=key, ctrl=ctrl, shift=shift, alt=alt, hold_ms=hold_ms))
+
+    def op_type(self, text):
+        return self._input('type', {'text': text}, vinput.steps('type', text=text))
+
+    # -- pausing between moves ----------------------------------------------------------------------
+    def _paused(self, g):
+        return bool(g.rpc.status().get('paused'))
+
+    def op_pause(self):
+        """Pause a solo match (the console's "pause"), so time stops while the agent reads and decides.
+        The interface still takes clicks and keys while paused (selection, menus, camera); orders wait."""
+        g = self._game()
+        st = g.rpc.status()
+        if not st.get('playing'):
+            raise RuntimeError('not in a match')
+        if st.get('paused'):
+            return {'paused': True, 'frame': st['frame'], 'lines': ['already paused at frame %d' % st['frame']]}
+        self.op_console('pause')
+        end = time.time() + 5
+        while time.time() < end and not self._paused(g):
+            time.sleep(0.1)
+        st = g.rpc.status()
+        if not st.get('paused'):
+            raise RuntimeError('sent "pause" but the match is still running (frame %d)' % st['frame'])
+        return {'paused': True, 'frame': st['frame'], 'lines': ['paused at frame %d' % st['frame']]}
+
+    def op_resume(self):
+        """Let a paused match run again (the console's "go")."""
+        g = self._game()
+        st = g.rpc.status()
+        if not st.get('paused'):
+            return {'paused': False, 'frame': st['frame'], 'lines': ['not paused (frame %d)' % st['frame']]}
+        self.op_console('go')
+        end = time.time() + 5
+        while time.time() < end and self._paused(g):
+            time.sleep(0.1)
+        st = g.rpc.status()
+        if st.get('paused'):
+            raise RuntimeError('sent "go" but the match is still paused (frame %d)' % st['frame'])
+        return {'paused': False, 'frame': st['frame'], 'lines': ['running from frame %d' % st['frame']]}
+
+    def op_step(self, frames=15, timeout=60):
+        """Run a paused match for some game frames (15 = one second of game time), then pause it again:
+        turn-by-turn play, so reading a picture costs no game time."""
+        g = self._game()
+        f0 = g.rpc.status()['frame']
+        self.op_resume()
+        target = f0 + max(1, int(frames))
+        try:
+            g.job('wait', {'frame': target}, int(timeout * 1000))
+        finally:
+            self.op_pause()
+        f1 = g.rpc.status()['frame']
+        return {'frame': f1, 'lines': ['ran frames %d -> %d (%.1f s of game time), paused again' % (
+            f0, f1, (f1 - f0) / 15.0)]}
+
+    # -- the command panel without a picture -----------------------------------------------------------
+    def option_names(self):
+        cache = getattr(self, '_option_names', None)
+        if cache is None:
+            try:
+                cache = self.types().enum_values('OptionIndex')
+            except Exception:
+                cache = {}
+            self._option_names = cache
+        return cache
+
+    def op_panel(self):
+        """What the command panel holds now: the interface mode, the selection, and each button (its command,
+        the unit, building or technology it is for, and whether it is dimmed), read from the game's own list
+        (MiscAccess::options, Atlas hud.html#commands)."""
+        from paths import evaluate, read_number
+        g = self._game()
+        ctx = g.ctx()
+        ui = self._ui(g)
+        n = read_number(ctx, 'MiscAccess::options.num')        # the buttons in use (length is the capacity)
+        lst = read_number(ctx, 'MiscAccess::options.list')
+        names = self.option_names()
+        buttons = []
+        if lst and 0 < n <= 0x64:
+            raw = g.read(lst, n * 0x14)
+            for i in range(n):
+                code, obj, count, dis = struct.unpack_from('<iiii', raw, i * 0x14)
+                gx, gy = raw[i * 0x14 + 0x10], raw[i * 0x14 + 0x11]
+                b = {'code': code, 'command': names.get(code, 'option %d' % code), 'object': obj, 'count': count,
+                     'disabled': bool(dis), 'col': gx, 'row': gy}
+                if obj > 0:
+                    b['object_name'] = self.type_name(g, obj)
+                buttons.append(b)
+        sel = ui.get('selected')
+        lines = ['interface: %s; %s selected; %d command button(s)' % (
+            MODES.get(ui.get('mode'), ui.get('mode')), sel if sel is not None else '?', len(buttons))]
+        if ui.get('ids'):
+            kinds = {}
+            for oid in ui['ids'][:40]:
+                nm = self.object_type_name(g, oid, ui.get('who', 0))
+                kinds[nm] = kinds.get(nm, 0) + 1
+            lines.append('  selection: ' + ', '.join('%d %s' % (c, k) for k, c in kinds.items()))
+        if ui.get('placing'):
+            lines.append('  placing: %s (click the map where it goes; right click or Esc cancels)'
+                         % (self.type_name(g, ui['placing']) or 'type %d' % ui['placing']))
+        height = self._picture_height(g)
+        for b in buttons:       # the grid's cells are fixed pixels from the bottom left (checked at 1920x1080)
+            b['x'], b['y'] = GRID_X0 + GRID_DX * b['col'], height - GRID_UP + GRID_DY * b['row']
+        for b in sorted(buttons, key=lambda b: (b['row'], b['col'])):
+            lines.append('  click %4d %4d  %-26s %s%s' % (
+                b['x'], b['y'], b['command'].removeprefix('OPTION_').lower(), b.get('object_name') or '',
+                '  (dimmed)' if b['disabled'] else ''))
+        return {'ui': ui, 'buttons': buttons, 'lines': lines}
+
+    def _picture_height(self, g):
+        try:
+            h = self.capture_status()['height']
+            if h:
+                return h
+        except Exception:
+            pass
+        return getattr(g, 'size_wh', (1920, 1080))[1]
+
+    def object_type_name(self, g, oid, who):
+        """The shown type name of player who's object number oid (Atlas objects.html#object-table: the
+        objects reference, per player [objects + 0x14 + 0x1C * p][id]; SubObjectData+0x18 ptype)."""
+        from paths import string_text
+        try:
+            u32 = lambda a: struct.unpack('<I', g.read(a, 4))[0]   # noqa: E731
+            objs = u32(OBJECTS_REF - 0x400000 + g.base)
+            arr = u32(objs + 0x14 + 0x1C * who)
+            obj = u32(arr + 4 * oid) if arr else 0
+            ptype = u32(obj + 0x18) if obj else 0
+            if ptype:
+                ctx = g.ctx()
+                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or 'object #%d' % oid
+        except Exception:
+            pass
+        return 'object #%d' % oid
+
+    def op_input_test(self):
+        """From inside the game: the cursor and key queries answer only the virtual state."""
+        g = self._game()
+        r = g.rpc.selftestinput()
+        ok = r['cursor'] == r['expected'] and r['keysDown'] == r['virtualDown']
+        lines = ['GetCursorPos %s (virtual %s), GetKeyState(shift) %d, GetAsyncKeyState(lbutton) %d, '
+                 'keys down %d (virtual %d): %s' % (r['cursor'], r['expected'], r['shift'], r['lbutton'],
+                                                    r['keysDown'], r['virtualDown'],
+                                                    'only the virtual state reaches the game' if ok else 'MISMATCH')]
+        return {'ok': ok, 'result': r, 'lines': lines}
+
+    # -- watch ------------------------------------------------------------------------------------
+    def op_watch(self, path, kind='write', len=4, seconds=10, n=20):
+        """Hardware watchpoint on a state path (game.frame, va:0x..): who writes (or reads) it."""
+        size = int(len)
+        if size not in (1, 2, 4):
+            raise ValueError('watch length must be 1, 2 or 4')
+        if kind not in ('write', 'rw'):
+            raise ValueError('kind must be write or rw')
+        from paths import evaluate
+        g = self._game()
+        v = evaluate(g.ctx(), path)
+        self.hook_seq += 1
+        wid = 'w%d' % self.hook_seq
+        _e, start = g.events_since(0)
+        g.rpc.watch(wid, v.addr, size, 'rw' if kind == 'rw' else 'w', int(n))
+        done = g.wait_event(lambda e: e.get('type') == 'watch-done' and e.get('id') == wid, float(seconds))
+        if not done:
+            g.rpc.unwatch(wid)
+            done = g.wait_event(lambda e: e.get('type') == 'watch-done' and e.get('id') == wid, 3)
+        evs = [e for e in g.events_since(start, ('watch',))[0] if e.get('id') == wid]
+        lines = ['%s @0x%X (%d bytes, %s): %d hits, %d shown' % (path, v.addr, size, kind,
+                                                                 done['hits'] if done else -1, len_(evs))]
+        for e in evs:
+            pc = e['pc']
+            name = self.sym.name_at(pc) if isinstance(pc, int) else pc
+            # only the game's own frames (the fuzzy backtrace also finds addresses in system DLLs)
+            stack = [self.sym.name_at(a) for a in e.get('stack', []) if isinstance(a, int)][:4]
+            lines.append('  f%s  %s (the instruction after the access)%s' % (
+                e.get('frame'), name, ('  <- ' + ' <- '.join(stack)) if stack else ''))
+        return {'id': wid, 'events': evs, 'lines': lines}
+
+    # -- the Engine Atlas ---------------------------------------------------------------------------
+    def atlas(self):
+        if getattr(self, '_atlas', None) is None:
+            from atlas import AtlasIndex
+            self._atlas = AtlasIndex.load()
+        return self._atlas
+
+    def op_atlas(self, query, max=5):
+        """Search the Engine Atlas: page#section, heading, evidence levels and the matching text."""
+        from atlas import PUBLIC, excerpt
+        hits = self.atlas().search(query, max=int(max))
+        if not hits:
+            return {'hits': [], 'lines': ['nothing on the Atlas matches %r' % query]}
+        lines = []
+        for h in hits:
+            lines.append('%s#%s  %s  [%s]' % (h.page, h.anchor, h.heading, ', '.join(h.evidence) or 'no badges'))
+            lines.append('    ' + excerpt(h.text, query))
+        lines.append('(%s; public pages: %s<page>)' % (self.atlas().source, PUBLIC))
+        return {'hits': [h._asdict() for h in hits], 'lines': lines}
+
+    def op_eval(self, expr, allow_sim=False, timeout=10):
+        """One script expression through the console's eval, checked first against the Atlas's table of
+        the game's script functions (names and argument counts). Read-only calls (get_, is_, num_ ...)
+        need no allow_sim; anything else does, and marks the run altered."""
+        from atlas import eval_calls
+        idx = self.atlas()
+        calls = eval_calls(expr)
+        if not calls:
+            raise ValueError('eval wants a call such as num_players() or population(1)')
+        problems = []
+        for name, n in calls:
+            f = idx.script_function(name)
+            if not f:
+                near = idx.near_functions(name)
+                problems.append('%s is not a game script function%s' % (
+                    name, ' (did you mean %s?)' % ', '.join(near) if near else ''))
+                continue
+            need = len([p for p in f.params if '=' not in p])
+            if not need <= n <= len(f.params):
+                problems.append('%s takes %d argument(s): %s(%s), got %d' % (name, len(f.params), name,
+                                                                             ', '.join(f.params), n))
+        if problems:
+            raise ValueError('; '.join(problems) + ' (Atlas: script-functions.html#reference)')
+        g = self._game()
+        if g.rpc.status().get('mp'):
+            raise RuntimeError('refused: this is a multiplayer game')
+        readonly = all(name.startswith(READONLY_PREFIXES) or name in VIEW_ONLY for name, _n in calls)
+        if not readonly and not allow_sim:
+            raise RuntimeError('%s may change the game; pass allow_sim to run it (the run is then marked altered)'
+                               % ', '.join(sorted({n for n, _ in calls if not n.startswith(READONLY_PREFIXES)})))
+        if not readonly:
+            g.altered.append('eval: ' + expr)
+        r = g.job('console', {'line': 'eval ' + expr}, int(timeout * 1000))
+        lines = r['lines'] or ['(no output)']
+        return {'value': lines[-1] if lines else None, 'frame': r['frame'], 'lines': lines}
+
+    # -- the modal window in text (windows.py) ---------------------------------------------------------
+    def op_modal(self, press=None, all=False):
+        """The window that holds the game's input now (Window::modal: a menu, a dialog, a pop-up, the end of
+        a battle) without a picture: its class and caption, and its controls with their text and click
+        points. press: a number from the list, or a button's name or text: it is clicked."""
+        import windows
+        from paths import root_value
+        g = self._game()
+        ctx = g.ctx()
+        p = struct.unpack('<I', ctx.read(root_value(ctx, 'Window::modal').addr, 4))[0]
+        if not p:
+            return {'modal': None, 'lines': ['no modal window: the game takes input normally']}
+        cls = windows._class(ctx, p)
+        recs = windows.controls(g, p)
+        shown = recs if all else [r for r in recs if windows.clickable(r['class']) or r.get('text') or r.get('caption')]
+        if press is not None:
+            r = windows.find(shown, press)
+            if r.get('disabled'):
+                raise RuntimeError('%r is disabled (dimmed)' % (windows.label(r) or r['name']))
+            if not r.get('center'):
+                raise RuntimeError('%r has no place on screen' % (windows.label(r) or r['name']))
+            out = self.op_click(*r['center'])
+            # the next window takes a moment to open: wait up to 3 s for Window::modal to change
+            end = time.time() + 3
+            after = p
+            while time.time() < end:
+                after = struct.unpack('<I', ctx.read(root_value(ctx, 'Window::modal').addr, 4))[0]
+                if after and after != p:
+                    break
+                time.sleep(0.1)
+            now = windows._class(ctx, after) if after else 'none (the game takes input)'
+            return dict(out, lines=['pressed %r at %d,%d; modal window now: %s' % (
+                windows.label(r) or r['name'], r['center'][0], r['center'][1], now)] + out['lines'][1:])
+        head = '%s%s' % (cls, (' "%s"' % windows._text(ctx, p + windows.W_CAPTION)) if windows._text(
+            ctx, p + windows.W_CAPTION) else '')
+        lines = ['modal window: %s, %d control(s)%s' % (head, len(shown), '' if all else
+                                                         ' with text or a button ("modal --all" lists every one)')]
+        for i, r in enumerate(shown):
+            lines.append('  %2d %s%s%s%s at %s%s' % (
+                i, r['class'], ' %s' % r['name'] if r['name'] else '',
+                ' "%s"' % windows.label(r) if windows.label(r) and windows.label(r) != r['name'] else '',
+                ' (disabled)' if r['disabled'] else '',
+                '%d,%d' % r['center'] if r['center'] else 'no screen place', ''))
+        lines.append('press one: "modal --press N|NAME|TEXT"')
+        return {'modal': cls, 'controls': [{k: v for k, v in r.items() if k != 'addr'} for r in shown],
+                'lines': lines}
+
+    # -- units in text, orders without the mouse (units.py) ------------------------------------------
+    def _units_of(self, g, who):
+        import units
+        from paths import string_text
+        ctx = g.ctx()
+        cache = getattr(self, '_unit_type_names', None)
+        if cache is None or cache[0] != g.pid:
+            cache = self._unit_type_names = (g.pid, {})
+        names = cache[1]
+
+        def type_name(ptype):
+            if ptype not in names:
+                try:
+                    names[ptype] = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+                except Exception:
+                    names[ptype] = '?'
+            return names[ptype]
+        return units.player_units(g, who - 1, type_name, self._military_types(g), MIL_FIRST)
+
+    def _me(self, g):
+        """Your player number as state and the script functions count them (from 1): the object table and
+        MiscAccess::console.play count from 0 (ScenarioFuncSet orders index their tables with who - 1)."""
+        from paths import read_number
+        return read_number(g.ctx(), 'MiscAccess::console.play') + 1
+
+    def op_units(self, who=None, enemies=False, max=40):
+        """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
+        who: a player number (default yours); enemies: every other player's too, including units your side
+        has not seen (knowledge a player would not have; say so when you use it)."""
+        import units
+        g = self._game()
+        me = self._me(g)
+        whos = [int(who)] if who is not None else [me]
+        if enemies:
+            whos += [p['player'] for p in (self.players(g) or []) if p['player'] not in whos and not p['defeated']]
+        lines, data = [], {}
+        for w in whos:
+            us = self._units_of(g, w)
+            data[w] = us
+            mil = [u for u in us if u['military']]
+            lines.append('player %d%s: %d units, %d military%s' % (
+                w, ' (you)' if w == me else '', len(us), len(mil),
+                '' if w == me or not enemies else ' (all of them, seen or not)'))
+            lines += units.group_lines(us, int(max))
+        return {'units': data, 'me': me, 'lines': lines}
+
+    def op_army(self, order, x, y, ids=None, who=None):
+        """Order units through the game's script functions instead of clicks: move, attack-to, patrol or
+        explore to tile (x, y) (as `units` prints them). ids: these unit ids (default every military unit of
+        yours). The run is marked altered (orders from a script, not from input)."""
+        import units
+        fn = units.ORDERS.get(str(order).lower())
+        if not fn:
+            raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        g = self._game()
+        me = self._me(g) if who is None else int(who)
+        if ids:
+            pick = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
+        else:
+            pick = [u['id'] for u in self._units_of(g, me) if u['military']]
+        if not pick:
+            raise RuntimeError('player %d has no military units to order' % me)
+        done, failed = 0, []
+        for uid in pick:
+            try:
+                self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
+                done += 1
+            except Exception as e:
+                failed.append('%d (%s)' % (uid, e))
+        lines = ['%s to tile (%d, %d): %d unit(s) ordered%s' % (order, int(x), int(y), done,
+                                                               '; failed: ' + ', '.join(failed[:5]) if failed else '')]
+        if done and getattr(self, '_follow_auto', True):
+            # what was just sent is where the action is: the camera follows these units (camera --follow off)
+            self._set_follow(me, pick)
+            lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
+        return {'ordered': done, 'failed': failed, 'lines': lines}
+
+    # -- the camera: where the user watching the viewer looks -------------------------------------------
+    def op_camera(self, x=None, y=None, unit=None, who=None, follow=None, jump=False):
+        """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
+        seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
+        the agent needs no picture for it. Through the script functions move_camera / jump_camera /
+        center_camera_on, which change only the view."""
+        g = self._game()
+        me = self._me(g) if who is None else int(who)
+        lines = []
+        if follow is not None:
+            f = str(follow).strip().lower()
+            if f in ('off', 'none', 'stop'):
+                self._follow = None
+                self._follow_auto = False
+                lines.append('camera follow off (army orders no longer start it; "camera --follow army" again)')
+            else:
+                self._follow_auto = True
+                if f in ('army', 'military', 'on'):
+                    ids = [u['id'] for u in self._units_of(g, me) if u['military']]
+                else:
+                    ids = [int(i) for i in f.replace(',', ' ').split()]
+                if not ids:
+                    raise RuntimeError('nothing to follow: player %d has no such units' % me)
+                self._set_follow(me, ids)
+                lines.append('the camera follows %d unit(s) every %g s' % (len(ids), FOLLOW_S))
+        if (unit is not None or x is not None) and follow is None and getattr(self, '_follow', None):
+            # looking somewhere on purpose: the follow pauses until the next army order (or --follow)
+            self._follow = None
+            lines.append('camera follow paused (the next army order, or --follow army, starts it again)')
+        if unit is not None:
+            self.op_eval('center_camera_on(%d, %d)' % (me, int(unit)))
+            lines.append('camera on unit %d of player %d' % (int(unit), me))
+        elif x is not None and y is not None:
+            self.op_eval('%s(%d, %d)' % ('jump_camera' if jump else 'move_camera', int(x), int(y)))
+            lines.append('camera %s to tile (%d, %d)' % ('jumped' if jump else 'moving', int(x), int(y)))
+        if not lines:
+            raise ValueError('camera wants x and y, --unit, or --follow army|off|ids')
+        return {'lines': lines}
+
+    def _set_follow(self, who, ids):
+        import threading
+        self._follow = {'who': who, 'ids': list(ids), 'last': None}
+        t = getattr(self, '_follow_thread', None)
+        if not t or not t.is_alive():
+            self._follow_thread = threading.Thread(target=self._follow_loop, name='camera-follow', daemon=True)
+            self._follow_thread.start()
+
+    def _follow_loop(self):
+        while not getattr(self, 'exiting', False):
+            time.sleep(FOLLOW_S)
+            f = getattr(self, '_follow', None)
+            g = self.game
+            if not f or not g or not g.alive() or not g.rpc:
+                continue
+            try:
+                if not g.rpc.status().get('playing'):
+                    continue
+                us = [u for u in self._units_of(g, f['who']) if u['id'] in set(f['ids'])]
+                if not us:
+                    self._follow = None             # all gone (dead, or a new match): stop following
+                    continue
+                cx = sum(u['x'] for u in us) / len(us)
+                cy = sum(u['y'] for u in us) / len(us)
+                last = f['last']
+                if last and abs(cx - last[0]) < FOLLOW_MIN_TILES and abs(cy - last[1]) < FOLLOW_MIN_TILES:
+                    continue
+                self.op_eval('move_camera(%d, %d)' % (int(cx), int(cy)))
+                f['last'] = (cx, cy)
+            except Exception:
+                continue
+
+    def op_state(self):
+        """The match in game terms: time, pause, and each player's age, treasury and income, read from the
+        leader records the Atlas documents (players.html#leaders, #encoded)."""
+        g = self._game()
+        st = g.rpc.status()
+        frame = st.get('frame', 0)
+        secs = max(frame, 0) // 15
+        players = self.players(g) if st.get('playing') else []
+        state = {'frame': frame, 'game_time': '%d:%02d' % (secs // 60, secs % 60), 'playing': bool(st.get('playing')),
+                 'paused': st.get('paused'), 'mp': st.get('mp'), 'modal': st.get('modal'), 'players': players}
+        lines = ['frame %d (game time %s)  %s%s' % (frame, state['game_time'],
+                                                    ('PAUSED' if st.get('paused') else 'playing') if st.get('playing')
+                                                    else 'menu / not in a match',
+                                                    '  a modal window is open' if st.get('modal') else '')]
+        if st.get('playing'):
+            ui = self._ui(g)
+            state['interface'] = {k: ui.get(k) for k in ('mode', 'selected', 'camera')}
+            if 'error' not in ui:
+                lines.append('interface: %s, %d selected, camera at %s ("panel" lists the command buttons)' % (
+                    MODES.get(ui['mode'], 'mode %s' % ui['mode']), ui['selected'], ui['camera']))
+        for p in players:
+            who = ', '.join(x for x in (p['name'], p['nation'], 'human' if p['human'] else 'computer',
+                                        'you' if p['you'] else '', 'DEFEATED' if p['defeated'] else '') if x)
+            lines.append('player %d  %s' % (p['player'], who))
+            lines.append('   %s Age, %d %s, %d military unit%s; techs %s' % (
+                p['age'], p['cities'], 'city' if p['cities'] == 1 else 'cities', p['military'],
+                '' if p['military'] == 1 else 's', ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
+            lines.append('   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
+                                          for k, v in p['treasury'].items()))
+        try:
+            import ctw
+            camp = ctw.summary(g)
+        except Exception:
+            camp = None
+        if camp:
+            state['ctw'] = camp
+            lines += ctw.summary_lines(camp)
+        return {'state': state, 'lines': lines}
+
+    # -- the players, as the viewer's roster and state show them ------------------------------------
+    def players(self, g, shared=False):
+        """Every player in the match: name, nation, human, agent or computer, age, score, treasury and income, cities,
+        military units and the four Library lines, read from the leader records (Atlas players.html#leaders,
+        #encoded) and the setup's player slots (#names). Per-run facts (the military unit types, nation
+        names, player names) are read once and kept. shared: only what the game shows every player
+        (shared_view), for a multiplayer game."""
+        rows = self._players(g)
+        return shared_view(rows) if shared else rows
+
+    def _players(self, g):
+        u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
+        s32 = lambda x: x - (1 << 32) if x & 0x80000000 else x  # noqa: E731
+        live = lambda v: v - 0x400000 + g.base          # noqa: E731
+        cache = getattr(self, '_roster', None)
+        if not cache or cache['key'] != (g.pid, str(g.run)):
+            cache = self._roster = {'key': (g.pid, str(g.run)), 'military': None, 'nations': None, 'names': {}}
+        if cache['military'] is None:
+            cache['military'] = self._military_types(g)
+        if cache['nations'] is None:
+            cache['nations'] = self._nation_names()
+        mil = cache['military']
+        ctx = g.ctx()
+        try:
+            from paths import evaluate, read_number
+            slots = g.read(evaluate(ctx, GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
+            me = read_number(ctx, 'MiscAccess::console.play')
+        except Exception:
+            slots, me = None, None
+        out = []
+        for who in range(8):
+            lead = live(LEADERS_VA + who * LEADER_BYTES)
+            try:
+                head = g.read(lead, LEAD_CITIES + 4)
+                flags = u32(head, LEAD_FLAGS)
+                if not flags & 1:
+                    continue
+                blk = u32(g.read(lead + LEADER_BLOCK, 4), 0)
+                raw = g.read(blk, 0xF8) if blk else None
+            except MemoryError:
+                continue
+            if not raw:
+                continue
+            age = u32(raw, 0xDC) ^ AGE_KEY
+            if age > 7:
+                continue
+            treasury = {RES[r]: s32(u32(raw, 4 * r) ^ TREASURY_KEY) for r in range(6)}
+            rate = {RES[r]: round(s32(u32(raw, 0x64 + 4 * r) ^ RATE_KEY) / 16) for r in range(6)}
+            techs = {TECH_LINES[i]: s32(u32(raw, TECH_OFF + 4 * i) ^ TECH_KEY) for i in range(4)}
+            military = None
+            if mil:
+                try:
+                    counts = struct.unpack('<%dH' % MIL_TYPES, g.read(lead + LEAD_COUNTS, 2 * MIL_TYPES))
+                    military = sum(c for c, m in zip(counts, mil) if m)
+                except MemoryError:
+                    military = None
+            tribe = u32(head, LEAD_TRIBE)
+            nations = cache['nations'] or []
+            # leader record 0 is the game's (and the scripts') player 1: population(1) = its population
+            out.append({'player': who + 1, 'leader': who, 'name': self._player_name(g, ctx, slots, who, cache),
+                        'nation': nations[tribe] if 0 <= tribe < len(nations) else None,
+                        'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
+                        'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
+                        'treasury': treasury, 'rate': rate,
+                        'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs})
+        return out
+
+    def _military_types(self, g):
+        """For each of the 0x160 unit types num_military_units walks: True when it counts as military."""
+        live = lambda v: v - 0x400000 + g.base          # noqa: E731
+        try:
+            table = struct.unpack('<I', g.read(live(UNITTYPES_REF), 4))[0]
+            lst = struct.unpack('<I', g.read(table + 0x10, 4))[0]
+            ptrs = struct.unpack('<%dI' % MIL_TYPES, g.read(lst + 4 * MIL_FIRST, 4 * MIL_TYPES))
+            mask = []
+            for p in ptrs:
+                mask.append(bool(p) and struct.unpack('<i', g.read(p + 0x14, 4))[0] != CAT_CIVIL)
+            return mask
+        except Exception:
+            return None                 # the types are not loaded yet: tried again on the next read
+
+    @staticmethod
+    def _nation_names():
+        """Nation names by tribe index: the PLAYER#_TRIBE list the game writes into autostart.ini."""
+        try:
+            from common import USER_DIR
+            from settings import get_ini
+            v = get_ini((USER_DIR / 'autostart.ini').read_bytes(), 'OPTIONS', 'PLAYER#_TRIBE')
+            return [x.strip() for x in v.split(',')] if v else []
+        except Exception:
+            return []
+
+    @staticmethod
+    def _player_name(g, ctx, slots, who, cache):
+        """The name of leader who: the setup slot whose who byte names it (as LeaderData::get_name finds it)."""
+        if who in cache['names']:
+            return cache['names'][who]
+        if not slots:
+            return None
+        from paths import string_text
+        from paths import evaluate
+        for n in range(8):
+            o = n * PLAYER_BYTES
+            flags = struct.unpack_from('<H', slots, o + PLAYER_FLAGS)[0]
+            if flags & 1 and not flags & 0x50 and slots[o + PLAYER_WHO] == who:
+                try:
+                    name = string_text(ctx, evaluate(ctx, GAME_PLAYERS).addr + o + PLAYER_NAME, 60) or None
+                except Exception:
+                    return None
+                if name:
+                    cache['names'][who] = name
+                return name
+        return None
+
+    def _row(self, g, command):
+        table = self._keymap(g)
+        name = command.upper()
+        if not name.startswith('OPTION_'):
+            name = 'OPTION_' + name
+        row = table.get(name) or table.get(command.upper())
+        if row is None:
+            near = self._near_rows(table, command)
+            self._tl.quiet = True               # a name lookup, not input: not shown as a failed action
+            raise ValueError('no key-map row %s%s; "keys WORD" lists the rows without pressing anything' % (
+                name, ' (did you mean %s?)' % ', '.join(near) if near else ''))
+        return row
+
+    @staticmethod
+    def _near_rows(table, word):
+        import difflib
+        w = word.upper().removeprefix('OPTION_')
+        hits = [n for n, r in table.items() if w in n or w in r['display'].upper()]
+        return (hits or difflib.get_close_matches('OPTION_' + w, list(table), n=5))[:6]
+
+    def hotkey_for(self, command):
+        """(key name, modifiers, row) of a game command from the live key map (Atlas hotkeys.html#tables)."""
+        g = self._game()
+        row = self._row(g, command)
+        vkc = row['key'] & 0xFFFF
+        if not vkc:
+            self._tl.quiet = True
+            raise ValueError('%s has no key%s' % (row['name'], ' (it is on mouse button %d)' % row['mouse']
+                                                  if row['mouse'] else ''))
+        key = row['key']
+        return '0x%02X' % vkc, {'shift': bool(key & 0x10000), 'ctrl': bool(key & 0x20000),
+                                'alt': bool(key & 0x40000)}, row
+
+    def _keymap(self, g):
+        """{row name: row} from the live key map: key and mouse button (a dependent row's parent key added),
+        mode, option, selection condition, the name the hotkey screen shows."""
+        cache = getattr(self, '_keymap_cache', None)
+        if cache and cache[0] == g.pid:
+            return cache[1]
+        from paths import string_text
+        live = lambda v: v - 0x400000 + g.base          # noqa: E731
+        u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
+        s32 = lambda b, o: struct.unpack_from('<i', b, o)[0]   # noqa: E731
+        kmap = u32(g.read(live(KEY_MAP_REF), 4), 0)
+        names = live(KEYMAP_STRINGS)            # String[461] in place (MSVC mangles a static array as a pointer)
+        ssize = self.types().cls('String').size
+        rows = g.read(kmap + 4, KEYMAP_ROWS * KEYMAP_ENTRY)
+        ctx = g.ctx()
+        table = {}
+        entries = []
+        for i in range(KEYMAP_ROWS):
+            e = KEYMAP_ENTRY * i
+            entries.append({'key': u32(rows, e), 'mouse': u32(rows, e + 4), 'mode': s32(rows, e + 8),
+                            'option': s32(rows, e + 0xC), 'param': s32(rows, e + 0x10),
+                            'needs': s32(rows, e + 0x14), 'dep': s32(rows, e + 0x40), 'display_at': kmap + 4 + e + 0x18})
+        for i, r in enumerate(entries):
+            if 0 <= r['dep'] < KEYMAP_ROWS:             # a dependent row: the parent's key plus its own modifiers
+                p = entries[r['dep']]
+                r['key'], r['mouse'] = (p['key'] & 0xFFFF) | (r['key'] & 0x70000), p['mouse']
+            try:
+                nm = string_text(ctx, names + i * ssize)
+            except Exception:
+                nm = ''
+            try:
+                r['display'] = string_text(ctx, r.pop('display_at'))
+            except Exception:
+                r['display'] = ''
+            if nm:
+                r['name'] = nm.upper()
+                table[r['name']] = r
+        # cache only a filled map: read before the game builds it, every key is 0, and a cached empty map
+        # made every row "has no key" for the rest of the run (seen after viewer restarts)
+        if any(r['key'] or r['mouse'] for r in table.values()):
+            self._keymap_cache = (g.pid, table)
+        return table
+
+    def op_keys(self, word=None, mode=None, max=40):
+        """The game's hotkey rows (name, key, the menu it works in, what must be selected), without pressing
+        anything. word: part of a row name or of the name the hotkey screen shows (farm, idle, wonder)."""
+        g = self._game()
+        table = self._keymap(g)
+        want = {'normal': 0, 'build': 1, 'script': 4}.get(mode, mode)
+        rows = [r for r in table.values()
+                if (not word or word.upper() in r['name'] or word.upper() in r['display'].upper())
+                and (want is None or r['mode'] == int(want))]
+        lines = ['%d hotkey rows%s%s' % (len(rows), ' match %r' % word if word else '',
+                                         ' in mode %s' % mode if mode is not None else '')]
+        for r in rows[:int(max)]:
+            lines.append('  %-30s %-12s %-12s %s%s' % (
+                r['name'], key_text(r['key'], r['mouse']), MODES.get(r['mode'], 'mode %d' % r['mode']),
+                r['display'], self._needs_text(g, r['needs'])))
+        if len(rows) > int(max):
+            lines.append('  (+%d more; narrow the word or raise --max)' % (len(rows) - int(max)))
+        if rows and any(r['mode'] == 1 for r in rows[:int(max)]):
+            lines.append('build-menu rows work only while the build menu is open (select a Citizen, then '
+                         'OPTION_BUILD, key B, or its button); pressed in normal play the same key means something else')
+        return {'rows': [dict(r) for r in rows[:int(max)]], 'lines': lines}
+
+    def _needs_text(self, g, needs):
+        if needs in CONDITIONS:
+            return ('  [needs %s]' % CONDITIONS[needs]) if CONDITIONS[needs] else ''
+        if needs >= 0:
+            return '  [needs a %s selected]' % (self.type_name(g, needs) or 'type 0x%X' % needs)
+        return '  [condition %d]' % needs
+
+    def type_name(self, g, index, shown=True):
+        """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one."""
+        cache = getattr(self, '_type_names', None)
+        if not cache or cache[0] != g.pid:
+            cache = self._type_names = (g.pid, {})
+        if index in cache[1]:
+            return cache[1][index]
+        from paths import string_text
+        name = None
+        try:
+            t = 0
+            for table in TYPE_TABLES:
+                length, _size, _inc, lst = struct.unpack_from('<iihxxI', g.read(table - 0x400000 + g.base + 4, 0x10))
+                if lst and 0 <= index < length:
+                    t = struct.unpack('<I', g.read(lst + 4 * index, 4))[0]
+                    if t:
+                        break
+            if t:
+                ctx = g.ctx()
+                name = (string_text(ctx, t + TYPE_SHOWN) if shown else '') or string_text(ctx, t + TYPE_NAME) or None
+        except Exception:
+            name = None
+        cache[1][index] = name
+        return name
+
+    # -- what the interface shows -------------------------------------------------------------------
+    def _ui(self, g):
+        """The interface state input can change: its mode, the local selection, the camera."""
+        from paths import evaluate, read_number
+        ctx = g.ctx()
+        out = {}
+        try:
+            out['mode'] = read_number(ctx, 'MiscAccess::options.mode')
+            play = read_number(ctx, 'MiscAccess::console.play')
+            sel = 'select_groups.select_list.list[%d]' % play
+            n = read_number(ctx, sel + '.num')
+            out['selected'] = n
+            out['who'] = read_number(ctx, sel + '.who')
+            ids = []
+            if 0 < n <= 128:
+                ids = list(struct.unpack('<%dh' % n, g.read(evaluate(ctx, sel + '.list').addr, 2 * n)))
+            out['ids'] = ids
+            spot = read_number(ctx, 'MiscAccess::options.selecting_spot')
+            out['placing'] = read_number(ctx, 'MiscAccess::options.opt.object') if spot else None
+            out['camera'] = (round(read_number(ctx, 'MiscAccess::camera.loc_x')),
+                             round(read_number(ctx, 'MiscAccess::camera.loc_y')))
+        except Exception as e:
+            out['error'] = str(e)
+        return out
+
+    @staticmethod
+    def ui_changes(op, args, before, after):
+        """Sentences on what an input changed in the interface, and whether it seems to have done nothing."""
+        if 'error' in before or 'error' in after or not before or not after:
+            return [], None
+        said = []
+        if before.get('mode') != after.get('mode'):
+            said.append('interface: %s -> %s' % (MODES.get(before['mode'], before['mode']),
+                                                 MODES.get(after['mode'], after['mode'])))
+        if before.get('placing') != after.get('placing'):
+            said.append('placing: %s' % ('%s - click the map where it goes (right click or Esc cancels)'
+                                         % after.get('placing_name', 'type %s' % after['placing'])
+                                         if after.get('placing') else 'no longer placing a building'))
+        if before.get('selected') != after.get('selected') or before.get('ids') != after.get('ids'):
+            said.append('selection: %d -> %d object(s)' % (before['selected'], after['selected']))
+        cb, ca = before.get('camera'), after.get('camera')
+        moved = cb and ca and (abs(cb[0] - ca[0]) > 1 or abs(cb[1] - ca[1]) > 1)
+        if moved:
+            said.append('THE CAMERA MOVED by (%d, %d): positions taken from an earlier picture are off now; '
+                        'look again before clicking' % (ca[0] - cb[0], ca[1] - cb[1]))
+        nothing = None
+        if not said and op in ('click', 'drag') and (args or {}).get('button', 'left') == 'left':
+            if after.get('placing'):
+                # placement goes on after a valid spot while Shift is held, and after an invalid one always
+                nothing = ('still placing %s: with Shift held a valid spot gets a foundation and placement goes on; '
+                           'an invalid one says why in the tooltip (look to tell which)' % (
+                               after.get('placing_name') or 'a building'))
+            else:
+                nothing = ('no change seen: the selection, the interface mode and the camera are as before (the '
+                           'click may have hit nothing; a button that opens nothing new also looks like this)')
+        return said, nothing
+

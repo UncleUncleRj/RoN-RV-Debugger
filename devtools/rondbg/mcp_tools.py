@@ -1,0 +1,342 @@
+"""The rondbg MCP tool table: one entry per tool, mapped to a daemon op (see mcp_server.py).
+
+Each entry: name, description (for the agent), inputSchema (JSON Schema object), op (daemon op name),
+timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
+window (they act on the daemon or the user's screen, not on the game the agent is driving).
+"""
+
+DEFAULT_TIMEOUT = 60
+
+
+def _schema(props=None, required=()):
+    return {'type': 'object', 'properties': props or {}, 'required': list(required), 'additionalProperties': False}
+
+
+def _s(desc, **kw):
+    return dict(kw, type='string', description=desc)
+
+
+def _i(desc, **kw):
+    return dict(kw, type='integer', description=desc)
+
+
+def _n(desc, **kw):
+    return dict(kw, type='number', description=desc)
+
+
+def _b(desc, **kw):
+    return dict(kw, type='boolean', description=desc)
+
+
+def _strs(desc):
+    return {'type': 'array', 'items': {'type': 'string'}, 'description': desc}
+
+
+XY = 'Game client pixels, as in the screenshot (0,0 = top left).'
+INPUT = ' Input goes to the game window only; refused in multiplayer.'
+BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
+WRITE = _b('Must be true: confirms you mean to change game memory.')
+MAX = _i('Most lines to return.', default=20)
+
+
+def _start_timeout(a):
+    return int(a.get('deadline', 30)) * 8 + 180
+
+
+TOOLS = [
+    # -- lifecycle -------------------------------------------------------------------------------
+    {'name': 'status', 'op': 'status', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Daemon and game state: running or not, pid, exe variant, run folder, game frame.',
+     'inputSchema': _schema()},
+    {'name': 'start', 'op': 'start', 'timeout': _start_timeout,
+     'description': 'Start the stock game with test settings (headless and drawing by default; settings files '
+                    'backed up and restored by stop). autostart=true goes straight into a match. Returns when '
+                    'the game window is up or the start fails. Then call screenshot to see it.',
+     'inputSchema': _schema({
+         'autostart': _b('autostart.ini USEAUTOSTART=1: start a match directly, no menus.', default=False),
+         'solo': _b('A match with no opponent, the player alone on the map (numberofplayers=0; implies '
+                    'autostart).', default=False),
+         'set': _strs('Autostart option overrides, each "KEY=VALUE" (option names in the game\'s language).'),
+         'switches': _strs('Command-line words for the game, e.g. "-automation" (removes blocking pop-ups).'),
+         'steam': _b('Let SteamAPI_Init run (default: Steam kept out).', default=False),
+         'online': _b('Online multiplayer, sight only: Steam on, starts at the main menu; afterwards only '
+                      'look, panel, modal, keys and input work (everything else is refused). Join only a game '
+                      'the user names.', default=False),
+         'loud': _b('No quiet settings: own window mode, sound, focus. Avoid unless asked.', default=False),
+         'logs': _b('rise.ini AllowLogs=1 and copy Logs\\ into the run folder.', default=False),
+         'reveal': _b('rise2.ini StartReveal=1 (whole map visible).', default=False),
+         'deadline': _i('Seconds before a windowless, idle start counts as a hang.', default=30),
+         'trace': _strs('Functions to trace from the first instruction (names from the symbols).'),
+         'n': _i('Calls to record per trace function.', default=20),
+         'unpause': _b('Once the match plays, unpause it if it starts paused.', default=False),
+         'loads': _b('Log every library load attempt from the first instruction.', default=False),
+         'headless': _b('Hidden (cloaked) window that still draws. false = a normal quiet window.', default=True),
+         'draw': _b('false = headless without drawing (speed measurements; screenshots stay blank).',
+                    default=True),
+         'size': _s('Window and picture size, WxH.', default='1920x1080'),
+         'activation': _s('How the game is kept active while hidden.', enum=['pointer', 'patch'],
+                          default='pointer'),
+     })},
+    {'name': 'stop', 'op': 'stop', 'timeout': 90,
+     'description': 'Stop the game and restore the settings files.',
+     'inputSchema': _schema()},
+    {'name': 'restart', 'op': 'restart', 'timeout': 640,
+     'description': "Stop the game and start the same match again from the beginning: the last start's settings "
+                    'with every setup option and nation pinned to what the running match drew, and the map seed '
+                    'compared afterwards.',
+     'inputSchema': _schema()},
+    {'name': 'ctw', 'op': 'ctw', 'timeout': 400,
+     'description': 'Close any running game and start a new Conquer the World campaign (The Entire World) through '
+                    "the game's menus, up to the strategic map; each screen is checked. state then shows the "
+                    "campaign (round, age, territories, every nation's stance). The viewer's Start a New CtW Game "
+                    'button does the same as the Americans.',
+     'inputSchema': _schema({'nation': _s('The nation to play: a row the nation list shows without scrolling '
+                                          '(Americans to Germans).', default='Americans')})},
+    {'name': 'units', 'op': 'units', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
+                    'positions, ids and how many are hurt. enemies=true adds every other player, seen or not '
+                    '(knowledge a player would not have).',
+     'inputSchema': _schema({'who': _i('Player number (default yours).'),
+                             'enemies': _b('Every other player too.', default=False)})},
+    {'name': 'army', 'op': 'army', 'timeout': 90,
+     'description': 'Order units through the script functions of the game instead of clicks: move, attack-to, '
+                    'patrol or explore to tile (x, y) as units prints them. Default: all your military units. '
+                    'Marks the run altered.',
+     'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
+                                         enum=['move', 'attack-to', 'patrol', 'explore']),
+                             'x': _i('Tile x.'), 'y': _i('Tile y.'),
+                             'ids': _s('Unit ids, space-separated (default all your military units).')},
+                            required=['order', 'x', 'y'])},
+    {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
+                    'its controls with their text and click points, no picture. press clicks one by its number, '
+                    'name or text.',
+     'inputSchema': _schema({'press': _s('A control to click: its number in the list, or its name or text.'),
+                             'all': _b('List every visible control, not only buttons and text.', default=False)})},
+    {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
+                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). army orders start '
+                    'following the units they send. No picture needed.',
+     'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'), 'unit': _i('Centre on this unit id.'),
+                             'follow': _s('army (your military units), off, or space-separated unit ids.'),
+                             'jump': _b('Jump instead of panning.', default=False)})},
+    {'name': 'pause', 'op': 'pause', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Pause the match so no game time passes while you read and decide. Clicks, keys, the '
+                    'selection, menus and the camera still work while paused; orders are carried out after resume.',
+     'inputSchema': _schema()},
+    {'name': 'resume', 'op': 'resume', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Let a paused match run again.',
+     'inputSchema': _schema()},
+    {'name': 'step', 'op': 'step', 'timeout': lambda a: int(a.get('frames', 15)) / 15.0 + 90,
+     'description': 'Run a paused match for some game frames (15 = one second of game time), then pause it again.',
+     'inputSchema': _schema({'frames': _i('Game frames to run.', default=15)})},
+    {'name': 'inbox', 'op': 'inbox', 'timeout': lambda a: float(a.get('wait', 0)) + 30,
+     'description': "Messages the user wrote in the viewer's Talk to Agent box, and the End game / Restart game "
+                    "buttons they pressed. They also arrive at the end of any other tool's reply. wait blocks "
+                    'until one comes.',
+     'inputSchema': _schema({'wait': _n('Seconds to wait for a message.', default=0),
+                             'peek': _b('Leave the messages unread.', default=False)})},
+    {'name': 'reply', 'op': 'reply', 'timeout': DEFAULT_TIMEOUT,
+     'description': "Answer the user: the text appears in the viewer's feed (keep it short). Every message the "
+                    "user types has a number (MESSAGE FROM THE USER #12); until it is answered, replies end with "
+                    "'Please respond to message #12'.",
+     'inputSchema': _schema({'text': _s('What to tell the user.'),
+                             'to': _s('The message number(s) this answers, such as "12" or "12,14"; empty: every '
+                                      'message read so far.')}, ['text'])},
+    {'name': 'unpause', 'op': 'unpause', 'timeout': lambda a: float(a.get('timeout', 180)) + 30,
+     'description': 'Wait for the match to play, then unpause it if it started paused.',
+     'inputSchema': _schema({'timeout': _n('Seconds to wait for the match.', default=180)})},
+    {'name': 'wait', 'op': 'wait', 'timeout': lambda a: float(a.get('timeout', 60)) + 30,
+     'description': 'Wait until game frame N (frame), a running match (playing), or the main menu (menu). '
+                    'With none of them, waits for one pass of the game\'s message pump.',
+     'inputSchema': _schema({
+         'frame': _i('Game frame to reach (the sim runs 15 frames per second).'),
+         'playing': _b('Wait for a running match.'),
+         'menu': _b('Wait for the main menu.'),
+         'timeout': _n('Seconds to wait.', default=60),
+     })},
+    {'name': 'results', 'op': 'results', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Calls recorded by start\'s trace list (all, or one trace id).',
+     'inputSchema': _schema({'id': _s('Trace id (omit for all).')})},
+
+    # -- seeing the game ---------------------------------------------------------------------------
+    {'name': 'screenshot', 'op': 'screenshot', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Keep a picture: save the current frame as a PNG in the run folder (and show it). Only when '
+                    'the user wants it kept or for a report; to see the game, use look, which saves nothing.',
+     'inputSchema': _schema({'name': _s('File name for the PNG (optional).')})},
+    {'name': 'look', 'op': 'frame', 'timeout': 30,
+     'description': 'See the game now: a picture made after this call, nothing saved (it says so when only an '
+                    'older one could be had). Read state/panel/log/eval first and look only when the answer is visual. Coordinates for click/move/drag are pixels of the game\'s '
+                    'picture (1920x1080 by default; the text gives its size).',
+     'inputSchema': _schema({'zoom': _s('A part of the screen only: minimap, commands, selection, resources, '
+                                       'top, play (the map above the bottom panel), or "x,y,w,h" in picture '
+                                       'pixels. Small details (the minimap, numbers) are lost in the '
+                                       'scaled-down whole picture.'),
+                             'width': _i('Resize the picture (or the zoomed part) to this many pixels wide. '
+                                         'Tokens follow pixels: 1920 wide ~1,850, 960 ~690, 640 ~310. The text '
+                                         'says how to turn a point in it back into game pixels.'),
+                             'quality': _i('JPEG quality 1..100 (default 80 when width shrinks the picture).')})},
+    {'name': 'frame', 'op': 'frame', 'timeout': 30,
+     'description': 'Like look, with the JPEG size and quality chosen.',
+     'inputSchema': _schema({'max_width': _i('Widest image in pixels (scaled down to fit).', default=1280),
+                             'quality': _i('JPEG quality 1-100.', default=80)})},
+    {'name': 'view', 'op': 'view', 'timeout': 30,
+     'description': 'Open the live viewer page for the user in their browser; returns its URL.',
+     'inputSchema': _schema({'open': _b('Open the browser (false: only return the URL).', default=True)})},
+    {'name': 'state', 'op': 'state', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Game-terms summary: game frame and game time, paused or playing, a modal window, and per '
+                    'player (numbered as the game shows them) the name, nation, age, treasury and income of each '
+                    'resource, cities, military units and the four Library lines (techs 0-7).',
+     'inputSchema': _schema()},
+    {'name': 'panel', 'op': 'panel', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The command panel without a picture: the interface mode (normal play, build menu ...), what '
+                    'is selected, and each command button with the unit, building or technology it is for and '
+                    'whether it is dimmed.',
+     'inputSchema': _schema()},
+    {'name': 'keys', 'op': 'keys', 'timeout': DEFAULT_TIMEOUT,
+     'description': "List the game's hotkey rows (the names key's command takes, the key, the menu each works in, "
+                    'what must be selected) without pressing anything. Build-menu rows work only with the build '
+                    'menu open.',
+     'inputSchema': _schema({'word': _s('Part of a row name or its hotkey-screen name (farm, idle, wonder).'),
+                             'mode': _s("Only one menu's rows.", enum=['normal', 'build', 'script']),
+                             'max': _i('Most rows.', default=40)})},
+    {'name': 'input_test', 'op': 'input_test', 'timeout': 30,
+     'description': 'Check from inside the game that its cursor and key queries answer only the virtual input '
+                    '(the user\'s real mouse and keyboard never reach a headless game).',
+     'inputSchema': _schema()},
+
+    # -- input -------------------------------------------------------------------------------------
+    {'name': 'move', 'op': 'move', 'timeout': 30,
+     'description': 'Move the mouse to (x, y). ' + XY + INPUT,
+     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.')}, ['x', 'y'])},
+    {'name': 'click', 'op': 'click', 'timeout': 30,
+     'description': 'Click at (x, y). ' + XY + ' Left selects and presses buttons; right gives orders. The reply '
+                    'says what changed (selection, menu, camera) or that nothing did.' + INPUT,
+     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'button': BUTTON,
+                             'double': _b('Double-click.', default=False),
+                             'shift': _b('Hold Shift (places several buildings; adds to a selection).', default=False),
+                             'ctrl': _b('Hold Ctrl.', default=False)}, ['x', 'y'])},
+    {'name': 'drag', 'op': 'drag', 'timeout': 60,
+     'description': 'Press at (x1, y1), move in steps to (x2, y2), release (box-select, drag sliders). '
+                    + XY + INPUT,
+     'inputSchema': _schema({'x1': _i('Start X.'), 'y1': _i('Start Y.'), 'x2': _i('End X.'), 'y2': _i('End Y.'),
+                             'button': BUTTON, 'steps': _i('Intermediate mouse moves.', default=12),
+                             'shift': _b('Hold Shift.', default=False), 'ctrl': _b('Hold Ctrl.', default=False)},
+                            ['x1', 'y1', 'x2', 'y2'])},
+    {'name': 'wheel', 'op': 'wheel', 'timeout': 30,
+     'description': 'Turn the mouse wheel at (x, y); delta in notches, positive = wheel up.'
+                    + ' ' + XY + INPUT,
+     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'delta': _i('Wheel notches (+/-).')},
+                            ['x', 'y', 'delta'])},
+    {'name': 'key', 'op': 'key', 'timeout': lambda a: int(a.get('hold_ms', 0)) / 1000.0 + 30,
+     'description': 'Press a key (key: "a", "F5", "enter", "esc", "space", "left", a digit or "0x41") or the key bound to a game command '
+                    '(command, a row name from keys), with optional modifiers. Give key or command. A command '
+                    'key outside its menu is refused, not pressed. The reply says what changed (selection, menu, '
+                    'camera).' + INPUT,
+     'inputSchema': _schema({'key': _s('Key name.'), 'command': _s('Game command name (resolved to its key).'),
+                             'ctrl': _b('Hold Ctrl.', default=False), 'shift': _b('Hold Shift.', default=False),
+                             'alt': _b('Hold Alt.', default=False),
+                             'hold_ms': _i('Milliseconds to hold the key down.', default=0),
+                             'force': _b('Press anyway: a command key outside the menu it belongs to, or any key '
+                                         'while a window holds the input during a match (refused otherwise, '
+                                         'Esc excepted).',
+                                         default=False)}),
+     'one_of': ['key', 'command']},
+    {'name': 'type', 'op': 'type', 'timeout': 60,
+     'description': 'Type text into the focused game control (chat, name boxes): characters only, so capitals '
+                    'and punctuation come through and letters never act as hotkeys; a newline presses Enter.'
+                    + INPUT,
+     'inputSchema': _schema({'text': _s('Text to type.')}, ['text'])},
+
+    # -- console and scripts -----------------------------------------------------------------------
+    {'name': 'console', 'op': 'console', 'timeout': lambda a: float(a.get('timeout', 10)) + 30,
+     'description': 'Run a developer-console line and return its reply. Commands that change the game need '
+                    'allow_sim=true; refused in multiplayer.',
+     'inputSchema': _schema({'line': _s('Console line.'),
+                             'allow_sim': _b('Allow commands that change the game.', default=False),
+                             'timeout': _n('Seconds to wait for the reply.', default=10)}, ['line'])},
+    {'name': 'eval', 'op': 'eval', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Evaluate a script expression through the console (e.g. "get_game_time()"). Function names '
+                    'and argument counts are checked first. Expressions that change the game need allow_sim.',
+     'inputSchema': _schema({'expr': _s('Script expression.'),
+                             'allow_sim': _b('Allow expressions that change the game.', default=False)}, ['expr'])},
+    {'name': 'log', 'op': 'log', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Captured OutputDebugString lines (script errors, compiler output), or console replies.',
+     'inputSchema': _schema({'grep': _s('Regex filter.'), 'tail': _i('Last N lines.', default=20),
+                             'console': _b('Show console replies instead.', default=False)})},
+
+    # -- memory and symbols ------------------------------------------------------------------------
+    {'name': 'get', 'op': 'get', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Read a state path by rise.pdb names, e.g. "game.frame", "MiscAccess::console_win", '
+                    '"va:0x...:Type".',
+     'inputSchema': _schema({'path': _s('State path.'), 'max': MAX}, ['path'])},
+    {'name': 'dump', 'op': 'dump', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Same as get (an alias): an object path prints its members.',
+     'inputSchema': _schema({'path': _s('State path.'), 'max': MAX}, ['path'])},
+    {'name': 'members', 'op': 'members', 'timeout': 180,
+     'description': 'Class layout from rise.pdb (offsets, names, types). No game needed.',
+     'inputSchema': _schema({'cls': _s('Class name.'), 'max': _i('Most lines.', default=60)}, ['cls'])},
+    {'name': 'find_class', 'op': 'find_class', 'timeout': 180,
+     'description': 'Classes in rise.pdb whose name matches a regex. No game needed.',
+     'inputSchema': _schema({'rx': _s('Regex.'), 'max': _i('Most lines.', default=40)}, ['rx'])},
+    {'name': 'sym', 'op': 'sym', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'A symbol by name (address, signature) or a regex search of the map. No game needed.',
+     'inputSchema': _schema({'name': _s('Symbol name or regex.'), 'max': MAX}, ['name'])},
+    {'name': 'atlas', 'op': 'atlas', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Search the Engine Atlas (documentation of the engine) by section: page, anchor, heading, '
+                    'text and evidence level.',
+     'inputSchema': _schema({'query': _s('Search words or a symbol name.'), 'max': _i('Most hits.', default=5)},
+                            ['query'])},
+
+    # -- hooks -------------------------------------------------------------------------------------
+    {'name': 'trace', 'op': 'trace', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
+     'description': 'Log calls of a game function for a while (arguments, optionally return values).',
+     'inputSchema': _schema({'fn': _s('Function name or address.'), 'n': _i('Calls to record.', default=20),
+                             'seconds': _n('Seconds to listen.', default=10),
+                             'ret': _b('Also log the return value.', default=False),
+                             'args': _b('Log the arguments.', default=True)}, ['fn'])},
+    {'name': 'count', 'op': 'count', 'timeout': lambda a: float(a.get('seconds', 5)) + 60,
+     'description': 'Count calls of functions for a while.',
+     'inputSchema': _schema({'fns': _strs('Function names or addresses.'),
+                             'seconds': _n('Seconds to count.', default=5)}, ['fns'])},
+    {'name': 'watch', 'op': 'watch', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
+     'description': 'Log the code that writes (or reads and writes) a memory location given as a state path.',
+     'inputSchema': _schema({'path': _s('State path of the location.'),
+                             'kind': _s('Access to catch.', enum=['write', 'rw'], default='write'),
+                             'len': _i('Bytes watched.', enum=[1, 2, 4], default=4),
+                             'seconds': _n('Seconds to watch.', default=10),
+                             'n': _i('Hits to record.', default=20)}, ['path'])},
+    {'name': 'hooks', 'op': 'hooks', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'List active hooks (traces, counts, watches).',
+     'inputSchema': _schema()},
+    {'name': 'unhook', 'op': 'unhook', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Remove a hook by id, or all.',
+     'inputSchema': _schema({'id': _s('Hook id or "all".', default='all')})},
+
+    # -- writes ------------------------------------------------------------------------------------
+    {'name': 'set', 'op': 'set', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Write a number to a state path. Needs allow_write=true. Changes the game; refused in '
+                    'multiplayer.',
+     'inputSchema': _schema({'path': _s('State path.'), 'value': _s('Value (decimal or 0x hex).'),
+                             'allow_write': WRITE}, ['path', 'value', 'allow_write'])},
+    {'name': 'call', 'op': 'call', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'Call a game function on the main thread. Needs allow_write=true. Changes the game; refused '
+                    'in multiplayer.',
+     'inputSchema': _schema({'fn': _s('Function name or address.'), 'values': _strs('Arguments, in order.'),
+                             'allow_write': WRITE}, ['fn', 'allow_write'])},
+]
+
+BY_NAME = {t['name']: t for t in TOOLS}
+
+
+def timeout_for(tool, args):
+    t = tool.get('timeout', DEFAULT_TIMEOUT)
+    try:
+        return float(t(args)) if callable(t) else float(t)
+    except (TypeError, ValueError):
+        return float(DEFAULT_TIMEOUT)
+
+
+def listing():
+    """The tools/list entries (only the MCP fields)."""
+    return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['inputSchema']} for t in TOOLS]

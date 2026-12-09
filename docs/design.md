@@ -138,7 +138,9 @@ Anti-goals, which would make it a failure even if it works:
 
 **Where the engine lives** (owner, 2026-11-30): rondbg 2.5.0 is copied into this repository and
 converted here, and `devtools/rondbg` stays as it is. The alternatives were moving it here, or
-building from `devtools/rondbg`.
+building from `devtools/rondbg`. Later (owner, 2026-12-09) rondbg itself moved into this repository
+as well, unchanged, at `devtools/rondbg` with `devtools/unit-stress` and `devtools/game-mirror`; the
+engine still goes its own way (`engine/UPSTREAM.md`).
 
 **The host:** .NET 10 and WebView2 on a raw Win32 window, as SC4-DevTools does. It is chosen because
 it is proven, makes one self-contained exe, and is the owner's own pattern. The alternatives:
