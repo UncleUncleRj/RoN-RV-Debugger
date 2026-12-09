@@ -1952,7 +1952,7 @@ class PlayOps:
         return out
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
-                 queue=False, siege=False, button=None, on=False, off=False, city=None):
+                 queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
@@ -1968,7 +1968,7 @@ class PlayOps:
         insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
         world = self._order_world(g, me, insight)
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
-                'slot': slot, 'queue': queue, 'siege': siege}
+                'slot': slot, 'queue': queue, 'siege': siege, 'on': on, 'off': off, 'angle': angle}
         pre, stock0 = [], None
         if str(verb or '').strip().lower() == 'build' and city is not None and x is None and y is None:
             spot = self.op_sites(type, city=city, max=1)
@@ -1985,15 +1985,21 @@ class PlayOps:
             jobs = orders.plan(verb, me, args, world)
         t0 = time.time()
         before = {}
-        if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
-            before = {r['id']: r['queued'] for r in self._order_reads(g, me, jobs)}
-        elif jobs[0]['kind'] == 'unit' and jobs[0]['verb'] not in orders.NOT_READ_BACK:
+        # jobs with a 'read' are judged by that field (orders.state_outcome); 'noread' ones (the second command of a
+        # pair, a building's recall) by nothing; the rest by their order lists or queue counts
+        plain = [j for j in jobs if not j.get('read') and not j.get('noread')]
+        if plain and plain[0]['kind'] == 'building' and plain[0]['verb'] in ('train', 'research', 'unqueue'):
+            before = {r['id']: r['queued'] for r in self._order_reads(g, me, plain)}
+        elif plain and plain[0]['kind'] == 'unit' and plain[0]['verb'] not in orders.NOT_READ_BACK:
             # each unit's order list before: after the turn, a unit still on the same first order did not take it
             # (a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before)
             before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
-                      for r in self._order_reads(g, me, jobs)}
+                      for r in self._order_reads(g, me, plain)}
+        state0 = self._state_reads(world, jobs)
         tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
         lines, results = list(pre), []
+        for job in jobs:
+            lines += list(job.get('notes') or [])
         for job in jobs:
             end = time.time() + orders.RETRY_S
             while True:
@@ -2004,10 +2010,13 @@ class PlayOps:
             job['sent'] = res.get('sent') or []
             if not res.get('accepted'):
                 full = [c['target'] for c in job['checks'] if c['check'] == 'full']
-                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'],
+                obj = full[0] if full else job['object']
+                if obj is None and job.get('target'):
+                    obj = 'building %d' % job['target'][1]
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, obj,
                                      res)
                 if job.get('independent'):          # order use on several buildings: each on its own
-                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids']), why))
+                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids'] or [job['object']]), why))
                     continue
                 if not results:
                     raise RuntimeError(why)
@@ -2024,7 +2033,14 @@ class PlayOps:
             wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)
         else:
             self._settle(g)            # solo: the package runs in this pass's CommandManager::process_turn
-        outcome = orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before))
+        sent_plain = [j for j, _r in results if not j.get('read') and not j.get('noread')]
+        outs = []
+        if sent_plain:
+            outs.append(orders.outcome_line(sent_plain[0]['verb'], self._order_reads(g, me, sent_plain, before)))
+        outs += self._state_outcomes(world, [j for j, _r in results], state0)
+        if not outs:
+            outs.append('the engine: sent (%s is not read back)' % jobs[0]['verb'])
+        outcome = '; '.join(outs).replace('; the engine: ', '; ')
         if ': nothing' in outcome:
             # the package's verdict, so a live failure tells "sent and dropped by the game" from "never sent"
             outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
@@ -2055,6 +2071,30 @@ class PlayOps:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
+
+    @staticmethod
+    def _state_reads(world, jobs):
+        """{(read, id): value} for the jobs with a 'read' (orders.STATE_READS), by GameWorld.state (pure reads)."""
+        out = {}
+        for job in jobs:
+            name = job.get('read')
+            if name:
+                for oid in job['ids'] or [job['object']]:
+                    out[(name, oid)] = world.state(name, oid)
+        return out
+
+    @staticmethod
+    def _state_outcomes(world, jobs, before):
+        """One line per read kind, from the reads before and after (orders.state_outcome)."""
+        groups = {}
+        for job in jobs:
+            name = job.get('read')
+            if name:
+                g = groups.setdefault(name, {'want': job.get('want'), 'rows': []})
+                for oid in job['ids'] or [job['object']]:
+                    g['rows'].append({'id': oid, 'before': before.get((name, oid)), 'after': world.state(name, oid)})
+        import orders
+        return [orders.state_outcome(name, g['rows'], g['want']) for name, g in groups.items()]
 
     def _plan_use(self, g, me, args, world, button, on, off):
         """order use: the buttons `options` reads now for these ids, the one the name matches, and the jobs that press

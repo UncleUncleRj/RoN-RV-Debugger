@@ -2212,6 +2212,10 @@ function evPoll() {
 // package's 0x200 bytes this pass (else 'package_full': Python retries next pass).
 // Accepted when the package grew by the command (CommandPackage::size, a short): the issue_* functions return
 // nothing. Nothing here writes into the game but the issue function; the group buffer is our own.
+// The unit and building commands (docs/research/wire-units.md) add: no-group commands on a unit of yours (its
+// unqueue, come out); the click's own check before the command (validate_va: validate_spell / validate_disband on
+// the group, Console::verify_trade on the console); target checks (is_peace, is_map_unit, the garrison limit,
+// can_carry); and, for a unit group, the UNIT_AI_CONTROL clear a click sends first (orderAiClear).
 const orderFns = {};
 let orderGroup = null;
 function orderFn(addr, ret, args) {
@@ -2305,6 +2309,34 @@ function orderCheck(a, c, ptrs) {
     const n = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int'])(b, 0, 0);
     return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
   }
+  // the target checks the click makes (docs/research/wire-units.md, selection trap 2)
+  if (c.check === 'peace') {
+    // attack ground: Options::picked_spot 0x22 and GroupOut::issue_attack_ground refuse the ground of a player you
+    // are at peace with: LeaderData::is_peace(other) on your leader (0x00723391)
+    return orderFn(va(a.fn.is_peace), 'int', ['pointer', 'int'])(leader, c.other) !== 0 ? 'peace' : null;
+  }
+  if (c.check === 'map_unit') {
+    // follow: picked_spot 7 follows only what ObjectData::is_map_unit says (ECX = the target)
+    const p = orderObject(a, c.who, c.id);
+    if (p === null) return 'target_gone';
+    return orderFn(va(a.fn.is_map_unit), 'int', ['pointer'])(p) !== 0 ? null : 'not_map_unit';
+  }
+  if (c.check === 'garrison') {
+    // flee to: picked_spot 0xC wants a building with a garrison limit: vtable +0x178 (WallData::get_garrison_limit,
+    // only the named one) on its BuildData (vtable +0x3C)
+    const p = orderObject(a, a.who, c.id);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) return 'target_gone';
+    const fn = b.readPointer().add(0x178).readPointer();
+    if (!orderNamed(fn, a.garrison_fns)) return 'unchecked';
+    return orderFn(fn, 'int', ['pointer'])(b) !== 0 ? null : 'no_garrison';
+  }
+  if (c.check === 'carry_air') {
+    // transfer: picked_spot 0x23: the target alive and ObjectData::can_carry(DomainIndex 2, air)
+    const p = orderObject(a, c.who, c.id);
+    if (p === null) return 'target_gone';
+    return orderFn(va(a.fn.can_carry), 'int', ['pointer', 'int'])(p, 2) !== 0 ? null : 'no_carry';
+  }
   return 'unchecked';
 }
 
@@ -2347,6 +2379,20 @@ function orderSizeVerdict(a, n, grew) {
   return 'size_mismatch';
 }
 
+// Selection trap 1 (docs/research/wire-units.md): every Options::exec press and right-click on a unit selection first
+// sends issue_unitmask(UNIT_AI_CONTROL 0x40000, 1) when GameInfo::flags (gamec +0x20) & 0x10 and the owner's
+// leader_flags (leadersc + who * 0x6EEC, +0) & 8 (Options::exec 0x00718919..0x0071895C); Group::action_unitmask only
+// ever clears that bit. -> the clear's description when this unit group needs it, else null.
+function orderAiClear(a) {
+  const c = a.ai_clear;
+  if (!c || !a.group || a.kind !== 'unit') return null;
+  const game = va(c.gamec_ref).readPointer();
+  if (game.isNull() || !(game.add(c.flags_off).readU8() & c.flags_bit)) return null;
+  const leaders = va(c.leadersc_ref).readPointer();
+  if (leaders.isNull() || !(leaders.add(a.who * a.leader_bytes).readU8() & c.leader_bit)) return null;
+  return c;
+}
+
 function orderRun(a) {
   const out = {ok: false, frame: frame(), accepted: false, refused: null, sent: [], dropped: []};
   if (!(a.who >= 0 && a.who < 8)) throw new Error('no player to order for: ' + a.who);
@@ -2363,8 +2409,12 @@ function orderRun(a) {
   } else if (a.kind === 'leader') {
     first = va(a.leaders_va + a.who * a.leader_bytes);   // a Market trade: the command takes your LeaderData
   } else {
+    // no group: the command takes the object (a building's unqueue; a unit's unqueue or come out, whose receivers
+    // check only alive + uid, never the sender: so only your own live object of the job's kind is sent)
     first = orderObject(a, a.who, a.object);
-    if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }
+    const isUnit = a.object < a.building_first;
+    if (first === null || isUnit !== (a.kind === 'unit') ||
+        (isUnit && a.object >= va(a.unit_mark_va + 4 * a.who).readS32())) { out.refused = 'no_valid'; return out; }
     out.sent = [a.object];
     ptrs = [first];
   }
@@ -2377,8 +2427,10 @@ function orderRun(a) {
     }
   }
   const sizeAt = va(a.size_va);
-  const size0 = sizeAt.readS16();
-  const budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  let size0 = sizeAt.readS16();
+  const aiClear = orderAiClear(a);
+  let budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  if (aiClear) budget += aiClear.len + 2 + 3 + 2;   // the clear takes the whole group, the command then repeats it
   if (size0 + budget > a.package_max) { out.refused = 'package_full'; return out; }
   if (a.group) {
     if (orderGroup === null) { orderGroup = Memory.alloc(a.group_bytes); keep.push(orderGroup); }
@@ -2393,12 +2445,23 @@ function orderRun(a) {
     first = g;
   }
   if (a.validate_va) {
-    // a cast: the click's own check on our group first (Options::target_spell), 0 = valid
-    const vtypes = ['pointer'].concat(a.args.map(() => 'int'));
-    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [first].concat(a.args)) !== 0) {
-      out.refused = 'spell_invalid';
+    // the click's own check first, 0 = valid: a cast's GroupOut::validate_spell on our group (Options::target_spell)
+    // with the command's args; a disband's GroupOut::validate_disband on the group, no args (Options::do_disband);
+    // a trade route's Console::verify_trade(ox1, who1, ox2, who2) on the console (Console::execute_at_cursor)
+    const vargs = a.validate_args || a.args;
+    const self = a.validate_this === 'console' ? va(a.console_ref).readPointer() : first;
+    const vtypes = ['pointer'].concat(vargs.map(() => 'int'));
+    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [self].concat(vargs)) !== 0) {
+      out.refused = a.validate_refusal || 'spell_invalid';
       return out;
     }
+  }
+  if (aiClear) {
+    // selection trap 1: what Options::exec and Console::execute_at_cursor send before a unit selection's command
+    orderFn(va(aiClear.fn), 'void', ['pointer', 'pointer', 'int', 'int'])(cm, first, aiClear.mask, 1);
+    const s = sizeAt.readS16();
+    out.ai_clear = s - size0;
+    size0 = s;
   }
   const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
   orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));

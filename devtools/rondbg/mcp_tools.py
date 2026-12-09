@@ -227,7 +227,16 @@ TOOLS = [
                     'gather, build-and-gather, build, stand); gather (citizens, target = your farm, camp, mine..., or '
                     'x, y); build (citizens, type, x, y); repair (citizens, target = your building); train (buildings, '
                     'type, count); research (building, type = a tech); unqueue (one building, slot); rally '
-                    '(buildings, x, y); garrison (ids, target = your building); eject (buildings). ids as units '
+                    '(buildings, x, y); garrison (ids, target = your building); eject (buildings). '
+                    'Units: follow (target = a unit you see); explore-to, attack-ground, air-patrol (x, y); flee-to '
+                    '(target = your building that holds units); formation (type: line, refused, envelop, '
+                    'echelon-right, echelon-left, next, previous); rotate (angle in degrees, negative = left); '
+                    'about-face, advance; auto-explore, transport (on or off); come-out (units inside your '
+                    'buildings); disembark (ships, x, y); trade (caravans or merchant ships, target = a city or '
+                    'Market); air-strike (aircraft, target = an enemy); transfer (aircraft, target = your Airbase or '
+                    'carrier). Units or buildings: disband (cancels a construction; razes a finished building); '
+                    'cancel (a building: slot; a carrier: one queued aircraft; other units: stop casting); alarm; '
+                    'scramble; recall; repeat (on or off). Buildings: all-clear, back-to-work, clear-rally. ids as units '
                     'prints them; a target is an id of yours or PLAYER:ID; types by name. Refused in one line when a '
                     'player could not give it (not yours, a target not there or not seen with the shroud off, a blocked '
                     'site, too few resources, not available, already researching, queue or building full). attack on '
@@ -242,10 +251,12 @@ TOOLS = [
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'target': _s('The target object: an id of yours, or PLAYER:ID (e.g. 2:15).'),
                              'type': _s('A unit type (train), building type (build) or tech (research) name or '
-                                        'type index.'),
+                                        'type index; the formation (formation).'),
                              'count': _i('How many to train (1 to 20).', default=1),
                              'stance': _s('The stance (verb stance).'),
-                             'slot': _i('The queue position to cancel (verb unqueue), from 0.'),
+                             'slot': _i('The queue position to cancel (verbs unqueue, cancel), from 0.'),
+                             'angle': _n('rotate: degrees to turn, -180 to 180 (negative = left; the buttons turn '
+                                         '15).'),
                              'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
                                          default=False),
                              'siege': _b('attack: a siege attack on the target.', default=False),
@@ -253,8 +264,9 @@ TOOLS = [
                                         '(index or name).'),
                              'button': _s('use: the button, as options prints it (e.g. "upgrade Phalanx", '
                                           '"sell timber", "ability Forced March", "endless").'),
-                             'on': _b('use endless: turn the endless queue on.', default=False),
-                             'off': _b('use endless: turn the endless queue off.', default=False)},
+                             'on': _b('endless (use), auto-explore, transport, repeat: turn it on.', default=False),
+                             'off': _b('endless (use), auto-explore, transport, repeat: turn it off.',
+                                       default=False)},
                             required=['verb'])},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
