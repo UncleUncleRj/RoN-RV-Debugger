@@ -37,7 +37,9 @@ class ModeRuleTest(unittest.TestCase):
         # pure Wire: engine routes only, no mouse or keys during a match
         for op in ('move', 'click', 'drag', 'wheel', 'key', 'type'):
             self.row(op, ('refused', 'refused', 'run', 'run', 'run', 'run'))
-        self.row('modal', ('refused', 'refused', 'run', 'run', 'run', 'run'), {'press': 'OK'})
+        # modal --press runs everywhere: the engine presses a button on Wire and Hybrid (play.py _press); op_modal
+        # itself refuses a click on Wire during a match
+        self.row('modal', ('run',) * 6, {'press': 'OK'})
 
     def test_orders(self):
         for op in ('order', 'army'):
@@ -100,7 +102,6 @@ class ModeRuleTest(unittest.TestCase):
         self.assertTrue(refusal('army', 'lmh', 'engine').startswith('refused by Play-by-LMH'))
         for sight in ('insight', 'engine'):
             self.assertTrue(refusal('click', 'wire', sight).startswith('refused by Play-by-Wire'))
-            self.assertTrue(refusal('modal', 'wire', sight, args={'press': 'OK'}).startswith('refused by Play-by-Wire'))
         self.assertIn('Hybrid', refusal('key', 'wire', 'engine'))
         self.assertIn('not filtered yet', refusal('state', 'wire', 'insight', 'filtered'))
         self.assertIn('not classified yet', refusal('eval', 'hybrid', 'insight', 'limited'))

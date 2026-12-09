@@ -147,8 +147,8 @@ def mode_rule(op, args, play, sight):
     cells = MODE_TABLE.get(op)
     if op == 'army' and ((args or {}).get('who') is not None or str((args or {}).get('order', '')).lower() == 'explore'):
         cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
-    if op == 'modal' and (args or {}).get('press') not in (None, ''):
-        cells = _HANDS                          # modal --press clicks the button: a hand
+    # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (play.py _press); a control with
+    # no engine press is clicked, which op_modal itself refuses on Wire during a match
     i = MODE_CELLS.index((play, sight))
     if cells is None:
         return 'refused' if sight == 'insight' else 'run'
@@ -156,7 +156,8 @@ def mode_rule(op, args, play, sight):
 
 
 def by_hand(op, args, play, playing):
-    """True when op is the mouse or keys used on Hybrid during a match: the Agent actions log marks it "by hand"."""
+    """True when op is (or, for modal --press, may fall back to) the mouse or keys on Hybrid during a match: the
+    reason is kept, and the Agent actions log marks a mouse or key action "by hand" (an engine press is not)."""
     op = (op or '').replace('-', '_')
     if play != 'hybrid' or not playing:
         return False

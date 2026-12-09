@@ -88,6 +88,10 @@ AGENT_SYMBOLS = {
     'system_init': '?init@System@@QAEHPADPAUHINSTANCE__@@@Z',            # loads graphics + sound; load capture DLL first
     'on_activate_app': '?OnActivateApp@SysMessageHandler@@UAEXHK@Z',     # calls soundsys->on_focus(active)
     'game_type': '?game_type@@3W4GameIndex@@A',  # GameIndex: the mode Main::run_game_loop runs (gamekind.py)
+    # the on_left_click functions an engine press may call (agent.js Deferred calls): they never read the point
+    'button_click': '?on_left_click@Button@@UAEXHH@Z',
+    'checkbox_click': '?on_left_click@CheckBox@@UAEXHH@Z',
+    'dropbutton_click': '?on_left_click@DropButton@@UAEXHH@Z',
 }
 # Console reply lines live in ConsoleWin::text, a ConsLinkList (LinkListBase of LLNode<String>):
 # (class, member) pairs whose offsets the agent needs, read from rise.pdb at start-up.
