@@ -254,6 +254,17 @@ code, .path { font-family: var(--mono); }
   .sightmode .pm-name { display: none; }
 }
 
+/* Revived | switch: RoN: Revived at the next start (the person's alone), set apart by a rule as Sight is. The knob
+   right and the pill's own verdigris mean on; when the running game started with the other setting, a honey ring
+   says the change waits for the next start (the tooltip says so in words) */
+.rvmode { padding-left: 14px; border-left: 1px solid var(--rule); }
+.rvmode[hidden] { display: none; }
+.rvmode[data-on="1"] .pm-name { color: var(--verdigris); }
+.rvmode[data-on="1"] .pm-switch { background: var(--verdigris); }
+.rvmode[data-on="1"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
+.rvmode[data-pending] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
+.rvmode[data-pending] .pm-name { color: var(--honey); }
+
 /* the sound button: Mute / Unmute / Enable sound, with a three-bar meter while it plays */
 .btn-sound { background: transparent; padding: 0 11px; }
 .btn-sound[data-audio="muted"] { color: var(--vellum-2); }
@@ -1272,6 +1283,21 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
 .dlg-msg { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; color: var(--vellum-2); }
 .dlg-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
 .dlg-msg[data-kind="ok"] { color: var(--verdigris); }
+/* Enable / Disable RoN: Revived while a game runs: the sentence under the title, the goodbye only in a multiplayer
+   game; the buttons in the person's order (Apply & Restart, Apply & Wait, Cancel), a message above them */
+.rvdlg .dlg-body { padding: 14px 22px 16px; }
+.rvdlg .dlg-body[hidden] { display: none; }
+.rvdlg .dlg-body[hidden] + .dlg-foot { border-top: 0; }
+.rv-bye-l { display: block; margin: 0 0 6px; font: 700 14px/1.3 var(--ui); color: var(--vellum); }
+.rv-bye {
+  display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 220px; resize: vertical;
+  padding: 8px 10px; font: 15px/1.45 var(--ui); color: var(--vellum);
+  background: var(--well); border: 1px solid var(--rule); border-radius: 5px;
+}
+.rv-bye:focus { outline: 2px solid var(--verdigris); outline-offset: -1px; border-color: transparent; }
+.rvdlg .dlg-foot { flex-wrap: wrap; justify-content: flex-end; }
+.rvdlg .dlg-msg { flex: 1 0 100%; }
+.rvdlg .dlg-msg:empty { display: none; }
 
 /* Settings */
 .set-body { display: block; padding: 2px 22px 10px; }

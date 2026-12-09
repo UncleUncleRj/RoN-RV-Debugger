@@ -83,6 +83,11 @@
         <button type="button" class="pm-label" data-sight="engine" aria-pressed="true"
           title="Engine: in a match the agent may read everything the engine knows: the whole map and every player. For debugging and testing">Engine</button>
       </div>
+      <div class="playmode rvmode" id="revived" role="group" aria-label="RoN: Revived at the next start" data-on="1" hidden>
+        <span class="pm-name" aria-hidden="true">Revived</span>
+        <button type="button" class="pm-switch" id="rvSwitch" role="switch" aria-checked="true"
+          aria-label="RoN: Revived at the next start"><span class="pm-knob"></span></button>
+      </div>
       <div class="tools">
         <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
           <svg class="snd-ico" viewBox="0 0 16 16" aria-hidden="true">
@@ -543,6 +548,29 @@
       <p class="dlg-msg" id="ctwMsg" aria-live="polite"></p>
       <button type="button" class="btn btn-quiet" id="ctwCancel">Cancel</button>
       <button type="submit" class="btn btn-go" id="ctwStart">Start campaign</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="dlg dlg-small rvdlg" id="rvDlg" aria-labelledby="rvTitle" aria-describedby="rvSub">
+  <form class="dlg-form" id="rvForm" method="dialog" novalidate>
+    <header class="dlg-head">
+      <h2 class="dlg-title" id="rvTitle">Disable RoN: Revived</h2>
+      <p class="dlg-sub" id="rvSub">The game must be restarted for changes to be applied.</p>
+    </header>
+    <div class="dlg-body" id="rvByeRow" hidden>
+      <label class="rv-bye-l" for="rvBye">Goodbye to the other players</label>
+      <textarea class="rv-bye" id="rvBye" rows="4" spellcheck="true"></textarea>
+      <p class="dlg-note">Apply &amp; Restart says this to everyone in the chat, then closes the game. Leave it
+        empty to close without a word.</p>
+    </div>
+    <footer class="dlg-foot">
+      <p class="dlg-msg" id="rvMsg" aria-live="polite"></p>
+      <button type="submit" class="btn btn-go" id="rvRestart"
+        title="Save the change, close the game and start it again">Apply &amp; Restart</button>
+      <button type="button" class="btn btn-quiet" id="rvWait"
+        title="Save the change now; the game keeps running until you end or restart it">Apply &amp; Wait</button>
+      <button type="button" class="btn btn-quiet" id="rvCancel">Cancel</button>
     </footer>
   </form>
 </dialog>
