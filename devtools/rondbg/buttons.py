@@ -24,7 +24,9 @@ GET_SPELLCASTER = 0x0070CA10        # GroupData::get_spellcaster(type): a member
 GET_VALID_SPELLCASTER = 0x0070C770  # GroupData::get_valid_spellcaster(type): also SpellTypeData::is_castable
 CALC_MARKET_PRICES = 0x006DC2A0     # LeaderData::calc_market_prices(good, int *buy, int *sell): writes only its outs
 
-QUEUE_CODES = {47, 48, 50, 162, 166}          # TRAIN, RESEARCH, UPGRADE, GOVERN, QUEUE: GroupOut::issue_queue_up
+QUEUE_CODES = {47, 48, 50, 162}               # TRAIN, RESEARCH, UPGRADE, GOVERN: GroupOut::issue_queue_up. Not 166
+                                              # QUEUE: Options::exec sends a cancel for it (index table 0x0071BF3C,
+                                              # entry 47 at 0x0071B71E: unqueue or stop spell), order cancel
 SPELL = 4
 BUY_CODES = {57, 58, 59}
 SELL_CODES = {60, 61, 62}
@@ -36,10 +38,28 @@ CRAFT_FIRST, CRAFT_LAST = 0x275, 0x2AB
 VERB_OF = {3: 'repair', 6: 'guard', 8: 'patrol', 9: 'move', 10: 'attack', 17: 'stance', 25: 'halt',
            26: 'garrison', 31: 'eject', 51: 'rally', 0: 'build', 1: 'build', 2: 'build'}
 
+# buttons `use` presses through an order verb (docs/research/wire-units.md, the census): the verb plans the bytes
+# Options::exec (or the picked_spot that follows) would send; a verb that aims takes target or x, y as order does
+PRESS = {7: 'follow', 11: 'explore-to', 12: 'flee-to', 14: 'transport', 15: 'disband', 16: 'disband',
+         19: 'formation', 20: 'formation', 21: 'rotate', 22: 'rotate', 23: 'about-face', 24: 'advance',
+         27: 'alarm', 28: 'alarm', 29: 'all-clear', 30: 'back-to-work', 32: 'disembark', 33: 'auto-explore',
+         34: 'attack-ground', 35: 'transfer', 36: 'air-strike', 37: 'air-patrol', 43: 'scramble', 44: 'repeat',
+         45: 'recall', 46: 'recall', 52: 'clear-rally', 166: 'cancel', 170: 'come-out'}
+PRESS_NEEDS = {'follow': 'target (a unit)', 'explore-to': 'x, y', 'flee-to': 'target (your building)',
+               'disembark': 'x, y', 'attack-ground': 'x, y', 'transfer': 'target (your Airbase or carrier)',
+               'air-strike': 'target (an enemy)', 'air-patrol': 'x, y', 'trade': 'target (a city or Market)'}
+FORM_BACK, ROTATE_LEFT, ROTATE_RIGHT = 20, 21, 22
+
 LABELS = {0: 'build', 1: 'build', 2: 'build', 47: 'train', 48: 'research', 50: 'upgrade', 162: 'govern',
-          166: 'queue', 57: 'buy', 58: 'buy 500', 59: 'buy all', 60: 'sell', 61: 'sell 500', 62: 'sell all',
+          57: 'buy', 58: 'buy 500', 59: 'buy all', 60: 'sell', 61: 'sell 500', 62: 'sell all',
           53: 'send idle Citizens to farms', 54: 'send idle Citizens to woodcutters',
-          55: 'send idle Citizens to mines', 56: 'send idle Citizens to work'}
+          55: 'send idle Citizens to mines', 56: 'send idle Citizens to work',
+          7: 'follow', 11: 'explore to', 12: 'flee to', 14: 'transport', 15: 'disband', 16: 'disband all',
+          19: 'formation', 20: 'previous formation', 21: 'rotate left', 22: 'rotate right', 23: 'about face',
+          24: 'advance', 27: 'alarm', 28: 'alarm', 29: 'all clear', 30: 'back to work', 32: 'disembark',
+          33: 'auto explore', 34: 'attack ground', 35: 'transfer', 36: 'air strike', 37: 'air patrol',
+          43: 'scramble', 44: 'repeat', 45: 'return', 46: 'recall', 52: 'clear rally', 166: 'cancel queue',
+          170: 'come out'}
 
 # craft FLAGS (+0x1C8) target letters: b 2 units, c 4 buildings, d 8 the ground (Atlas abilities.html#craft-fields)
 TARGET_UNIT, TARGET_BUILDING, TARGET_GROUND = 2, 4, 8
@@ -63,7 +83,10 @@ def _type_word(entry, type_name):
     code, t = entry['code'], entry.get('type', -1)
     if code in BUY_CODES | SELL_CODES:
         return RES_NAMES[t] if 0 <= t < len(RES_NAMES) else 'resource %d' % t
-    if t is None or t < 0 or code in CITY_GATHER:
+    if code == 19:                                  # Options::do_formation(form): the button's type is the FormIndex
+        from orders import FORMS
+        return FORMS[t] if t is not None and 0 <= t < len(FORMS) else ''
+    if t is None or t < 0 or code in CITY_GATHER or code in PRESS:
         return ''
     return type_name(t) or 'type %d' % t
 
@@ -185,7 +208,7 @@ def wire_press(e):
     code = e['code']
     if code == SPELL:
         return e.get('craft', True)
-    return code in QUEUE_CODES or code in BUY_CODES or code in SELL_CODES or code in CITY_GATHER
+    return code in QUEUE_CODES or code in BUY_CODES or code in SELL_CODES or code in CITY_GATHER or code in PRESS
 
 
 def line(e):
@@ -193,6 +216,11 @@ def line(e):
     name, code = e['name'], e['code']
     if code in VERB_OF and code not in BUILD_CODES:
         return '%s: use order %s' % (name, VERB_OF[code])
+    if code in PRESS:
+        if e.get('disabled'):
+            return '%s: no, dimmed in the panel' % name
+        need = PRESS_NEEDS.get(PRESS[code])
+        return '%s: yes%s' % (name, ' (give %s; or order %s)' % (need, PRESS[code]) if need else '')
     ok, why = availability(e)
     tail = ''
     if code == SPELL and e.get('craft', True):

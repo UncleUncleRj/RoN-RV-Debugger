@@ -31,7 +31,7 @@ export function startViewer(host) {
     clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), facts: $('facts'),
     kind: $('kind'), kindWhere: $('kindWhere'), kindWhat: $('kindWhat'), modBtn: $('modBtn'), modName: $('modName'),
     modCount: $('modCount'), modPop: $('modPop'), modPopSub: $('modPopSub'), modPopList: $('modPopList'),
-    playmode: $('playmode'), pmSwitch: $('pmSwitch'), sightmode: $('sightmode'), smSwitch: $('smSwitch'),
+    playmode: $('playmode'), sightmode: $('sightmode'), smSwitch: $('smSwitch'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
     shot: $('shot'), shotmsg: $('shotmsg'), screen: $('picture'), stage: $('stage'), ambient: $('ambient'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
@@ -762,7 +762,7 @@ export function startViewer(host) {
     ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
     quick: 'You started a Random Quick Match',
     pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
-    playmode: 'You switched the play mode', sight: 'You switched Sight', revived: 'You switched RoN: Revived'};
+    playmode: 'You switched the play mode', sight: 'You switched Matrix Vision', revived: 'You switched RoN: Revived'};
   const msgs = new Map();       // message number -> {kind, state, read, answered, el}
   function msgFor(id) {
     let m = msgs.get(id);
@@ -1563,88 +1563,81 @@ export function startViewer(host) {
     renderPicState();
   }
 
-  // ---- the two switches: Play (Play-by-Wire | Play-by-LMH) and Sight (In sight | Engine) ---------------------
-  // Play is how the agent acts (orders to the engine, or mouse and hotkeys); Sight is what it may know. Only the
-  // person switches. Single-player starts are Wire + Engine, online starts LMH + In sight. Online, moving either
-  // switch toward more (Wire, Engine) takes a second click within ARM_MS after a warning, and the switch shows
-  // honey while it stays there; a game that stops being online disarms it. The two together get a short name
-  // (COMBOS): in the tooltip of every part of both switches, in the message after a change, and in the New
-  // battle window (a chip in the toolbar would cost the status line a row once a game's facts show).
-  const COMBOS = {
-    'wire-insight': ['A bot playing fair', 'Play-by-Wire + In sight: in a match the agent plays by orders, and ' +
-      'what it reads and hears is limited to what the player could see.'],
-    'wire-engine': ['A bot with the engine open', 'Play-by-Wire + Engine: in a match the agent plays by orders, ' +
-      'and reads the whole picture the engine has. For debugging and testing.'],
-    'lmh-insight': ['A person at the keyboard', 'Play-by-LMH + In sight: in a match the agent plays by mouse and ' +
-      'hotkeys and knows only what the screen shows.'],
-    'lmh-engine': ['A person with a debugger beside them', 'Play-by-LMH + Engine: in a match the agent acts by ' +
-      'mouse and hotkeys, and may read the engine. For reproducing a bug by hand.'],
+  // ---- the two switches: Play (Wire | Hybrid | LMH) and Matrix Vision (on | off) ------------------------
+  // Play is how the agent acts: Play-by-Wire only through the engine (orders, button presses, the camera, pause;
+  // in a match and on the Conquer the World map the mouse and keys are refused), Hybrid by orders first and the
+  // mouse and keys only when no order can do it (each such step marked by hand), Play-by-LMH only by the mouse and
+  // keys. Matrix Vision is what it may know: on, everything the engine knows; off, only what the player's
+  // side could see. Only the person switches. Every start is on Hybrid; single player with Matrix Vision
+  // on, online with it off. Online, turning Matrix Vision on takes a second click within ARM_MS after a
+  // warning, and the switch shows honey while it stays on; a game that stops being online disarms it. Play has no
+  // such guard: no position gives the agent more online than Hybrid, where online games start. What the two make
+  // together (CAPTIONS, the engine's rules.CAPTIONS word for word: tests/test_ui_captions.py) is in the tooltip of
+  // every part of both, in the message after a change, and in the New battle window (a line in the toolbar would
+  // cost the status line a row once a game's facts show).
+  const CAPTIONS = {
+    'wire-insight': 'Gives orders only; knows only what you can see',
+    'wire-engine': 'Gives orders only; sees everything',
+    'hybrid-insight': 'Gives orders, uses the mouse when it must; knows only what you can see',
+    'hybrid-engine': 'Gives orders, uses the mouse when it must; sees everything',
+    'lmh-insight': 'Plays by mouse and keys; knows only the screen',
+    'lmh-engine': 'Plays by mouse and keys; may read the whole engine',
   };
-  // o.right: the value the knob shows on the right (aria-checked); o.more: the side an online game guards
-  function twoWay(o) {
-    let armedT = 0, busy = false;
-    const now = () => ((S.status || {})[o.field] === o.less ? o.less : o.more);
-    function disarm() {
-      clearTimeout(armedT); armedT = 0;
-      if (el.shotmsg.textContent === o.warn) say('', '');
-    }
-    function render() {
-      const v = now(), online = !!(S.status || {}).online;
-      if (armedT && !online) disarm();
-      o.group.dataset[o.key] = v;
-      if (online && v === o.more) o.group.dataset.warn = '1'; else delete o.group.dataset.warn;
-      if (armedT) o.group.dataset.armed = '1'; else delete o.group.dataset.armed;
-      o.knob.setAttribute('aria-checked', v === o.right ? 'true' : 'false');
-      for (const b of o.group.querySelectorAll('button')) {
-        if (b.dataset[o.key]) b.setAttribute('aria-pressed', b.dataset[o.key] === v ? 'true' : 'false');
-        b.disabled = busy || !S.connected;
-      }
-    }
-    async function set(want) {
-      if (want === now() || busy) return;
-      if (want === o.more && (S.status || {}).online && !armedT) {
-        armedT = setTimeout(() => { disarm(); render(); }, ARM_MS);
-        say(o.warn, 'err');
-        render();
-        return;
-      }
-      clearTimeout(armedT); armedT = 0;      // the second click: the warning has done its work
-      busy = true; render();
-      try {
-        const r = await post(o.path, {headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({[o.send]: want})}, 10000);
-        let d = null;
-        try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
-        if (d.error) say(o.what + ' not changed: ' + d.error, 'err');
-        else {
-          S.status = Object.assign({}, S.status, {[o.field]: d[o.field]});
-          say((o.done[d[o.field]] || '') + ' The agent is now ' + combo()[0].toLowerCase() + '.', 'ok');
-        }
-      } catch (e) {
-        say(o.what + ' not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
-      } finally {
-        busy = false; renderPlayMode();
-      }
-    }
-    o.knob.addEventListener('click', () => set(now() === o.less ? o.more : o.less));
-    for (const b of o.group.querySelectorAll('.pm-label')) b.addEventListener('click', () => set(b.dataset[o.key]));
-    return render;
+  const PLAY_DONE = {
+    wire: 'Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.',
+    hybrid: 'Switched to Hybrid: the agent gives orders first and uses the mouse and keys only when no order can do it.',
+    lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
+  };
+  const SIGHT_DONE = {
+    engine: 'Turned Matrix Vision on: the agent may know everything the engine knows.',
+    insight: 'Turned Matrix Vision off: in a match the agent knows only what the player could see.',
+  };
+  const SIGHT_WARN = 'This is an online game: Matrix Vision lets the agent know what the other players ' +
+    'cannot see. Keep it off. Click again within 4 s to turn it on anyway.';
+  const playNow = () => { const m = (S.status || {}).play_mode; return CAPTIONS[m + '-engine'] ? m : 'hybrid'; };
+  const sightNow = () => ((S.status || {}).sight === 'insight' ? 'insight' : 'engine');
+  const caption = (play, sight) => CAPTIONS[(play || playNow()) + '-' + (sight || sightNow())];
+  const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  let playBusy = false, sightBusy = false, sightArmed = 0;
+  function sightDisarm() {
+    clearTimeout(sightArmed); sightArmed = 0;
+    if (el.shotmsg.textContent === SIGHT_WARN) say('', '');
   }
-  const renderPlay = twoWay({group: el.playmode, knob: el.pmSwitch, key: 'mode', field: 'play_mode', send: 'mode',
-    path: 'api/playmode', more: 'wire', less: 'lmh', right: 'lmh', what: 'Play mode',
-    warn: 'This is an online game: Play-by-Wire lets the agent act by orders to the engine, which the other ' +
-      'players cannot do. Keep Play-by-LMH. Click again within 4 s to switch anyway.',
-    done: {lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
-      wire: 'Switched to Play-by-Wire: in a match the agent acts by orders to the engine.'}});
-  const renderSight = twoWay({group: el.sightmode, knob: el.smSwitch, key: 'sight', field: 'sight', send: 'sight',
-    path: 'api/knowledge', more: 'engine', less: 'insight', right: 'engine', what: 'Sight',
-    warn: 'This is an online game: Engine lets the agent read what the other players cannot see. ' +
-      'Keep In sight. Click again within 4 s to switch anyway.',
-    done: {insight: 'Switched Sight to In sight: in a match the agent knows only what the player could see.',
-      engine: 'Switched Sight to Engine: the agent may read everything the engine knows.'}});
-  function combo() {
-    const st = S.status || {};
-    return COMBOS[(st.play_mode === 'lmh' ? 'lmh' : 'wire') + '-' + (st.sight === 'insight' ? 'insight' : 'engine')];
+  // one switch's request: the engine answers with the field's new value, or an error that says why not
+  async function sendSwitch(path, body, field, what, done) {
+    try {
+      const r = await post(path, {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, 10000);
+      let d = null;
+      try { d = await r.json(); } catch (_) { d = {error: 'the engine answered ' + r.status}; }
+      if (d.error) { say(what + ' not changed: ' + d.error, 'err'); return; }
+      S.status = Object.assign({}, S.status, {[field]: d[field]});
+      say((done[d[field]] || '') + ' The agent now ' + lower(caption()) + '.', 'ok');
+    } catch (e) {
+      say(what + ' not changed: the engine did not answer (' + (e && e.message || e) + ')', 'err');
+    }
+  }
+  async function setPlay(want) {
+    if (want === playNow() || playBusy || !PLAY_DONE[want]) return;
+    playBusy = true; renderPlayMode();
+    try { await sendSwitch('api/playmode', {mode: want}, 'play_mode', 'Play', PLAY_DONE); }
+    finally { playBusy = false; renderPlayMode(); }
+  }
+  async function setSight(want) {
+    if (want === sightNow() || sightBusy) return;
+    if (want === 'engine' && (S.status || {}).online && !sightArmed) {
+      sightArmed = setTimeout(() => { sightDisarm(); renderPlayMode(); }, ARM_MS);
+      say(SIGHT_WARN, 'err');
+      renderPlayMode();
+      return;
+    }
+    clearTimeout(sightArmed); sightArmed = 0;      // the second click: the warning has done its work
+    sightBusy = true; renderPlayMode();
+    try { await sendSwitch('api/knowledge', {sight: want}, 'sight', 'Matrix Vision', SIGHT_DONE); }
+    finally { sightBusy = false; renderPlayMode(); }
+  }
+  for (const b of el.playmode.querySelectorAll('.seg-btn')) b.addEventListener('click', () => setPlay(b.dataset.mode));
+  for (const b of el.sightmode.querySelectorAll('button')) {
+    b.addEventListener('click', () => setSight(sightNow() === 'engine' ? 'insight' : 'engine'));
   }
   // every part of both switches says what the two make together: its own text first, then the combination
   const switchParts = [el.playmode, el.sightmode].flatMap((g) => [g, ...g.querySelectorAll('button')]);
@@ -1654,12 +1647,20 @@ export function startViewer(host) {
   const PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)';
   const YOU_SWITCH_REASON = 'You are playing this game yourself: the agent’s switches do not apply';
   function renderPlayMode() {
-    renderPlay();
-    renderSight();
-    const [name, about] = combo();
-    const now = 'The agent is now ' + name.toLowerCase() + '. ' + about;
+    const st = S.status || {}, online = !!st.online, play = playNow(), sight = sightNow();
+    if (sightArmed && !online) sightDisarm();
+    el.playmode.dataset.mode = play;
+    for (const b of el.playmode.querySelectorAll('.seg-btn')) {
+      b.setAttribute('aria-pressed', b.dataset.mode === play ? 'true' : 'false');
+      b.disabled = playBusy || !S.connected;
+    }
+    el.sightmode.dataset.sight = sight;
+    if (online && sight === 'engine') el.sightmode.dataset.warn = '1'; else delete el.sightmode.dataset.warn;
+    if (sightArmed) el.sightmode.dataset.armed = '1'; else delete el.sightmode.dataset.armed;
+    el.smSwitch.setAttribute('aria-checked', sight === 'engine' ? 'true' : 'false');
+    for (const b of el.sightmode.querySelectorAll('button')) b.disabled = sightBusy || !S.connected;
+    const now = 'The agent now ' + lower(caption()) + '.';
     for (const b of switchParts) b.title = b.dataset.tip ? b.dataset.tip + '. ' + now : now;
-    const st = S.status || {};
     const you = youPlays();
     const locked = !you && !!st.play_locked;
     if (locked) el.playmode.dataset.locked = '1'; else delete el.playmode.dataset.locked;
@@ -2081,7 +2082,7 @@ export function startViewer(host) {
   document.addEventListener('click', (e) => { if (!el.newGame.contains(e.target)) setNewMenu(false); });
 
   // ---- Random Quick Match and Start the Game (Main Menu): no window, the engine starts at once ------------------
-  // Quick: the engine rolls the match (Wire + Engine for the agent). Main Menu: the game opens at its main menu;
+  // Quick: the engine rolls the match (Hybrid, Matrix Vision on, for the agent). Main Menu: the game opens at its main menu;
   // for the agent, Play stays on LMH until a battle starts. With You either opens in the game's own window,
   // Recording as Settings has it.
   const NOW = {
@@ -2357,13 +2358,14 @@ export function startViewer(host) {
     });
     el.ruleGroups.replaceChildren(...groups);
   }
-  // the Agent group: Play and Sight for this battle, Wire + Engine at every opening (the single-player default)
-  const AGENT_DEFAULT = {play: 'wire', sight: 'engine'};
+  // the Agent group: Play and Matrix Vision for this battle, Hybrid with it on at every opening (the
+  // single-player default)
+  const AGENT_DEFAULT = {play: 'hybrid', sight: 'engine'};
   function renderAgent() {
     const ag = B.agent;
     for (const i of el.agentGroup.querySelectorAll('input[name="agentPlay"]')) i.checked = i.value === ag.play;
     for (const i of el.agentGroup.querySelectorAll('input[name="agentSight"]')) i.checked = i.value === ag.sight;
-    setText(el.agentCombo, COMBOS[ag.play + '-' + ag.sight][0] +
+    setText(el.agentCombo, caption(ag.play, ag.sight) +
       '. The toolbar’s switches still change both during the match.');
   }
   el.agentGroup.addEventListener('change', (e) => {

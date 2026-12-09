@@ -75,7 +75,7 @@ class YouRulesTest(unittest.TestCase):
 
     def test_new_ops_classified(self):
         for op in ('menu', 'mark'):
-            self.assertEqual(MODE_TABLE[op], ('run', 'run', 'run', 'run'), op)
+            self.assertEqual(MODE_TABLE[op], ('run',) * 6, op)
 
     def test_handle_gates_agent_not_viewer(self):
         d = Daemon(sym=S, types=P)

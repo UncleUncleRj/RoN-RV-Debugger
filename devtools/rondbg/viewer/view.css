@@ -148,30 +148,19 @@ body {
 .exe[data-kind="online"] { border-color: var(--agent); color: var(--agent); font-weight: 600; padding-right: 10px; }
 .btn[hidden] { display: none; }
 
-/* Play-by-Wire | switch | Play-by-LMH: LMH in the agent's blue; Wire in an online game in amber */
-.playmode { display: inline-flex; align-items: center; gap: 4px; height: 26px; margin-left: 4px; }
+/* Play: Wire | Hybrid | LMH, one segmented control; the chosen position takes the panel's fill and full ink */
+.playmode { display: inline-flex; align-items: center; gap: 6px; height: 26px; margin-left: 4px; }
+.pm-name { font: 400 12.5px/1 var(--ui); color: var(--ink-3); }
+.pm-seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--line-2); border: 1px solid var(--line);
+  border-radius: 6px; }
 .pm-label {
   font: 500 13px/1 var(--ui); color: var(--ink-3); background: none; border: 0;
-  padding: 5px 3px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+  padding: 4px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
 }
-.pm-label[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
-.playmode[data-mode="lmh"] .pm-label[data-mode="lmh"] { color: var(--agent); }
-.playmode[data-warn] .pm-label[data-mode="wire"] { color: var(--amber); }
-.pm-switch {
-  position: relative; flex: none; width: 34px; height: 18px; padding: 0; border: 0; border-radius: 9px;
-  background: var(--ink-3); cursor: pointer;
-}
-.pm-knob {
-  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--panel); transition: transform 0.15s ease;
-}
-.playmode[data-mode="lmh"] .pm-switch { background: var(--agent); }
-.playmode[data-mode="lmh"] .pm-knob { transform: translateX(16px); }
-.playmode[data-warn] .pm-switch { background: var(--amber); }
-.playmode[data-armed] .pm-switch { outline: 2px solid var(--amber); outline-offset: 2px; }
-.pm-label:focus-visible, .pm-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pm-label:hover { color: var(--ink); }
+.pm-label[aria-pressed="true"] { color: var(--ink); font-weight: 650; background: var(--panel); }
+.pm-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .playmode button:disabled { cursor: default; opacity: 0.55; }
-@media (prefers-reduced-motion: reduce) { .pm-knob { transition: none; } }
 
 .facts {
   display: flex;

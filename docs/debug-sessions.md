@@ -257,7 +257,8 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
   of every player are logged (the `CommandPackage::process` hook only reads), which changes You play's choice to
   leave that hook off in multiplayer. **Our call.**
 - **Freeze** is not called while the game waits for another player.
-- The agent keeps the existing online rules (Play-by-LMH, In sight, nothing the other players cannot see).
+- The agent keeps the existing online rules (since 2026-12-09 Hybrid with Matrix Vision off; nothing the
+  other players cannot see).
 - **The person's way into online games:** Start the Game (Main Menu) as You, with Steam on; the person goes to
   the lobby themselves. The agent's own online start is unchanged.
 

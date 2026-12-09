@@ -421,7 +421,10 @@ class ViewerRoutesTest(unittest.TestCase):
         self.assertEqual(self.post('/api/other')[0], 404)
 
     def test_play_mode_switch(self):
-        self.assertEqual(self.v.snapshot()['play_mode'], 'wire')
+        self.assertEqual(self.v.snapshot()['play_mode'], 'hybrid')
+        self.assertEqual(self.v.snapshot()['mode_caption'], 'Gives orders, uses the mouse when it must; sees everything')
+        code, d = self.post('/api/playmode', json.dumps({'mode': 'wire'}).encode())
+        self.assertEqual((code, d['play_mode']), (200, 'wire'))
         code, d = self.post('/api/playmode', json.dumps({'mode': 'lmh'}).encode())
         self.assertEqual((code, d['play_mode']), (200, 'lmh'))
         self.assertEqual(self.v.snapshot()['play_mode'], 'lmh')

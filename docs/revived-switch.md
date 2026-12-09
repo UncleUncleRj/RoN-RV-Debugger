@@ -46,7 +46,7 @@ game quickly by the interface").
   steps back (the pill names the game, the tooltip and the switch's label name the setting) and returns as the
   short `Revived` in honey while a change waits for the next start. To keep the
   status row's width, the kind-of-game pill beside it is cut 5 characters shorter while the tail shows (its
-  tooltip has the text whole). Built first (0.5.1) as a switch `Revived` in the controls row after Sight. Shown
+  tooltip has the text whole). Built first (0.5.1) as a switch `Revived` in the controls row after Sight (now Matrix Vision). Shown
   whenever RON Revived is installed through the loader (its DLL and ini in `plugins\`), with or without a game.
   Its look is the designer's (frontend-design skill). "RoN: Revived" is the name the pill already uses
   (`mods.LABELS`).
@@ -69,7 +69,7 @@ game quickly by the interface").
   chat (`op_chat`: by the chat keys in a match, by the room's chat line in the lobby), each line after the game's
   flood check lets it through, then about 2 s for the last line to go out, then the game is closed. A line the
   game refuses does not stop the restart; the debugger's report says so. Offline games have no text box.
-- **Only the person flips it**, as the Play and Sight switches: the agent has no tool for it. The agent is told
+- **Only the person flips it**, as the Play and Matrix Vision switches: the agent has no tool for it. The agent is told
   when it changes (a viewer message, as for a switch).
 - **Locked** (shown greyed with the reason) while RON Revived runs as the older `winmm.dll` build, when no plugin
   loader is installed (`shfolder.dll`), and while a start, end or restart is under way.
@@ -104,7 +104,7 @@ debugger shows the file as the loader left it.
 - `devtools/rondbg/revived.py`: `state`, `set_on` (temporary file + swap), `edit_order`, `goodbye_lines`, `GOODBYE`.
   `daemon.py`: `revived_status` (the status field `revived`: installed, available, reason, plugin, on, loaded,
   pending, multiplayer, goodbye), `set_revived(on, action, goodbye)` with action `write` or `restart`,
-  `_say_goodbye`, and `_chat_command` (the Play-by-Wire chat, shared with `op_chat`). `viewer.py`:
+  `_say_goodbye`, and `_chat_command` (the chat command of Play-by-Wire and Hybrid, shared with `op_chat`). `viewer.py`:
   `POST /api/revived`.
 - **Apply & Restart** writes the file at once (not between the end and the new start: the write is safe while the
   game runs, and an end that fails would otherwise lose the change), then on a thread says the goodbye

@@ -53,8 +53,9 @@ match for you.
   - **New battle:** choose the map, the nations, the teams and the rules, as in the game's own setup
     screen, then start the battle. In a team game (Teams of 2, Custom Teams and the like) pick a team for
     each player, or leave it on Random and the game deals the teams. The **Agent** group sets how the
-    agent plays this battle: **Play** (Wire or LMH) and **Sight** (In sight or Engine), the two switches
-    below. It starts on Wire and Engine each time the window opens, and Restart game keeps what you chose.
+    agent plays this battle: **Play** (Wire, Hybrid or LMH) and **Matrix Vision** (On or Off), the
+    two switches below, with a line saying what the pair means. It starts on Hybrid and On each time the
+    window opens, and Restart game keeps what you chose.
   - **New Conquer the World campaign:** the Entire World, as the nation you pick. With You, the game
     opens for the campaign and every choice there is yours.
   - **Start the Game (Main Menu):** the game opens at its main menu. The agent plays the menus by mouse
@@ -73,7 +74,7 @@ match for you.
   click to confirm.
 - **The play controls** on the picture slow the game down, pause it and speed it up (keys `-`, `Space`
   and `=`) in single-player matches. The speed and pause you set are yours: the agent leaves them alone.
-- **Play** (`Play-by-Wire | Play-by-LMH`) and **Sight** (`In sight | Engine`), the two switches in the
+- **Play** (`Wire | Hybrid | LMH`) and **Matrix Vision** (on or off), the two switches in the
   toolbar, set how the agent acts and what it may know during a match (next section). Only you can
   switch them; the agent cannot.
 - **Revived**, the switch at the end of the RoN: Revived pill (below the toolbar's buttons; on its own,
@@ -189,42 +190,57 @@ included. The program records it from the first moment the game starts until it 
 
 ## How the agent plays: the two switches
 
-- **Play: how the agent acts.** In **Play-by-Wire** it gives the game orders directly, by unit and
-  building number: the same player commands a click ends in. In **Play-by-LMH** (look, mouse, hotkeys)
-  it acts only with its virtual mouse and keyboard, as a person does.
-- **Sight: what the agent may know.** On **In sight** it knows only what your player could see in the
-  game: its own side whole; the other players only as the game shows them to everyone (name, nation,
-  age, score); their units and buildings only while your side sees them; the map only where it has been
-  explored. On **Engine** it may know everything the engine knows: the whole map and every player, in
-  the fog too. Whatever In sight would hide comes marked as engine knowledge. Engine is for debugging
-  and testing.
+- **Play: how the agent acts.** It has three positions:
+  - **Play-by-Wire** (Wire): only through the engine. The agent gives the game orders directly, by unit
+    and building number (the same player commands a click ends in), presses buttons in the game's
+    windows by the engine, moves the camera, pauses and chats. During a match and on the Conquer the
+    World map it may not use the mouse or the keys at all.
+  - **Hybrid:** orders first, as on Wire, and the mouse and keys only when no order or engine press can
+    do the step, or an order's reply says the game did nothing. Each such step carries the agent's
+    reason, and **Agent actions** marks it by hand with that reason.
+  - **Play-by-LMH** (look, mouse, hotkeys): only its virtual mouse and keyboard, as a person does; no
+    orders.
+- **Matrix Vision: what the agent may know.** It works with every Play position. **Off:** the
+  agent knows only what your player could see in the game: its own side whole; the other players only
+  as the game shows them to everyone (name, nation, age, score); their units and buildings only while
+  your side sees them; the map only where it has been explored. **On:** it may know everything the
+  engine knows: the whole map and every player, in the fog too. Whatever the shroud would hide comes
+  marked as engine knowledge.
 
-Together:
+Together (the window shows the same line in the switches' tooltips, after each change and in New
+battle):
 
-| | **In sight** | **Engine** |
+| | **Matrix Vision off** | **Matrix Vision on** |
 |---|---|---|
-| **Play-by-Wire** | A bot playing fair: orders, and what happens told as text, limited to what your player sees | A bot with the engine open: orders, and the whole picture as text; every tool works |
-| **Play-by-LMH** | A person at the keyboard: only the picture, the mouse and the hotkeys | A person with a debugger beside them: acts by mouse and hotkeys, but may read the whole engine |
+| **Play-by-Wire** | Gives orders only; knows only what you can see | Gives orders only; sees everything |
+| **Hybrid** | Gives orders, uses the mouse when it must; knows only what you can see | Gives orders, uses the mouse when it must; sees everything |
+| **Play-by-LMH** | Plays by mouse and keys; knows only the screen | Plays by mouse and keys; may read the whole engine |
 
-- **Where they start:** single-player games (New battle, Conquer the World, Random Quick Match) on
-  Play-by-Wire + Engine, unless New battle's Agent group says otherwise; online games on Play-by-LMH +
-  In sight. A single-player start that ends up in a multiplayer match moves to In sight when the match
-  starts, and the agent is told.
+- **Where they start:** every game starts on **Hybrid**. Single-player games (New battle, Conquer the
+  World, Random Quick Match) start with Matrix Vision **on**, unless New battle's Agent group says
+  otherwise; online games with it **off**. A match that turns out to be multiplayer moves it to off,
+  and the agent is told. Start the Game (Main Menu) keeps Play on LMH until a battle starts.
 - **A change takes effect at once,** and the agent is told what it may now use. A tool a switch does
   not allow is refused with the switch's name; the agent then asks you rather than working around it.
-- **Online,** moving either switch toward more (to Play-by-Wire, or to Engine) needs a second click
-  after a warning, and the switch stays marked while it is on.
+- **Online,** turning Matrix Vision on needs a second click within 4 seconds after a warning, and
+  the switch shows honey while it is on. Play changes at once in every game: no position gives the
+  agent more than Hybrid, where online games start.
 - **Outside a match** (the menus, setup, the lobby) neither switch limits anything.
 
-**What Play-by-Wire looks like.** The agent plays mostly from text and seldom looks at the picture. It
+**What Play-by-Wire and Hybrid look like.** The agent plays mostly from text and seldom looks at the picture. It
 lists its units and its buildings with their numbers (`units`), asks any of them for the buttons the game
 would show you (`options`: training, research, unit upgrades under your nation's own names, a General's
 abilities, Market buy and sell, the City Center's "send idle Citizens" buttons) and presses one by name
 (`order use`), sees what each of its cities still lacks (`cities`) and where a building can stand (`sites`),
 gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build, repair, train,
-research, cancel a queue item, rally point, garrison, eject), and reads what happens as short lines (`events`):
+research, cancel a queue item, rally point, garrison, eject, and the rest of the unit and building
+buttons: formations, follow, explore, attack ground, disband, the alarm, trade, ships and aircraft; a
+map signal; renaming a city), handles diplomacy (`diplomacy`: war, peace and alliance offers, gifts and
+tribute, answering the others' offers), and reads what happens as short lines (`events`):
 under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
-building lost, enemy spotted, resources low. Other players' units and buildings come from a separate
+building lost, enemy spotted, resources low, an offer or a demand from another player, a change of
+stance. On the Conquer the World map it plays the same way (`campaign`): moving armies, building and
+buying in territories, bonus cards, diplomacy and ending the turn, with no mouse. Other players' units and buildings come from a separate
 list of what is seen (`seen`). Every order is a real player command: online it reaches the other players like a
 click, it is in the replay, it can do nothing a player could not, and it never moves your selection or
 the camera. Each order's reply says what the game did with it, and **Agent actions** shows them all.
@@ -235,7 +251,7 @@ Whatever the game shows the player in words reaches the agent as text, in every 
 (POPULATION LIMIT REACHED, not enough resources), the message log, instructions and the big centre notices. It
 reads them before its next move, so it stops repeating an order the game is refusing. Other players' chat, in the
 setup room and in a match, reaches it too, and it answers in the game's chat (by the game's chat command on
-Play-by-Wire, by the keyboard on Play-by-LMH). The browser's Global Chat room is left out.
+Play-by-Wire and Hybrid, by the keyboard on Play-by-LMH). The browser's Global Chat room is left out.
 
 ## One agent at a time
 

@@ -406,44 +406,54 @@ const CHECKS = {
       await p.click('#settingsCancel');
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
     }],
-    ['the Sight switch: Engine on, In sight at once, and the combination named', async (p, out) => {
-      expect(await p.vis('#sightmode') === 'visible', 'the Sight switch is in the toolbar');
-      expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]')" +
-        ".getAttribute('aria-pressed')") === 'true', 'Engine is on in a single-player window');
-      expect((await p.text('#sightmode')).includes('In sight'), 'the switch names In sight');
-      // the user's order: In sight | Engine; the knob is right (checked) on Engine
-      const order = await p.eval("[...document.querySelectorAll('#sightmode .pm-label')].map((b) => b.dataset.sight).join()");
-      expect(order === 'insight,engine', 'the Sight labels read In sight | Engine (got ' + order + ')');
+    ['the switches: Play Wire | Hybrid | LMH on Hybrid, Matrix Vision on, and the pair named', async (p, out) => {
+      expect(await p.vis('#sightmode') === 'visible', 'the Matrix Vision switch is in the toolbar');
+      expect((await p.text('#sightmode')).includes('Matrix Vision'), 'the switch names Matrix Vision');
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'true',
-        'the switch is checked (knob right) on Engine');
-      // every part of both switches names the combination, after its own text
+        'Matrix Vision is on (knob right) in a single-player window');
+      // Play: three positions in the user's order, Hybrid pressed
+      const order = await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].map((b) => b.dataset.mode).join()");
+      expect(order === 'wire,hybrid,lmh', 'Play reads Wire | Hybrid | LMH (got ' + order + ')');
+      expect(await p.eval("document.querySelector('#playmode .seg-btn[data-mode=\"hybrid\"]')" +
+        ".getAttribute('aria-pressed')") === 'true', 'Hybrid is pressed in a single-player window');
+      // every part of both switches names the pair, after its own text
+      const now = 'The agent now gives orders, uses the mouse when it must; sees everything.';
       const tips = await p.eval("[...document.querySelectorAll('#playmode, #playmode button, #sightmode, #sightmode button')]" +
         ".map((b) => b.title)");
-      expect(tips.length === 8 && tips.every((t) => t.includes('The agent is now a bot with the engine open.')),
-        'every part of the switches names the combination (got ' + JSON.stringify(tips) + ')');
-      expect(tips[5].startsWith('In sight: ') && tips[7].startsWith('Engine: '), 'each label keeps its own text first');
-      // Play is how the agent acts; what it knows is Sight's
-      const wireTip = await p.eval("document.querySelector('.pm-label[data-mode=\"wire\"]').title");
-      expect(wireTip.includes('acts by orders') && !/read|every command/.test(wireTip.split('The agent is now')[0]),
-        'the Wire label is about acting, not reading (got "' + wireTip + '")');
-      const lmhTip = await p.eval("document.querySelector('.pm-label[data-mode=\"lmh\"]').title");
-      expect(!/picture|look,|only by the picture/.test(lmhTip.split('The agent is now')[0]),
-        'the LMH label leaves knowing to Sight (got "' + lmhTip + '")');
+      expect(tips.length === 7 && tips.every((t) => t.includes(now)),
+        'every part of the switches names the pair (got ' + JSON.stringify(tips) + ')');
+      expect(tips[1].startsWith('Play-by-Wire: ') && tips[3].startsWith('Play-by-LMH ') &&
+        tips[5].startsWith('Matrix Vision on: '), 'each part keeps its own text first');
+      // Play is how the agent acts; what it knows is the Matrix Vision switch's
+      const wireTip = await p.eval("document.querySelector('.seg-btn[data-mode=\"wire\"]').title");
+      expect(wireTip.includes('only through the engine') && !/read|every command/.test(wireTip.split('The agent now')[0]),
+        'the Wire button is about acting, not reading (got "' + wireTip + '")');
+      const lmhTip = await p.eval("document.querySelector('.seg-btn[data-mode=\"lmh\"]').title");
+      expect(!/picture|look,|only by the picture/.test(lmhTip.split('The agent now')[0]),
+        'the LMH button leaves knowing to Matrix Vision (got "' + lmhTip + '")');
+      await p.click('#playmode .seg-btn[data-mode="wire"]');
+      await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === 'wire', 'POST /api/playmode wire');
+      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'wire'", 'Wire shown');
+      expect((await p.text('#shotmsg')).includes('The agent now gives orders only; sees everything.'),
+        'the message names the pair after a Play change');
       await p.click('#smSwitch');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
         'POST /api/knowledge insight');
-      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'In sight shown');
-      await p.waitFor("document.querySelector('#sightmode .pm-label[data-sight=\"engine\"]').title" +
-        ".includes('The agent is now a bot playing fair.')", 'the tooltip follows');
+      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'insight'", 'Matrix Vision off shown');
+      await p.waitFor("document.querySelector('#smName').title" +
+        ".includes('The agent now gives orders only; knows only what you can see.')", 'the tooltip follows');
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
-        'the switch is unchecked (knob left) on In sight');
-      expect((await p.text('#shotmsg')).includes('The agent is now a bot playing fair.'), 'the message names the combination');
+        'the switch is unchecked (knob left) when off');
+      expect((await p.text('#shotmsg')).includes('The agent now gives orders only; knows only what you can see.'),
+        'the message names the pair');
       expect(!(await p.text('#shotmsg')).includes('online game'), 'no online warning in a single-player game');
-      await p.shot(join(out, 'ready-1600-insight.png'));
-      await p.click('#sightmode .pm-label[data-sight="engine"]');
+      await p.shot(join(out, 'ready-1600-wire-off.png'));
+      await p.click('#smName');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'engine',
-        'POST /api/knowledge engine at once (not online)');
-      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'engine'", 'Engine shown again');
+        'POST /api/knowledge engine at once (not online), from the name');
+      await p.waitFor("document.querySelector('#sightmode').dataset.sight === 'engine'", 'on again');
+      await p.click('#playmode .seg-btn[data-mode="hybrid"]');
+      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'hybrid'", 'Hybrid again');
     }],
     ['who plays remembered: Agent | You heads the menu of four, and Settings shows it', async (p, out) => {
       await p.click('#newBtn');
@@ -535,8 +545,8 @@ const CHECKS = {
       expect(!(await p.calls()).slice(before).some((c) => c.path === '/host/agent/start'), 'no agent started for You');
       expect((await p.text('#youRecText')) === 'Not recording', 'the card says Recording is off');
       expect(await p.vis('#transport') === 'hidden', 'no play controls on the card');
-      expect(await p.eval("document.querySelector('#pmSwitch').disabled && document.querySelector('#smSwitch').disabled"),
-        'Play and Sight rest while you play');
+      expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled) && " +
+        "document.querySelector('#smSwitch').disabled"), 'Play and Matrix Vision rest while you play');
       // back to Agent for the checks after this one
       await p.click('#newBtn');
       await p.click('#newMenu [data-who="agent"]');
@@ -548,14 +558,17 @@ const CHECKS = {
       await p.click('#newMenu [data-new="battle"]');
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window with its players');
-      // the Agent group: Play and Sight, Wire and Engine preselected
+      // the Agent group: Play and Matrix Vision, Hybrid and on preselected
       expect(await p.vis('#agentGroup') === 'visible', 'the Agent group in the New battle window');
-      expect(await p.eval("document.querySelector('input[name=\"agentPlay\"][value=\"wire\"]').checked && " +
+      expect(await p.eval("document.querySelector('input[name=\"agentPlay\"][value=\"hybrid\"]').checked && " +
         "document.querySelector('input[name=\"agentSight\"][value=\"engine\"]').checked"),
-        'Wire and Engine preselected');
+        'Hybrid and Matrix Vision on preselected');
+      expect(await p.eval("[...document.querySelectorAll('input[name=\"agentPlay\"]')].map((x) => x.value).join()") ===
+        'wire,hybrid,lmh', 'the three Play positions');
       await p.click('input[name="agentPlay"][value="lmh"]');
       await p.click('input[name="agentSight"][value="insight"]');
-      expect((await p.text('#agentCombo')).includes('A person at the keyboard'), 'the group names the combination');
+      expect((await p.text('#agentCombo')).includes('Plays by mouse and keys; knows only the screen'),
+        'the group names the pair');
       // Survival of the Fittest: everyone alone, no Team column
       expect(await p.eval("document.querySelector('#plTeamHead').hidden && !document.querySelector('#plRows .pl-team')"),
         'no Team column for a style without teams');
@@ -623,8 +636,9 @@ const CHECKS = {
       expect((await p.text('#waitWhat')) === 'Starting the match…', 'it says the match is starting');
       expect((await p.calls()).slice(before).filter((c) => c.path === '/api/quick').length === 1, 'one request');
       await p.waitFor("document.querySelector('#waitover').hidden", 'the overlay gone once the match runs', 8000);
-      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'wire' && " +
-        "document.querySelector('#sightmode').dataset.sight === 'engine'", 'a quick match plays Wire + Engine', 4000);
+      await p.waitFor("document.querySelector('#playmode').dataset.mode === 'hybrid' && " +
+        "document.querySelector('#sightmode').dataset.sight === 'engine'",
+        'a quick match plays Hybrid, Matrix Vision on', 4000);
     }],
     ['ctw with You has no nation: the game opens at the campaign screen', async (p, out) => {
       await p.click('#newBtn');
@@ -657,12 +671,12 @@ const CHECKS = {
         'player agent, Recording sent (got ' + JSON.stringify(sent.body) + ')');
       expect(!(await p.eval("document.querySelector('dialog[open]')")), 'no window opens');
       await p.waitFor("!!document.querySelector('#playmode').dataset.locked", 'Play locked at the menus', 8000);
-      expect(await p.eval("document.querySelector('#pmSwitch').disabled && " +
-        "document.querySelector('.pm-label[data-mode=\"wire\"]').disabled"), 'the Play switch is disabled');
+      expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled)"),
+        'the Play switch is disabled');
       expect((await p.eval("document.querySelector('#playmode').title")).includes('until a battle starts'),
         'the switch says why');
       expect(await p.eval("document.querySelector('#playmode').dataset.mode") === 'lmh', 'Play-by-LMH');
-      expect(!(await p.eval("document.querySelector('#smSwitch').disabled")), 'Sight stays the person\'s');
+      expect(!(await p.eval("document.querySelector('#smSwitch').disabled")), 'Matrix Vision stays the person\'s');
       expect((await p.text('#state')).includes('until a battle starts'), 'the status line says why');
       await p.shot(join(out, 'ready-1600-menu-locked.png'));
       // the person's Main Menu start: the game at its menus, theirs
@@ -744,7 +758,8 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#guide').hidden", 'the guide open');
       await checkGuide(p);
       const tag = await p.text('#guide .guide-frame[data-region="toolbar"] .guide-text');
-      expect(tag.includes('In sight') && tag.includes('Engine'), 'the Guide names the Sight switch (got "' + tag + '")');
+      expect(tag.includes('Hybrid') && tag.includes('Matrix Vision'),
+        'the Guide names Hybrid and the Matrix Vision switch (got "' + tag + '")');
       await p.shot(join(out, 'ready-1600-guide.png'));
       await p.key('Escape');
       await p.waitFor("document.querySelector('#guide').hidden", 'the guide closed');
@@ -1058,52 +1073,48 @@ const CHECKS = {
       await p.waitFor("document.querySelector('#dbgProblems').textContent === '0'", 'back to none');
       await p.key('Escape');
     }],
-    ['online limits: no Restart, no Start new game, LMH on', async (p) => {
+    ['online limits: no Restart, no Start new game, Hybrid on', async (p) => {
       expect(await p.vis('#restart') === 'hidden', 'Restart game is hidden');
       expect(await p.vis('#newGame') === 'hidden', 'Start new game is hidden');
       expect(await p.vis('#kind') === 'visible' &&
         (await p.eval("document.querySelector('#kind').dataset.where")) === 'online', 'the kind says online');
       expect((await p.text('#kindWhere')) === 'Online multiplayer', 'the kind names online multiplayer');
       expect((await p.text('#modName')).startsWith('RoN: Revived'), 'RON Revived alone reads RoN: Revived');
-      expect(await p.eval("document.querySelector('.pm-label[data-mode=\"lmh\"]').getAttribute('aria-pressed')") === 'true',
-        'Play-by-LMH is on');
+      expect(await p.eval("document.querySelector('.seg-btn[data-mode=\"hybrid\"]').getAttribute('aria-pressed')") === 'true',
+        'Hybrid is on');
       expect(await p.text('#speedName') === 'Multiplayer', 'the play controls say Multiplayer');
       expect(await p.eval("!!document.querySelector('#tiles .tile[data-shared]')"), 'the other player is private');
     }],
-    ['online starts on In sight; Engine takes a second click after a warning, then shows amber', async (p, out) => {
-      expect(await p.eval("document.querySelector('#sightmode .pm-label[data-sight=\"insight\"]')" +
-        ".getAttribute('aria-pressed')") === 'true', 'In sight is on');
-      expect((await p.eval("document.querySelector('#sightmode').title")).includes('The agent is now a person at the keyboard.'),
-        'LMH + In sight named');
-      await p.click('#sightmode .pm-label[data-sight="engine"]');
+    ['online starts with Matrix Vision off; turning it on takes a second click, then shows honey', async (p, out) => {
+      expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'false',
+        'Matrix Vision is off');
+      expect((await p.eval("document.querySelector('#sightmode').title")).includes(
+        'The agent now gives orders, uses the mouse when it must; knows only what you can see.'), 'Hybrid, off named');
+      await p.click('#smSwitch');
       expect((await p.text('#shotmsg')).includes('online game'), 'the warning is shown');
       expect(!!(await p.eval("document.querySelector('#sightmode').dataset.armed")), 'the switch is armed');
       expect(!(await p.calls()).some((c) => c.path === '/api/knowledge'), 'no request on the first click');
       await p.shot(join(out, 'online-1600-sight-armed.png'));
-      await p.click('#smSwitch');
+      await p.click('#smName');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'engine',
         'POST /api/knowledge engine');
-      await p.waitFor("!!document.querySelector('#sightmode').dataset.warn", 'Engine online shows amber');
-      expect((await p.text('#shotmsg')).includes('The agent is now a person with a debugger beside them.'), 'LMH + Engine named');
+      await p.waitFor("!!document.querySelector('#sightmode').dataset.warn", 'on, online, shows honey');
+      expect((await p.text('#shotmsg')).includes('The agent now gives orders, uses the mouse when it must; sees everything.'),
+        'Hybrid, on named');
       await p.shot(join(out, 'online-1600-sight-engine.png'));
-      // back to In sight: toward less, at once
-      await p.click('#sightmode .pm-label[data-sight="insight"]');
+      // off again: toward less, at once
+      await p.click('#smSwitch');
       await p.waitCall((c) => c.path === '/api/knowledge' && c.body && c.body.sight === 'insight',
         'POST /api/knowledge insight at once');
     }],
-    ['Wire online takes a second click after a warning', async (p) => {
-      await p.click('.pm-label[data-mode="wire"]');
-      const warn = await p.text('#shotmsg');
-      expect(warn.includes('online game'), 'the warning is shown');
-      // Play is about acting by orders; what the agent may know is Sight's warning
-      expect(warn.includes('act by orders') && !warn.includes('read'), 'the Wire warning is about acting (got "' +
-        warn + '")');
-      expect(!(await p.calls()).some((c) => c.path === '/api/playmode'), 'no request on the first click');
-      await p.click('.pm-label[data-mode="wire"]');
-      await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === 'wire', 'POST /api/playmode wire');
-      await p.waitFor("document.querySelector('#shotmsg').textContent.includes('acts by orders to the engine')",
-        'the message after the switch is about acting');
-      expect(!(await p.text('#shotmsg')).includes('every command'), 'no "every command" claim');
+    ['online, Play switches at once: no position gives more than Hybrid', async (p) => {
+      for (const m of ['wire', 'lmh', 'hybrid']) {
+        await p.click('#playmode .seg-btn[data-mode="' + m + '"]');
+        await p.waitCall((c) => c.path === '/api/playmode' && c.body && c.body.mode === m, 'POST /api/playmode ' + m);
+        await p.waitFor("document.querySelector('#playmode').dataset.mode === '" + m + "'", m + ' shown');
+        expect(!(await p.text('#shotmsg')).includes('online game'), 'no online warning for ' + m);
+      }
+      expect((await p.text('#shotmsg')).includes('Switched to Hybrid'), 'the message after the switch names it');
     }],
   ],
   'you-playing': [
@@ -1118,8 +1129,8 @@ const CHECKS = {
       const r = await p.eval("fetch('/__fake/calls').then((r) => r.json())");
       expect(r.streams === 0, 'no picture stream opened (' + r.streams + ')');
       expect(!(await p.eval("document.querySelector('#pic').getAttribute('src')")), 'no picture source');
-      expect(await p.eval("document.querySelector('#pmSwitch').disabled && document.querySelector('#smSwitch').disabled"),
-        'Play and Sight rest');
+      expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled) && " +
+        "document.querySelector('#smSwitch').disabled"), 'Play and Matrix Vision rest');
       expect((await p.eval("document.querySelector('#sightmode').title")).includes('playing this game yourself'),
         'the switches say why');
       expect((await p.text('#tiles .tile[data-you] .tile-who')).includes('You'), 'your seat says You');
@@ -1344,7 +1355,8 @@ const CHECKS = {
       await p.click('#battleStart');
       const sent = await p.waitCall((c) => c.path === '/api/battle', 'POST /api/battle');
       const ag = sent.body && sent.body.setup && sent.body.setup.agent || {};
-      expect(ag.play === 'wire' && ag.sight === 'engine', 'Wire + Engine sent by default (got ' + JSON.stringify(ag) + ')');
+      expect(ag.play === 'hybrid' && ag.sight === 'engine',
+        'Hybrid with Matrix Vision on sent by default (got ' + JSON.stringify(ag) + ')');
       await p.waitCall((c) => c.path === '/host/agent/start', 'POST /host/agent/start');
       expect(await p.eval("document.querySelector('#desk').dataset.theater === '1'"), 'still in theater mode');
       await p.waitFor(visible('#agentBanner'), 'the banner over the picture');

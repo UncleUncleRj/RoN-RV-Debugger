@@ -23,6 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from rules import CAPTIONS
+
 import appmode  # app mode
 
 DEFAULT_PORT = 5185
@@ -263,7 +265,9 @@ class ViewerServer:
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),
                 'can_restart': bool(getattr(d, 'last_start', None)) and not online, 'online': online,
-                'play_mode': getattr(d, 'play_mode', 'wire'), 'sight': getattr(d, 'sight', 'engine'),
+                'play_mode': getattr(d, 'play_mode', 'hybrid'), 'sight': getattr(d, 'sight', 'engine'),
+                # the line beside the switches: what the pair means (rules.CAPTIONS)
+                'mode_caption': CAPTIONS.get((getattr(d, 'play_mode', 'hybrid'), getattr(d, 'sight', 'engine')), ''),
                 # You play: who plays, the game's recording, the Main Menu start's Play lock, the You card
                 'player': getattr(d, 'player', 'agent'), 'recording': bool(getattr(d, 'recording', True)),
                 'play_locked': self._play_locked(d), 'you': self._you_card(d),
@@ -423,12 +427,12 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 mode = (json.loads(body.decode('utf-8') or '{}') or {}).get('mode')
             except (ValueError, AttributeError):
-                return self._json(400, {'error': 'the request must be JSON {"mode": "wire" | "lmh"}'})
+                return self._json(400, {'error': 'the request must be JSON {"mode": "wire" | "hybrid" | "lmh"}'})
             try:
                 return self._json(200, d.set_play_mode(mode))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
-        if path == '/api/knowledge':        # the Sight switch, the person's only (like /api/playmode)
+        if path == '/api/knowledge':        # the Matrix Vision toggle ('engine' on), the person's only
             try:
                 sight = (json.loads(body.decode('utf-8') or '{}') or {}).get('sight')
             except (ValueError, AttributeError):

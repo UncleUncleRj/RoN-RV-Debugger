@@ -6,18 +6,18 @@ The agent repeats orders the game has already refused on screen. In match 2026-1
 citizens about 20 times while the game kept showing "POPULATION LIMIT REACHED! Research Military at the
 Library.": every order came back `sent`, because at the cap the game takes the queue and trains nothing, and
 the red line on screen went nowhere the agent reads. The inbox carries only the person's viewer messages.
-In Wire the agent seldom looks, so whatever the game tells the player by text is lost.
+On Wire and Hybrid the agent seldom looks, so whatever the game tells the player by text is lost.
 
 Second: other players' chat (the setup room before a match, the match itself) should reach the agent at once,
-and the agent should be able to answer, by the engine in Wire and by the keyboard in LMH.
+and the agent should be able to answer, by the engine on Wire and Hybrid and by the keyboard on LMH.
 
 ## Goals
 
 - Every line the game shows the player (red warnings, the message log, instructions, scenario messages, the
-  big centre notices) reaches the agent as text, marked as a game notice, in every Play and Sight mode (it is
-  on the player's screen, so In sight allows it).
+  big centre notices) reaches the agent as text, marked as a game notice, under every switch position (it is
+  on the player's screen, so Matrix Vision off allows it).
 - Chat from the setup room and from the match reaches the agent marked as chat, with the sender and who it was
-  sent to; the agent answers with one `chat` tool that works in both Play modes.
+  sent to; the agent answers with one `chat` tool that works in every Play position.
 - A `train` order at the population cap says so in its reply, not only `sent`.
 
 ## Non-goals
@@ -79,7 +79,7 @@ while a match or the setup screen exists.
 - Both go into the run's `actions.jsonl` (`notice`, `chat`), so match logs show what the agent was told.
 
 **Answering: a `chat` tool.** `chat "text" [--to all|allies|enemies|<player>]`, default all.
-- Wire: the game's player command, the same route the chat box takes (`LeaderOut::issue_chat` 0x006D2C50 ->
+- Wire and Hybrid: the game's player command, the same route the chat box takes (`LeaderOut::issue_chat` 0x006D2C50 ->
   `CommandManager::issue_chat`); in the setup room the setup screen's own send (flood check + `SendLobbyChat`,
   or the NetDaemon message on LAN). Online too: it is the player's own command.
 - LMH: the hands: the chat hotkey from `keys`, `type`, Enter (what a person does); the existing rule against

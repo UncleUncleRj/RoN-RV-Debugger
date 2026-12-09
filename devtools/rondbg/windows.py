@@ -85,6 +85,13 @@ def controls(g, root, max_depth=MAX_DEPTH):
     return out
 
 
+def engine_pressable(cls):
+    """A control the engine press may take (agent.js Deferred calls): a button or check box. The agent checks the
+    class's on_left_click itself and refuses any other, so this only spares a list box or spot the round trip."""
+    c = cls.lower()
+    return 'button' in c or 'checkbox' in c
+
+
 def rect_of(recs, cls):
     """(x, y, w, h) on screen of the first visible window of a class among controls(), or None."""
     for r in recs:

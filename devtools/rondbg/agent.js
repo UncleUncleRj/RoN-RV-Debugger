@@ -157,6 +157,8 @@ function runJob(j) {
       finish(j, seesQuery(a));                      // the Sight section at the end of this file
     } else if (j.kind === 'order') {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
+    } else if (j.kind === 'diplo') {
+      finish(j, diploRun(a));                       // the Diplomacy section, after Orders
     } else if (j.kind === 'chat') {
       finish(j, chatRun(a));                        // the Game text section at the end of this file
     } else if (j.kind === 'income') {
@@ -195,6 +197,7 @@ function pump() {
   loadCap();
   inputTick();
   evPoll();                                          // the Events section: spotted, idle citizens, resources
+  deferArm();                                        // the Deferred calls section: a timer the game's loop runs
   if (!st.draining && st.queue.length) {
     st.draining = true;
     const t0 = Date.now();
@@ -1300,6 +1303,7 @@ rpc.exports = {
       keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; if (you.on) youDraw(); } }));
     }
     st.modalPtr = v.window_modal ? va(v.window_modal) : null;
+    deferInit(v);                                             // the Deferred calls section: engine button presses
     cap.path = cfg.capDll || null;
     cap.muteHost = cfg.muteHost !== false;
     cap.audioHooks = !!cfg.audioHooks;
@@ -1395,7 +1399,11 @@ rpc.exports = {
         st.waits = st.waits.filter((x) => x !== j);
         reject(new Error(timeoutText(j, deadlineMs)));
       }, deadlineMs);
-      if (kind === 'wait') { st.waits.push(j); checkWaits(); } else st.queue.push(j);
+      if (kind === 'defer' || kind === 'defer_state') {
+        // the Deferred calls section: answered here, on the RPC thread, so they work while a deferred call
+        // waits inside a window it opened (the pump's job queue may not drain then)
+        try { finish(j, kind === 'defer' ? deferQueue(args) : deferState(args)); } catch (e) { finish(j, null, e); }
+      } else if (kind === 'wait') { st.waits.push(j); checkWaits(); } else st.queue.push(j);
     });
   },
 
@@ -1800,9 +1808,11 @@ function seesQuery(a) {
 // The poll (spotted, citizen idle, resources) runs from the pump, on the game thread, once per cfg.poll_frames;
 // the spotted sweep tests at most cfg.slice objects per pump pass. The first sweep after the hooks attach (or after
 // a new match, seen as the frame going backwards) only learns what is in sight, so it reports nothing.
+// Diplomacy: the respond hook (another player's proposal or answer to you) and the stance poll (your stance with
+// each player), both about your own pairs, so the player knows them too (the game tells them by chat lines).
 const EVF = 11;
 const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
-             cap: 10, low: 11};
+             cap: 10, low: 11, diplo: 12, stance: 13};
 const IDS = 32768;                    // per leader: object ids as shorts (SubObjectData +0x0A)
 const ev = {on: false, cfg: null, listeners: [], hooks: [], failed: {}, ring: null, cap: 0, head: 0, n: 0,
             dropped: 0, lastHit: null, lastSpot: null, wasSeen: null, wasIdle: null, res: null, sweep: null,
@@ -2002,6 +2012,58 @@ const evHooks = {
   // Unit::swap_team / Build::swap_team(new owner): object ECX (old owner before); the new id the return
   unit_swap: null,
   build_swap: null,
+  // Leader::action_respond(whom, r) 0x006D03C0 (ECX the answering leader; one exit, ret 8): r 1 propose or accept,
+  // 2 reject, 0 withdraw. Every proposal and answer passes here, a computer's (Leader::diplomacy) and a human's
+  // (process_accept / process_reject) alike, and a computer's demand too (action_offer(-n), then action_respond(1)).
+  // Kept: another player answering you (whom = your leader); on Engine every pair but your own answers (the op
+  // reports those). Static; Live: a human's answer online passes here through process_accept / process_reject. The terms are read from the actor's record about whom before the call (a deal that runs clears
+  // both), the outcome after it: 1 proposes (its agree set), 2 accepts your offer (you had agreed; the table cleared),
+  // 3 gives (a deal asking nothing of you ran at once), 4 rejects your offer, 5 clears the terms (a reject with no
+  // offer of yours), 6 withdraws its offer, 7 could not agree (its agree unset, the table kept: too few resources).
+  // Entry: who the actor, id the joint-attack mask, x the goods it gives (mask), y the goods it asks (mask), type the
+  // treaty (-1 none, 1 peace, 2 alliance), a the outcome, b whom.
+  respond: {
+    onEnter(args) {
+      this.dv = null;
+      if (!ev.on || frame() <= 0) return;
+      try {
+        const c = ev.cfg;
+        const who = this.context.ecx.add(8).readS32();
+        const whom = args[0].toInt32();
+        const r = args[1].toInt32();
+        if (!(who >= 0 && who < 8 && whom >= 0 && whom < 8) || who === whom || who === c.me) return;
+        if (whom !== c.me && !c.keep_all) return;
+        const rec = evDip(who, whom);
+        const t = {treaty: rec.add(c.dip_treaty).readS32(), gives: 0, asks: 0, attacks: 0};
+        for (let g = 0; g < 6; g++) {
+          const v = rec.add(c.dip_offers + 4 * g).readS32();
+          if (v > 0) t.gives |= 1 << g; else if (v < 0) t.asks |= 1 << g;
+        }
+        for (let p = 0; p < 8; p++) if (rec.add(c.dip_attacks + 4 * p).readS32()) t.attacks |= 1 << p;
+        this.dv = {who: who, whom: whom, r: r, t: t, theirs: rec.readS32(), mine: evDip(whom, who).readS32()};
+      } catch (e) { /* unreadable */ }
+    },
+    onLeave() {
+      const d = this.dv;
+      if (!d || !ev.on) return;
+      try {
+        const c = ev.cfg;
+        const rec = evDip(d.who, d.whom);
+        const after = rec.readS32();
+        let empty = rec.add(c.dip_treaty).readS32() < 1;
+        for (let g = 0; g < 6 && empty; g++) if (rec.add(c.dip_offers + 4 * g).readS32()) empty = false;
+        for (let p = 0; p < 8 && empty; p++) if (rec.add(c.dip_attacks + 4 * p).readS32()) empty = false;
+        let code;
+        if (d.r === 0) code = 6;
+        else if (d.r === 2) code = d.mine === 1 ? 4 : 5;
+        else if (after === 1) { if (d.theirs === 1) return; code = 1; }    // already agreed: no new proposal
+        else if (!empty) code = 7;
+        else code = d.mine === 1 ? 2 : 3;
+        evPush(EVK.diplo, d.who, d.t.attacks, d.t.gives, d.t.asks, d.t.treaty, code, d.whom,
+               d.whom === c.me ? 1 : 0);
+      } catch (e) { /* unreadable */ }
+    },
+  },
 };
 const evSwap = {
   onEnter(args) {
@@ -2035,6 +2097,7 @@ function evResetPoll() {
   ev.sweep = null;
   ev.lastPoll = -1;
   ev.seeded = false;          // the first sweep only learns what is in sight (no burst of "spotted")
+  ev.dip = null;              // the stance poll: the first one only learns the stances
 }
 
 // the game frame went backwards: a new match in the same game; nothing of the last one's poll state holds
@@ -2090,6 +2153,31 @@ function evDrain() {
 }
 
 function evLeader(who) { return va(ev.cfg.leaders_va + who * ev.cfg.leader_bytes); }
+// leader a's Diplomacy record about b (LeaderData::dip +0x692C, 0x5C each; +0 agree)
+function evDip(a, b) { return evLeader(a).add(ev.cfg.dip_off + b * ev.cfg.dip_bytes); }
+
+// your stance with each other player (LeaderData::diplos +0x74, both sides: alliance when both 2, war when either 0,
+// else peace, as is_ally / is_peace read them): a change is a stance event (who the other player, a the old stance,
+// b the new). Who caused it is not read here: a declaration, a deal, a team-mate pulled along.
+function evPollDiplo() {
+  const c = ev.cfg;
+  const me = c.me;
+  const first = ev.dip === null;
+  if (first) ev.dip = [-1, -1, -1, -1, -1, -1, -1, -1];
+  for (let x = 0; x < 8; x++) {
+    if (x === me) continue;
+    let s = -1;
+    try {
+      if (evLeader(x).readU8() & 1) {
+        const a = evLeader(me).add(c.diplos_off + 4 * x).readS32();
+        const b = evLeader(x).add(c.diplos_off + 4 * me).readS32();
+        s = a === 2 && b === 2 ? 2 : (a === 0 || b === 0 ? 0 : 1);
+      }
+    } catch (e) { s = -1; }
+    if (!first && s >= 0 && ev.dip[x] >= 0 && s !== ev.dip[x]) evPush(EVK.stance, x, -1, -1, -1, -1, ev.dip[x], s, 1);
+    ev.dip[x] = s;
+  }
+}
 
 // your citizens with no order, and your resources (low, at the commerce cap)
 function evPollOwn() {
@@ -2184,6 +2272,7 @@ function evPoll() {
       if (ev.lastPoll >= 0 && f >= ev.lastPoll && f - ev.lastPoll < ev.cfg.poll_frames) return;
       ev.lastPoll = f;
       evPollOwn();
+      try { evPollDiplo(); } catch (e) { /* unreadable */ }
       ev.sweep = {who: 0, ids: null, arr: null, uEnd: 0, bEnd: 0, done: false, seed: !ev.seeded,
                   allies: evLeader(ev.cfg.me).add(ev.cfg.ally_mask).readU8()};
     }
@@ -2206,6 +2295,10 @@ function evPoll() {
 // package's 0x200 bytes this pass (else 'package_full': Python retries next pass).
 // Accepted when the package grew by the command (CommandPackage::size, a short): the issue_* functions return
 // nothing. Nothing here writes into the game but the issue function; the group buffer is our own.
+// The unit and building commands (docs/research/wire-units.md) add: no-group commands on a unit of yours (its
+// unqueue, come out); the click's own check before the command (validate_va: validate_spell / validate_disband on
+// the group, Console::verify_trade on the console); target checks (is_peace, is_map_unit, the garrison limit,
+// can_carry); and, for a unit group, the UNIT_AI_CONTROL clear a click sends first (orderAiClear).
 const orderFns = {};
 let orderGroup = null;
 function orderFn(addr, ret, args) {
@@ -2299,6 +2392,34 @@ function orderCheck(a, c, ptrs) {
     const n = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int'])(b, 0, 0);
     return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
   }
+  // the target checks the click makes (docs/research/wire-units.md, selection trap 2)
+  if (c.check === 'peace') {
+    // attack ground: Options::picked_spot 0x22 and GroupOut::issue_attack_ground refuse the ground of a player you
+    // are at peace with: LeaderData::is_peace(other) on your leader (0x00723391)
+    return orderFn(va(a.fn.is_peace), 'int', ['pointer', 'int'])(leader, c.other) !== 0 ? 'peace' : null;
+  }
+  if (c.check === 'map_unit') {
+    // follow: picked_spot 7 follows only what ObjectData::is_map_unit says (ECX = the target)
+    const p = orderObject(a, c.who, c.id);
+    if (p === null) return 'target_gone';
+    return orderFn(va(a.fn.is_map_unit), 'int', ['pointer'])(p) !== 0 ? null : 'not_map_unit';
+  }
+  if (c.check === 'garrison') {
+    // flee to: picked_spot 0xC wants a building with a garrison limit: vtable +0x178 (WallData::get_garrison_limit,
+    // only the named one) on its BuildData (vtable +0x3C)
+    const p = orderObject(a, a.who, c.id);
+    const b = p === null ? null : orderBuildData(a, p);
+    if (b === null) return 'target_gone';
+    const fn = b.readPointer().add(0x178).readPointer();
+    if (!orderNamed(fn, a.garrison_fns)) return 'unchecked';
+    return orderFn(fn, 'int', ['pointer'])(b) !== 0 ? null : 'no_garrison';
+  }
+  if (c.check === 'carry_air') {
+    // transfer: picked_spot 0x23: the target alive and ObjectData::can_carry(DomainIndex 2, air)
+    const p = orderObject(a, c.who, c.id);
+    if (p === null) return 'target_gone';
+    return orderFn(va(a.fn.can_carry), 'int', ['pointer', 'int'])(p, 2) !== 0 ? null : 'no_carry';
+  }
   return 'unchecked';
 }
 
@@ -2341,6 +2462,20 @@ function orderSizeVerdict(a, n, grew) {
   return 'size_mismatch';
 }
 
+// Selection trap 1 (docs/research/wire-units.md): every Options::exec press and right-click on a unit selection first
+// sends issue_unitmask(UNIT_AI_CONTROL 0x40000, 1) when GameInfo::flags (gamec +0x20) & 0x10 and the owner's
+// leader_flags (leadersc + who * 0x6EEC, +0) & 8 (Options::exec 0x00718919..0x0071895C); Group::action_unitmask only
+// ever clears that bit. -> the clear's description when this unit group needs it, else null.
+function orderAiClear(a) {
+  const c = a.ai_clear;
+  if (!c || !a.group || a.kind !== 'unit') return null;
+  const game = va(c.gamec_ref).readPointer();
+  if (game.isNull() || !(game.add(c.flags_off).readU8() & c.flags_bit)) return null;
+  const leaders = va(c.leadersc_ref).readPointer();
+  if (leaders.isNull() || !(leaders.add(a.who * a.leader_bytes).readU8() & c.leader_bit)) return null;
+  return c;
+}
+
 function orderRun(a) {
   const out = {ok: false, frame: frame(), accepted: false, refused: null, sent: [], dropped: []};
   if (!(a.who >= 0 && a.who < 8)) throw new Error('no player to order for: ' + a.who);
@@ -2357,8 +2492,12 @@ function orderRun(a) {
   } else if (a.kind === 'leader') {
     first = va(a.leaders_va + a.who * a.leader_bytes);   // a Market trade: the command takes your LeaderData
   } else {
+    // no group: the command takes the object (a building's unqueue; a unit's unqueue or come out, whose receivers
+    // check only alive + uid, never the sender: so only your own live object of the job's kind is sent)
     first = orderObject(a, a.who, a.object);
-    if (first === null || a.object < a.building_first) { out.refused = 'no_valid'; return out; }
+    const isUnit = a.object < a.building_first;
+    if (first === null || isUnit !== (a.kind === 'unit') ||
+        (isUnit && a.object >= va(a.unit_mark_va + 4 * a.who).readS32())) { out.refused = 'no_valid'; return out; }
     out.sent = [a.object];
     ptrs = [first];
   }
@@ -2371,8 +2510,10 @@ function orderRun(a) {
     }
   }
   const sizeAt = va(a.size_va);
-  const size0 = sizeAt.readS16();
-  const budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  let size0 = sizeAt.readS16();
+  const aiClear = orderAiClear(a);
+  let budget = a.group ? 3 + 2 * out.sent.length + 2 + a.len + 2 : a.len + 2;
+  if (aiClear) budget += aiClear.len + 2 + 3 + 2;   // the clear takes the whole group, the command then repeats it
   if (size0 + budget > a.package_max) { out.refused = 'package_full'; return out; }
   if (a.group) {
     if (orderGroup === null) { orderGroup = Memory.alloc(a.group_bytes); keep.push(orderGroup); }
@@ -2387,12 +2528,23 @@ function orderRun(a) {
     first = g;
   }
   if (a.validate_va) {
-    // a cast: the click's own check on our group first (Options::target_spell), 0 = valid
-    const vtypes = ['pointer'].concat(a.args.map(() => 'int'));
-    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [first].concat(a.args)) !== 0) {
-      out.refused = 'spell_invalid';
+    // the click's own check first, 0 = valid: a cast's GroupOut::validate_spell on our group (Options::target_spell)
+    // with the command's args; a disband's GroupOut::validate_disband on the group, no args (Options::do_disband);
+    // a trade route's Console::verify_trade(ox1, who1, ox2, who2) on the console (Console::execute_at_cursor)
+    const vargs = a.validate_args || a.args;
+    const self = a.validate_this === 'console' ? va(a.console_ref).readPointer() : first;
+    const vtypes = ['pointer'].concat(vargs.map(() => 'int'));
+    if (orderFn(va(a.validate_va), 'int', vtypes).apply(null, [self].concat(vargs)) !== 0) {
+      out.refused = a.validate_refusal || 'spell_invalid';
       return out;
     }
+  }
+  if (aiClear) {
+    // selection trap 1: what Options::exec and Console::execute_at_cursor send before a unit selection's command
+    orderFn(va(aiClear.fn), 'void', ['pointer', 'pointer', 'int', 'int'])(cm, first, aiClear.mask, 1);
+    const s = sizeAt.readS16();
+    out.ai_clear = s - size0;
+    size0 = s;
   }
   const types = ['pointer', 'pointer'].concat(a.args.map(() => 'int'));
   orderFn(va(a.fn_va), 'void', types).apply(null, [cm, first].concat(a.args));
@@ -2555,6 +2707,111 @@ function optionsQuery(a) {
   return out;
 }
 // ---- end of Orders
+
+// ---- Diplomacy (Play-by-Wire; Python: diplomacy.py, play.py op_diplomacy and op_order signal / rename;
+// docs/research/wire-diplomacy.md)
+// Battle diplomacy and the leader commands as player commands, one job per deal: the calls go into the local package in
+// one pass, so they run in one turn and in order (a proposal's terms, then its accept). The calls:
+// - 'leader': CommandManager::issue_treaty 0x00942100 / declare / clear_all / accept / reject / tribute /
+//   demand_tribute / propose_attack (thiscall, ECX ignored: each loads command_manager itself; the first stack argument
+//   is your leader record, leaders + who * 0x6EEC, whose LeaderData::who (+8) is the sender). Each raises
+//   Error::report (a dialog) when the sender or whom is not a valid leader (leader_flags & 1, 0x0094213D), so both
+//   are tested here first and a failed test sends nothing.
+// - 'leaderout': LeaderOut::issue_ping(x, y) 0x006D3240 (ECX your leader record): Console::chat_flood_protection (it
+//   counts only online, game+0x820 & 4), then CommandManager::issue_ping 0x00942AD0.
+// - 'rename': CommandManager::issue_rename_city(who, ox, String const &) 0x009411D0 (no leader record); it copies at
+//   most 20 characters of the String into the command at once. The String is one the game owns, made as the chat job
+//   makes it.
+// None adds a group or opens a window. Before the calls: check_accept_issue, the checks Python cannot read (teams:
+// Game::teams_locked on the game and LeaderData::is_neutral on either leader, as IFaceDiplo::update_visibility enables
+// the stance button; LeaderData::afford_dow(whom, cancel, &short); Game::war_allowed), and the room for every call.
+// A call is accepted when the package grew by its command (len, online + 0..2 padding); the first that did not stops
+// the rest ('flood' for a signal that grew nothing). Nothing is written into the game but by the issue functions.
+function diploCheck(a, c, leader, game) {
+  const f1 = (fn, ptr0) => orderFn(va(fn), 'int', ['pointer'])(ptr0);
+  if (c.check === 'teams') {
+    if (f1(a.fn.teams_locked, game) === 0) return null;
+    if (f1(a.fn.is_neutral, leader) !== 0) return null;
+    if (f1(a.fn.is_neutral, va(a.leaders_va + c.whom * a.leader_bytes)) !== 0) return null;
+    return c.ally_ok && a.allied ? null : 'teams_locked';
+  }
+  if (c.check === 'afford') {
+    const out = Memory.alloc(4);
+    out.writeS32(-1);
+    const ok = orderFn(va(a.fn.afford_dow), 'int', ['pointer', 'int', 'int', 'pointer'])(leader, c.whom, c.cancel, out);
+    return ok !== 0 ? null : 'afford';
+  }
+  if (c.check === 'war_allowed') return f1(a.fn.war_allowed, game) !== 0 ? null : 'no_war';
+  return 'unchecked';
+}
+
+function diploString(a, text) {
+  // an owned String, as chatRun makes one: borrow ours, dup_string into the game's heap; both closed after the call
+  const w = Memory.allocUtf16String(text);
+  const b = Memory.alloc(0x40);
+  const s = Memory.alloc(0x40);
+  new NativeFunction(va(a.string_wctor), 'pointer', ['pointer', 'pointer'], 'thiscall')(b, w);
+  new NativeFunction(va(a.string_default), 'pointer', ['pointer'], 'thiscall')(s);
+  new NativeFunction(va(a.string_dup), 'void', ['pointer', 'pointer', 'int', 'int'], 'thiscall')(b, s, 0, -1);
+  return [s, b, w];
+}
+
+function diploRun(a) {
+  const out = {ok: false, frame: frame(), refused: null, grew: [], done: 0};
+  if (!(a.who >= 0 && a.who < 8)) throw new Error('no player for diplomacy: ' + a.who);
+  const cm = va(a.command_manager);
+  if (orderFn(va(a.check_accept), 'int', ['pointer'])(cm) === 0) { out.refused = 'not_accepted'; return out; }
+  const leader = va(a.leaders_va + a.who * a.leader_bytes);
+  const valid = (w) => w >= 0 && w < 8 && (va(a.leaders_va + w * a.leader_bytes).readU8() & 1) !== 0;
+  if (!valid(a.who)) { out.refused = 'no_leader'; return out; }
+  for (const c of a.calls) {
+    if (c.kind === 'leader' && !valid(c.args[0])) { out.refused = 'no_leader'; out.failed = c.name; return out; }
+  }
+  const game = va(a.gamec_ref).readPointer();
+  for (const c of a.checks || []) {
+    const r = diploCheck(a, c, leader, game);
+    if (r) {
+      out.refused = r;
+      if (r === 'afford') Object.assign(out, orderCostStock(a, a.dow_types[c.cancel ? 1 : 0] + c.whom));
+      return out;
+    }
+  }
+  const sizeAt = va(a.size_va);
+  let need = 0;
+  for (const c of a.calls) need += c.len + 2;
+  if (sizeAt.readS16() + need > a.package_max) { out.refused = 'package_full'; return out; }
+  const pad = a.mp ? 2 : 0;
+  for (const c of a.calls) {
+    const s0 = sizeAt.readS16();
+    if (c.kind === 'leader') {
+      const types = ['pointer', 'pointer'].concat(c.args.map(() => 'int'));
+      orderFn(va(c.fn), 'void', types).apply(null, [cm, leader].concat(c.args));
+    } else if (c.kind === 'leaderout') {
+      orderFn(va(c.fn), 'void', ['pointer', 'int', 'int'])(leader, c.args[0], c.args[1]);
+    } else if (c.kind === 'rename') {
+      const [s, b] = diploString(a, c.text);
+      try {
+        orderFn(va(c.fn), 'void', ['pointer', 'int', 'int', 'pointer'])(cm, c.args[0], c.args[1], s);
+      } finally {
+        F.dtor(s);
+        F.dtor(b);
+      }
+    } else {
+      throw new Error('unknown diplomacy call kind ' + c.kind);
+    }
+    const g = sizeAt.readS16() - s0;
+    out.grew.push(g);
+    if (!(g >= c.len && g <= c.len + pad)) {
+      out.refused = g === 0 ? (c.kind === 'leaderout' ? 'flood' : 'not_sent') : 'size_mismatch';
+      out.failed = c.name;
+      return out;
+    }
+    out.done++;
+  }
+  out.ok = true;
+  return out;
+}
+// ---- end of Diplomacy
 
 // ---- Game text (Python: gametext.py; docs/notices-and-chat.md)
 // What the game tells the player in words, and other players' chat, one send() per line ({type: 'gametext'}).
@@ -2742,3 +2999,571 @@ function dbglineDrain() {
   }
 }
 // ---- end of Errors on screen
+
+// ---- Campaign (Play-by-Wire on the Conquer the World map; Python: campaign.py; docs/research/wire-ctw.md)
+// The strategic map's actions as its clicks make them: each kind runs the click's own gates at the moment of the call,
+// replays the UI state the click writes, and calls the function the click calls: ConquestWin::on_left_click 0x00779B90
+// (the army pick-up and drop, then one branch per picking mode), ConquestIFace::on_left_click 0x00761FE0 (arming a
+// card), ConquestWin::on_right_click 0x00779B20 (leaving a mode). They are deferred calls (DEFER_KINDS below): most can
+// open a window (a BasePop question, ConquestWonderWin, ConquestNegotiateWin, ConquestRewardWin), which the next
+// deferred call answers. A refusal the game shows as a timed line on the map (ConquestWin::add_error 0x0076C7B0: the
+// String at win+0x59BC, its time at +0x59D0) comes back as the result's error. Function addresses come from Python
+// (a.fn, by the map's names); layouts from rise.pdb: ConquestGame (GameAccess::conquest_game), ConquestWin
+// (cg+0x1328), ConquestLeader (0x484 bytes, cg+0x198), ConquestNode (0xAC, cg+0x1E4), ConquestPiece (lists per tribe:
+// count cg+0x324+tribe*0x1C, pointers cg+0x330+tribe*0x1C).
+const CW = {
+  player: 0x4, gameEnd: 0x40, retFromScen: 0xBC, nextTribe: 0xC4, stepAi: 0xC8, attackingPiece: 0xDC,
+  attackingTribe: 0xE0, allyMove: 0x130, foucheTribe: 0x154, teleport: 0x15C, levelCapAge: 0x180, leaders: 0x198,
+  nodeCount: 0x1D8, nodes: 0x1E4, pieces: 0x31C, pieceCount: 0x324, pieceList: 0x330, noNegotiation: 0x7A8,
+  cardTypes: 0xA50, win: 0x1328,
+  // ConquestWin
+  curCountry: 0xE30, curLink: 0xE34, nukeEffect: 0xE40, picking: 0xE48, selectedCard: 0xE4C, overrun: 0xE50,
+  iface: 0x101C, diploWin: 0x19D8, wonderWin: 0x2E5C, invadeWin: 0x332C, cardWin: 0x4678, pickWin: 0x4B44,
+  errText: 0x59BC, errTime: 0x59D0, stackCount: 0x5B48, dragPiece: 0x60EC, dragMove: 0x60F0, dragAttack: 0x60F4,
+};
+const CL = {bytes: 0x484, tribute: 0x20, vassalOf: 0x44, stances: 0x60, handCount: 0x3DC, hand: 0x3E8};
+const CN = {bytes: 0xAC, owner: 0x0, level: 0x4, wonder: 0x14, target: 0xA8};
+const CP = {dragging: 0x8, moved: 0x10, move: 0x18, attack: 0x1C, node: 0x20};
+// the modes a territory click acts in while the diplomacy window is shown (on_left_click 0x00779BF0..0x00779C1C)
+const CW_DIPLO_MODES = [3, 4, 5, 6, 8];
+const cwFns = {};
+
+function cwFn(a, key, ret, args) {
+  const v = (a.fn || {})[key];
+  if (!v) throw new Error('campaign: no address for ' + key);
+  const k = key + ':' + v;
+  if (!cwFns[k]) cwFns[k] = new NativeFunction(va(v), ret, args, 'thiscall');
+  return cwFns[k];
+}
+
+function cwI(p, off) { return p.add(off).readS32(); }
+
+function cwCtx(a) {
+  const cg = va(a.cg).readPointer();
+  if (cg.isNull()) throw new Error('no campaign is loaded');
+  const win = cg.add(CW.win).readPointer();
+  if (win.isNull()) throw new Error('the campaign map is not up');
+  const me = cwI(cg, CW.player);
+  return {cg: cg, win: win, me: me, L: cg.add(CW.leaders).readPointer().add(me * CL.bytes),
+          nodeCount: cwI(cg, CW.nodeCount)};
+}
+
+function cwNode(c, n) {
+  if (!(n >= 0 && n < c.nodeCount)) throw new Error('no territory ' + n + ' (the map has ' + c.nodeCount + ')');
+  return c.cg.add(CW.nodes).readPointer().add(n * CN.bytes);
+}
+
+function cwOwner(c, n) {
+  // owner', the click's own rule: the node's owner, or its overlord when the owner is a vassal
+  const o = cwI(cwNode(c, n), CN.owner);
+  if (o < 0) return o;
+  const over = cwI(c.cg.add(CW.leaders).readPointer().add(o * CL.bytes), CL.vassalOf);
+  return over < 0 ? o : over;
+}
+
+function cwPiece(c, tribe, i) {
+  const n = cwI(c.cg, CW.pieceCount + tribe * 0x1C);
+  if (!(i >= 0 && i < n)) throw new Error('no army ' + i + ' (you have ' + n + ')');
+  return c.cg.add(CW.pieceList + tribe * 0x1C).readPointer().add(i * 4).readPointer();
+}
+
+function cwShown(w) {
+  // Window::is_visible 0x00A54740: flags bit 0 on the window and every parent
+  for (let i = 0; !w.isNull() && i < 16; i++) {
+    if (!(w.add(W_FLAGS).readU32() & 1)) return false;
+    w = w.add(W_PARENT).readPointer();
+  }
+  return true;
+}
+
+function cwSafe(c) {
+  // the safe point (docs/research/wire-ctw.md section 1): the map is the top modal window and its post-turn step is
+  // not running (stack_count is raised only around ConquestWin::post_turn_processing)
+  const m = st.modalPtr ? st.modalPtr.readPointer() : NULL;
+  if (!m.equals(c.win)) throw new Error('a window is up over the map: answer it first (modal reads it, modal --press answers it)');
+  if (cwI(c.win, CW.stackCount) !== 0) throw new Error('the map is busy with the turn (its post-turn step runs): try again in a moment');
+}
+
+function cwMapGate(c, mode) {
+  // ConquestWin::on_left_click's own gate (0x00779BB7..0x00779C61), with mode the picking mode the click acts in
+  if (cwI(c.cg, CW.retFromScen) >= 0 && mode !== 1 && mode !== 7 && mode !== 10) {
+    throw new Error('the turn is being played (the other nations move): wait for your turn (campaign wait)');
+  }
+  if (cwI(c.cg, CW.gameEnd) !== 0) throw new Error('the campaign has ended');
+  if (cwI(c.win, CW.nukeEffect) !== 0) throw new Error('a nuclear strike is playing on the map: wait for it');
+  if (cwShown(c.win.add(CW.diploWin)) && CW_DIPLO_MODES.indexOf(mode) < 0) {
+    throw new Error('the diplomacy window is open: campaign cancel closes it');
+  }
+  if (cwShown(c.win.add(CW.invadeWin))) {
+    throw new Error('You are being invaded. You must resolve the battle before proceeding. (modal --press start, or bribe)');
+  }
+}
+
+function cwPanelGate(c) {
+  // ConquestIFace::on_button_clicked's gate (0x00762830, pseudocode lines 1-5) and its game_end test
+  if (cwI(c.cg, CW.retFromScen) >= 0) throw new Error('the turn is being played (the other nations move): wait for your turn (campaign wait)');
+  if (cwI(c.win, CW.picking) >= 0) throw new Error('a picking mode is on (' + cwI(c.win, CW.picking) + '): campaign cancel leaves it');
+  if (cwI(c.win, CW.nukeEffect) !== 0) throw new Error('a nuclear strike is playing on the map: wait for it');
+  if (cwI(c.cg, CW.gameEnd) !== 0) throw new Error('the campaign has ended');
+}
+
+function cwErrMark(c) { return c.win.add(CW.errTime).readU32(); }
+
+function cwErrSince(c, mark) {
+  // the line ConquestWin::add_error put on the map since mark, or null
+  if (c.win.add(CW.errTime).readU32() === mark) return null;
+  try { return stringText(c.win.add(CW.errText)) || null; } catch (e) { return null; }
+}
+
+function cwWithString(name, fn) {
+  // a game String holding name, for the handlers that compare a button's name (on_button_clicked(String const &))
+  const s = Memory.alloc(0x40);
+  F.ctor(s, Memory.allocAnsiString(name));
+  try { return fn(s); } finally { F.dtor(s); }
+}
+
+function cwPieceState(c, i) {
+  const p = cwPiece(c, c.me, i);
+  return {piece: i, node: cwI(p, CP.node), move: cwI(p, CP.move), attack: cwI(p, CP.attack), moved: cwI(p, CP.moved)};
+}
+
+function ctwMove(a) {
+  // the two clicks of a move: pick the army up (on_left_click 0x00779FA2..0x0077A107: refused while moved != 0; else
+  // piece.dragging = 1, win.dragging_piece = piece, win.dragging_move_node = piece.move_node, piece.move_node = -1,
+  // and for the attacking piece the attack fields too) and drop it on the target (0x00779CC7..0x00779CFC:
+  // ConquestPieces::drop_piece(tribe, piece, node, 0), thiscall on cg+0x31C, ret 0x10; then, unless a Teleport card
+  // is being played, win.dragging_piece = -1). Dropping on the army's own node clears its move or attack (drop_piece's
+  // LAB_007add28 path). drop_piece may ask (a war declaration, a truce, the dangerous-attack advice): a BasePop.
+  const c = cwCtx(a);
+  cwSafe(c);
+  const mode = cwI(c.win, CW.picking);
+  if (mode >= 0) throw new Error('a picking mode is on (' + mode + '): campaign cancel leaves it, or finish it');
+  cwMapGate(c, mode);
+  const target = a.node;
+  cwNode(c, target);
+  const piece = a.piece;
+  const p = cwPiece(c, c.me, piece);
+  const dp = cwI(c.win, CW.dragPiece);
+  const teleport = cwI(c.cg, CW.teleport) !== 0;
+  if (dp >= 0 && dp !== piece) {
+    throw new Error(teleport ? 'a Teleport card waits for army ' + dp + ': move that army'
+                             : 'army ' + dp + ' is picked up: campaign cancel puts it back');
+  }
+  if (dp < 0) {
+    if (cwI(p, CP.moved) !== 0) {
+      throw new Error('this army may not move this turn: armies gained during the current turn, or that performed an ' +
+                      'overrun, may not move or support (the game\'s rule)');
+    }
+    p.add(CP.dragging).writeS32(1);
+    c.win.add(CW.dragPiece).writeS32(piece);
+    c.win.add(CW.dragMove).writeS32(cwI(p, CP.move));
+    p.add(CP.move).writeS32(-1);
+    if (piece === cwI(c.cg, CW.attackingPiece)) {
+      c.win.add(CW.dragAttack).writeS32(cwI(p, CP.attack));
+      p.add(CP.attack).writeS32(-1);
+      c.cg.add(CW.attackingPiece).writeS32(-1);
+      c.cg.add(CW.attackingTribe).writeS32(-1);
+      c.win.add(CW.curCountry).writeS32(-1);
+      c.win.add(CW.curLink).writeS32(-1);
+    }
+  }
+  const mark = cwErrMark(c);
+  // can_drop_army's answer code before the drop (ConquestNode::can_drop_army 0x007A6540, read-only: Atlas
+  // conquest.html#moving), for the reply
+  let code = null;
+  try {
+    code = cwFn(a, 'can_drop_army', 'int', ['pointer', 'int', 'int', 'int'])(
+      cwNode(c, target), c.me, piece, piece === cwI(c.cg, CW.attackingPiece) ? 1 : 0);
+  } catch (e) { code = null; }
+  cwFn(a, 'drop_piece', 'int', ['pointer', 'int', 'int', 'int', 'int'])(c.cg.add(CW.pieces), c.me, piece, target, 0);
+  if (cwI(c.cg, CW.teleport) === 0) c.win.add(CW.dragPiece).writeS32(-1);
+  return Object.assign(cwPieceState(c, piece), {code: code, target: target, error: cwErrSince(c, mark),
+                                                 arrow: cwI(c.win, CW.curLink) >= 0});
+}
+
+function cwEnter(a, c) {
+  // turn a picking mode on as its button does: build_button through ConquestIFace::on_button_clicked 0x00762830
+  // (ECX = win+0x101C: picking_node = 2), the diplomacy window's territory, vassal, peace, war and negotiate through
+  // ConquestDiploWin::on_button_clicked 0x00748B30 (ECX = win+0x19D8: picking_node = 3..6 or 8 and
+  // ConquestGame::set_diplo_targets(player, mode), which marks the targets' ConquestNode::card_target +0xA8)
+  cwPanelGate(c);
+  if (a.enter === 'build') {
+    cwWithString('build_button', (s) => cwFn(a, 'iface_clicked', 'void', ['pointer', 'pointer'])(c.win.add(CW.iface), s));
+    return;
+  }
+  if (a.enter === 'negotiate' && c.cg.add(CW.noNegotiation + 8).readU16() !== 0) {
+    // ConquestDiploWin::update_visibility 0x007496D0 disables the negotiate button while no_negotiation_text is set
+    throw new Error('this campaign has no negotiation (the diplomacy window\'s Negotiate button is disabled)');
+  }
+  cwWithString(a.enter, (s) => cwFn(a, 'diplo_clicked', 'void', ['pointer', 'pointer'])(c.win.add(CW.diploWin), s));
+}
+
+function cwTargetOf(c, nation) {
+  // a marked territory of the nation (owner' as the click reads it), for the deals made on a nation
+  for (let n = 0; n < c.nodeCount; n++) {
+    if (cwI(cwNode(c, n), CN.target) !== 0 && cwOwner(c, n) === nation) return n;
+  }
+  return -1;
+}
+
+function ctwClick(a) {
+  // a territory click in a picking mode (ConquestWin::on_left_click's switch, 0x0077A128 on): a.enter turns the mode
+  // on first (cwEnter), a.mode is the mode the caller expects, a.node the territory or a.nation the nation whose marked
+  // territory takes the click. The calls and their ECX are on_left_click's (disassembly 0x0077A18C..0x0077A9BF).
+  const c = cwCtx(a);
+  cwSafe(c);
+  const before = cwI(c.win, CW.picking);
+  let entered = false;
+  if (a.enter && !(a.enter === 'build' && before === 2)) {
+    if (before >= 0) throw new Error('a picking mode is on (' + before + '): campaign cancel leaves it first');
+    cwEnter(a, c);
+    entered = true;
+  }
+  const mode = cwI(c.win, CW.picking);
+  const reset = () => { if (entered && cwI(c.win, CW.picking) === mode) c.win.add(CW.picking).writeS32(-1); };
+  try {
+    if (a.mode !== undefined && mode !== a.mode) {
+      throw new Error(mode < 0 ? 'the game is not asking for this now (no picking mode is on)'
+                              : 'the game is in picking mode ' + mode + ', not ' + a.mode);
+    }
+    cwMapGate(c, mode);
+    let node = a.node;
+    if (a.nation !== undefined && a.nation !== null) {
+      node = cwTargetOf(c, a.nation);
+      if (node < 0) throw new Error('no territory of that nation is highlighted for this: the game does not offer it now');
+    }
+    const N = cwNode(c, node);
+    const marked = cwI(N, CN.target) !== 0;
+    const over = cwOwner(c, node);
+    const L = c.L;
+    const mark = cwErrMark(c);
+    const out = {mode: mode, node: node};
+    const refuse = (msg) => { throw new Error(msg); };
+    switch (mode) {
+      case 1: {    // place an army: own (or ally's with ally_move) territory without one
+        const own = over === c.me || (cwI(c.cg, CW.allyMove) !== 0 && over >= 0 &&
+                    cwI(c.cg.add(CW.leaders).readPointer().add(over * CL.bytes), CL.stances + c.me * 4) === 2);
+        const has = cwFn(a, 'has_army', 'int', ['pointer'])(N);
+        if (!own) refuse('You must place armies in your own territories');
+        if (has) refuse('Only one army may occupy a territory');
+        cwFn(a, 'add_army', 'void', ['pointer', 'int', 'int'])(c.cg.add(CW.pieces), node, cwI(c.win, CW.overrun) === 0 ? 1 : 0);
+        cwFn(a, 'find_links', 'int', ['pointer', 'int', 'int'])(c.cg, c.me, 0);
+        if (!cwFn(a, 'need_new_armies', 'int', ['pointer'])(L)) {
+          c.win.add(CW.picking).writeS32(-1);
+          if (cwI(c.cg, CW.stepAi) !== 0) c.cg.add(CW.nextTribe).writeS32(1);
+          out.done = true;
+        }
+        break;
+      }
+      case 7: {    // remove an army from an own territory
+        if (over !== c.me) refuse('You must remove an army from your own territory');
+        if (!cwFn(a, 'has_army', 'int', ['pointer'])(N)) refuse('You must select a territory with an army');
+        cwFn(a, 'remove_army', 'void', ['pointer', 'int'])(c.cg.add(CW.pieces), node);
+        c.win.add(CW.picking).writeS32(-1);
+        if (cwI(c.cg, CW.stepAi) !== 0) c.cg.add(CW.nextTribe).writeS32(1);
+        else cwFn(a, 'find_links', 'int', ['pointer', 'int', 'int'])(c.cg, c.me, 0);
+        out.done = true;
+        break;
+      }
+      case 2: {    // build: raise the level (the click's popup for too little tribute is given as the refusal line)
+        if (!cwFn(a, 'can_buy_infra', 'int', ['pointer', 'int'])(L, node)) {
+          if (over !== c.me) refuse('You may only upgrade your own territories.');
+          const cost = cwFn(a, 'get_build_cost', 'int', ['pointer', 'int'])(L, node);
+          if (cwI(L, CL.tribute) < cost) {
+            refuse('You do not have enough Tribute to upgrade this territory\'s strength.  You need ' + cost + ' Tribute.');
+          }
+          refuse('Territories may not be upgraded beyond level ' + (cwI(c.cg, CW.levelCapAge) + 1) + '.');
+        }
+        out.cost = cwFn(a, 'get_build_cost', 'int', ['pointer', 'int'])(L, node);
+        cwFn(a, 'buy_build', 'int', ['pointer', 'int'])(L, node);
+        c.win.add(CW.picking).writeS32(-1);
+        break;
+      }
+      case 3:      // buy a territory (its own refusal lines when not marked come from add_error)
+        if (!marked) refuse('the game does not offer this territory for sale (it is not highlighted): a barbarian ' +
+                            'one, another nation\'s capital, or not on your border');
+        cwFn(a, 'propose_buy_territory', 'int', ['pointer', 'int', 'int'])(L, node, over);
+        break;
+      case 4:
+        if (!marked) refuse('that nation is not highlighted for a vassal offer');
+        cwFn(a, 'propose_buy_vassal', 'int', ['pointer', 'int'])(L, over);
+        break;
+      case 5:
+        if (!marked) refuse('that nation is not highlighted for peace or an alliance');
+        cwFn(a, 'propose_peace', 'int', ['pointer', 'int'])(L, over);
+        c.win.add(CW.picking).writeS32(-1);
+        break;
+      case 6:
+        if (!marked) refuse('that nation is not highlighted for a declaration of war');
+        cwFn(a, 'declare_war', 'int', ['pointer', 'int', 'int'])(L, over, 0);
+        c.win.add(CW.picking).writeS32(-1);
+        break;
+      case 8: {    // negotiate: the diplomacy window hides (vtable +0x14), then ConquestNegotiateWin::exec(owner', 0)
+        if (!marked) refuse('that nation is not highlighted for negotiation');
+        const dw = c.win.add(CW.diploWin);
+        new NativeFunction(dw.readPointer().add(0x14).readPointer(), 'void', ['pointer'], 'thiscall')(dw);
+        c.win.add(CW.picking).writeS32(-1);
+        cwFn(a, 'negotiate_exec', 'int', ['pointer', 'int', 'pointer'])(c.win.add(0x1E84), over, NULL);
+        break;
+      }
+      case 9:
+        if (!cwFn(a, 'can_buy_nuke', 'int', ['pointer', 'int'])(L, node)) {
+          if (over !== c.me) refuse('You may only place nuclear missiles in your own territory.');
+          refuse('the game does not let you place a nuclear missile there now');
+        }
+        cwFn(a, 'buy_nuke', 'int', ['pointer', 'int'])(L, node);
+        c.win.add(CW.picking).writeS32(-1);
+        break;
+      default:
+        throw new Error(mode < 0 ? 'no picking mode is on: nothing to click a territory for'
+                                 : 'picking mode ' + mode + ' has no engine route here (10 nuclear targets: a click)');
+    }
+    out.error = cwErrSince(c, mark);
+    out.after = cwI(c.win, CW.picking);
+    return out;
+  } finally {
+    // a mode this call turned on is left as the window's Close (or the build button again) leaves it: the panel and
+    // the army clicks work only with no picking mode on
+    reset();
+  }
+}
+
+function ctwCard(a) {
+  // play a strategic card from the hand: the hover (ConquestMouseover::set_bonus_card 0x0076BD80 ->
+  // ConquestGame::set_card_targets(player, index, 0), ECX = cg, which marks card_target), the card click
+  // (ConquestIFace::on_left_click 0x00761FE0: refused while ret_from_scen >= 0, game_end, or picking mode 1 or 10;
+  // a strategic card (type data +0x3C) is armed only while no_negotiation_text is empty: picking_node = 0,
+  // selected_card = index), then the territory click in mode 0 (marked: ConquestGame::play_strategic_card(player,
+  // index, node), ret 0xC). Build Wonder opens ConquestWonderWin, Talleyrand and Fouche pop-ups, after them
+  // ConquestRewardWin. A card already armed (Fouche's second territory) skips the hover and the arming.
+  const c = cwCtx(a);
+  cwSafe(c);
+  const mode = cwI(c.win, CW.picking);
+  const idx = a.card;
+  const n = cwI(c.L, CL.handCount);
+  if (!(idx >= 0 && idx < n)) throw new Error('no card ' + idx + ' in your hand (you hold ' + n + ')');
+  const type = cwI(c.L.add(CL.hand).readPointer().add(idx * 0x10), 4);
+  const data = c.cg.add(CW.cardTypes).readPointer().add(type * 0x58);
+  const armed = mode === 0 && cwI(c.win, CW.selectedCard) === idx;
+  if (!armed) {
+    if (cwI(c.cg, CW.retFromScen) >= 0) throw new Error('the turn is being played (the other nations move): wait for your turn');
+    if (cwI(c.cg, CW.gameEnd) !== 0) throw new Error('the campaign has ended');
+    if (mode === 1 || mode === 10) throw new Error('the game is asking for something else first (picking mode ' + mode + ')');
+    if (cwI(data, 0x3C) === 0) throw new Error('not a strategic card: it is played in a battle (campaign pick in the cards window before one)');
+    if (c.cg.add(CW.noNegotiation + 8).readU16() !== 0) throw new Error('this campaign does not let strategic cards be played');
+    c.win.add(CW.picking).writeS32(-1);
+    c.win.add(CW.selectedCard).writeS32(-1);
+    cwFn(a, 'set_card_targets', 'int', ['pointer', 'int', 'int', 'pointer'])(c.cg, c.me, idx, NULL);
+    c.win.add(CW.picking).writeS32(0);
+    c.win.add(CW.selectedCard).writeS32(idx);
+  }
+  const disarm = () => { c.win.add(CW.picking).writeS32(-1); c.win.add(CW.selectedCard).writeS32(-1); };
+  try {
+    cwMapGate(c, 0);
+  } catch (e) { disarm(); throw e; }
+  const node = a.node;
+  const N = cwNode(c, node);
+  if (cwI(N, CN.target) === 0) {
+    const over = cwOwner(c, node);
+    disarm();
+    if (type === 1 && over === c.me && cwI(N, CN.wonder) >= 0) throw new Error('Only one Wonder can be built in a territory.');
+    throw new Error('Card must be played in a highlighted territory');
+  }
+  const mark = cwErrMark(c);
+  cwFn(a, 'play_strategic_card', 'void', ['pointer', 'int', 'int', 'int'])(c.cg, c.me, idx, node);
+  return {card: idx, type: type, node: node, error: cwErrSince(c, mark), after: cwI(c.win, CW.picking),
+          teleport: cwI(c.cg, CW.teleport) !== 0, drag: cwI(c.win, CW.dragPiece)};
+}
+
+function ctwPick(a) {
+  // a choice in the window the game opened, which only a pointer makes there, then its OK:
+  // - ConquestPickCardWin (win+0x4B44, a bought card): index +0x4DC = 0..2 (on_left_click 0x007583E0 writes it), then
+  //   on_button_clicked 0x00758270 ("okay" closes when index >= 0);
+  // - ConquestWonderWin (win+0x2E5C, the Build Wonder card): t +0x4AC = avail_wonders[i] (SimpleArray +0x4B0: count
+  //   +0x4B4, data +0x4C0; on_left_click 0x0075B3D0 writes it), then on_button_clicked 0x0075B1D0 ("okay");
+  // - ConquestCardWin (win+0x4678, tactical cards before a battle): the hand card i moves between the available list
+  //   (avail_cards +0x480: count +0x484, data +0x490; scroll cur_avail +0x4C0) and the chosen one (select_cards +0x49C:
+  //   count +0x4A0, data +0x4AC; cur_select +0x4C4) by the two spot calls a double click makes, slot indices, no
+  //   pixels: on_spot_left_click 0x00746E70 then on_spot_left_double_click 0x00746DA0 (thiscall(slot, list, rect)).
+  //   The single click is ignored for 350 ms after a double click (double_click_time +0x4C8).
+  const c = cwCtx(a);
+  const m = st.modalPtr.readPointer();
+  const i = a.choice;
+  if (m.equals(c.win.add(CW.pickWin))) {
+    if (!(i >= 0 && i < 3)) throw new Error('choose card 0, 1 or 2');
+    m.add(0x4DC).writeS32(i);
+    cwWithString('okay', (s) => cwFn(a, 'pick_clicked', 'void', ['pointer', 'pointer'])(m, s));
+    return {window: 'ConquestPickCardWin', choice: i};
+  }
+  if (m.equals(c.win.add(CW.wonderWin))) {
+    const n = cwI(m, 0x4B4);
+    if (!(i >= 0 && i < n)) throw new Error('choose a wonder 0..' + (n - 1));
+    m.add(0x4AC).writeS32(cwI(m.add(0x4C0).readPointer(), i * 4));
+    cwWithString('okay', (s) => cwFn(a, 'wonder_clicked', 'void', ['pointer', 'pointer'])(m, s));
+    return {window: 'ConquestWonderWin', choice: i, wonder: cwI(m, 0x4AC)};
+  }
+  if (m.equals(c.win.add(CW.cardWin))) {
+    const find = (cnt, data) => {
+      const k = cwI(m, cnt);
+      const p = m.add(data).readPointer();
+      for (let j = 0; j < k; j++) if (cwI(p, j * 4) === i) return j;
+      return -1;
+    };
+    let list = 0;
+    let at = find(0x484, 0x490);
+    if (at < 0) { list = 1; at = find(0x4A0, 0x4AC); }
+    if (at < 0) throw new Error('card ' + i + ' of your hand is not in this window\'s lists (only tactical cards are)');
+    if (cwI(m, 0x478) >= 0) m.add(0x478).writeS32(-1);
+    const tg = findExport(['winmm.dll', 'kernel32.dll'], 'timeGetTime');
+    if (tg && ((new NativeFunction(tg, 'uint', [], 'stdcall')() - m.add(0x4C8).readU32()) | 0) <= 0x15D) {
+      throw new Error('too soon after the last card: try again in half a second');
+    }
+    const slot = at - cwI(m, list === 0 ? 0x4C0 : 0x4C4);
+    cwFn(a, 'card_spot', 'int', ['pointer', 'int', 'int', 'pointer'])(m, slot, list, NULL);
+    cwFn(a, 'card_spot_double', 'int', ['pointer', 'int', 'int', 'pointer'])(m, slot, list, NULL);
+    const moved = list === 0 ? find(0x4A0, 0x4AC) >= 0 : find(0x484, 0x490) >= 0;
+    return {window: 'ConquestCardWin', choice: i, chosen: list === 0 ? moved : !moved, moved: moved};
+  }
+  throw new Error('no choice to make: the window up is not a card, wonder or battle-card choice');
+}
+
+function ctwCancel(a) {
+  // the right click (ConquestWin::on_right_click 0x00779B20, thiscall(x, y), ret 8: leaves modes 0, 2, 8, 9 and puts
+  // a picked-up army back), the diplomacy window's Close (ConquestDiploWin::on_button_clicked "close": hide,
+  // pending_close, picking_node = -1) when that window is shown, and picking_node = -1 for modes 3..6 (what Close
+  // writes). Modes 1 and 7 are the game's own questions: the right click leaves them too, so they stay.
+  const c = cwCtx(a);
+  cwSafe(c);
+  const before = {mode: cwI(c.win, CW.picking), drag: cwI(c.win, CW.dragPiece)};
+  cwFn(a, 'right_click', 'void', ['pointer', 'int', 'int'])(c.win, 0, 0);
+  let closed = false;
+  if (cwShown(c.win.add(CW.diploWin))) {
+    cwWithString('close', (s) => cwFn(a, 'diplo_clicked', 'void', ['pointer', 'pointer'])(c.win.add(CW.diploWin), s));
+    closed = true;
+  }
+  const m = cwI(c.win, CW.picking);
+  if (m >= 3 && m <= 6) c.win.add(CW.picking).writeS32(-1);
+  return {before: before, after: {mode: cwI(c.win, CW.picking), drag: cwI(c.win, CW.dragPiece)}, closed: closed};
+}
+// ---- end of Campaign
+
+// ---- Deferred calls (Python: play.py op_modal _press; docs/pure-wire.md)
+// Game calls that may open a window of their own run here, not as jobs. A job runs inside our pump hook, and hooks do
+// not fire inside a hook callback: a window opened there would run its modal loop with no pump, so nothing could
+// answer it. A deferred call runs from a one-shot thread timer instead (SetTimer with a NativeCallback, armed from the
+// pump): the game's own message loop (d3dgl.dll: PeekMessageW, DispatchMessageW) calls it outside every hook, so a
+// window it opens pumps as usual, and a deferred call queued meanwhile runs nested in that window's loop and can
+// answer it (up to DF_MAX_DEPTH deep). Python queues one with job('defer') and follows it with job('defer_state');
+// both answer at once from the RPC thread, so they work while a deferred call waits inside a window it opened.
+// - press: the vtable slot on_left_click (+0xD8; Window's virtual, thiscall(x, y)) of a button in the modal window,
+//   the function a real click ends in. Button::on_left_click never reads x or y: it checks Window::is_enabled on the
+//   parent and its own flags & 0x18, runs the ButtonGroup step and tells the parent on_button_clicked (Button*, id and
+//   name forms). Only Button, CheckBox and DropButton (the slot holds one of those three): a ListBox or Scroll reads
+//   the point. Checked at the moment of the press: the modal window is still the one listed, the button is under it,
+//   it and every window up to the modal one are shown (flags bit 0), and it and every parent are enabled (flags &
+//   0x18 == 0, which is all Window::is_enabled 0x0042A390 tests). Window: +0x08 flags, +0x74 parent (rise.pdb).
+const df = {items: [], seq: 0, armed: false, depth: 0, cb: null, setTimer: null, killTimer: null, clicks: []};
+const DF_MAX_DEPTH = 4, DF_KEEP = 40;
+const W_FLAGS = 0x08, W_PARENT = 0x74, W_ON_LEFT_CLICK = 0xD8;
+
+function deferInit(v) {
+  df.clicks = [v.button_click, v.checkbox_click, v.dropbutton_click].filter((x) => x).map((x) => va(x));
+  df.setTimer = u32fn('SetTimer', 'pointer', ['pointer', 'pointer', 'uint', 'pointer']);
+  df.killTimer = u32fn('KillTimer', 'int', ['pointer', 'pointer']);
+  df.cb = new NativeCallback((hwnd, msg, id, time) => {
+    try { df.killTimer(NULL, id); } catch (e) { /* a one-shot either way: armed is cleared below */ }
+    df.armed = false;
+    deferRun();
+  }, 'void', ['pointer', 'uint', 'pointer', 'uint'], 'stdcall');
+  keep.push(df.cb);
+}
+
+function deferArm() {
+  // from the pump (the game thread: a thread timer belongs to the thread that sets it)
+  if (df.armed || !df.setTimer || df.depth >= DF_MAX_DEPTH) return;
+  const d = df.items.find((x) => x.state === 'queued');
+  if (!d) return;
+  if (df.setTimer(NULL, NULL, 0, df.cb).isNull()) {
+    d.state = 'error';
+    d.error = 'SetTimer failed: the deferred call cannot run';
+    return;
+  }
+  df.armed = true;
+}
+
+function deferRun() {
+  const d = df.items.find((x) => x.state === 'queued');
+  if (!d) return;
+  d.state = 'running';
+  d.depth = ++df.depth;
+  try {
+    d.result = DEFER_KINDS[d.kind](d.args) || {};
+    d.state = 'done';
+  } catch (e) {
+    d.state = 'error';
+    d.error = ('' + e.message).indexOf('system error') >= 0
+      ? 'the game raised an exception inside the ' + d.kind + '; the game carried on, but check its state'
+      : '' + e.message;
+  } finally {
+    df.depth--;
+    d.frame = frame();
+    d.ended = Date.now();
+  }
+}
+
+function deferQueue(a) {
+  if (!DEFER_KINDS[a.kind]) throw new Error('unknown deferred call ' + a.kind);
+  if (a.kind === 'press') pressCheck(a, false);      // a wrong target is refused now, not in the timer
+  const d = {id: ++df.seq, kind: a.kind, args: a, state: 'queued', queued: Date.now()};
+  df.items.push(d);
+  if (df.items.length > DF_KEEP) df.items = df.items.filter((x) => x.state === 'queued' || x.state === 'running' ||
+                                                                    Date.now() - x.ended < 60000);
+  return {id: d.id};
+}
+
+function deferState(a) {
+  const d = df.items.find((x) => x.id === a.id);
+  if (!d) throw new Error('no deferred call ' + a.id);
+  if (a.cancel && d.state === 'queued') { d.state = 'error'; d.error = 'cancelled before it ran'; d.ended = Date.now(); }
+  return {id: d.id, kind: d.kind, state: d.state, error: d.error || null, result: d.result || null,
+          depth: d.depth || 0, frame: d.frame === undefined ? frame() : d.frame,
+          modal: st.modalPtr ? st.modalPtr.readPointer().toString() : null};
+}
+
+function pressCheck(a, now) {
+  // -> the on_left_click to call; throws a plain reason when the press would do nothing or the wrong thing
+  const btn = ptr(a.btn);
+  const root = ptr(a.root);
+  if (now) {
+    const m = st.modalPtr ? st.modalPtr.readPointer() : NULL;
+    if (!m.equals(root)) throw new Error('the window changed before the press (the modal window is now ' +
+                                         (m.isNull() ? 'none' : m) + ')');
+  }
+  const fn = btn.readPointer().add(W_ON_LEFT_CLICK).readPointer();
+  if (!df.clicks.some((c) => c.equals(fn))) {
+    const v = toVa(fn);
+    throw new Error('not a button: no engine press for this control (its on_left_click is ' +
+                    (v === null ? fn : '0x' + v.toString(16)) + ', not Button, CheckBox or DropButton)');
+  }
+  let w = btn;
+  let under = false;
+  for (let i = 0; !w.isNull() && i < 16; i++) {
+    const f = w.add(W_FLAGS).readU32();
+    if (!under && !(f & 1)) throw new Error(w.equals(btn) ? 'the button is hidden' : 'the window holding the button is hidden');
+    if (f & 0x18) throw new Error(w.equals(btn) ? 'the button is disabled' : 'the window holding the button is disabled');
+    if (w.equals(root)) under = true;
+    w = w.add(W_PARENT).readPointer();
+  }
+  if (!under) throw new Error('the button is not in the modal window');
+  return fn;
+}
+
+function pressRun(a) {
+  const fn = pressCheck(a, true);
+  new NativeFunction(fn, 'void', ['pointer', 'int', 'int'], 'thiscall')(ptr(a.btn), 0, 0);
+  return {pressed: true};
+}
+
+const DEFER_KINDS = {press: pressRun, ctw_move: ctwMove, ctw_click: ctwClick, ctw_card: ctwCard, ctw_pick: ctwPick,
+                     ctw_cancel: ctwCancel};    // ctw_*: the Campaign section
+// ---- end of Deferred calls

@@ -121,7 +121,7 @@ class Case(unittest.TestCase):
     def refused(self, d, op, args=None, word=None):
         rep = self.call(d, op, args)
         self.assertFalse(rep['ok'], rep.get('data'))
-        self.assertTrue(rep['error'].startswith('refused by Sight: In sight'), rep['error'])
+        self.assertTrue(rep['error'].startswith('refused by Matrix Vision: off'), rep['error'])
         self.assertNotIn('\n', rep['error'])
         if word:
             self.assertIn(word, rep['error'])
@@ -177,7 +177,7 @@ class EvalCheckTest(unittest.TestCase):
                      'find_idle_citizen(2)', 'population(3)'):
             why = self.check(expr)
             self.assertIsNotNone(why, expr)
-            self.assertTrue(why.startswith('refused by Sight: In sight'), why)
+            self.assertTrue(why.startswith('refused by Matrix Vision: off'), why)
             self.assertIn("own side", why)
         self.assertIsNone(self.check('num_good_collected(1, "food")'))
         self.assertIn('plain number', self.check('population(1 + 1)'))
@@ -253,7 +253,7 @@ class PathCheckTest(unittest.TestCase):
                'game.info.player[2]', 'game.info.player[2].synced_clicks', 'game.on_team', 'game.balance',
                'GameAccess::obj_base', 'MiscAccess::command_manager', 'MiscAccess::stat_win', 'world')
         for p in bad:
-            self.assertTrue(str(SL.check_path(p, 1, slot=3)).startswith('refused by Sight'), p)
+            self.assertTrue(str(SL.check_path(p, 1, slot=3)).startswith('refused by Matrix Vision'), p)
         self.assertIn('computer', SL.check_path('leaders.list[0].other_team_terr', 1))
         self.assertIsNone(SL.check_path('leaders.list[0]', 1, record_ok=True))        # call's this only
         self.assertIsNotNone(SL.check_path('leaders.list[1]', 1, record_ok=True))

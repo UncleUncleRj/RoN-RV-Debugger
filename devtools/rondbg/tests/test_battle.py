@@ -216,13 +216,13 @@ class AgentOptionsTest(unittest.TestCase):
 
     def test_agent_options_default(self):
         _sets, s = battle.overrides({'players': self.TWO}, battle.catalog(INI))
-        self.assertEqual(s['agent'], {'play': 'wire', 'sight': 'engine'})
+        self.assertEqual(s['agent'], {'play': 'hybrid', 'sight': 'engine'})
         d = self.daemon()
         d.play_mode, d.sight = 'lmh', 'insight'
         rep = d.handle({'op': 'battle', 'args': {'setup': {'players': self.TWO}}})
         self.assertTrue(rep['ok'], rep)
-        self.assertEqual((d.play_mode, d.sight), ('wire', 'engine'))
-        self.assertEqual(d.last_start['agent'], {'play': 'wire', 'sight': 'engine'})
+        self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
+        self.assertEqual(d.last_start['agent'], {'play': 'hybrid', 'sight': 'engine'})
 
     def test_agent_options_refused(self):
         cat = battle.catalog(INI)
@@ -238,7 +238,7 @@ class AgentOptionsTest(unittest.TestCase):
         rep = d.handle({'op': 'battle', 'args': {'setup': setup}})
         self.assertTrue(rep['ok'], rep)
         self.assertEqual((d.play_mode, d.sight), ('lmh', 'insight'))
-        self.assertTrue(any('Play-by-LMH + In sight' in ln for ln in rep['data']['lines']), rep['data']['lines'])
+        self.assertTrue(any('Play-by-LMH, Matrix Vision off' in ln for ln in rep['data']['lines']), rep['data']['lines'])
         # a start that names its modes starts that way: no "switched" message as if the person moved a switch
         self.assertEqual(d.handle({'op': 'inbox'})['data']['messages'], [])
         self.assertEqual(d.last_start['agent'], {'play': 'lmh', 'sight': 'insight'})
@@ -291,7 +291,7 @@ class QuickMatchTest(unittest.TestCase):
             n = len(players)
             counts.add(n)
             self.assertTrue(2 <= n <= 8, n)
-            self.assertEqual(s['agent'], {'play': 'wire', 'sight': 'engine'})
+            self.assertEqual(s['agent'], {'play': 'hybrid', 'sight': 'engine'})
             style = lists['gamestyles'].index(opts['gamestyles'])
             self.assertEqual(battle.TEAM_KIND[style], 'pick', opts['gamestyles'])
             teams = [p['team'] for p in players]

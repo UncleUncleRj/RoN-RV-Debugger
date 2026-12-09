@@ -14,7 +14,7 @@ import time
 import appmode  # app mode
 from actions import ActionLog, Hub
 from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
-from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
+from rules import HAND_OPS, ORDER_WAIT_S, input_allowed, order_wait_frames
 import sight
 import vinput
 
@@ -62,7 +62,12 @@ FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
 
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
           'resume', 'step'}                                                                   # recorded by handle
-SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order'}      # record their own
+SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order',
+               'diplomacy', 'campaign'}                                                       # record their own
+
+
+class PressNotButton(RuntimeError):
+    """op_modal: the control has no engine press (agent.js Deferred calls refused it): click it, or refuse on Wire."""
 FRESH_WAIT_S = 3.0      # how long look waits for a picture made after it asked
 STALE_FRAMES = 15       # a picture more than this many game frames (1 s) behind the game is called old
 GRID_X0, GRID_DX, GRID_UP, GRID_DY = 32, 63, 145, 40     # command-button centres: x0 + dx*col, height - up + dy*row
@@ -512,6 +517,9 @@ class PlayOps:
 
     # -- action log -------------------------------------------------------------------------------
     def _record(self, op, args, result, t0, frame=None):
+        hand = getattr(self._tl, 'by_hand', None)       # Hybrid: the mouse or keys during a match (Daemon.handle)
+        if hand is not None and op in HAND_OPS:
+            args = dict(args or {}, by_hand=hand)
         return self.actions.record(self.source, op, args, result, (time.time() - t0) * 1000, frame)
 
     def after_op(self, op, args, data, error, t0):
@@ -1004,7 +1012,9 @@ class PlayOps:
     def op_modal(self, press=None, all=False):
         """The window that holds the game's input now (Window::modal: a menu, a dialog, a pop-up, the end of
         a battle) without a picture: its class and caption, and its controls with their text and click
-        points. press: a number from the list, or a button's name or text: it is clicked."""
+        points. press: a number from the list, or a button's name or text. On Play-by-Wire and Hybrid a button or
+        check box is pressed by the engine, without the mouse (_press); any other control is clicked, which
+        Play-by-Wire refuses during a match. On Play-by-LMH it is clicked."""
         import windows
         from paths import root_value
         g = self._game()
@@ -1017,8 +1027,24 @@ class PlayOps:
         shown = recs if all else [r for r in recs if windows.clickable(r['class']) or r.get('text') or r.get('caption')]
         if press is not None:
             r = windows.find(shown, press)
+            name = windows.label(r) or r['name']
             if r.get('disabled'):
-                raise RuntimeError('%r is disabled (dimmed)' % (windows.label(r) or r['name']))
+                raise RuntimeError('%r is disabled (dimmed)' % name)
+            play = getattr(self, 'play_mode', 'hybrid')
+            wire_match = play == 'wire' and getattr(self._tl, 'playing', False)    # a match, or the CtW map
+            if play != 'lmh':
+                why = None
+                if windows.engine_pressable(r['class']):
+                    try:
+                        return self._press(g, ctx, p, r)
+                    except PressNotButton as e:
+                        why = str(e)
+                if wire_match:
+                    raise RuntimeError(
+                        'refused by Play-by-Wire (engine routes only, no mouse or keys) %s: %r is a %s, and %s; '
+                        'Hybrid lets the mouse click it, and only the person switches'
+                        % ('on the Conquer the World map' if getattr(self._tl, 'on_map', False) else 'during a match',
+                           name, r['class'], why or 'only buttons and check boxes have an engine press'))
             if not r.get('center'):
                 raise RuntimeError('%r has no place on screen' % (windows.label(r) or r['name']))
             out = self.op_click(*r['center'])
@@ -1046,6 +1072,59 @@ class PlayOps:
         lines.append('press one: "modal --press N|NAME|TEXT"')
         return {'modal': cls, 'controls': [{k: v for k, v in r.items() if k != 'addr'} for r in shown],
                 'lines': lines}
+
+    def _press(self, g, ctx, root, r):
+        """Presses a button of the modal window by the engine, without the mouse: the button's on_left_click, run
+        from a timer the game's own message loop calls (agent.js Deferred calls), so a window the press opens can
+        be answered by the next press. Waits up to 3 s for the press to run and the modal window to change; a press
+        whose window is still open is reported as waiting inside it. Raises PressNotButton when the control has no
+        engine press (its class's on_left_click reads the point)."""
+        import windows
+        from paths import root_value
+        name = windows.label(r) or r['name']
+        st = g.rpc.status()
+        ok, why = input_allowed(st.get('mp'), getattr(self, 'online', False))
+        if not ok:
+            raise RuntimeError(why)
+        t0 = time.time()
+        try:
+            d = g.job('defer', {'kind': 'press', 'btn': r['addr'], 'root': root}, 5000)
+        except Exception as e:
+            if str(e).startswith('not a button'):
+                raise PressNotButton(str(e)) from None
+            raise RuntimeError('pressing %r: %s' % (name, e)) from None
+
+        def modal_now():
+            return struct.unpack('<I', ctx.read(root_value(ctx, 'Window::modal').addr, 4))[0]
+
+        end, done_at, s, after = time.time() + 3, None, {'state': 'queued'}, root
+        while time.time() < end:
+            s = g.job('defer_state', {'id': d['id']}, 5000)
+            after = modal_now()
+            if s['state'] == 'error':
+                raise RuntimeError('pressing %r: %s' % (name, s['error']))
+            if s['state'] == 'running' and after and after != root:
+                break                       # a window the press opened: the press waits inside it (while it runs
+                #                             with no modal window, one window closed and the next is not up yet)
+            if s['state'] == 'done' and after != root:
+                break                       # this window closed, or another took its place
+            if s['state'] == 'done':
+                done_at = done_at or time.time()
+                if time.time() - done_at > 1.0:
+                    break                   # pressed; the window stayed (a check box, a page button)
+            time.sleep(0.05)
+        if s['state'] == 'queued':
+            g.job('defer_state', {'id': d['id'], 'cancel': True}, 5000)
+            raise RuntimeError('pressing %r: the press did not run in 3 s (the game did not run its timer: is it '
+                               'loading or stuck?); nothing was pressed' % name)
+        g.info['played'] = True
+        now = windows._class(ctx, after) if after else 'none (the game takes input)'
+        waits = s['state'] == 'running'
+        lines = ['pressed %r by the engine (no mouse); modal window now: %s%s' % (
+            name, now, ' - the press waits inside it until it closes: answer it with modal --press' if waits else '')]
+        result = {'pressed': name, 'engine': True, 'modal': now, 'waiting': waits, 'frame': s.get('frame')}
+        self._record('modal', {'press': name}, dict(result, lines=lines), t0, s.get('frame'))
+        return dict(result, lines=lines)
 
     # -- units in text, orders without the mouse (units.py) ------------------------------------------
     def _units_of(self, g, who):
@@ -1624,7 +1703,7 @@ class PlayOps:
         filtered = self._filtered()
         if filtered and player != me:
             # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
-            raise ValueError('on In sight a build check is for your own player only (leave out who)')
+            raise ValueError('with Matrix Vision off a build check is for your own player only (leave out who)')
         args = self._tile_args(w, player)
         if x is not None:
             args.update(tx=int(x), ty=int(y))
@@ -1875,7 +1954,7 @@ class PlayOps:
         return out
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
-                 queue=False, siege=False, button=None, on=False, off=False, city=None):
+                 queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
@@ -1891,8 +1970,10 @@ class PlayOps:
         insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
         world = self._order_world(g, me, insight)
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
-                'slot': slot, 'queue': queue, 'siege': siege}
+                'slot': slot, 'queue': queue, 'siege': siege, 'on': on, 'off': off, 'angle': angle}
         pre, stock0 = [], None
+        if str(verb or '').strip().lower() in ('signal', 'rename'):          # diplomacy.ORDER_VERBS: leader commands
+            return self._leader_order(g, st, me, str(verb).strip().lower(), args, world, name)
         if str(verb or '').strip().lower() == 'build' and city is not None and x is None and y is None:
             spot = self.op_sites(type, city=city, max=1)
             if not spot['sites']:
@@ -1908,15 +1989,21 @@ class PlayOps:
             jobs = orders.plan(verb, me, args, world)
         t0 = time.time()
         before = {}
-        if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
-            before = {r['id']: r['queued'] for r in self._order_reads(g, me, jobs)}
-        elif jobs[0]['kind'] == 'unit' and jobs[0]['verb'] not in orders.NOT_READ_BACK:
+        # jobs with a 'read' are judged by that field (orders.state_outcome); 'noread' ones (the second command of a
+        # pair, a building's recall) by nothing; the rest by their order lists or queue counts
+        plain = [j for j in jobs if not j.get('read') and not j.get('noread')]
+        if plain and plain[0]['kind'] == 'building' and plain[0]['verb'] in ('train', 'research', 'unqueue'):
+            before = {r['id']: r['queued'] for r in self._order_reads(g, me, plain)}
+        elif plain and plain[0]['kind'] == 'unit' and plain[0]['verb'] not in orders.NOT_READ_BACK:
             # each unit's order list before: after the turn, a unit still on the same first order did not take it
             # (a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before)
             before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
-                      for r in self._order_reads(g, me, jobs)}
+                      for r in self._order_reads(g, me, plain)}
+        state0 = self._state_reads(world, jobs)
         tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
         lines, results = list(pre), []
+        for job in jobs:
+            lines += list(job.get('notes') or [])
         for job in jobs:
             end = time.time() + orders.RETRY_S
             while True:
@@ -1927,10 +2014,13 @@ class PlayOps:
             job['sent'] = res.get('sent') or []
             if not res.get('accepted'):
                 full = [c['target'] for c in job['checks'] if c['check'] == 'full']
-                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'],
+                obj = full[0] if full else job['object']
+                if obj is None and job.get('target'):
+                    obj = 'building %d' % job['target'][1]
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, obj,
                                      res)
                 if job.get('independent'):          # order use on several buildings: each on its own
-                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids']), why))
+                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids'] or [job['object']]), why))
                     continue
                 if not results:
                     raise RuntimeError(why)
@@ -1947,7 +2037,14 @@ class PlayOps:
             wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)
         else:
             self._settle(g)            # solo: the package runs in this pass's CommandManager::process_turn
-        outcome = orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before))
+        sent_plain = [j for j, _r in results if not j.get('read') and not j.get('noread')]
+        outs = []
+        if sent_plain:
+            outs.append(orders.outcome_line(sent_plain[0]['verb'], self._order_reads(g, me, sent_plain, before)))
+        outs += self._state_outcomes(world, [j for j, _r in results], state0)
+        if not outs:
+            outs.append('the engine: sent (%s is not read back)' % jobs[0]['verb'])
+        outcome = '; '.join(outs).replace('; the engine: ', '; ')
         if ': nothing' in outcome:
             # the package's verdict, so a live failure tells "sent and dropped by the game" from "never sent"
             outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
@@ -1978,6 +2075,30 @@ class PlayOps:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
+
+    @staticmethod
+    def _state_reads(world, jobs):
+        """{(read, id): value} for the jobs with a 'read' (orders.STATE_READS), by GameWorld.state (pure reads)."""
+        out = {}
+        for job in jobs:
+            name = job.get('read')
+            if name:
+                for oid in job['ids'] or [job['object']]:
+                    out[(name, oid)] = world.state(name, oid)
+        return out
+
+    @staticmethod
+    def _state_outcomes(world, jobs, before):
+        """One line per read kind, from the reads before and after (orders.state_outcome)."""
+        groups = {}
+        for job in jobs:
+            name = job.get('read')
+            if name:
+                g = groups.setdefault(name, {'want': job.get('want'), 'rows': []})
+                for oid in job['ids'] or [job['object']]:
+                    g['rows'].append({'id': oid, 'before': before.get((name, oid)), 'after': world.state(name, oid)})
+        import orders
+        return [orders.state_outcome(name, g['rows'], g['want']) for name, g in groups.items()]
 
     def _plan_use(self, g, me, args, world, button, on, off):
         """order use: the buttons `options` reads now for these ids, the one the name matches, and the jobs that press
@@ -2043,6 +2164,160 @@ class PlayOps:
         if not jobs:
             raise ValueError('; '.join(pre))
         return jobs, pre
+
+    # -- battle diplomacy and the leader commands (diplomacy.py; docs/research/wire-diplomacy.md) --------------------
+    def _diplo_snapshot(self, g):
+        """diplomacy.snapshot from the running game (pure reads)."""
+        import diplomacy
+
+        class Mem:
+            def va(self, v, n):
+                return g.read(v - 0x400000 + g.base, n)
+
+            def at(self, a, n):
+                return g.read(a, n)
+        slot, who = self._seat(g)
+        return diplomacy.snapshot(Mem(), who, slot)
+
+    def _diplo_send(self, g, st, me, p, allied=False):
+        """The 'diplo' job for a plan, retried while the package is full -> the job's result; raises the one-line
+        refusal. me: your player (from 1)."""
+        import diplomacy
+        import gametext
+        strings = None
+        if any(c['kind'] == 'rename' for c in p['calls']):
+            strings = {k: g.sym.addr(gametext.SYMBOLS[k]) for k in diplomacy.STRING_SYMBOLS}
+        end = time.time() + 3.0
+        while True:
+            res = g.job(diplomacy.JOB, diplomacy.job_args(p, me - 1, st.get('mp'), strings, allied),
+                        diplomacy.JOB_MS) or {}
+            if res.get('refused') != 'package_full' or time.time() >= end:
+                break
+            time.sleep(0.03)                    # the package empties at the turn: the next pass solo
+        if not res.get('ok'):
+            raise RuntimeError(diplomacy.refusal(res.get('refused') or 'not_sent', res))
+        g.info['played'] = True                 # run.json: player commands, not "altered"
+        return res
+
+    def _diplo_wait(self, g, st, res):
+        """Let the command run: online the turn it lands in, solo this pass's process_turn. -> the wait or None."""
+        if st.get('mp'):
+            return self._order_wait(g, res.get('frame') or st.get('frame') or 0)
+        self._settle(g)
+        return None
+
+    def op_diplomacy(self, verb=None, player=None, peace=False, alliance=False, give=None, ask=None, attack=None):
+        """Battle diplomacy without the mouse. No verb (or show): what your Diplomacy panel shows: each player's stance
+        with you, the deals on the table (who proposes what), with Matrix Vision on also the other players'
+        stances. Verbs, each the game's own player command (the bytes the panel sends; never its pop-up): war P,
+        cancel-alliance P, propose P [peace | alliance] [give 'food=100 ...'] [ask 'wealth=50 ...'] [attack 'Q ...'] (its
+        terms, then Propose; gifts alone run at once), accept P, reject P, withdraw P. Refused in one line when the
+        player could not do it. The reply says what was sent and, after the turn ran, what the engine did."""
+        import diplomacy
+        g = self._game()
+        st = g.rpc.status()
+        if not st.get('playing'):
+            raise RuntimeError('no match is playing')
+        insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
+        snap = self._diplo_snapshot(g)
+        v = str(verb or 'show').strip().lower()
+        if v == 'show':
+            try:
+                names = {r['player']: r for r in self.players(g, shared=True, calls=False) or []}
+            except Exception:
+                names = {}
+            from sight import ENGINE
+            return {'lines': diplomacy.describe(snap, names, insight, ENGINE)}
+        args = {'player': player, 'peace': peace, 'alliance': alliance, 'give': give, 'ask': ask, 'attack': attack}
+        p = diplomacy.plan(v, snap, args, insight)
+        me = snap['me'] + 1
+        t0 = time.time()
+        stock0 = snap.get('stock')
+        res = self._diplo_send(g, st, me, p, p.get('allied'))
+        lines = [diplomacy.sent_line(p, res)]
+        wait = self._diplo_wait(g, st, res)
+        after = self._diplo_snapshot(g)
+        lines.append(diplomacy.outcome(p['verb'], snap, after, p['whom']))
+        if p['verb'] in ('propose', 'accept'):
+            import orders
+            moved = orders.stock_change(stock0, after.get('stock'))
+            if not moved.startswith('nothing'):
+                lines.append('  your treasury: ' + moved)
+        if st.get('paused'):
+            lines.append('  (the game is paused: the command waits for the next turn)')
+        if wait and wait.get('stalled'):
+            lines.append('  order wait: the match did not move in %.1f s (waiting on another player?)' % (
+                wait['ms'] / 1000.0))
+        result = {'verb': p['verb'], 'player': p['whom'] + 1, 'frame': res.get('frame'),
+                  'commands': [c['name'] for c in p['calls']]}
+        self._record('diplomacy', {k: v2 for k, v2 in dict(args, verb=v).items() if v2 not in (None, False, '')},
+                     dict(result, lines=lines[:3]), t0, res.get('frame'))
+        return dict(result, lines=lines)
+
+    def _leader_order(self, g, st, me, verb, args, world, name=None):
+        """order signal / order rename: the leader commands that act on the map or a building (diplomacy.py)."""
+        import diplomacy
+        from paths import string_text
+        t0 = time.time()
+        if verb == 'signal':
+            p = diplomacy.plan_signal(args.get('x'), args.get('y'), world.map_tiles())
+            res = self._diplo_send(g, st, me, p)
+            lines = ['signal at tile (%d, %d) sent at frame %s: command 0x%02X (players whose chat setting lets it '
+                     'through see it on the map)' % (p['tile'] + (res.get('frame'), diplomacy.PING[1]))]
+            self._diplo_wait(g, st, res)
+            lines.append('the engine: sent (a signal leaves nothing in the game state to read back)')
+        else:
+            import orders
+            refs = orders.refs(args.get('ids'), me)
+            if len(refs) != 1:
+                raise ValueError('rename: name one of your buildings (ids), the city it stands in takes the name')
+            who, oid = refs[0]
+            o = world.object(me, oid) if who == me else None
+            if o is None or o.get('kind') != 'building':
+                raise ValueError('rename: %s is not a building of yours (process_rename_city names the city of the '
+                                 'building it is given, so only your own)' % ('%d:%d' % refs[0] if who != me else oid))
+            text = diplomacy.check_name(name)
+            city = self._building_city(g, me, oid)
+            if city is None:
+                raise ValueError('rename: building %d stands in no city' % oid)
+            ctx = g.ctx()
+            old = string_text(ctx, city + diplomacy.CITY_NAME, 60) or '?'
+            p = diplomacy.plan_rename(me - 1, oid, text)
+            res = self._diplo_send(g, st, me, p)
+            lines = ['rename %r -> %r sent at frame %s: command 0x%02X, building %d' % (
+                old, text, res.get('frame'), diplomacy.RENAME[1], oid)]
+            self._diplo_wait(g, st, res)
+            now = string_text(ctx, city + diplomacy.CITY_NAME, 60)
+            lines.append('the engine: the city is named %r now' % now if now == text else
+                         'the engine: nothing: the city is still named %r' % now)
+        if st.get('paused'):
+            lines.append('  (the game is paused: the command waits for the next turn)')
+        self._record('order', dict({k: v for k, v in args.items() if v not in (None, False, '')}, verb=verb,
+                                   **({'name': name} if name else {})), {'lines': lines[:3]}, t0, res.get('frame'))
+        return {'sent': [], 'frame': res.get('frame'), 'commands': 1, 'verb': verb, 'lines': lines}
+
+    def _building_city(self, g, me, oid):
+        """Your building's city (process_rename_city: the object's +0x72 city index into cities + 0x10 + 0x1C * who)
+        -> the CityData address, or None. Only a building (object +8 & 0x20), as process_rename_city requires. The game
+        reads +0x72 on what the building's vtable +0xAC returns; read here on the object itself, as +0x3C returns it
+        for buildings (SELF_FNS): Live for +0xAC."""
+        import diplomacy
+        import units
+        from common import to_live
+        try:
+            objs = struct.unpack('<I', g.read(to_live(units.OBJECTS_REF, g.base), 4))[0]
+            arr = struct.unpack('<I', g.read(objs + 0x14 + 0x1C * (me - 1), 4))[0]
+            p = struct.unpack('<I', g.read(arr + 4 * oid, 4))[0]
+            if not p or not g.read(p + 8, 1)[0] & diplomacy.OBJ_BUILDING:
+                return None
+            idx = struct.unpack('<h', g.read(p + diplomacy.B_CITY, 2))[0]
+            if idx < 0:
+                return None
+            lst = struct.unpack('<I', g.read(to_live(diplomacy.CITIES_VA + 0x10 + 0x1C * (me - 1), g.base), 4))[0]
+            c = struct.unpack('<I', g.read(lst + 4 * idx, 4))[0] if lst else 0
+            return c or None
+        except Exception:
+            return None
 
     def _stock(self, g, me):
         """Your treasury: the leader's +0x6EB8 words xor 0x8221 (as can_pay_cost reads them), or None."""

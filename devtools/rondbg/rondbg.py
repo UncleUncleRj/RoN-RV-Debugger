@@ -19,6 +19,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
+from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
+from campaign import VERBS as CAMPAIGN_VERBS  # noqa: E402
 from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
@@ -139,6 +141,9 @@ def _you_args(ns):
     return {'player': 'you' if ns.you else 'agent', 'recording': not ns.no_recording}
 
 
+WHY_HELP = 'Hybrid, during a match: which order could not do it (the Agent actions log marks it "by hand")'
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
@@ -195,8 +200,8 @@ def build_parser():
                    'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
-                   'those your player sees now; on Engine all, the unseen under a line marked [engine]')
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: with Matrix Vision off only "
+                   'those your player sees now; with Matrix Vision on all, the unseen under a line marked [engine]')
     a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
     a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
     a.add_argument('name', nargs='?')
@@ -210,28 +215,42 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
-    a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
-                       'your player sees now; on Engine all, marked [engine]')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: with Matrix Vision off only those "
+                       'your player sees now; with Matrix Vision on all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
     a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
                        'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
-                       'rally, garrison, eject; use --button NAME presses a button options named')
+                       'rally, garrison, eject, and the unit and building commands (disband, cancel, alarm, formation, '
+                       'rotate, follow, flee-to, aircraft, trade, come-out, ...); use --button NAME presses a button '
+                       'options named')
     a.add_argument('verb', choices=list(ORDER_VERBS))
     a.add_argument('x', type=int, nargs='?', help='tile x')
     a.add_argument('y', type=int, nargs='?', help='tile y')
     a.add_argument('--ids', nargs='+', help='your unit or building ids, as units prints them (1 2 3 or 1,2,3)')
     a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
-    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
+    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index; '
+                   'formation: line, refused, envelop, echelon-right, echelon-left, next, previous')
     a.add_argument('--count', type=int, help='how many to train (1 to 20)')
     a.add_argument('--stance', help='aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: gather, '
                    'build-and-gather, build, stand')
-    a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
+    a.add_argument('--slot', type=int, help='unqueue, cancel: the queue position, from 0')
+    a.add_argument('--angle', type=float, help='rotate: degrees to turn, negative = left (the buttons turn 15)')
     a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
     a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
     a.add_argument('--city', help='build: no tile, the best spot sites finds in this city of yours (index or name)')
     a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
-    a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
-    a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
+    a.add_argument('--on', action='store_true', help='endless (use), auto-explore, transport, repeat: turn it on')
+    a.add_argument('--off', action='store_true', help='endless (use), auto-explore, transport, repeat: turn it off')
+    a.add_argument('--name', help="rename: the city's new name (at most 20 characters)")
+    a = sub.add_parser('diplomacy', help="battle diplomacy by the game's own commands: show (what your Diplomacy "
+                       'panel shows), war, cancel-alliance, propose, accept, reject, withdraw')
+    a.add_argument('verb', nargs='?', default='show', choices=list(DIPLOMACY_VERBS))
+    a.add_argument('player', type=int, nargs='?', help='the other player (a number, as state lists them)')
+    a.add_argument('--peace', action='store_true', help='propose: peace')
+    a.add_argument('--alliance', action='store_true', help='propose: an alliance')
+    a.add_argument('--give', nargs='+', help='propose: goods you give, food=100 wealth=50 (not knowledge)')
+    a.add_argument('--ask', nargs='+', help='propose: goods you ask for, wealth=200')
+    a.add_argument('--attack', nargs='+', help='propose: a joint attack on these players')
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
@@ -254,12 +273,21 @@ def build_parser():
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
-    a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire or Hybrid with Matrix Vision on, single player)")
     a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
     a.add_argument('--idle', action='store_true', help='only units with no order')
+    a = sub.add_parser('campaign', help='the Conquer the World map by the engine (Play-by-Wire): show, map, wait, '
+                       'move ARMY TERRITORY, stay ARMY, end, fight, place/remove/build/buy TERRITORY, vassal/peace/'
+                       'ally/war/negotiate NATION, card CARD TERRITORY, buy-card, pick N, click TERRITORY, cancel')
+    a.add_argument('verb', nargs='?', default='show', choices=list(CAMPAIGN_VERBS))
+    a.add_argument('what', nargs='?', help='the army, card or choice (or the territory / nation for one-word verbs)')
+    a.add_argument('to', nargs='?', help='the territory or nation')
+    a.add_argument('--max', type=int, dest='map_max', help='map: most territories to list (default 200)')
+    a.add_argument('--timeout', type=float, help='wait: most seconds (default 30, at most 120)')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('camera', help='move the view for the user watching (tiles), or follow units every 5 s')
     a.add_argument('x', type=int, nargs='?')
     a.add_argument('y', type=int, nargs='?')
@@ -269,7 +297,7 @@ def build_parser():
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
     a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
-                                      'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
+                                      'ids, tile); Matrix Vision off: yours and what you saw; Matrix Vision on: all, marked [engine]')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
     a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
@@ -342,6 +370,7 @@ def build_parser():
     a = sub.add_parser('move', help='move the virtual pointer (client pixels, as in a screenshot)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('click', help='click at x y (virtual input; headless runs)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
@@ -349,6 +378,7 @@ def build_parser():
     a.add_argument('--double', action='store_true')
     a.add_argument('--shift', action='store_true', help='hold Shift (places several buildings, adds to a selection)')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('drag', help='drag from x1 y1 to x2 y2')
     for k in ('x1', 'y1', 'x2', 'y2'):
         a.add_argument(k, type=int)
@@ -356,10 +386,12 @@ def build_parser():
     a.add_argument('--steps', type=int, default=12)
     a.add_argument('--shift', action='store_true', help='hold Shift')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('wheel', help='mouse wheel at x y, delta notches (+ away from you)')
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
     a.add_argument('delta', type=int)
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('key', help='press a key (a, F5, enter, esc, space, arrows, 0x41...) or --command NAME')
     a.add_argument('key', nargs='?')
     a.add_argument('--command', help='a game command name from its key bindings')
@@ -368,8 +400,10 @@ def build_parser():
     a.add_argument('--alt', action='store_true')
     a.add_argument('--hold', dest='hold_ms', type=int, default=0, help='hold the key for ms')
     a.add_argument('--force', action='store_true', help='press a --command key even outside its menu')
+    a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('type', help='type text into the game (chat, console, a name box)')
     a.add_argument('text')
+    a.add_argument('--why', help=WHY_HELP)
     sub.add_parser('input-test', help='check from inside the game that only virtual input reaches it')
     a = sub.add_parser('atlas', help='search the Engine Atlas (page#section, evidence, text)')
     a.add_argument('query')
@@ -444,6 +478,12 @@ def to_request(ns):
         return 'restart', {}, 30 * 8 + 400
     if c == 'modal':
         return 'modal', {'press': ns.press, 'all': ns.all}, timeout
+    if c == 'campaign':
+        args = {'verb': ns.verb}
+        for k, a in (('what', 'what'), ('to', 'to'), ('max', 'map_max'), ('timeout', 'timeout')):
+            if getattr(ns, a) is not None:        # map_max: the map's --max (the global --max caps the printed lines)
+                args[k] = getattr(ns, a)
+        return 'campaign', args, 150 if ns.verb == 'wait' else timeout
     if c == 'camera':
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
@@ -485,7 +525,7 @@ def to_request(ns):
         return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
     if c == 'order':
         args = {'verb': ns.verb}
-        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city', 'angle', 'name'):
             if getattr(ns, k) is not None:
                 args[k] = getattr(ns, k)
         if ns.ids:
@@ -494,6 +534,17 @@ def to_request(ns):
             if getattr(ns, k):
                 args[k] = True
         return 'order', args, timeout
+    if c == 'diplomacy':
+        args = {'verb': ns.verb}
+        if ns.player is not None:
+            args['player'] = ns.player
+        for k in ('peace', 'alliance'):
+            if getattr(ns, k):
+                args[k] = True
+        for k in ('give', 'ask', 'attack'):
+            if getattr(ns, k):
+                args[k] = ' '.join(getattr(ns, k))
+        return 'diplomacy', args, timeout
     if c == 'ctw':
         if ns.you:
             return 'ctw', dict(_you_args(ns), **_steam_args(ns)), 400
@@ -627,6 +678,8 @@ def main(argv=None):
     utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)
+    if getattr(ns, 'why', None):
+        args['why'] = ns.why          # Hybrid: why the mouse or keys (the Agent actions log's "by hand")
     if op != 'agent_event':
         # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
         args.pop('_source', None)

@@ -2,23 +2,24 @@
 
 Read before you act in a match or look at the game. The core rules in `CLAUDE.md` still hold.
 
-## Play and Sight
-Two switches in the window, the person's alone: **Play** (how you act) and **Sight** (what you may know). `status` names both; you are told when one changes. Single-player starts begin on Wire + Engine (unless New battle's Agent options say otherwise), online starts on LMH + In sight. During a match:
+## Play and Matrix Vision
+Two switches in the window, the person's alone: **Play** (how you act: Wire, Hybrid or LMH) and **Matrix Vision** (what you may know: on or off). `status` names both (`play: Hybrid, Matrix Vision on`); you are told when one changes. Every start begins on Hybrid, single player with Matrix Vision on, online with it off (unless New battle's Agent options say otherwise). Outside a match (menus, lobby) every command works on every position. During a match:
 
-| | In sight (what the player could see) | Engine (all the engine knows) |
-|---|---|---|
-| Play-by-Wire (orders) | `order` `army` `events`; reads filtered; raw tools limited | the same, whole: what In sight hides marked `[engine]` |
-| Play-by-LMH (mouse, hotkeys) | only the screen (`look` `panel` `modal` `keys`) and the hands | the hands; reads, `events`, raw tools whole |
+| Play | How you act |
+|---|---|
+| Play-by-Wire | only through the engine: `order`, `order use`, `army`, `modal` with press (the engine presses the button), `camera`, `pause` `step` `resume`, `chat`. The mouse and keys are refused. |
+| Hybrid | as Wire, first. The mouse and keys only when no order or engine press can do the step, or an order's reply says the game did nothing; give `why` with each mouse or key call (the log marks it by hand with it). |
+| Play-by-LMH | only the screen, mouse and keys: `look` `panel` `modal` `keys`, `click` `drag` `key` `type`. No orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead. |
 
-- In Wire play by `order` and `events`; read with `state`, `units`, `cities`, `options`, `seen`, `tile`. Upgrades, abilities, Market: `options` names each button, `order use` presses it; never guess type names. Look only to check, or when asked.
-- LMH has no orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead.
-- Online with Wire or Engine on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
+- Matrix Vision off: reads and `events` show only what the player could see, and the raw tools work within those limits; on LMH only the screen. Read nothing else and never ask for it by another route. On: reads, `events` and the raw tools give the whole picture; what the shroud hides is marked `[engine]`.
+- On Wire and Hybrid play by `order` and `events`; read with `state`, `units`, `cities`, `options`, `seen`, `tile`. Upgrades, abilities, Market: `options` names each button, `order use` presses it; never guess type names. Windows: `modal`, then `modal` with press. Look only to check, or when asked.
+- Online with Matrix Vision on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
 - How to read the game and act on it, step by step: skill `rvdbg-play`.
 
 ## Rules
-1. Begin a match with `state` and `units` (Wire) or `panel` (LMH), then play: gather, build, research. Don't wait for an order. (rule from the rondbg skill)
+1. Begin a match with `state` and `units` (Wire, Hybrid) or `panel` (LMH), then play: gather, build, research. Don't wait for an order. (rule from the rondbg skill)
 2. Keep moving in a match: act every few game seconds; never end on a setback. (rule from the rondbg skill)
-3. The person's speed and pause are theirs (`THE USER PAUSED THE MATCH`, `THE USER CHANGED THE GAME SPEED`). Never change their speed; leave their pause (plan meanwhile), resuming only after a long silence, saying so with `reply`. Your own short `pause` (Wire) is fine while they have not paused. (rule from the rondbg skill)
+3. The person's speed and pause are theirs (`THE USER PAUSED THE MATCH`, `THE USER CHANGED THE GAME SPEED`). Never change their speed; leave their pause (plan meanwhile), resuming only after a long silence, saying so with `reply`. Your own short `pause` (Wire, Hybrid) is fine while they have not paused. (rule from the rondbg skill)
 4. In multiplayer `console`, `eval`, `set`, `call`, `camera` and the script orders (`army` with `who`, `explore`) are refused; `order` and `army` (player commands) work; input only in an online start. (rules from rondbg's developers and RoN-RV-Debugger)
 5. Read before you look (the reads in the Tools table); windows in text: `modal`, then `modal` with press. Look last and small. (rule from the rondbg skill)
 6. `screenshot` only when the person wants a kept picture, or for a report. (rule from the rondbg skill)

@@ -4,6 +4,9 @@ Each entry: name, description (for the agent), inputSchema (JSON Schema object),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
 window (they act on the daemon or the user's screen, not on the game the agent is driving).
 """
+from diplomacy import VERBS as DIPLOMACY_VERBS
+from rules import SIGHT_TOGGLE
+from campaign import VERBS as CAMPAIGN_VERBS, WAIT_MAX_S as CAMPAIGN_WAIT_MAX_S
 from orders import VERBS_ALL as ORDER_VERBS
 
 DEFAULT_TIMEOUT = 60
@@ -34,19 +37,23 @@ def _strs(desc):
 
 
 XY = 'Game client pixels, as in the screenshot (0,0 = top left).'
-INPUT = ' Input goes to the game window only; refused in multiplayer.'
+INPUT = (' Input goes to the game window only; refused in multiplayer unless online. During a match: refused on '
+         'Play-by-Wire (orders only); on Hybrid only when no order or button press can do it, with why.')
+WHY = _s('Hybrid, during a match: which order could not do it, in a few words (kept in the Agent actions log as '
+         '"by hand").')
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
-# What the two switches (Play: Wire | LMH; Sight: In sight | Engine) do to a tool during a match; outside a match
+# What the two switches (Play: Wire | Hybrid | LMH; Matrix Vision: off | on) do to a tool during a match; outside a match
 # neither limits anything (rules.MODE_TABLE).
 WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'
-READS = ' Refused on Play-by-LMH + In sight during a match.'
+READS = ' Refused on Play-by-LMH with Matrix Vision off during a match.'
 
 
 def _raw(limit):
-    """The switch sentence of a raw engine tool: in full on Engine, limited on In sight, refused on LMH + In sight."""
-    return ' During a match: in full on Sight Engine; on In sight %s; refused on Play-by-LMH + In sight.' % limit
+    """The switch sentence of a raw engine tool: in full with Matrix Vision on, limited with it off, refused on LMH with it
+    off."""
+    return ' During a match: in full with Matrix Vision on; with Matrix Vision off %s; refused on Play-by-LMH with Matrix Vision off.' % limit
 
 
 PATHS = ('named paths of your own side, the clock, the interface and the settings only (another player\'s records, '
@@ -71,8 +78,8 @@ TOOLS = [
     {'name': 'start', 'op': 'start', 'timeout': _start_timeout,
      'description': 'Start the stock game with test settings (headless and drawing by default; settings files '
                     'backed up and restored by stop). autostart=true goes straight into a match. Returns when '
-                    'the game window is up or the start fails. A single-player start plays on Play-by-Wire + '
-                    'Engine; only the user flips the switches.',
+                    'the game window is up or the start fails. A single-player start plays on Hybrid with '
+                    'Matrix Vision on; only the user flips the switches.',
      'inputSchema': _schema({
          'autostart': _b('autostart.ini USEAUTOSTART=1: start a match directly, no menus.', default=False),
          'solo': _b('A match with no opponent, the player alone on the map (numberofplayers=0; implies '
@@ -80,8 +87,8 @@ TOOLS = [
          'set': _strs('Autostart option overrides, each "KEY=VALUE" (option names in the game\'s language).'),
          'switches': _strs('Command-line words for the game, e.g. "-automation" (removes blocking pop-ups).'),
          'steam': STEAM,
-         'online': _b('Online multiplayer: Steam on, starts at the main menu, on Play-by-LMH + In sight (in a '
-                      'match only the screen, the mouse and the hotkeys until the user flips a switch). Join only '
+         'online': _b('Online multiplayer: Steam on, starts at the main menu, on Hybrid with Matrix Vision off (in a '
+                      'match orders first, the mouse and keys when no order can do it, until the user flips a switch). Join only '
                       'a game the user names.', default=False),
          'loud': _b('No quiet settings: own window mode, sound, focus. Avoid unless asked.', default=False),
          'logs': _b('rise.ini AllowLogs=1 and copy Logs\\ into the run folder.', default=False),
@@ -110,8 +117,8 @@ TOOLS = [
      'description': 'Close any running game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer '
                     'players) on random nations, every player on a fixed team (at least two teams), a random map, '
                     "map size and rules from the game's own lists (never an ending age at or below the starting "
-                    'age, the shortest time limits or a map too small for the players); you play on Play-by-Wire + '
-                    "Engine (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
+                    'age, the shortest time limits or a map too small for the players); you play on Hybrid with '
+                    "Matrix Vision on (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
                     'Match does the same.',
      'inputSchema': _schema({'seed': _i('The roll: the same roll starts the same match. Default: a new roll.'),
                              'steam': STEAM})},
@@ -142,9 +149,9 @@ TOOLS = [
      'description': 'Units in text instead of a picture: the units of a player grouped by type, with tile '
                     'positions, ids and how many are hurt; for you also your buildings (type, id, tile, queue '
                     'length): the ids order train / research / rally / eject and can take. enemies=true adds every '
-                    'other player (their buildings: seen). On In sight '
-                    'another player\'s units only when your player sees them now; on Engine all of them: the seen '
-                    'ones as In sight shows them, the rest under a line marked [engine] (each of their lines '
+                    'other player (their buildings: seen). With Matrix Vision off '
+                    'another player\'s units only when your player sees them now; with Matrix Vision on all of them: the seen '
+                    'ones as they show with Matrix Vision off, the rest under a line marked [engine] (each of their lines '
                     'marked).' + READS,
      'inputSchema': _schema({'who': _i('Player number (default yours).'),
                              'enemies': _b('Every other player too.', default=False),
@@ -192,9 +199,9 @@ TOOLS = [
                              'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
                             required=['ids'])},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'The other players\' units and buildings in text, with ids and tiles. On In sight only what '
+     'description': 'The other players\' units and buildings in text, with ids and tiles. With Matrix Vision off only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '
-                    'allies\' when their sight is shared); on Engine all of them, each line your player would not '
+                    'allies\' when their sight is shared); with Matrix Vision on all of them, each line your player would not '
                     'see marked [engine].' + READS,
      'inputSchema': _schema({'who': _i('One player (default every other player still in the game).'),
                              'max': _i('Most lines per player.', default=40)})},
@@ -205,9 +212,9 @@ TOOLS = [
                     'building lost, converted or captured, city captured or lost, spotted, citizen idle, resources '
                     'low or at the cap. Hits on your side within 10 s and 4 tiles are one line (near, what, by whom, '
                     "how many hits); your attrition one line per 30 s; other players' attrition is left out (raw=true: "
-                    'every hit). On In sight only your events and what your player saw of others; on Engine '
+                    'every hit). With Matrix Vision off only your events and what your player saw of others; with Matrix Vision on '
                     "every player's, each line your player would not have seen marked [engine]. wait blocks until "
-                    'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH + In sight '
+                    'the first event comes (run it in the background, like inbox). Refused on Play-by-LMH with Matrix Vision off '
                     'during a match (its hooks are off there). Script damage (damage_object) goes through '
                     'take_damage, so it should make under attack events (one live test saw none: unexplained).',
      'inputSchema': _schema({'wait': _n('Seconds to wait for the first event.', default=0),
@@ -216,32 +223,45 @@ TOOLS = [
                                        "players' attrition kept.", default=False)})},
     {'name': 'order', 'op': 'order', 'timeout': 60,
      'description': "Order your units or buildings by the game's own player commands (the bytes a click sends; "
-                    'Play-by-Wire only, solo and online; the run is not marked altered; your selection, camera and '
+                    'Play-by-Wire and Hybrid, solo and online; the run is not marked altered; your selection, camera and '
                     'interface are not touched). Verbs: move (ids, x, y); attack (ids, target, or x, y to '
                     'attack-move; siege=true for a siege attack); patrol (ids, x, y); guard (ids, target); halt (ids); '
                     'stance (ids, stance: aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: '
                     'gather, build-and-gather, build, stand); gather (citizens, target = your farm, camp, mine..., or '
                     'x, y); build (citizens, type, x, y); repair (citizens, target = your building); train (buildings, '
                     'type, count); research (building, type = a tech); unqueue (one building, slot); rally '
-                    '(buildings, x, y); garrison (ids, target = your building); eject (buildings). ids as units '
+                    '(buildings, x, y); garrison (ids, target = your building); eject (buildings). '
+                    'Units: follow (target = a unit you see); explore-to, attack-ground, air-patrol (x, y); flee-to '
+                    '(target = your building that holds units); formation (type: line, refused, envelop, '
+                    'echelon-right, echelon-left, next, previous); rotate (angle in degrees, negative = left); '
+                    'about-face, advance; auto-explore, transport (on or off); come-out (units inside your '
+                    'buildings); disembark (ships, x, y); trade (caravans or merchant ships, target = a city or '
+                    'Market); air-strike (aircraft, target = an enemy); transfer (aircraft, target = your Airbase or '
+                    'carrier). Units or buildings: disband (cancels a construction; razes a finished building); '
+                    'cancel (a building: slot; a carrier: one queued aircraft; other units: stop casting); alarm; '
+                    'scramble; recall; repeat (on or off). Buildings: all-clear, back-to-work, clear-rally. ids as units '
                     'prints them; a target is an id of yours or PLAYER:ID; types by name. Refused in one line when a '
-                    'player could not give it (not yours, a target not there or not seen on In sight, a blocked '
+                    'player could not give it (not yours, a target not there or not seen with Matrix Vision off, a blocked '
                     'site, too few resources, not available, already researching, queue or building full). attack on '
                     'a target needs an enemy at war that your player sees now (otherwise attack-move to its tile). '
                     'order use (ids, button): press a button by the name `options` printed for those ids: upgrades, '
                     'training, research, abilities (target or x, y when the ability aims), Market sell/buy, the City '
                     "Center's 'send idle Citizens' buttons; button 'endless' with on=true or off=true for the "
-                    'endless queue. Several buildings: each pressed on its own. '
+                    'endless queue. Several buildings: each pressed on its own. signal (x, y): a map signal at the '
+                    'tile, as the ping button sends it. rename (ids = one of your buildings, name): its city takes '
+                    'the name (at most 20 characters), without the rename pop-up. '
                     'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY,
      'inputSchema': _schema({'verb': _s('What to do.', enum=list(ORDER_VERBS)),
                              'ids': _s('Your unit or building ids, space-separated (as units prints them).'),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'target': _s('The target object: an id of yours, or PLAYER:ID (e.g. 2:15).'),
                              'type': _s('A unit type (train), building type (build) or tech (research) name or '
-                                        'type index.'),
+                                        'type index; the formation (formation).'),
                              'count': _i('How many to train (1 to 20).', default=1),
                              'stance': _s('The stance (verb stance).'),
-                             'slot': _i('The queue position to cancel (verb unqueue), from 0.'),
+                             'slot': _i('The queue position to cancel (verbs unqueue, cancel), from 0.'),
+                             'angle': _n('rotate: degrees to turn, -180 to 180 (negative = left; the buttons turn '
+                                         '15).'),
                              'queue': _b("Add to the end of the units' orders (shift) instead of replacing them.",
                                          default=False),
                              'siege': _b('attack: a siege attack on the target.', default=False),
@@ -249,15 +269,38 @@ TOOLS = [
                                         '(index or name).'),
                              'button': _s('use: the button, as options prints it (e.g. "upgrade Phalanx", '
                                           '"sell timber", "ability Forced March", "endless").'),
-                             'on': _b('use endless: turn the endless queue on.', default=False),
-                             'off': _b('use endless: turn the endless queue off.', default=False)},
+                             'on': _b('endless (use), auto-explore, transport, repeat: turn it on.', default=False),
+                             'off': _b('endless (use), auto-explore, transport, repeat: turn it off.',
+                                       default=False),
+                             'name': _s("rename: the city's new name (at most 20 characters).")},
                             required=['verb'])},
+    {'name': 'diplomacy', 'op': 'diplomacy', 'timeout': 60,
+     'description': ("Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
+                    'panel sends; never its pop-up). verb show (default): what your Diplomacy panel shows: each '
+                    "player's stance with you (war, peace, alliance; not met), the deals on the table (who proposes "
+                    'what, the amounts) and what to answer; with %s on also the stances between the '
+                    'other players. Verbs, each with player: war; cancel-alliance; propose (peace=true or alliance=true, '
+                    "give 'food=100 timber=50', ask 'wealth=200', attack '3' for a joint attack; the terms then "
+                    'Propose, one turn; gifts alone run at once); accept and reject (answer their proposal); withdraw '
+                    "(clear the table with them). A computer answers on its next strategy pass: events shows "
+                    '"diplomacy" lines for proposals and answers to you and "stance" lines when a stance changes. '
+                    'Refused in one line when the player could not do it (not met, already at war, an ally, too '
+                    'soon after a broken alliance, teams locked, too few resources, a deal already on the table). '
+                    'The reply says what was sent and what the engine did after the turn ran.' + WIRE_ONLY +
+                    ' Its show is' + READS.replace(' Refused', ' refused')) % SIGHT_TOGGLE,
+     'inputSchema': _schema({'verb': _s('What to do.', enum=list(DIPLOMACY_VERBS), default='show'),
+                             'player': _i('The other player (a number, as state lists them).'),
+                             'peace': _b('propose: peace (you must be at war).', default=False),
+                             'alliance': _b('propose: an alliance.', default=False),
+                             'give': _s("propose: goods you give, 'food=100 wealth=50' (not knowledge)."),
+                             'ask': _s("propose: goods you ask for, 'wealth=200'."),
+                             'attack': _s("propose: a joint attack on these players, '3 4'.")})},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
                     'form of order; the run is not altered, the camera not moved). Default: all your military '
                     "units. who (another seat's units; your own seat is the same as none) and explore go through "
                     "the game's script functions instead: single player only, they mark the run altered, and on "
-                    'In sight only your own units (another seat refused).' + WIRE_ONLY,
+                    'with Matrix Vision off only your own units (another seat refused).' + WIRE_ONLY,
      'inputSchema': _schema({'order': _s('move, attack-to, patrol or explore.',
                                          enum=['move', 'attack-to', 'patrol', 'explore']),
                              'x': _i('Tile x.'), 'y': _i('Tile y.'),
@@ -265,13 +308,37 @@ TOOLS = [
                              'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
                                         'military).'),
                              'idle': _b('Only units with no order.', default=False),
-                             'who': _i("Another player's units, by script (Wire + Engine, single player).")},
+                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player).")},
                             required=['order', 'x', 'y'])},
+    {'name': 'campaign', 'op': 'campaign',
+     'timeout': lambda a: CAMPAIGN_WAIT_MAX_S + 30 if a.get('verb') == 'wait' else DEFAULT_TIMEOUT,
+     'description': 'The Conquer the World strategic map by the engine, no mouse (Play-by-Wire; each act is the click '
+                    "the person would make, with its own checks, and a refusal comes back as the game's line). "
+                    'Verbs: show (default: the phase, your armies with their neighbours, cards, territories, the other '
+                    'nations); map (every territory with its owner, level and neighbours); wait (until the other '
+                    "nations' turns end or a window needs you, timeout s); move (what = army number or the territory "
+                    'it stands on, to = territory: a move, or an attack on an enemy; the game may ask, e.g. to declare '
+                    'war); stay (what = army: take its move or attack back); end (Next Turn: the game asks "Are you '
+                    'sure"); fight (Start: the chosen battle); place / remove (to = territory, when the game asks for '
+                    'new armies or one less); build (to = your territory: one level up); buy (to = a territory to '
+                    'buy); vassal, peace, ally, war, negotiate (to = a nation); card (what = card in your hand, to = '
+                    'territory: a strategic card); buy-card (a bonus card for tribute, then pick); pick (what = the '
+                    'choice in the card, wonder or battle-cards window); click (to = territory, in the picking mode '
+                    'on); cancel (the right click). A window the act opens (a question, the news) is answered with '
+                    'modal / modal --press.' + WIRE_ONLY,
+     'inputSchema': _schema({'verb': _s('What to do.', enum=list(CAMPAIGN_VERBS), default='show'),
+                             'what': _s('The army (number or territory), card (number or name) or choice (number or '
+                                        'name), by verb.'),
+                             'to': _s('The territory (name or number) or nation, by verb.'),
+                             'max': _i('map: most territories to list.', default=200),
+                             'timeout': _n('wait: most seconds to wait.', default=30)})},
     {'name': 'modal', 'op': 'modal', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The window that holds the input now (a menu, dialog, pop-up, the end of a battle) in text: '
                     'its controls with their text and click points, no picture. press clicks one by its number, '
-                    'name or text.',
+                    'name or text: on Wire and Hybrid the engine presses a button, check box or drop button (no mouse); '
+                    'another control is clicked (during a match refused on Play-by-Wire, on Hybrid with why).',
      'inputSchema': _schema({'press': _s('A control to click: its number in the list, or its name or text.'),
+                             'why': WHY,
                              'all': _b('List every visible control, not only buttons and text.', default=False)})},
     {'name': 'tile', 'op': 'tile', 'timeout': DEFAULT_TIMEOUT,
      'description': 'One map tile in text, read from the game\'s own grids (read-only, no picture): land class '
@@ -280,9 +347,9 @@ TOOLS = [
                     'build=NAME adds whether that building could be placed there and the game\'s reason when not '
                     '(the placement ghost\'s own check, BlockIndex names such as BLOCKED_OUTSIDE_RADIUS). The tile: '
                     'x, y in tiles; or px, py in game client pixels (the game\'s own mouse picking); default the '
-                    'virtual cursor. On In sight: an unexplored tile says only "unexplored", others\' objects '
-                    'only in sight now, the build check for your own player; on Engine the whole tile, the lines '
-                    'In sight would hide marked [engine].' + READS,
+                    'virtual cursor. With Matrix Vision off: an unexplored tile says only "unexplored", others\' objects '
+                    'only in sight now, the build check for your own player; with Matrix Vision on the whole tile, the lines '
+                    'Matrix Vision off would hide marked [engine].' + READS,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'),
                              'px': _i('Client pixel x (instead of a tile). ' + XY), 'py': _i('Client pixel y.'),
                              'build': _s('A building type name (shown or internal) or type index: can it be '
@@ -323,7 +390,7 @@ TOOLS = [
                              'to': _s('The message number(s) this answers, such as "12" or "12,14"; empty: every '
                                       'message read so far.')}, ['text'])},
     {'name': 'chat', 'op': 'chat', 'timeout': DEFAULT_TIMEOUT,
-     'description': "Say a line in the game's chat, to answer a CHAT FROM line. Play-by-Wire in a match: the game's "
+     'description': "Say a line in the game's chat, to answer a CHAT FROM line. Play-by-Wire or Hybrid in a match: the game's "
                     'own chat command; Play-by-LMH: the chat hotkey, the text typed, Enter; the setup room: typed '
                     'into its chat line. At most 128 characters.',
      'inputSchema': _schema({'text': _s('The line to say.'),
@@ -384,9 +451,9 @@ TOOLS = [
     {'name': 'state', 'op': 'state', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Game-terms summary: game frame and game time, paused or playing, a modal window, and per '
                     'player (numbered as the game shows them) the name, nation, age, treasury and income of each '
-                    'resource, cities, military units and the four Library lines (techs 0-7). On In sight the '
+                    'resource, cities, military units and the four Library lines (techs 0-7). With Matrix Vision off the '
                     'other players (allies too) show only what the game shows everyone: name, nation, age, score; '
-                    'on Engine everything, those lines marked [engine].' + READS,
+                    'with Matrix Vision on everything, those lines marked [engine].' + READS,
      'inputSchema': _schema()},
     {'name': 'panel', 'op': 'panel', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The command panel without a picture: the interface mode (normal play, build menu ...), what '
@@ -408,25 +475,26 @@ TOOLS = [
     # -- input -------------------------------------------------------------------------------------
     {'name': 'move', 'op': 'move', 'timeout': 30,
      'description': 'Move the mouse to (x, y). ' + XY + INPUT,
-     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.')}, ['x', 'y'])},
+     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'why': WHY}, ['x', 'y'])},
     {'name': 'click', 'op': 'click', 'timeout': 30,
      'description': 'Click at (x, y). ' + XY + ' Left selects and presses buttons; right gives orders. The reply '
                     'says what changed (selection, menu, camera) or that nothing did.' + INPUT,
      'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'button': BUTTON,
                              'double': _b('Double-click.', default=False),
                              'shift': _b('Hold Shift (places several buildings; adds to a selection).', default=False),
-                             'ctrl': _b('Hold Ctrl.', default=False)}, ['x', 'y'])},
+                             'ctrl': _b('Hold Ctrl.', default=False), 'why': WHY}, ['x', 'y'])},
     {'name': 'drag', 'op': 'drag', 'timeout': 60,
      'description': 'Press at (x1, y1), move in steps to (x2, y2), release (box-select, drag sliders). '
                     + XY + INPUT,
      'inputSchema': _schema({'x1': _i('Start X.'), 'y1': _i('Start Y.'), 'x2': _i('End X.'), 'y2': _i('End Y.'),
                              'button': BUTTON, 'steps': _i('Intermediate mouse moves.', default=12),
-                             'shift': _b('Hold Shift.', default=False), 'ctrl': _b('Hold Ctrl.', default=False)},
+                             'shift': _b('Hold Shift.', default=False), 'ctrl': _b('Hold Ctrl.', default=False),
+                             'why': WHY},
                             ['x1', 'y1', 'x2', 'y2'])},
     {'name': 'wheel', 'op': 'wheel', 'timeout': 30,
      'description': 'Turn the mouse wheel at (x, y); delta in notches, positive = wheel up.'
                     + ' ' + XY + INPUT,
-     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'delta': _i('Wheel notches (+/-).')},
+     'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'delta': _i('Wheel notches (+/-).'), 'why': WHY},
                             ['x', 'y', 'delta'])},
     {'name': 'key', 'op': 'key', 'timeout': lambda a: int(a.get('hold_ms', 0)) / 1000.0 + 30,
      'description': 'Press a key (key: "a", "F5", "enter", "esc", "space", "left", a digit or "0x41") or the key bound to a game command '
@@ -440,13 +508,13 @@ TOOLS = [
                              'force': _b('Press anyway: a command key outside the menu it belongs to, or any key '
                                          'while a window holds the input during a match (refused otherwise, '
                                          'Esc excepted).',
-                                         default=False)}),
+                                         default=False), 'why': WHY}),
      'one_of': ['key', 'command']},
     {'name': 'type', 'op': 'type', 'timeout': 60,
      'description': 'Type text into the focused game control (chat, name boxes): characters only, so capitals '
                     'and punctuation come through and letters never act as hotkeys; a newline presses Enter.'
                     + INPUT,
-     'inputSchema': _schema({'text': _s('Text to type.')}, ['text'])},
+     'inputSchema': _schema({'text': _s('Text to type.'), 'why': WHY}, ['text'])},
 
     # -- console and scripts -----------------------------------------------------------------------
     {'name': 'console', 'op': 'console', 'timeout': lambda a: float(a.get('timeout', 10)) + 30,
@@ -520,7 +588,7 @@ TOOLS = [
      'description': 'List active hooks (traces, counts, watches).' + _raw('counts only'),
      'inputSchema': _schema()},
     {'name': 'unhook', 'op': 'unhook', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Remove a hook by id, or all.' + _raw('as on Engine'),
+     'description': 'Remove a hook by id, or all.' + _raw('as with Matrix Vision on'),
      'inputSchema': _schema({'id': _s('Hook id or "all".', default='all')})},
 
     # -- writes ------------------------------------------------------------------------------------

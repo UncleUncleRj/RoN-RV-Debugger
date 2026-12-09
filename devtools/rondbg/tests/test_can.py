@@ -225,7 +225,7 @@ class CanTest(Case):
         d = self.make(FakeGame(), play='lmh', sight='insight')
         rep = d.handle({'op': 'can', 'args': {'ids': '2000'}})
         self.assertFalse(rep['ok'])
-        self.assertIn('refused by Sight', rep['error'])
+        self.assertIn('refused by Matrix Vision', rep['error'])
 
     def test_mcp_and_cli(self):
         t = mcp_tools.BY_NAME['can']

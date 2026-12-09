@@ -7,8 +7,9 @@ import {prefs} from './api.js';
 const REGIONS = [
   {key: 'toolbar', sel: '#bar', name: 'Toolbar',
     text: 'Start, restart or end a game, and choose who plays it (the agent, or you in the game’s own window); ' +
-      'choose how the agent acts (Play-by-Wire: orders to the engine; Play-by-LMH: mouse and hotkeys) and what ' +
-      'it may know (Sight: only what is In sight, or everything the Engine knows), turn RoN: Revived on or off ' +
+      'choose how the agent acts (Play: Wire, only through the engine; Hybrid, orders first and the mouse and ' +
+      'keys when no order can do it; LMH, mouse and hotkeys only) and what it may know (Matrix Vision: on, ' +
+      'everything the engine knows; off, only what the player could see), turn RoN: Revived on or off ' +
       'for the next start (the switch on its pill), and see what the engine is doing.'},
   {key: 'viewer', sel: '#picture', name: 'Game viewer',
     text: 'The game, live. It runs hidden from your desktop; you watch it here while the agent plays. Space ' +
