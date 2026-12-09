@@ -83,11 +83,6 @@
         <button type="button" class="pm-label" data-sight="engine" aria-pressed="true"
           title="Engine: in a match the agent may read everything the engine knows: the whole map and every player. For debugging and testing">Engine</button>
       </div>
-      <div class="playmode rvmode" id="revived" role="group" aria-label="RoN: Revived at the next start" data-on="1" hidden>
-        <span class="pm-name" aria-hidden="true">Revived</span>
-        <button type="button" class="pm-switch" id="rvSwitch" role="switch" aria-checked="true"
-          aria-label="RoN: Revived at the next start"><span class="pm-knob"></span></button>
-      </div>
       <div class="tools">
         <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
           <svg class="snd-ico" viewBox="0 0 16 16" aria-hidden="true">
@@ -134,6 +129,12 @@
           <span class="mod-count" id="modCount" hidden></span>
           <svg class="mod-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </button>
+        <!-- the RoN: Revived switch (docs/revived-switch.md): the pill's tail, the setting for the next start -->
+        <span class="rvseg" id="revived" role="group" aria-label="RoN: Revived at the next start" data-on="1" hidden>
+          <span class="rv-name" aria-hidden="true">Revived</span>
+          <button type="button" class="pm-switch" id="rvSwitch" role="switch" aria-checked="true"
+            aria-label="RoN: Revived at the next start"><span class="pm-knob"></span></button>
+        </span>
         <div class="modpop" id="modPop" role="dialog" aria-labelledby="modPopTitle" hidden>
           <h2 class="modpop-title" id="modPopTitle">Plugins in this game</h2>
           <p class="modpop-sub" id="modPopSub"></p>
@@ -156,6 +157,11 @@
         <div class="modpop dbgpop" id="dbgPop" role="dialog" aria-labelledby="dbgPopTitle" hidden>
           <h2 class="modpop-title" id="dbgPopTitle">This game's debug session</h2>
           <p class="modpop-sub" id="dbgPopSub">Every game the debugger starts is recorded, whoever plays.</p>
+          <section class="dbg-recent" id="dbgRecent" aria-labelledby="dbgRecentL" hidden>
+            <p class="dbg-last-l" id="dbgRecentL">Latest problems</p>
+            <ol class="dbg-list" id="dbgList"></ol>
+            <p class="dbg-more" id="dbgMore" hidden></p>
+          </section>
           <div class="dbg-last" id="dbgLast" hidden>
             <p class="dbg-last-l">Last severe problem</p>
             <p class="dbg-last-text" id="dbgLastText"></p>

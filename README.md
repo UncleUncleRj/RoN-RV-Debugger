@@ -76,7 +76,8 @@ match for you.
 - **Play** (`Play-by-Wire | Play-by-LMH`) and **Sight** (`In sight | Engine`), the two switches in the
   toolbar, set how the agent acts and what it may know during a match (next section). Only you can
   switch them; the agent cannot.
-- **Revived**, the switch after Sight, turns RON Revived on or off for the next start. It is shown when
+- **Revived**, the switch at the end of the RoN: Revived pill (below the toolbar's buttons; on its own,
+  named Revived, when no game runs), turns RON Revived on or off for the next start. It is shown when
   RON Revived is installed through the plugin loader. With no game running, a click saves the change at
   once. With a game running, a window asks first: **Apply & Restart** saves it and starts the game again
   (a battle replays the same match where it can), **Apply & Wait** saves it and leaves the game running
@@ -166,7 +167,9 @@ included. The program records it from the first moment the game starts until it 
   what it thinks happened, the likely cause, how sure it is and what to check next into `guess.md` in
   that incident folder. It does not act in your game while you play.
 - **The debug status** in the status row shows how many problems and severe problems this game has had.
-  Click it to see the last severe problem with **Open folder**, and **Open session folder**.
+  Problems are the errors and warnings in the game's timeline, severe ones included. Click it to see the latest
+  five with their game time (the rest are in `timeline.txt`), the last severe problem with **Open folder**,
+  and **Open session folder**.
 - **Errors show in the game.** During a match, errors and warnings that are not severe appear as grey lines in the
   game's message log, where the chat appears, starting with `[Debugger]`. A severe problem gets a line
   too ("[Debugger] severe problem saved"). The same line shows at most once every 30 seconds, and repeats

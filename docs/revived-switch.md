@@ -37,10 +37,16 @@ game quickly by the interface").
 
 ## Our calls (the person may correct them)
 
-- **Where:** a switch `Revived` in the controls row, after the Sight switch, in the style of the Play and Sight
-  switches (first planned for the status row beside the mod pill, which pushed other cards off a 900 px window). Shown whenever RON Revived is installed through the loader (its DLL and ini in
-  `plugins\`), with or without a game. Its look is the designer's (frontend-design skill). "RoN: Revived" is the
-  name the pill already uses (`mods.LABELS`).
+- **Where:** since 2026-12-09 (user: "I would like the revived switch to be near or a part of the Revived version
+  pill") the switch is the tail of the plugins pill in the status row (`RoN: Revived 2026.12.08 ⌄ | switch`): one
+  outline, the pill's end squared and the tail's border its divider. With no game (no pill) the tail stands alone
+  with its name `Revived`; joined to a pill the name steps back (the pill names the game, the tooltip and the
+  switch's label name the setting) and returns in honey while a change waits for the next start. To keep the
+  status row's width, the kind-of-game pill beside it is cut 5 characters shorter while the tail shows (its
+  tooltip has the text whole). Built first (0.5.1) as a switch `Revived` in the controls row after Sight. Shown
+  whenever RON Revived is installed through the loader (its DLL and ini in `plugins\`), with or without a game.
+  Its look is the designer's (frontend-design skill). "RoN: Revived" is the name the pill already uses
+  (`mods.LABELS`).
 - **What it shows:** the setting in `load-order.txt` (what the next start uses), not what the running game
   loaded; the pill keeps showing the running game's plugins. While the two differ (after Apply & Wait) the switch
   wears a honey ring and its tooltip says the running game keeps the other setting until it restarts.
@@ -110,3 +116,5 @@ debugger shows the file as the loader left it.
 - **Not tried live yet** (the person tries it, user 2026-12-08): the loader's scripts after a flip, a Restart that
   pins a Revived-only nation after turning Revived off, the flood check's gap between the goodbye's two lines,
   and whether the online lobby's window class is `SetupWin`.
+- **Moved 2026-12-09** into the plugins pill: `ui/index.html` `#revived` (`.rvseg`) inside `#mods`, after `#modBtn`;
+  a click on its name flips it as a label does. Same ids, behaviour, popup, tooltips and locks as before.

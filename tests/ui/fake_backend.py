@@ -393,7 +393,16 @@ class World:
                         defeated=True, techs=(1, 0, 0, 0))])
         self._agent_running()
         self._backlog_playing()
-        self.debug.update(problems=12, severe=1, last={
+        # the problem lines behind the count (Recorder.recent_problems): the latest five, oldest first
+        self.debug.update(problems=12, severe=1, recent=[
+            {'at': '04:51', 'kind': 'plugin', 'text': 'RON Revived.log: warning: map_unit_cap clamped to 400', 'n': 1},
+            {'at': '07:12', 'kind': 'warning', 'text': 'WARNING: Safe to Ignore: unit 233 has no target [UnitAI::think]',
+             'n': 3},
+            {'at': '09:40', 'kind': 'script', 'text': 'Script error: line 41: unknown variable rally_x', 'n': 1},
+            {'at': '11:02', 'kind': 'severe', 'text': 'ERROR: Pathing: no route for unit 412 -> incidents\\01-11.02-error',
+             'n': 1},
+            {'at': '11:30', 'kind': 'warning', 'text': 'WARNING: Safe to Ignore: PROBABLY a warning', 'n': 1}],
+            last={
             'kind': 'error', 'text': 'Pathing: no route for unit 412', 'at': '11:02',
             'folder': self.debug['folder'] + '\\incidents\\01-11.02-error'})
 
@@ -469,7 +478,7 @@ class World:
         self.t_game = time.time()
         self.players = players
         self.last_start = True
-        self.debug = {'mode': 'multiplayer' if mp else 'single', 'problems': 0, 'severe': 0, 'last': None,
+        self.debug = {'mode': 'multiplayer' if mp else 'single', 'problems': 0, 'recent': [], 'severe': 0, 'last': None,
                       'folder': RUNS + '\\2026-12-08-%03d' % (10 + self.next_id)}
 
     def _start_you(self, recording, playing=True):
@@ -929,6 +938,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409, {'error': 'no fake world: load the page first'})
         with w.lock:
             w.calls.append({'method': method, 'path': path, 'body': body, 't': round(time.time() - w.t0, 3)})
+        if path == '/__fake/debug':                    # the checks set the debug status (problems, recent, ...)
+            with w.lock:
+                if w.debug is not None and isinstance(body, dict):
+                    w.debug.update(body)
+                return self._json(200, dict(w.debug or {}))
         if path == '/__fake/revived':                  # the checks set the switch's state (installed, reason, ...)
             with w.lock:
                 w.revived.update(body if isinstance(body, dict) else {})
@@ -1251,6 +1265,8 @@ def engine_post(w, path, b):
         who = 'you (button)' if w.player == 'you' else 'the person (button)'
         d['last'] = {'kind': 'mark', 'text': 'severe mark: marked by ' + who, 'at': at,
                      'folder': d['folder'] + '\\incidents\\' + name}
+        d['recent'] = (d.get('recent') or [])[-4:] + [
+            {'at': at, 'kind': 'severe', 'text': 'severe mark: marked by %s -> incidents\\%s' % (who, name), 'n': 1}]
         if w.you and not w.you['ended']:
             w.you['shots'] += 1
             w.you['lines'] += 2
