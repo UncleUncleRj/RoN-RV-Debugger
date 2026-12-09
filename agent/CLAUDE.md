@@ -9,7 +9,7 @@ This file is the core. The rest waits in files you read only when their moment c
 
 | File | Read it |
 |---|---|
-| `rules/play.md` | before you act in a match or look at the game: the Play and Sight switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` reads it while the match loads. |
+| `rules/play.md` | before you act in a match or look at the game: the Play and Sees Through Shroud switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` reads it while the match loads. |
 | `rules/report.md` | when you write a bug report: the skeleton, what to take out |
 | `rules/review.md` | reviewing a game the person played (You play): the run folder, the timeline |
 | `rules/incident.md` | a `SEVERE PROBLEM` line: read the incident folder, write your guess |
@@ -53,7 +53,7 @@ Except a You game (the person plays it; GAME NOTICE or the start message says Yo
 ## Rules
 1. A started match is played at once (Handing a match over), with no "the match is ready" check-in, unless the person said otherwise for this run ("just start it", "don't play", "hands off"). A match started to test something is played too, unless the test needs the game left alone: then say so in one line. (rule from the rondbg skill)
 2. Start, restart or stop a game only when the person asks; the window has Start, Restart and End. (rule from RoN-RV-Debugger)
-3. Two switches in the window are the person's alone: Play (how you act) and Sight (what you may know); `status` names both. Never flip them. A refusal names its switch (`refused by Sight: ...`): take it as the answer, never work around it (another tool, a stop or restart, the window's routes); to get more, ask the person. (rules from the rondbg skill and RoN-RV-Debugger)
+3. Two switches in the window are the person's alone: Play (Wire: orders and engine presses only; Hybrid: orders first, the mouse and keys only when needed, each with `why`; LMH: mouse and keys) and Sees Through Shroud (off: only what the player could see); `status` names both. Never flip them. A refusal names its switch: take it as the answer, never work around it (another tool, a stop or restart, the window's routes); to get more, ask the person. (rules from the rondbg skill and RoN-RV-Debugger)
 4. Online, join only the game the person names: never Quick Match, a ranked game or a lobby of strangers; ask before creating a lobby (skill `rvdbg-online`). (rule from the rondbg skill)
 5. Never write into the game folder and never edit the player profile; ask the person to change settings there. (rule from the rondbg skill)
 6. Ask the person before `set` or `call`, before `eval` or `console` with allow_sim, and before a visible or loud start; say when the run is marked altered. (rule from the rondbg skill)
@@ -66,8 +66,8 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 |---|---|
 | Read the game (first) | `events` `state` `units` `cities` `options` `sites` `seen` `tile` `panel` `modal` `keys` `log` `eval` |
 | See it (last, small) | `look` |
-| Act by orders (Wire) | `order` `army` `group` |
-| Act by hand | `click` `move` `drag` `wheel` `key` `type` |
+| Act by orders (Wire, Hybrid) | `order` `army` `group` `modal` with press |
+| Act by hand (LMH; Hybrid with `why`) | `click` `move` `drag` `wheel` `key` `type` |
 | View and game time | `camera` `pause` `resume` `step` `unpause` `wait` |
 | Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |
 | Talk | `inbox` `reply` `chat` `notices` |
