@@ -82,6 +82,8 @@ GLYPHS = {
 COLS, ROWS = 160, 90                     # 8x8 blocks: a 1280 x 720 picture
 
 
+PLAY_NAMES = {'wire': 'Play-by-Wire', 'hybrid': 'Hybrid', 'lmh': 'Play-by-LMH'}   # rules.PLAY_MODES
+
 def card_grid(i):
     """The test card at block resolution: one (r, g, b) per 8x8 block; i moves the marker and the counter."""
     bg, line = (34, 52, 42), (46, 68, 54)
@@ -342,8 +344,8 @@ class World:
         self.game = None
         self.players = None
         self.online = False
-        self.play_mode = 'wire'
-        self.sight = 'engine'        # the Sight switch: 'insight' or 'engine'
+        self.play_mode = 'hybrid'    # the Play switch: 'wire', 'hybrid' or 'lmh'
+        self.sight = 'engine'        # Sees Through Shroud: 'engine' (on) or 'insight' (off)
         self.player = 'agent'        # who plays the running game: 'agent' or 'you' (You play)
         self.recording = True
         self.menu_start = False      # a Start the Game (Main Menu) start: Play locked on LMH until a battle
@@ -412,7 +414,7 @@ class World:
                  'age': 'Medieval', 'age_index': 2, 'score': 1810, 'defeated': False, 'shared': True}
         self._start_game(players=[me, other], mp=True)
         self.online = True
-        self.play_mode = 'lmh'
+        self.play_mode = 'hybrid'    # online starts: Hybrid with Sees Through Shroud off
         self.sight = 'insight'
         self.last_start = False
         self._agent_running()
@@ -1207,26 +1209,26 @@ def engine_post(w, path, b):
         return 200, {'done': action, 'paused': g['paused'], 'speed': g['speed']}
     if path == '/api/playmode':
         mode = b.get('mode')
-        if mode not in ('wire', 'lmh'):
-            return 200, {'error': 'play mode must be one of wire, lmh'}
+        if mode not in PLAY_NAMES:
+            return 200, {'error': 'play mode must be one of wire, hybrid, lmh'}
         if w.player == 'you':
             return 200, {'error': 'the person is playing: the agent switches do not apply'}
         if w.play_locked() and mode != 'lmh':
             return 200, {'error': PLAY_LOCK_REASON}
         if mode != w.play_mode:
             w.play_mode = mode
-            w._say('Switched to Play-by-%s.' % ('Wire' if mode == 'wire' else 'LMH'), time.time(),
+            w._say('Switched to %s.' % PLAY_NAMES[mode], time.time(),
                    w.frame_now(), kind='playmode', live=True)
-        return 200, {'play_mode': mode, 'name': 'Play-by-Wire' if mode == 'wire' else 'Play-by-LMH'}
+        return 200, {'play_mode': mode, 'name': PLAY_NAMES[mode]}
     if path == '/api/knowledge':
         sight = b.get('sight')
         if sight not in ('insight', 'engine'):
             return 200, {'error': 'sight must be one of insight, engine'}
         if sight != w.sight:
             w.sight = sight
-            w._say('Switched Sight to %s.' % ('In sight' if sight == 'insight' else 'Engine'), time.time(),
+            w._say('Turned Sees Through Shroud %s.' % ('off' if sight == 'insight' else 'on'), time.time(),
                    w.frame_now(), kind='sight', live=True)
-        return 200, {'sight': sight, 'name': 'In sight' if sight == 'insight' else 'Engine'}
+        return 200, {'sight': sight, 'name': 'Sees Through Shroud ' + ('off' if sight == 'insight' else 'on')}
     if path == '/api/revived':
         on, action, bye = b.get('on'), b.get('action'), b.get('goodbye', '')
         if not isinstance(on, bool) or action not in ('write', 'restart') or not isinstance(bye, (str, type(None))):
@@ -1305,12 +1307,12 @@ def engine_post(w, path, b):
             return 200, {'error': 'nothing to restart: this engine has not started a game yet'}
         if which == 'battle' and not isinstance(b.get('setup'), dict):
             return 200, {'error': 'the request must carry a setup'}
-        # the switches each start sets (engine: battle.overrides' agent, default Wire + Engine)
-        agent = {'play': 'wire', 'sight': 'engine'}
+        # the switches each start sets (engine: battle.overrides' agent, default Hybrid, Sees Through Shroud on)
+        agent = {'play': 'hybrid', 'sight': 'engine'}
         if which == 'battle':
             agent.update(b['setup'].get('agent') or {})
-            if agent['play'] not in ('wire', 'lmh') or agent['sight'] not in ('insight', 'engine'):
-                return 200, {'error': 'Agent: play must be wire or lmh, sight insight or engine'}
+            if agent['play'] not in PLAY_NAMES or agent['sight'] not in ('insight', 'engine'):
+                return 200, {'error': 'Agent: play must be wire, hybrid or lmh, sight insight or engine'}
         w.busy = which
         texts = {'end': 'Pressed End game: the game is stopped and closed. Do not start another unless asked.',
                  'restart': 'Pressed Restart game: the same match is starting again from the beginning.',

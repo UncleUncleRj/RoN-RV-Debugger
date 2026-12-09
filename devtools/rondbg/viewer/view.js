@@ -27,13 +27,16 @@
     <span class="exe" id="exe" data-kind="unknown">exe unknown</span>
     <span class="exe" id="online" data-kind="online" hidden
       title="Online multiplayer: Steam is on and the agent joins games through the game's own lobby">Online</span>
-    <div class="playmode" id="playmode" role="group" aria-label="How the agent plays" data-mode="wire">
-      <button type="button" class="pm-label" data-mode="wire" aria-pressed="true"
-        title="Play-by-Wire: the agent may use every command, including reading the game's state and giving orders through the game's own functions">Play-by-Wire</button>
-      <button type="button" class="pm-switch" id="pmSwitch" role="switch" aria-checked="false"
-        aria-label="Play-by-LMH: look, mouse and hotkeys only"><span class="pm-knob"></span></button>
-      <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
-        title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent plays only by the picture, the command panel, the mouse and the keys. The menus and the lobby take any command">Play-by-LMH</button>
+    <div class="playmode" id="playmode" role="group" aria-labelledby="pmName" data-mode="hybrid">
+      <span class="pm-name" id="pmName">Play</span>
+      <span class="pm-seg">
+        <button type="button" class="pm-label" data-mode="wire" aria-pressed="false"
+          title="Play-by-Wire: in a match and on the Conquer the World map the agent acts only through the engine: orders, button presses, the camera and pause. The mouse and keys are refused">Wire</button>
+        <button type="button" class="pm-label" data-mode="hybrid" aria-pressed="true"
+          title="Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason">Hybrid</button>
+        <button type="button" class="pm-label" data-mode="lmh" aria-pressed="false"
+          title="Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command">LMH</button>
+      </span>
     </div>
   </div>
   <dl class="facts" id="facts"></dl>
@@ -204,7 +207,7 @@
   const $ = (id) => document.getElementById(id);
   const el = {
     clock: $('clock'), frameno: $('frameno'), state: $('state'), exe: $('exe'), online: $('online'), facts: $('facts'),
-    playmode: $('playmode'), pmSwitch: $('pmSwitch'),
+    playmode: $('playmode'),
     link: $('link'), mute: $('mute'), muteLabel: $('muteLabel'), sndMeter: $('sndMeter'),
     shot: $('shot'), shotmsg: $('shotmsg'), screen: $('screen'), stage: $('stage'), fs: $('fs'),
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
@@ -1281,37 +1284,27 @@
     };
   }
 
-  // ---- play mode: Play-by-Wire | Play-by-LMH ------------------------------------------------
-  // Only the user switches. Online games start on LMH; leaving it there takes a second click.
-  let pmArmed = 0, pmBusy = false;
-  const PM_WARN = 'This is an online game: Play-by-Wire lets the agent read what the other players cannot see. ' +
-    'Keep Play-by-LMH. Click again within 4 s to switch anyway.';
-  function pmMode() { return (S.status || {}).play_mode === 'lmh' ? 'lmh' : 'wire'; }
+  // ---- play mode: Wire | Hybrid | LMH -------------------------------------------------------
+  // Only the user switches. Every start is on Hybrid; no position gives the agent more online than Hybrid, so the
+  // switch changes at once. (Sees Through Shroud is a switch in the app's toolbar; this page has none.)
+  let pmBusy = false;
+  const PM_DONE = {
+    wire: 'Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.',
+    hybrid: 'Switched to Hybrid: the agent gives orders first and uses the mouse and keys only when no order can do it.',
+    lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
+  };
+  function pmMode() { const m = (S.status || {}).play_mode; return PM_DONE[m] ? m : 'hybrid'; }
   function renderPlayMode() {
     const mode = pmMode();
     el.playmode.dataset.mode = mode;
-    if ((S.status || {}).online && mode === 'wire') el.playmode.dataset.warn = '1'; else delete el.playmode.dataset.warn;
-    if (pmArmed) el.playmode.dataset.armed = '1'; else delete el.playmode.dataset.armed;
-    el.pmSwitch.setAttribute('aria-checked', mode === 'lmh' ? 'true' : 'false');
     for (const b of el.playmode.querySelectorAll('button')) {
-      if (b.dataset.mode) b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
+      b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
       b.disabled = pmBusy || !S.connected;
     }
   }
   function pmSay(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
   async function setPlayMode(want) {
-    if (want === pmMode() || pmBusy) return;
-    if (want === 'wire' && (S.status || {}).online && !pmArmed) {
-      pmArmed = setTimeout(() => {
-        pmArmed = 0;
-        if (el.shotmsg.textContent === PM_WARN) pmSay('', '');
-        renderPlayMode();
-      }, 4000);
-      pmSay(PM_WARN, 'err');
-      renderPlayMode();
-      return;
-    }
-    clearTimeout(pmArmed); pmArmed = 0;
+    if (want === pmMode() || pmBusy || !PM_DONE[want]) return;
     pmBusy = true; renderPlayMode();
     try {
       const r = await post('api/playmode', {headers: {'Content-Type': 'application/json'},
@@ -1321,9 +1314,7 @@
       if (d.error) pmSay('Play mode not changed: ' + d.error, 'err');
       else {
         S.status = Object.assign({}, S.status, {play_mode: d.play_mode});
-        pmSay(d.play_mode === 'lmh'
-          ? 'Switched to Play-by-LMH: in a match the agent plays by look, mouse and hotkeys only.'
-          : 'Switched to Play-by-Wire: the agent may use every command.', 'ok');
+        pmSay(PM_DONE[d.play_mode] || 'Play mode changed.', 'ok');
       }
     } catch (e) {
       pmSay('Play mode not changed: rondbg did not answer (' + (e && e.message || e) + ')', 'err');
@@ -1331,7 +1322,6 @@
       pmBusy = false; renderPlayMode();
     }
   }
-  el.pmSwitch.addEventListener('click', () => setPlayMode(pmMode() === 'lmh' ? 'wire' : 'lmh'));
   for (const b of el.playmode.querySelectorAll('.pm-label')) b.addEventListener('click', () => setPlayMode(b.dataset.mode));
 
   // ---- screenshot --------------------------------------------------------------------------

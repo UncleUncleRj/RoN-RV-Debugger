@@ -210,15 +210,26 @@ code, .path { font-family: var(--mono); }
 .newgame-menu[data-who="you"] .ng-item:hover, .newgame-menu[data-who="you"] .ng-item:focus-visible {
   background: var(--leather-2); border-left-color: var(--vellum); }
 
-/* Play-by-Wire | switch | Play-by-LMH: LMH in the accent; Wire during an online game in honey */
-.playmode { display: inline-flex; align-items: center; gap: 4px; height: 28px; }
+/* Play: Wire | Hybrid | LMH, the app's segmented control (as Who plays), a little lower to sit in the toolbar's
+   line. Three ways to act, none better than the others, so the chosen one only takes the raised fill */
+.playmode { display: inline-flex; align-items: center; gap: 6px; height: 28px; }
+.pm-name { font: 400 13px/1 var(--ui); color: var(--vellum-3); }
+.seg-play .seg-btn { padding: 0 11px; line-height: 22px; }
+.seg-play .seg-btn[aria-pressed="true"] { font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.playmode button:disabled { cursor: default; opacity: 0.5; }
+/* Play locked on LMH at the menus of a Main Menu start: a padlock in front, the switch stays where it is */
+.pm-lock { display: none; width: 14px; height: 14px; flex: none; fill: none; stroke: var(--vellum-3);
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.playmode[data-locked] .pm-lock { display: block; }
+/* Sees Through Shroud: its name, then an on/off switch, set apart from Play by a rule. On is the app's on (the
+   accent, knob right, as the Revived switch); online, on gives the agent what the other players cannot see, so
+   it turns honey there and takes a second click (armed: a honey ring) */
+.sightmode { gap: 8px; padding-left: 14px; border-left: 1px solid var(--rule); }
 .pm-label {
-  font: 500 14px/1 var(--ui); color: var(--vellum-3); background: none; border: 0;
-  padding: 5px 3px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+  font: 500 14px/1 var(--ui); color: var(--vellum-2); background: none; border: 0;
+  padding: 5px 0; border-radius: 4px; cursor: pointer; white-space: nowrap;
 }
-.pm-label[aria-pressed="true"] { color: var(--vellum); font-weight: 700; }
-.playmode[data-mode="lmh"] .pm-label[data-mode="lmh"] { color: var(--verdigris); }
-.playmode[data-warn] .pm-label[data-mode="wire"] { color: var(--honey); }
+.pm-label:hover { color: var(--vellum); }
 .pm-switch {
   position: relative; flex: none; width: 34px; height: 18px; padding: 0; border: 0; border-radius: 9px;
   background: var(--rule-hi); cursor: pointer;
@@ -227,31 +238,18 @@ code, .path { font-family: var(--mono); }
   position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--vellum); transition: transform 0.15s ease;
 }
-.playmode[data-mode="lmh"] .pm-switch { background: var(--verdigris); }
-.playmode[data-mode="lmh"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
-.playmode[data-warn] .pm-switch { background: var(--honey); }
-.playmode[data-armed] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
-.playmode button:disabled { cursor: default; opacity: 0.5; }
-/* Play locked on LMH at the menus of a Main Menu start: a padlock in front, the switch stays where it is */
-.pm-lock { display: none; width: 14px; height: 14px; flex: none; fill: none; stroke: var(--vellum-3);
-  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.playmode[data-locked] .pm-lock { display: block; }
-/* Sight In sight | switch | Engine (the user's order): the same control for the second question, set apart by
-   a rule. As on Play, the accent marks the side where the agent is held to what a person has (here In sight,
-   the knob left); online, the side that gives more (Engine, the knob right) is honey */
-.sightmode { padding-left: 14px; border-left: 1px solid var(--rule); }
-.pm-name { margin-right: 4px; font: 400 13px/1 var(--ui); color: var(--vellum-3); }
-.sightmode[data-sight="insight"] .pm-label[data-sight="insight"] { color: var(--verdigris); }
-.sightmode[data-warn] .pm-label[data-sight="engine"] { color: var(--honey); }
-.sightmode[data-sight="insight"] .pm-switch { background: var(--verdigris); }
-.sightmode[data-sight="insight"] .pm-knob { background: var(--on-accent); }
-.sightmode[data-sight="engine"] .pm-knob { transform: translateX(16px); }
-/* with the tool labels gone, the Sight switch's lead word goes too and the gaps close a little, so the controls
-   keep one line down to ~1100 px with a game running */
+.sightmode[data-sight="engine"] .pm-switch { background: var(--verdigris); }
+.sightmode[data-sight="engine"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
+.sightmode[data-warn] .pm-switch { background: var(--honey); }
+.sightmode[data-warn] .pm-label { color: var(--honey); }
+.sightmode[data-armed] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .pm-knob { transition: none; } }
+/* with the tool labels gone, Play's lead word goes too and the gaps close a little, so the controls keep one
+   line down to ~1100 px with a game running */
 @media (max-width: 1380px) {
   .bar-controls { column-gap: 14px; }
   .sightmode { padding-left: 11px; }
-  .sightmode .pm-name { display: none; }
+  .playmode .pm-name { display: none; }
 }
 
 
@@ -1299,8 +1297,6 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
   border-radius: 4px; white-space: nowrap; }
 .seg-opt:hover span { color: var(--vellum); }
 .seg-opt input:checked + span { font-weight: 700; color: var(--vellum); background: var(--leather-2); }
-.seg-opt input[value="lmh"]:checked + span, .seg-opt input[value="insight"]:checked + span {
-  color: var(--verdigris); background: var(--verdigris-soft); }
 .seg-opt input:focus-visible + span { outline: 2px solid var(--verdigris); outline-offset: 1px; }
 /* Who plays: Agent | You. The accent marks the agent, as everywhere; You is the person's own ink */
 .seg-btn { display: block; padding: 0 13px; line-height: 24px; font: 400 14px var(--ui); color: var(--vellum-3);

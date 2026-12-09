@@ -12,8 +12,8 @@
   (small = an exe without the 4 GB flag), ?still=1 (no new actions after the first burst), ?players=0..8
   (the roster under the picture, default 3), ?fs=1 (picture pane expanded to full screen), ?theater=1 (theater
   mode), ?open=menu|battle|ctw (the Start new game menu or one of its setup windows open), ?online=1 (an online
-  game: Play-by-LMH, no Restart or Start new game, play controls off), ?mode=wire|lmh (the play mode switch's
-  starting side), ?paused=1 (the match paused), ?speed=0..3 (the game speed, default 2).
+  game: Hybrid, no Restart or Start new game, play controls off), ?mode=wire|hybrid|lmh (the Play switch's
+  starting position), ?paused=1 (the match paused), ?speed=0..3 (the game speed, default 2).
 -->
 <script>
 (function () {
@@ -23,7 +23,8 @@
   const state = q.get('state') || 'live';
   const still = q.get('still') === '1';
   const online = q.get('online') === '1';
-  let playMode = q.get('mode') === 'lmh' || q.get('mode') === 'wire' ? q.get('mode') : (online ? 'lmh' : 'wire');
+  const PLAY_NAMES = {wire: 'Play-by-Wire', hybrid: 'Hybrid', lmh: 'Play-by-LMH'};
+  let playMode = PLAY_NAMES[q.get('mode')] ? q.get('mode') : 'hybrid';
   let paused = q.get('paused') === '1';
   let speed = Math.max(0, Math.min(3, parseInt(q.get('speed') || '2', 10) || 0));
   const NATIONS = ['Aztecs', 'Maya', 'Inca', 'Bantu', 'Nubians', 'Greeks', 'Romans', 'Egyptians', 'Turks', 'Spanish',
@@ -136,7 +137,7 @@
     if (/api\/battle$/.test(url)) return json({started: 'battle'});
     if (/api\/playmode/.test(url)) {
       playMode = JSON.parse(opt.body).mode;
-      return new Response(JSON.stringify({play_mode: playMode, name: playMode === 'lmh' ? 'Play-by-LMH' : 'Play-by-Wire'}),
+      return new Response(JSON.stringify({play_mode: playMode, name: PLAY_NAMES[playMode]}),
         {status: 200, headers: {'Content-Type': 'application/json'}});
     }
     if (/api\/(say|end|restart|ctw)/.test(url)) {
