@@ -19,8 +19,10 @@
     ".mcp.json"
   ],
   "seeded": [
-    "ronplay.md",
     "reports/README.md"
+  ],
+  "merged": [
+    "ronplay.md"
   ],
   "rendered": {
     "rvdbg.cmd": "templates/rvdbg.cmd.tmpl",

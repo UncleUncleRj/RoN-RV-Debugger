@@ -13,6 +13,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 | `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
 | `tools/payload.py` | assembles the payload that the exe carries |
+| `tools/pull_lessons.py` | pulls the lessons and tips written in the agent's workspace into `agent/ronplay.md` (below) |
 | `notices/`, `NOTICE.md` | the third-party licences |
 | `tests/` | host tests (`RoNRVDebugger.Tests`), UI checks (`ui`), agent pack tests (`agent`), build tests (`build`) |
 
@@ -158,6 +159,22 @@ dotnet run --project src\RoNRVDebugger -- --dev <repo> [--browser] [--home <dir>
 For UI work without a game, `python -P -E tests\ui\fake_backend.py --port 5290` serves the host API and
 the engine routes with canned data.
 
+## The person's lessons
+
+What the person teaches the agent in a match (Talk box messages starting `learn`, `correction`, `remember` or
+`from now on`), and the agent's own `symptom -> fix` tips, land in the workspace's `ronplay.md`. They are dev notes
+(user, 2026-12-09): pull them into `agent/ronplay.md` before a build, so the build ships them:
+
+```
+python -P -E tools/pull_lessons.py [--workspace DIR] [--check]
+```
+
+It reads the program's `workspaceDir` setting, puts each added line at the end of its section, and records what it
+pulled in the workspace's `.rvdbg\pulled\`, so a line deleted or reworded in `agent/` is never pulled back (it
+leaves the workspace too, logged in `.rvdbg\removed\`). Pull in a task worktree and merge it at once. `build.ps1`
+warns, at its start and its end, when lines wait. At the program's start the host does the same merge the other way
+(design section 8), so the template's new lines reach an existing workspace.
+
 ## Tests
 
 `build.ps1 -Test` runs these, in this order, before it builds the payload:
@@ -168,6 +185,7 @@ the engine routes with canned data.
 working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
+| pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
 

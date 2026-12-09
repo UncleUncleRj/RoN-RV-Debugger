@@ -16,11 +16,16 @@ internal sealed record WorkspaceReport(IReadOnlyList<string> Written, IReadOnlyL
 /// <summary>
 /// Writes the agent's workspace from the template (contract C9) and tells whether a workspace is up to date. Owned files
 /// are ours: overwritten while the person has not changed them, otherwise ours goes to &lt;path&gt;.new. Seeded files are
-/// theirs once written. &lt;workspace&gt;\.rvdbg\written.json records the hash of everything we wrote.
+/// theirs once written. Merged files (ronplay.md) are both: ours with the lines written there since we last wrote it
+/// (<see cref="NotesMerge"/>), told apart by the copy of ours kept in &lt;workspace&gt;\.rvdbg\base\.
+/// &lt;workspace&gt;\.rvdbg\written.json records the hash of everything we wrote.
 /// </summary>
 internal static class WorkspaceWriter
 {
     public const string RecordFile = ".rvdbg/written.json";
+
+    /// <summary>Where the template's copy of each merged file goes, as last written (tools\pull_lessons.py reads it too).</summary>
+    public const string BaseDir = ".rvdbg/base/";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions RecordJson = new()
@@ -39,6 +44,7 @@ internal static class WorkspaceWriter
         Manifest manifest = Manifest.Read(templateDir);
         Dictionary<string, byte[]> owned = manifest.Owned.ToDictionary(path => path, path => Render(templateDir, manifest, path, v));
         Dictionary<string, byte[]> seeded = manifest.Seeded.ToDictionary(path => path, path => Source(templateDir, path));
+        Dictionary<string, byte[]> merged = manifest.Merged.ToDictionary(path => path, path => Source(templateDir, path));
         Dictionary<string, string> record = ReadRecord(workspaceDir)?.Files ?? new(StringComparer.Ordinal);
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         List<string> written = [], kept = [], fresh = [], unchanged = [];
@@ -81,6 +87,30 @@ internal static class WorkspaceWriter
             written.Add(path);
             files[path] = Hash(ours);
         }
+        foreach ((string path, byte[] ours) in merged)
+        {
+            string target = Target(workspaceDir, path), baseFile = Target(workspaceDir, BaseDir + path);
+            files[path] = Hash(ours);
+            if (!File.Exists(target))
+            {
+                WriteAtomic(target, ours);
+                written.Add(path);
+            }
+            else
+            {
+                byte[] current = File.ReadAllBytes(target);
+                string? old = File.Exists(baseFile) ? Utf8.GetString(File.ReadAllBytes(baseFile)) : null;
+                byte[] next = Utf8.GetBytes(NotesMerge.Merge(Utf8.GetString(ours), Utf8.GetString(current), old, out _));
+                if (next.AsSpan().SequenceEqual(current))
+                    unchanged.Add(path);
+                else
+                {
+                    WriteAtomic(target, next);
+                    written.Add(path);
+                }
+            }
+            if (!File.Exists(baseFile) || !File.ReadAllBytes(baseFile).AsSpan().SequenceEqual(ours)) WriteAtomic(baseFile, ours);
+        }
 
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new Record(manifest.Version, files), RecordJson);
         WriteAtomic(Target(workspaceDir, RecordFile), json);
@@ -104,7 +134,7 @@ internal static class WorkspaceWriter
                 recorded != Hash(Render(templateDir, manifest, path, v)))
                 return "outdated";
         }
-        return manifest.Seeded.All(path => File.Exists(Target(workspaceDir, path))) ? "ok" : "outdated";
+        return manifest.Seeded.Concat(manifest.Merged).All(path => File.Exists(Target(workspaceDir, path))) ? "ok" : "outdated";
     }
 
     /// <summary>A value as it goes between the double quotes of a .cmd line: each % doubled, since batch expands %...% there.</summary>
@@ -176,7 +206,7 @@ internal static class WorkspaceWriter
 
     /// <summary>agent\manifest.json (C9).</summary>
     private sealed record Manifest(string Version, IReadOnlyList<string> Owned, IReadOnlyList<string> Seeded,
-        IReadOnlyDictionary<string, string> Rendered)
+        IReadOnlyList<string> Merged, IReadOnlyDictionary<string, string> Rendered)
     {
         public static Manifest Read(string templateDir)
         {
@@ -207,9 +237,12 @@ internal static class WorkspaceWriter
                     rendered[Check(file, entry.Name)] = Check(file, entry.Value.GetString()!);
                 }
             }
+            string[] merged = root.TryGetProperty("merged", out _) ? Paths(file, root, "merged") : [];  // optional
             if (owned.Intersect(seeded, StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } both)
                 throw new InvalidDataException($"{file}: {both} is both owned and seeded.");
-            return new Manifest(version, owned, seeded, rendered);
+            if (merged.FirstOrDefault(path => owned.Concat(seeded).Contains(path, StringComparer.OrdinalIgnoreCase)) is { } twice)
+                throw new InvalidDataException($"{file}: {twice} is merged and also owned or seeded.");
+            return new Manifest(version, owned, seeded, merged, rendered);
         }
 
         private static string[] Paths(string file, JsonElement root, string name)

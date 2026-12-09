@@ -153,7 +153,7 @@ Known gaps:
 - **`cities` counts a building under construction as present**, and many-per-city buildings show as missing until the
   first one.
 - **`step` over 900 frames** hits its 60 s wall-clock limit (older than this work); `wait seconds` slices its wait.
-- The seeded `ronplay.md` reaches only a new workspace: an existing one keeps its notes (see below).
+- Fixed 2026-12-09: `ronplay.md` is merged at each start, so an existing workspace gets the template's new lines and keeps its own (design section 8).
 
 Deferred minors from the 0.3.0 review:
 - `options`' `restored` flag compares the bytes it has just written, so it cannot catch a field outside the saved
@@ -192,7 +192,7 @@ Known gaps and bugs:
 - **Attacker attribution.** Two early hits reported own units as the attacker of an own citizen and an own farm (run 2026-12-02-012, 6:03); later lines named real attackers. Check `take_damage`'s attacker arguments (stack args 7 and 8, the attacker's id and player).
 - **`count`, `trace` and `hooks` hidden-call totals reveal other players' activity on In sight.** The spec's table allows these ops on In sight, but their totals (and `trace`'s "calls seen" and hidden-call count) count every player's calls, against its anti-goal of knowing nothing the player could not. Decide: hide the totals, or accept them.
 - **Fogged enemy buildings are hidden on In sight.** The game draws a building seen once in its last known state; In sight shows another player's building only while it is in sight now (`is_now_seen`), so the agent forgets what it scouted. Stricter than the game, never looser. A per-run "last seen" memory would fix it without a leak.
-- **`ronplay.md` is seeded, not owned:** an existing workspace keeps its old copy, so it never gets the new `## wire` section. Only a new workspace has it.
+- Fixed 2026-12-09: **`ronplay.md` was seeded, not owned**, so an existing workspace never got the new `## wire` section. It is merged now (design section 8).
 - **No `rvdbg quick` CLI command**: Random Quick Match is reachable from MCP (`quick_match`) and the window only.
 - On In sight, explored ground that is not in sight now still shows the land class (Forest included, from the block flag) and the territory owner as they are now, and a shown city its current owner, name and radius; `tile --build`'s verdict can name a building the player does not see. Whether the game keeps these from the player is not checked.
 - On In sight, `trace` lines of your own objects' calls keep integer arguments, such as `take_damage`'s attacker id (possibly unseen); `watch --rw` names the AI's readers; `get` on your own record prints its `@0x` address. CtW rivals' tribute and strength are hidden by our call.

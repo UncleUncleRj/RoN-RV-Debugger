@@ -34,10 +34,14 @@ public sealed class WorkspaceWriterTests
         WorkspaceReport report = WorkspaceWriter.Write(Template, ws, v);
 
         JsonElement manifest = TestJson.Parse(File.ReadAllText(Path.Combine(Template, "manifest.json")));
-        string[] owned = Strings(manifest.GetProperty("owned")), seeded = Strings(manifest.GetProperty("seeded"));
-        foreach (string file in owned.Concat(seeded))
+        string[] owned = Strings(manifest.GetProperty("owned")), seeded = Strings(manifest.GetProperty("seeded")),
+            merged = Strings(manifest.GetProperty("merged"));
+        string[] all = [.. owned, .. seeded, .. merged];
+        foreach (string file in all)
             Assert.True(File.Exists(Path.Combine(ws, file)), $"{file} was not written");
-        Assert.Equal(owned.Concat(seeded).Order(), report.Written.Order());
+        Assert.Equal(all.Order(), report.Written.Order());
+        foreach (string file in merged)     // the base the next merge tells added lines by
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Template, file)), File.ReadAllBytes(Path.Combine(ws, ".rvdbg", "base", file)));
         Assert.Empty(report.Kept);
         Assert.Empty(report.New);
 
@@ -61,8 +65,8 @@ public sealed class WorkspaceWriterTests
         JsonElement written = Written(ws);
         Assert.Equal(manifest.GetProperty("version").GetString(), written.GetProperty("version").GetString());
         JsonElement files = written.GetProperty("files");
-        Assert.Equal(owned.Concat(seeded).Order(), files.EnumerateObject().Select(f => f.Name).Order());
-        foreach (string file in owned.Concat(seeded))
+        Assert.Equal(all.Order(), files.EnumerateObject().Select(f => f.Name).Order());
+        foreach (string file in all)
             Assert.Equal(Sha256(Path.Combine(ws, file)), files.GetProperty(file).GetString());
 
         Assert.Equal("ok", WorkspaceWriter.Inspect(Template, ws, v));
@@ -108,20 +112,81 @@ public sealed class WorkspaceWriterTests
         string template = CopyTemplate(dir), ws = dir.PathOf("ws");
         RenderValues v = Values(dir.Root, ws);
         WorkspaceWriter.Write(template, ws, v);
-        string ronplay = Path.Combine(ws, "ronplay.md");
-        string edited = File.ReadAllText(ronplay) + "- the army idles at 10:00 -> queue more barracks\r\n";
-        File.WriteAllText(ronplay, edited);
-        File.Delete(Path.Combine(ws, "reports", "README.md"));
+        string readme = Path.Combine(ws, "reports", "README.md");
+        string edited = File.ReadAllText(readme) + "- my own note\r\n";
+        File.WriteAllText(readme, edited);
 
         BumpVersion(template, "9.9.0");
-        File.WriteAllText(Path.Combine(template, "ronplay.md"), "The new template's play notes.\r\n");
+        File.WriteAllText(Path.Combine(template, "reports", "README.md"), "The new template's readme.\r\n");
         WorkspaceReport report = WorkspaceWriter.Write(template, ws, v);
 
-        Assert.Equal(edited, File.ReadAllText(ronplay));
-        Assert.False(File.Exists(ronplay + ".new"));
-        Assert.Contains("ronplay.md", report.Kept);
-        Assert.True(File.Exists(Path.Combine(ws, "reports", "README.md")), "a missing seeded file is written again");
+        Assert.Equal(edited, File.ReadAllText(readme));
+        Assert.False(File.Exists(readme + ".new"));
+        Assert.Contains("reports/README.md", report.Kept);
+
+        File.Delete(readme);
+        report = WorkspaceWriter.Write(template, ws, v);
+        Assert.Equal("The new template's readme.\r\n", File.ReadAllText(readme));
         Assert.Contains("reports/README.md", report.Written);
+    }
+
+    [Fact]
+    public void Merged_file_keeps_added_lines_and_takes_template_updates()
+    {
+        using var dir = new TempDir();
+        string template = CopyTemplate(dir), ws = dir.PathOf("ws");
+        RenderValues v = Values(dir.Root, ws);
+        string ours = Path.Combine(template, "ronplay.md"), mine = Path.Combine(ws, "ronplay.md");
+        File.WriteAllText(ours, "# ronplay\r\n\r\n## build\r\n- old tip\r\n\r\n## the person's lessons\r\n");
+        WorkspaceWriter.Write(template, ws, v);
+
+        // The agent adds a tip and the person a lesson; then the template rewords a tip and adds one.
+        File.WriteAllText(mine, "# ronplay\r\n\r\n## build\r\n- old tip\r\n- my tip\r\n\r\n## the person's lessons\r\n- learn: Market early\r\n");
+        File.WriteAllText(ours, "# ronplay\r\n\r\n## build\r\n- new tip\r\n- second tip\r\n\r\n## the person's lessons\r\n");
+        WorkspaceReport report = WorkspaceWriter.Write(template, ws, v);
+
+        Assert.Equal("# ronplay\r\n\r\n## build\r\n- new tip\r\n- second tip\r\n- my tip\r\n\r\n## the person's lessons\r\n- learn: Market early\r\n",
+            File.ReadAllText(mine));
+        Assert.Contains("ronplay.md", report.Written);
+        Assert.False(File.Exists(mine + ".new"));
+        Assert.Equal(File.ReadAllBytes(ours), File.ReadAllBytes(Path.Combine(ws, ".rvdbg", "base", "ronplay.md")));
+        Assert.Equal("ok", WorkspaceWriter.Inspect(template, ws, v));
+
+        report = WorkspaceWriter.Write(template, ws, v);     // nothing new on either side
+        Assert.Contains("ronplay.md", report.Unchanged);
+
+        // Once the template holds the added lines (pulled into the repository), the workspace is the template again.
+        File.WriteAllText(ours, "# ronplay\r\n\r\n## build\r\n- new tip\r\n- second tip\r\n- my tip\r\n\r\n## the person's lessons\r\n- learn: Market early\r\n");
+        WorkspaceWriter.Write(template, ws, v);
+        Assert.Equal(File.ReadAllText(ours), File.ReadAllText(mine));
+    }
+
+    [Fact]
+    public void Merged_file_without_a_base_keeps_every_line_the_template_lacks()
+    {
+        using var dir = new TempDir();
+        string template = CopyTemplate(dir), ws = dir.PathOf("ws");
+        RenderValues v = Values(dir.Root, ws);
+        string ours = Path.Combine(template, "ronplay.md"), mine = Path.Combine(ws, "ronplay.md");
+        File.WriteAllText(ours, "## build\r\n- tip\r\n\r\n## the person's lessons\r\n");
+        Directory.CreateDirectory(ws);      // a workspace from before merged files: ronplay.md was seeded, no base
+        File.WriteAllText(mine, "## build\r\n- tip\r\n\r\n## the person's lessons\r\n- learn: one Tower per city\r\n");
+
+        WorkspaceWriter.Write(template, ws, v);
+
+        Assert.Equal("## build\r\n- tip\r\n\r\n## the person's lessons\r\n- learn: one Tower per city\r\n", File.ReadAllText(mine));
+        Assert.True(File.Exists(Path.Combine(ws, ".rvdbg", "base", "ronplay.md")));
+    }
+
+    [Fact]
+    public void A_path_both_merged_and_seeded_is_refused()
+    {
+        using var dir = new TempDir();
+        string template = CopyTemplate(dir), ws = dir.PathOf("ws");
+        string manifest = Path.Combine(template, "manifest.json");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"reports/README.md\"", "\"reports/README.md\", \"ronplay.md\""));
+
+        Assert.Throws<InvalidDataException>(() => WorkspaceWriter.Write(template, ws, Values(dir.Root, ws)));
     }
 
     [Fact]
