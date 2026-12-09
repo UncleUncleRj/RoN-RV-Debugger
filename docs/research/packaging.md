@@ -222,4 +222,4 @@ Nothing tests Frida injection or a real start. Those were checked in runs 2026-1
 6. Run `test_settings`.
 7. Live: `start --autostart --switch=-automation --unpause`, then `status` (drawing, DLL, audio), `look` (no OLD PICTURE), `state`, `stop`. Check `run.json` `end.restored` and that `restore.json` is gone.
 
-Side finding: in `notes/headless-play.md` (~line 377), the `\r` in `%LOCALAPPDATA%\rondbg\runs` became line breaks. Not fixed, since this step is read-only.
+Side finding: in `notes/headless-play.md` (~line 377), the `\r` in `%LOCALAPPDATA%\rondbg\runs` became line breaks. Fixed 2026-12-09, when that section moved to `notes/archive/headless-play-history.md`.
