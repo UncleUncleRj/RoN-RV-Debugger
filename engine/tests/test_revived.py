@@ -3,8 +3,10 @@ switch's state, and the goodbye's chat lines."""
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ENGINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE))
@@ -156,6 +158,193 @@ class Goodbye(unittest.TestCase):
         self.assertEqual(' '.join(lines), words)
         lines = revived.goodbye_lines('x' * 300)
         self.assertEqual([len(x) for x in lines], [128, 128, 44])
+
+
+class FakeRpc:
+    def __init__(self, st):
+        self.st = st
+
+    def status(self):
+        return dict(self.st)
+
+
+class FakeGame:
+    def __init__(self, st):
+        self.rpc = FakeRpc(st)
+        self.run = Path('run-1')
+
+    def alive(self):
+        return True
+
+    def needs_stop(self):
+        return True
+
+
+SINGLE = {'playing': True, 'mp': False, 'gameType': 1, 'frame': 10}
+MULTI = {'playing': True, 'mp': True, 'gameType': 2, 'frame': 10}
+LOBBY = {'playing': False, 'mp': False, 'gameType': 2, 'frame': 0}
+
+
+class DaemonSwitch(GameFolder):
+    """Daemon.set_revived / revived_status with a fake game; the restart and the chat are stood in for."""
+    S = P = None
+
+    @classmethod
+    def setUpClass(cls):
+        from common import MAP, PDB
+        from pdbtypes import PdbTypes
+        from symbols import Symbols
+        cls.S, cls.P = Symbols.load(MAP), PdbTypes.load(PDB)
+
+    def setUp(self):
+        super().setUp()
+        import common
+        from daemon import Daemon
+        self.install()
+        (self.plugins / 'load-order.txt').write_text('# h\nRON Revived\n', encoding='utf-8')
+        self.patches = [mock.patch.object(common, 'GAME', self.game),
+                        mock.patch.object(revived, 'GOODBYE_GAP_S', 0),
+                        mock.patch.object(revived, 'GOODBYE_RETRY_S', 0.3)]
+        for p in self.patches:
+            p.start()
+        self.d = Daemon(sym=self.S, types=self.P)
+        self.calls = []
+        self.d.op_restart = lambda: self.calls.append(('restart',)) or {'lines': ['restarted']}
+        self.d.op_menu = lambda **kw: self.calls.append(('menu', kw)) or {'lines': ['menu']}
+        self.d.op_chat = lambda text, to='all': self.calls.append(('keys', text)) or {'sent': True, 'lines': []}
+        self.d._chat_command = lambda g, text, to: self.calls.append(('command', text)) or 'said'
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        super().tearDown()
+
+    def wait(self):
+        for t in [t for t in threading.enumerate() if t.name == 'viewer-revived']:
+            t.join(10)
+
+    def messages(self):
+        return [m['text'] for m in self.d.inbox.take() if m.get('kind') == 'revived']
+
+    def on_disk(self):
+        return revived.state(self.game)['on']
+
+    def test_write_without_game(self):
+        got = self.d.set_revived(False, 'write')
+        self.assertEqual((got['on'], got['changed'], got['action']), (False, True, 'write'))
+        self.assertFalse(self.on_disk())
+        self.assertEqual(self.messages(), ['The person turned RoN: Revived off for the next start '
+                                           '(plugins\\load-order.txt).'])
+
+    def test_write_with_game_says_it_keeps_running(self):
+        self.d.game = FakeGame(SINGLE)
+        self.d.set_revived(False, 'write')
+        self.assertEqual(self.messages(), ['The person turned RoN: Revived off for the next start '
+                                           '(plugins\\load-order.txt). The running game is unchanged until it '
+                                           'restarts.'])
+        self.assertEqual(self.calls, [])
+
+    def test_restart_needs_game(self):
+        with self.assertRaises(ValueError):
+            self.d.set_revived(False, 'restart')
+        self.assertTrue(self.on_disk())
+
+    def test_bad_action(self):
+        with self.assertRaises(ValueError):
+            self.d.set_revived(False, 'later')
+
+    def test_restart_busy_refused(self):
+        self.d.game = FakeGame(SINGLE)
+        self.d.busy = 'restart'
+        with self.assertRaises(RuntimeError):
+            self.d.set_revived(False, 'restart')
+        self.assertTrue(self.on_disk())
+
+    def test_restart_single_player(self):
+        self.d.game = FakeGame(SINGLE)
+        self.d.last_start = {'autostart': True}
+        got = self.d.set_revived(False, 'restart', goodbye='never sent offline')
+        self.assertEqual(got['started'], 'revived')
+        self.wait()
+        self.assertFalse(self.on_disk())
+        self.assertEqual(self.calls, [('restart',)])
+        self.assertIsNone(self.d.busy)
+        self.assertEqual(self.messages(), ['Pressed Apply & Restart: RoN: Revived is turned off and the game '
+                                           'restarts. Wait for it (rvdbg status), then carry on.'])
+
+    def test_restart_multiplayer_says_goodbye_then_restarts(self):
+        self.d.game = FakeGame(MULTI)
+        self.d.last_start = {'menu': True}
+        self.d.set_revived(False, 'restart', goodbye=revived.GOODBYE)
+        self.wait()
+        self.assertEqual(self.calls, [('command', revived.goodbye_lines(revived.GOODBYE)[0]),
+                                      ('command', revived.goodbye_lines(revived.GOODBYE)[1]), ('restart',)])
+        self.assertIn('after a goodbye in the chat', self.messages()[0])
+
+    def test_goodbye_in_the_room_typed(self):
+        self.d.game = FakeGame(LOBBY)
+        self.d.online = True
+        self.d.last_start = {'online': True}
+        with mock.patch('ctw.modal_window', return_value=('SetupWin', 1)):
+            self.d.set_revived(True, 'restart', goodbye='Bye all!')
+            self.wait()
+        self.assertEqual(self.calls, [('keys', 'Bye all!'), ('restart',)])
+
+    def test_goodbye_outside_room_skipped(self):
+        self.d.game = FakeGame(LOBBY)
+        self.d.online = True
+        self.d.last_start = {'online': True}
+        with mock.patch('ctw.modal_window', return_value=('TopMenu', 1)):
+            self.d.set_revived(False, 'restart', goodbye='Bye all!')
+            self.wait()
+        self.assertEqual(self.calls, [('restart',)])
+        self.assertTrue(any('not in the game\'s setup room' in m for m in self.messages()))
+
+    def test_goodbye_flood_retried_then_given_up(self):
+        self.d.game = FakeGame(MULTI)
+        self.d.last_start = {'menu': True}
+        tries = []
+
+        def refuse(g, text, to):
+            tries.append(text)
+            raise RuntimeError('chat refused: the game did not send it (its flood check: wait a few seconds)')
+        self.d._chat_command = refuse
+        self.d.set_revived(False, 'restart', goodbye='One line.')
+        self.wait()
+        self.assertGreater(len(tries), 1)
+        self.assertEqual(self.calls, [('restart',)])
+        self.assertTrue(any(m.startswith('Apply & Restart: the goodbye') for m in self.messages()))
+
+    def test_no_last_start_opens_the_menu(self):
+        self.d.game = FakeGame(SINGLE)
+        self.d.player = 'you'
+        self.d.set_revived(False, 'restart')
+        self.wait()
+        self.assertEqual(self.calls, [('menu', {'player': 'you'})])
+
+    def test_restart_failure_clears_busy(self):
+        self.d.game = FakeGame(SINGLE)
+        self.d.last_start = {'autostart': True}
+
+        def boom():
+            raise RuntimeError('the game did not start')
+        self.d.op_restart = boom
+        self.d.set_revived(False, 'restart')
+        self.wait()
+        self.assertIsNone(self.d.busy)
+        self.assertFalse(self.on_disk())
+        self.assertIn('Apply & Restart: the game did not start', self.messages())
+
+    def test_status(self):
+        st = self.d.revived_status()
+        self.assertEqual((st['available'], st['on'], st['loaded'], st['pending'], st['multiplayer']),
+                         (True, True, None, False, False))
+        self.assertEqual(st['goodbye'], revived.GOODBYE)
+        mods_info = {'plugins': [{'name': 'RON Revived'}]}
+        self.d.set_revived(False, 'write')
+        st = self.d.revived_status(SINGLE, mods_info)
+        self.assertEqual((st['on'], st['loaded'], st['pending']), (False, True, True))
+        self.assertTrue(self.d.revived_status(MULTI, {'plugins': []})['multiplayer'])
 
 
 if __name__ == '__main__':

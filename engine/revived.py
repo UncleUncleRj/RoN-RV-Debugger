@@ -141,3 +141,6 @@ def goodbye_lines(text, limit=CHAT_MAX):
             words += [w[i:i + limit] for i in range(0, len(w), limit)]
         pieces += _pack(words, limit)
     return _pack(pieces, limit)
+
+GOODBYE_GAP_S = 2.0      # after the goodbye's last line, before the game is closed: time for it to go out
+GOODBYE_RETRY_S = 10.0   # a line the game's flood check holds back is tried again each second for this long
