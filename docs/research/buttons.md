@@ -44,7 +44,7 @@ rise.pdb (`pdb_types.py`). Each line names its evidence. "Live" marks what the a
 
 | Codes | Button | `exec` sends | Command |
 |---|---|---|---|
-| 47 TRAIN, 48 RESEARCH, 50 UPGRADE (and 162 GOVERN, 166 QUEUE with a type) | queue a type | `GroupOut::issue_queue_up(type, 1)` at 0x0071B6D2 | 0x18, as `order train` |
+| 47 TRAIN, 48 RESEARCH, 50 UPGRADE (and 162 GOVERN with a type; 166 QUEUE is a cancel, not a queue-up: corrected 2026-12-09, `wire-units.md`) | queue a type | `GroupOut::issue_queue_up(type, 1)` at 0x0071B6D2 | 0x18, as `order train` |
 | 4 SPELL | an ability | `do_spell` -> `target_spell` -> `GroupOut::validate_spell` 0x007095E0 then `CommandManager::issue_spell` 0x00941B80 | 0x17, len 0x15 |
 | 57 BUY, 58 BUY_500, 59 BUY_ALL | buy (type = resource 0..5) | `LeaderOut::issue_buy` 0x006D3EF0 -> `CommandManager::issue_buy` 0x00942A30 | 0x2E, len 0x0D |
 | 60 SELL, 61 SELL_500, 62 SELL_ALL | sell | `LeaderOut::issue_sell` 0x006D3EB0 -> `issue_sell` 0x00942A80 | 0x2F, len 0x0D |

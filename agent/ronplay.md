@@ -166,6 +166,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 ## ctw (Conquer the World)
 - new campaign -> `ctw [--nation N]` (any nation or Random, ~11 s, lands on the strategic map) or the window's Start -> New CtW campaign; never with -automation (a battle's end would close the game)
 - campaign in text: `state` -> round, age, your territories, nations not at peace, vassals; read it each turn instead of looking
+- on the strategic map play by `campaign` (Wire refuses the mouse and keys there; Hybrid only when campaign cannot): `campaign` reads the map, armies, hand and the window it waits on; `campaign move ARMY TERRITORY`, `stay ARMY`, `end` then `modal --press Yes`; `build`/`buy`/`place TERRITORY`; `card CARD TERRITORY`, `buy-card`, `pick N`; `war`/`peace`/`ally NATION`; `wait` after the end of the turn
 - 3 turns an age, campaign runs to the Information Age; the Next Turn button (953,823) ends your turn
 - attack: click your army piece (general statue on your territory) -> green arrows = territories it can reach -> click one: the box (bottom left) names the battle, rare resource and bonus card -> Next Turn becomes Start -> click it
 - unclaimed land without a city icon = an easier first battle; a number on a city badge = its strength (defenders)

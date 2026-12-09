@@ -66,7 +66,7 @@ The MCP server `rvdbg`; in Claude Code its tools are `mcp__rvdbg__<tool>`, such 
 |---|---|
 | Read the game (first) | `events` `state` `units` `cities` `options` `sites` `seen` `tile` `panel` `modal` `keys` `log` `eval` |
 | See it (last, small) | `look` |
-| Act by orders (Wire, Hybrid) | `order` `army` `group` `modal` with press |
+| Act by orders (Wire, Hybrid) | `order` `army` `diplomacy` `campaign` `group` `modal` with press |
 | Act by hand (LMH; Hybrid with `why`) | `click` `move` `drag` `wheel` `key` `type` |
 | View and game time | `camera` `pause` `resume` `step` `unpause` `wait` |
 | Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |

@@ -61,6 +61,12 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 | Name a group; pick by type | `group(name="front", ids="31 32")`, then `ids="@front"`; `army(..., type="hop", idle=true)` |
 | Rally point, garrison, eject | `order(verb="rally", ids=, x=, y=)`, `verb="garrison"` with `target`, `verb="eject"` |
 | Stance, halt, guard, repair | `verb="stance"` with `stance`, `verb="halt"`, `verb="guard"` / `verb="repair"` with `target` |
+| Formation, facing, push on | `verb="formation"` with `type` (line, refused, envelop, echelon-right, echelon-left), `verb="rotate"` with `angle` (negative = left), `"about-face"`, `"advance"` |
+| Follow, scout, bombard a spot | `verb="follow"` with `target`, `"explore-to"` / `"attack-ground"` with `x=, y=`, `"auto-explore"` with `on=true` / `off=true` |
+| Disband, cancel, alarm | `verb="disband"` (cancels a construction, razes a finished building), `"cancel"` (a queue `slot`, or stop a spell), `"alarm"` / `"all-clear"` / `"back-to-work"` on a city |
+| Ships, trade, aircraft | `"transport"` on/off, `"disembark"` with `x=, y=`, `"come-out"`; `"trade"` with `target` (a city or market); `"air-strike"`, `"transfer"` with `target`, `"air-patrol"` with `x=, y=`, `"scramble"`, `"recall"`, `"repeat"` on/off |
+| Map signal; rename a city | `order(verb="signal", x=, y=)`; `order(verb="rename", ids="<a building in it>", name="Troy")` |
+| Diplomacy | `diplomacy()` reads the Diplomacy panel (stances, deals, what to answer); `diplomacy(verb="propose", player=2, alliance=true)` or `peace=true`, `give="food=100"`, `ask="wealth=200"`; `verb="war"`, `"cancel-alliance"`, `"accept"`, `"reject"`, `"withdraw"`. `events` reports the others' offers |
 
 - Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building or unit can do now: `options` (its buttons, by the names `order use` takes; never guess a type name: line upgrades carry the nation's own unit names). Building types go by the game's own names (as `options(page="build")` on a Citizen lists them); a refusal says when a name is unknown or not available yet.
 - Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.

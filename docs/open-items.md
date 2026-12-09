@@ -2,16 +2,14 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
-## Play's three positions and Matrix Vision (2026-12-09, `docs/wire-play.md`)
+## Play's three positions, Matrix Vision and the new Wire commands (2026-12-09, `docs/pure-wire.md`)
 
 Play is Wire, Hybrid or LMH, and Sight became the on/off switch Matrix Vision (user decisions,
-2026-12-09). Built and covered by the engine and UI tests; not tried live (the user tries new UI features and
-reports). Still being built:
-- **New Wire orders** for unit commands, battle diplomacy and the Conquer the World map
-  (`docs/research/wire-units.md`, `wire-diplomacy.md`, `wire-ctw.md`). Until they exist, Hybrid does those
-  steps by mouse and keys.
-- **Wire refusing the mouse and keys on the Conquer the World map.** Today Play-by-Wire refuses them during a
-  match only; the toolbar's Wire tooltip already names the map.
+2026-12-09). Wire gained the rest of the unit and building commands, battle diplomacy (`diplomacy`) and the
+Conquer the World map (`campaign`); on the map Wire refuses the mouse and keys. Built and covered by the engine
+and UI tests. Live-checked: the engine press (`modal --press`). Not yet tried in the game: the new order verbs,
+`diplomacy`, `campaign` (each research file's "Built" section lists its checks). Not built: the Negotiate
+window's trade lists, nuke targeting on the map, `air-strike` on a tile (`docs/pure-wire.md` "Still open").
 To watch for: how often Hybrid falls back to the mouse and keys, and whether its reasons in Agent actions say
 which order was missing.
 

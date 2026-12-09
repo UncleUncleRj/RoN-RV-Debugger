@@ -65,8 +65,9 @@ within the limits for Matrix Vision off; `refused` is refused with one line nami
 |---|---|---|---|---|---|---|
 | the screen: `look`, `frame`, `modal`, `panel`, `keys`, `screenshot` | run | run | run | run | run | run |
 | the hands: `move`, `click`, `drag`, `wheel`, `key`, `type`, `input_test` | refused | refused | run | run | run | run |
-| orders: `order`, `army` | run | run | run | run | refused | refused |
-| reads and events: `state`, `units`, `seen`, `tile`, `events`, `can`, `options`, `sites`, `cities` | filtered | run | filtered | run | refused | run |
+| orders: `order`, `army`, `diplomacy` with a verb | run | run | run | run | refused | refused |
+| the Conquer the World map: `campaign` | filtered | run | filtered | run | refused | refused |
+| reads and events: `state`, `units`, `seen`, `tile`, `events`, `can`, `options`, `sites`, `cities`, `diplomacy` (show) | filtered | run | filtered | run | refused | run |
 | the view and clock: `camera`, `pause`, `resume`, `step`, `unpause` | run | run | run | run | refused | refused |
 | script orders: `army` for another seat, `army explore` | limited | run | limited | run | refused | refused |
 | the raw engine: `eval`, `get`, `dump`, `watch`, `trace`, `log`, `set`, `call`, `console`, ... | limited | run | limited | run | refused | run |
@@ -121,17 +122,74 @@ calls").
 
 ## New Wire commands
 
-Filled in as the three lanes land (units and buildings, battle diplomacy, the Conquer the World map).
+Built 2026-12-09 from the research in `docs/research/wire-units.md`, `wire-diplomacy.md` and `wire-ctw.md`
+("Built" sections there). Each is the game's own player command or the window's own call, sent without the mouse,
+the selection or the camera; each refusal is one line, before anything is sent.
+
+### Unit and building orders (`order VERB --ids ...`)
+
+| Acts on | Verbs |
+|---|---|
+| units | `follow --target P:ID`, `explore-to X Y`, `attack-ground X Y`, `air-patrol X Y`, `flee-to --target BLDG` (a move, then a garrison), `formation --type T` (line, refused, envelop, echelon-right, echelon-left, next, previous), `rotate --angle DEG` (negative = left), `about-face`, `advance` (Citizens are left out), `auto-explore`, `transport` and `repeat` with `--on`/`--off`, `come-out`, `disembark X Y`, `trade --target CITY` (or a market), `air-strike --target ENEMY`, `transfer --target AIRBASE` (or a carrier) |
+| units or buildings | `disband` (cancels a construction, razes a finished building), `cancel [--slot N]`, `alarm`, `scramble`, `recall` |
+| buildings | `all-clear`, `back-to-work`, `clear-rally` |
+| the leader | `signal X Y` (a map signal), `rename --ids B --name TEXT` (the city building B stands in; never the rename window) |
+
+- Each verb also has its `order use` button. Commands that flip a state (auto-explore, repeat, the alarm) go only
+  to the members whose state differs; the reply reads the field before and after the turn.
+- Option code 166 (`QUEUE`) is a cancel, not a queue-up (`Options::exec` `0x007188C0`): `cancel` unqueues a
+  building's slot or a unit's own queue (a Carrier's Fighter Bombers), and stops a casting unit.
+- The click's own checks run first, in the job: `validate_disband`, `Console::verify_trade`, `is_peace`,
+  `is_map_unit`, the garrison room (`WallData::get_garrison_limit`), `can_carry`. The click clears a unit group's
+  AI control first; so does every order now, on the click's two conditions.
+
+### Battle diplomacy (`diplomacy`)
+
+- `diplomacy` (or `show`): what the player's own Diplomacy panel shows: each listed player's stance with you (or
+  "not met"), your chat setting toward them, and the deals on the table (who proposes, the amounts, what to
+  answer). With Matrix Vision on it adds the other pairs' stances, marked `[engine]`.
+- `diplomacy war P`, `cancel-alliance P`: sent as the declare command, never the confirm window.
+- `diplomacy propose P [--peace|--alliance] [--give food=100 ...] [--ask wealth=200] [--attack Q ...]`: the terms
+  and Propose in one job, one package, one turn; a gift alone runs at once.
+- `diplomacy accept|reject|withdraw P`.
+- New `events` lines: `diplomacy` (another player proposes, accepts, rejects, gives, withdraws; a computer's demand
+  reads "demands tribute"), and `stance` when your stance with a player changes.
+- The read is a read in the mode rules; every verb runs on Wire and Hybrid and is refused on LMH. While You play,
+  only the read.
+
+### The Conquer the World map (`campaign`)
+
+- Reads: `campaign [show]` (phase, armies, territories, hand, the window the game waits on), `campaign map
+  [--max N]`, `campaign wait [--timeout S]` (up to 120 s). With Matrix Vision off only what the player's side sees.
+- Armies and the turn: `move ARMY TERRITORY`, `stay ARMY`, `end` (then `modal --press Yes`), `fight` (the start
+  button). Territory: `place`, `remove`, `build`, `buy`, `click TERRITORY`. Diplomacy: `vassal`, `peace`, `ally`,
+  `war`, `negotiate NATION`. Cards: `card CARD TERRITORY`, `buy-card`, `pick N` (a pick-a-card, the Wonder choice,
+  the card window). `cancel` backs out.
+- Every act is a deferred engine call; a refusal by the game comes back with the game's own text.
+- On the map (no battle playing), Play-by-Wire refuses the mouse and keys ("on the Conquer the World map");
+  Hybrid allows them, logged "by hand"; `campaign` is refused on Play-by-LMH (`rules.map_rule`).
+
+### Live checks
+
+None of the three ran in the game when they were built. Each research file's "Built" section lists its live
+checks (a solo match for orders and diplomacy, `ctw --nation Americans` for the map).
 
 ## Still open
 
 - Hybrid's choice is the agent's: nothing checks that an order really could not do what it did by hand.
 - Every engine press needs a modal window: a button on the main game screen (outside a modal window) is pressed by
   an order or, on Hybrid and LMH, by the mouse.
+- Not built: the Negotiate window's trade lists and tribute box, nuke targeting on the map (click mode 10),
+  `air-strike` on a tile (use `air-patrol`), the missile-shield refusal of attack ground, the click's army-centre
+  facing for `about-face` and `advance` (ours takes the first non-Citizen unit), a team-lock check before `diplomacy
+  accept|reject`.
 
 ## As built
 
 Engine: `rules.py` (switch names, `MODE_TABLE`, `by_hand`, `CAPTIONS`, `COMBINATIONS`, `refusal`), `daemon.py`
 (`why`), `play.py` (`_press`, `PressNotButton`), `agent.js` (deferred calls), `windows.py` (`engine_pressable`),
-`common.py` (the three `on_left_click` symbols). Tests: `test_modes.py`, `test_press.py`, `test_ui_captions.py`.
+`common.py` (the three `on_left_click` symbols); `orders.py` and `buttons.py` (the unit and building verbs),
+`diplomacy.py`, `campaign.py`, `events.py`, and `agent.js`'s Diplomacy and Campaign sections. Tests:
+`test_modes.py`, `test_press.py`, `test_ui_captions.py`, `test_wire_units.py`, `test_diplomacy.py`,
+`test_campaign.py`.
 App: `ui/index.html`, `ui/styles.css`, `ui/js/view.js`, `ui/js/guide.js`; checks in `tests/ui/`.

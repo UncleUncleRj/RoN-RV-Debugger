@@ -193,8 +193,8 @@ included. The program records it from the first moment the game starts until it 
 - **Play: how the agent acts.** It has three positions:
   - **Play-by-Wire** (Wire): only through the engine. The agent gives the game orders directly, by unit
     and building number (the same player commands a click ends in), presses buttons in the game's
-    windows by the engine, moves the camera, pauses and chats. During a match it may not use the mouse
-    or the keys at all.
+    windows by the engine, moves the camera, pauses and chats. During a match and on the Conquer the
+    World map it may not use the mouse or the keys at all.
   - **Hybrid:** orders first, as on Wire, and the mouse and keys only when no order or engine press can
     do the step, or an order's reply says the game did nothing. Each such step carries the agent's
     reason, and **Agent actions** marks it by hand with that reason.
@@ -233,9 +233,14 @@ would show you (`options`: training, research, unit upgrades under your nation's
 abilities, Market buy and sell, the City Center's "send idle Citizens" buttons) and presses one by name
 (`order use`), sees what each of its cities still lacks (`cities`) and where a building can stand (`sites`),
 gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build, repair, train,
-research, cancel a queue item, rally point, garrison, eject), and reads what happens as short lines (`events`):
+research, cancel a queue item, rally point, garrison, eject, and the rest of the unit and building
+buttons: formations, follow, explore, attack ground, disband, the alarm, trade, ships and aircraft; a
+map signal; renaming a city), handles diplomacy (`diplomacy`: war, peace and alliance offers, gifts and
+tribute, answering the others' offers), and reads what happens as short lines (`events`):
 under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
-building lost, enemy spotted, resources low. Other players' units and buildings come from a separate
+building lost, enemy spotted, resources low, an offer or a demand from another player, a change of
+stance. On the Conquer the World map it plays the same way (`campaign`): moving armies, building and
+buying in territories, bonus cards, diplomacy and ending the turn, with no mouse. Other players' units and buildings come from a separate
 list of what is seen (`seen`). Every order is a real player command: online it reaches the other players like a
 click, it is in the replay, it can do nothing a player could not, and it never moves your selection or
 the camera. Each order's reply says what the game did with it, and **Agent actions** shows them all.

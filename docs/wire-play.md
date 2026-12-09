@@ -81,7 +81,7 @@ change the game only on this machine, and nothing limits what the agent may read
 The switches answer two separate questions, so every combination means something:
 
 - **Play: how the agent acts.** Play-by-Wire (`wire`): only by engine routes: orders, engine button
-  presses, the camera, the clock, the game's chat command; no mouse or keys during a match. Hybrid
+  presses, the camera, the clock, the game's chat command; no mouse or keys during a match or on the Conquer the World map. Hybrid
   (`hybrid`): everything Wire has, plus the mouse and keys when no order or engine press can do the step,
   or an order's reply says the game did nothing. Play-by-LMH (`lmh`): by the screen, mouse and hotkeys,
   as a person; no orders.
@@ -236,6 +236,12 @@ A new tool `order` (MCP and `rvdbg.cmd`), one verb per kind. First set:
 | `unqueue` | unqueue | building -> queue slot |
 | `rally` | gather point (0x16) | building -> tile |
 | `garrison`, `eject` | 0x14, 0x1A | units -> building; building |
+
+Added 2026-12-09 (`docs/pure-wire.md` "New Wire commands"): the rest of the unit and building commands
+(`follow`, `explore-to`, `attack-ground`, `formation`, `rotate`, `about-face`, `advance`, `disband`, `cancel`,
+`alarm`, `all-clear`, `back-to-work`, `auto-explore`, `repeat`, `transport`, `disembark`, `come-out`, `trade`, the
+aircraft commands, `clear-rally`), the leader's `signal` and `rename`, battle diplomacy as its own tool `diplomacy`,
+and the Conquer the World map as `campaign`.
 
 - Units and buildings are named by the ids `units` prints; unit types and techs by their game names.
 - An order a player could not give is refused before it is sent, with the reason in one line: not our
