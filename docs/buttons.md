@@ -50,7 +50,7 @@ building one of each building in all of its cities. a key aspect to the game" (p
 - Buttons that already have an `order` verb (move, attack, patrol, stance, garrison, eject, repair,
   gather, build, rally) keep their verbs; `use` on one answers with the verb to use.
 - Diplomacy, tribute, chat and the Library's category panels stay out (as in `wire-play.md`).
-- No change to Play-by-LMH, the Sight switch, the window or rondbg.
+- No change to Play-by-LMH, the Sight switch (Sees Through Shroud since 2026-12-09), the window or rondbg.
 
 ## Anti-goals (a failure even if it works)
 
@@ -109,8 +109,8 @@ building one of each building in all of its cities. a key aspect to the game" (p
   or needs the local selection, the fallback for those buttons is to rebuild their entries from the
   same engine checks make_options uses (`check_predecessor`, `type_eligible`, `tribe_can_type`,
   `queue_here`), never to make `options` single-player only. **Our call.**
-- Takes one building id, or one or more unit ids (or a group name, part D). Your own objects only, on
-  both Sight settings; any other id gets the same words as one that is not there (as `can` does now).
+- Takes one building id, or one or more unit ids (or a group name, part D). Your own objects only, with
+  Sees Through Shroud on or off; any other id gets the same words as one that is not there (as `can` does now).
 - One game-thread job: save the whole `MiscAccess::options` state (the list, `num`, `mode`,
   `selecting_spot`, `opt`, and any other field make_options writes); for a building call its +0x54; for
   units, call the members' +0x54 in `SelectGroup::make_options`'s order and then `Options::purge`; copy
@@ -157,7 +157,8 @@ building one of each building in all of its cities. a key aspect to the game" (p
   `issue_spell`'s package, the GOVERN and QUEUE types) are read from each issue_* and its process_*,
   as `docs/research/orders.md` "Per verb" did, and recorded there.
 - Online: the commands travel like a click; the reply waits for the turn as other orders do. Sent only
-  on Play-by-Wire (`rules.MODE_TABLE`: `options` is a read, allowed on both; `use` sits with `order`).
+  on Play-by-Wire and Hybrid (`rules.MODE_TABLE`: `options` is a read; `use` sits with `order`, refused on
+  Play-by-LMH).
 
 ## Part B: `sites <building type> [--city N | --near x y] [--max 5]` (wishlist 2)
 
@@ -167,7 +168,7 @@ building one of each building in all of its cities. a key aspect to the game" (p
   nearest the resource it works (Woodcutter's Camp: forest tiles near; mine: the mountain).
 - `order build --type X --city N` with no tile takes `sites`' first answer (our call: saves the second
   call; the reply names the tile it chose).
-- On In sight only explored tiles are offered (as `tile`).
+- With Sees Through Shroud off only explored tiles are offered (as `tile`).
 
 ## Part C: idle Citizens and free slots (wishlists 3 and 6b)
 
@@ -188,7 +189,7 @@ building one of each building in all of its cities. a key aspect to the game" (p
 
 ## Part E: quieter events (wishlist 5)
 
-- Attrition hits on other players' units are dropped on both Sight settings. Your own attrition is kept
+- Attrition hits on other players' units are dropped with Sees Through Shroud on or off. Your own attrition is kept
   but folded (one line per 30 s).
 - Under-attack lines are merged: hits on your objects within a few tiles and the same 10 s window become
   one line, "under attack near (x, y): 4 units, 1 Farm, by player 3 (Hoplite, Archer), 11 hits".
@@ -234,7 +235,7 @@ one call.
 
 - Everything a press sends is a real player command (`CommandManager` / `GroupOut` / `LeaderOut`
   `issue_*`), so it is in the replay, travels online, and is checked by `check_accept_issue`.
-- Reads of your own objects only, so Sight needs no new rule, except `sites` (explored tiles) and
+- Reads of your own objects only, so Sees Through Shroud needs no new rule, except `sites` (explored tiles) and
   part E (other players' events already pass the sight filter).
 - The stock exe's addresses; a patched exe (CBP) is checked by the existing signature guard.
 - Every new engine fact goes on the Atlas (`hud.html#commands`: the OptionIndex codes and their

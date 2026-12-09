@@ -181,7 +181,7 @@ warns, at its start and its end, when lines wait. At the program's start the hos
 
 | Suite | Command | What |
 |---|---|---|
-| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`), orders, sight, the In sight limits, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
+| engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Sees Through Shroud on and off), orders, sight, the shroud-off limits, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
 working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
@@ -231,11 +231,11 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 
 | Piece | Python | In the game (`agent.js`) |
 |---|---|---|
-| The switches | `rules.py` (`MODE_TABLE`, `COMBINATIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `viewer.py` (`/api/playmode`, `/api/knowledge`) | none |
+| The switches (Play: `wire`, `hybrid`, `lmh`; Sees Through Shroud: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`, the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (Deferred calls) |
 | The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `daemon.py` (`revived_status`, `set_revived`, `_say_goodbye`, `_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
 | Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, section `// ---- Orders` |
 | Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
-| In sight limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
+| Shroud-off limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
 | Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
 | Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
 | Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
@@ -245,7 +245,7 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 
 Rules that hold across them:
 
-- **Fail closed on In sight.** A read the sight job did not answer is not seen; an unclassified script
+- **Fail closed with Sees Through Shroud off.** A read the sight job did not answer is not seen; an unclassified script
   function, path, console command, hook class or log writer is refused or hidden. A new op needs a row
   in `MODE_TABLE` (`test_modes` fails otherwise), and a new filtered or limited op stays refused until it
   is added to `rules.FILTER_BUILT` or `LIMITS_BUILT`.
@@ -304,7 +304,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   Frida's message thread, which also delivers every RPC reply, so an RPC made there (the command
   decoder's type names) waits forever and stops the whole engine. Never call the game from a message
   callback. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
-  In sight shows them); the raw entries wait for the agent's `events`, so neither loses any.
+  Sees Through Shroud off shows them); the raw entries wait for the agent's `events`, so neither loses any.
 - **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends
   `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
   `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).

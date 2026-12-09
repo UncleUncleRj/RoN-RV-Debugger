@@ -111,11 +111,11 @@ For how far "review later" goes, the user chose:
 | New battle | As today. | The battle from the window's settings starts (autostart) and is the person's. |
 | Random Quick Match | As today. | The rolled match starts and is the person's. |
 | New Conquer the World campaign | As today (nation window, the engine sets up the campaign headless). | No nation window. The game opens, the engine gets it to the Conquer the World campaign screen (the one the main menu's Conquer the World button opens), and hands over there; the person chooses the campaign and everything after. |
-| Start the Game (Main Menu), new | Headless at the main menu. The agent plays the menus by LMH; the Play switch is locked on LMH until a battle starts, then unlocked (it stays on LMH until the person flips it). Sight as for any single-player start. | The game opens at the main menu (RON Revived's PLAY pressed by the engine, as for every start) and is the person's from there. |
+| Start the Game (Main Menu), new | Headless at the main menu. The agent plays the menus by LMH; the Play switch is locked on LMH until a battle starts, then unlocked (it stays on LMH until the person flips it). Sees Through Shroud as for any single-player start (on). | The game opens at the main menu (RON Revived's PLAY pressed by the engine, as for every start) and is the person's from there. |
 
 - Restart game replays the same start with the same Who plays (for CtW You and Main Menu You: the game opens
   at the same screen again).
-- With You, New battle's Agent options group (Play, Sight) does not apply and is hidden or disabled; a
+- With You, New battle's Agent options group (Play, Sees Through Shroud) does not apply and is hidden or disabled; a
   **Recording** switch (On by default) takes its place.
 - Restart game replays the same match, You again, with Recording as it was.
 
@@ -159,7 +159,7 @@ person gets the game at the main menu and the timeline and the window say so.
 `--autostart`), Steam kept out. The Play switch shows LMH and is locked while no battle runs; the window says
 why ("LMH until a battle starts"). When a battle starts the switch unlocks and stays on LMH; the agent is
 told, as for any switch change, and the person may flip it. If the agent returns to the menus, the switch
-locks on LMH again. Sight follows the single-player rule (Engine); a multiplayer match follows the
+locks on LMH again. Sees Through Shroud follows the single-player rule (on); a multiplayer match follows the
 multiplayer rules. The agent hand-over (`ron-player`) works as for other agent starts, with the brief saying
 the game is at the main menu.
 
@@ -176,7 +176,7 @@ the hands (`move`, `click`, `drag`, `wheel`, `key`, `type`), orders (`order`, `a
 view (`pause`, `resume`, `step`, `unpause`, `camera`), engine writes (`set`, `call`, `console`, `eval` with game
 effects), and `restart`/`stop` (those are the person's buttons). Allowed: reads (`state`, `units`, `events`,
 `tile`, `seen`, `get`, `log`, `look`, `frame`), `status`, talk (`inbox`, `reply`, `say`) and the documentation
-tools. Sight is Engine. The toolbar's Play and Sight switches are disabled for the match (they describe how the
+tools. Sees Through Shroud is on. The toolbar's Play and Sees Through Shroud switches are disabled for the match (they describe how the
 agent plays). The agent's instructions say: do nothing during a You match unless the person asks in the Talk
 box. **Our call** that reads stay allowed: the person may ask "what's my food income?". Not allowed even as
 reads (review 2026-12-07): `options` and `can` (they put objects in the person's selection for a moment),
@@ -227,7 +227,7 @@ In the existing run folder (`runs\<date>-<nnn>\` under the app's home):
 - **Error reports:** every `Error::report` (`0x00A2E550`) call, with its level (1 WARNING, 2 ERROR, 3 FATAL;
   Atlas `base-library.html`), its message, and the calling function's name from the map.
 - **Message boxes:** caption and text (no screenshot, decision 5).
-- **Script errors** from the debug output (classified by the writer's caller, as `op_log` does on In sight).
+- **Script errors** from the debug output (classified by the writer's caller, as `op_log` does with Sees Through Shroud off).
 - **RON Revived and loader log lines** that are errors or warnings, as they appear (tail the two logs about
   once a second).
 - **Marks:** "marked by you".
@@ -318,7 +318,7 @@ Who plays (remembered), Recording default (On), the mark key, the mark sound.
   may hold several matches, each logged with its own start and end.
 - **A multiplayer match inside a You run** (the person starts one from the game's own menus; Steam is kept
   out, so online cannot sign in, but a LAN game could start): the existing multiplayer rules apply as in any
-  game (`rules.MODE_TABLE`: Sight goes to In sight, the multiplayer refusals on top), and the debugger records
+  game (`rules.MODE_TABLE`: Sees Through Shroud goes to off, the multiplayer refusals on top), and the debugger records
   only what does not touch the match: no forced recording and no command hook while it runs; the timeline says
   "multiplayer match: commands not logged". It watches for this with the engine's existing multiplayer check.
   **Our call.**

@@ -3,7 +3,7 @@ Read before a match. Mid-game: action failed / did nothing / stuck -> grep here 
 Add a line the moment a fix works, with the Edit tool (a shell append asks permission and stops the match). Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven.
 User msgs = orders/preferences, not corrections; `!` only when user says "wrong" or game shows a failure.
 User msgs starting `learn` / `correction` / `remember` / `from now on` = lessons: write each under `## the person's lessons` at once.
-Gameplay only (no engine internals). One line each; edit a line rather than add a twin. A tip serves both Play modes: no Wire/LMH tags.
+Gameplay only (no engine internals). One line each; edit a line rather than add a twin. A tip serves every Play position: no Wire/Hybrid/LMH tags.
 `(web)` = from strategy guides, unproven here: a match that confirms one drops its `?`; one that fails gets `!`.
 Every hotkey, by what must be selected: ronkeys.md (beside this file). Look a key up there, never guess.
 Commands are in CLI form (`key . --shift`, `look --zoom minimap`): with the rvdbg tools, pass the same as arguments.
@@ -24,7 +24,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - after `restart` all `key --command` rows say "has no key" (tool) -> press raw keys from tooltips (Citizen = V) or click panel buttons
 - ! Citizens from the first second, each straight to work (user): city selected -> city_woodcutter_gather (95,1015) / farm (32,1015) / mine (158,1015), so they leave the city centre gathering
 
-## wire (Play-by-Wire: orders and events, few pictures)
+## wire (Play-by-Wire and Hybrid: orders and events, few pictures)
 - the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
 - ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order; POPULATION LIMIT REACHED -> stop training, research Military at the Library (or build), the queued orders wait
 - ids: own units and buildings -> `units` (units grouped by type; your buildings with `#id`, tile and queue); other players' -> `seen`
@@ -38,7 +38,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - army -> `army attack-to X Y` (every military unit) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name -> `group front --ids 31 32`, then `--ids @front`
 - let time pass -> `wait seconds 30` (game events don't end it; a message does)
 - reply "the engine: nothing ..." -> the game dropped it: read the reason, check `tile --build`, resources, the queue; don't resend blindly
-- `refused by Sight` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
+- `refused by Sees Through Shroud` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
+- Hybrid: no order or engine press for the step, or the order's reply says the game did nothing -> the mouse or keys, with `--why "<reason>"`; Wire refuses them in a match -> tell the person Hybrid would let them help
 - attack refused: not at war -> the match is at peace (peace rules): build up; attack-move later, or wait for war
 - `order attack` "not in sight" / "nothing there that you can see" -> scout first, or attack-move to the tile (`order attack X Y --ids ...`, `army attack-to X Y`)
 - ! `--ids` before x y ate the tile numbers as ids -> x y first (`order move 40 50 --ids 1 2`), or end the ids with `--` (`--ids 1 2 -- 40 50`)
@@ -143,7 +144,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - banked 1000+ of everything at 15:00 = too slow spending -> every few minutes: Library techs, age up, buildings; resources in the bank do nothing
 - parallel research: several techs at one building type (Temples, etc.) -> start each at a DIFFERENT building, not one queue; or double-click a building (selects all of that type on screen) and click the techs: they spread over the queues (user tip)
 - many Scholars (or any unit): set the building to the endless queue instead of clicking N times (pays as it goes, not all wealth at once); if some never appeared, restart the queue (user tip)
-- Merchant can't claim a rare resource (gather needs a building; `tile` shows "goods X #id at"; BLOCKED_RARE on a build site = rare there) -> ask the person or play LMH
+- Merchant can't claim a rare resource (gather needs a building; `tile` shows "goods X #id at"; BLOCKED_RARE on a build site = rare there) -> on Hybrid or LMH do it by mouse (Hybrid: with `--why`); on Wire ask the person
 - Scholars show "idle" when universities are full (7 slots each) -> don't keep endless Scholars on; caravans: `order move` onto an ally/own city gives wealth
 - Citizen endless queue stops when food is short -> re-train + endless on; Market buy/sell via `order use <market> "buy metal"`
 
