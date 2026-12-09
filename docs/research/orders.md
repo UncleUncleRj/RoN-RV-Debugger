@@ -104,7 +104,7 @@ Field notes, each with its evidence:
 - **build**: for a single building `x2 = x1, y2 = y1` (Group::action_build copies arg 1/2 into 3/4 in its
   `type_avail == 4` branch); walls use the two ends. `Options::picked_spot` passes its own four Coord arguments
   (`0x007223F6..0x00722402`). Site legality: `BuildTypeData::blocked_site(Coord, Coord, int, int, int *)`
-  `0x00636A50` (already in `engine/tiles.py`). `Group::action_build` refuses at execution when the city limit is
+  `0x00636A50` (already in `devtools/rondbg/tiles.py`). `Group::action_build` refuses at execution when the city limit is
   reached and puts feedback only on the local player's screen.
 - **train / research**: same command; `t` is a unit type for training and a technology for research (one
   numbering, `TypeIndex`). The stock wrapper `GroupOut::issue_queue_up` (`0x00708C90`) checks, in order:
@@ -178,7 +178,7 @@ The tool must never send a group for another player: the following order would a
 - Ranges (Atlas `objects.html#types`): resources 0..5, units `0x32..0x19D`, buildings `0x19E..0x21E`, techs and
   ages above. `TypeData` vtable `+0x0C` is_unit_type, `+0x14` is_build_type.
 - **Objects**: ids are `SubObjectData::o` (`+0x0A`, short) in `objects[who]`; buildings have ids from 2000
-  (`engine/tiles.py`).
+  (`devtools/rondbg/tiles.py`).
 
 ## `check_accept_issue`
 

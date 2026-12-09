@@ -9,7 +9,8 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
 | `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
-| `engine/` | the engine, begun as a copy of rondbg and now its own (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
+| `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
+| `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
 | `tools/payload.py` | assembles the payload that the exe carries |
 | `notices/`, `NOTICE.md` | the third-party licences |
@@ -43,7 +44,7 @@ Windows PowerShell 5.1 and PowerShell 7 both run it. Where the execution policy 
 
 The steps, in order; the script stops at the first failure:
 
-1. The capture DLL: `engine\capture\build.ps1` writes `engine\capture\build\rondbg_cap.dll`.
+1. The capture DLL: `devtools\rondbg\capture\build.ps1` writes `devtools\rondbg\capture\build\rondbg_cap.dll`.
    `-NoCapture` skips this step and uses the DLL already there (it stops if there is none).
 2. With `-Test`: the test suites, in the order of the table under Tests (engine, agent, build, host,
    UI). Each writes its output to `build\logs\<suite>.log`; a failure prints the end of that log.
@@ -181,10 +182,20 @@ Restart, End, CtW, picture and sound, the Claude Code panel) are done by hand on
 
 ## The engine and rondbg
 
-`engine/` began as a copy of rondbg 2.5.0 (plus numbered Talk messages and `reply --to`), and the
-app-mode changes sit in few places (`engine/appmode.py` and marked call sites). Since 2026-12-02 it
-goes its own way: rondbg is no longer developed, and nothing is ported in either direction. Change the
-engine here directly. `engine/UPSTREAM.md` keeps the copy's history and what differs from rondbg.
+The engine is rondbg. It began in `engine/` as a copy of rondbg 2.5.0 (plus numbered Talk messages and
+`reply --to`) and went its own way on 2026-12-02. On 2026-12-09 (owner) it replaced rondbg in
+`devtools/rondbg/`, so one module serves both:
+
+- **The app** (`RVDBG_APP=1`, set by the host): everything under the host's state folder; the window
+  serves the page. The payload copies `devtools\rondbg\` to `engine\` without `tests\`, `viewer\` or `dist\`.
+- **rondbg on its own** (Claude Code's `rondbg` MCP server, `rondbg.py` on the command line): its state in
+  `%LOCALAPPDATA%\rondbg\state` (`RVDBG_STATE` overrides), run folders in the RoN workspace's
+  `decomp\ron-ee-6674863f\runs` when rondbg sits inside one (`RVDBG_RUNS` overrides; with `RVDBG_STATE`
+  they stay in that state folder), and its own viewer page from `viewer\` (`view` opens it).
+
+Both share the daemon mutex `Local\rvdbg-daemon`, so only one of them drives the game at a time. The
+app-mode differences sit in few places (`devtools/rondbg/appmode.py` and call sites marked "# app mode").
+`devtools/rondbg/UPSTREAM.md` keeps the copy's history.
 
 ## Wire play and Sight: how the pieces fit
 
@@ -224,13 +235,13 @@ Rules that hold across them:
 
 ### The sight-limits table
 
-`engine/sightlimits_data.py` holds hand-made tables plus a generated block: the 873 script functions with
+`devtools/rondbg/sightlimits_data.py` holds hand-made tables plus a generated block: the 873 script functions with
 their player, object and tile argument positions and their class. The block comes from
 `docs/research/script-functions-sight.tsv`:
 
 ```
-python -P -E engine/make_sightlimits_data.py           # rewrite the block between its markers
-python -P -E engine/make_sightlimits_data.py --check   # exit 1 when the block is not current
+python -P -E devtools/rondbg/make_sightlimits_data.py           # rewrite the block between its markers
+python -P -E devtools/rondbg/make_sightlimits_data.py --check   # exit 1 when the block is not current
 ```
 
 Change the classification in the `.tsv` (its header says how it was made), never in the block; the
@@ -264,7 +275,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job
   `you_record_close`), as `Game::run` does at every match end: the window's close does not end a match,
   so the game is killed and its replay would stay plain.
-- **The Recorder** (`engine/youplay.py`) writes `timeline.txt`, takes the screenshots (the capture ring
+- **The Recorder** (`devtools/rondbg/youplay.py`) writes `timeline.txt`, takes the screenshots (the capture ring
   of small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is
   retried as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The game's
   messages reach it through a queue and its own thread (`Daemon._you_feed_loop`): `Game.on_you` runs on
@@ -272,7 +283,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   decoder's type names) waits forever and stops the whole engine. Never call the game from a message
   callback. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
   In sight shows them); the raw entries wait for the agent's `events`, so neither loses any.
-- **Commands** (`engine/commands.py`, names `engine/command_names.py`): the interface sends
+- **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends
   `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
   `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).
 - **Capture cost**, measured live at 3840x2160 (2026-12-07): 3 µs per copied frame on the game's thread,
@@ -280,7 +291,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   trigger writes about 11 MB. A 4K PNG does not fit the 8 MiB slot: the capture DLL (version 4) answers
   such a shot with `png_size` 0 and goes on (version 3 stopped all capture).
 - **Live checks** run the engine alone with the dev gate off, so the builder can drive a You game:
-  `RVDBG_STATE=<scratch> RON_DIR=<game> RVDBG_YOU_DEV=1 python -P -E engine/rondbg.py start --autostart
+  `RVDBG_STATE=<scratch> RON_DIR=<game> RVDBG_YOU_DEV=1 python -P -E devtools/rondbg/rondbg.py start --autostart
   --you`. `RVDBG_YOU_DEV=1` lifts the You gate for the CLI; never set it in the app. After changing engine
   code, `shutdown` before the next start: any command (`restore` included) starts a daemon on the code
   of that moment.
@@ -299,11 +310,11 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 
 | Module | What |
 |---|---|
-| `engine/incident.py` | `KINDS`, `key()` (kind, text without digits, where), `Book` (new or repeat, the caps: 20 incidents, 500 MB of dumps, 2 GB free), `Incident` (`files` states, `incident.txt` rewritten on each change, `report_stack`, the guess line) |
-| `engine/installed.py` | `installed.txt`: `read_mod_status` (UTF-16 `mods\mod-status.txt`), `workshop_items` (Steam's `workshop\content\287450\`), `plugins` (each DLL, `load-order.txt` place, loaded or why not, from the loader's log), `versions`, `text`, `modlist_layout` (the `ModManager` / `ModPackage` offsets from `rise.pdb`) |
-| `engine/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
-| `engine/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
-| `engine/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
+| `devtools/rondbg/incident.py` | `KINDS`, `key()` (kind, text without digits, where), `Book` (new or repeat, the caps: 20 incidents, 500 MB of dumps, 2 GB free), `Incident` (`files` states, `incident.txt` rewritten on each change, `report_stack`, the guess line) |
+| `devtools/rondbg/installed.py` | `installed.txt`: `read_mod_status` (UTF-16 `mods\mod-status.txt`), `workshop_items` (Steam's `workshop\content\287450\`), `plugins` (each DLL, `load-order.txt` place, loaded or why not, from the loader's log), `versions`, `text`, `modlist_layout` (the `ModManager` / `ModPackage` offsets from `rise.pdb`) |
+| `devtools/rondbg/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
+| `devtools/rondbg/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
+| `devtools/rondbg/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
 
 - **Severe path.** The Recorder's `_severe()` opens the incident (`Book.open`), writes the `severe` line
   and the shot, then on its worker thread: the `[Debugger]` line (`post_line`), RON Revived's crash files,
@@ -344,7 +355,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 - **The window.** `debug_status` (op and viewer snapshot `debug`), `/api/mark` `{"severe": true}`,
   `MarkKeyService`'s second hot key (`0x5253`), `/host/open` `what: "incident"` (`IncidentFolderProblem`:
   `<run>\incidents\<name>` inside the runs folder, no reparse point).
-- **New tests:** `test_incident`, `test_installed` (fixtures in `engine/tests/fixtures/installed/`, UTF-16,
+- **New tests:** `test_incident`, `test_installed` (fixtures in `devtools/rondbg/tests/fixtures/installed/`, UTF-16,
   binary to git), `test_matchinfo`, `test_dumptext`, `test_dumpwriter`, `test_crash`, `test_gamelines`;
   additions in `test_youplay`, `test_you_start`, `test_talk` (the `severe` kind, `debug_status`),
   `test_modes` (the multiplayer gate), `test_viewer`; host `MarkKeyTests`, `HostApiTests`; `ui-check.mjs`

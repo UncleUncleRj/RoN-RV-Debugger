@@ -224,7 +224,7 @@ Deferred minors (from the reviews):
 - **`PUT /host/settings`** changes `gameDir` and `workspaceDir` without the checks setup runs.
 - **Settings are saved without a flush.**
 
-## Engine and agent pack (`engine/`, `agent/`)
+## Engine and agent pack (`devtools/rondbg/`, `agent/`)
 - **ctw, battle and restart stop the running game before the coexistence refusal**, so the person loses the match and nothing starts. Run the check before the stop.
 - **Coexistence is one-way**: rondbg cannot see this program. A developer who starts a rondbg game while one runs here gets the test settings saved as the "originals".
 - **The `agent-event` hook exits 1 while the engine is down**, which shows as a hook error in the pane on every notification.
@@ -235,7 +235,7 @@ Deferred minors (from the reviews):
 - **`tools/payload.py` copies the working tree**, not `git ls-files`.
 - **`NOTICE.md` covers Frida only through its wheel's `COPYING`.**
 - **The README's uninstall** leaves Claude Code's own traces of the workspace (its project entry and history).
-- `engine/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
+- `devtools/rondbg/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
 
 ## UI (`ui/`)
 - **Links in the terminal do nothing** in the window, after a dialog.

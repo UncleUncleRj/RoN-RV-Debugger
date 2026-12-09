@@ -139,8 +139,8 @@ public sealed class MarkKeyTests
         Assert.NotEqual(0x7Bu, vk); // F12 is Steam's screenshot key
         Assert.NotEqual(0u, mods);
 
-        // engine\ronkeys.md lists the game's hotkeys one per line: "- Ctrl+Alt+F9 | SYSTEM_RELOAD_XML_WINDOW".
-        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "engine", "ronkeys.md"));
+        // devtools\rondbg\ronkeys.md lists the game's hotkeys one per line: "- Ctrl+Alt+F9 | SYSTEM_RELOAD_XML_WINDOW".
+        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "devtools", "rondbg", "ronkeys.md"));
         Assert.Contains("- Ctrl+Alt+F9 |", table);
         Assert.DoesNotMatch(new Regex("^- " + Regex.Escape(MarkKey.Default) + @"[ |(]", RegexOptions.Multiline), table);
     }
@@ -224,7 +224,7 @@ public sealed class MarkKeyTests
         Assert.Equal(MarkKey.SevereDefault, MarkKey.Format(mods, vk));
         Assert.NotEqual(MarkKey.Default, MarkKey.SevereDefault);
         Assert.NotEqual(0x7Bu, vk);
-        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "engine", "ronkeys.md"));
+        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "devtools", "rondbg", "ronkeys.md"));
         Assert.Contains("- Ctrl+F10 |", table);
         Assert.DoesNotMatch(new Regex("^- " + Regex.Escape(MarkKey.SevereDefault) + @"[ |(]", RegexOptions.Multiline), table);
     }
@@ -306,7 +306,7 @@ public sealed class MarkKeyTests
         await service.SetAsync(true, null, true, "Ctrl+Alt+F7");
         r = await service.SetAsync(true, MarkKey.SevereDefault, true);
         Assert.Equal("Ctrl+Alt+F7", r.SevereKey);
-        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "engine", "ronkeys.md"));
+        string table = File.ReadAllText(Path.Combine(SourceTree.Root, "devtools", "rondbg", "ronkeys.md"));
         Assert.DoesNotMatch(new Regex("^- " + Regex.Escape(MarkKey.SevereFallback) + @"[ |(]", RegexOptions.Multiline), table);
     }
 

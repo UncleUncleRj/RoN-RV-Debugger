@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from settings import Backup, autostart, diff, get_ini, listing, new_run_dir, set_ini  # noqa: E402
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+from settings import (Backup, autostart, del_ini, diff, get_ini, ini_has_keys, ini_value, listing,  # noqa: E402
+                      new_run_dir, set_ini)
 
 RISE2 = b'[RISE OF NATIONS]\r\nWindowed Width=3840\r\nFullscreen=2\r\nSound Enabled=1\r\n'
 AUTO = b'[CONTROL]\r\nUSEAUTOSTART=0\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\nSEED=0\r\n[OPTIONS]\r\nx=1\r\n'
@@ -54,6 +56,41 @@ class BackupTest(unittest.TestCase):
         self.assertFalse((self.folder / 'autostart.ini').exists())
         self.assertFalse(self.marker.exists())
         self.assertEqual(len(done), 2)
+
+    def test_keys_put_back_and_the_rest_kept(self):
+        # You play: only the start's own keys go back; what the game or the person wrote meanwhile stays
+        rise = b'[RISE OF NATIONS]\r\nAllowLogs=0\r\nSomething=else\r\n'
+        (self.folder / 'rise.ini').write_bytes(rise)
+        b = Backup(self.folder, self.marker, self.store)
+        b.save([], keys={'rise.ini': ('RISE OF NATIONS', ['AllowLogs', 'RecordGameDirectory'])})
+        data = set_ini(set_ini(rise, 'RISE OF NATIONS', 'AllowLogs', '1'), 'RISE OF NATIONS',
+                       'RecordGameDirectory', 'C:\\run\\recording')
+        b.write('rise.ini', data + b'Volume=3\r\n')           # the game adds a key of its own
+        done = b.restore()
+        after = (self.folder / 'rise.ini').read_bytes()
+        self.assertEqual(after, rise + b'Volume=3\r\n')
+        self.assertEqual(done, ['rise.ini (AllowLogs, RecordGameDirectory put back)'])
+
+    def test_keys_of_a_file_that_was_not_there(self):
+        b = Backup(self.folder, self.marker, self.store)
+        b.save([], keys={'rise.ini': ('RISE OF NATIONS', ['AllowLogs'])})
+        b.write('rise.ini', b'[RISE OF NATIONS]\r\nAllowLogs=1\r\n')
+        self.assertEqual(Backup.recover(self.marker), ['rise.ini (removed)'])   # crash path: the marker alone
+        self.assertFalse((self.folder / 'rise.ini').exists())
+        b = Backup(self.folder, self.marker, self.store)
+        b.save([], keys={'rise.ini': ('RISE OF NATIONS', ['AllowLogs'])})
+        b.write('rise.ini', b'[RISE OF NATIONS]\r\nAllowLogs=1\r\nVolume=3\r\n')
+        b.restore()
+        self.assertEqual((self.folder / 'rise.ini').read_bytes(), b'[RISE OF NATIONS]\r\nVolume=3\r\n')
+
+    def test_del_ini_and_ini_value(self):
+        self.assertEqual(del_ini(RISE2, 'rise of nations', 'FULLSCREEN'), RISE2.replace(b'Fullscreen=2\r\n', b''))
+        self.assertEqual(del_ini(RISE2, 'OTHER', 'Fullscreen'), RISE2)
+        self.assertTrue(ini_has_keys(RISE2))
+        self.assertFalse(ini_has_keys(b'[RISE OF NATIONS]\r\n\r\n'))
+        self.assertEqual(ini_value('C:\\Users\\A\\run'), 'C:\\Users\\A\\run')
+        with self.assertRaises(UnicodeEncodeError):
+            ini_value('C:\\Users\\\U0001F600')                   # no code page has bytes for it
 
     def test_recover_after_crash(self):
         Backup(self.folder, self.marker, self.store).save(['rise2.ini'])

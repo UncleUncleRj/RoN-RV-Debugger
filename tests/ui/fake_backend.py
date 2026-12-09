@@ -56,7 +56,7 @@ PICKED_GAME = 'D:\\Spiele\\Rise of Nations'           # what the folder window "
 PICKED_WORKSPACE = 'D:\\Agent\\RoN-RV-Debugger'
 RUNS = USER + '\\AppData\\Local\\RoN-RV-Debugger\\runs'
 GOODBYE = ('RoN: Revived Debugger - Sorry! I had to force exit the game. This could be to change a setting, to fix '
-           'a bug, or some other reason. A human likely chose to do this. Take care!')     # engine/revived.py
+           'a bug, or some other reason. A human likely chose to do this. Take care!')     # devtools/rondbg/revived.py
 MARK_KEY = 'Ctrl+Shift+F9'
 SEVERE_KEY = 'Ctrl+Shift+F10'
 PLAY_LOCK_REASON = 'Play-by-LMH until a battle starts (a Main Menu start)'

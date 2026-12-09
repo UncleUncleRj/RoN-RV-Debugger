@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import atlas  # noqa: E402
 
 PAGE = ('<html><body><main><article>'
@@ -72,7 +73,8 @@ class AtlasTest(unittest.TestCase):
             self.assertIsNone(atlas.load_online(cache=Path(t) / 'none.json', get=offline))
 
     def test_load_prefers_online_without_a_checkout(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {'RONDBG_ATLAS': 'online'}), \
+        # app mode: RVDBG_ATLAS
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {'RVDBG_ATLAS': 'online'}), \
                 mock.patch.object(atlas, 'ONLINE_CACHE', Path(t) / 'a.json'), \
                 mock.patch.object(atlas, 'load_online',
                                   lambda get=None: atlas.fetch_online(get=fake_get)):
@@ -84,7 +86,8 @@ class AtlasTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             b = Path(t) / 'bundled.json'
             b.write_text(json.dumps(atlas.fetch_online(get=fake_get)), encoding='utf-8')
-            with mock.patch.dict(os.environ, {'RONDBG_ATLAS': 'online'}), mock.patch.object(atlas, 'BUNDLED', b), \
+            # app mode: RVDBG_ATLAS
+            with mock.patch.dict(os.environ, {'RVDBG_ATLAS': 'online'}), mock.patch.object(atlas, 'BUNDLED', b), \
                     mock.patch.object(atlas, 'load_online', lambda get=None: None):
                 self.assertTrue(atlas.AtlasIndex.load().source.startswith('bundled index'))
 

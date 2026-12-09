@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 AGENT = ROOT / 'agent'
 TEMPLATES = AGENT / 'templates'
-ENGINE_TOOLS = ROOT / 'engine' / 'mcp_tools.py'
+ENGINE_TOOLS = ROOT / 'devtools' / 'rondbg' / 'mcp_tools.py'
 
 PLACEHOLDERS = ('PYTHON', 'ENGINE', 'STATE', 'WORKSPACE', 'VERSION')
 # Sample values as on a real PC: a space, letters outside ASCII, and backslash pairs that look like
@@ -226,11 +226,11 @@ class PackTest(unittest.TestCase):
         self.assertEqual([n for n in names if not re.fullmatch(r'[a-z_]+', n)], [])
 
     @unittest.skipUnless(ENGINE_TOOLS.is_file(),
-                         'engine/mcp_tools.py is not in this checkout: the engine lane adds it, and this '
+                         'devtools/rondbg/mcp_tools.py is not in this checkout: the engine lane adds it, and this '
                          'check runs once the lanes are merged')
     def test_tool_names_exist(self):
         names = load_tool_names(ENGINE_TOOLS)
-        self.assertTrue(names, 'no tool entries found in the TOOLS list of engine/mcp_tools.py')
+        self.assertTrue(names, 'no tool entries found in the TOOLS list of devtools/rondbg/mcp_tools.py')
         self.assertEqual(sorted(referenced_tools() - names), [])
 
     def test_templates_have_placeholders(self):
@@ -308,7 +308,7 @@ class PackTest(unittest.TestCase):
         src = ROOT / 'src' / 'RoNRVDebugger'
         self.assertIn('Path.Combine(local, "RoN-RV-Debugger")', read(src / 'App' / 'Options.cs'))
         self.assertIn('Path.Combine(Home, "state")', read(src / 'Server' / 'HostContext.cs'))
-        self.assertIn("state_path('runs')", read(ROOT / 'engine' / 'common.py'))
+        self.assertIn("state_path('runs')", read(ROOT / 'devtools' / 'rondbg' / 'common.py'))
 
     def test_workspace_settings_shape(self):
         data = json.loads(read(AGENT / '.claude' / 'settings.json'))

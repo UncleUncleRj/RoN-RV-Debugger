@@ -3,10 +3,14 @@
 Served by the daemon on 127.0.0.1 only (user decision 2026-11-29: this PC only). Guarded against other
 web pages in the same browser: the Host header must name this server (DNS rebinding), an Origin must be
 this server's and cross-site fetches are refused (no token: the user's choice, 2026-11-30; the address stays
-`rondbg view` puts in the URL. The page itself (viewer/) is static; it acts only through the POST routes: a screenshot, a message for the
+`rondbg view` puts in the URL. The page, now the RoN-RV-Debugger window's, acts only through the POST routes: a screenshot, a message for the
 agent (Talk to Agent), the End game / Restart game / Start a New Game buttons (a battle from the setup window, or a
 Conquer the World campaign) and the play controls on the picture (pause and speed, solo matches only).
 notes/headless-play.md section 4.
+
+App mode: the RoN-RV-Debugger host's proxy is the only client. RVDBG_HTTP_PORT names the port (0 picks a free
+one; the port file tells the host which), and every request must carry the host's secret as X-Rvdbg-Secret
+(guard). /events adds the talk state after its replay and passes Claude Code's agent events on.
 """
 import hmac
 import json
@@ -19,13 +23,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import appmode  # app mode
+
+DEFAULT_PORT = 5185
 PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
+# app mode: the RoN-RV-Debugger window serves the page; the old page's addresses answer 404 with this error.
+# Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ again (2026-12-09).
+OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo')
+OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
-          '/view.js': ('view.js', 'text/javascript; charset=utf-8'), '/view.css': ('view.css', 'text/css; charset=utf-8')}
+          '/view.js': ('view.js', 'text/javascript; charset=utf-8'), '/view.css': ('view.css', 'text/css; charset=utf-8'),
+          '/demo': ('demo.html', 'text/html; charset=utf-8')}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
-       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/control')
-POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/battle',
-         '/api/control')
+       '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
+       '/api/front')
+POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
+         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived')
+STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
+PLAYERS = ('agent', 'you')
 MAX_BODY = 8192
 DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 413, so the client sees the answer
 
@@ -43,13 +58,28 @@ def page_version():
 BOUNDARY = 'frame'
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+LOOPBACK_NAMES = ('127.0.0.1', 'localhost')
+EVENTS = ('status', 'action', 'log', 'popup', 'message-read', 'message-answered')     # sent without 'type'
+WHOLE_EVENTS = ('agent', 'talk-state')      # app mode: sent as the window's contract states them, 'type' too
 
 
-def guard(headers, port):
+def guard(headers, port, secret=None):
     """(ok, reason) for one request. headers: a dict-like with .get. No token (the user's choice, 2026-11-30):
-    the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser."""
-    hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
+    the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser.
+
+    secret (app mode, appmode.http_secret()): the request must carry it as X-Rvdbg-Secret, and an empty one
+    refuses everything. Only the RoN-RV-Debugger host knows it. Its proxy passes the page's own Origin,
+    Sec-Fetch-Site and perhaps Host on, so with the secret the browser checks are skipped and the Host need
+    only name this PC."""
     host = (headers.get('Host') or '').lower()
+    if secret is not None:                                              # app mode
+        given = (headers.get('X-Rvdbg-Secret') or '').encode('utf-8', 'replace')
+        if not secret or not hmac.compare_digest(given, secret.encode('utf-8', 'replace')):
+            return False, 'missing or wrong X-Rvdbg-Secret'
+        if host.rpartition(':')[0] not in LOOPBACK_NAMES:
+            return False, 'wrong Host header'
+        return True, ''
+    hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
     if host not in hosts:
         return False, 'wrong Host header'
     origin = headers.get('Origin')
@@ -124,22 +154,30 @@ def audio_chunks(get_reader, stop, wait=0.5):
         yield (c.sample_rate, c.channels, c.data)
 
 
+def from_env(daemon):       # app mode
+    """The daemon's viewer server, as the environment sets it up: RVDBG_HTTP_PORT (0 picks a free one; else
+    DEFAULT_PORT and the next free ones) and, in app mode, the host's secret (RVDBG_HTTP_SECRET)."""
+    return ViewerServer(daemon, port=appmode.http_port(DEFAULT_PORT), secret=appmode.http_secret())
+
+
 class ViewerServer:
-    def __init__(self, daemon, port=5185, tries=10):
+    def __init__(self, daemon, port=DEFAULT_PORT, tries=10, secret=None):
         self.daemon = daemon
         self.started = time.time()          # a tab left open from the last daemon reconnects soon after (op_view)
+        self.secret = secret                # app mode: every request must carry it (guard)
         self.httpd = None
         self.port = None
         self._stop = threading.Event()
-        for p in range(port, port + tries):
+        for p in ([0] if port == 0 else range(port, port + tries)):     # app mode: 0 picks a free port
             try:
                 self.httpd = _Server(('127.0.0.1', p), _Handler)
-                self.port = p
                 break
             except OSError:
                 continue
         if not self.httpd:
-            raise RuntimeError('no free port for the viewer in %d..%d' % (port, port + tries - 1))
+            raise RuntimeError('no free port for the viewer in %s' % (
+                'any port' if port == 0 else '%d..%d' % (port, port + tries - 1)))
+        self.port = self.httpd.server_address[1]        # app mode: the port bound, also when 0 was asked
         self.httpd.viewer = self
 
     @property
@@ -190,14 +228,65 @@ class ViewerServer:
             aud = d.audio_status() if g and hasattr(d, 'audio_status') else None
         except Exception:
             aud = None
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players,
+        kind = mods_info = None
+        import gamekind  # app mode: the kind of game and the mods, for the toolbar (imported here: common
+        import mods      # fixes the game folder when imported)
+        from common import GAME
+        try:
+            quick = (getattr(d, 'last_start', None) or {}).get('quick')     # a Random Quick Match's roll
+            kind = gamekind.describe(g, online=online, quick=quick) if g else None
+        except Exception:
+            kind = None
+        try:
+            mods_info = mods.describe(GAME, d.game.mod_paths()) if g else None
+        except Exception:
+            mods_info = None
+        try:
+            # the RoN: Revived switch (docs/revived-switch.md): the setting for the next start, and the running game's
+            revived = d.revived_status(g, mods_info) if hasattr(d, 'revived_status') else None
+        except Exception:
+            revived = None
+        try:
+            # the multiplayer debug mode (docs/debug-sessions.md): the toolbar's badge
+            debug_mode = d.debug_mode(g) if g and hasattr(d, 'debug_mode') else 'single'
+        except Exception:
+            debug_mode = 'single'
+        try:
+            # the toolbar's debug status (op_debug_status), with the mode as read above
+            debug = d.debug_status(g) if hasattr(d, 'debug_status') else None
+            if debug is not None:
+                debug['mode'] = debug_mode
+        except Exception:
+            debug = None
+        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'busy': getattr(d, 'busy', None),
                 'can_restart': bool(getattr(d, 'last_start', None)) and not online, 'online': online,
-                'play_mode': getattr(d, 'play_mode', 'wire'),
+                'play_mode': getattr(d, 'play_mode', 'wire'), 'sight': getattr(d, 'sight', 'engine'),
+                # You play: who plays, the game's recording, the Main Menu start's Play lock, the You card
+                'player': getattr(d, 'player', 'agent'), 'recording': bool(getattr(d, 'recording', True)),
+                'play_locked': self._play_locked(d), 'you': self._you_card(d),
                 'page': page_version(),
                 'unread': len(d.inbox.unread()) if getattr(d, 'inbox', None) else 0}
+
+    @staticmethod
+    def _play_locked(d):
+        try:
+            return bool(d.play_locked()) if hasattr(d, 'play_locked') else False
+        except Exception:
+            return False
+
+    @staticmethod
+    def _you_card(d):
+        # every start has a Recorder (docs/debug-sessions.md); the You card is for the person's own game only
+        rec = getattr(d, 'recorder', None)
+        if rec is None or getattr(d, 'player', 'agent') != 'you':
+            return None
+        try:
+            return rec.card()
+        except Exception:
+            return None
 
     def _status_loop(self):
         while not self._stop.wait(1.0):
@@ -211,7 +300,7 @@ class _Server(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = 'rondbg'
+    server_version = 'rvdbg'        # app mode
     sys_version = ''
 
     def log_message(self, fmt, *args):     # quiet: the daemon has no console
@@ -220,7 +309,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _check(self, api):
         v = self.server.viewer
         u = urlsplit(self.path)
-        ok, why = guard(self.headers, v.port)
+        ok, why = guard(self.headers, v.port, v.secret)     # app mode: the host's secret
         if not ok:
             self._send(403, 'text/plain; charset=utf-8', ('refused: %s\n' % why).encode())
         return u.path if ok else None
@@ -249,7 +338,9 @@ class _Handler(BaseHTTPRequestHandler):
         # a page from before the token went (2026-11-30) asks for "stream.mjpg&r=N": the part after '&' is
         # its cache-buster, so the tab still open from then keeps working
         path = urlsplit(self.path).path.split('&', 1)[0]
-        if path in STATIC:
+        if path in OLD_PAGE and appmode.APP:    # app mode: the window serves the page
+            return self._json(404, OLD_PAGE_ERROR)
+        if path in STATIC:                      # standalone rondbg: its own page
             if self._check(api=False) is None:
                 return
             name, ctype = STATIC[path]
@@ -308,7 +399,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == '/api/screenshot':
             try:
                 d.source = 'viewer'
-                r = d.op_screenshot(name='viewer', user=True)     # the user's own: Pictures/rondbg
+                r = d.op_screenshot(name='viewer', user=True)     # the user's own: Pictures/RoN-RV-Debugger
                 return self._json(200, {k: r[k] for k in ('path', 'width', 'height', 'game_frame')})
             except Exception as e:
                 return self._json(200, {'error': str(e)})
@@ -337,15 +428,65 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, d.set_play_mode(mode))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
+        if path == '/api/knowledge':        # the Sight switch, the person's only (like /api/playmode)
+            try:
+                sight = (json.loads(body.decode('utf-8') or '{}') or {}).get('sight')
+            except (ValueError, AttributeError):
+                return self._json(400, {'error': 'the request must be JSON {"sight": "insight" | "engine"}'})
+            try:
+                return self._json(200, d.set_sight(sight))
+            except Exception as e:
+                return self._json(200, {'error': str(e)})
+        if path == '/api/revived':          # the RoN: Revived switch, the person's only (docs/revived-switch.md)
+            try:
+                req = json.loads(body.decode('utf-8') or '{}')
+            except ValueError:
+                req = None
+            if not isinstance(req, dict) or not isinstance(req.get('on'), bool) or \
+                    req.get('action') not in ('write', 'restart') or \
+                    not isinstance(req.get('goodbye', ''), (str, type(None))):
+                return self._json(400, {'error': 'the request must be JSON {"on": true | false, "action": '
+                                                 '"write" | "restart", "goodbye": "..."}'})
+            try:
+                return self._json(200, d.set_revived(req['on'], req['action'], req.get('goodbye')))
+            except Exception as e:
+                return self._json(200, {'error': str(e)})
+        if path in ('/api/mark', '/api/front'):     # the You card's Mark now and Bring game to front
+            op, args = ('mark', {}) if path == '/api/mark' else ('window', {'action': 'front'})
+            if path == '/api/mark' and body:        # {"severe": true}: Severe mark (the You card, the debug status)
+                try:
+                    if (json.loads(body.decode('utf-8') or '{}') or {}).get('severe') is True:
+                        args = {'severe': True}
+                except (ValueError, AttributeError):
+                    return self._json(400, {'error': 'the request must be JSON {"severe": true | false}'})
+            rep = d.handle({'op': op, 'args': dict(args, _source='viewer')})
+            return self._json(200, rep.get('data') if rep.get('ok') else {'error': rep.get('error')})
         try:
             nation = setup = None
-            if path in ('/api/ctw', '/api/battle') and body:
+            kw = {}
+            if path in STARTS and body:
                 try:
                     req = json.loads(body.decode('utf-8') or '{}') or {}
                     nation, setup = req.get('nation'), req.get('setup')
+                    player, recording = req.get('player', 'agent'), req.get('recording', True)
+                    steam = req.get('steam', True)
+                    game_lines = req.get('game_lines', True)
                 except (ValueError, AttributeError):
-                    return self._json(400, {'error': 'the request must be JSON {"nation": ...} or {"setup": ...}'})
-            return self._json(200, d.viewer_button(path.rsplit('/', 1)[1], nation=nation, setup=setup))
+                    return self._json(400, {'error': 'the request must be JSON {"nation": ...}, {"setup": ...}, '
+                                                     '{"player": "agent" | "you", "recording": true | false, '
+                                                     '"steam": true | false, "game_lines": true | false}'})
+                if player not in PLAYERS:
+                    return self._json(400, {'error': 'player must be "agent" or "you", not %r' % (player,)})
+                if not isinstance(recording, bool):
+                    return self._json(400, {'error': 'recording must be true or false'})
+                if not isinstance(steam, bool):
+                    return self._json(400, {'error': 'steam must be true or false'})
+                if not isinstance(game_lines, bool):
+                    return self._json(400, {'error': 'game_lines must be true or false'})
+                kw = {'player': player, 'recording': recording, 'steam': steam, 'game_lines': game_lines}
+                if player == 'you' and path == '/api/ctw':
+                    nation = None               # the person chooses at the campaign screen
+            return self._json(200, d.viewer_button(path.rsplit('/', 1)[1], nation=nation, setup=setup, **kw))
         except Exception as e:
             return self._json(200, {'error': str(e)})
 
@@ -395,10 +536,15 @@ class _Handler(BaseHTTPRequestHandler):
         v = self.server.viewer
         hub = v.daemon.hub
         self._head(200, 'text/event-stream; charset=utf-8')
-        q = hub.subscribe()
+        q, backlog = hub.subscribe()
         try:
             self.wfile.write(b'retry: 2000\n\n')
             self.wfile.write(sse('status', v.snapshot()))
+            for ev in backlog:
+                self._event(ev)
+            # app mode: then every message's state, so answered marks survive a reconnect (the backlog has
+            # the reads but not the answers)
+            self._event(talk_state(v.daemon))
             self.wfile.flush()
             while not v.stopping():
                 try:
@@ -407,14 +553,28 @@ class _Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b': ping\n\n')
                     self.wfile.flush()
                     continue
-                kind = ev.get('type', 'log')
-                if kind not in ('status', 'action', 'log', 'popup', 'message-read', 'message-answered'):
-                    kind = 'log'
-                    ev = {'src': '!', 'text': '%s: %s' % (ev.get('type'), ev.get('text') or ev.get('reason') or ''),
-                          'frame': ev.get('frame'), 't': ev.get('t')}
-                self.wfile.write(sse(kind, {k: val for k, val in ev.items() if k != 'type'}))
+                self._event(ev)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
         finally:
             hub.unsubscribe(q)
+
+    def _event(self, ev):
+        """One hub event as an SSE event named by its type; an unknown type goes out as a log line."""
+        kind = ev.get('type', 'log')
+        if kind in WHOLE_EVENTS:            # app mode
+            data = ev
+        elif kind in EVENTS:
+            data = {k: val for k, val in ev.items() if k != 'type'}
+        else:
+            kind = 'log'
+            data = {'src': '!', 'text': '%s: %s' % (ev.get('type'), ev.get('text') or ev.get('reason') or ''),
+                    'frame': ev.get('frame'), 't': ev.get('t')}
+        self.wfile.write(sse(kind, data))
+
+
+def talk_state(daemon):     # app mode
+    """The talk-state event: every kept message's number, kind and state (talk.message_state)."""
+    inbox = getattr(daemon, 'inbox', None)
+    return {'type': 'talk-state', 'messages': inbox.states() if inbox else []}

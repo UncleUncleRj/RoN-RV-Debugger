@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import mcp_server  # noqa: E402
 import mcp_tools  # noqa: E402
 
@@ -46,7 +47,7 @@ class McpTest(unittest.TestCase):
         r = rep['result']
         self.assertEqual(rep['id'], 1)
         self.assertEqual(r['protocolVersion'], '2025-03-26')
-        self.assertEqual(r['serverInfo']['name'], 'rondbg')
+        self.assertEqual(r['serverInfo']['name'], 'rvdbg')     # app mode
         self.assertEqual(r['capabilities'], {'tools': {}})
         self.assertIn('look', r['instructions'])
         rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'initialize', 'params': {}})

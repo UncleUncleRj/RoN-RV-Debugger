@@ -1,6 +1,6 @@
 # Debug sessions: every game the debugger starts is debugged
 
-Design, 2026-12-07. Status: approved by the user 2026-12-08. Applies to RoN-RV-Debugger only (`engine/`, `ui/`, `src/`,
+Design, 2026-12-07. Status: approved by the user 2026-12-08. Applies to RoN-RV-Debugger only (`devtools/rondbg/`, `ui/`, `src/`,
 `agent/`). Builds on You play (0.4.0, `docs/you-play.md`, branch `claude/you-play`, not merged yet): its Recorder,
 timeline, screenshots and run folder are the base. rondbg, RON Revived and the plugin loader are not changed.
 
@@ -46,7 +46,7 @@ the player in the game's own on-screen messages, so they are seen while playing,
 
 - **With Steam kept out, the game lists no mods at all.** `ModManager::buildModPackages` does nothing unless
   Steam's user interface is up and reports the user logged on (Atlas `mods.html#finding-mods`). Every start so far
-  kept Steam out (the `nosteam` hook on `SteamAPI_Init`, `engine/agent.js`), so local mods and Workshop items were
+  kept Steam out (the `nosteam` hook on `SteamAPI_Init`, `devtools/rondbg/agent.js`), so local mods and Workshop items were
   never loaded in a debugger game. Steam on is needed both for "as players play it" and for the mod list to mean
   anything.
 - **RON Revived writes its own crash report and a small minidump** into `<game>\plugins\RON Revived\crash\` when
@@ -55,7 +55,7 @@ the player in the game's own on-screen messages, so they are seen while playing,
 - **Plugin loader 1.1.1 is installed** in the live game (2026-12-07), so an autostart no longer leaves the plugins
   off on the next start.
 - **Online starts are the agent's only** today: `op_start` refuses You with `online`, and an online start opens
-  headless at the main menu (`engine/daemon.py`).
+  headless at the main menu (`devtools/rondbg/daemon.py`).
 - **One agent at a time:** while `ron-player` plays, it holds the inbox; the main agent uses no rvdbg tool
   (`agent/CLAUDE.md`).
 
@@ -201,7 +201,7 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 |---|---|
 | `incident.txt` | Read first. Kind, trigger text, level, the calling function's name (from the map), game time, frame, wall-clock time, the mode (single player or multiplayer debug), who played, the times seen, and each file below with its state (dump full, small or skipped, and why). |
 | `match.txt` | The match: the type of game (Quick Battle, Conquer the World battle, scenario, online; as the toolbar shows it), the map (style, size, terrain and the other map options), the rules and every setting of the start (New battle's settings, the lobby's, or what the game holds: read from the game's own setup at match start, so a game set up in the game's menus is covered too), and each player: name, nation, colour, team, who controls it (the person, the agent, a computer with its difficulty, another human online), whether still in, and the score. |
-| `installed.txt` | As the session's, plus what was actually loaded in this game. Plugins: each DLL in `<game>\plugins\`, its `.ini` name, version and author, its place in `load-order.txt`, loaded or not and why (the loader's log; `engine/mods.py`). Mods: the game's own mod list (`TheModManager`: name, local or Workshop with its id, enabled, priority), checked against `mods\mod-status.txt` and Steam's `workshop\content\287450\` folder. The game exe (stock, stock+4gb or another, by hash), the loader's and RON Revived's versions, the debugger's version, Steam on and signed in or not. |
+| `installed.txt` | As the session's, plus what was actually loaded in this game. Plugins: each DLL in `<game>\plugins\`, its `.ini` name, version and author, its place in `load-order.txt`, loaded or not and why (the loader's log; `devtools/rondbg/mods.py`). Mods: the game's own mod list (`TheModManager`: name, local or Workshop with its id, enabled, priority), checked against `mods\mod-status.txt` and Steam's `workshop\content\287450\` folder. The game exe (stock, stock+4gb or another, by hash), the loader's and RON Revived's versions, the debugger's version, Steam on and signed in or not. |
 | `match-log.txt` | The match's own log, from its start up to the incident: the timeline lines, the debug output, the game's log (`gamelog.txt` with `AllowLogs`) and the plugins' log lines of that time, in sections. |
 | `shot.png`, `before\` | The screenshot and the frames before. |
 | `dump.txt`, `game.dmp` | The debugger's dump, as text for the agent and as a minidump (above); `revived-crash\` holds RON Revived's report and dump when it wrote one. |
@@ -235,7 +235,7 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 - **No pop-ups during a match (decision 11):** while a battle plays, no Win32 message box the game raises
   (`MessageBoxTimeoutW`, `MessageBoxIndirect*`) is shown, whatever its level: `Error::report` levels 1 to 3 and any
   other error. Each is answered with the choice that lets the game go on, as headless runs answer it (the ignore or
-  OK answer, `POPUP_ANSWER` in `engine/agent.js`), and its text goes to the message log and the timeline. A severe
+  OK answer, `POPUP_ANSWER` in `devtools/rondbg/agent.js`), and its text goes to the message log and the timeline. A severe
   one's incident (screenshot, dump, files) is taken before the answer. After a FATAL report the game may go on in a
   bad state; that is what the person sees, the timeline says so, and a crash after it is its own incident. At the
   menus there is no message log, so boxes there show as always. The same rule holds in the multiplayer debug mode.
@@ -332,7 +332,7 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 
 Where the build differs from the design above, or adds to it. Live checks: `docs/open-items.md`.
 
-- **The dump writer is the engine's own 64-bit Python** (`engine/dumpwriter.py`, dbghelp's
+- **The dump writer is the engine's own 64-bit Python** (`devtools/rondbg/dumpwriter.py`, dbghelp's
   `MiniDumpWriteDump`, type `0x1160`). The 64-bit dbghelp misreads the game's 32-bit `EXCEPTION_POINTERS`
   with `ClientPointers=TRUE` (error 998), so the writer reads the 32-bit pointers, record and context itself
   and passes a 64-bit copy with `ClientPointers=FALSE`; the x86 structures and the faulting thread's stack

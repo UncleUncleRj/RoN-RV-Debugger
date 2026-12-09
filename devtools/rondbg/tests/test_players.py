@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
@@ -60,6 +61,10 @@ def match_memory():
     for i, v in enumerate((1, 2, 3, 0)):
         struct.pack_into('<I', blk, 0xE8 + 4 * i, v ^ TECH_KEY)
     m.put(0x100000, blk)
+    pops = bytearray(play.LEAD_POP + 4 - play.LEAD_POP_CAP)           # LeaderData::pop_cap 50, the population 48
+    struct.pack_into('<i', pops, 0, 50)
+    struct.pack_into('<i', pops, play.LEAD_POP - play.LEAD_POP_CAP, 48)
+    m.put(LEADERS_VA + play.LEAD_POP_CAP, pops)
     m.put(LEADERS_VA + play.LEADER_BYTES, bytes(LEAD_CITIES + 4))   # leader 1: flags 0
     # the unit-type list: entry 50 + i is type i of the military walk; type 0 is civilian (category 5)
     m.put(UNITTYPES_REF, struct.pack('<I', 0x200000))
@@ -91,9 +96,42 @@ class PlayersTest(unittest.TestCase):
         self.assertEqual((p['player'], p['nation'], p['human'], p['defeated'], p['age']),
                          (1, 'Chinese', True, False, 'Medieval'))
         self.assertEqual((p['cities'], p['military']), (3, 9))
+        self.assertEqual((p['pop'], p['pop_cap']), (48, 50))
         self.assertEqual(p['techs'], {'military': 1, 'civic': 2, 'commerce': 3, 'science': 0})
         self.assertEqual((p['treasury']['food'], p['treasury']['timber'], p['rate']['food']), (500, -3, 40))
         self.assertIsNone(p['name'])
+
+    def test_you_is_the_leader_of_your_setup_slot(self):
+        """Colours not in seat order (live, a Random Quick Match): console.play 0 is setup slot 0, whose
+        Player::who is 3, so you are leader 3, player 4, not player 1."""
+        m = match_memory()
+        head = m.read(LEADERS_VA, LEAD_CITIES + 4)
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES, head)                     # leader 3: a copy of leader 0
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
+        slots = bytearray(8 * play.PLAYER_BYTES)
+        for n, who in enumerate((3, 6, 2, 5, 0, 1, 4, 7)):
+            slots[n * play.PLAYER_BYTES + play.PLAYER_WHO] = who
+        m.put(0x700000, slots)
+        numbers = {'MiscAccess::console.play': 0}
+
+        class At:
+            addr = 0x700000
+        d = Daemon(sym=S, types=P)
+        with mock.patch('paths.read_number', lambda ctx, path: numbers[path]), \
+                mock.patch('paths.evaluate', lambda ctx, path: At), \
+                mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            g = FakeGame(m)
+            self.assertEqual(d._seat(g), (0, 3))
+            self.assertEqual(d._me(g), 4)
+            rows = d.players(g)
+            self.assertEqual([(r['player'], r['you']) for r in rows], [(1, False), (4, True)])
+            numbers['MiscAccess::console.play'] = 2                         # slot 2 names leader 2
+            self.assertEqual(d._me(g), 3)
+            numbers['MiscAccess::console.play'] = 9
+            with self.assertRaises(RuntimeError):
+                d._me(g)
+            self.assertFalse(any(r['you'] for r in d.players(g)))             # unreadable: nobody is you
 
 
 class SoloTest(unittest.TestCase):

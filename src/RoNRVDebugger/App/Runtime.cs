@@ -45,11 +45,11 @@ internal static partial class Runtime
         {
             payload ??= Payload.Embedded() ?? throw new InvalidOperationException(
                 "This build of RoN-RV-Debugger carries no runtime (build.ps1 makes the exe that does). Start it with " +
-                "--dev REPO, where REPO is the source folder that holds engine, ui and agent.");
+                "--dev REPO, where REPO is the source folder that holds devtools\\rondbg, ui and agent.");
             return Unpack(o.Home, payload);
         }
 
-        string engine = Path.Combine(o.Dev, "engine");
+        string engine = Path.Combine(o.Dev, "devtools", "rondbg");    // the engine's source is rondbg (2026-12-09)
         string ui = Path.Combine(o.Dev, "ui");
         string agent = Path.Combine(o.Dev, "agent");
         string[] missing = [.. new[] { engine, ui, agent }.Where(folder => !Directory.Exists(folder))];

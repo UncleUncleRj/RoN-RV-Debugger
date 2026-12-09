@@ -135,8 +135,23 @@ class AppModeTest(unittest.TestCase):
     def test_default_state_outside_app_mode(self):
         self.fresh(RVDBG_STATE=None, LOCALAPPDATA=str(self.base / 'Local'))
         self.assertFalse(appmode.APP)
-        self.assertEqual(appmode.STATE, self.base / 'Local' / 'RoN-RV-Debugger' / 'state')
+        self.assertEqual(appmode.STATE, self.base / 'Local' / 'rondbg' / 'state')
         self.assertTrue(appmode.STATE.is_dir())
+
+    def test_standalone_runs_in_the_workspace(self):
+        # standalone rondbg with its default state keeps run folders in the RoN workspace it sits in
+        tree = self.base / 'RoN'
+        (tree / 'decomp' / 'ron-ee-6674863f').mkdir(parents=True)
+        here = tree / 'RoN-RV-Debugger' / 'devtools' / 'rondbg'
+        self.fresh(RVDBG_STATE=None, LOCALAPPDATA=str(self.base / 'Local'))
+        self.assertEqual(common.runs_root(here), tree / 'decomp' / 'ron-ee-6674863f' / 'runs')
+        self.assertEqual(common.runs_root(self.base / 'elsewhere' / 'rondbg'), appmode.state_path('runs'))
+        with mock.patch.dict(os.environ, {'RVDBG_RUNS': str(self.base / 'my runs')}):
+            self.assertEqual(common.runs_root(here), self.base / 'my runs')
+        self.fresh(LOCALAPPDATA=str(self.base / 'Local'))                   # a state folder given: runs in it
+        self.assertEqual(common.runs_root(here), appmode.state_path('runs'))
+        self.fresh(RVDBG_APP='1')                                           # app mode: never the workspace
+        self.assertEqual(common.runs_root(here), appmode.state_path('runs'))
 
     def test_app_mode_needs_state(self):
         self.fresh(RVDBG_APP='1')

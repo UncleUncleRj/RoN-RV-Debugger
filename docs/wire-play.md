@@ -1,7 +1,7 @@
 # Play-by-Wire: orders and events instead of looking
 
 Design, 2026-12-01 (switches reworked 2026-12-02). Status: approved by the user 2026-12-02 and built.
-Applies to RoN-RV-Debugger only (its `engine/`, `ui/`, `agent/`); rondbg is no longer developed
+Applies to RoN-RV-Debugger only (its `devtools/rondbg/`, `ui/`, `agent/`); rondbg is no longer developed
 and is not changed.
 
 ## Intent
@@ -16,7 +16,7 @@ A second switch, **Sight**, decides how much the engine tells the agent: only wh
 in the game, or everything the engine knows (user: "a switch that enables the engine to give more data to
 the agent").
 
-Why: today Wire only means "nothing is refused" (`engine/rules.py` `LMH_OPS`). The agent still plays by
+Why: today Wire only means "nothing is refused" (`devtools/rondbg/rules.py` `LMH_OPS`). The agent still plays by
 `look` + `click` (a picture costs ~300 to 1,850 tokens; clicks depend on the camera), information is
 polled (`state`, `units`, `panel`), the one order command, `army`, goes through script functions that
 change the game only on this machine, and nothing limits what the agent may read.
@@ -63,7 +63,7 @@ change the game only on this machine, and nothing limits what the agent may read
 ## Approaches considered
 
 1. **The game's own player commands (chosen).** The daemon queues orders; the Frida agent runs them on the
-   game thread from its pump (`Game::loop`, `engine/agent.js` `pump`), building a group from the unit
+   game thread from its pump (`Game::loop`, `devtools/rondbg/agent.js` `pump`), building a group from the unit
    ids and calling the matching `issue_*`, which writes into the local `CommandPackage` (0x00E8FF88) that
    `CommandManager::process_turn` sends once per turn (Atlas `sync.html#commands`). The most work (each
    order type checked against the engine), but online-safe, replay-valid and fair.
@@ -145,7 +145,7 @@ on top. What goes into each tool and what comes out of it must stay within what 
 | `log` (the game's debug output) | The computer players' own lines are hidden (they give away the AI's plans). |
 
 The classification (which script functions return shared facts or reveal the map, which named paths are
-the player's own side, which log lines are the AI's) is a table in `engine/`, built from the Atlas's
+the player's own side, which log lines are the AI's) is a table in `devtools/rondbg/`, built from the Atlas's
 script-function reference and `rise.pdb` names; anything not classified is refused on In sight, not let
 through.
 
@@ -271,7 +271,7 @@ with tiles) pass through one sight filter:
 
 - A solo match against the computer played start to end in Wire + In sight (the switch set by hand), with
   no `look` needed for the economy and army, and the run not marked altered by orders.
-- Each cell of the tool table checked by tests (`engine/tests`), and the four combinations tried once live.
+- Each cell of the tool table checked by tests (`devtools/rondbg/tests`), and the four combinations tried once live.
 - An online check (orders arrive on the other machine, no desync) is a follow-up when the person arranges
   a second player; it is not needed to merge. **Our call.**
 
@@ -293,17 +293,17 @@ with tiles) pass through one sight filter:
 | Single-player games start on Play-by-Wire with no sight limit | Where the switches start: Wire + Engine |
 | Agent play and sight options in the new game setup window | New battle: the Agent options |
 | Random Quick Match: random map, size, 2 to 8 players, fixed teams, random settings | Random Quick Match |
-| All of it in the app, not rondbg | `engine/`, `ui/`, `agent/` only |
+| All of it in the app, not rondbg | `devtools/rondbg/`, `ui/`, `agent/` only |
 | Update any documentation as needed | the list below |
 
 ### Documentation to update in the same task
 
 - RoN-RV-Debugger: `README.md` (players: the two switches and the four combinations, the Agent options, Random Quick Match), `docs/design.md`
   (§6 the window's toolbar, §8 the agent, §9 the engine, §11 testing), `docs/developers.md`,
-  `docs/open-items.md`, `engine/README.md` (the new tools and refusals), `engine/UPSTREAM.md` (the engine
+  `docs/open-items.md`, `devtools/rondbg/README.md` (the new tools and refusals), `devtools/rondbg/UPSTREAM.md` (the engine
   now goes its own way: rondbg is no longer developed), the agent workspace: `agent/CLAUDE.md`,
   `agent/ronplay.md`, the play, online and debug skills, the ron-player agent, the tool descriptions in
-  `engine/mcp_tools.py`.
+  `devtools/rondbg/mcp_tools.py`.
 - RoN-Engine-Atlas: every engine finding (the order paths and argument layouts, the hooks behind each
   event, the sight tests), with `topics.txt` and the census.
 - RoN workspace: `AGENTS.md` (the RoN-RV-Debugger row, rondbg no longer developed, the headless-play

@@ -6,13 +6,16 @@ action feed (actions.ActionLog). notes/headless-play.md sections 2-4 and 7.
 import base64
 import json
 import re
+import buttons
 import struct
 import threading
 import time
 
+import appmode  # app mode
 from actions import ActionLog, Hub
 from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, error_text
 from rules import ORDER_WAIT_S, input_allowed, order_wait_frames
+import sight
 import vinput
 
 len_ = len      # op_watch has a parameter called len
@@ -29,6 +32,23 @@ TECH_LINES, TECH_OFF, TECH_KEY = ('military', 'civic', 'commerce', 'science'), 0
 # (0x009E9EF0) counts them: the words at leader+0x5762 + 2i for 0x160 unit types, the i-th type being entry
 # 50 + i of the unit-type list ([[0x00C061FC] + 0x10]), skipping types whose category (TypeData::cat, +0x14) is 5.
 LEAD_FLAGS, LEAD_TRIBE, LEAD_CITIES, LEAD_COUNTS = 0x0, 0xC, 0x3F8, 0x5762
+LEAD_POP_CAP, LEAD_POP = 0x7E4, 0x940    # LeaderData::pop_cap, the population (plain ints; check_population)
+# the game's population limit: GameInfo::pop_limit (game+0x31) indexes pop_limits (its data pointer at 0x00E80030,
+# 0x58-byte entries, the number at +0x3C), as Build::do_queue and Leader::end_process read it
+POP_LIMIT_INDEX, POP_LIMITS_DATA, POP_LIMIT_BYTES, POP_LIMIT_VALUE = 0x31, 0x00E80030, 0x58, 0x3C
+
+
+def cap_line(pop, cap, game_max=None):
+    """The train reply's line at the population cap, or None below it."""
+    if not cap or pop is None or pop < cap:
+        return None
+    if game_max is not None and cap >= game_max:
+        return ("  at the population cap (%d of %d), the game's population limit: nothing more trains; "
+                'the order stays queued' % (pop, cap))
+    return ('  at the population cap (%d of %d): nothing trains until it rises (Military research at the Library); '
+            'the order stays queued' % (pop, cap))
+
+
 UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
 GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
 KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
@@ -42,7 +62,7 @@ FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
 
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
           'resume', 'step'}                                                                   # recorded by handle
-SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot'}               # record their own
+SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order'}      # record their own
 FRESH_WAIT_S = 3.0      # how long look waits for a picture made after it asked
 STALE_FRAMES = 15       # a picture more than this many game frames (1 s) behind the game is called old
 GRID_X0, GRID_DX, GRID_UP, GRID_DY = 32, 63, 145, 40     # command-button centres: x0 + dx*col, height - up + dy*row
@@ -71,6 +91,41 @@ MOUSE_NAMES = {1: 'Wheel Up', 2: 'Wheel Down', 3: 'Middle'}
 # Diplomacy window, IFaceDiplo::draw_player_area -> draw_player_age, no multiplayer test) and the score (the
 # score list). Resources, cities, army and research only for our own seat.
 SHARED_FIELDS = ('player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age', 'age_index', 'score')
+
+
+# income per minute (docs/research/buttons.md, "Income per minute": Options::describe's resource tooltip)
+INCOME_OFF, INCOME_KEY = 0x94, 0x90236          # LeaderData::income_get: the stock block +0x94 + 4r, xor 0x90236
+GATHER_RATE_OFF = 0x27C                          # Constants +0x27C GATHER_RATE (frames): the gather period
+CONSTANTS_REF, GAMEC_REF = 0x00C061E4, 0x00C061E8   # GameAccessConst::constantsc, gamec (pointers)
+GAME_SPEED_OFF = 0x2F                            # Game +0x2F: the game speed byte the tooltip reads for knowledge
+GATHER_HANDICAP, TURBO_RESOURCES = 0x006D66A0, 0x0043ECB0   # LeaderData::get_gather_handicap, Game::is_turbo_resources
+
+
+def income_per_minute(word, gather_rate, handicap, turbo, speed, r):
+    """The tooltip's "+N every S seconds" as a per-minute number, in the game's own integer arithmetic: N =
+    (word + 8) >> 4 (rounded sixteenths); S = GATHER_RATE / 15 * 100 / (handicap + 100), 2/3 of that under turbo
+    resources, and for knowledge (r = 3) times 4/3 at game speed 5..6 or 2 at 7 and above. None when S is 0."""
+    def idiv(a, b):
+        q = abs(a) // abs(b)
+        return q if (a >= 0) == (b > 0) else -q
+    if handicap + 100 == 0:
+        return None
+    period = idiv(idiv(gather_rate, 15) * 100, handicap + 100)
+    if turbo:
+        period = idiv(period * 2, 3)
+    if r == 3 and 1 < speed and 4 < speed:
+        period = idiv(period * 4, 3) if speed < 7 else period * 2
+    if period <= 0:
+        return None
+    n = idiv(word + 8, 16)                      # the tooltip's (x + 8) / 16, truncated as C does
+    return round(n * 60 / period)
+
+
+def treasury_line(p):
+    """'food 100 (+180/min)  timber 50': the stock, and the income per minute where it is not 0."""
+    per = p.get('per_min') or {}
+    return '  '.join('%s %d%s' % (k, v, ' (+%d/min)' % per[k] if per.get(k) else '')
+                     for k, v in p['treasury'].items())
 
 
 def shared_view(rows):
@@ -117,6 +172,7 @@ class PlayOps:
         self.streams = 0                    # open MJPEG streams: capture stays wanted while > 0
         self.stream_rate = 15
         self.stream_quality = 80
+        self._you_want = None               # (rate, quality) of a You game's frame ring while its Recorder runs
         self._audio = None
         self._audio_pid = None
         self._audio_lock = threading.Lock()
@@ -135,7 +191,7 @@ class PlayOps:
                 self._reader = FrameReader(pid) if pid else None
                 self._reader_pid = pid
                 if self._reader:
-                    self._reader.want(self.streams > 0, self.stream_rate, self.stream_quality)
+                    self._capture_want(self._reader)
             r = self._reader
         if need and r is None:
             raise RuntimeError('no game: run "start" or "attach" first')
@@ -183,17 +239,30 @@ class PlayOps:
                 'peak': round(min(1.0, h['peak_q15'] / 32767.0), 4),
                 'ds_buffers': h['ds_buffers'], 'error': audio_error_text(h['hook_state'], h['error_hr'])}
 
+    def _capture_want(self, r):
+        """What the capture DLL is asked for: while a You game's Recorder runs, its ring's rate and quality (the
+        person's frame rate comes first: a viewer stream never raises it); while an agent game's Recorder runs (every
+        start has one, docs/debug-sessions.md), the higher of the ring's and an open viewer stream's; else frames
+        while a viewer stream is open; else nothing."""
+        you = getattr(self, '_you_want', None)
+        if you and getattr(self, 'player', 'agent') != 'you' and self.streams > 0:
+            r.want(True, max(you[0], self.stream_rate), max(you[1], self.stream_quality))
+        elif you:
+            r.want(True, you[0], you[1])
+        else:
+            r.want(self.streams > 0, self.stream_rate, self.stream_quality)
+
     def stream_open(self):
         self.streams += 1
         r = self.frames(need=False)
         if r:
-            r.want(True, self.stream_rate, self.stream_quality)
+            self._capture_want(r)
 
     def stream_close(self):
         self.streams = max(0, self.streams - 1)
         r = self.frames(need=False)
         if r and self.streams == 0:
-            r.want(False, self.stream_rate, self.stream_quality)
+            self._capture_want(r)
 
     def audio_open(self):
         self.audio_streams += 1
@@ -210,7 +279,7 @@ class PlayOps:
     def _need_capture(self, r):
         if not r.ready():
             raise RuntimeError('capture is not running in this game yet (it starts with the renderer; '
-                               'is the capture DLL built? powershell -File devtools/rondbg/capture/build.ps1)')
+                               'is the capture DLL built? powershell -File engine/capture/build.ps1)')   # app mode
         err = r.error()
         if err:
             raise RuntimeError('capture stopped: ' + err)
@@ -227,7 +296,9 @@ class PlayOps:
         # nothing, and the slot still holds the picture of the last look, however old (a look once returned
         # frame 5894 at frame 6151, in 0 ms).
         seq0 = r.get('seq')
-        if self.streams == 0:
+        # a You game's ring keeps its own rate; an agent game's look sets its own for the moment, as without a ring
+        own = self.streams == 0 and not (getattr(self, '_you_want', None) and getattr(self, 'player', 'agent') == 'you')
+        if own:
             r.want(True, self.stream_rate, quality)
         try:
             f = r.latest(FRESH_WAIT_S, after=seq0)
@@ -235,8 +306,8 @@ class PlayOps:
             if not fresh:
                 f = r.latest(0.05)
         finally:
-            if self.streams == 0:
-                r.want(False, self.stream_rate, self.stream_quality)
+            if own:
+                self._capture_want(r)
         if not f:
             raise RuntimeError('no frame within %g s (is the game drawing? "status" shows drawn/flips)' % FRESH_WAIT_S)
         after = self._draw_counts(g)
@@ -345,18 +416,18 @@ class PlayOps:
                 rect[0], scale, rect[1], rect[3] / float(f.height) if f.height else 1.0))
         full_w = size[0]
         if width and f.width != width and abs(f.width - rect[2]) <= 1:
-            lines.append('the capture DLL is older than this rondbg and did not resize: rebuild it '
-                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+            lines.append('the capture DLL is older than this engine and did not resize: rebuild it '
+                         '(powershell -File engine/capture/build.ps1)')                     # app mode
         elif rect[2] < full_w and f.width == full_w:
-            lines.append('the capture DLL is older than this rondbg and sent the whole picture: rebuild it '
-                         '(powershell -File devtools/rondbg/capture/build.ps1)')
+            lines.append('the capture DLL is older than this engine and sent the whole picture: rebuild it '
+                         '(powershell -File engine/capture/build.ps1)')                     # app mode
         if isinstance(now, int) and now - f.game_frame > STALE_FRAMES:
             lines.insert(0, 'OLD PICTURE: frame %d, the game is at frame %d' % (f.game_frame, now))
         return {'path': str(path), 'x': rect[0], 'y': rect[1], 'width': f.width, 'height': f.height,
                 'scale': scale, 'jpeg': bool(q), 'game_frame': f.game_frame, 'lines': lines}
 
     def op_look(self, zoom=None, width=None, quality=None):
-        """The current picture as one throwaway JPEG (%TEMP%\\rondbg\\look.jpg, overwritten each time): for an
+        """The current picture as one throwaway JPEG (<state>\\look.jpg, overwritten each time): for an
         agent to see the game. Nothing is saved in the run folder or shown as an action; `screenshot` is for
         pictures worth keeping. zoom: a part instead (minimap, commands, selection, resources, top, play,
         or "x,y,w,h"); width: that many pixels wide (fewer pixels, fewer tokens; the reply says how to turn
@@ -376,7 +447,7 @@ class PlayOps:
 
     def op_screenshot(self, name=None, user=False):
         """Save the next drawn frame as a lossless PNG in the run folder, with a JSON sidecar. user: a screenshot
-        the user took (the viewer's button): it goes to their own folder (common.user_shots_dir), named by
+        the user took (the window's button): it goes to their own folder (common.user_shots_dir), named by
         date, time, run and frame, with no sidecar (actions.jsonl records it)."""
         g = self._game()
         r = self.frames()
@@ -464,7 +535,13 @@ class PlayOps:
 
     # -- viewer -----------------------------------------------------------------------------------
     def op_view(self, open=True):
-        """The viewer's address; opens it as a tab in Brave unless open is false or a tab is open."""
+        """The viewer's address; opens it as a tab in Brave unless open is false or a tab is open. In app mode
+        the RoN-RV-Debugger window is the viewer: nothing opens, and the answer says how many event streams
+        (window or tab) are connected."""
+        if appmode.APP:     # app mode
+            n = self.hub.clients()
+            return {'tabs': n, 'browser': None,
+                    'lines': ['The RoN-RV-Debugger window shows the game (%d viewer connection(s)).' % n]}
         if not self.viewer:
             raise RuntimeError('the viewer is not running in this daemon')
         url = self.viewer.url
@@ -833,7 +910,8 @@ class PlayOps:
             raise ValueError('kind must be write or rw')
         from paths import evaluate
         g = self._game()
-        v = evaluate(g.ctx(), path)
+        started_limited = self._limited()
+        v = self._limit_target(g, path, 'watch') if started_limited else evaluate(g.ctx(), path)
         self.hook_seq += 1
         wid = 'w%d' % self.hook_seq
         _e, start = g.events_since(0)
@@ -843,8 +921,12 @@ class PlayOps:
             g.rpc.unwatch(wid)
             done = g.wait_event(lambda e: e.get('type') == 'watch-done' and e.get('id') == wid, 3)
         evs = [e for e in g.events_since(start, ('watch',))[0] if e.get('id') == wid]
-        lines = ['%s @0x%X (%d bytes, %s): %d hits, %d shown' % (path, v.addr, size, kind,
-                                                                 done['hits'] if done else -1, len_(evs))]
+        limited = self._limit_now()             # a switch to In sight while it waited limits the reply
+        if limited and not started_limited:
+            self._limit_target(g, path, 'watch')    # the target as In sight would have checked it: else refused
+        where = '' if limited else ' @0x%X' % v.addr          # In sight names no memory of its own
+        lines = ['%s%s (%d bytes, %s): %d hits, %d shown' % (path, where, size, kind,
+                                                             done['hits'] if done else -1, len_(evs))]
         for e in evs:
             pc = e['pc']
             name = self.sym.name_at(pc) if isinstance(pc, int) else pc
@@ -900,6 +982,14 @@ class PlayOps:
         g = self._game()
         if g.rpc.status().get('mp'):
             raise RuntimeError('refused: this is a multiplayer game')
+        if self._limited() and not getattr(self._tl, 'orders_checked', False):
+            # In sight: every call checked before anything runs (sightlimits.check_eval); script orders that army
+            # checked itself (your own units, orders_checked) are not checked again
+            import sightlimits
+            me = self._limit_me(g, 'eval')
+            why = sightlimits.check_eval(expr, me, sightlimits.SightWorld(g, me))
+            if why:
+                raise RuntimeError(why)
         readonly = all(name.startswith(READONLY_PREFIXES) or name in VIEW_ONLY for name, _n in calls)
         if not readonly and not allow_sim:
             raise RuntimeError('%s may change the game; pass allow_sim to run it (the run is then marked altered)'
@@ -976,43 +1066,707 @@ class PlayOps:
             return names[ptype]
         return units.player_units(g, who - 1, type_name, self._military_types(g), MIL_FIRST)
 
-    def _me(self, g):
-        """Your player number as state and the script functions count them (from 1): the object table and
-        MiscAccess::console.play count from 0 (ScenarioFuncSet orders index their tables with who - 1)."""
-        from paths import read_number
-        return read_number(g.ctx(), 'MiscAccess::console.play') + 1
+    @staticmethod
+    def _seat(g):
+        """(slot, leader) of the local player. slot: MiscAccess::console.play (Console +0x2A0), an index into the
+        setup's GameInfo::player[] (and the selection lists, Atlas hud.html); leader: that slot's Player::who
+        (+0x33), the colour slot that indexes the leader records, the object table and the "player N" numbering.
+        They differ whenever the colours are not in seat order (a Random Quick Match, New battle's colour
+        choice). Every read of the local player goes through here. Raises RuntimeError when unreadable."""
+        from paths import evaluate, read_number
+        ctx = g.ctx()
+        slot = read_number(ctx, 'MiscAccess::console.play')
+        if not 0 <= slot < 8:
+            raise RuntimeError('the local player cannot be read (console.play %d)' % slot)
+        who = g.read(evaluate(ctx, GAME_PLAYERS).addr + slot * PLAYER_BYTES + PLAYER_WHO, 1)[0]
+        if who > 7:
+            raise RuntimeError('the local player cannot be read (setup slot %d names leader %d)' % (slot, who))
+        return slot, who
 
-    def op_units(self, who=None, enemies=False, max=40):
+    def _me(self, g):
+        """Your player number as state and the script functions count them (from 1): your leader (_seat) + 1
+        (ScenarioFuncSet orders index their tables with who - 1)."""
+        return self._seat(g)[1] + 1
+
+    def _own_buildings(self, g, me):
+        """Your (me, from 1) live buildings with their queue length ('queued')."""
+        import units
+        from paths import string_text
+        ctx = g.ctx()
+
+        def type_name(ptype):
+            try:
+                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+            except Exception:
+                return '?'
+        return units.player_buildings(g, me - 1, type_name, queue=True)
+
+    def _buildings_of(self, g, who):
+        """Player who's (from 1) live buildings, as _units_of gives the units."""
+        import units
+        from paths import string_text
+        ctx = g.ctx()
+
+        def type_name(ptype):
+            try:
+                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+            except Exception:
+                return '?'
+        return units.player_buildings(g, who - 1, type_name)
+
+    def _filtered(self):
+        """True when this request's answer is limited to what the player could see (Play-by-Wire + In sight during
+        a match; Daemon.handle sets the mode). A request with no mode set is filtered (fail closed)."""
+        return getattr(self._tl, 'mode', 'filtered') == 'filtered'
+
+    def _limited(self):
+        """True when this request runs within the In sight limits on what goes in and comes out (the raw tools and
+        script orders on Play-by-Wire + In sight during a match; Daemon.handle sets the mode, sightlimits.py)."""
+        return getattr(self._tl, 'mode', None) == 'limited'
+
+    def _limit_now(self):
+        """_limited() for a long raw op (trace, watch, count) about to answer: the switches are read again, as the
+        person may have flipped them while it waited. A switch to In sight limits the reply (never the other way:
+        an op that started limited stays limited); a switch to a combination that refuses the op refuses the
+        reply. Only the agent's requests are re-read (Daemon.handle sets _tl.recheck)."""
+        rc = getattr(self._tl, 'recheck', None)
+        if rc:
+            op, args = rc
+            mode, source = getattr(self._tl, 'mode', None), getattr(self, 'source', None)
+            try:
+                now = self.mode_of(op, args)
+            finally:        # mode_of can tell the agent (a nested handle on this thread): this request's state stays
+                self._tl.mode, self._tl.recheck, self.source = mode, rc, source
+            if now == 'refused':
+                from rules import refusal
+                raise RuntimeError(refusal(op, self.play_mode, self.sight, now))
+            if now == 'limited':
+                self._tl.mode = 'limited'
+        return self._limited()
+
+    def _limit_me(self, g, op):
+        """Your player (from 1) for an In sight limit; raises the one-line refusal when it cannot be read (nothing can
+        be attributed then)."""
+        import sightlimits
+        try:
+            return self._me(g)
+        except Exception as e:
+            raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
+
+    def _limit_target(self, g, path, op, record_ok=False):
+        """A named path for get, dump, watch, set and call's this, held to In sight (sightlimits.check_target):
+        -> its Value; raises the one-line refusal. Your player and your setup row from _seat."""
+        import sightlimits
+        try:
+            slot, who = self._seat(g)
+        except Exception as e:
+            raise RuntimeError(sightlimits.refusal(op, 'your player cannot be read, so nothing is attributed: %s' % e))
+        why, v = sightlimits.check_target(g.ctx(), path, who + 1, slot, op, record_ok)
+        if why:
+            raise RuntimeError(why)
+        return v
+
+    def op_units(self, who=None, enemies=False, max=40, idle=False):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
-        who: a player number (default yours); enemies: every other player's too, including units your side
-        has not seen (knowledge a player would not have; say so when you use it)."""
+        who: a player number (default yours); enemies: every other player's too. On In sight another player's
+        units only when your player sees them now (the game's own test, one job); on Engine all of them, the seen
+        ones as In sight shows them and the rest under a line marked [engine]."""
         import units
         g = self._game()
         me = self._me(g)
+        if idle:
+            return self._idle_citizens(g, me)
+        filtered = self._filtered()
         whos = [int(who)] if who is not None else [me]
         if enemies:
             whos += [p['player'] for p in (self.players(g) or []) if p['player'] not in whos and not p['defeated']]
+        got = {w: self._units_of(g, w) for w in whos}
+        seen, _x, err = sight.check(g, me, [(w, u['id']) for w in whos if w != me for u in got[w]])
         lines, data = [], {}
         for w in whos:
-            us = self._units_of(g, w)
-            data[w] = us
-            mil = [u for u in us if u['military']]
-            lines.append('player %d%s: %d units, %d military%s' % (
-                w, ' (you)' if w == me else '', len(us), len(mil),
-                '' if w == me or not enemies else ' (all of them, seen or not)'))
-            lines += units.group_lines(us, int(max))
-        return {'units': data, 'me': me, 'lines': lines}
+            us = got[w]
+            if w == me:
+                mil = [u for u in us if u['military']]
+                data[w] = us
+                own = self._own_buildings(g, me)
+                self._add_working(g, me, own)
+                lines.append('player %d (you): %d units, %d military; %d building%s' % (
+                    w, len(us), len(mil), len(own), '' if len(own) == 1 else 's'))
+                lines += units.group_lines(us, int(max))
+                if own:
+                    lines.append('your buildings (ids for order train / research / rally / eject and can):')
+                    lines += units.building_lines(own, int(max))
+                continue
+            for u in us:
+                u['seen'] = bool(seen.get((w, u['id'])))
+            shown = [u for u in us if u['seen']]
+            hidden = [u for u in us if not u['seen']]
+            data[w] = shown if filtered else us
+            mil = [u for u in shown if u['military']]
+            lines.append('player %d: %s' % (w, '%d unit%s seen now, %d military' % (
+                len(shown), '' if len(shown) == 1 else 's', len(mil)) if shown else 'none seen now'))
+            lines += units.group_lines(shown, int(max))
+            if not filtered and hidden:
+                lines.append(sight.ENGINE + 'player %d, not seen now: %d unit%s, %d military' % (
+                    w, len(hidden), '' if len(hidden) == 1 else 's', len([u for u in hidden if u['military']])))
+                lines += [sight.ENGINE + ln for ln in units.group_lines(hidden, int(max))]
+        if err:
+            lines.append(sight.unreadable_line(err, filtered))
+        out = {'units': data, 'me': me, 'lines': lines}
+        if me in whos:
+            out['buildings'] = own
+        return out
 
-    def op_army(self, order, x, y, ids=None, who=None):
-        """Order units through the game's script functions instead of clicks: move, attack-to, patrol or
-        explore to tile (x, y) (as `units` prints them). ids: these unit ids (default every military unit of
-        yours). The run is marked altered (orders from a script, not from input)."""
+    def _add_working(self, g, me, buildings):
+        """Each gathering building's 'working': (gatherers, room), one job (BuildData::num_gatherers, gather_max)."""
+        import orders
+        if not buildings:
+            return
+        try:
+            res = g.job('working', {'who': me - 1, 'ids': [b['id'] for b in buildings], 'objects_va': orders.OBJECTS_VA,
+                                    'self_fns': list(orders.SELF_FNS),
+                                    'fn': {'num_gatherers': orders.FN['num_gatherers']}}, 10000)
+        except Exception:
+            return
+        got = res.get('working') or {}
+        for b in buildings:
+            w = got.get(str(b['id']))
+            if w:
+                b['working'] = tuple(w)
+
+    def _idle_flags(self, g, me, ids):
         import units
-        fn = units.ORDERS.get(str(order).lower())
-        if not fn:
-            raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        return units.idle_flags(g, me - 1, ids)
+
+    def _idle_citizens(self, g, me):
+        """units --idle: your Citizens with no order, and the City Center button that sends them to work."""
+        import events
+        import units
+        cz = [u for u in self._units_of(g, me) if events.CITIZEN_FIRST <= u.get('type_index', -1) <= events.CITIZEN_LAST]
+        flags = self._idle_flags(g, me, [u['id'] for u in cz])
+        idle = [u for u in cz if flags.get(u['id'])]
+        lines = ['%d idle Citizen%s of %d' % (len(idle), '' if len(idle) == 1 else 's', len(cz))]
+        lines += units.group_lines(idle, 40)
+        if idle:
+            try:
+                _w, cities = self._site_world(g, me)
+                own = sorted([c for c in cities if c['who'] == me - 1], key=lambda c: c['index'])
+            except Exception:
+                own = []
+            for c in own[:4]:
+                lines.append('  send them to work: order use %d "send idle Citizens to work" (%s\'s City Center; '
+                             'or "... to farms" / "to woodcutters" / "to mines")' % (c['o'], c.get('name') or '?'))
+        return {'idle': [u['id'] for u in idle], 'citizens': len(cz), 'lines': lines}
+
+    # -- group names: @NAME wherever ids are taken (docs/buttons.md, part D) ----------------------------------------
+    def _group_store(self, g):
+        key = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
+        if getattr(self, '_groups_key', None) != key:
+            self._groups_key, self._groups = key, {}
+        return self._groups
+
+    def _expand_ids(self, g, ids):
+        """ids with @NAME words -> the group's ids in their place (a string, as the ops take ids)."""
+        if ids is None:
+            return None
+        words = ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split()
+        if not any(str(w).startswith('@') for w in words):
+            return ids
+        store = self._group_store(g)
+        out = []
+        for w in words:
+            w = str(w)
+            if w.startswith('@'):
+                name = w[1:].lower()
+                if name not in store:
+                    raise ValueError('no group named %s (group lists them; group NAME --ids ... makes one)' % name)
+                out += [str(i) for i in store[name]]
+            else:
+                out.append(w)
+        return ' '.join(dict.fromkeys(out))
+
+    def op_group(self, name=None, ids=None, drop=False):
+        """Name your units so orders need no ids: group NAME --ids ... saves (replaces) a group, group NAME --drop
+        removes it, group alone lists them with how many are still alive. Use @NAME wherever ids are taken (order,
+        army, options, camera --follow). Kept for this match only; not the game's own Ctrl+number groups."""
+        import orders
         g = self._game()
+        me = self._me(g)
+        store = self._group_store(g)
+        alive = {u['id'] for u in self._units_of(g, me)}
+        if name is None:
+            if not store:
+                return {'groups': {}, 'lines': ['no groups (group NAME --ids ... makes one)']}
+            lines = []
+            for n, gids in sorted(store.items()):
+                live = [i for i in gids if i in alive]
+                lines.append('%s: %d alive (%s)%s' % (n, len(live), ' '.join(str(i) for i in live[:24]),
+                                                      '; %d gone' % (len(gids) - len(live)) if len(live) < len(gids)
+                                                      else ''))
+            return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
+        key = str(name).strip().lstrip('@').lower()
+        if not key or not key.replace('-', '').replace('_', '').isalnum():
+            raise ValueError('group: a name is letters, digits, - and _')
+        if drop:
+            store.pop(key, None)
+            return {'groups': {n: list(v) for n, v in store.items()}, 'lines': ['group %s dropped' % key]}
+        rs = orders.refs(self._expand_ids(g, ids), me)
+        if not rs:
+            raise ValueError('group %s: give its unit ids (--ids)' % key)
+        keep = [oid for who, oid in rs if who == me and oid in alive]
+        left = [('%d:%d' % (who, oid)) if who != me else str(oid) for who, oid in rs if who != me or oid not in alive]
+        if not keep:
+            raise ValueError('group %s: none of these is a unit of yours' % key)
+        store[key] = keep
+        lines = ['group %s: %d units (%s); use @%s for ids' % (key, len(keep), ' '.join(str(i) for i in keep[:24]), key)]
+        if left:
+            lines.append('  left out (not a unit of yours, or not there): ' + ' '.join(left))
+        return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
+
+    def op_seen(self, who=None, max=40):
+        """The other players' units and buildings with their tiles: on In sight those your player sees now (units
+        in sight, buildings in sight now; the game's own tests, one job); on Engine all of them, each line your
+        player would not see marked [engine]. who: one player (default every other player still in the game)."""
+        import units
+        g = self._game()
+        me = self._me(g)
+        filtered = self._filtered()
+        rows = self.players(g) or []
+        if who is not None and not 1 <= int(who) <= 8:
+            raise ValueError('who: a player number, 1 to 8')
+        if who is not None and int(who) == me:
+            raise ValueError('seen lists the other players\' objects; "units" lists yours')
+        whos = [int(who)] if who is not None else [p['player'] for p in rows if p['player'] != me and not p['defeated']]
+        names = {p['player']: p.get('name') or p.get('nation') for p in rows}
+        objs = {}
+        for w in whos:
+            objs[w] = [dict(u, kind='unit') for u in self._units_of(g, w)] + \
+                [dict(b, kind='building') for b in self._buildings_of(g, w)]
+        seen, _x, err = sight.check(g, me, [(w, o['id']) for w in whos for o in objs[w]])
+        lines, data = [], {}
+        for w in whos:
+            for o in objs[w]:
+                o['seen'] = bool(seen.get((w, o['id'])))
+            shown = [o for o in objs[w] if o['seen']]
+            hidden = [o for o in objs[w] if not o['seen']]
+            data[w] = shown if filtered else objs[w]
+            su = [o for o in shown if o['kind'] == 'unit']
+            sb = [o for o in shown if o['kind'] == 'building']
+            lines.append('player %d%s: %s' % (w, ' (%s)' % names[w] if names.get(w) else '',
+                                             '%d unit%s and %d building%s seen now' % (
+                                                 len(su), '' if len(su) == 1 else 's', len(sb),
+                                                 '' if len(sb) == 1 else 's') if shown else 'nothing seen now'))
+            lines += units.group_lines(su, int(max)) + units.building_lines(sb, int(max))
+            if not filtered and hidden:
+                hu = [o for o in hidden if o['kind'] == 'unit']
+                hb = [o for o in hidden if o['kind'] == 'building']
+                lines.append(sight.ENGINE + 'player %d, not seen now: %d unit%s and %d building%s' % (
+                    w, len(hu), '' if len(hu) == 1 else 's', len(hb), '' if len(hb) == 1 else 's'))
+                lines += [sight.ENGINE + ln for ln in units.group_lines(hu, int(max)) +
+                          units.building_lines(hb, int(max))]
+        if not whos:
+            lines.append('no other players in the match')
+        if err:
+            lines.append(sight.unreadable_line(err, filtered))
+        return {'objects': data, 'me': me, 'lines': lines}
+
+    # -- one map tile in text (tiles.py) ------------------------------------------------------------
+    def build_type_index(self, g, name):
+        """A building type's index (0x19E..0x21E) from its shown or internal name, or a number."""
+        import tiles
+        s = str(name).strip()
+        if re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)', s):
+            i = int(s, 0)
+            if not tiles.BUILD_FIRST <= i <= tiles.BUILD_LAST:
+                raise ValueError('type %s is not a building type (0x%X..0x%X)' % (s, tiles.BUILD_FIRST, tiles.BUILD_LAST))
+            return i
+        rows = []
+        for i in range(tiles.BUILD_FIRST, tiles.BUILD_LAST + 1):
+            names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
+            rows.append((i, names))
+        want = s.lower()
+        exact = [i for i, ns in rows if any(n.lower() == want for n in ns)]
+        if exact:
+            return exact[0]
+        part = [(i, ns) for i, ns in rows if any(want in n.lower() for n in ns)]
+        if len(part) == 1:
+            return part[0][0]
+        if not part:
+            raise ValueError('no building type named %r' % s)
+        raise ValueError('%r names %d building types: %s' % (s, len(part), ', '.join(
+            sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    @staticmethod
+    def _tile_args(w, player):
+        """The tile job's arguments for world w (tiles.world_info) and player (from 1)."""
+        import tiles
+        return {'console_ref': tiles.CONSOLE_REF, 'terrain_ref': tiles.TERRAIN_REF, 'cursor_off': tiles.CURSOR_OFF,
+                'fn': tiles.FN, 'leaders_va': tiles.LEADERS_VA, 'leader_bytes': tiles.LEADER_BYTES,
+                'city_mark_off': tiles.LEAD_CITY_MARK, 'cities_va': tiles.CITIES_VA,
+                'buildtypes_ref': tiles.BUILDTYPES_REF, 'find_scratch': tiles.OBJECTS_VA + 0x1FC,
+                'tiles_x': w['tiles_x'], 'tiles_y': w['tiles_y'], 'who': player - 1}
+
+    def _site_world(self, g, me):
+        """(world, cities): tiles.world_info and every live city with its name, centre tile and radius (the tile
+        job's list, tiles.cities_info)."""
+        import tiles
+        from paths import string_text
+        r = tiles.Reader(g.read, g.base)
+        w = tiles.world_info(r)
+        if not w['wdata'] or not w['tmask'] or w['tiles_x'] <= 0:
+            raise RuntimeError('there is no map yet (no match is loaded)')
+        res = g.job('tile', dict(self._tile_args(w, me), tx=0, ty=0), 10000)
+        ctx = g.ctx()
+        return w, tiles.cities_info(r, res.get('cities'), lambda a: string_text(ctx, a, 60))
+
+    def _site_masks(self, g, w, box):
+        """mask_at(x, y) over the box; on In sight a tile the player has not explored counts as nothing (the trees
+        and mountains a ranking counts would tell what lies under the fog)."""
+        import tiles
+        masks = tiles.mask_box(tiles.Reader(g.read, g.base), w, *box)
+        if not self._filtered():
+            return masks
+        explored = self._explored_tiles(g, box)
+        return lambda x, y: masks(x, y) if (x, y) in explored else 0
+
+    def _explored_tiles(self, g, box):
+        """The tiles of the box your player has explored (one sight job), as a set."""
+        import tiles
+        w = tiles.world_info(tiles.Reader(g.read, g.base))
+        x0, y0 = max(0, box[0]), max(0, box[1])
+        x1, y1 = min(w['tiles_x'] - 1, box[2]), min(w['tiles_y'] - 1, box[3])
+        want = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        _seen, explored, _now, _err = sight.check_all(g, self._me(g), [], want,
+                                                      bounds=(w['tiles_x'], w['tiles_y']))
+        return {t for t in want if explored.get(t)}
+
+    @staticmethod
+    def _pick_city(own, city):
+        """Your city by its index (as tile and cities print it) or a part of its name; default your first city."""
+        if not own:
+            raise ValueError('you have no city')
+        own = sorted(own, key=lambda c: c['index'])
+        if city is None or str(city).strip() == '':
+            return own[0]
+        key = str(city).strip().lower()
+        for c in own:
+            if key.isdigit() and int(key) == c['index']:
+                return c
+        hits = [c for c in own if key in (c.get('name') or '').lower()]
+        if len(hits) == 1 or (hits and (hits[0].get('name') or '').lower() == key):
+            return hits[0]
+        raise ValueError('no city of yours %s %r (yours: %s)' % (
+            'matches' if hits else 'named', city, ', '.join('%d %s' % (c['index'], c.get('name') or '?') for c in own)))
+
+    def op_sites(self, type, city=None, x=None, y=None, max=5):
+        """Where a building of yours can stand near one of your cities (or near tile x, y): every tile in the city's
+        radius asked with the placement ghost's own check (BuildTypeData::blocked_site, one job), the free ones ranked:
+        camps and mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre.
+        On In sight unexplored tiles never pass (the check answers BLOCKED_UNSEEN for them)."""
+        import tiles
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        limit = int(max) if max else 5
+        if limit < 1:
+            raise ValueError('sites: max is 1 or more')
+        w, cities = self._site_world(g, me)
+        btype = self.build_type_index(g, type)
+        tname = self.type_name(g, btype) or str(type)
+        if x is not None and y is not None:
+            centre, radius = (int(x), int(y)), tiles.NEAR_RADIUS
+            where = 'near tile (%d, %d)' % centre
+            c = None
+        else:
+            c = self._pick_city([c for c in cities if c['who'] == me - 1], city)
+            centre, radius = (c['tx'], c['ty']), c['radius']
+            where = 'in %s (city %d, centre (%d, %d), radius %d)' % (c.get('name') or '?', c['index'], c['tx'],
+                                                                     c['ty'], radius)
+        cands = tiles.site_candidates(centre[0], centre[1], radius, (w['tiles_x'], w['tiles_y']))
+        res = g.job('sites', dict(self._tile_args(w, me), build=btype, tiles=[list(t) for t in cands]), 30000)
+        codes = res.get('codes') or []
+        free = [t for t, code in zip(cands, codes) if code == 0]
+        kind = tiles.site_kind(tname)
+        box = (centre[0] - radius - tiles.NEAR_COUNT, centre[1] - radius - tiles.NEAR_COUNT,
+               centre[0] + radius + tiles.NEAR_COUNT, centre[1] + radius + tiles.NEAR_COUNT)
+        ranked = tiles.rank_sites(free, kind, self._site_masks(g, w, box) if kind != 'centre' else (lambda i, j: 0),
+                                  centre)[:limit] if free else []
+        lines = ['%s %s: %d free spot(s) of %d tiles' % (tname, where, len(free), len(cands))]
+        if not ranked:
+            why = {}
+            for code in codes:
+                if code:
+                    why[tiles.blocked_name(code)] = why.get(tiles.blocked_name(code), 0) + 1
+            lines.append('  no room: ' + ', '.join('%s %d' % kv for kv in sorted(why.items(), key=lambda kv: -kv[1])[:4]))
+        word = {'forest': 'trees', 'mountain': 'mountain tiles'}.get(kind)
+        for s in ranked:
+            lines.append('  (%d, %d): %d from the centre%s' % (s['tile'] + (s['dist'],) + (
+                ', %d %s within %d' % (s['near'], word, tiles.NEAR_COUNT) if word else '',)))
+        if ranked:
+            lines.append('  build with: order build --type "%s" %d %d --ids CITIZENS%s' % (
+                tname, ranked[0]['tile'][0], ranked[0]['tile'][1],
+                ' (or order build --type "%s" --city %d --ids CITIZENS)' % (tname, c['index']) if c else ''))
+        return {'sites': [{'tile': list(s['tile']), 'dist': s['dist'], 'near': s['near']} for s in ranked],
+                'city': {k: c[k] for k in ('index', 'name', 'tx', 'ty', 'radius')} if c else None,
+                'free': len(free), 'tiles': len(cands), 'lines': lines}
+
+    def _city_buildings(self, g, me):
+        """Your buildings with their city (BuildData::city) and type index."""
+        return self._own_buildings(g, me)
+
+    def _citizen_ids(self, g, me):
+        """Your Citizens' ids (types 0x32..0x35, the Citizen line)."""
+        import events
+        return [u['id'] for u in self._units_of(g, me)
+                if events.CITIZEN_FIRST <= u.get('type_index', -1) <= events.CITIZEN_LAST]
+
+    def op_cities(self):
+        """Each of your cities: what stands in it, and what it can still have, one of each building: the types your
+        Citizens' build menu offers now (the game's own menu, pages build and military) that the city has none of,
+        each with the nearest free spot to its centre (the placement check), or no room. Wonders and buildings not
+        available yet are listed apart. Build one with order build --type X --city N."""
+        import cityplan
+        import tiles
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        citizens = self._citizen_ids(g, me)
+        if not citizens:
+            raise ValueError('cities: you have no Citizen, so the build menu cannot be read')
+        groups = [{'ids': citizens[:1], 'buildings': False}]
+        menu = {}
+        for page in (0, 1, cityplan.WONDER_PAGE):
+            res = self._options_job(g, me, groups, 1, page)
+            menu[page] = ((res.get('groups') or [{}])[0]).get('entries') or []
+        offer = cityplan.offered(menu, lambda t: self._button_name(g, t))
+        w, cities = self._site_world(g, me)
+        own = sorted([c for c in cities if c['who'] == me - 1], key=lambda c: c['index'])
+        blds = self._city_buildings(g, me)
+        lines, data = [], []
+        for c in own:
+            plan = cityplan.city_plan(c, blds, offer)
+            first = {}
+            cands = tiles.site_candidates(c['tx'], c['ty'], c['radius'], (w['tiles_x'], w['tiles_y']))
+            # camps, mills, mines, smelters: ranked as sites ranks them (the trees or mountains near), else the
+            # nearest free tile to the centre (one job for all of them)
+            ranked = [m for m in plan['missing'] if tiles.site_kind(m['name']) != 'centre']
+            plain = [m for m in plan['missing'] if m not in ranked]
+            if plain:
+                res = g.job('sites', dict(self._tile_args(w, me), builds=[m['type'] for m in plain],
+                                          first_only=True, tiles=[list(t) for t in cands]), 30000)
+                first = res.get('first') or {}
+            for m in ranked:
+                res = g.job('sites', dict(self._tile_args(w, me), build=m['type'], tiles=[list(t) for t in cands]),
+                            30000)
+                free = [t for t, code in zip(cands, res.get('codes') or []) if code == 0]
+                if free:
+                    r = c['radius'] + tiles.NEAR_COUNT
+                    masks = self._site_masks(g, w, (c['tx'] - r, c['ty'] - r, c['tx'] + r, c['ty'] + r))
+                    best = tiles.rank_sites(free, tiles.site_kind(m['name']), masks, (c['tx'], c['ty']))[0]
+                    first[str(m['type'])] = list(best['tile'])
+            missing = [dict(m, spot=list(first[str(m['type'])]) if first.get(str(m['type'])) else None)
+                       for m in plan['missing']]
+            lines.append('%s (city %d) at (%d, %d), radius %d' % (c.get('name') or '?', c['index'], c['tx'], c['ty'],
+                                                                  c['radius']))
+            lines.append('  has: ' + (cityplan.has_text(plan['has']) or 'nothing'))
+            if missing:
+                lines.append('  missing (build with order build --type X --city %d --ids CITIZENS):' % c['index'])
+                for m in missing:
+                    lines.append('    %s' % ('%s at (%d, %d)' % ((m['name'],) + tuple(m['spot'])) if m['spot'] else
+                                             '%s: no room' % m['name']))
+            else:
+                lines.append('  missing: nothing it can have now')
+            if plan['not_yet']:
+                lines.append('  not yet: ' + ', '.join(plan['not_yet']))
+            data.append({'index': c['index'], 'name': c.get('name'), 'tile': [c['tx'], c['ty']],
+                         'radius': c['radius'], 'has': plan['has'], 'missing': missing, 'not_yet': plan['not_yet']})
+        can, later = cityplan.wonders(offer)
+        if can:
+            lines.append('Wonders you can build: ' + ', '.join(can))
+        if not own:
+            lines.append('you have no city')
+        return {'cities': data, 'wonders': can, 'wonders_later': later, 'lines': lines}
+
+    def _placement(self, g, btype, x, y, player):
+        """(code, BlockIndex name) of building type btype at tile (x, y) for player (from 1): the placement ghost's
+        own check (BuildTypeData::blocked_site, through the tile job). 0 = it can stand there."""
+        import tiles
+        w = tiles.world_info(tiles.Reader(g.read, g.base))
+        args = dict(self._tile_args(w, player), tx=int(x), ty=int(y), build=int(btype))
+        res = g.job('tile', args, 10000)
+        code = res.get('blocked')
+        if code is None:
+            raise RuntimeError('the placement check gave no answer')
+        return code, tiles.blocked_name(code)
+
+    def op_tile(self, x=None, y=None, px=None, py=None, build=None, who=None):
+        """What is on one map tile, from the game's own grids: terrain (land class, water), the territory owner,
+        the city it belongs to, the objects covering it, free or not, and with build= whether that building could
+        be placed there for who (default you) and the game's reason when not (BuildTypeData::blocked_site, the
+        placement ghost's check). The tile: x, y in tiles; or px, py in game client pixels through the game's
+        own mouse picking; default the virtual cursor. On In sight only what the player could know: an unexplored
+        tile says so and nothing else; others' objects only in sight now (sight.py); the build check for your
+        own player only. On Engine the whole tile, the lines In sight would hide marked [engine]."""
+        import tiles
+        from paths import string_text
+        g = self._game()
+        ctx = g.ctx()
+        if (x is None) != (y is None) or (px is None) != (py is None):
+            raise ValueError('give both x and y (tiles) or both px and py (pixels)')
+        r = tiles.Reader(g.read, g.base)
+        w = tiles.world_info(r)
+        if not w['wdata'] or not w['tmask'] or w['tiles_x'] <= 0:
+            raise RuntimeError('there is no map yet (no match is loaded)')
+        me = self._me(g)
+        player = int(who) if who is not None else me
+        filtered = self._filtered()
+        if filtered and player != me:
+            # the placement check for another seat tells what that seat has explored (BLOCKED_UNSEEN)
+            raise ValueError('on In sight a build check is for your own player only (leave out who)')
+        args = self._tile_args(w, player)
+        if x is not None:
+            args.update(tx=int(x), ty=int(y))
+            source = None
+        elif px is not None:
+            args.update(px=int(px), py=int(py))
+            source = 'under pixel (%d, %d)' % (int(px), int(py))
+        else:
+            args['cursor'] = True
+            source = 'under the virtual cursor'
+        btype = None
+        if build is not None:
+            btype = self.build_type_index(g, build)
+            args['build'] = btype
+        res = g.job('tile', args, 10000)
+        if x is not None:
+            tx, ty = int(x), int(y)
+        else:
+            tx, ty = tiles.tile_of(res['wx']), tiles.tile_of(res['wy'])
+            if res.get('from_game_cursor'):
+                source = "under the game's own cursor (its last mouse move; no virtual cursor in this run)"
+            elif source == 'under the virtual cursor':
+                source = 'under the virtual cursor (%d, %d)' % (res['px'], res['py'])
+        names = {}
+        for p in (self.players(g) or []):
+            names[p['player']] = p.get('name') or p.get('nation')
+        cache = {}
+
+        def type_name(ptype):
+            if ptype not in cache:
+                try:
+                    cache[ptype] = (string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME)
+                                    or '?')
+                except Exception:
+                    cache[ptype] = '?'
+            return cache[ptype]
+        info = tiles.read_tile(r, tx, ty, type_name, lambda a: string_text(ctx, a, 60), res.get('cities'))
+        placement = None
+        if btype is not None:
+            placement = {'type': self.type_name(g, btype) or 'type 0x%X' % btype, 'type_index': btype,
+                         'who': player - 1, 'code': res['blocked'], 'reason': tiles.blocked_name(res['blocked'])}
+            info['placement'] = placement
+        if res.get('px') is not None:
+            info['world'] = [res['wx'], res['wy']]
+            info['pixel'] = [res['px'], res['py']]
+        if res.get('game_cursor'):
+            info['game_cursor'] = res['game_cursor']
+        cursor = []
+        if info.get('game_cursor') and info.get('pixel'):
+            cursor.append("the game's own cursor tile (its last mouse move): (%d, %d)" % tuple(info['game_cursor']))
+        # what the player could know of it (one sight job): the tile explored, others' objects seen, the city
+        # centres and the goods' tiles explored
+        mine = me - 1
+        others = [(o['who'] + 1, o['id']) for o in info['objects'] if o['kind'] != 'goods' and o['who'] != mine]
+        want = [(tx, ty)] + [(c['tx'], c['ty']) for c in (info['city'], info['nearest_city']) if c] + \
+            [(int(o['x']), int(o['y'])) for o in info['objects'] if o['kind'] == 'goods']
+        seen, explored, now, err = sight.check_all(g, me, others, want, bounds=tuple(info['map_tiles']))
+        view = tiles.insight_view(info, mine, lambda o: seen.get((o['who'] + 1, o['id']), False),
+                                  lambda t: explored.get(tuple(t), False), lambda t: now.get(tuple(t), False))
+        if view is None:
+            head = 'tile (%d, %d)%s' % (tx, ty, ' ' + source if source else '')
+            shown = [head + (': unexplored' if not err else
+                             ': not shown, the sight could not be read (%s)' % err)]
+        else:
+            shown = tiles.lines_for(view, names, view.get('placement'), source) + cursor
+        if filtered:
+            if view is None:
+                return {'tile': [tx, ty], 'explored': False, 'lines': shown}
+            return dict(view, explored=True, lines=shown)
+        lines = sight.mark(tiles.lines_for(info, names, placement, source) + cursor, shown)
+        if err:
+            lines.append('(the sight could not be read (%s): every line is marked)' % err)
+        return dict(info, explored=view is not None, lines=lines)
+
+    def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False):
+        """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
+        order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
+        (default every military unit of yours; who = your own seat is the same). who (another seat's units) and
+        explore have no player command: they
+        go through the game's script functions (unit_*_order), only on Play-by-Wire (on In sight your own units
+        only) and in single player, and mark the run altered."""
+        import units
+        o = str(order).lower()
+        if o not in units.ORDERS:
+            raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        if who is not None:
+            try:
+                seat = int(who)
+            except (ValueError, TypeError):
+                raise ValueError('who is a player number, not %r' % (who,))
+            try:
+                mine = self._me(self._game())
+            except Exception:
+                mine = None         # your player unknown: the script path decides (and refuses on In sight)
+            if seat == mine:
+                who = None          # your own seat: the player commands (the run not altered), as without who
+        if who is None and o != 'explore':
+            verb = {'move': 'move', 'attack-to': 'attack', 'patrol': 'patrol'}[o]
+            if not ids or type or idle:
+                import orders
+                g = self._game()
+                me = self._me(g)
+                pool = self._units_of(g, me)
+                if ids:
+                    rs = orders.refs(self._expand_ids(g, ids), me)
+                    foreign = ['%d:%d' % r for r in rs if r[0] != me]
+                    if foreign:
+                        raise ValueError('not your unit: %s (army orders only your own units)' % ', '.join(foreign))
+                    want = {oid for _w, oid in rs}
+                    pool = [u for u in pool if u['id'] in want]
+                elif not type:
+                    pool = [u for u in pool if u['military']]
+                if type:
+                    key = str(type).strip().lower()
+                    pool = [u for u in pool if key in str(u.get('type', '')).lower()]
+                if idle:
+                    flags = self._idle_flags(g, me, [u['id'] for u in pool])
+                    pool = [u for u in pool if flags.get(u['id'])]
+                ids = [u['id'] for u in pool]
+                if not ids:
+                    if type or idle:
+                        raise RuntimeError('no units of yours match%s%s' % (' type %r' % type if type else '',
+                                                                           ' and idle' if idle else ''))
+                    raise RuntimeError('player %d has no military units to order' % me)
+            return self.op_order(verb, ids=ids, x=x, y=y)
+        return self._army_script(o, x, y, ids, who)
+
+    def _army_script(self, order, x, y, ids=None, who=None):
+        """army through the script functions (unit_move_order & co.): another seat's units, or explore."""
+        import units
+        fn = units.ORDERS[order]
+        g = self._game()
+        if g.rpc.status().get('mp'):
+            raise RuntimeError('refused: this is a multiplayer game (script orders run on this machine only)')
         me = self._me(g) if who is None else int(who)
+        if self._limited():
+            # In sight: script orders for your own units only (they act, so the tiles need not be explored)
+            import sightlimits
+            mine = self._limit_me(g, 'army')
+            if me != mine:
+                raise RuntimeError(sightlimits.refusal('army', "ordering another seat's units is refused; your "
+                                                       'player is %d' % mine))
         if ids:
             pick = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
         else:
@@ -1020,26 +1774,493 @@ class PlayOps:
         if not pick:
             raise RuntimeError('player %d has no military units to order' % me)
         done, failed = 0, []
-        for uid in pick:
-            try:
-                self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
-                done += 1
-            except Exception as e:
-                failed.append('%d (%s)' % (uid, e))
-        lines = ['%s to tile (%d, %d): %d unit(s) ordered%s' % (order, int(x), int(y), done,
-                                                               '; failed: ' + ', '.join(failed[:5]) if failed else '')]
-        if done and getattr(self, '_follow_auto', True):
-            # what was just sent is where the action is: the camera follows these units (camera --follow off)
+        self._tl.orders_checked = True          # each call is fn(your player, a unit id, x, y): yours by its player
+        try:
+            for uid in pick:
+                try:
+                    self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
+                    done += 1
+                except Exception as e:
+                    failed.append('%d (%s)' % (uid, e))
+        finally:
+            self._tl.orders_checked = False
+        lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
+            order, int(x), int(y), done, '; failed: ' + ', '.join(failed[:5]) if failed else '')]
+        if done and order != 'explore' and getattr(self, '_follow_auto', True):
+            # what was just sent is where the action is: the camera follows these units (camera --follow off); not
+            # a scout sent exploring, which the person does not want followed around the map
             self._set_follow(me, pick)
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
         return {'ordered': done, 'failed': failed, 'lines': lines}
+
+    # -- orders: the game's own player commands (orders.py, agent.js section Orders) ------------------------------
+    def _order_world(self, g, me, insight):
+        import orders
+        return orders.GameWorld(self, g, me, insight)
+
+    def _type_count(self, g):
+        """How many types the game has (types+0x08, the count of the TypeIndex list); 0 when unreadable."""
+        import orders
+        try:
+            return struct.unpack('<i', g.read(orders.TYPES_REF - 0xC - 0x400000 + g.base, 4))[0]
+        except Exception:
+            return 0
+
+    def order_type_index(self, g, name, kind):
+        """A unit, building or tech type's index from its shown or internal name, or a number (TypeIndex)."""
+        import orders
+        ranges = {'unit': (orders.UNIT_FIRST, orders.UNIT_LAST), 'building': (orders.BUILD_FIRST, orders.BUILD_LAST)}
+        s = str(name).strip()
+        if kind == 'tech':
+            count = self._type_count(g)
+            lo, hi = orders.BUILD_LAST + 1, max(orders.BUILD_LAST + 1, min(count, 2000) - 1)
+        else:
+            lo, hi = ranges[kind]
+        if re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)', s):
+            i = int(s, 0)
+            if not lo <= i <= hi:
+                raise ValueError('type %s is not a %s type (0x%X..0x%X)' % (s, kind, lo, hi))
+            return i
+        want = s.lower()
+        exact, part = [], []
+        for i in range(lo, hi + 1):
+            names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
+            if any(n.lower() == want for n in names):
+                exact.append(i)
+            elif any(want in n.lower() for n in names):
+                part.append((i, names))
+        if exact:
+            return exact[0]
+        if len(part) == 1:
+            return part[0][0]
+        if not part:
+            raise ValueError('no %s type named %r' % (kind, s))
+        raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
+            sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def _order_reads(self, g, me, jobs, before=None):
+        """What the engine did with the orders, by pure reads (no game function): for units the order list
+        (UnitData +0xC8 OrderList: +0xD8 length, +0xDC head_node; the node's +0x8 UnitOrder *, its class by its
+        vtable); for buildings the queue count (BuildData::queued, +0x82). before: {id: queued} read before."""
+        import units
+        from common import to_live, to_va
+        leader = me - 1
+        try:
+            objs = struct.unpack('<I', g.read(to_live(units.OBJECTS_REF, g.base), 4))[0]
+            arr = struct.unpack('<I', g.read(objs + 0x14 + 0x1C * leader, 4))[0]
+        except Exception:
+            return []
+        out = []
+        for job in jobs:
+            ids = job.get('sent') or ([job['object']] if job.get('object') is not None else job['ids'])
+            for oid in ids:
+                try:
+                    p = struct.unpack('<I', g.read(arr + 4 * oid, 4))[0]
+                    if job['kind'] == 'building':
+                        q = g.read(p + 0x82, 1)[0] if p else None
+                        out.append({'id': oid, 'queued_before': (before or {}).get(oid), 'queued': q})
+                        continue
+                    n, head = struct.unpack('<iI', g.read(p + 0xD8, 8))
+                    first = order = None
+                    if n > 0 and head:
+                        order = struct.unpack('<I', g.read(head + 8, 4))[0]
+                        vt = struct.unpack('<I', g.read(order, 4))[0] if order else 0
+                        first = self.sym.vtable_class(to_va(vt, g.base)) if vt else None
+                    rec = {'id': oid, 'orders': max(n, 0), 'first': first, 'ptr': order}
+                    if before is not None and job['kind'] == 'unit':
+                        rec['was'] = before.get(oid)        # the same read before the command (took_order)
+                    out.append(rec)
+                except Exception:
+                    continue
+        return out
+
+    def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
+                 queue=False, siege=False, button=None, on=False, off=False, city=None):
+        """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
+        game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
+        prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
+        type: a unit, building or tech name. Refused in one line, before anything is sent, when a player could not
+        give it. Online it waits for the turn the command lands in. The run is not marked altered."""
+        import orders
+        g = self._game()
+        st = g.rpc.status()
+        if not st.get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        ids = self._expand_ids(g, ids)
+        insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
+        world = self._order_world(g, me, insight)
+        args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
+                'slot': slot, 'queue': queue, 'siege': siege}
+        pre, stock0 = [], None
+        if str(verb or '').strip().lower() == 'build' and city is not None and x is None and y is None:
+            spot = self.op_sites(type, city=city, max=1)
+            if not spot['sites']:
+                raise ValueError('build %s: %s' % (type, '; '.join(spot['lines'])))
+            args['x'], args['y'] = spot['sites'][0]['tile']
+            pre.append('site (%d, %d) from sites (%s)' % (args['x'], args['y'], spot['lines'][0]))
+        if str(verb or '').strip().lower() == 'use':
+            jobs, pre = self._plan_use(g, me, args, world, button, on, off)
+            if not jobs:
+                return {'sent': [], 'commands': 0, 'verb': 'use', 'lines': pre}
+            stock0 = self._stock(g, me) if jobs[0]['verb'] in ('buy', 'sell') else None
+        else:
+            jobs = orders.plan(verb, me, args, world)
+        t0 = time.time()
+        before = {}
+        if jobs[0]['kind'] == 'building' and jobs[0]['verb'] in ('train', 'research', 'unqueue'):
+            before = {r['id']: r['queued'] for r in self._order_reads(g, me, jobs)}
+        elif jobs[0]['kind'] == 'unit' and jobs[0]['verb'] not in orders.NOT_READ_BACK:
+            # each unit's order list before: after the turn, a unit still on the same first order did not take it
+            # (a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before)
+            before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
+                      for r in self._order_reads(g, me, jobs)}
+        tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
+        lines, results = list(pre), []
+        for job in jobs:
+            end = time.time() + orders.RETRY_S
+            while True:
+                res = g.job(orders.JOB, orders.job_args(job, me - 1, st.get('mp')), orders.JOB_MS)
+                if res.get('refused') != 'package_full' or time.time() >= end:
+                    break
+                time.sleep(0.03)                # the package empties at the turn: the next pass solo
+            job['sent'] = res.get('sent') or []
+            if not res.get('accepted'):
+                full = [c['target'] for c in job['checks'] if c['check'] == 'full']
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, full[0] if full else job['object'],
+                                     res)
+                if job.get('independent'):          # order use on several buildings: each on its own
+                    lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids']), why))
+                    continue
+                if not results:
+                    raise RuntimeError(why)
+                lines.append('%s (the rest was sent: %d of %d commands)' % (why, len(results), len(jobs)))
+                break
+            results.append((job, res))
+            lines.append(orders.sent_line(job, res, tname))
+        if not results:
+            raise RuntimeError('; '.join(lines[len(pre):]) or 'nothing was sent')
+        g.info['played'] = True        # run.json: this run received player commands (not "altered")
+        frame = results[0][1].get('frame')
+        wait = None
+        if st.get('mp'):
+            wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)
+        else:
+            self._settle(g)            # solo: the package runs in this pass's CommandManager::process_turn
+        outcome = orders.outcome_line(jobs[0]['verb'], self._order_reads(g, me, [j for j, _r in results], before))
+        if ': nothing' in outcome:
+            # the package's verdict, so a live failure tells "sent and dropped by the game" from "never sent"
+            outcome += ' [package: %s]' % ', '.join('%s, grew %s bytes' % (
+                'accepted' if r.get('accepted') else r.get('refused'), r.get('grew')) for _j, r in results)
+        if jobs[0]['verb'] in ('buy', 'sell'):
+            outcome = 'the engine: ' + orders.stock_change(stock0, self._stock(g, me))
+        elif jobs[0]['verb'] == 'endless':
+            now = self._endless_states(g, me, [i for j, _r in results for i in j['ids']])
+            outcome = 'the engine: endless queue now %s' % ', '.join(
+                '#%d %s' % (i, 'on' if v else 'off' if v is not None else '?') for i, v in now.items())
+        lines.append(outcome)
+        if jobs[0]['verb'] == 'train':
+            cap = self._cap_line(g, me)
+            if cap:
+                lines.append(cap)
+        if st.get('paused'):
+            lines.append('  (the game is paused: the command ran; the units act after resume)')
+        if wait:
+            lines.append('  order wait: the match did not move in %.1f s (waiting on another player?)' % (
+                wait['ms'] / 1000.0) if wait['stalled'] else
+                '  order wait: ran %d of %d frames (two turns) in %d ms' % (wait['ran'], wait['frames'], wait['ms']))
+        sent = [i for _j, r in results for i in (r.get('sent') or [])]
+        # grew: bytes each command added to the package (group 3 + 2n, or 3 for a repeat, + the command): the live
+        # check of the layout (docs/research/orders.md, Live probes)
+        result = {'sent': sent, 'frame': frame, 'commands': len(results), 'verb': jobs[0]['verb'],
+                  'grew': [r.get('grew') for _j, r in results]}
+        if wait:
+            result['order_wait'] = wait
+        self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
+        return dict(result, lines=lines)
+
+    def _plan_use(self, g, me, args, world, button, on, off):
+        """order use: the buttons `options` reads now for these ids, the one the name matches, and the jobs that press
+        it (orders.plan_use). -> (jobs, lines said before sending). Several buildings: one job each (a refusal for one
+        does not stop the others); a Market trade once for the player; the endless queue only where it differs."""
+        import orders
+        text = buttons.norm(button or '')
+        if not text:
+            raise ValueError('order use: name the button, as options prints it (order use IDS "<name>")')
+        if on and off:
+            raise ValueError('order use: --on or --off, not both')
+        groups = self._option_groups(g, me, args.get('ids'))
+        res = self._options_job(g, me, groups)
+        jobs, pre = [], []
+        if text in ('endless', 'endless queue', 'infinite', 'infinite queue'):
+            if not (on or off):
+                raise ValueError('order use endless: say --on or --off (the command toggles, so the state is asked '
+                                 'first)')
+            want = bool(on)
+            for grp in res.get('groups') or []:
+                bid = grp['ids'][0]
+                if not groups[0]['buildings'] or grp.get('endless') is None:
+                    pre.append('#%d: no endless queue (it queues nothing)' % bid)
+                elif grp['endless'] == want:
+                    pre.append('#%d: endless queue already %s' % (bid, 'on' if want else 'off'))
+                elif want and not grp.get('queued'):
+                    # BuildData::can_infinite: a training building with a unit in its queue (docs/research/buttons.md)
+                    pre.append('#%d: the endless queue needs a unit in its queue: train one first, then turn it on'
+                               % bid)
+                else:
+                    for j in orders.plan_endless(me, dict(args, ids=str(bid)), world, want):
+                        jobs.append(dict(j, independent=True))
+            if not jobs and len(groups) == 1 and 'needs a unit' in pre[-1]:
+                raise ValueError(pre[-1])
+            return jobs, pre
+        market_done = False
+        found = []
+        for grp in res.get('groups') or []:
+            named = self._named_buttons(g, grp.get('entries') or [])
+            e, cands = buttons.match(text, named)
+            if e is None:
+                ids = ' '.join(str(i) for i in grp['ids'][:12])
+                if len(groups) == 1:
+                    raise ValueError('order use: no button %r on %s; %s: %s' % (
+                        button, ids, 'did you mean' if cands else 'its buttons', '; '.join(cands[:12]) or 'none'))
+                pre.append('#%s: no button %r (%s)' % (ids, button, '; '.join(cands[:6]) or 'no buttons'))
+                continue
+            found.append(e)
+            if e['code'] in buttons.BUY_CODES | buttons.SELL_CODES:
+                if market_done:
+                    continue
+                market_done = True
+            gargs = dict(args, ids=' '.join(str(i) for i in grp['ids']))
+            try:
+                for j in orders.plan_use(e, me, gargs, world):
+                    jobs.append(dict(j, independent=len(groups) > 1))
+            except ValueError as ex:
+                if len(groups) == 1:
+                    raise
+                pre.append('#%s: %s' % (grp['ids'][0], ex))
+        if not jobs and not found:
+            raise ValueError('order use: no button %r on any of them' % button)
+        if not jobs:
+            raise ValueError('; '.join(pre))
+        return jobs, pre
+
+    def _stock(self, g, me):
+        """Your treasury: the leader's +0x6EB8 words xor 0x8221 (as can_pay_cost reads them), or None."""
+        from orders import LEADERS_VA, LEADER_BYTES, STOCK_OFF, STOCK_KEY
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            ptr = struct.unpack('<I', g.read(live(LEADERS_VA + (me - 1) * LEADER_BYTES) + STOCK_OFF, 4))[0]
+            return [struct.unpack('<i', g.read(ptr + 4 * r, 4))[0] ^ STOCK_KEY for r in range(6)]
+        except Exception:
+            return None
+
+    def _endless_states(self, g, me, ids):
+        """{building id: True/False/None}: WallData::build_masks (+0x60) & INFINITE, read from the object table."""
+        import units
+        from common import to_live
+        out = {}
+        try:
+            objs = struct.unpack('<I', g.read(to_live(units.OBJECTS_REF, g.base), 4))[0]
+            arr = struct.unpack('<I', g.read(objs + 0x14 + 0x1C * (me - 1), 4))[0]
+        except Exception:
+            return {i: None for i in ids}
+        for i in ids:
+            try:
+                p = struct.unpack('<I', g.read(arr + 4 * i, 4))[0]
+                out[i] = bool(struct.unpack('<H', g.read(p + 0x60, 2))[0] & 0x40) if p else None
+            except Exception:
+                out[i] = None
+        return out
+
+    def _cap_line(self, g, me):
+        """After a train order: at the population cap the queue takes the order and trains nothing (Atlas players.html
+        #pop-warnings), so say it. The game's limit: pop_limits (an Array at 0x00E80030 - 0x10, 0x58-byte entries,
+        +0x3C the number) at GameInfo::pop_limit (game+0x31), as Build::do_queue reads it."""
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            raw = g.read(live(LEADERS_VA + (me - 1) * LEADER_BYTES) + LEAD_POP_CAP, LEAD_POP + 4 - LEAD_POP_CAP)
+            cap = struct.unpack_from('<i', raw, 0)[0]
+            pop = struct.unpack_from('<i', raw, LEAD_POP - LEAD_POP_CAP)[0]
+        except Exception:
+            return None
+        game_max = None
+        try:
+            idx = g.read(live(g.sym.addr('?game@@3VGame@@A')) + POP_LIMIT_INDEX, 1)[0]
+            arr = struct.unpack('<I', g.read(live(POP_LIMITS_DATA), 4))[0]
+            game_max = struct.unpack('<i', g.read(arr + idx * POP_LIMIT_BYTES + POP_LIMIT_VALUE, 4))[0]
+        except Exception:
+            pass
+        return cap_line(pop, cap, game_max)
+
+    # -- what your buildings can queue now (the 'can' job, agent.js section Orders) -----------------------------------
+    def _queue_name(self, g, t, kind):
+        """t's name as order --type takes it back to the same index: the shown name, else the internal one, else
+        the index."""
+        for shown in (True, False):
+            n = self.type_name(g, t, shown=shown)
+            if not n:
+                continue
+            try:
+                if self.order_type_index(g, n, kind) == t:
+                    return n
+            except ValueError:
+                pass
+        return '0x%X' % t
+
+    def _option_groups(self, g, me, ids):
+        """ids -> the job's groups: each building alone, all units as one group (as the panel takes a selection).
+        Your own objects only: any other id gets orders.HIDDEN's words. Units and buildings together are refused."""
+        import orders
+        rs = orders.refs(ids, me)
+        if not rs:
+            raise ValueError('name your units or buildings by id (units lists them)')
+        for who, oid in rs:
+            if who != me:
+                raise ValueError(orders.HIDDEN % ('%d:%d' % (who, oid)))
+        blds = [oid for _w, oid in rs if oid >= orders.FIRST_BUILDING_ID]
+        unts = [oid for _w, oid in rs if oid < orders.FIRST_BUILDING_ID]
+        if blds and unts:
+            raise ValueError('name units or buildings, not both (a building\'s buttons are its own)')
+        if blds:
+            return [{'ids': [b], 'buildings': True} for b in blds]
+        return [{'ids': unts[:orders.GROUP_MAX], 'buildings': False}]
+
+    def _options_job(self, g, me, groups, mode=0, mode_data=0):
+        import orders
+        args = {'who': me - 1, 'groups': groups, 'mode': mode, 'mode_data': mode_data,
+                'console_ref': buttons.CONSOLE_REF, 'sel_ref': buttons.SELECT_LIST_REF, 'sel_bytes': buttons.SELECT_BYTES,
+                'options_ref': buttons.OPTIONS_REF, 'make_fn': buttons.SELECT_MAKE_OPTIONS,
+                'objects_va': orders.OBJECTS_VA, 'unit_mark_va': orders.UNIT_MARK_VA,
+                'building_first': orders.FIRST_BUILDING_ID, 'captain_fns': list(orders.CAPTAIN_FNS),
+                'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
+                'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
+                'cost_fns': list(orders.COST_FNS), 'tech_first': orders.BUILD_LAST + 1,
+                'options_bytes': buttons.OPTIONS_BYTES, 'option_bytes': buttons.OPTION_BYTES,
+                'option_room': buttons.OPTION_ROOM, 'buy_last': max(buttons.BUY_CODES),
+                'queue_codes': sorted(buttons.QUEUE_CODES), 'spell_code': buttons.SPELL,
+                'market_codes': sorted(buttons.BUY_CODES | buttons.SELL_CODES),
+                'craft_first': buttons.CRAFT_FIRST, 'craft_last': buttons.CRAFT_LAST, 'spelltypes_ref': buttons.SPELLTYPES_REF,
+                'fn': {k: orders.FN[k] for k in ('researching', 'type_avail', 'can_queue')} | {
+                    'spellcaster': buttons.GET_SPELLCASTER, 'valid_spellcaster': buttons.GET_VALID_SPELLCASTER,
+                    'market_prices': buttons.CALC_MARKET_PRICES}}
+        return g.job('options', args, 15000)
+
+    def _button_name(self, g, t):
+        """A type's name as order train / research / build --type takes it back (units, buildings, techs)."""
+        import orders
+        if orders.UNIT_FIRST <= t <= orders.UNIT_LAST:
+            kind = 'unit'
+        elif orders.BUILD_FIRST <= t <= orders.BUILD_LAST:
+            kind = 'building'
+        else:
+            kind = 'tech'
+        n = self._queue_name(g, t, kind)
+        return None if n.startswith('0x') else n
+
+    def _named_buttons(self, g, entries):
+        return buttons.name_entries(entries, self.option_names(), lambda t: self._button_name(g, t))
+
+    def op_options(self, ids, page=None):
+        """The buttons the game shows for your objects, as if you had selected them, without touching your
+        selection or panel: one building at a time (several ids: each on its own), or units as one group. Each
+        button by the name `order use` takes, with yes and its cost, or why not. page: main (default), or a
+        Citizen's build menu: build, military, wonders."""
+        import orders
+        g = self._game()
+        if not g.rpc.status().get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        mode, mode_data = buttons.page_mode(page)
+        groups = self._option_groups(g, me, self._expand_ids(g, ids))
+        res = self._options_job(g, me, groups, mode, mode_data)
+        own = {b['id']: b for b in self._own_buildings(g, me)} if groups[0]['buildings'] else {}
+        lines, data = [], []
+        if res.get('restored') is False:
+            lines.append('WARNING: your selection or panel may not be as it was (the restore did not match); '
+                         'select again if it looks wrong')
+        for grp in res.get('groups') or []:
+            named = self._named_buttons(g, grp.get('entries') or [])
+            for oid, why in grp.get('dropped') or []:
+                lines.append('#%d: %s' % (oid, orders.HIDDEN % oid if why in ('gone', 'no such unit') else why))
+            if not grp.get('ids') or not [i for i in grp['ids'] if i not in dict(grp.get('dropped') or [])]:
+                continue
+            if grp['ids'][0] >= orders.FIRST_BUILDING_ID:
+                b = own.get(grp['ids'][0], {})
+                head = '%s #%d' % (b.get('type', 'building'), grp['ids'][0])
+                if b:
+                    head += ' at (%d, %d)' % (b.get('x', 0), b.get('y', 0))
+                if grp.get('queue_max'):
+                    head += ', queue %s/%s' % (grp.get('queued', b.get('queued', '?')), grp['queue_max'])
+            else:
+                head = '%d unit(s) %s' % (len(grp['ids']), ' '.join(str(i) for i in grp['ids'][:12]))
+            lines.append('%s: %d button(s)%s' % (head, len(named), '' if named else ' (none)'))
+            idtext = ' '.join(str(i) for i in grp['ids'][:12])
+            for e in named:
+                lines.append('  ' + buttons.line(e).replace(' ID ', ' %s ' % idtext))
+            if grp.get('endless') is not None:
+                lines.append('  ' + buttons.endless_line(grp['endless']).replace('ID', str(grp['ids'][0])))
+            if named:
+                lines.append('  press one with: order use %s "<name>"' % ' '.join(str(i) for i in grp['ids'][:12]))
+            data.append({'ids': grp['ids'], 'endless': grp.get('endless'), 'queue_max': grp.get('queue_max'),
+                         'buttons': [{k: e.get(k) for k in ('name', 'label', 'code', 'type', 'disabled', 'gx', 'gy')}
+                                     | {'ok': buttons.availability(e)[0], 'why': buttons.availability(e)[1]}
+                                     for e in named]})
+        return {'objects': data, 'lines': lines}
+
+    def op_can(self, ids):
+        """What each of your buildings (ids as units lists them) can queue now: its train, research and upgrade
+        buttons as `options` reads them, each with its cost and yes, or why not. Names as order train / research
+        --type takes them. Your own buildings only: any other id gets the same words as one that is not there."""
+        import orders
+        g = self._game()
+        me = self._me(g)
+        rs = orders.refs(ids, me)
+        if not rs:
+            raise ValueError('can: name your buildings by id (units lists them)')
+        own = {b['id']: b for b in self._own_buildings(g, me)}
+        for who, oid in rs:
+            if who != me or oid not in own:
+                raise ValueError(orders.HIDDEN % ('%d:%d' % (who, oid)))
+        res = self._options_job(g, me, [{'ids': [oid], 'buildings': True} for _w, oid in rs])
+        lines, data = [], []
+        for grp in res.get('groups') or []:
+            oid = grp['ids'][0]
+            b = own.get(oid, {})
+            if grp.get('dropped'):
+                lines.append('building #%d: not there' % oid)
+                continue
+            items = []
+            for e in self._named_buttons(g, grp.get('entries') or []):
+                if e['code'] not in buttons.QUEUE_CODES or not e.get('check'):
+                    continue
+                t = e['type']
+                kind = 'unit' if orders.UNIT_FIRST <= t <= orders.UNIT_LAST else 'tech'
+                why = orders.queue_why(e['check'])
+                items.append({'type': t, 'name': self._queue_name(g, t, kind), 'kind': kind, 'button': e['name'],
+                              'ok': why is None, 'why': why, 'cost': orders.cost_dict(e['check'].get('cost'))})
+            items.sort(key=lambda i: (not i['ok'], i['kind'] != 'unit', i['name']))
+            data.append({'id': oid, 'type': b.get('type'), 'queued': grp.get('queued', b.get('queued')),
+                         'queue_max': grp.get('queue_max'), 'items': items})
+            lines.append('building #%d %s at (%d, %d), queue %s/%s: %d of %d can be queued now' % (
+                oid, b.get('type', '?'), b.get('x', 0), b.get('y', 0), grp.get('queued', b.get('queued')),
+                grp.get('queue_max'), len([i for i in items if i['ok']]), len(items)))
+            for i in items:
+                cost = orders.cost_text(i['cost'])
+                lines.append('  %s: %s' % (i['name'], 'yes, %s' % cost if i['ok'] else
+                                           'no, %s%s' % (i['why'], ' (%s)' % cost if i['why'] == orders.WHY['pay']
+                                                         else '')))
+            if not items:
+                lines.append('  nothing (this building queues nothing)')
+        return {'buildings': data, 'lines': lines}
 
     # -- the camera: where the user watching the viewer looks -------------------------------------------
     def op_camera(self, x=None, y=None, unit=None, who=None, follow=None, jump=False):
         """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
         seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
         the agent needs no picture for it. Through the script functions move_camera / jump_camera /
-        center_camera_on, which change only the view."""
+        center_camera_on, which change only the view. Only script army orders for another seat (army --who) start
+        or restart the follow (army explore does not); orders (order, army move / attack-to / patrol) never move
+        the camera."""
         g = self._game()
         me = self._me(g) if who is None else int(who)
         lines = []
@@ -1048,21 +2269,21 @@ class PlayOps:
             if f in ('off', 'none', 'stop'):
                 self._follow = None
                 self._follow_auto = False
-                lines.append('camera follow off (army orders no longer start it; "camera --follow army" again)')
+                lines.append('camera follow off (script army orders no longer start it; "camera --follow army" again)')
             else:
                 self._follow_auto = True
                 if f in ('army', 'military', 'on'):
                     ids = [u['id'] for u in self._units_of(g, me) if u['military']]
                 else:
-                    ids = [int(i) for i in f.replace(',', ' ').split()]
+                    ids = [int(i) for i in str(self._expand_ids(g, f)).replace(',', ' ').split()]
                 if not ids:
                     raise RuntimeError('nothing to follow: player %d has no such units' % me)
                 self._set_follow(me, ids)
                 lines.append('the camera follows %d unit(s) every %g s' % (len(ids), FOLLOW_S))
         if (unit is not None or x is not None) and follow is None and getattr(self, '_follow', None):
-            # looking somewhere on purpose: the follow pauses until the next army order (or --follow)
+            # looking somewhere on purpose: the follow pauses until the next script army order (or --follow)
             self._follow = None
-            lines.append('camera follow paused (the next army order, or --follow army, starts it again)')
+            lines.append('camera follow paused (the next script army order, or --follow army, starts it again)')
         if unit is not None:
             self.op_eval('center_camera_on(%d, %d)' % (me, int(unit)))
             lines.append('camera on unit %d of player %d' % (int(unit), me))
@@ -1113,6 +2334,9 @@ class PlayOps:
         frame = st.get('frame', 0)
         secs = max(frame, 0) // 15
         players = self.players(g) if st.get('playing') else []
+        filtered = self._filtered()
+        if filtered:
+            players = sight.filter_players(players, self._me(g)) if players else []
         state = {'frame': frame, 'game_time': '%d:%02d' % (secs // 60, secs % 60), 'playing': bool(st.get('playing')),
                  'paused': st.get('paused'), 'mp': st.get('mp'), 'modal': st.get('modal'), 'players': players}
         lines = ['frame %d (game time %s)  %s%s' % (frame, state['game_time'],
@@ -1129,32 +2353,79 @@ class PlayOps:
             who = ', '.join(x for x in (p['name'], p['nation'], 'human' if p['human'] else 'computer',
                                         'you' if p['you'] else '', 'DEFEATED' if p['defeated'] else '') if x)
             lines.append('player %d  %s' % (p['player'], who))
-            lines.append('   %s Age, %d %s, %d military unit%s; techs %s' % (
-                p['age'], p['cities'], 'city' if p['cities'] == 1 else 'cities', p['military'],
-                '' if p['military'] == 1 else 's', ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
-            lines.append('   ' + '  '.join('%s %d%s' % (k, v, ' (+%d)' % p['rate'][k] if p['rate'][k] else '')
-                                          for k, v in p['treasury'].items()))
+            lines.append('   %s Age, score %s' % (p['age'], p['score']))
+            if p.get('shared'):
+                continue                # In sight: another player's own records are not shown
+            mark = '' if p['you'] else sight.ENGINE     # what In sight would hide
+            lines.append(mark + '   %d %s, %s military unit%s; techs %s' % (
+                p['cities'], 'city' if p['cities'] == 1 else 'cities',
+                '?' if p['military'] is None else p['military'], '' if p['military'] == 1 else 's',
+                ' '.join('%s %d' % (k, v) for k, v in p['techs'].items())))
+            if p.get('pop_cap'):
+                # the population against its cap (LeaderData::check_population): at the cap a queue takes orders
+                # but trains nothing, which reads like "too few resources" without this line
+                lines.append(mark + '   population %d of %d%s' % (p['pop'], p['pop_cap'], (
+                    ': AT THE CAP, nothing more trains until it rises (Military research at the Library, '
+                    "up to the game's Population limit)"
+                    if p['pop'] >= p['pop_cap'] else '')))
+            lines.append(mark + '   ' + treasury_line(p))
         try:
             import ctw
             camp = ctw.summary(g)
         except Exception:
             camp = None
         if camp:
-            state['ctw'] = camp
-            lines += ctw.summary_lines(camp)
+            shared = ctw.shared_summary(camp)
+            state['ctw'] = shared if filtered else camp
+            lines += (ctw.summary_lines(shared) if filtered
+                      else sight.mark(ctw.summary_lines(camp), ctw.summary_lines(shared)))
         return {'state': state, 'lines': lines}
 
     # -- the players, as the viewer's roster and state show them ------------------------------------
-    def players(self, g, shared=False):
+    def players(self, g, shared=False, calls=True):
         """Every player in the match: name, nation, human, agent or computer, age, score, treasury and income, cities,
         military units and the four Library lines, read from the leader records (Atlas players.html#leaders,
         #encoded) and the setup's player slots (#names). Per-run facts (the military unit types, nation
         names, player names) are read once and kept. shared: only what the game shows every player
-        (shared_view), for a multiplayer game."""
-        rows = self._players(g)
+        (shared_view), for a multiplayer game. calls False: memory reads only, no game call (the income per minute
+        only when its terms were already read; the multiplayer debug mode's match.txt)."""
+        rows = self._players(g, calls)
         return shared_view(rows) if shared else rows
 
-    def _players(self, g):
+    def _income_terms(self, g, ask=True):
+        """(GATHER_RATE, {leader: gather handicap}, turbo, speed) for this match, asked once per run (the 'income'
+        job calls LeaderData::get_gather_handicap and Game::is_turbo_resources), or None when they cannot be read.
+        ask False: only the terms already read (no game call), else None."""
+        key = (g.pid, str(g.run))
+        cache = getattr(self, '_income_cache', None)
+        if cache and cache[0] == key:
+            return cache[1]
+        if not ask:
+            return None
+        terms = None
+        try:
+            live = lambda v: v - 0x400000 + g.base          # noqa: E731
+            consts = struct.unpack('<I', g.read(live(CONSTANTS_REF), 4))[0]
+            game = struct.unpack('<I', g.read(live(GAMEC_REF), 4))[0]
+            rate = struct.unpack('<i', g.read(consts + GATHER_RATE_OFF, 4))[0]
+            speed = g.read(game + GAME_SPEED_OFF, 1)[0]
+            res = g.job('income', {'leaders_va': LEADERS_VA, 'leader_bytes': LEADER_BYTES, 'gamec_ref': GAMEC_REF,
+                                   'fn': {'handicap': GATHER_HANDICAP, 'turbo': TURBO_RESOURCES}}, 5000)
+            terms = (rate, {int(k): v for k, v in (res.get('handicap') or {}).items()}, bool(res.get('turbo')), speed)
+        except Exception:
+            terms = None
+        if terms and terms[1]:
+            self._income_cache = (key, terms)       # a failed or empty read is asked again next time
+        return terms
+
+    def _per_minute(self, g, who, words, calls=True):
+        terms = self._income_terms(g, ask=calls)
+        if not terms or who not in terms[1]:
+            return None
+        rate, hcap, turbo, speed = terms
+        return {RES[r]: income_per_minute(words[r], rate, hcap[who], turbo, speed, r) for r in range(6)}
+
+    def _players(self, g, calls=True):
         u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
         s32 = lambda x: x - (1 << 32) if x & 0x80000000 else x  # noqa: E731
         live = lambda v: v - 0x400000 + g.base          # noqa: E731
@@ -1168,11 +2439,14 @@ class PlayOps:
         mil = cache['military']
         ctx = g.ctx()
         try:
-            from paths import evaluate, read_number
+            from paths import evaluate
             slots = g.read(evaluate(ctx, GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
-            me = read_number(ctx, 'MiscAccess::console.play')
         except Exception:
-            slots, me = None, None
+            slots = None
+        try:
+            me = self._seat(g)[1]       # your leader: no row is 'you' when it cannot be read
+        except Exception:
+            me = None
         out = []
         for who in range(8):
             lead = live(LEADERS_VA + who * LEADER_BYTES)
@@ -1192,6 +2466,8 @@ class PlayOps:
                 continue
             treasury = {RES[r]: s32(u32(raw, 4 * r) ^ TREASURY_KEY) for r in range(6)}
             rate = {RES[r]: round(s32(u32(raw, 0x64 + 4 * r) ^ RATE_KEY) / 16) for r in range(6)}
+            per_min = self._per_minute(g, who, [s32(u32(raw, INCOME_OFF + 4 * r) ^ INCOME_KEY) for r in range(6)],
+                                       calls)
             techs = {TECH_LINES[i]: s32(u32(raw, TECH_OFF + 4 * i) ^ TECH_KEY) for i in range(4)}
             military = None
             if mil:
@@ -1201,14 +2477,20 @@ class PlayOps:
                 except MemoryError:
                     military = None
             tribe = u32(head, LEAD_TRIBE)
+            try:
+                pops = g.read(lead + LEAD_POP_CAP, LEAD_POP + 4 - LEAD_POP_CAP)
+                pop, pop_cap = s32(u32(pops, LEAD_POP - LEAD_POP_CAP)), s32(u32(pops, 0))
+            except MemoryError:
+                pop = pop_cap = None
             nations = cache['nations'] or []
             # leader record 0 is the game's (and the scripts') player 1: population(1) = its population
             out.append({'player': who + 1, 'leader': who, 'name': self._player_name(g, ctx, slots, who, cache),
                         'nation': nations[tribe] if 0 <= tribe < len(nations) else None,
                         'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
                         'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
-                        'treasury': treasury, 'rate': rate,
-                        'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs})
+                        'treasury': treasury, 'rate': rate, 'per_min': per_min,
+                        'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs,
+                        'pop': pop, 'pop_cap': pop_cap})
         return out
 
     def _military_types(self, g):
@@ -1364,12 +2646,14 @@ class PlayOps:
         return '  [condition %d]' % needs
 
     def type_name(self, g, index, shown=True):
-        """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one."""
+        """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one
+        (shown=False: the internal one). Cached per game by (index, shown)."""
         cache = getattr(self, '_type_names', None)
         if not cache or cache[0] != g.pid:
             cache = self._type_names = (g.pid, {})
-        if index in cache[1]:
-            return cache[1][index]
+        key = (index, bool(shown))
+        if key in cache[1]:
+            return cache[1][key]
         from paths import string_text
         name = None
         try:
@@ -1385,7 +2669,7 @@ class PlayOps:
                 name = (string_text(ctx, t + TYPE_SHOWN) if shown else '') or string_text(ctx, t + TYPE_NAME) or None
         except Exception:
             name = None
-        cache[1][index] = name
+        cache[1][key] = name
         return name
 
     # -- what the interface shows -------------------------------------------------------------------
@@ -1396,7 +2680,7 @@ class PlayOps:
         out = {}
         try:
             out['mode'] = read_number(ctx, 'MiscAccess::options.mode')
-            play = read_number(ctx, 'MiscAccess::console.play')
+            play = self._seat(g)[0]               # the selection lists go by setup slot
             sel = 'select_groups.select_list.list[%d]' % play
             n = read_number(ctx, sel + '.num')
             out['selected'] = n

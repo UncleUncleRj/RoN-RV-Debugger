@@ -1,9 +1,12 @@
-"""rondbg - runtime debug interface for Rise of Nations (stock EE exe 0x6674863F).
+"""rvdbg - RoN-RV-Debugger's command line for Rise of Nations (stock EE exe 0x6674863F); rondbg's CLI.
 
-  python -P -E devtools/rondbg/rondbg.py <command> [args]      (README.md has the full list)
+  python -P -E engine/rondbg.py <command> [args]      (rvdbg.cmd in the agent's workspace runs this)
 
-Starts a background daemon on first use (port file in %TEMP%\\rondbg). Prints at most --max lines
+Starts a background daemon on first use (port file <state>\\port.json). Prints at most --max lines
 (default 20); --json prints the raw reply.
+
+App mode (RVDBG_APP=1): RoN-RV-Debugger runs the engine, so this never starts one. Without an engine it
+says NOT_RUNNING. Each request carries the port file's token.
 """
 import argparse
 import json
@@ -14,19 +17,31 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import appmode  # noqa: E402  app mode
 from common import HERE, PORT_FILE, TMP  # noqa: E402
+from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
+               "then try again.")
 
 
-def _connect(timeout=2.0):
+def _read_port_file():
+    """The port file's object (port, http_port, pid, version, token), or None."""
     try:
         info = json.loads(PORT_FILE.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
+    return info if isinstance(info, dict) else None
+
+
+def _connect(timeout=2.0, info=None):
+    info = info or _read_port_file()
+    if not info:
+        return None
     try:
-        return socket.create_connection(('127.0.0.1', info['port']), timeout=timeout)
-    except OSError:
+        return socket.create_connection(('127.0.0.1', int(info['port'])), timeout=timeout)
+    except (OSError, KeyError, TypeError, ValueError):
         return None
 
 
@@ -54,12 +69,22 @@ def ensure_daemon(wait_s=60):
     raise SystemExit('error: the daemon did not start; see %s' % (TMP / 'daemon.log'))
 
 
-def request(op, args, timeout):
-    s = ensure_daemon()
-    s.settimeout(timeout)
-    s.sendall((json.dumps({'id': 1, 'op': op, 'args': args}) + '\n').encode('utf-8'))
+def request(op, args, timeout=60):
+    if appmode.APP:     # app mode: the program owns the engine; a client never starts one
+        info = _read_port_file()
+        s = _connect(info=info) if info else None
+        if s is None:
+            return {'ok': False, 'error': NOT_RUNNING}
+    else:
+        s = ensure_daemon()
+        info = _read_port_file() or {}
+    req = {'id': 1, 'op': op, 'args': args}
+    if info.get('token'):
+        req['token'] = info['token']        # app mode: the engine refuses a request without it
     buf = b''
     try:
+        s.settimeout(timeout)
+        s.sendall((json.dumps(req) + '\n').encode('utf-8'))
         while not buf.endswith(b'\n'):
             chunk = s.recv(1 << 16)
             if not chunk:
@@ -67,10 +92,12 @@ def request(op, args, timeout):
             buf += chunk
     except socket.timeout:
         raise SystemExit('error: no reply within %d s (the daemon may still be working; try "status")' % timeout)
+    except OSError:         # app mode: a reset, the engine went away without an answer
+        buf = b''
     finally:
         s.close()
     if not buf:
-        return {'ok': False, 'error': 'the daemon closed the connection'}
+        return {'ok': False, 'error': NOT_RUNNING if appmode.APP else 'the daemon closed the connection'}
     return json.loads(buf.decode('utf-8'))
 
 
@@ -78,7 +105,8 @@ def format_reply(rep, max_lines=20):
     """The reply's lines, then what the user wrote in the viewer meanwhile (never cut by --max)."""
     msgs = list(rep.get('messages') or [])
     if not rep.get('ok'):
-        out = ['error: ' + rep.get('error', '?')]
+        err = rep.get('error', '?')
+        out = [err if err == NOT_RUNNING else 'error: ' + err]     # app mode: that sentence as it is
         if rep.get('trace'):
             out += rep['trace'].rstrip().splitlines()[-3:]
         return out + msgs
@@ -88,8 +116,31 @@ def format_reply(rep, max_lines=20):
     return lines + msgs
 
 
+def _you_flags(a, extra=''):
+    a.add_argument('--you', action='store_true', help="the person plays it themselves in the game's own window "
+                   '(You play): the agent only reads and talks, the debugger records' + extra)
+    a.add_argument('--no-recording', action='store_true', help='with --you: no game recording of it (the logs '
+                   'and screenshots stay)')
+
+
+def _steam_flags(a):
+    a.add_argument('--no-steam', action='store_true', help='keep Steam out (SteamAPI_Init returns 0; no mod loads); '
+                   'by default every start lets it run, and an online start always does')
+    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)     # the default now; old commands work
+
+
+def _steam_args(ns):
+    """--no-steam -> {'steam': False}; nothing otherwise (the engine's default: Steam on)."""
+    return {'steam': False} if ns.no_steam else {}
+
+
+def _you_args(ns):
+    """--you / --no-recording -> the request's player and recording."""
+    return {'player': 'you' if ns.you else 'agent', 'recording': not ns.no_recording}
+
+
 def build_parser():
-    p = argparse.ArgumentParser(prog='rondbg', description='Rise of Nations runtime debug interface')
+    p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
     p.add_argument('--max', type=int, default=20, help='lines to print (default 20)')
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -99,7 +150,7 @@ def build_parser():
     a.add_argument('--solo', action='store_true', help='a match with no opponent: you alone (implies --autostart)')
     a.add_argument('--set', action='append', metavar='KEY=VALUE', help='autostart option override (repeatable)')
     a.add_argument('--switch', action='append', metavar='WORD', help='command-line word for the game (repeatable)')
-    a.add_argument('--steam', action='store_true', help='let SteamAPI_Init run (default: kept out)')
+    _steam_flags(a)
     a.add_argument('--loud', action='store_true', help='no quiet settings: own window mode, sound, focus')
     a.add_argument('--logs', action='store_true', help='rise.ini AllowLogs=1; copy Logs\\ into the run folder')
     a.add_argument('--reveal', action='store_true', help='rise2.ini StartReveal=1')
@@ -117,6 +168,7 @@ def build_parser():
     a.add_argument('--online', action='store_true',
                    help='online multiplayer, sight only: Steam on, the main menu, then only pictures, panel, '
                         'modal, keys and input (everything else refused)')
+    _you_flags(a)
     a = sub.add_parser('unpause', help='wait for the match, then unpause it if paused (console "pause")')
     a.add_argument('--timeout', type=float, default=180)
     a = sub.add_parser('results', help='calls recorded by start --trace')
@@ -133,14 +185,78 @@ def build_parser():
     a = sub.add_parser('ctw', help='close any game, start a new Conquer the World campaign (The Entire World) '
                        'through the menus, up to the strategic map')
     a.add_argument('--nation', default='Americans', help='the nation to play (a row the list shows unscrolled)')
+    _you_flags(a, ' (the game opens at the campaign screen; --nation does not apply)')
+    _steam_flags(a)
+    a = sub.add_parser('menu', help='close any game, start the game at its main menu (Start the Game (Main Menu)): '
+                       'for the agent on Play-by-LMH, locked until a battle starts')
+    _you_flags(a)
+    _steam_flags(a)
+    sub.add_parser('mark', help='mark this moment of the running game (every start is recorded): a screenshot with '
+                   'the frames before it and a line in its timeline')
     a = sub.add_parser('units', help='units in text: grouped by type, tile positions, ids (no picture)')
     a.add_argument('--who', type=int, help='player number (default yours)')
-    a.add_argument('--enemies', action='store_true', help="every other player's units too, seen or not")
-    a = sub.add_parser('army', help='order units by script (no clicks): move/attack-to/patrol/explore X Y in tiles')
+    a.add_argument('--enemies', action='store_true', help="every other player's units too: on In sight only "
+                   'those your player sees now; on Engine all, the unseen under a line marked [engine]')
+    a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
+    a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
+    a.add_argument('name', nargs='?')
+    a.add_argument('--ids', nargs='+', help='the units (ids, or another @NAME)')
+    a.add_argument('--drop', action='store_true', help='remove the group')
+    a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
+                       '--build NAME: can it be placed (read-only)')
+    a.add_argument('x', type=int, nargs='?', help='tile x (default: the tile under the virtual cursor)')
+    a.add_argument('y', type=int, nargs='?', help='tile y')
+    a.add_argument('--px', type=int, help='client pixel x instead of a tile (the game\'s own mouse picking)')
+    a.add_argument('--py', type=int, help='client pixel y')
+    a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
+    a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
+    a = sub.add_parser('seen', help="the other players' units and buildings in text: on In sight only those "
+                       'your player sees now; on Engine all, marked [engine]')
+    a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
+    a = sub.add_parser('order', help="your units or buildings, by the game's own player commands (Play-by-Wire): "
+                       'move, attack, patrol, guard, halt, stance, gather, build, repair, train, research, unqueue, '
+                       'rally, garrison, eject; use --button NAME presses a button options named')
+    a.add_argument('verb', choices=list(ORDER_VERBS))
+    a.add_argument('x', type=int, nargs='?', help='tile x')
+    a.add_argument('y', type=int, nargs='?', help='tile y')
+    a.add_argument('--ids', nargs='+', help='your unit or building ids, as units prints them (1 2 3 or 1,2,3)')
+    a.add_argument('--target', help='the target: an id of yours, or PLAYER:ID')
+    a.add_argument('--type', help='unit type (train), building type (build) or tech (research): a name or index')
+    a.add_argument('--count', type=int, help='how many to train (1 to 20)')
+    a.add_argument('--stance', help='aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: gather, '
+                   'build-and-gather, build, stand')
+    a.add_argument('--slot', type=int, help='unqueue: the queue position, from 0')
+    a.add_argument('--queue', action='store_true', help="add to the end of the units' orders (shift)")
+    a.add_argument('--siege', action='store_true', help='attack: a siege attack on the target')
+    a.add_argument('--city', help='build: no tile, the best spot sites finds in this city of yours (index or name)')
+    a.add_argument('--button', help='use: the button, as options prints it ("upgrade Phalanx", "endless")')
+    a.add_argument('--on', action='store_true', help='use endless: turn the endless queue on')
+    a.add_argument('--off', action='store_true', help='use endless: turn the endless queue off')
+    a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
+    a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
+                   '2000,2001)')
+    sub.add_parser('cities', help='each of your cities: what stands in it, what it can still have (one of each '
+                   'building) with the nearest free spot')
+    a = sub.add_parser('sites', help='where a building of yours can stand in a city (the placement check over the '
+                       'city radius), best spots first')
+    a.add_argument('type', help='the building, as options --page build names it')
+    a.add_argument('--city', help='your city: its index or part of its name (default your first city)')
+    a.add_argument('--near', type=int, nargs=2, metavar=('X', 'Y'), help='instead of a city: near this tile')
+    a.add_argument('--spots', type=int, help='how many spots (default 5)')
+    a = sub.add_parser('options', help="your objects' buttons as the game shows them, by the name order use takes")
+    a.add_argument('--ids', nargs='+', required=True, help='one or more building ids (each on its own), or unit ids '
+                   '(one group), as units lists them')
+    a.add_argument('--page', choices=['main', 'build', 'military', 'wonders'],
+                   help="a Citizen's build menu page instead of the main panel")
+    a = sub.add_parser('army', help='your units to a tile as player commands (move/attack-to/patrol X Y in tiles); '
+                       '--who N and explore by script')
     a.add_argument('order', choices=['move', 'attack-to', 'patrol', 'explore'])
     a.add_argument('x', type=int)
     a.add_argument('y', type=int)
-    a.add_argument('--ids', help='unit ids (default all your military units)')
+    a.add_argument('--ids', nargs='+', help='unit ids (default all your military units): 1 2 3 or 1,2,3')
+    a.add_argument('--who', type=int, help="another player's units, by script (Wire + Engine, single player)")
+    a.add_argument('--type', help='only units whose type contains this (hop = Hoplites; default: all military)')
+    a.add_argument('--idle', action='store_true', help='only units with no order')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
@@ -152,19 +268,29 @@ def build_parser():
     a.add_argument('--jump', action='store_true', help='jump instead of panning')
     a = sub.add_parser('step', help='run a paused match for N game frames (15 = 1 s), then pause again')
     a.add_argument('frames', nargs='?', type=int, default=15)
+    a = sub.add_parser('events', help='what happened in the match from engine hooks, one line each (frame, kind, '
+                                      'ids, tile); In sight: yours and what you saw; Engine: all, marked [engine]')
+    a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for the first event')
+    a.add_argument('--raw', action='store_true', help="one line per hit: no merging, other players' attrition kept")
     a = sub.add_parser('inbox', help='messages the user wrote in the viewer (Talk to Agent, End/Restart)')
     a.add_argument('--wait', type=float, default=0, help='block up to this many seconds for a message')
     a.add_argument('--peek', action='store_true', help='show unread messages without marking them read')
     a = sub.add_parser('reply', help="answer the user: the text appears in the viewer's feed")
     a.add_argument('text')
     a.add_argument('--to', help='the message number(s) this answers (12 or 12,14); default: every one read')
+    a = sub.add_parser('chat', help="say a line in the game's chat (Wire: the chat command; LMH and the setup room: "
+                                    'the keys)')
+    a.add_argument('text')
+    a.add_argument('--to', default='all', choices=['all', 'allies', 'enemies'], help='who hears it (a match)')
+    a = sub.add_parser('notices', help="the game's latest lines for the player again (GAME NOTICE)")
+    a.add_argument('--max', type=int, default=20)
     a = sub.add_parser('keys', help='list the hotkey rows (name, key, menu, selection) without pressing anything')
     a.add_argument('word', nargs='?', help='part of a row name or its hotkey-screen name (farm, idle, wonder)')
     a.add_argument('--mode', choices=['normal', 'build', 'script'], help='only the rows of one menu')
     a = sub.add_parser('restore', help='restore settings left by a crash')
     a.add_argument('--kill', action='store_true', help='first end a game an earlier run left running')
-    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump')
-    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump'])
+    a = sub.add_parser('wait', help='wait for: frame N | playing | menu | pump | seconds N (game time, at most 120)')
+    a.add_argument('what', choices=['frame', 'playing', 'menu', 'pump', 'seconds'])
     a.add_argument('n', nargs='?', type=int)
     a.add_argument('--timeout', type=float, default=60)
     for name in ('get', 'dump'):
@@ -257,22 +383,52 @@ def build_parser():
     a.add_argument('--len', type=int, default=4, choices=[1, 2, 4])
     a.add_argument('--for', dest='seconds', type=float, default=10)
     a.add_argument('--n', type=int, default=20)
-    a = sub.add_parser('view', help='open the live viewer (picture, actions, log) as a Brave tab')
+    a = sub.add_parser('view', help='where the user watches the game: the RoN-RV-Debugger window (nothing opens), '
+                                    'else the live viewer as a Brave tab')    # app mode
     a.add_argument('--no-open', action='store_true', help='only print its address')
     a = sub.add_parser('window', help='front (takes focus) | back | min | restore')
     a.add_argument('action', choices=['front', 'back', 'min', 'restore'])
+    a = sub.add_parser('agent-event', help="tell the RoN-RV-Debugger window what Claude Code is doing (its "
+                                           "Notification hook runs this)")      # app mode
+    a.add_argument('--kind', help='what happened: permission_prompt, idle_prompt, ...')
+    a.add_argument('--message', default='', help='the text to show')
+    a.add_argument('--stdin', action='store_true',
+                   help="read a Claude Code hook's event (JSON) from stdin: its notification_type (else "
+                        "hook_event_name) and message")
     return p
+
+
+def hook_event(raw):    # app mode
+    """(kind, message) from a Claude Code hook's JSON input (bytes, read as UTF-8 whatever the console's code
+    page): notification_type, else hook_event_name, and message."""
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8-sig', errors='replace')
+    try:
+        ev = json.loads(raw or '{}')
+    except ValueError:
+        ev = None
+    if not isinstance(ev, dict):
+        raise SystemExit('error: agent-event --stdin wants a Claude Code hook event (a JSON object) on stdin')
+    kind = ev.get('notification_type') or ev.get('hook_event_name')
+    return (str(kind) if kind else None), str(ev.get('message') or '')
+
+
+def _ids(words):
+    """--ids as given (nargs: '1 2', or '1,2', or both) -> one space-separated string, every id kept."""
+    return ' '.join(w for word in words for w in str(word).replace(',', ' ').split()) if words else None
 
 
 def to_request(ns):
     c = ns.cmd
     timeout = 60
     if c == 'start':
-        args = {'autostart': ns.autostart, 'set': ns.set, 'switches': ns.switch, 'steam': ns.steam,
+        args = {'autostart': ns.autostart, 'set': ns.set, 'switches': ns.switch, 'steam': not ns.no_steam,
                 'loud': ns.loud, 'logs': ns.logs, 'reveal': ns.reveal, 'deadline': ns.deadline,
                 'trace': ns.trace, 'n': ns.n, 'unpause': ns.unpause, 'loads': ns.loads,
                 'headless': not ns.visible, 'draw': not ns.no_draw, 'activation': ns.activation,
                 'size': ns.size, 'solo': ns.solo, 'online': ns.online}
+        if ns.you:
+            args.update(_you_args(ns))
         return 'start', args, ns.deadline * 8 + 180
     if c == 'results':
         return 'results', {'id': ns.id}, timeout
@@ -292,19 +448,87 @@ def to_request(ns):
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
-        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max}, timeout
+        return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
+    if c == 'group':
+        args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids))) if v is not None}
+        if ns.drop:
+            args['drop'] = True
+        return 'group', args, timeout
+    if c == 'seen':
+        return 'seen', {'who': ns.who, 'max': ns.max}, timeout
+    if c == 'tile':
+        return 'tile', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('px', ns.px), ('py', ns.py),
+                                          ('build', ns.build), ('who', ns.who)) if v is not None}, timeout
     if c == 'army':
-        return 'army', {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': ns.ids}, timeout + 60
+        args = {'order': ns.order, 'x': ns.x, 'y': ns.y, 'ids': _ids(ns.ids)}
+        if ns.who is not None:
+            args['who'] = ns.who
+        if ns.type:
+            args['type'] = ns.type
+        if ns.idle:
+            args['idle'] = True
+        return 'army', args, timeout + 60
+    if c == 'can':
+        return 'can', {'ids': _ids(ns.ids)}, timeout
+    if c == 'cities':
+        return 'cities', {}, timeout
+    if c == 'sites':
+        args = {'type': ns.type}
+        if ns.city is not None:
+            args['city'] = ns.city
+        if ns.near:
+            args['x'], args['y'] = ns.near
+        if ns.spots is not None:
+            args['max'] = ns.spots
+        return 'sites', args, timeout
+    if c == 'options':
+        return 'options', {k: v for k, v in (('ids', _ids(ns.ids)), ('page', ns.page)) if v is not None}, timeout
+    if c == 'order':
+        args = {'verb': ns.verb}
+        for k in ('x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'button', 'city'):
+            if getattr(ns, k) is not None:
+                args[k] = getattr(ns, k)
+        if ns.ids:
+            args['ids'] = _ids(ns.ids)
+        for k in ('queue', 'siege', 'on', 'off'):
+            if getattr(ns, k):
+                args[k] = True
+        return 'order', args, timeout
     if c == 'ctw':
-        return 'ctw', {'nation': ns.nation}, 400
+        if ns.you:
+            return 'ctw', dict(_you_args(ns), **_steam_args(ns)), 400
+        return 'ctw', dict({'nation': ns.nation}, **_steam_args(ns)), 400
+    if c == 'menu':
+        return 'menu', dict(_you_args(ns) if ns.you else {}, **_steam_args(ns)), 30 * 8 + 180
+    if c == 'mark':
+        return 'mark', {}, timeout
     if c == 'step':
         return 'step', {'frames': ns.frames}, ns.frames / 15.0 + 90
     if c == 'inbox':
-        return 'inbox', {'wait': ns.wait, 'peek': ns.peek}, ns.wait + 30
+        args = {'wait': ns.wait, 'peek': ns.peek}
+        if ns.wait and not ns.peek:
+            # the shells above this wait: the engine ends it, taking nothing, once one is gone (a stopped
+            # background command can lose its shell and leave this process running)
+            import winproc
+            args['watch'] = winproc.ancestors(os.getpid())
+        return 'inbox', args, ns.wait + 30
+    if c == 'events':
+        args = {'wait': ns.wait, 'max': ns.max}
+        if ns.raw:
+            args['raw'] = True
+        return 'events', args, ns.wait + 30
     if c == 'reply':
         return 'reply', {'text': ns.text, 'to': ns.to}, timeout
+    if c == 'chat':
+        return 'chat', {'text': ns.text, 'to': ns.to}, timeout
+    if c == 'notices':
+        return 'notices', {'max': ns.max}, timeout
     if c == 'keys':
         return 'keys', {'word': ns.word, 'mode': ns.mode, 'max': max(ns.max, 40)}, timeout
+    if c == 'wait' and ns.what == 'seconds':
+        if ns.n is None:
+            raise SystemExit('error: wait seconds needs a number')
+        return 'wait', {'seconds': ns.n}, ns.n * 2 + 60
     if c == 'wait':
         args = {'timeout': ns.timeout}
         if ns.what == 'frame':
@@ -367,6 +591,11 @@ def to_request(ns):
         return 'input_test', {}, 30
     if c == 'view':
         return 'view', {'open': not ns.no_open}, 30
+    if c == 'agent-event':      # app mode: a hook, not the agent (it takes none of the user's messages)
+        kind, message = hook_event(sys.stdin.buffer.read()) if ns.stdin else (ns.kind, ns.message)
+        if not kind:
+            raise SystemExit('error: agent-event needs --kind or --stdin')
+        return 'agent_event', {'kind': kind, 'message': message or '', '_source': 'hook'}, 10
     if c == 'atlas':
         return 'atlas', {'query': ns.query, 'max': min(ns.max, 10)}, 60
     if c == 'eval':
@@ -379,13 +608,28 @@ def to_request(ns):
     raise SystemExit('unknown command ' + c)
 
 
+def utf8_stdio(newline=None):
+    """stdin, stdout and stderr in UTF-8 whatever the console: Python reads and writes a pipe in the ANSI code
+    page (cp1252 here), which turns the person's non-ASCII text into '?' or bytes that are not UTF-8.
+    errors='replace': a character or byte that cannot pass becomes a replacement mark, never an exception.
+    newline='\\n' on stdout writes bare line feeds (the MCP stream)."""
+    for name in ('stdin', 'stdout', 'stderr'):
+        kw = {'encoding': 'utf-8', 'errors': 'replace'}
+        if name == 'stdout' and newline is not None:
+            kw['newline'] = newline
+        try:
+            getattr(sys, name).reconfigure(**kw)
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None):
-    try:        # a pipe or an old console may not take every character the Atlas or the game prints
-        sys.stdout.reconfigure(errors='replace')
-    except (AttributeError, ValueError):
-        pass
+    utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)
+    if op != 'agent_event':
+        # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
+        args.pop('_source', None)
     pid = _daemon_pid() if op == 'shutdown' else None
     rep = request(op, args, timeout)
     if pid and rep.get('ok'):

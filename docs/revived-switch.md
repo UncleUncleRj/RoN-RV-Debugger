@@ -1,6 +1,6 @@
 # The RoN: Revived switch: turn RON Revived on or off and restart
 
-Design, 2026-12-08. Status: built 2026-12-08 (0.5.1; "As built" at the end); not yet tried live. Applies to RoN-RV-Debugger only (`engine/`,
+Design, 2026-12-08. Status: built 2026-12-08 (0.5.1; "As built" at the end); not yet tried live. Applies to RoN-RV-Debugger only (`devtools/rondbg/`,
 `ui/`); the plugin loader and RON Revived are not changed. Version 0.5.1.
 
 ## Intent
@@ -92,7 +92,7 @@ debugger shows the file as the loader left it.
 
 ## As built (0.5.1)
 
-- `engine/revived.py`: `state`, `set_on` (temporary file + swap), `edit_order`, `goodbye_lines`, `GOODBYE`.
+- `devtools/rondbg/revived.py`: `state`, `set_on` (temporary file + swap), `edit_order`, `goodbye_lines`, `GOODBYE`.
   `daemon.py`: `revived_status` (the status field `revived`: installed, available, reason, plugin, on, loaded,
   pending, multiplayer, goodbye), `set_revived(on, action, goodbye)` with action `write` or `restart`,
   `_say_goodbye`, and `_chat_command` (the Play-by-Wire chat, shared with `op_chat`). `viewer.py`:
