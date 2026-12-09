@@ -193,7 +193,9 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan('pick', 'pyr', None, v)['args'], {'choice': 1})
         self.assertEqual(plan('pick', '0', None, v)['label'], 'choose Colossus')
         self.refused('pick', '4', view=v, part='0..1')
-        cards = {'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
+        # live 2026-12-09: the window can open with no wonder available (the game greys its OK)
+        self.refused('pick', '0', view=make_view(window=win, choices=None), part='no wonder to choose')
+        cards ={'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
         v = make_view(window=cards, choices=[(1, 'Field Medicine (available)')])
         p = plan('pick', '1', None, v)
         self.assertEqual((p['args'], p['pause']), ({'choice': 1}, True))      # a hand index, not a list position
@@ -404,6 +406,17 @@ class OpTest(unittest.TestCase):
         fns = d._ctw_fns(g)
         self.assertEqual(set(fns), set(campaign.FUNCS))
         self.assertEqual(sorted(seen), sorted(campaign.FUNCS.values()))
+
+
+class CliTest(unittest.TestCase):
+    def test_map_max_keeps_the_line_cap(self):
+        # live 2026-12-09: campaign's own --max shadowed the global one, so a plain `campaign` printed nothing
+        from rondbg import build_parser, to_request
+        ns = build_parser().parse_args(['campaign'])
+        self.assertEqual(ns.max, 20)
+        self.assertEqual(to_request(ns)[:2], ('campaign', {'verb': 'show'}))
+        ns = build_parser().parse_args(['--max', '60', 'campaign', 'map', '--max', '5'])
+        self.assertEqual((ns.max, to_request(ns)[1]), (60, {'verb': 'map', 'max': 5}))
 
 
 if __name__ == '__main__':

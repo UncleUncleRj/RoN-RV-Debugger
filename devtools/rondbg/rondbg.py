@@ -282,7 +282,7 @@ def build_parser():
     a.add_argument('verb', nargs='?', default='show', choices=list(CAMPAIGN_VERBS))
     a.add_argument('what', nargs='?', help='the army, card or choice (or the territory / nation for one-word verbs)')
     a.add_argument('to', nargs='?', help='the territory or nation')
-    a.add_argument('--max', type=int, help='map: most territories to list (default 200)')
+    a.add_argument('--max', type=int, dest='map_max', help='map: most territories to list (default 200)')
     a.add_argument('--timeout', type=float, help='wait: most seconds (default 30, at most 120)')
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
@@ -480,9 +480,9 @@ def to_request(ns):
         return 'modal', {'press': ns.press, 'all': ns.all}, timeout
     if c == 'campaign':
         args = {'verb': ns.verb}
-        for k in ('what', 'to', 'max', 'timeout'):
-            if getattr(ns, k) is not None:
-                args[k] = getattr(ns, k)
+        for k, a in (('what', 'what'), ('to', 'to'), ('max', 'map_max'), ('timeout', 'timeout')):
+            if getattr(ns, a) is not None:        # map_max: the map's --max (the global --max caps the printed lines)
+                args[k] = getattr(ns, a)
         return 'campaign', args, 150 if ns.verb == 'wait' else timeout
     if c == 'camera':
         return 'camera', {k: v for k, v in (('x', ns.x), ('y', ns.y), ('unit', ns.unit), ('follow', ns.follow),

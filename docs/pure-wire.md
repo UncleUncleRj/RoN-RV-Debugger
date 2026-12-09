@@ -169,16 +169,36 @@ the selection or the camera; each refusal is one line, before anything is sent.
 - On the map (no battle playing), Play-by-Wire refuses the mouse and keys ("on the Conquer the World map");
   Hybrid allows them, logged "by hand"; `campaign` is refused on Play-by-LMH (`rules.map_rule`).
 
-### Live checks
+### Live checks (2026-12-09, stock game with RON Revived loaded)
 
-None of the three ran in the game when they were built. Each research file's "Built" section lists its live
-checks (a solo match for orders and diplomacy, `ctw --nation Americans` for the map).
+- **Orders, all worked:** `signal`, `rename` (the city read back renamed), `alarm` and `all-clear`, `back-to-work`,
+  `auto-explore --on`, `train` then `cancel --slot 0` (queue 2 -> 1), `flee-to` (move, then garrison), `come-out`
+  (once the Citizen was inside), `follow`, `advance`, `about-face`, `formation --type line`, `clear-rally`,
+  `disband` of a building under construction (cancelled at once). The click's AI-control clear goes out with
+  them (the package grew 16 bytes). `rotate` on a lone Scout was dropped by the game (it turns a group in
+  formation).
+- **Diplomacy** (Teams & Allies "Diplomacy"; the default autostart style locks teams, and Wire refuses as the game
+  would): `show`, the not-met refusal, a food gift (ran at once), `withdraw`, `war` (the `stance` event came),
+  `propose --peace` (the computer accepted; the `diplomacy` and `stance` events came). An alliance offer reached
+  the computer, which asked in chat for 200 more Wealth and left nothing agreed: its counter, as far as we can
+  tell.
+- **The campaign map:** `campaign` (show), `move`, `stay`, `card` (the Wonder window opened), `end` then
+  `modal --press Yes`, `wait` (the next round), `buy-card` then `pick 0` (tribute 50 -> 20, the card in hand),
+  `war` (the game answered with a popup and no war: too little tribute, presumably), and the engine presses of
+  Cancel, Yes and Ok on the map's windows. Fixed live: a plain `campaign` on the CLI failed (its `--max` hid the
+  global one), and `pick` on a Wonder window with no wonder available now says so.
+- Not yet run: `accept`/`reject` of a computer's offer, the aircraft, ships and trade verbs, `campaign build`,
+  `buy`, `place`, `negotiate`, a campaign battle started by `fight`, and anything online.
 
 ## Still open
 
 - Hybrid's choice is the agent's: nothing checks that an order really could not do what it did by hand.
 - Every engine press needs a modal window: a button on the main game screen (outside a modal window) is pressed by
   an order or, on Hybrid and LMH, by the mouse.
+- `modal` lists a popup's text box without its text, so the reason for a refusal shown in a Popup (the
+  campaign's war without the tribute) is not read.
+- A `ctw` start crashed once in the game's own setup (`Tribes::init`, frame 0) right after `stop`; the retry
+  worked (run 2026-12-09-005, incident 01, guess.md).
 - Not built: the Negotiate window's trade lists and tribute box, nuke targeting on the map (click mode 10),
   `air-strike` on a tile (use `air-patrol`), the missile-shield refusal of attack ground, the click's army-centre
   facing for `about-face` and `advance` (ours takes the first non-Citizen unit), a team-lock check before `diplomacy

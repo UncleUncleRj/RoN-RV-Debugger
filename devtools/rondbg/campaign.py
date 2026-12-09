@@ -578,6 +578,10 @@ def plan(verb, what, to, v):
             raise RuntimeError('no choice to make: campaign pick answers the card purchase, the wonder and the '
                                'battle cards windows%s' % (' (up now: %s)' % win['class'] if win else ''))
         choices = v['choices'] or []
+        if win['class'] == 'ConquestWonderWin' and not choices:
+            # ConquestWonderWin::init fills the list (ConquestGame::find_available_wonders); empty, the game greys OK
+            raise ValueError('no wonder to choose: the game found none available here (its OK is greyed out); '
+                             'modal --press cancel closes the window and plays no card')
         w = str(what if what is not None else '').strip()
         if w.isdigit():
             n = int(w)
