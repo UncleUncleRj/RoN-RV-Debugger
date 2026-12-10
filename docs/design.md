@@ -329,14 +329,14 @@ goes back to the old viewer's Talk to Agent and feed.
   under way (the engine's `busy`), with a turning ring and what is happening ("Ending the game…").
 - **The Players strip has eight seats of one width**, taken or not ("No player"); they scroll sideways
   when the window is too narrow for eight.
-  - **Each seat is a lobby slot** (owner, 2026-12-09): a player sits in their row of the game setup, as
+  - **Each seat is a lobby slot** (owner, 2026-12-09; 0.7.1): a player sits in their row of the game setup, as
     they were added to the lobby, not at their player number (the colour). The seat number's tooltip
     names the game's own player number, which F1-F8 and the scripts use.
-  - **A card shows the player's team, colour and flag** (owner, 2026-12-09): the team right of the nation
+  - **A card shows the player's team, colour and flag** (owner, 2026-12-09; 0.7.1): the team right of the nation
     ("Team 2", "No team"); a small pennant in the player's colour hanging from the card's top edge; the
     nation's round flag before the name, where the game's mod brings flag art (RON Revived), found by
     nation index and then by name so the mod's new nations get theirs.
-- **The title bar reads "RoN: Revived - Debugger"** (owner, 2026-12-09); the program, its folders and
+- **The title bar reads "RoN: Revived - Debugger"** (owner, 2026-12-09; 0.7.1); the program, its folders and
   the single-instance name keep RoN-RV-Debugger.
 - **Every part says what it is for** (owner, 2026-12-01).
   - Each region has a plain name, and its purpose is one quiet line or a tooltip away: the toolbar,

@@ -19,6 +19,9 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 
 The version is set in one place, `<Version>` in `src/RoNRVDebugger/RoNRVDebugger.csproj`. The payload
 build writes it to `engine\version.txt`, and the host passes it to the engine as `RVDBG_VERSION`.
+Every build handed to the owner gets a new version (owner, 2026-12-09): raise at least the patch number
+(`0.7.0` to `0.7.1`) before building, even for a small change, so the exe's name and the host log show
+which build runs.
 
 ## Tools you need
 
