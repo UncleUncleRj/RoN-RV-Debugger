@@ -158,11 +158,19 @@ TOOLS = [
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
     {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Name your units so you need not paste ids: name + ids saves a group, name + drop removes it, '
-                    'nothing lists them with how many are alive. Then @NAME works wherever ids are taken (order, '
-                    'army, options, camera follow). For this match only; not the game\'s Ctrl+number groups.',
-     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _).'),
+     'description': 'Your forces as named groups, one per task, as a person keeps control groups. ids alone saves a '
+                    'new group named for its make-up (infantry-1, cavalry-1, support-1, artillery-1, mixed-army-1, '
+                    "mixed-navy-1 ...: the game's own rule); name + ids saves or replaces that group; add=true adds "
+                    'the units to it (they leave their old groups, a group left empty is removed: that is how groups '
+                    'merge); rename gives it a task name (attack-blue, defend-city, reinforce-cavalry-3); drop removes '
+                    'it; nothing lists them with members by type, centre and last order. A unit is in one group at a '
+                    'time; the dead leave. Then @NAME works wherever ids are taken (order, army, options, camera, '
+                    "board). For this match only; not the game's Ctrl+number groups.",
+     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _); leave it out with ids to name '
+                                        'the group for its make-up.'),
                              'ids': _s('Unit ids (or @OTHER), space-separated.'),
+                             'add': _b('Add the units to the group instead of replacing it.', default=False),
+                             'rename': _s('A new name for the group (its task).'),
                              'drop': _b('Remove the group.', default=False)})},
     {'name': 'can', 'op': 'can', 'timeout': DEFAULT_TIMEOUT,
      'description': "What your buildings can queue now, without selecting them: for each building (ids from units) "
