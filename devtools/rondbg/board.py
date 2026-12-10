@@ -41,3 +41,124 @@ def next_name(word, taken):
     while '%s-%d' % (word, n) in taken:
         n += 1
     return '%s-%d' % (word, n)
+
+
+# -- the snapshot: every object, and the player's view of them ---------------------------------------------------------
+SCOUTS = ('Scout', 'Explorer', 'Commando', 'Special Forces')     # the scout line: no force, no camera follow
+UNIT_MEMORY_S = 60                                               # a unit seen stays this long (game seconds)
+
+
+def reach(info):
+    """A shooting building's reach in tiles from its centre: the type's maximum range (RANGE in the rules, type
+    +0x1FC) plus half its footprint ((x_size + y_size) / 4, as the game's range circle adds it: Atlas combat.html,
+    "Range circles"); the game's bonuses (garrison, nation) come on top. 0 for what does not shoot."""
+    if not info or (info.get('range') or 0) <= 0:
+        return 0.0
+    return float(info['range']) + ((info.get('xs') or 0) + (info.get('ys') or 0)) / 4.0
+
+
+def _k(x):
+    return (x['who'], x['id'])
+
+
+class Memory:
+    """What the player saw (Matrix Vision off): a building once seen stays, as last seen, until its ground is in
+    sight and it is not there; a unit stays UNIT_MEMORY_S game seconds after it was last seen, where it was seen.
+    Nothing never seen is ever in it."""
+
+    def __init__(self):
+        self.objs = {}
+
+    def update(self, others, seen, in_sight, t):
+        """others: the other players' objects now; seen: {(who, id): seen now}; in_sight: {(x, y): in sight now}
+        for the remembered buildings' tiles (tiles()); t: game seconds."""
+        for x in others:
+            if seen.get(_k(x)):
+                self.objs[_k(x)] = dict(x, seen=False, last_seen=t)
+        for k, x in list(self.objs.items()):
+            if seen.get(k):
+                continue
+            if x['kind'] == 'building':
+                if in_sight.get((int(x['x']), int(x['y']))):
+                    del self.objs[k]
+            elif t - x['last_seen'] > UNIT_MEMORY_S:
+                del self.objs[k]
+
+    def known(self, t):
+        """The remembered objects not seen at t, each with 'last_seen'."""
+        return [dict(x) for x in self.objs.values() if x['last_seen'] < t]
+
+    def tiles(self):
+        """The remembered buildings' tiles: ask whether they are in sight before the next update."""
+        return sorted({(int(x['x']), int(x['y'])) for x in self.objs.values() if x['kind'] == 'building'})
+
+
+def make_snapshot(me, t, frame, bounds, own, others, seen, memory, enemies, cities):
+    """One scan's board. own / others: object dicts; seen: {(who, id): seen now}; memory: a Memory the caller has
+    updated for this scan; enemies: player numbers at war with you; cities: {(who, id)} of city buildings.
+    -> {'me', 't', 'frame', 'bounds', 'enemies', 'engine': every object (the unseen 'seen': False), 'insight': yours,
+    those seen now and the remembered}."""
+    def mark(x, seen_now):
+        return dict(x, seen=seen_now, last_seen=x.get('last_seen'), city=bool(x.get('city')) or _k(x) in cities)
+    mine = [mark(x, True) for x in own]
+    theirs = [mark(x, bool(seen.get(_k(x)))) for x in others]
+    remembered = [mark(x, False) for x in memory.known(t)]
+    return {'me': me, 't': t, 'frame': frame, 'bounds': bounds, 'enemies': set(enemies),
+            'engine': mine + theirs, 'insight': mine + [x for x in theirs if x['seen']] + remembered}
+
+
+def view(snap, sight):
+    """The objects as the switch lets the agent know them: 'engine' (Matrix Vision on) all; anything else the
+    player's own view (fail closed)."""
+    return list(snap['engine'] if sight == 'engine' else snap['insight'])
+
+
+# -- forces ------------------------------------------------------------------------------------------------------------
+def centre(units):
+    return (sum(u['x'] for u in units) / len(units), sum(u['y'] for u in units) / len(units))
+
+
+def clusters(units, gap=4.0):
+    """Single-link clusters: units within gap tiles of another unit of the cluster."""
+    units = list(units)
+    parent = list(range(len(units)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    cells = {}
+    for i, u in enumerate(units):
+        cells.setdefault((int(u['x'] // gap), int(u['y'] // gap)), []).append(i)
+    g2 = gap * gap
+    for (cx, cy), idx in cells.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j in cells.get((cx + dx, cy + dy), ()):
+                    for i in idx:
+                        if i < j and (units[i]['x'] - units[j]['x']) ** 2 + (units[i]['y'] - units[j]['y']) ** 2 <= g2:
+                            parent[root(i)] = root(j)
+    out = {}
+    for i, u in enumerate(units):
+        out.setdefault(root(i), []).append(u)
+    return sorted(out.values(), key=lambda c: (-len(c), min(u['id'] for u in c)))
+
+
+def forces(objs, me, groups, orders):
+    """Your forces: each named group with living units (any of yours: groups are the agent's), then your other
+    military units (not the scout line) clustered, each 'other units'. -> [{'name', 'units', 'centre', 'order',
+    'group'}]."""
+    mine = {x['id']: x for x in objs if x['who'] == me and x['kind'] == 'unit'}
+    out, grouped = [], set()
+    for name in sorted(groups):
+        live = [mine[i] for i in groups[name] if i in mine]
+        if not live:
+            continue
+        grouped.update(u['id'] for u in live)
+        out.append({'name': name, 'units': live, 'centre': centre(live), 'order': (orders or {}).get(name),
+                    'group': True})
+    rest = [u for u in mine.values() if u['id'] not in grouped and u.get('military') and u.get('type') not in SCOUTS]
+    for c in clusters(rest):
+        out.append({'name': 'other units', 'units': c, 'centre': centre(c), 'order': None, 'group': False})
+    return out
