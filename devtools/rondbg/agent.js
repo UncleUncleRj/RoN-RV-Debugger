@@ -2193,7 +2193,8 @@ function evPollDiplo() {
   }
 }
 
-// your citizens with no order, and your resources (low, at the commerce cap)
+// your Citizens on the map with no order (the game's find_idle_citizen test), and your resources (low, at the
+// commerce cap)
 function evPollOwn() {
   const c = ev.cfg;
   const me = c.me;
@@ -2209,7 +2210,7 @@ function evPollOwn() {
         ev.wasIdle[id] = 0;
         continue;
       }
-      const idle = p.add(c.idle_off).readPointer().isNull();
+      const idle = (p.add(c.on_map_off).readU16() & 0x8000) !== 0 && p.add(c.idle_off).readPointer().isNull();
       if (idle && !ev.wasIdle[id]) evPush(EVK.idle, me, id, o.x, o.y, o.type, -1, -1, 1);
       ev.wasIdle[id] = idle ? 1 : 0;
     } catch (e) { ev.wasIdle[id] = 0; }
@@ -2304,7 +2305,8 @@ function evPoll() {
 // Before the call, as the interface does: check_accept_issue; the ids filtered as add_group would (alive, this
 // leader's, units below ObjectsData::unit_mark[who], since add_group reports any other id in an error dialog; a
 // soldier replaced by its squad captain through the named get_captain, as add_group skips non-captains); the checks
-// of GroupOut::issue_queue_up and issue_gather (can_pay_cost, type_avail, researching, can_queue, gather_max), each
+// of GroupOut::issue_queue_up and issue_gather (can_pay_cost, type_avail, researching, can_queue, gather_max; for a
+// tech also has_tech, which BuildData::can_make asks and the others do not), each
 // called only when its function is the named one. Then the room: the order's budget must fit what is left of the
 // package's 0x200 bytes this pass (else 'package_full': Python retries next pass).
 // Accepted when the package grew by the command (CommandPackage::size, a short): the issue_* functions return
@@ -2402,6 +2404,9 @@ function orderCheck(a, c, ptrs) {
     if (!orderNamed(fn, a.city_fns) || c.type === a.city_exempt) return null;
     if (orderFn(fn, 'int', ['pointer'])(t) === 0) return null;
     return orderFn(va(a.fn.at_city_limit), 'int', ['pointer'])(leader) !== 0 ? 'city_limit' : null;
+  }
+  if (c.check === 'researched') {
+    return orderFn(va(a.fn.has_tech), 'int', ['pointer', 'int'])(leader, c.type) !== 0 ? 'researched' : null;
   }
   if (c.check === 'researching') {
     const r = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, c.type, -1, 0, 0);
@@ -2621,15 +2626,18 @@ function workingQuery(a) {
 }
 
 // A queue type's checks on one building, as the order job makes them and as `can` reported them (Python:
-// orders.queue_why): type_avail(t, 1) (4 = available), researching(t, -1, 0, 0) for techs, can_pay_cost(who, -1, -1,
-// 1), can_queue(t) with queue_fail (1 cannot make here, 2 queue full, 5 cannot pay), and the cost TypeData::get_cost(r,
-// who, -1, -1, 0, 1, -1) (vtable +0x78) per resource. Each engine function only when its slot holds the named one.
+// orders.queue_why): type_avail(t, 1) (4 = available), has_tech(t) and researching(t, -1, 0, 0) for techs,
+// can_pay_cost(who, -1, -1, 1), can_queue(t) with queue_fail (1 cannot make here, 2 queue full, 5 cannot pay), and
+// the cost TypeData::get_cost(r, who, -1, -1, 0, 1, -1) (vtable +0x78) per resource. Each engine function only when
+// its slot holds the named one.
 function queueCheck(a, leader, b, t) {
   const tp = va(a.types_ref).readPointer().add(4 * t).readPointer();
   if (tp.isNull()) return null;
-  const it = {avail: orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, t, 1), researching: null,
+  const it = {avail: orderFn(va(a.fn.type_avail), 'int', ['pointer', 'int', 'int'])(leader, t, 1), researched: null,
+    researching: null,
     pay: null, cost: null, can_queue: false, queue_fail: 0};
   if (t >= a.tech_first) {
+    if (a.fn.has_tech) it.researched = orderFn(va(a.fn.has_tech), 'int', ['pointer', 'int'])(leader, t) !== 0;
     it.researching = orderFn(va(a.fn.researching), 'int', ['pointer', 'int', 'int', 'int', 'int'])(leader, t, -1, 0, 0) !== 0;
   }
   const vt = tp.readPointer();

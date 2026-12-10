@@ -140,10 +140,12 @@ def working_text(w):
 
 
 O_ORDERS = 0xDC                     # UnitData: the order list's head node; 0 = no order (idle; events.IDLE_OFF)
+O_ON_MAP = 0x82                     # UnitData::inside_up, a word: bit 15 set = on the map (events.ON_MAP_OFF)
 
 
 def idle_flags(g, who, ids):
-    """{id: True when the unit has no order (UnitData +0xDC is 0), False, or None when it cannot be read}."""
+    """{id: True when the unit is on the map (UnitData::is_on_map: word +0x82, bit 15) with no order (UnitData +0xDC
+    is 0), the game's own idle test (ScenarioFuncSet::find_idle_citizen), False, or None when it cannot be read}."""
     out = {}
     try:
         objs = _u32(g.read(OBJECTS_REF - 0x400000 + g.base, 4))
@@ -153,7 +155,11 @@ def idle_flags(g, who, ids):
     for i in ids:
         try:
             p = _u32(g.read(arr + 4 * i, 4))
-            out[i] = _u32(g.read(p + O_ORDERS, 4)) == 0 if p else None
+            if not p:
+                out[i] = None
+                continue
+            on_map = (int.from_bytes(g.read(p + O_ON_MAP, 2), 'little') & 0x8000) != 0
+            out[i] = on_map and _u32(g.read(p + O_ORDERS, 4)) == 0
         except Exception:
             out[i] = None
     return out

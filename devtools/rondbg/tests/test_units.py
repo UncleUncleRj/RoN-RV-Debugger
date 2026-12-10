@@ -79,5 +79,27 @@ class BuiltTest(unittest.TestCase):
         self.assertEqual(units.building_lines([dict(b, built=True)]), ['  1 Siege Factory: #2049 at (10, 20) hurt'])
 
 
+class IdleTest(unittest.TestCase):
+    """The game's idle test (find_idle_citizen): on the map (word +0x82, bit 15) and no order (+0xDC is 0)."""
+    def test_idle_flags(self):
+        g = FakeGame()
+        objs, arr = 0x10000, 0x20000
+        g.put(units.OBJECTS_REF, struct.pack('<I', objs))
+        table = bytearray(0x40)
+        struct.pack_into('<I', table, 0x14, arr)                  # player 0's object pointers
+        g.put(objs, bytes(table))
+        g.put(arr, struct.pack('<4I', 0x40000, 0x40100, 0x40200, 0))
+
+        def unit(inside, order):
+            b = bytearray(0xE0)
+            struct.pack_into('<H', b, units.O_ON_MAP, inside & 0xFFFF)
+            struct.pack_into('<I', b, units.O_ORDERS, order)
+            return bytes(b)
+        g.put(0x40000, unit(-1, 0))                               # on the map, no order: idle
+        g.put(0x40100, unit(2005, 0))                             # inside building #2005: not idle
+        g.put(0x40200, unit(-1, 0x7777))                          # on the map with an order
+        self.assertEqual(units.idle_flags(g, 0, [0, 1, 2, 3]), {0: True, 1: False, 2: False, 3: None})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -29,7 +29,10 @@ Polled (no cheap engine hook; in the agent, on the game thread, not when `events
   sight.py asks them), at most once per object per 900 frames (60 s); players whose sight you share are left out;
   the first sweep after the hooks attach, or after a new match (the frame going backwards), only learns what is in
   sight
-- citizen idle: your citizens (types 0x32..0x35) with no order (UnitData +0xDC, the order list's head, is 0)
+- citizen idle: your Citizens (types 0x32, 0x33) on the map with no order, the game's own idle test
+  (ScenarioFuncSet::find_idle_citizen): UnitData::is_on_map (word +0x82, bit 15; a Citizen inside a building is
+  not idle) and +0xDC, the order list's head, is 0. Scholars (0x34, 0x35) are left out: they work inside a
+  University and never go idle
 - resources low (below 100, again after rising to 150) and at the commerce cap (the leader block's flag)
 - stance: your stance with another player changed (LeaderData::diplos, both sides: war, peace, alliance)
 
@@ -78,8 +81,9 @@ OBJECTS_REF = 0x00C0618C              # GameAccess::objects (units.py)
 LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
 ALLY_MASK = 0x6929                    # LeaderData::ally_mask: whose sight this player shares
 TREASURY_KEY, CAP_OFF, CAP_KEY = 0x8221, 0x4C, 0x8932      # leader block: treasury, "at the cap" (Atlas players)
-CITIZEN_FIRST, CITIZEN_LAST = 0x32, 0x35
+CITIZEN_FIRST, CITIZEN_LAST = 0x32, 0x33   # the Citizen line (Scholars, 0x34 and 0x35, never go idle)
 IDLE_OFF = 0xDC                       # UnitData: the order list's head node; 0 = no order
+ON_MAP_OFF = 0x82                     # UnitData::inside_up, a word: bit 15 set = on the map (UnitData::is_on_map)
 DIPLOS_OFF = 0x74                     # LeaderData::diplos[8]: 0 war, 1 peace, 2 alliance
 DIP_OFF, DIP_BYTES = 0x692C, 0x5C     # LeaderData::dip, Diplomacy[8]: +0 agree, +8 treaty, +0xC offers, +0x3C attacks
 DIP_TREATY, DIP_OFFERS, DIP_ATTACKS = 0x8, 0xC, 0x3C
@@ -107,6 +111,7 @@ def hook_config(me, keep_all, fns):
             'leader_bytes': LEADER_BYTES, 'ally_mask': ALLY_MASK, 'leader_block': LEADER_BLOCK,
             'treasury_key': TREASURY_KEY, 'cap_key': CAP_KEY, 'cap_off': CAP_OFF, 'low': LOW, 'rearm': REARM,
             'citizen_first': CITIZEN_FIRST, 'citizen_last': CITIZEN_LAST, 'idle_off': IDLE_OFF,
+            'on_map_off': ON_MAP_OFF,
             'age_first': AGE_FIRST, 'age_last': AGE_LAST, 'diplos_off': DIPLOS_OFF, 'dip_off': DIP_OFF,
             'dip_bytes': DIP_BYTES, 'dip_treaty': DIP_TREATY, 'dip_offers': DIP_OFFERS, 'dip_attacks': DIP_ATTACKS,
             'seen_fns': list(fns.get('seen') or []),
@@ -257,6 +262,20 @@ def _name(world, t):
     return n or ('type %d' % t if t is not None and t >= 0 else 'object')
 
 
+def _tech_name(world, t, player):
+    """A tech as its player sees it now (world.tech_label: 'Thermodynamics (Science 1, Written Word)', the game's
+    name for it in the player's age), else its type name."""
+    f = getattr(world, 'tech_label', None)
+    if f is not None and t is not None and t >= 0:
+        try:
+            n = f(t, player)
+        except Exception:
+            n = None
+        if n:
+            return n
+    return _name(world, t)
+
+
 def _whose(player, me):
     return 'your' if player == me else "player %d's" % player
 
@@ -292,7 +311,7 @@ def _parts(v, me, world):
         if _is_age(t):
             return 'age reached', ('' if own else 'player %d:' % p), AGES[t - AGE_FIRST + 1]
         return ('research done' if v.get('researched') else 'tech granted'), ('' if own else 'player %d:' % p), \
-            _name(world, t)
+            _tech_name(world, t, p)
     if k == 'died':
         if own:
             return ('building lost' if building else 'unit lost'), 'your %s' % thing, ''
@@ -404,7 +423,8 @@ def _hits_parts(gr, world):
 
 def format(raw, me, sight, world, raw_lines=False):
     """One line per event, oldest first: "frame N (m:ss)  kind  subject #ids  tile (x, y)". me: your player (from
-    1) or None; sight: 'insight' or 'engine'; world: has type_name(type index) -> name or None. Events of one frame
+    1) or None; sight: 'insight' or 'engine'; world: has type_name(type index) -> name or None, and may have
+    tech_label(type index, player) -> a tech as that player sees it now (or None). Events of one frame
     that differ only in their ids are one line (x3 #a, #b, #c; each id with its tile when the tiles differ), and the
     techs one player was granted in one frame are one line (techs granted: A, B, C (3))."""
     groups = []
