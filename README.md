@@ -241,7 +241,12 @@ under attack, unit trained, building finished, research done, age reached, citiz
 building lost, enemy spotted, resources low, an offer or a demand from another player, a change of
 stance. On the Conquer the World map it plays the same way (`campaign`): moving armies, building and
 buying in territories, bonus cards, diplomacy and ending the turn, with no mouse. Other players' units and buildings come from a separate
-list of what is seen (`seen`). Every order is a real player command: online it reaches the other players like a
+list of what is seen (`seen`). It keeps each force as a named group (`group`), named first for what is in it
+(`@infantry-1`, `@mixed-army-1`) and then for its task (`@attack-blue`, `@defend-city`), and remembers the
+battlefield on a board (`board`: a text map of its forces, the defences and enemies it knows, and what changed).
+Short `BOARD:` lines on its replies say when a force is in reach of a tower or an enemy is closing in, and an
+order whose way passes a known defence comes back with a `WARNING:` line. With Matrix Vision off the board holds
+only what the player has seen. Every order is a real player command: online it reaches the other players like a
 click, it is in the replay, it can do nothing a player could not, and it never moves your selection or
 the camera. Each order's reply says what the game did with it, and **Agent actions** shows them all.
 
