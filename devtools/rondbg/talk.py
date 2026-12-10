@@ -49,7 +49,9 @@ class Inbox:
         sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
         chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer);
         severe (the engine's line about a severe problem's incident, Daemon._tell_severe: wakes the agent, asks no
-        answer; the agent writes its guess into the incident folder)."""
+        answer; the agent writes its guess into the incident folder); ally (RON Revived's ally request, its close, its
+        army marching: Daemon._plugin_line, allyask.py; wakes the agent, asks no reply: diplomacy help / refuse
+        answers the ally)."""
         text = clean_text(text)     # app mode
         if not text:
             raise ValueError('an empty message')
@@ -165,7 +167,7 @@ def message_lines(msgs):
             from gametext import chat_text
             out.append(chat_text(m))
             continue
-        if m['kind'] == 'severe':       # the line as the engine wrote it: SEVERE PROBLEM #n: ...
+        if m['kind'] in ('severe', 'ally'):     # the line as the engine wrote it: SEVERE PROBLEM #n / ALLY ...
             out.append(m['text'])
             continue
         when = game_time(m.get('frame'))

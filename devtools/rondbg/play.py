@@ -1048,7 +1048,9 @@ class PlayOps:
         ctx = g.ctx()
         p = struct.unpack('<I', ctx.read(root_value(ctx, 'Window::modal').addr, 4))[0]
         if not p:
-            return {'modal': None, 'lines': ['no modal window: the game takes input normally']}
+            # RON Revived's ally request panel is a button it draws, not a window: its open requests instead
+            return {'modal': None, 'lines': ['no modal window: the game takes input normally'] + self.ally_lines(
+                self._frame_now())}
         cls = windows._class(ctx, p)
         recs = windows.controls(g, p)
         shown = recs if all else [r for r in recs if windows.clickable(r['class']) or r.get('text') or r.get('caption')]
@@ -2424,7 +2426,9 @@ class PlayOps:
             except Exception:
                 names = {}
             from sight import ENGINE
-            return {'lines': diplomacy.describe(snap, names, insight, ENGINE)}
+            return {'lines': diplomacy.describe(snap, names, insight, ENGINE) + self.ally_lines(snap.get('frame'))}
+        if v in ('help', 'refuse'):
+            return self._ally_answer(v, player, st)
         args = {'player': player, 'peace': peace, 'alliance': alliance, 'give': give, 'ask': ask, 'attack': attack}
         p = diplomacy.plan(v, snap, args, insight)
         me = snap['me'] + 1
@@ -2450,6 +2454,58 @@ class PlayOps:
         self._record('diplomacy', {k: v2 for k, v2 in dict(args, verb=v).items() if v2 not in (None, False, '')},
                      dict(result, lines=lines[:3]), t0, res.get('frame'))
         return dict(result, lines=lines)
+
+    def _ally_answer(self, verb, player, st):
+        """diplomacy help P / refuse P: answer RON Revived's ally request from player P (allyask.py) as its panel
+        does. A joint attack or a defence: the taunt said to the allies (78 accepts an attack, 80 a defence, 2
+        declines; chat, the game's own command); resources: help gives the amount asked as a gift (propose with give
+        alone), refuse sends nothing (the panel's Decline sends nothing either)."""
+        import allyask
+        book = getattr(self, 'ally_asks', None)
+        try:
+            a = int(str(player).strip().lstrip('#'))
+        except ValueError:
+            raise ValueError('%s: name the ally that asked: a player number, as the ALLY REQUEST message gives it'
+                             % verb)
+        q = book.request(a) if book is not None else None
+        if q is None:
+            raise ValueError("refused: player %d has no RON Revived ally request open for you (they come as ALLY "
+                             "REQUEST messages; state lists the open ones)" % a)
+        first = book.first_taunt(a)
+        if first is not None:
+            raise ValueError("refused: the answer is a taunt, and RON Revived gives a taunt to the oldest open %s "
+                             "request: player %d's; answer it first (diplomacy help %d or refuse %d)"
+                             % (q['kind'], first, first, first))
+        yes = verb == 'help'
+        t0 = time.time()
+        if q['kind'] == 'resources':
+            if yes:
+                r = self.op_diplomacy('propose', player=a, give='%s=%d' % (q['res'], q['amount']))
+                lines = ['help: player %d asked for %d %s; sent as a gift:' % (a, q['amount'], q['res'])] + \
+                    r.get('lines', [])
+            else:
+                lines = ["refuse: nothing is sent (the panel's Decline sends nothing either); player %d's panel "
+                         'closes when the request runs out' % a]
+        else:
+            taunt = allyask.TAUNT_NO if not yes else (
+                allyask.TAUNT_COMING if q['kind'] == 'attack' else allyask.TAUNT_HOLD)
+            r = self.op_chat(str(taunt), to='allies')
+            lines = ['%s: taunt %d said to the allies (%s player %d\'s %s request)' % (
+                verb, taunt, 'accepts' if yes else 'declines', a, q['kind'])] + r.get('lines', [])
+            if yes and q['kind'] == 'attack':
+                x, y = q['tile']
+                lines.append('now march: army move %d %d (or attack-to; --ids or @GROUP for part of the army). Its '
+                             'army attacks once %d fighting units of yours are within %d tiles of (%d, %d), or after '
+                             '%d s' % (x, y, allyask.NEAR_UNITS, allyask.NEAR_TILES, x, y, book.wait_s))
+            elif yes:
+                lines.append('now send your army to its city under attack: seen %d lists its cities and the enemy '
+                             'units near them' % a)
+        frame = self._frame_now()
+        book.answered(a, yes, frame)
+        if st.get('paused'):
+            lines.append('  (the game is paused: the answer goes out with the next turn)')
+        self._record('diplomacy', {'verb': verb, 'player': a, 'kind': q['kind']}, {'lines': lines[:3]}, t0, frame)
+        return {'verb': verb, 'player': a, 'kind': q['kind'], 'lines': lines}
 
     def _leader_order(self, g, st, me, verb, args, world, name=None):
         """order signal / order rename: the leader commands that act on the map or a building (diplomacy.py)."""
@@ -2606,6 +2662,7 @@ class PlayOps:
                 'building_first': orders.FIRST_BUILDING_ID, 'captain_fns': list(orders.CAPTAIN_FNS),
                 'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
                 'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
+                'active_fns': list(orders.ACTIVE_FNS),
                 'cost_fns': list(orders.COST_FNS), 'tech_first': orders.BUILD_LAST + 1,
                 'options_bytes': buttons.OPTIONS_BYTES, 'option_bytes': buttons.OPTION_BYTES,
                 'option_room': buttons.OPTION_ROOM, 'buy_last': max(buttons.BUY_CODES),
@@ -2830,6 +2887,7 @@ class PlayOps:
             if 'error' not in ui:
                 lines.append('interface: %s, %d selected, camera at %s ("panel" lists the command buttons)' % (
                     MODES.get(ui['mode'], 'mode %s' % ui['mode']), ui['selected'], ui['camera']))
+            lines += self.ally_lines(frame)         # RON Revived's ally requests still open, armies waiting
         for p in players:
             who = ', '.join(x for x in (p['name'], p['nation'], 'human' if p['human'] else 'computer',
                                         'you' if p['you'] else '', 'DEFEATED' if p['defeated'] else '') if x)
@@ -2931,6 +2989,7 @@ class PlayOps:
             colours = None
         try:
             me = self._seat(g)[1]       # your leader: no row is 'you' when it cannot be read
+            cache['me'] = me            # kept for readers that make no game call (the ally requests, daemon.py)
         except Exception:
             me = None
         out = []

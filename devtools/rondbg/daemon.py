@@ -155,6 +155,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         self.recording = True
         self.menu_start = False
         self.recorder = None
+        self.ally_asks = None       # RON Revived's ally requests (allyask.Book), the session's: made with its Recorder
         self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
                                     # before the Recorder exists opens its incident there, and the Recorder takes it
         # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
@@ -1261,6 +1262,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
     # -- events (events.py; the agent's Events section) ----------------------------------------------
     events_poll_s = 0.25        # how often events --wait asks the agent for new entries
     EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
+    EVENTS_ME_CHECK_S = 5.0     # once read, check it again this often (two reads; the hooks change only if it did)
 
     def _events_sync(self, force=False):
         """The agent's event hooks follow the switches: on while events may be used (Wire, Hybrid, or LMH with Matrix
@@ -1277,8 +1279,10 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             keep_all = self.sight == 'engine'
             st = self._ev
             same = st is not None and st['rpc'] is rpc and st['on'] == on and st['keep_all'] == keep_all
-            if same and (not on or (not force and (st['me'] >= 0 or
-                                                   time.time() - st['asked'] < self.EVENTS_ME_RETRY_S))):
+            # your player is read again now and then even once known: read as a match loads, it can name another
+            # seat (run 2026-12-10-001: another player's research and buildings were "your" for the first 20 s)
+            again = self.EVENTS_ME_CHECK_S if st is not None and st['me'] >= 0 else self.EVENTS_ME_RETRY_S
+            if same and (not on or (not force and time.time() - st['asked'] < again)):
                 return st
             me = -1
             if on and self._types_ready.is_set():      # never wait here for rise.pdb (every op passes by)
@@ -1331,6 +1335,40 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             return
         self.notices.add(kind, text, frame)
         self.actions.record('game', 'notice', {'kind': kind, 'text': text}, {}, 0, frame, quiet=True)
+
+    def _plugin_line(self, name, line, frame):
+        """A line RON Revived's log gained (the Recorder's tail, its tick thread, under its lock: no game call). Its
+        ally requests (allyask.py): a new one to you wakes the agent like a chat line, and so do the closes and
+        marches that follow; while the person plays (You play) nothing goes to the agent."""
+        book = self.ally_asks
+        if book is None or name != 'ron_camera.log' or 'ally request:' not in line:
+            return
+        roster = getattr(self, '_roster', None) or {}
+        me = roster.get('me')
+        ev = book.feed(line, frame if isinstance(frame, int) and frame >= 0 else None,
+                       me + 1 if isinstance(me, int) else None)
+        if ev is None:
+            return
+        text = book.ask_text(ev['ask'], self._ally_names()) if ev.get('ask') else ev.get('text')
+        if not text or self.player == 'you':
+            return
+        frame = frame if isinstance(frame, int) and frame >= 0 else None
+        m = self.inbox.post(text, kind='ally', frame=frame)
+        self.actions.record('game', 'ally_request', {'text': text, 'id': m['id'],
+                                                     **{k: v for k, v in ev.items() if k not in ('text', 'ask')}},
+                            {}, 0, frame)
+
+    def _ally_names(self):
+        """Player number (from 1) -> name, from the roster the last players read kept (no game call)."""
+        names = (getattr(self, '_roster', None) or {}).get('names') or {}
+        return {who + 1: n for who, n in names.items() if n}
+
+    def ally_lines(self, frame=None):
+        """The open ally requests and the allied armies waiting for yours (state, modal); [] without RON Revived's."""
+        book = self.ally_asks
+        if book is None or self.player == 'you':
+            return []
+        return book.lines(frame, self._ally_names())
 
     def _chat_name(self, who):
         """A player's name from the roster kept by the last players read (no game call), else None."""
@@ -1434,6 +1472,9 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             if self._ev_pending_rpc is not g.rpc:
                 pending, dropped = [], 0
             self._ev_pending, self._ev_pending_dropped = [], 0
+        # what this drain took from the ring the You tick never saw: the run's timeline gets it too (run 2026-12-10-001
+        # lost its "age reached Classical" from the timeline that way)
+        self._events_timeline(self.recorder, list(got.get('events') or []), int(got.get('dropped') or 0))
         if not pending and not dropped:
             return got
         return {'events': pending + list(got.get('events') or []),
@@ -1462,6 +1503,14 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             if over > 0:
                 del self._ev_pending[:over]
                 self._ev_pending_dropped += over
+        return self._events_timeline(rec, raw, dropped)
+
+    def _events_timeline(self, rec, raw, dropped=0):
+        """The person's events among raw (entries drained from the ring) as timeline lines, as `events` on In sight
+        shows them; every drain writes what it took (the You tick's and the agent's `events`). -> lines written."""
+        st, g = self._ev, self.game
+        if rec is None or not st or st.get('me', -1) < 0:
+            return 0
         if dropped:
             rec.on_event({'type': 'note', 'text': 'the event ring overflowed: %d events lost' % dropped})
         if not raw:
@@ -1954,6 +2003,12 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         with self._you_lock:
             book = self._session_book(run)      # a crash while loading may have opened an incident in it already
         try:
+            import allyask
+            self.ally_asks = allyask.Book(*allyask.settings(GAME))     # before the Recorder's tail can feed it
+        except Exception as e:
+            self.ally_asks = None
+            _log('ally requests: not read: %s: %s' % (type(e).__name__, e))
+        try:
             # the plugins' logs (RON Revived's, the loader's), RON Revived's crash folder and the game's gamelog.txt
             # (AllowLogs is on for every start; game.py copies it to game-logs\ at the end): read only. A severe
             # problem's incident gets match.txt and installed.txt from our readers, then _on_severe (the dump, the
@@ -1965,7 +2020,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
                                    recording=bool(self.recording), background=True, player=self.player,
                                    on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
                                    installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt',
-                                   book=book)
+                                   book=book, plugin_line=self._plugin_line)
             self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:

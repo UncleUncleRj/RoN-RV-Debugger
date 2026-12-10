@@ -113,6 +113,11 @@ class LineTest(unittest.TestCase):
         self.assertEqual(self.one(E(48, 0x231, check=ok_check(avail=2))),
                          'research Writing: no, not available to you yet')
 
+    def test_a_construction_site_queues_nothing(self):
+        # BuildData::can_make says no first for a building that is not active (still being built)
+        self.assertEqual(self.one(E(50, 0x42, check=ok_check(active=False, can_queue=False, queue_fail=1))),
+                         'upgrade to Phalanx: no, the building is still being built')
+
     def test_an_upgrade_to_research_is_available(self):
         # type_avail 2 (AVAIL_TO_RESEARCH) is what the panel enables an upgrade on (BuildOut::make_options: can_make
         # == 2); 4 would mean the unit is already yours

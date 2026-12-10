@@ -1040,6 +1040,17 @@ class YouEventsTest(unittest.TestCase):
         self.assertEqual([e[3] for e in got['events']], [5, 9, 5])      # what the tick drained first, then the ring
         self.assertEqual(self.d._events_take(self.g)['events'], [])     # handed out once
 
+    def test_the_agents_drain_reaches_the_timeline_too(self):
+        # the agent's `events` between two ticks: what it takes from the ring is written as the tick would
+        self.d.recorder = self.rec
+        got = self.d._events_take(self.g)
+        self.assertEqual([e[3] for e in got['events']], [5, 9])
+        self.assertEqual(len(self.rec.events), 1)
+        self.assertTrue(self.rec.events[0]['text'].startswith('unit trained'), self.rec.events[0])
+        self.d._you_events(self.rec)                                     # the tick's own drain: no line twice
+        self.assertEqual(len(self.rec.events), 2)
+        self.assertTrue(self.rec.events[1]['text'].startswith('unit lost'), self.rec.events[1])
+
     def test_nothing_drained_before_the_player_is_known(self):
         self.st['me'] = -1
         self.assertEqual(self.d._you_events(self.rec), 0)

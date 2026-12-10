@@ -9,7 +9,7 @@
     <AssemblyName>RoN-RV-Debugger</AssemblyName>
     <RootNamespace>RoNRVDebugger</RootNamespace>
     <!-- The one place the version is set; the engine gets it as RVDBG_VERSION. -->
-    <Version>0.7.9</Version>
+    <Version>0.7.10</Version>
     <ApplicationIcon>mark.ico</ApplicationIcon>
     <!-- The Web SDK defaults to Server GC, which a desktop program does not need. -->
     <ServerGarbageCollector>false</ServerGarbageCollector>

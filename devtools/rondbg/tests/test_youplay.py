@@ -259,6 +259,30 @@ class RecorderTest(unittest.TestCase):
         self.assertTrue((self.run / 'plugins' / 'crash' / 'crash-1.txt').exists())
         self.assertEqual(len(self.kinds('plugin')), 2)
 
+    def test_plugin_line_gets_whole_lines(self):
+        """plugin_line (the daemon's ally requests) gets each whole new line with the frame; a part line waits for
+        its end, a failing reader stops nothing."""
+        log = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'
+        log.write_bytes(b'old line before the run\r\n')
+        got = []
+
+        def reader(name, line, frame):
+            got.append((name, line, frame))
+            raise RuntimeError('a reader in trouble')
+        self.make(plugin_line=reader)
+        self.you('match', 0, on=True)
+        with open(log, 'ab') as f:
+            f.write(b'2026-12-10 00:07:02  ally request: player 0 asks player 2 to join an attack (army of 7 at '
+                    b'cell 6,72)\r\nally req')
+        self.frames_tick(15)
+        self.assertEqual(got, [('ron_camera.log', '2026-12-10 00:07:02  ally request: player 0 asks player 2 to '
+                                'join an attack (army of 7 at cell 6,72)', 15)])
+        with open(log, 'ab') as f:
+            f.write(b"uest: player 0's army goes (waited long enough)\r\n")
+        self.frames_tick(30)
+        self.assertEqual(got[-1][1], "ally request: player 0's army goes (waited long enough)")
+        self.assertEqual(len(got), 2)
+
     def test_no_freeze_while_inactive_or_paused(self):
         self.make()
         self.you('match', 0, on=True)

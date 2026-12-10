@@ -21,7 +21,7 @@ the leader index (from 0): process_group builds the group only when it equals th
 """
 import re
 
-from units import FIRST_BUILDING_ID
+from units import ACTIVE_FN, FIRST_BUILDING_ID
 
 # -- engine addresses (stock VAs; rise_z.map names) -------------------------------------------------------------------
 COMMAND_MANAGER = 0x00E8FF60        # command_manager: the issue_* functions' this (they ignore it)
@@ -44,6 +44,8 @@ SELF_FNS = (0x0041C000,)            # a building's vtable +0x3C (its BuildData *
 MAKE_FNS = (0x0062DB10,)            # BuildData::can_make(TypeIndex, int): a building's vtable +0x198 (the menus' test)
 COST_FNS = (0x00664090,)            # TypeData::get_cost(r, who, -1, -1, 0, 1, -1): vtable +0x78, as can_pay_cost asks
 QUEUE_FAIL = 0x00CAB3A4             # BuildData::queue_fail: can_queue's reason (1 cannot make, 2 queue full, 5 pay)
+ACTIVE_FNS = (ACTIVE_FN,)           # WallData::is_active: a building's vtable +0x4C, (flags +8) & 4: finished,
+                                    # not a construction site (BuildData::can_make's first test)
 CITY_FNS = (0x00472BC0,)            # BuildTypeData::is_city: a building type's vtable +0x64 (Options::picked_spot)
 AT_CITY_LIMIT = 0x006E0D30          # LeaderData::at_city_limit (thiscall on the leader): get_total_cities >= limit
 CITY_EXEMPT = 0x213                 # the Forbidden City: picked_spot skips the city limit for it
@@ -217,11 +219,13 @@ REFUSED = {
 # why a building cannot queue a type now (the read `can`), in the words the order refusals use
 WHY = {'avail': 'not available to you yet', 'researching': 'already researched or being researched',
        'pay': 'too few resources', 'full': "the building's queue is full", 'here': 'not available here now',
-       'other': 'cannot be queued now'}
+       'other': 'cannot be queued now', 'building': 'the building is still being built'}
 
 
 def queue_why(it):
     """One 'can' job item -> None (can be queued now) or the reason, checked in the order refusals check."""
+    if it.get('active') is False:      # a construction site: can_make says no first, whatever else holds
+        return WHY['building']
     if it.get('avail') != 4:
         return WHY['avail']
     if it.get('researching'):
@@ -254,7 +258,45 @@ def refusal(code, type_name=None, obj=None, res=None):
     line = 'refused: ' + REFUSED.get(code, 'the order job said %s' % code).format(t=type_name or '?', o=obj)
     if code == 'pay' and res:
         line += pay_detail(res.get('cost'), res.get('stock'))
+    if code in ('pay', 'can_queue') and res:
+        detail = queue_detail(res.get('buildings'), res.get('sent'), code, type_name)
+        if code == 'can_queue' and detail:      # each building's reason replaces the list of possible ones
+            line = 'refused: none of these buildings can queue %s now' % (type_name or '?')
+        line += detail
     return line
+
+
+# can_queue's reason (BuildData::queue_fail) for one building, as the order job reads it (agent.js orderQueueWhy)
+QUEUE_WHY = {1: 'does not make {t} (another building makes it, or it is not available here)',
+             2: 'has a full queue (a University: at most 7 Scholars inside and queued)',
+             5: 'cannot pay for it'}
+
+
+def queue_detail(buildings, ids, code, type_name=None):
+    """Why each building of a refused train or research cannot queue it: ': #2049 is still being built (...)'.
+    buildings: the job's per-building reads in the order of ids ({'building', 'active', 'fail'}). For 'pay' only the
+    unfinished ones are named: the resources are short anyway, but a construction site would refuse even when paid.
+    '' when there is nothing to add."""
+    if not buildings:
+        return ''
+    ids = list(ids or [])
+    t = type_name or 'it'
+    parts = []
+    for i, b in enumerate(buildings):
+        who = '#%s' % ids[i] if i < len(ids) else 'building %d' % (i + 1)
+        if not b.get('building'):
+            why = 'is not a building' if code == 'can_queue' else None
+        elif b.get('active') is False:
+            why = 'is still being built (a construction site trains and researches nothing until it is finished)'
+        elif code == 'can_queue' and isinstance(b.get('fail'), int):
+            why = QUEUE_WHY.get(b['fail'], 'cannot queue it now (reason %d)' % b['fail']).format(t=t)
+        else:
+            why = None                  # nothing read to say: the generic line stays
+        if why:
+            parts.append('%s %s' % (who, why))
+    if not parts:
+        return ''
+    return ('; and ' if code == 'pay' else ': ') + '; '.join(parts)
 
 
 def pay_detail(cost, stock):
@@ -1010,7 +1052,8 @@ def job_args(job, leader, mp=False):
              group_bytes=GROUP_BYTES, captain_fns=list(CAPTAIN_FNS), pay_fns=list(PAY_FNS), self_fns=list(SELF_FNS),
              cost_fns=list(COST_FNS), city_fns=list(CITY_FNS), city_exempt=CITY_EXEMPT, stock_off=STOCK_OFF,
              stock_key=STOCK_KEY, fn=dict(FN, at_city_limit=AT_CITY_LIMIT, **FN_MORE), validate_va=job.get('validate'),
-             garrison_fns=list(GARRISON_FNS), ai_clear=dict(AI_CLEAR))
+             garrison_fns=list(GARRISON_FNS), ai_clear=dict(AI_CLEAR), active_fns=list(ACTIVE_FNS),
+             queue_fail_va=QUEUE_FAIL)
     if job.get('validate_args') is not None:            # the check's own arguments (else the command's)
         a['validate_args'] = list(job['validate_args'])
     if job.get('validate_this'):                        # 'console': the check is a Console method (verify_trade)

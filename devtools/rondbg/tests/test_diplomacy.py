@@ -583,6 +583,88 @@ class OpTest(unittest.TestCase):
         self.assertEqual(g.jobs, [])
         self.assertIn('player 2 (Bo): war', '\n'.join(out['lines']))
 
+    # -- RON Revived's ally requests: help / refuse (allyask.py, PlayOps._ally_answer) ------------------------------
+    ATTACK = 'ally request: player 0 asks player 2 to join an attack (army of 7 at cell 6,72)'
+    FOOD = 'ally request: player 0 asks player 2 for 150 of resource 0 (wants type 0x220, has 257 of 404)'
+    DEFEND = 'ally request: player 1 asks player 2 to defend a city (14 enemy units near)'
+
+    def ally_book(self, *lines):
+        import allyask
+        import types
+        b = allyask.Book()
+        for f, ln in enumerate(lines):
+            b.feed(ln, frame=100 + f, me=3)
+        self.d.ally_asks = b
+        self.chats = []
+        self.d.op_chat = lambda text, to='all': self.chats.append((text, to)) or {'lines': ['said in the chat']}
+        self.d._frame_now = lambda: 150
+        self.d.actions = types.SimpleNamespace(record=lambda *a, **k: None)
+        return b
+
+    def test_help_an_attack_says_the_taunt_and_where_to_march(self):
+        b = self.ally_book(self.ATTACK)
+        out = self.run_op(FakeGame([{}]), [snap(me=2)], verb='help', player=1)
+        self.assertEqual(self.chats, [('78', 'allies')])
+        text = '\n'.join(out['lines'])
+        self.assertIn("help: taunt 78 said to the allies (accepts player 1's attack request)", text)
+        self.assertIn('now march: army move 26 290', text)
+        self.assertIsNone(b.request(1))
+        self.assertIn('ally army waits for yours at tile (26, 290)', b.lines(150)[0])
+        self.assertEqual(self.records[-1], ('diplomacy', {'verb': 'help', 'player': 1, 'kind': 'attack'}))
+
+    def test_refuse_a_defence_says_no(self):
+        b = self.ally_book(self.DEFEND)
+        self.run_op(FakeGame([{}]), [snap(me=2)], verb='refuse', player=2)
+        self.assertEqual(self.chats, [('2', 'allies')])
+        self.assertEqual(b.lines(150), [])
+
+    def test_help_with_resources_gives_the_amount(self):
+        self.ally_book(self.FOOD)
+        g = FakeGame([{'ok': True, 'frame': 41}])
+        out = self.run_op(g, [snap(me=2, stances={(2, 0): 2})], verb='help', player=1)
+        self.assertEqual(self.chats, [])
+        self.assertEqual(g.jobs[0][0], 'diplo')
+        self.assertEqual(out['lines'][0], 'help: player 1 asked for 150 food; sent as a gift:')
+        self.assertEqual([r[1].get('give') for r in self.records if r[0] == 'diplomacy'], ['food=150', None])
+
+    def test_refuse_resources_sends_nothing(self):
+        b = self.ally_book(self.FOOD)
+        g = FakeGame([{}])
+        out = self.run_op(g, [snap(me=2)], verb='refuse', player=1)
+        self.assertEqual((g.jobs, self.chats), ([], []))
+        self.assertIn('nothing is sent', out['lines'][0])
+        self.assertIsNone(b.request(1))
+
+    def test_no_request_and_a_later_taunt_are_refused(self):
+        self.ally_book(self.ATTACK, self.ATTACK.replace('player 0 asks', 'player 3 asks'))
+        with self.assertRaises(ValueError) as cm:
+            self.run_op(FakeGame([{}]), [snap(me=2)], verb='help', player=2)
+        self.assertIn('player 2 has no RON Revived ally request open', str(cm.exception))
+        with self.assertRaises(ValueError) as cm:
+            self.run_op(FakeGame([{}]), [snap(me=2)], verb='help', player=4)
+        self.assertIn("oldest open attack request: player 1's", str(cm.exception))
+        self.assertEqual(self.chats, [])
+
+    def test_the_log_line_wakes_the_agent(self):
+        self.ally_book()
+        self.d._roster = {'me': 2, 'names': {0: 'Suleiman the Magnificent'}}
+        self.d._plugin_line('ron_camera.log', '2026-12-10 00:07:02  ' + self.ATTACK, 6000)
+        self.d._plugin_line('loader.log', self.FOOD, 6001)          # another log: not read
+        msgs = self.d.inbox.unread()
+        self.assertEqual([m['kind'] for m in msgs], ['ally'])
+        self.assertTrue(msgs[0]['text'].startswith('ALLY REQUEST from player 1 (Suleiman the Magnificent): it asks '
+                                                   'you to join an attack'), msgs[0]['text'])
+        self.d.player = 'you'                                          # the person plays: not the agent's
+        self.d._plugin_line('ron_camera.log', self.FOOD, 6002)
+        self.assertEqual(len(self.d.inbox.unread()), 1)
+        self.assertEqual(self.d.ally_lines(6002), [])
+
+    def test_cli_verbs(self):
+        self.assertEqual(to_request(build_parser().parse_args(['diplomacy', 'help', '1']))[1],
+                         {'verb': 'help', 'player': 1})
+        self.assertIn('refuse', mcp_tools.TOOLS[[t['name'] for t in mcp_tools.TOOLS].index('diplomacy')]
+                      ['inputSchema']['properties']['verb']['enum'])
+
 
 EVENT_HARNESS = r'''
 const IMG = 0x400000;

@@ -737,6 +737,7 @@ export function startViewer(host) {
         (isNum(a.x) ? ' at ' + xy(a.x, a.y) : '');
       case 'key': return keyCombo(a);
       case 'type': return '“' + clip(a.text, 60) + '”';
+      case 'ally_request': return clip(a.text, 200);     // RON Revived's ally request, as the agent got it
       default: {
         const bits = [];
         for (const k of Object.keys(a)) {
@@ -752,7 +753,8 @@ export function startViewer(host) {
   const OP_NAMES = {click: 'Click', move: 'Move', drag: 'Drag', wheel: 'Scroll', key: 'Key', type: 'Type',
     look: 'Agent is looking at the game', screenshot: 'Agent kept a picture', console: 'Console',
     restart: 'Restarted the match', ctw: 'Started a new Conquer the World campaign', stop: 'Stopped the game',
-    start: 'Started the game', pause: 'Paused', resume: 'Resumed', step: 'Ran a step'};
+    start: 'Started the game', pause: 'Paused', resume: 'Resumed', step: 'Ran a step',
+    ally_request: 'Ally'};
   const QUIET_ARGS = {look: true, screenshot: true};   // a sentence of their own: no arguments, no file names
   // ---- conversation: the person's messages and the agent's replies -------------------------------------------
   // A message's state comes from message-read / message-answered and, after a (re)connect, from the engine's

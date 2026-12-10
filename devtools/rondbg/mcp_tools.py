@@ -301,7 +301,9 @@ TOOLS = [
                     'other players. Verbs, each with player: war; cancel-alliance; propose (peace=true or alliance=true, '
                     "give 'food=100 timber=50', ask 'wealth=200', attack '3' for a joint attack; the terms then "
                     'Propose, one turn; gifts alone run at once); accept and reject (answer their proposal); withdraw '
-                    "(clear the table with them). A computer answers on its next strategy pass: events shows "
+                    "(clear the table with them); help and refuse answer a RON Revived ally request from player (its "
+                    "ALLY REQUEST message: resources, a joint attack, a defence) as the mod's panel does: a taunt to "
+                    "the allies, or the gift asked for. A computer answers on its next strategy pass: events shows "
                     '"diplomacy" lines for proposals and answers to you and "stance" lines when a stance changes. '
                     'Refused in one line when the player could not do it (not met, already at war, an ally, too '
                     'soon after a broken alliance, teams locked, too few resources, a deal already on the table). '

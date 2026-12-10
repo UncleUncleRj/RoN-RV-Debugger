@@ -95,8 +95,9 @@ RENAME = (0x009411D0, 0x4B, 0x35)   # CommandManager::issue_rename_city(who, ox,
 NAME_MAX = 20                       # issue_rename_city copies at most 20 characters
 STRING_SYMBOLS = ('string_wctor', 'string_default', 'string_dup')   # gametext.SYMBOLS: an owned String, as chat makes
 
-VERBS = ('show', 'war', 'cancel-alliance', 'propose', 'accept', 'reject', 'withdraw')
-ACTIONS = VERBS[1:]
+VERBS = ('show', 'war', 'cancel-alliance', 'propose', 'accept', 'reject', 'withdraw', 'help', 'refuse')
+ACTIONS = VERBS[1:-2]
+ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, play.py _ally_answer)
 ORDER_VERBS = ('signal', 'rename')  # the leader commands that act on the map or a building: order verbs
 
 REFUSED = {

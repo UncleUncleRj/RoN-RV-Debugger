@@ -52,7 +52,23 @@ def player_buildings(g, who, type_name, queue=False):
                 b['city'] = struct.unpack('<h', g.read(p + O_CITY, 2))[0]
             except Exception:
                 b['city'] = None
+            b['built'] = built(g, p)
     return out
+
+
+ACTIVE_FN = 0x00472350              # WallData::is_active: a building's vtable +0x4C; (flags +8) & 4 = finished
+
+
+def built(g, p):
+    """True when the building at p is finished, False while it is a construction site (it trains and researches
+    nothing: BuildData::can_make's first test), None when its vtable +0x4C is not WallData::is_active."""
+    try:
+        vt = _u32(g.read(p, 4))
+        if _u32(g.read(vt + 0x4C, 4)) != ACTIVE_FN - 0x400000 + g.base:
+            return None
+        return bool(g.read(p + O_FLAGS, 1)[0] & 4)
+    except Exception:
+        return None
 
 
 def _objects(g, who, end_off, first, type_name, military_mask=None, mil_first=50):
@@ -150,10 +166,11 @@ def building_lines(buildings, max_lines=40):
         by.setdefault(b['type'], []).append(b)
     lines = []
     for t, bs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        items = ', '.join('#%d at (%d, %d)%s%s%s' % (b['id'], b['x'], b['y'], ' hurt' if b['hp'] < b['max_hp'] else '',
-                                                  ', queue %d' % b['queued'] if b.get('queued') else '',
-                                                  working_text(b.get('working')))
-                          for b in bs[:6])
+        items = ', '.join('#%d at (%d, %d)%s%s%s' % (
+            b['id'], b['x'], b['y'],
+            ' BEING BUILT' if b.get('built') is False else ' hurt' if b['hp'] < b['max_hp'] else '',
+            ', queue %d' % b['queued'] if b.get('queued') else '', working_text(b.get('working')))
+            for b in bs[:6])
         lines.append('  %d %s: %s%s' % (len(bs), t, items, ' ...' if len(bs) > 6 else ''))
         if len(lines) >= max_lines:
             lines.append('  ... (more types; --max raises the limit)')

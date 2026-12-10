@@ -250,7 +250,8 @@ def build_parser():
     a.add_argument('--off', action='store_true', help='endless (use), auto-explore, transport, repeat: turn it off')
     a.add_argument('--name', help="rename: the city's new name (at most 20 characters)")
     a = sub.add_parser('diplomacy', help="battle diplomacy by the game's own commands: show (what your Diplomacy "
-                       'panel shows), war, cancel-alliance, propose, accept, reject, withdraw')
+                       'panel shows), war, cancel-alliance, propose, accept, reject, withdraw; help and refuse answer '
+                       "a RON Revived ally request (ALLY REQUEST messages) as its panel's Accept and Decline")
     a.add_argument('verb', nargs='?', default='show', choices=list(DIPLOMACY_VERBS))
     a.add_argument('player', type=int, nargs='?', help='the other player (a number, as state lists them)')
     a.add_argument('--peace', action='store_true', help='propose: peace')

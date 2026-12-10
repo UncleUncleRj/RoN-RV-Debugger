@@ -6,7 +6,9 @@ The agent (agent.js, the Events section) hooks the engine functions below and re
 
 Hooks (stock VAs, rise_z.map names); every one reads only, copying the fields it needs as the call starts:
 - under attack: Object::take_damage 0x00652020 (victim ECX; attacker id and player the 7th and 8th stack
-  arguments, -1 for attrition); hot, so at most one entry per victim per 75 frames (5 s), and none for a dead victim
+  arguments, -1 for attrition); hot, so at most one entry per victim per 75 frames (5 s), and none for a dead victim.
+  An attacker of the victim's own player is friendly fire ("own fire"): a shell that missed lands on whatever stands
+  there (Ammo::check_hit spares only the shooter), so a tower's arrows can hit your own Farm
 - unit trained: Build::train 0x0062F9B0 (building ECX, type arg 1, the new unit's id its return; -1 failed); the
   tile is the new unit's
 - building finished: Build::activate 0x00623E20 with arg 1 = 0 (construction complete; captures pass 1)
@@ -268,6 +270,11 @@ def _parts(v, me, world):
     thing = _name(world, v.get('type'))
     building = v.get('id', -1) >= FIRST_BUILDING_ID
     if k == 'attacked':
+        if _own_fire(v):
+            # a shot of the owner's own that missed and landed on it (Ammo::check_hit takes what stands where the
+            # shell falls and spares only the shooter): no enemy there
+            return 'own fire', '%s %s' % (_whose(p, me), thing), 'hit by %s own #%d (a stray shot of %s)' % (
+                'your' if own else 'its', v['by_id'], 'yours' if own else 'theirs')
         if v.get('by_unseen'):
             by = 'by an attacker not seen'
         elif v.get('by_who', -1) < 0:
@@ -328,13 +335,18 @@ def _attrition(v):
     return v['kind'] == 'attacked' and not v.get('by_unseen') and v.get('by_who', -1) < 0
 
 
+def _own_fire(v):
+    """A hit whose attacker belongs to the victim's own player: friendly fire, not an attack."""
+    return v['kind'] == 'attacked' and not v.get('by_unseen') and v.get('by_who', -1) == v['player']
+
+
 def quiet(vs, me):
     """Other players' attrition hits dropped; your hits merged: by attackers, those within MERGE_FRAMES and
     MERGE_TILES of a group's first hit; by attrition, those within ATTRITION_FRAMES. A group of one stays as it was.
     -> the events, a merged group as one {'kind': 'hits', ...} entry where its first hit was."""
     out, open_groups = [], []
     for v in vs:
-        if v['kind'] != 'attacked':
+        if v['kind'] != 'attacked' or _own_fire(v):     # friendly fire stays a line of its own, never "under attack"
             out.append(v)
             continue
         if v['player'] != me:
