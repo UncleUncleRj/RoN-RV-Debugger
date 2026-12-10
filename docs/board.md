@@ -88,8 +88,8 @@ One snapshot of the match, kept by the engine:
   task - they can assign a control group per task, and as they produce more units for that task they can add
   those forces to that group. If they want to move another army (different control group) to reinforce, should
   keep it easier to manipulate with these control group containers." Each named group with living units is a
-  force, shown by its name (`@north`), its members, centre and types, and the last order it was given (`@north:
-  attack Small City 2:2031`). Your military units in no group are `your other units`, clustered by distance.
+  force, shown by its name (`@attack-blue`), its members, centre and types, and the last order it was given
+  (`@attack-blue: attack Small City 2:2031`). Your military units in no group are `your other units`, clustered by distance.
   The camera follow is not changed: it follows the units of the last order (0.7.4).
 
 Kept by a background scanner while a match plays and the agent plays it (my call: every 3 s of wall time, and
@@ -115,8 +115,25 @@ per match, by the engine only (not the game's Ctrl+number groups), and `group` r
 
 What they gain:
 
-- `group NAME --add --ids ...` adds units to a group in one step (today `group NAME --ids @NAME 123 ...` does the
-  same, which the agent would have to know).
+- **Names, the person's scheme (2026-12-09):** a group starts with a name for its make-up and a number,
+  `@infantry-1`, `@cavalry-1`, `@support-1`, `@artillery-1`, `@mixed-army-1`, `@mixed-navy-1`, the number raised
+  when there is more than one; when the agent gives it a task it is renamed for the task, `@defend-city`,
+  `@attack-blue`, `@reinforce-cavalry-3`. The make-up word follows the game's own rule for naming control groups
+  (`HotKeyGroupOut::update_name`, `0x007152F0`; Atlas hotkeys.html, "Group names and upkeep"): the unit category
+  most members share (`CAT` in unitrules.xml, type `+0x14`) gives infantry, cavalry, armor, artillery, support,
+  a ship category gives mixed-navy, aircraft give air, and the game's mixed groups give mixed-army ("Army") or
+  mixed-expedition ("Expeditionary Force", land units with a ship). Armor, air and mixed-expedition are the
+  game's words the person's list did not name (my call to add them).
+- `group --ids ...` with no name saves a new group under its make-up name with the next free number
+  (`group infantry-2: 6 units`), so the scheme needs no counting by the agent. A name the agent gives is kept.
+  Names never change by themselves: a group that gains other units keeps its name (the list shows its make-up).
+- `group NAME --rename NEW` renames a group (`group infantry-2 --rename defend-city`).
+- A unit is in one group at a time (my call, so the board never counts a unit twice): `group NAME --add --ids
+  ...` adds units and takes them out of their old groups, and a group left empty is removed. So merging is an
+  add: `group attack-blue --add --ids @reinforce-cavalry-3` folds the reinforcements in when they arrive.
+- Task names hold letters, digits and `-` only. The person wrote `@reinforce-@calvary-3`; my call is
+  `@reinforce-cavalry-3`, because a second `@` inside a name would read as another group, and the name would go
+  stale anyway once `@cavalry-3` is renamed for its own task.
 - Dead units leave: `@NAME` gives the group's living units only, and `group` drops the dead from the group
   (saying how many were lost since the last list).
 - `group` alone lists each group as the board's key shows it: name, living members by type, centre tile, the
@@ -140,19 +157,20 @@ What they gain:
 - `changes since your last board`: new sightings, buildings gone, groups that moved more than a few tiles.
 - Size: about 2,500 characters by default.
 
-A sketch (around @north, radius 12; legend in the reply):
+A sketch (around @attack-blue, radius 12; legend in the reply):
 
 ```
-board around @north (105,94), 1 char = 1 tile; you: 1 2 your groups (key), a other units, C city; enemy: S soldiers, T tower, F fort,
+board around @attack-blue (105,94), 1 char = 1 tile; you: 1 2 your groups (key), a other units, C city; enemy: S soldiers, T tower, F fort,
 X city centre, c civilians, b building, : in reach of an enemy defence
   ...........:::::::::....
   ..........::::T::::::...
   ...111....:::::::::X:::.
   ...111.....::::::::::::.
   ..........SSS:::::::::..
-key: T Tower 2:2010 (101,98) reach 10, 9 tiles from @north | X Small City 2:2000 (100,100)
-     S 4 Drone Swarm around (99,103), 11 tiles from @north | 1 @north: 17 (6 Slingers, 6 Bowmen, 4 Horse
-     Archer, 1 ...), attack-to (104,100) | 2 @guard (off the map shown): 8 Hoplites, move to (40,145)
+key: T Tower 2:2010 (101,98) reach 10, 9 tiles from @attack-blue | X Small City 2:2000 (100,100)
+     S 4 Drone Swarm around (99,103), 11 tiles from @attack-blue | 1 @attack-blue: 17 (6 Slingers, 6
+     Bowmen, 4 Horse Archer, 1 ...), attack-to (104,100) | 2 @infantry-2 (off the map shown): 8 Hoplites, at
+     your Barracks 2004 (40,145)
 changes since 0:54 ago: spotted Tower 2:2010; your Light Horse x4 lost
 ```
 
@@ -162,7 +180,7 @@ During a match, every reply to the agent (the same sources and place as `GAME NO
 3 `BOARD:` lines, only when one of these holds:
 
 1. **In reach:** one of your groups (or a cluster of your other units) is inside, or within 3 tiles of, an
-   enemy defence building's reach: `BOARD: @north (12 units around (105,94)) is inside the reach of Tower
+   enemy defence building's reach: `BOARD: @attack-blue (12 units around (105,94)) is inside the reach of Tower
    2:2010 (101,98), reach 10`.
 2. **Closing in:** an enemy group of soldiers within 15 tiles of one of your groups or cities, nearer than at
    the last digest: `BOARD: 8 enemy soldiers (Hoplites, Slingers) around (90,80), 12 tiles from your city 2000`.
@@ -172,7 +190,8 @@ During a match, every reply to the agent (the same sources and place as `GAME NO
    where)`, and later "Found" lines cover what the player first sees after that.
 4. **Ungrouped:** soldiers of yours in no group for more than 30 s of game time (new recruits, survivors of
    a dropped group): `BOARD: 6 soldiers in no group (4 Hoplites at your Barracks 2004, 2 Slingers ...):
-   group NAME --add --ids ...`. Not when you have no group at all yet (the match's first minute).
+   group --ids ... makes @infantry-N, or group NAME --add --ids ...`. Not when you have no group at all yet (the
+   match's first minute).
 
 A line repeats only when its key changes or after 60 s of game time (my call on the key, so a moving group
 does not come back every scan): the rule, the group or building it names (by id), the unit count rounded to
@@ -195,10 +214,10 @@ refusal, anti-goal above).
 
 - `ron-player.md`: `BOARD:` and `WARNING:` lines are the engine's view of the battlefield: act on them before
   the next order; before planning an attack, `board(around=<target>)`. Keep the army in named groups as a
-  person keeps control groups: one group per task, named for it (`group north --ids ...` for the attack on the
-  north city, `group guard` for home), new soldiers added to their task's group as they come out (the
-  `BOARD: ... in no group` line names them), reinforcements sent as a whole group (`army move --ids @guard`),
-  orders by `@NAME`.
+  person keeps control groups: new soldiers grouped by make-up (`group --ids ...` names them
+  `@infantry-2`), a group renamed for its task when it gets one (`--rename attack-blue`), more soldiers added to
+  a task's group as they come out (the `BOARD: ... in no group` line names them), reinforcements sent as a whole
+  group and folded in on arrival (`--add --ids @reinforce-cavalry-3`), orders by `@NAME`.
 - `rvdbg-play` SKILL tool table and `rules/play.md` switch tables gain `board`; `agent/CLAUDE.md`'s tool table
   gains `board` (it is 7,955 bytes against the 8,000 cap: trim a word elsewhere if needed); `ronplay.md`'s city-attack line points at `board` instead of `seen`.
 - The MCP descriptions of `board`, `order`, `army` name the warning and the digest; `group`'s names `--add`.
@@ -208,7 +227,8 @@ refusal, anti-goal above).
 - Unit tests with fake objects: the scaled and the around grid (scale, cell priority, legend, the 48-column
   cap), clustering, the reach shading, the segment-against-circle check, digest rules and repeats, Matrix Vision
   off memory (seen now, remembered building, unit forgotten after 60 s, never-seen object absent), the switch
-  rows (`rules.py`), the scanner's start and stop; `group --add`, the dead leaving a group, the last order kept.
+  rows (`rules.py`), the scanner's start and stop; `group --add` (moving units, removing the emptied group), `--rename`, the make-up names against the game's
+  rule (mixed groups, ships, the next free number), the dead leaving a group, the last order kept.
 - Agent pack test for the instruction files.
 - Live: one battle, checked by the person (as for the camera follow).
 
