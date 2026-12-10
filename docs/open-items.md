@@ -2,6 +2,21 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Fixes from run 2026-12-10-001 (0.7.10, 2026-12-10, `docs/ally-requests.md`)
+
+0.7.10 brings three things. RON Revived's ally requests now reach the agent, which answers with
+`diplomacy help|refuse`. A refused train or research names each building's reason, "still being built"
+included. And `events` re-reads your player every 5 s, writes every drain to the timeline, and names a hit by
+the victim's own side "own fire". Still open:
+- **Not run live**: an answer by `diplomacy help` (the taunt or the tribute), the ally's march after it, and
+  the construction-site reason in a refusal (unit tests and the agent harness only).
+- **Why `me` named another seat early in the match** is a hypothesis (read while the match loads); the 5 s
+  re-read covers it without proving it.
+- **Every player's score swings between about 8k and 15k** from minute to minute in that run: not checked
+  whether the game or our read does it.
+- **`devtools/rondbg/ronplay.md` is an older copy** of `agent/ronplay.md` (160 lines against 181), and
+  the workspace's `rondbg` skill still points at it.
+
 ## The Conquer the World second-battle crash (0.7.9, 2026-12-09)
 
 Fixed in 0.7.9: the record hook inside `Game::run` overwrote `Game::run_solo`'s `Game *`, so a campaign's

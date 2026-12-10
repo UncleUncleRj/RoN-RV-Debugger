@@ -113,6 +113,12 @@ Field notes, each with its evidence:
   (`LeaderData::researching(TypeIndex,int,int,int)` `0x006DB510`) refused with feedback; then counts the group's
   buildings with `BuildData::can_queue(TypeIndex)` `0x0062DA00` and sends only if one can (plus a University
   scholar limit). Call those checks before `CommandManager::issue_queue_up` to refuse with a reason.
+  `can_queue` leaves its reason in the global `BuildData::queue_fail` (`0x00CAB3A4`): 5 = cannot pay
+  (`can_pay`), then `could_queue` `0x0062DA50`: 1 = the building does not make it (`can_make`, vtable `+0x198`),
+  2 = the queue is full (or, for Citizens, more than 6 gatherers queued together). `BuildData::can_make`
+  `0x0062DB10` first asks vtable `+0x4C` (`WallData::is_active` `0x00472350`: byte `+8` bit 4) and refuses a
+  building still under construction, so a construction site reads as code 1. Since 0.7.10 a refusal names, per
+  building, "still being built" or the code's reason (`orders.queue_detail`).
   `LeaderData::type_avail(TypeIndex, int)` `0x006E33A0` answers 4 when the type is available (Atlas `ai.html`).
 - **unqueue**: `process_unqueue` acts only while the building is alive and its `uid` (`+0x30`) still matches;
   it does **not** check who sent it. `slot` is the queue position (negative -> 0); `Build::action_unqueue`

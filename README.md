@@ -236,7 +236,7 @@ gives orders (`order`: move, attack, patrol, guard, halt, stance, gather, build,
 research, cancel a queue item, rally point, garrison, eject, and the rest of the unit and building
 buttons: formations, follow, explore, attack ground, disband, the alarm, trade, ships and aircraft; a
 map signal; renaming a city), handles diplomacy (`diplomacy`: war, peace and alliance offers, gifts and
-tribute, answering the others' offers), and reads what happens as short lines (`events`):
+tribute, answering the others' offers and RON Revived's ally requests), and reads what happens as short lines (`events`):
 under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
 building lost, enemy spotted, resources low, an offer or a demand from another player, a change of
 stance. On the Conquer the World map it plays the same way (`campaign`): moving armies, building and

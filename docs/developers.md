@@ -321,7 +321,10 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   Frida's message thread, which also delivers every RPC reply, so an RPC made there (the command
   decoder's type names) waits forever and stops the whole engine. Never call the game from a message
   callback. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
-  Matrix Vision off shows them); the raw entries wait for the agent's `events`, so neither loses any.
+  Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
+  timeline as well (`Daemon._events_timeline`; before 0.7.10 an entry the agent drained first, such as an
+  age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line
+  to `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`).
 - **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends
   `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
   `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).
