@@ -2,6 +2,26 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Fixes from run 2026-12-10-002 (0.7.11, 2026-12-10)
+
+0.7.11 fixes four things that run showed:
+- **Idle events** take the game's own test (`ScenarioFuncSet::find_idle_citizen`): Citizens on the map with no
+  order. Scholars never go idle (they work inside a University); the 10 "your Scholar idle" lines were ours, and
+  so was the ronplay line that told the agent to order Scholars into a University (removed).
+- **A tech already researched** is refused as such (`LeaderData::has_tech`), with the line's next level; it used
+  to read "does not make The Art of War" (the tech came with the Industrial start).
+- **A build order for non-Citizens** is refused; the game only moved a Rifleman to the site.
+- **Tech names**: research lines, order lines and `research --type` use the names the game shows in each age
+  (`Thermodynamics (Science 1, Written Word)`).
+
+Still open:
+- **Not run live**: all four (unit tests and the agent harness only). `has_tech` is called on the game thread
+  like `researching`; the per-age names come from the files on disk, not the game's memory, so a plugin that
+  changes them in memory only would not show.
+- **The score still swings** (8641, 16001, 15137, 11553, 13665, 9729, 12993 in that run): not looked into.
+- **No Military research in 7 minutes** while pop sat at 50/50: a play problem, not a tool one; the new refusal
+  names the next level instead of a misleading "does not make".
+
 ## Fixes from run 2026-12-10-001 (0.7.10, 2026-12-10, `docs/ally-requests.md`)
 
 0.7.10 brings three things. RON Revived's ally requests now reach the agent, which answers with
