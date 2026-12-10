@@ -188,5 +188,109 @@ class RenderTest(unittest.TestCase):
         self.assertIn('changes since 0:06 ago: none', r2['lines'][-1])
 
 
+class DigestTest(unittest.TestCase):
+    def setUp(self):
+        self.d = board.Digest()
+
+    def army(self, n=12, x=110, y=98):
+        return [o(ME, i, x, y) for i in range(1, n + 1)]
+
+    def lines(self, objs, fs, t, first=False):
+        return self.d.lines(objs, ME, {FOE}, fs, t, first=first)
+
+    def test_in_reach_line(self):
+        a = self.army()
+        out = self.lines(a + [dict(tower(), seen=True)], [force('attack-blue', a)], 0)
+        self.assertEqual(len(out), 2)                       # in reach, and the tower found
+        self.assertTrue(out[0].startswith('BOARD: @attack-blue (12 units around (110,98)) is inside the reach of '
+                                          'Tower 2:2010 (101,98), reach 10'), out[0])
+
+    def test_calm_board_says_nothing(self):
+        a = self.army(x=10, y=10)
+        self.assertEqual(self.lines(a, [force('attack-blue', a)], 0), [])
+
+    def test_same_situation_once_then_after_60_s(self):
+        a = self.army()
+        objs, fs = a + [dict(tower(), seen=True)], [force('attack-blue', a)]
+        self.assertTrue(any('inside the reach' in x for x in self.lines(objs, fs, 0)))
+        self.assertEqual(self.lines(objs, fs, 3), [])
+        self.assertTrue(any('inside the reach' in x for x in self.lines(objs, fs, 61)))
+
+    def test_key_change_repeats(self):
+        objs12 = self.army(12) + [dict(tower(), seen=True)]
+        self.lines(objs12, [force('attack-blue', self.army(12))], 0)
+        out = self.lines(self.army(20) + [dict(tower(), seen=True)], [force('attack-blue', self.army(20))], 3)
+        self.assertTrue(any('20 units' in x for x in out), out)
+
+    def test_closing_in_only_when_nearer(self):
+        a = self.army(x=50, y=50)
+        fs = [force('guard', a)]
+        foes = lambda x: [dict(o(FOE, 100 + i, x, 50), seen=True) for i in range(8)]
+        out = self.lines(a + foes(62), fs, 0)
+        self.assertTrue(any(x.startswith('BOARD: 8 enemy soldiers (8 Hoplite) around (62,50), 12 tiles from @guard')
+                            for x in out), out)
+        self.assertEqual(self.lines(a + foes(63), fs, 3), [])          # farther: nothing
+        out = self.lines(a + foes(54), fs, 6)                           # nearer, another band
+        self.assertTrue(any('4 tiles from @guard' in x for x in out), out)
+
+    def test_closing_in_on_a_city(self):
+        city = dict(o(ME, 2000, 50, 50, name='Small City', city=True), seen=True)
+        foes = [dict(o(FOE, 100 + i, 60, 50), seen=True) for i in range(3)]
+        out = self.lines([city] + foes, [], 0)
+        self.assertTrue(any('10 tiles from your Small City 2000' in x for x in out), out)
+
+    def test_found_once(self):
+        a = self.army(x=10, y=10)
+        objs = a + [dict(tower(), seen=True)]
+        out = self.lines(objs, [force('attack-blue', a)], 0)
+        self.assertEqual(out, ['BOARD: found Tower 2:2010 (101,98), reach 10, 127 tiles from @attack-blue'])
+        self.assertEqual(self.lines(objs, [force('attack-blue', a)], 61), [])
+        hidden = a + [dict(tower(2011, 150, 150), seen=False)]
+        self.assertEqual(self.lines(hidden, [force('attack-blue', a)], 62), [])   # Matrix Vision: not seen, no line
+
+    def test_found_summary_first_scan(self):
+        objs = [dict(tower(), seen=True), dict(tower(2011, 150, 150), seen=False),
+                dict(o(FOE, 2000, 100, 100, name='Small City', reach=10.0, city=True), seen=False)]
+        out = self.lines(objs, [], 0, first=True)
+        self.assertEqual(out, ['BOARD: enemy defences: 1 city, 2 Towers (board shows where)'])
+        objs[1]['seen'] = True                               # first seen after the summary
+        out = self.lines(objs, [], 3)
+        self.assertEqual(out, ['BOARD: found Tower 2:2011 (150,150), reach 10'])
+
+    def test_ungrouped_after_30_s_only_with_groups(self):
+        a, new = self.army(4, 10, 10), [o(ME, 50 + i, 40, 40) for i in range(3)]
+        self.assertEqual(self.lines(a + new, [force('other units', a + new, group=False)], 0), [])   # no group yet
+        fs = [force('guard', a), force('other units', new, group=False)]
+        self.assertEqual(self.lines(a + new, fs, 1), [])
+        self.assertEqual(self.lines(a + new, fs, 30), [])
+        out = self.lines(a + new, fs, 32)
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith('BOARD: 3 soldiers in no group (3 Hoplite around (40,40)): group --ids '
+                                          '50 51 52 makes @infantry-N, or group NAME --add --ids ...'), out[0])
+
+    def test_at_most_3_lines(self):
+        a = self.army()
+        objs = a + [dict(tower(2010 + i, 101, 98 + i), seen=True) for i in range(6)]
+        self.assertEqual(len(self.lines(objs, [force('attack-blue', a)], 0)), 3)
+
+
+class WayTest(unittest.TestCase):
+    def test_seg_hits_circle(self):
+        self.assertTrue(board.seg_hits_circle((0, 0), (20, 0), (10, 3), 5))
+        self.assertFalse(board.seg_hits_circle((0, 0), (20, 0), (10, 6), 5))
+        self.assertFalse(board.seg_hits_circle((0, 0), (4, 0), (10, 0), 5))     # ends before the circle
+        self.assertTrue(board.seg_hits_circle((0, 0), (7, 0), (10, 0), 5))      # ends inside
+
+    def test_way_warning(self):
+        objs = [dict(tower(), seen=True)]
+        w = board.way_warning(objs, {FOE}, (130, 98), (90, 98))
+        self.assertEqual(w, 'WARNING: the way from (130,98) to (90,98) passes through the reach of Tower 2:2010 '
+                            '(101,98), reach 10; board around=90,98 shows the ground')
+        self.assertIsNone(board.way_warning(objs, {FOE}, (130, 130), (90, 130)))
+
+    def test_way_warning_skips_the_target(self):
+        objs = [dict(tower(), seen=True)]
+        self.assertIsNone(board.way_warning(objs, {FOE}, (130, 98), (101, 98), skip_id=(FOE, 2010)))
+
 if __name__ == '__main__':
     unittest.main()

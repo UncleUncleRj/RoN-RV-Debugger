@@ -202,8 +202,7 @@ def defences(objs, enemies):
 
 def _mark(x):
     """'[engine] ' for what only Matrix Vision shows, '' otherwise."""
-    return '[engine] ' if not x.get('seen') and x.get('last_seen') is None and x.get('who') is not None and \
-        not x.get('mine') else ''
+    return '[engine] ' if not x.get('seen') and x.get('last_seen') is None else ''
 
 
 def _known(x, t):
@@ -240,8 +239,6 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
     for n, f in enumerate(named, 1):
         for u in f['units']:
             digit[u['id']] = str(n) if n <= 9 else '+'
-    for x in objs:
-        x.setdefault('mine', x['who'] == me)
     defs = defences(objs, enemies)
 
     def char_of(x):
@@ -256,7 +253,7 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
         if x.get('city'):
             return 'X'
         return 'T' if (x.get('reach') or 0) > 0 else 'b'
-    rank = {c: i for i, c in enumerate('123456789+SFTXCaBcbf')}
+    rank = {c: i for i, c in enumerate('123456789+STXCaBcbf')}
     cell = {}
     for x in objs:
         if not (x0 <= x['x'] < x1 + 1 and y0 <= x['y'] < y1 + 1):
@@ -355,3 +352,156 @@ def changes(prev, now):
     if len(out) > 8:
         out = out[:8] + ['%d more' % (len(out) - 8)]
     return ', '.join(out) if out else 'none'
+
+
+# -- the digest: up to 3 BOARD: lines on replies, only when something matters ----------------------------------------
+REPEAT_S = 60               # a line comes back after this many game seconds even when nothing changed
+UNGROUPED_S = 30
+NEAR_TILES = 15
+REACH_MARGIN = 3
+MAX_DIGEST = 3
+
+
+def band(d):
+    """The distance band of the repeat key: 0 over 15 tiles, 1 10 to 15, 2 5 to 10, 3 under 5."""
+    return 0 if d > 15 else 1 if d > 10 else 2 if d > 5 else 3
+
+
+def _plural(n, word):
+    if n == 1:
+        return '%d %s' % (n, word)
+    return '%d %s' % (n, word[:-1] + 'ies' if word.endswith('y') and word[-2:-1] not in 'aeiou' else word + 's')
+
+
+class Digest:
+    """The pushed part of the board (docs/board.md, 3): rules In reach, Closing in, Found, Ungrouped, at most 3 lines
+    a reply. A line comes back only when its key changes or after REPEAT_S game seconds; a calm board says nothing."""
+
+    def __init__(self):
+        self.sent = {}              # topic -> (key, t)
+        self.found = set()          # (who, id) of enemy defences and cities already named
+        self.near = {}              # closing-in target -> its distance at the last digest
+        self.since = {}             # your soldier id -> game time it was first seen in no group
+
+    def _due(self, topic, key, t):
+        last = self.sent.get(topic)
+        return last is None or last[0] != key or t - last[1] >= REPEAT_S
+
+    def lines(self, objs, me, enemies, forces, t, first=False):
+        cands = []                  # (line, commit)
+
+        def say(topic, key, line, extra=None):
+            if self._due(topic, key, t):
+                def commit():
+                    self.sent[topic] = (key, t)
+                    if extra:
+                        extra()
+                cands.append((line, commit))
+        defs = defences(objs, enemies)
+        # 1. In reach: the defence each force is deepest in (or within REACH_MARGIN of)
+        for f in forces:
+            best = None
+            for d in defs:
+                gap = min(_dist((u['x'], u['y']), (d['x'], d['y'])) for u in f['units']) - d['reach']
+                if gap <= REACH_MARGIN and (best is None or gap < best[0]):
+                    best = (gap, d)
+            if best:
+                gap, d = best
+                inside = gap <= 0
+                where = 'is inside the reach of' if inside else 'is %d tiles from the reach of' % max(1, round(gap))
+                say(('reach', _fname(f)), (d['who'], d['id'], round(len(f['units']) / 5.0), inside,
+                                           band(_dist(f['centre'], (d['x'], d['y'])))),
+                    'BOARD: %s (%d units around (%d,%d)) %s %s %d:%d (%d,%d), reach %d' % (
+                        _fname(f), len(f['units']), round(f['centre'][0]), round(f['centre'][1]), where, d['type'],
+                        d['who'], d['id'], d['x'], d['y'], int(d['reach'])))
+        # 2. Closing in: an enemy group of soldiers within NEAR_TILES of a force or your city, nearer than before
+        targets = [(_fname(f), f['centre']) for f in forces] + \
+            [('your %s %d' % (x['type'], x['id']), (x['x'], x['y'])) for x in objs
+             if x['who'] == me and x['kind'] == 'building' and x.get('city')]
+        foes = clusters([x for x in objs if x['who'] in enemies and x['kind'] == 'unit' and x.get('military')], 6.0)
+        for name, pos in targets:
+            close = [(_dist(centre(c), pos), c) for c in foes]
+            close = [dc for dc in close if dc[0] <= NEAR_TILES]
+            if not close:
+                self.near.pop(name, None)
+                continue
+            d, c = min(close, key=lambda dc: dc[0])
+            before = self.near.get(name)
+            self.near[name] = d
+            if before is not None and d >= before - 0.5:
+                continue
+            p = centre(c)
+            say(('closing', name), (round(len(c) / 5.0), band(d)),
+                'BOARD: %d enemy soldiers (%s) around (%d,%d), %d tiles from %s' % (
+                    len(c), _types(c), round(p[0]), round(p[1]), round(d), name))
+        # 3. Found: an enemy city or defence the player sees for the first time
+        if first:
+            seen_now = [d for d in defs if d.get('seen')]
+            if defs:
+                cities = sum(1 for d in defs if d.get('city'))
+                by = {}
+                for d in defs:
+                    if not d.get('city'):
+                        by[d['type']] = by.get(d['type'], 0) + 1
+                parts = ([_plural(cities, 'city')] if cities else []) + \
+                    [_plural(n, typ) for typ, n in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))]
+                say(('summary',), None, 'BOARD: enemy defences: %s (board shows where)' % ', '.join(parts),
+                    lambda: self.found.update((d['who'], d['id']) for d in seen_now))
+            else:
+                self.found.update((d['who'], d['id']) for d in seen_now)
+        else:
+            for d in defs:
+                k = (d['who'], d['id'])
+                if d.get('seen') and k not in self.found:
+                    say(('found', k), None, 'BOARD: found %s %d:%d (%d,%d), reach %d%s' % (
+                        d['type'], d['who'], d['id'], d['x'], d['y'], int(d['reach']), _nearest((d['x'], d['y']), forces)),
+                        lambda k=k: self.found.add(k))
+        # 4. Ungrouped: soldiers of yours in no group for over UNGROUPED_S, while any group exists
+        loose = [u for f in forces if not f.get('group') for u in f['units']]
+        if not any(f.get('group') for f in forces):
+            self.since = {}
+        else:
+            ids = {u['id'] for u in loose}
+            self.since = {i: s for i, s in self.since.items() if i in ids}
+            for u in loose:
+                self.since.setdefault(u['id'], t)
+            old = [u for u in loose if t - self.since[u['id']] > UNGROUPED_S]
+            if old:
+                by = {}
+                for u in old:
+                    by.setdefault(u.get('type') or '?', []).append(u)
+                parts = ', '.join('%d %s around (%d,%d)' % (len(us), typ, round(centre(us)[0]), round(centre(us)[1]))
+                                  for typ, us in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])))
+                say(('ungrouped',), round(len(old) / 5.0),
+                    'BOARD: %d soldiers in no group (%s): group --ids %s makes @%s-N, or group NAME --add --ids ...' % (
+                        len(old), parts, ' '.join(str(u['id']) for u in old[:24]),
+                        makeup_word([u.get('cat', -1) for u in old])))
+        out = []
+        for line, commit in cands[:MAX_DIGEST]:
+            commit()
+            out.append(line)
+        return out
+
+
+# -- the way warning on orders -------------------------------------------------------------------------------------------
+def seg_hits_circle(p0, p1, c, r):
+    """Does the straight line from p0 to p1 come within r of c?"""
+    (x0, y0), (x1, y1), (cx, cy) = p0, p1, c
+    dx, dy = x1 - x0, y1 - y0
+    n = dx * dx + dy * dy
+    k = 0.0 if n == 0 else max(0.0, min(1.0, ((cx - x0) * dx + (cy - y0) * dy) / n))
+    return _dist((x0 + k * dx, y0 + k * dy), (cx, cy)) <= r
+
+
+def way_warning(objs, enemies, start, dest, skip_id=None):
+    """The WARNING line when the straight way from start to dest crosses an enemy defence's reach (the nearest to
+    start first; skip_id (who, id): the order's own target), else None. The line is straight, not the game's path."""
+    hits = [d for d in defences(objs, enemies) if (d['who'], d['id']) != skip_id and
+            seg_hits_circle(start, dest, (d['x'], d['y']), d['reach'])]
+    if not hits:
+        return None
+    d = min(hits, key=lambda d: _dist(start, (d['x'], d['y'])))
+    return ('WARNING: the way from (%d,%d) to (%d,%d) passes through the reach of %s %d:%d (%d,%d), reach %d; '
+            'board around=%d,%d shows the ground' % (round(start[0]), round(start[1]), round(dest[0]), round(dest[1]),
+                                                       d['type'], d['who'], d['id'], d['x'], d['y'], int(d['reach']),
+                                                       round(dest[0]), round(dest[1])))
