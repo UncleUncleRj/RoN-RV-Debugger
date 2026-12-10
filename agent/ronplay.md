@@ -91,8 +91,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - age costs: Classical 180 food (Lakota); Medieval 225 food + 225 knowledge + one more Library tech; Gunpowder 450 food + 450 knowledge; Enlightenment 500 food + 1000 knowledge + 3 Library techs beyond Gunpowder's
 - tech costs: Science 1 = 120 timber + 50 wealth (Americans); Military 1 = 96 food; Commerce (Barter) = 54 food + 54 timber; Science 4 = 300 wealth + 300 knowledge; Commerce 4 = 150 timber + 500 knowledge
 - knowledge is the age bottleneck from Medieval on (and blocks military research) -> a University (60 timber + 30 wealth; Ctrl+U, then V for Scholars) full of Scholars (7 slots) in EVERY city early
-- Scholars show "idle" once the Universities are full (7 each) -> turn the endless Scholar queue off then
-- ! trained Scholars stood idle beside a University that had room (16 idle reports, knowledge stuck at +80-110/min; run 2026-12-10-001) -> after each one trains, `order gather --ids <Scholars> --target <University id>`; idle Scholars make no knowledge
+- Scholars never go idle: each one stays inside its University and makes knowledge; they take no gather or garrison order (user). A University holds 7, counting its queue ("full queue" after that) -> more knowledge = another University
 - ! Commerce stayed at 3 (Trade, 02:10) for the rest of a 15-minute match, Military reached 3 only at 11:07, and the pop cap (100) was hit at 15:28 (run 2026-12-10-001) -> after each age-up research the next Commerce and Military levels at once; Military before pop nears the cap
 - parallel research: several techs at one building type (Temples etc.) -> start each at a DIFFERENT building, not one queue; or double-click a building (selects all of that type on screen) and click the techs: they spread over the queues (user). ? A Library in each city lets its lines research in parallel
 - Senate governments: TWO columns, pick ONE side and its later tiers follow in that column (user): left Despotism > Monarchy > Socialism (Despotism 63 food + 63 wealth: military and Barracks units -15%, Despot general; for a rush), right Republic > Democracy > Capitalism (Republic 63 food + 63 metal: Commerce Limit +50, Senator general; for an economy game)
@@ -128,6 +127,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? a city on the enemy's border -> a Fort or Towers there, plus its Temple (web)
 - an ally asks for help (RON Revived's request panel: an ALLY REQUEST message, and an "ally request open" line in `state` and `diplomacy`) -> answer within the time it gives: `diplomacy help N` or `diplomacy refuse N`
 - ! accepted the Turks' joint attack and never went: they waited, then marched alone (run 2026-12-10-001) -> having said yes, `army move` to the tile the answer names at once (the ally waits about 90 s), then attack beside them
+- ! East Meets West: nations sit on separate landmasses; an army sent by land stops at the coast and the Shipyard has no transport. Enemy Dreadnoughts + Destroyers then shell the coast (Rome at 7:00) -> build ships and a coastal Fortress early, keep infantry off the shore; research Military (Feudalism, Library) before pop 50
 
 ## ctw (Conquer the World)
 - new campaign -> `ctw [--nation N]` (any nation or Random, ~11 s, lands on the strategic map) or the window's Start -> New CtW campaign; never with -automation (a battle's end would close the game)
