@@ -1,6 +1,6 @@
 # The board: what is where, always in front of the agent
 
-Design, 2026-12-09. Status: approved by the person ("make it so", 2026-12-09); plan in `board-plan.md`.
+Design, 2026-12-09. Status: approved by the person ("make it so", 2026-12-09); built in 0.7.6; plan in `archive/plans/2026-12-09-board.md`.
 
 ## Why
 
