@@ -1299,7 +1299,13 @@ export function startViewer(host) {
   el.rvWait.addEventListener('click', () => { if (rvWant !== null) applyRevived(rvWant, 'write'); });
   el.rvCancel.addEventListener('click', () => { if (!rvBusy) closeRevived(); });
   el.rvDlg.addEventListener('cancel', (e) => { if (rvBusy) e.preventDefault(); });
-  el.rvDlg.addEventListener('close', () => { rvWant = null; if (!el.rvSwitch.disabled) el.rvSwitch.focus(); });
+  // the close event comes a moment after close(): when the popup has opened again by then (Cancel, then the switch at
+  // once), this event belongs to the earlier popup and must not clear the new one's choice
+  el.rvDlg.addEventListener('close', () => {
+    if (el.rvDlg.open) return;
+    rvWant = null;
+    if (!el.rvSwitch.disabled) el.rvSwitch.focus();
+  });
   el.rvDlg.addEventListener('click', (e) => {
     // a click on the backdrop (outside the window's box) cancels, as Esc does
     if (e.target !== el.rvDlg || rvBusy) return;
@@ -1453,10 +1459,10 @@ export function startViewer(host) {
       setText(t.name, 'No player');
       t.name.title = '';
       t.tag.hidden = true;
-      t.banner.style.display = 'none';
+      setBanner(t, null);
       setFlag(t, null, '');
       setText(t.team, '');
-      t.seat.title = 'Lobby slot ' + (t.n + 1);
+      setTitle(t.seat, 'Lobby slot ' + (t.n + 1));
       t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ': no player');
       t.li.title = 'Seat ' + (t.n + 1) + ': no player';
       return;
@@ -1476,12 +1482,10 @@ export function startViewer(host) {
       .replace(/^./, (c) => c.toUpperCase()));
     const team = teamText(p.team);
     setText(t.team, team);
-    const colour = typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? p.colour : null;
-    if (colour) t.banner.style.color = colour;
-    t.banner.style.display = colour ? '' : 'none';
+    setBanner(t, typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? p.colour : null);
     setFlag(t, flagFor(p), p.nation ? p.nation + ' flag' : '');
     // the seat is the lobby slot; the game's own number (F1-F8, the scripts' player N) is the colour's
-    t.seat.title = 'Lobby slot ' + (t.n + 1) + (isNum(p.player) ? '; the game\'s player ' + p.player : '');
+    setTitle(t.seat, 'Lobby slot ' + (t.n + 1) + (isNum(p.player) ? '; the game\'s player ' + p.player : ''));
     setText(t.age, (p.age || '–') + ' Age');
     t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
     setText(t.score, isNum(p.score) ? 'Score ' + num(p.score) : '');
@@ -1512,15 +1516,21 @@ export function startViewer(host) {
   function teamText(team) {
     return !isNum(team) ? '' : team >= 1 ? 'Team ' + team : 'No team';
   }
+  // the status comes every second: these write only what changed, as setText does, so a tick costs no layout work
+  function setTitle(e, v) { if (e.title !== v) e.title = v; }
+  function setBanner(t, colour) {
+    if (t.colour === colour) return;
+    t.colour = colour;
+    if (colour) t.banner.style.color = colour;
+    t.banner.style.display = colour ? '' : 'none';
+  }
   function setFlag(t, url, label) {
-    if (!url) {
-      t.flag.hidden = true;
-      if (t.flag.dataset.src) { t.flag.removeAttribute('src'); delete t.flag.dataset.src; }
-      return;
+    if (t.flagUrl !== url) {
+      t.flagUrl = url;
+      if (url) t.flag.src = url; else t.flag.removeAttribute('src');
+      t.flag.hidden = !url;
     }
-    if (t.flag.dataset.src !== url) { t.flag.src = url; t.flag.dataset.src = url; }
-    t.flag.title = label;
-    t.flag.hidden = false;
+    setTitle(t.flag, url ? label : '');
   }
 
   // ---- nation flags: the art the game's mod declares (the engine's /api/flags), asked once per game ---------
