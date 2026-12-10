@@ -175,6 +175,17 @@ class QuietTest(unittest.TestCase):
         self.assertIn('frame 500', lines[2])
         self.assertEqual(len(events.format(hits, ME, 'insight', W, raw_lines=True)), 6)
 
+    def test_friendly_fire_is_not_an_attack(self):
+        # run 2026-12-10-001: a Keep's arrows that missed an enemy Scout landed on the Farms beside it
+        hits = [E('attacked', 300, 0, 2005, 30, 21, type=0x1A5, a=0, b=2010, seen=3),
+                E('attacked', 310, 0, 2004, 31, 21, type=0x1A5, a=0, b=2008, seen=3),
+                E('attacked', 312, 1, 2006, 50, 50, type=0x1A5, a=1, b=2009, seen=3)]
+        lines = events.format(hits, ME, 'engine', W)
+        self.assertEqual(len(lines), 3, text(lines))     # never merged into an "under attack" line
+        self.assertIn('own fire  your Farm #2005 hit by your own #2010 (a stray shot of yours)', lines[0])
+        self.assertIn("own fire  player 2's Farm #2006 hit by its own #2009 (a stray shot of theirs)", lines[2])
+        self.assertNotIn('under attack', text(lines))
+
     def test_own_attrition_is_folded(self):
         hits = [E('attacked', f, 0, i, 30 + i, 21, type=0x5A, a=-1, b=-1, seen=1)
                 for f, i in ((200, 1), (250, 2), (600, 3), (700, 4))]
@@ -338,6 +349,26 @@ class OpTest(DaemonCase):
         d.set_sight('engine')
         self.assertTrue(rpc.on_calls[-1][0])                    # LMH + Engine: on again
         self.assertTrue(rpc.on_calls[-1][1]['keep_all'])
+
+    def test_your_player_is_read_again(self):
+        # read as a match loads, your player can name another seat: it is checked again every few seconds
+        rpc = FakeRpc()
+        d = self.make(rpc, sight_mode='insight')
+        seat = {'me': ME + 1}
+        with mock.patch.object(Daemon, '_me', lambda self, g: seat['me']):
+            d._events_sync()
+            self.assertEqual(rpc.on_calls[-1][1]['me'], ME)
+            n = len(rpc.on_calls)
+            d._events_sync()
+            self.assertEqual(len(rpc.on_calls), n)              # too soon: not read again
+            seat['me'] = ME
+            d._ev['asked'] -= d.EVENTS_ME_CHECK_S + 1
+            d._events_sync()
+            self.assertEqual(rpc.on_calls[-1][1]['me'], ME - 1)  # read again, the hooks follow the new seat
+            n = len(rpc.on_calls)
+            d._ev['asked'] -= d.EVENTS_ME_CHECK_S + 1
+            d._events_sync()
+            self.assertEqual(len(rpc.on_calls), n)              # the same seat: no new call to the game
 
     def test_events_runs_on_wire_insight(self):
         from rules import FILTER_BUILT

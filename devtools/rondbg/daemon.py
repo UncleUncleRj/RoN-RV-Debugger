@@ -1262,6 +1262,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
     # -- events (events.py; the agent's Events section) ----------------------------------------------
     events_poll_s = 0.25        # how often events --wait asks the agent for new entries
     EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
+    EVENTS_ME_CHECK_S = 5.0     # once read, check it again this often (two reads; the hooks change only if it did)
 
     def _events_sync(self, force=False):
         """The agent's event hooks follow the switches: on while events may be used (Wire, Hybrid, or LMH with Matrix
@@ -1278,8 +1279,10 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             keep_all = self.sight == 'engine'
             st = self._ev
             same = st is not None and st['rpc'] is rpc and st['on'] == on and st['keep_all'] == keep_all
-            if same and (not on or (not force and (st['me'] >= 0 or
-                                                   time.time() - st['asked'] < self.EVENTS_ME_RETRY_S))):
+            # your player is read again now and then even once known: read as a match loads, it can name another
+            # seat (run 2026-12-10-001: another player's research and buildings were "your" for the first 20 s)
+            again = self.EVENTS_ME_CHECK_S if st is not None and st['me'] >= 0 else self.EVENTS_ME_RETRY_S
+            if same and (not on or (not force and time.time() - st['asked'] < again)):
                 return st
             me = -1
             if on and self._types_ready.is_set():      # never wait here for rise.pdb (every op passes by)
@@ -1469,6 +1472,9 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             if self._ev_pending_rpc is not g.rpc:
                 pending, dropped = [], 0
             self._ev_pending, self._ev_pending_dropped = [], 0
+        # what this drain took from the ring the You tick never saw: the run's timeline gets it too (run 2026-12-10-001
+        # lost its "age reached Classical" from the timeline that way)
+        self._events_timeline(self.recorder, list(got.get('events') or []), int(got.get('dropped') or 0))
         if not pending and not dropped:
             return got
         return {'events': pending + list(got.get('events') or []),
@@ -1497,6 +1503,14 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             if over > 0:
                 del self._ev_pending[:over]
                 self._ev_pending_dropped += over
+        return self._events_timeline(rec, raw, dropped)
+
+    def _events_timeline(self, rec, raw, dropped=0):
+        """The person's events among raw (entries drained from the ring) as timeline lines, as `events` on In sight
+        shows them; every drain writes what it took (the You tick's and the agent's `events`). -> lines written."""
+        st, g = self._ev, self.game
+        if rec is None or not st or st.get('me', -1) < 0:
+            return 0
         if dropped:
             rec.on_event({'type': 'note', 'text': 'the event ring overflowed: %d events lost' % dropped})
         if not raw:
