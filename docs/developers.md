@@ -222,6 +222,19 @@ the app's engine asks it to shut down at program start if it is idle, and on Res
 app-mode differences sit in few places (`devtools/rondbg/appmode.py` and call sites marked "# app mode").
 `devtools/rondbg/UPSTREAM.md` keeps the copy's history.
 
+### Hooks inside a function
+
+Frida's object form, `Interceptor.attach(addr, {onEnter, onLeave})`, traps the return as well, even with
+`onEnter` alone: it overwrites `[esp]` with its on-leave trampoline. On a function's first byte that is the
+return address; anywhere else it is whatever the code keeps there. So a hook that is not on a function's
+first byte takes the probe form, `Interceptor.attach(addr, function (args) {...})`, which leaves the stack
+alone (no `onLeave`, no `this.returnAddress`). `trace`, `count` and `start --trace` choose it by themselves
+for an address inside a function (`Daemon._inside_fn`, `Symbols.is_func_start`) and refuse `--ret` there;
+`tests/test_hook_forms.py` checks the fixed addresses. The one fixed hook inside a function is the record
+test at `Game::run+0x1AA`. From 0.4.0 to 0.7.8 it had the object form and overwrote the saved EDI there,
+`Game::run_solo`'s `Game *`: in every run that forced the recording, a Conquer the World campaign's second
+battle ran `Game::run` on Frida's own memory and crashed (found and fixed in 0.7.9, 2026-12-09).
+
 ## Wire play and Sight: how the pieces fit
 
 The design is `docs/wire-play.md`; the engine facts behind it are in `docs/research/orders.md` (each
@@ -291,7 +304,8 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
   mark key sends `viewer` with `via: "key"`.
 - **The hooks** (`agent.js`, You section): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
-  in memory at `Game::run`'s test `0x0058473A`, put back at the first `Game::loop`, and taken out around
+  in memory at `Game::run`'s test `0x0058473A` by a probe-form hook, see Hooks inside a
+  function, put back at the first `Game::loop`, and taken out around
   every `PlayerProfile::save`, `0x005D1340`, while forced), every command of the console seat
   (`CommandPackage::process`, `0x0094A700`, on leave: length, bytes, the group's types; camera and player
   speed, `YOU_SILENT` = `commands.SILENT`, are never sent),

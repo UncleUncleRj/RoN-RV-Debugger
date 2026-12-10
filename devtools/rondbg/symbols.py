@@ -176,6 +176,12 @@ class Symbols:
             i -= 1
         return (self.rows[i][0], self.rows[i][3]) if i >= 0 else None
 
+    def is_func_start(self, va):
+        """True when va is the first byte of a function the map names. A Frida hook anywhere else must take the
+        probe form (agent.js hook)."""
+        f = self.func_at(va)
+        return f is not None and f[0] == va
+
     def vtable_class(self, va):
         i = bisect.bisect_left(self.vas, va)
         while i < len(self.rows) and self.rows[i][0] == va:

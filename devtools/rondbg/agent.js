@@ -1013,17 +1013,19 @@ function youInstall(c) {
   you.on = true;
   const out = {record: false, cmd: false, error: false, msgbox: 0};
   if (c.recordForce) {
-    keep.push(Interceptor.attach(va(c.recordTest), {
-      onEnter() {
-        if (youMp()) return;          // a multiplayer match: nothing forced
-        try {
-          const p = va(c.prefs);
-          const v = p.readU32();
-          const forced = (v & c.recordBit) === 0;
-          if (forced) { p.writeU32((v | c.recordBit) >>> 0); you.recordSet = true; }
-          youSend({kind: 'record', forced: forced});
-        } catch (e) { youSend({kind: 'record', forced: false, error: e.message}); }
-      },
+    // recordTest is an instruction inside Game::run (+0x1AA), not a function's first byte, so it takes Frida's
+    // probe form (a plain function). The {onEnter} form traps the return too: it overwrites [esp] with its
+    // on-leave trampoline, and at +0x1AA [esp] is the saved EDI, Game::run_solo's Game *. A Conquer the World
+    // campaign's second battle then ran Game::run on Frida's own memory and crashed (2026-12-09)
+    keep.push(Interceptor.attach(va(c.recordTest), function () {
+      if (youMp()) return;            // a multiplayer match: nothing forced
+      try {
+        const p = va(c.prefs);
+        const v = p.readU32();
+        const forced = (v & c.recordBit) === 0;
+        if (forced) { p.writeU32((v | c.recordBit) >>> 0); you.recordSet = true; }
+        youSend({kind: 'record', forced: forced});
+      } catch (e) { youSend({kind: 'record', forced: false, error: e.message}); }
     }));
     // PlayerProfile::save writes prefs (+0x34) to the profile file, and any of its 31 callers (setup screens, saves,
     // options) may run while the bit is forced: the bit is out for the save and back after (LoadGame::load_game's
@@ -1415,49 +1417,58 @@ rpc.exports = {
     const h = {id: id, n: spec.n || 20, calls: 0, sent: 0, count: !!spec.count, done: false, timer: null};
     const nargs = spec.nargs || 0;
     const conv = spec.conv || 'cdecl';
-    const wantRet = !!spec.ret;
+    // probe: the target is not a function's first byte (the daemon decides). Frida's {onEnter, onLeave} form
+    // overwrites [esp] with its on-leave trampoline: at a function's first byte that is the return address, inside
+    // a function it is whatever the code keeps there (a saved register: youInstall). Inside one: the probe form,
+    // with no caller and no return value
+    const probe = !!spec.probe;
+    const wantRet = !!spec.ret && !probe;
     const strs = spec.strs || {};
-    h.listener = Interceptor.attach(target, {
-      onEnter(args) {
-        h.calls++;
-        if (h.count || h.done || h.sent >= h.n) return;
-        const rec = {type: 'hook', id: id, i: h.calls, frame: frame(), tid: this.threadId};
+    const enter = function (args) {
+      h.calls++;
+      if (h.count || h.done || h.sent >= h.n) return;
+      const rec = {type: 'hook', id: id, i: h.calls, frame: frame(), tid: this.threadId};
+      if (probe) {
+        rec.caller = 'none (hooked inside a function)';
+      } else {
         const ra = this.returnAddress;
         rec.caller = toVa(ra);
         if (rec.caller === null) rec.caller = ra.toString();
-        if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
-        if (conv === 'fastcall') rec.edx = this.context.edx.toString();
-        if (spec.owner && conv === 'thiscall') {
-          // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
-          // sight can show the calls about the player's own or seen objects only
-          try {
-            const o = this.context.ecx;
-            if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
-          } catch (e) { /* unreadable: the call is not attributed */ }
-        }
-        const a = [];
-        for (let i = 0; i < nargs; i++) a.push(args[i].toString());
-        rec.args = a;
-        const s = {};
-        for (const k in strs) {
-          try { s[k] = readArgStr(this.context, args, k, strs[k]); } catch (e) { s[k] = '<unreadable>'; }
-        }
-        rec.strs = s;
-        h.sent++;
-        if (wantRet) {
-          this.rec = rec;
-        } else {
-          send(rec);
-          if (h.sent >= h.n) finishHook(h, 'limit');
-        }
-      },
-      onLeave(rv) {
-        if (!this.rec) return;
-        this.rec.ret = rv.toString();
-        send(this.rec);
+      }
+      if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
+      if (conv === 'fastcall') rec.edx = this.context.edx.toString();
+      if (spec.owner && conv === 'thiscall') {
+        // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
+        // sight can show the calls about the player's own or seen objects only
+        try {
+          const o = this.context.ecx;
+          if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
+        } catch (e) { /* unreadable: the call is not attributed */ }
+      }
+      const a = [];
+      for (let i = 0; i < nargs; i++) a.push(args[i].toString());
+      rec.args = a;
+      const s = {};
+      for (const k in strs) {
+        try { s[k] = readArgStr(this.context, args, k, strs[k]); } catch (e) { s[k] = '<unreadable>'; }
+      }
+      rec.strs = s;
+      h.sent++;
+      if (wantRet) {
+        this.rec = rec;
+      } else {
+        send(rec);
         if (h.sent >= h.n) finishHook(h, 'limit');
-      },
-    });
+      }
+    };
+    const leave = function (rv) {
+      if (!this.rec) return;
+      this.rec.ret = rv.toString();
+      send(this.rec);
+      if (h.sent >= h.n) finishHook(h, 'limit');
+    };
+    h.listener = probe ? Interceptor.attach(target, enter)
+                       : Interceptor.attach(target, {onEnter: enter, onLeave: leave});
     if (spec.ms) h.timer = setTimeout(() => finishHook(h, 'time'), spec.ms);
     st.hooks[id] = h;
     return true;

@@ -683,6 +683,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             va, sig = self._resolve_fn(fn)
             spec, params = trace_spec(sig, self.types())
             spec.update({'n': int(n), 'ms': 0, 'ret': False})
+            self._inside_fn(va, spec)
             if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
                 spec['owner'] = True            # results on In sight attributes each call to its object
             self.hook_seq += 1
@@ -2780,6 +2781,17 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         va = self.sym.addr(fn)
         return va, self.sym.signature(fn)
 
+    def _inside_fn(self, va, spec, ret=False):
+        """A hook not on the first byte of a function the map names takes Frida's probe form (spec['probe']): the
+        {onEnter, onLeave} form would overwrite whatever the code keeps at [esp] there (agent.js hook). It has no
+        caller and no return value, so --ret is refused."""
+        if self.sym.is_func_start(va):
+            return spec
+        if ret:
+            raise ValueError('--ret needs the first byte of a function; 0x%X is %s' % (va, self.sym.name_at(va)))
+        spec['probe'] = True
+        return spec
+
     def _hook_kind(self, va):
         """What a hooked function's calls are about (sightlimits.hook_kind): 'object', 'leader' or None."""
         import sightlimits
@@ -2811,6 +2823,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         if not args:
             spec['nargs'], params, spec['strs'] = 0, [], {}
         spec.update({'n': int(n), 'ms': int(seconds * 1000), 'ret': bool(ret)})
+        self._inside_fn(va, spec, ret)
         if self._hook_kind(va) == 'object' and spec.get('conv') == 'thiscall':
             spec['owner'] = True                # the hook reads this's owner and id at the call (+0x09, +0x0A)
         self.hook_seq += 1
@@ -2891,7 +2904,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             va, _sig = self._resolve_fn(fn)
             self.hook_seq += 1
             hid = 'c%d' % self.hook_seq
-            g.rpc.hook(hid, va, {'count': True, 'ms': int(seconds * 1000)})
+            g.rpc.hook(hid, va, self._inside_fn(va, {'count': True, 'ms': int(seconds * 1000)}))
             ids[hid] = (fn, va)
         time.sleep(seconds + 0.3)
         counts = g.rpc.hookcounts()

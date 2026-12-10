@@ -2,6 +2,27 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The Conquer the World second-battle crash (0.7.9, 2026-12-09)
+
+Fixed in 0.7.9: the record hook inside `Game::run` overwrote `Game::run_solo`'s `Game *`, so a campaign's
+second battle crashed (`docs/developers.md` "Hooks inside a function"). Found on the way, still open:
+- **Crash at a normal match's end** (app run 2026-12-09-007, access violation in `ucrtbase`): outside a
+  campaign `run_solo` hands the same bad pointer to `Game::close`, so it is probably the same cause. Not
+  reproduced either way.
+- **Crash at the campaign's setup** (app run 2026-12-09-010, `String::operator=` in `Tribes::init` from
+  `ConquestSetupWin::on_button_clicked`): before any battle, so not this cause. Unexplained.
+- **A false freeze** (runs 2026-12-09-027 and -032): after a resign, at "Game Over. Press F10 for menu."
+  with no window, the game makes no new frames while the match still counts as playing, and the engine
+  logged "no new frame for 5 s while the match plays" as a severe freeze.
+- **The engine press of "Continue to Strategic Map"** (`modal --press QUIT_CTW` on `EndGameWin`) raises
+  an exception inside the press: the game logs "EndGameWin ended via quit button." but the window stays.
+  Still there with the fix (run 2026-12-09-032), so not this cause; a mouse click on the button works.
+- **`campaign move` hit the wrong territory**: now and then its click landed on a Lakota territory and
+  opened their declare-war Yes/No window; No and the move again worked.
+- **RON Revived's `Error::report` hook stays off in a debugger run**: the debugger hooks `Error::report`
+  first, and RON Revived's own hook checks the function's first bytes, finds Frida's jump and quietly
+  skips itself.
+
 ## Play's three positions, Matrix Vision and the new Wire commands (0.7.0, 2026-12-09, `docs/pure-wire.md`)
 
 Play is Wire, Hybrid or LMH, and Sight became the on/off switch Matrix Vision (user decisions,
