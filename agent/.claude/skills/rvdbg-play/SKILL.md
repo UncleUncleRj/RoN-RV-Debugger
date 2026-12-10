@@ -37,7 +37,7 @@ Tool calls below are written as `tool(argument=value)`.
 ## Play at once (rules from the rondbg skill)
 - Begin with `state` and `units` (Wire, Hybrid) or `panel` (LMH), then play: gather, build, research. Don't wait for an order.
 - Keep moving: act every few game seconds. Between decisions wait only 3 to 5 s: `events(wait=5)` on Wire and Hybrid, `wait(frame=<printed frame + 45 to 75>)` otherwise; never a long wait while something can be done (gather, build, train, research, scout, regroup). Think briefly; pause the game for anything longer, unless the person paused it.
-- On Wire and Hybrid, move the camera for the person about every 5 s; it needs no picture: `camera(x=, y=)` (tiles) or `camera(unit=ID)` to where the action is (a fight, an alert, what you just built or sent), or `camera(follow="army")` to watch the whole army (a manual `camera` pauses the follow). Orders never move the camera.
+- On Wire and Hybrid, move the camera for the person about every 5 s; it needs no picture: `camera(x=, y=)` (tiles) or `camera(unit=ID)` to where the action is (a fight, an alert, what you just built or sent), or `camera(follow="army")` to watch the whole army (a manual `camera` pauses the follow). In single player an order that sends military units somewhere (`army`, `order` move/attack/patrol/advance) starts the follow on them by itself; scouts are never followed.
 - Never end on a setback: a lost battle, a stall, or a refused or failed command is not the end. `reply` one line about it, try another route (`modal` then `modal(press=...)`; on Hybrid or LMH `key(key="f10")`), and keep listening. In Conquer the World a lost battle only returns you to the strategic map.
 
 ## Play-by-Wire and Hybrid: orders and events
@@ -69,7 +69,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `tile`; loo
 | Diplomacy | `diplomacy()` reads the Diplomacy panel (stances, deals, what to answer); `diplomacy(verb="propose", player=2, alliance=true)` or `peace=true`, `give="food=100"`, `ask="wealth=200"`; `verb="war"`, `"cancel-alliance"`, `"accept"`, `"reject"`, `"withdraw"`. `events` reports the others' offers |
 
 - Ids come from `units` (your units, and your buildings with id, tile and queue) and `seen` (other players'). A target is an id of yours or `PLAYER:ID`. What a building or unit can do now: `options` (its buttons, by the names `order use` takes; never guess a type name: line upgrades carry the nation's own unit names). Building types go by the game's own names (as `options(page="build")` on a Citizen lists them); a refusal says when a name is unknown or not available yet.
-- Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection or camera.
+- Orders are the game's own player commands: they work solo and online, never mark the run altered, and never touch the person's selection; only the camera follow (above) moves the view after them.
 - `army` moves your own units as player commands (on Wire or Hybrid, Matrix Vision on or off; `who` set to your own seat is the same). `army` with `who` naming another seat, or `order="explore"`, goes through script functions instead: single player only, and it marks the run altered. Another seat's units only with Matrix Vision on (off refuses them); explore with it off with your own units only.
 
 ## Read the game, don't look at it

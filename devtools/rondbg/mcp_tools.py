@@ -357,9 +357,9 @@ TOOLS = [
                              'who': _i('Player number for build and the city (default yours).')})},
     {'name': 'camera', 'op': 'camera', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Move the view for the user watching the viewer (not the game): to tile (x, y), onto a unit '
-                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). Script army orders for another '
-                    'seat (who) start following the units they send; explore and player orders (order, army) leave '
-                    'it alone. No '
+                    'of yours, or follow units every 5 s (follow: army, off, or unit ids). In single player, orders that '
+                    'send military units somewhere (order move/attack/patrol/advance, army) start following them; '
+                    'explore and the scout line do not; a manual camera pauses it, follow off stops it. No '
                     'picture needed.' + WIRE_ONLY,
      'inputSchema': _schema({'x': _i('Tile x.'), 'y': _i('Tile y.'), 'unit': _i('Centre on this unit id.'),
                              'follow': _s('army (your military units), off, or space-separated unit ids.'),
@@ -408,12 +408,14 @@ TOOLS = [
      'timeout': lambda a: (float(a['seconds']) * 2 + 60) if a.get('seconds') else float(a.get('timeout', 60)) + 30,
      'description': 'seconds: let that much game time pass (at most 120), no game event ending it, then one status '
                     'line (time, treasury with income per minute, population); a message from the person ends it '
-                    'at once; when paused it returns at once. Or wait until game frame N (frame), a running match '
-                    '(playing), or the main menu (menu); with none of them, one pass of the game\'s message pump.',
+                    'at once; when paused it returns at once, and within 5 s when a game window holds the match '
+                    '(modal reads it). Or wait until game frame N (frame), a running match (playing; it also returns '
+                    'when the Conquer the World map waits for you), or the main menu (menu); with none of them, one '
+                    'pass of the game\'s message pump.',
      'inputSchema': _schema({
          'seconds': _n('Game seconds to let pass (at most 120).'),
          'frame': _i('Game frame to reach (the sim runs 15 frames per second).'),
-         'playing': _b('Wait for a running match.'),
+         'playing': _b('Wait for a running match (or the Conquer the World map waiting for you).'),
          'menu': _b('Wait for the main menu.'),
          'timeout': _n('Seconds to wait.', default=60),
      })},

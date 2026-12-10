@@ -258,7 +258,9 @@ and the Conquer the World map as `campaign`.
   build the game dropped reads `nothing` even while the units gather (it read "1 of 4 have an order now
   (GatherOrder 1)" before). Online it waits for the turn the command lands
   in, as input does today (`rules.order_wait_frames`).
-- Orders do not touch the person's selection, camera or interface mode.
+- Orders do not touch the person's selection, camera or interface mode. After one that sends military units
+  somewhere (move, attack, patrol, advance; not the scout line) the camera follow moves the view after them
+  in single player, as rondbg's `army` did (0.7.4; without it the camera stood still all battle).
 - `army` stays as a short form of `order` for the agent's own military (move, attack-to, patrol).
   `army --who N` (another seat's units) and `explore` (no command code) remain script functions: single
   player only, and they mark the run altered as today; with Matrix Vision off own units only
