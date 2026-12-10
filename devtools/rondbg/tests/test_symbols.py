@@ -24,6 +24,7 @@ class SymbolsTest(unittest.TestCase):
     def test_name_at_and_vtable(self):
         self.assertEqual(S.name_at(0x591EF4), 'Game::do_frame+0x4')
         self.assertEqual(S.func_at(0x591EF4), (0x591EF0, 'Game::do_frame'))
+        self.assertEqual((S.is_func_start(0x591EF0), S.is_func_start(0x591EF4)), (True, False))
         self.assertEqual(S.vtable_class(0xB417D0), 'Unit')
 
     def test_signature(self):
