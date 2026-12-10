@@ -77,15 +77,15 @@ One snapshot of the match, kept by the engine:
 - for each building that shoots: its reach in tiles (see "left to the builder" for which range);
 - groups: each player's military units clustered by distance (a group = units within a few tiles of each
   other), with count, centre tile and types; generals and Supply Wagons named on their own;
-- **your forces** (the person, 2026-12-09: "'Your army' is whatever force you're currently attacking with. You
-  may be attacking two different cities at once with two different armies of two different sizes"): each order
-  that sends military units somewhere (`order` move, attack-to, patrol, advance, attack; `army`) makes those
-  units a force; a unit belongs to the force of its last such order, so a later order can split or merge
-  forces. Any number of forces at once, of any size. A force is named by its group when the order used one
-  (`@north`), else numbered (`force 1`, `force 2`), and shown with its order and destination (`force 2: attack
-  Small City 2:2031`). It ends when its units are all dead or taken into other forces. Your military units in
-  no force (defenders, new recruits) are shown as `your other units`, clustered by distance. The camera follow
-  is not changed: it keeps following the units of the last order, as checked live in 0.7.4.
+- **your forces are the game's own control groups** (Ctrl+1 to 9, and 0). The person, 2026-12-09: "'Your army'
+  is whatever force you're currently attacking with. You may be attacking two different cities at once with two
+  different armies of two different sizes"; "the ctrl 1-9 groups are what I'm meaning. Generally an agent creates a
+  force for a task - they can assign a control group per task, and as they produce more units for that task they
+  can add those forces to that group. If they want to move another army (different control group) to reinforce,
+  should keep it easier to manipulate with these control group containers." Each control group of yours with
+  living units is a force, shown by its key (`group 1`), its members, centre and types, and the last order it was
+  given (`group 2: attack Small City 2:2031`). Your military units in no control group are `your other units`,
+  clustered by distance. The camera follow is not changed: it follows the units of the last order (0.7.4).
 
 Kept by a background scanner while a match plays and the agent plays it (my call: every 3 s of wall time, and
 at once after each order and on each `board` call), so a reply never waits on a full scan; the digest reads the
@@ -100,35 +100,58 @@ seen stay on the board until the player sees them gone, marked `last seen mm:ss`
 last 60 s of game time stay as `last seen` at their last tile. Nothing the player never saw is ever on it.
 Matrix Vision on needs no memory: the game is the memory.
 
+### 1b. Control groups: the agent's containers
+
+The engine gives the agent the game's own control groups, as a human keeps them: one group per task, new units
+added to it as they are made, a whole group moved to reinforce another.
+
+- Where they live (Atlas hotkeys.html, "Control groups"): one array of `HotKeyGroup` records (pointer at
+  `0x00C0AFE0`, 0x9FC bytes each), 18 slots per player at player x 18 + slot; slots 0 to 9 are the number keys.
+  A record holds the group layout the orders use (`+0xC` count, `+0x4A` owner, `+0x8CC` member ids) or a saved
+  camera position (`+0x9D8` valid), never both.
+- Storing is a player command: 0x22, `CommandManager::issue_hotkey` (`0x00941FD0`), carrying the slot and the
+  group; every machine copies it into the slot (`CommandPackage::process_hotkey`, `0x009474D0`). So the engine
+  stores a group the way it sends an order: its own group of ids, on the game thread, solo and online, without
+  the selection (Wire and Hybrid). On LMH the agent uses Ctrl+number on its selection, as a person does.
+- The `group` tool gains the number keys: `group 1 --ids ...` stores group 1 (replacing it), `group 1 --add
+  --ids ...` adds units (the engine sends the old living members plus the new ones), `group 1 --drop` empties it
+  (Ctrl+Shift+1); `group` alone lists every control group of yours: key, members by type, centre, hp, the last
+  order. `@1` to `@9` and `@0` stand for a group's living members wherever ids are taken (`order`, `army`,
+  `options`, `camera`), as `@NAME` does now for the engine's named groups (those stay, unchanged).
+- The person sees the same groups: in a You play match, or later in the window, pressing 1 selects what the agent
+  put in group 1.
+- The engine remembers each group's last order (from `order`/`army` with `@N`, or with ids that are all one group)
+  for the board's key; the game itself keeps no task per group.
+
 ### 2. `board` (pull)
 
-`board` (MCP and CLI), arguments: `around` (a force by name or number, a unit or building id, or `x,y`),
+`board` (MCP and CLI), arguments: `around` (a control group's key `1`..`9`/`0`, a unit or building id, or `x,y`),
 `radius` (tiles).
 
 - With no `around`: the whole map scaled to at most 48 columns (about 1 character per 4 to 5 tiles on a
   200-tile map). With `around`: 1 character per tile, at most 48 x 48.
-- One character per cell, the most important thing in it (my order): your forces (each by its number), enemy soldiers, enemy
+- One character per cell, the most important thing in it (my order): your control groups (each by its key), enemy soldiers, enemy
   defence building, enemy city, your city or building, enemy civilian or other building, inside an enemy
   defence's reach (shaded), explored ground, unexplored (Matrix Vision off only).
 - A key under the map (at most 25 lines): cities, defence buildings with reach, armies (count, types, centre),
-  generals and Supply Wagons; your forces, each with its order and destination; each enemy entry with owner,
+  generals and Supply Wagons; your control groups, each with its last order and destination; each enemy entry with owner,
   id, tile, hp when hurt, and its distance from the nearest of your forces (named).
 - `changes since your last board`: new sightings, buildings gone, groups that moved more than a few tiles.
 - Size: about 2,500 characters by default.
 
-A sketch (around force 1, radius 12; legend in the reply):
+A sketch (around group 1, radius 12; legend in the reply):
 
 ```
-board around force 1 (105,94), 1 char = 1 tile; you: 1 2 your forces, a other units, C city; enemy: S soldiers, T tower, F fort,
+board around group 1 (105,94), 1 char = 1 tile; you: 1 2 your control groups, a other units, C city; enemy: S soldiers, T tower, F fort,
 X city centre, c civilians, b building, : in reach of an enemy defence
   ...........:::::::::....
   ..........::::T::::::...
   ...111....:::::::::X:::.
   ...111.....::::::::::::.
   ..........SSS:::::::::..
-key: T Tower 2:2010 (101,98) reach 10, 9 tiles from force 1 | X Small City 2:2000 (100,100)
-     S 4 Drone Swarm around (99,103), 11 tiles from force 1 | 1 force 1: 17 (6 Slingers, 6 Bowmen, 4 Horse
-     Archer, 1 ...), attack-to (104,100) | 2 force 2 (off the map shown): 8 Hoplites, move to (40,145)
+key: T Tower 2:2010 (101,98) reach 10, 9 tiles from group 1 | X Small City 2:2000 (100,100)
+     S 4 Drone Swarm around (99,103), 11 tiles from group 1 | 1 group 1: 17 (6 Slingers, 6 Bowmen, 4 Horse
+     Archer, 1 ...), attack-to (104,100) | 2 group 2 (off the map shown): 8 Hoplites, move to (40,145)
 changes since 0:54 ago: spotted Tower 2:2010; your Light Horse x4 lost
 ```
 
@@ -137,15 +160,19 @@ changes since 0:54 ago: spotted Tower 2:2010; your Light Horse x4 lost
 During a match, every reply to the agent (the same sources and place as `GAME NOTICE` lines) may carry up to
 3 `BOARD:` lines, only when one of these holds:
 
-1. **In reach:** one of your forces (or a cluster of your other units) is inside, or within 3 tiles of, an
-   enemy defence building's reach: `BOARD: force 1 (12 units around (105,94)) is inside the reach of Tower
+1. **In reach:** one of your control groups (or a cluster of your other units) is inside, or within 3 tiles of, an
+   enemy defence building's reach: `BOARD: group 1 (12 units around (105,94)) is inside the reach of Tower
    2:2010 (101,98), reach 10`.
-2. **Closing in:** an enemy group of soldiers within 15 tiles of one of your forces or cities, nearer than at
+2. **Closing in:** an enemy group of soldiers within 15 tiles of one of your control groups or cities, nearer than at
    the last digest: `BOARD: 8 enemy soldiers (Hoplites, Slingers) around (90,80), 12 tiles from your city 2000`.
 3. **Found:** an enemy city or defence building the player sees for the first time (the game's sight test,
    with either Matrix Vision). With Matrix Vision on, the first scan of a match (or of a daemon that attaches
    mid-match) instead gives one summary line, `BOARD: enemy defences: 2 cities, 3 Towers, 1 Fort (board shows
    where)`, and later "Found" lines cover what the player first sees after that.
+
+4. **Ungrouped:** soldiers of yours in no control group for more than 30 s of game time (new recruits, survivors
+   of an emptied group): `BOARD: 6 soldiers in no control group (4 Hoplites at your Barracks 2004, 2 Slingers ...):
+   group N --add --ids ...`. Not when you have no control group at all yet (the match's first minute).
 
 A line repeats only when its key changes or after 60 s of game time (my call on the key, so a moving group
 does not come back every scan): the rule, the group or building it names (by id), the unit count rounded to
