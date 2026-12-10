@@ -81,6 +81,26 @@ class MemoryTest(unittest.TestCase):
         m.update([u], {(FOE, 5): False}, {}, 61)
         self.assertEqual(m.known(61), [])
 
+    def test_memory_drops_a_unit_seen_to_die(self):
+        m = board.Memory()                                  # seen at (30,30), dead by the next scan, its tile in sight
+        m.update([o(FOE, 5, 30, 30)], {(FOE, 5): True}, {}, 0)
+        self.assertEqual(m.tiles(), [(30, 30)])
+        m.update([], {}, {(30, 30): True}, 3)
+        self.assertEqual(m.known(3), [])
+
+    def test_memory_keeps_a_unit_that_walked_out_of_sight(self):
+        m = board.Memory()                                  # alive, now out of sight: its last tile is still in sight
+        u = o(FOE, 5, 30, 30)
+        m.update([u], {(FOE, 5): True}, {}, 0)
+        m.update([dict(u, x=40)], {(FOE, 5): False}, {(30, 30): True}, 3)
+        self.assertEqual([(x['id'], x['x']) for x in m.known(3)], [(5, 30)])
+
+    def test_memory_keeps_a_unit_that_died_unseen(self):
+        m = board.Memory()                                  # gone where the player does not see: still remembered
+        m.update([o(FOE, 5, 30, 30)], {(FOE, 5): True}, {}, 0)
+        m.update([], {}, {(30, 30): False}, 3)
+        self.assertEqual([x['id'] for x in m.known(3)], [5])
+
     def test_never_seen_is_never_known(self):
         m = board.Memory()
         m.update([tower(), o(FOE, 5, 30, 30)], {(FOE, 2010): False, (FOE, 5): False}, {}, 10)
@@ -180,6 +200,12 @@ class RenderTest(unittest.TestCase):
         self.assertIn('last seen 0:54', text)
         self.assertNotIn('[engine]', text)
 
+    def test_key_marks_remembered_armies(self):
+        foes = [dict(o(FOE, 100 + i, 130, 98), seen=False, last_seen=54.0) for i in range(3)]
+        text = '\n'.join(self.render(objs=self.army + foes)['key'])
+        self.assertIn('S 3 3 Hoplite around (130,98)', text)
+        self.assertIn('last seen 0:54', text)
+
     def test_key_is_capped_at_25(self):
         objs = self.army + [dict(o(FOE, 2100 + i, 3 * i, 3 * i, name='Tower', reach=8.0), seen=True) for i in range(40)]
         r = self.render(objs=objs)
@@ -227,6 +253,16 @@ class DigestTest(unittest.TestCase):
         self.lines(objs12, [force('attack-blue', self.army(12))], 0)
         out = self.lines(self.army(20) + [dict(tower(), seen=True)], [force('attack-blue', self.army(20))], 3)
         self.assertTrue(any('20 units' in x for x in out), out)
+
+    def test_two_loose_clusters_each_said_once(self):
+        a = [o(ME, i, 110, 98) for i in range(1, 6)]                     # near the tower at (101,98)
+        b = [o(ME, i, 110, 158) for i in range(6, 11)]                   # near the tower at (101,158)
+        objs = a + b + [dict(tower(), seen=True), dict(tower(2011, 101, 158), seen=True)]
+        fs = [force('other units', a, group=False), force('other units', b, group=False)]
+        out = self.lines(objs, fs, 0) + self.lines(objs, fs, 3)     # 4 lines: the cap of 3 holds one back
+        self.assertEqual(sum('inside the reach' in x for x in out), 2, out)
+        for t in (6, 9, 12):
+            self.assertEqual(self.lines(objs, fs, t), [])
 
     def test_closing_in_only_when_nearer(self):
         a = self.army(x=50, y=50)

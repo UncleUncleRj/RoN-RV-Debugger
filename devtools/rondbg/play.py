@@ -1369,13 +1369,15 @@ class PlayOps:
 
     def _match_key(self, g):
         """(pid, run, epoch): one match. The epoch rises when the frame goes back (a new battle in the same game
-        process and run, as Conquer the World starts them), so groups and the board never carry over."""
-        try:
-            frame = int(g.rpc.status().get('frame') or 0)
-        except Exception:
-            frame = None
+        process and run, as Conquer the World starts them), so groups and the board never carry over. The frame is
+        read inside the lock: threads (the board's scanner, replies) then record frames in the order they read them,
+        and an older read that lands late is never taken for the frame going back."""
         base = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
         with self._MATCH_LOCK:
+            try:
+                frame = int(g.rpc.status().get('frame') or 0)
+            except Exception:
+                frame = None
             if getattr(self, '_match_base', None) != base:
                 self._match_base, self._match_epoch, self._match_frame = base, 0, None
             elif frame is not None and self._match_frame is not None and frame < self._match_frame:

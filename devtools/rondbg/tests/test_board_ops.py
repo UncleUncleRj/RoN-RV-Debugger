@@ -1,6 +1,7 @@
 """BoardOps (boardops.py): the board's scan, the board tool, the digest on replies and the way warning on orders
 (docs/board.md). The game is faked at the engine's own read methods."""
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -36,7 +37,12 @@ class BoardOpsTest(unittest.TestCase):
         self.seen = set(seen)
         self.job_ms = 1
 
+        self.block = None
+
         def check_all(g, me, objects=(), tiles=(), bounds=None, timing=None):
+            if self.block is not None:
+                self.entered.set()
+                self.block.wait(2)
             if timing is not None:
                 timing.append(self.job_ms)
             objects = [tuple(k) for k in objects]
@@ -136,6 +142,48 @@ class BoardOpsTest(unittest.TestCase):
         d._board_scan(self.g)
         rep = self.ok(d, 'order', verb='move', ids='1 2', x=90, y=98)
         self.assertFalse([x for x in rep['data']['lines'] if x.startswith('WARNING')])
+
+    def test_changes_line_restarts_after_a_vision_switch(self):
+        d = self.make()
+        self.ok(d, 'board')                                     # drawn with Matrix Vision on: the tower on it
+        d.sight = 'insight'
+        text = '\n'.join(self.ok(d, 'board')['data']['lines'])
+        self.assertNotIn('Tower', text)                         # not "gone": the player never saw it
+
+    def test_match_key_ignores_an_older_read_that_lands_late(self):
+        d = self.make()
+        d._match_key(self.g)
+        b_done, keys = threading.Event(), {}
+
+        def status():
+            if threading.current_thread().name == 'late':
+                f = self.frame                                  # read first, delivered after the other thread's
+                b_done.wait(0.5)
+                return {'mp': False, 'playing': True, 'frame': f, 'paused': False, 'pumpCalls': 1}
+            return {'mp': False, 'playing': True, 'frame': self.frame + 3, 'paused': False, 'pumpCalls': 1}
+        self.g.rpc.status = status
+        late = threading.Thread(target=lambda: keys.__setitem__('late', d._match_key(self.g)), name='late')
+        late.start()
+        time.sleep(0.05)
+        now = d._match_key(self.g)
+        b_done.set()
+        late.join()
+        self.assertEqual(keys['late'], now)
+        self.assertEqual(now[2], 0)                             # no new battle
+
+    def test_digest_does_not_wait_for_a_running_scan(self):
+        d = self.make(seen=[(FOE, 2010)])
+        d._board_scan(self.g)                                   # a snapshot to answer from
+        self.block, self.entered = threading.Event(), threading.Event()
+        scan = threading.Thread(target=d._board_scan, args=(self.g,))
+        scan.start()
+        self.assertTrue(self.entered.wait(2))                   # the scan waits inside its sight job
+        t0 = time.time()
+        d._board_digest()
+        took = time.time() - t0
+        self.block.set()
+        scan.join()
+        self.assertLess(took, 0.5)
 
     def test_rules_row(self):
         self.assertEqual([mode_rule('board', {}, p, s) for p in ('wire', 'hybrid', 'lmh') for s in ('insight', 'engine')],

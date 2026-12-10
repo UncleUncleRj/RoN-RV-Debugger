@@ -21,7 +21,8 @@ WAY_VERBS = ('move', 'attack', 'patrol', 'advance')
 
 
 class BoardOps:
-    _BOARD_LOCK = threading.RLock()
+    _BOARD_LOCK = threading.RLock()         # the board's state: held briefly, never across a read of the game
+    _SCAN_LOCK = threading.Lock()           # one scan at a time
 
     # -- state ---------------------------------------------------------------------------------------------------------
     def _board_state(self, key):
@@ -71,12 +72,18 @@ class BoardOps:
 
     def _board_scan(self, g, cities=False):
         """One scan -> the snapshot (kept as the last one). cities: read the city list now (else every
-        CITY_REFRESH_S, and not online, where only board calls read it)."""
-        with self._BOARD_LOCK:
+        CITY_REFRESH_S, and not online, where only board calls read it). Scans run one at a time (_SCAN_LOCK); the
+        game is read outside _BOARD_LOCK, which is held only to take and store the board's state, so a reply's
+        digest never waits for a scan."""
+        with self._SCAN_LOCK:
             status = g.rpc.status()
             me = self._me(g)
             key = self._match_key(g)
-            st = self._board_state(key)
+            with self._BOARD_LOCK:
+                st = self._board_state(key)         # only scans replace the state, and they run one at a time
+                when, city_ids = st['cities']
+                tiles = st['memory'].tiles()
+                last_bounds = st['snap']['bounds'] if st.get('snap') else (0, 0)
             frame = int(status.get('frame') or 0)
             t = frame / 15.0
             rows = self.players(g, calls=False) or []
@@ -89,29 +96,31 @@ class BoardOps:
             for w in whos:
                 others += self._board_objs(g, w, self._units_of(g, w), 'unit') + \
                     self._board_objs(g, w, self._buildings_of(g, w), 'building')
-            when, city_ids = st['cities']
-            if cities or (not status.get('mp') and time.time() - when > CITY_REFRESH_S):
+            read_cities = cities or (not status.get('mp') and time.time() - when > CITY_REFRESH_S)
+            if read_cities:
                 try:
                     _w, cs = self._site_world(g, me)
                     city_ids = {(c['who'] + 1, c['o']) for c in cs if c.get('o') is not None}
                 except Exception:
                     pass
-                st['cities'] = (time.time(), city_ids)
             for x in own + others:
                 x['city'] = (x['who'], x['id']) in city_ids
             try:
                 bounds = self._board_bounds(g)
             except Exception:
-                bounds = st['snap']['bounds'] if st.get('snap') else (0, 0)
+                bounds = last_bounds
             timing = []
             seen, _x, in_sight, err = sight.check_all(g, me, [(x['who'], x['id']) for x in others],
-                                                      st['memory'].tiles(), bounds, timing=timing)
-            st['job_ms'] = timing[0] if timing and timing[0] is not None else st.get('job_ms')
-            st['memory'].update(others, seen, in_sight, t)
-            snap = board.make_snapshot(me, t, frame, bounds, own, others, seen, st['memory'], enemies, city_ids)
-            snap.update(key=key, wall=time.time(), err=err)
-            st['snap'] = snap
-            return snap
+                                                      tiles, bounds, timing=timing)
+            with self._BOARD_LOCK:
+                if read_cities:
+                    st['cities'] = (time.time(), city_ids)
+                st['job_ms'] = timing[0] if timing and timing[0] is not None else st.get('job_ms')
+                st['memory'].update(others, seen, in_sight, t)
+                snap = board.make_snapshot(me, t, frame, bounds, own, others, seen, st['memory'], enemies, city_ids)
+                snap.update(key=key, wall=time.time(), err=err)
+                st['snap'] = snap
+                return snap
 
     def _board_ensure(self):
         """The scanner thread runs (it idles while no match plays or the board is not allowed)."""
@@ -169,13 +178,16 @@ class BoardOps:
             snap = self._board_fresh(g)
             if not snap:
                 return []
+            mode = self._board_sight()
+            objs = board.view(snap, mode)
+            fs = self._board_forces(g, snap, objs)
             with self._BOARD_LOCK:
                 st = self._board
-                objs = board.view(snap, self._board_sight())
-                first = st['first'] and self._board_sight() == 'engine'
+                if st['key'] != snap['key']:
+                    return []
+                first = st['first'] and mode == 'engine'
                 st['first'] = False
-                return st['digest'].lines(objs, snap['me'], snap['enemies'], self._board_forces(g, snap, objs),
-                                          snap['t'], first=first)
+                return st['digest'].lines(objs, snap['me'], snap['enemies'], fs, snap['t'], first=first)
         except Exception:
             return []
 
@@ -251,20 +263,24 @@ class BoardOps:
         snap = self._board_scan(g, cities=True)
         if self._board_live(status):
             self._board_ensure()
+        mode = self._board_sight()
+        objs = board.view(snap, mode)
+        fs = self._board_forces(g, snap, objs)
+        center, label = self._board_around(g, around, objs, snap) if around not in (None, '') else (None, None)
+        explored = None
+        if mode != 'engine' and snap['bounds'][0] > 0:
+            box = board.grid_box(snap['bounds'], center, int(radius))
+            _s, ex, _n, _e = sight.check_all(g, snap['me'], (), board.cell_tiles(box), snap['bounds'])
+            explored = lambda x, y: bool(ex.get((x, y)))       # noqa: E731
         with self._BOARD_LOCK:
             st = self._board
-            mode = self._board_sight()
-            objs = board.view(snap, mode)
-            fs = self._board_forces(g, snap, objs)
-            center, label = self._board_around(g, around, objs, snap) if around not in (None, '') else (None, None)
-            explored = None
-            if mode != 'engine' and snap['bounds'][0] > 0:
-                box = board.grid_box(snap['bounds'], center, int(radius))
-                _s, ex, _n, _e = sight.check_all(g, snap['me'], (), board.cell_tiles(box), snap['bounds'])
-                explored = lambda x, y: bool(ex.get((x, y)))       # noqa: E731
+            # the changes line compares boards drawn under the same switch: after a switch it starts again, so
+            # what only Matrix Vision showed never reads as "gone"
+            last = st.get('render')
+            prev = last[1] if last and last[0] == mode else None
             r = board.render(objs, snap['me'], snap['enemies'], fs, snap['bounds'], around=center, radius=int(radius),
-                             explored=explored, prev=st.get('render'), t=snap['t'], label=label)
-            st['render'] = r['state']
+                             explored=explored, prev=prev, t=snap['t'], label=label)
+            st['render'] = (mode, r['state'])
         lines = list(r['lines'])
         if snap.get('err'):
             lines.append(sight.unreadable_line(snap['err'], mode != 'engine'))

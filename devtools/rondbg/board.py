@@ -72,8 +72,11 @@ class Memory:
 
     def update(self, others, seen, in_sight, t):
         """others: the other players' objects now; seen: {(who, id): seen now}; in_sight: {(x, y): in sight now}
-        for the remembered buildings' tiles (tiles()); t: game seconds."""
-        self.now = set()
+        for the tiles() asked before this update; t: game seconds. A unit seen at the last update that is gone from
+        the game now, with its tile in sight, died before the player's eyes: it is dropped. One that walked out of
+        sight, or vanished where the player does not see, stays UNIT_MEMORY_S."""
+        before, self.now = self.now, set()
+        alive = {_k(x) for x in others}
         for x in others:
             if seen.get(_k(x)):
                 self.objs[_k(x)] = dict(x, seen=False, last_seen=t)
@@ -81,10 +84,11 @@ class Memory:
         for k, x in list(self.objs.items()):
             if seen.get(k):
                 continue
+            here = in_sight.get((int(x['x']), int(x['y'])))
             if x['kind'] == 'building':
-                if in_sight.get((int(x['x']), int(x['y']))):
+                if here:
                     del self.objs[k]
-            elif t - x['last_seen'] > UNIT_MEMORY_S:
+            elif t - x['last_seen'] > UNIT_MEMORY_S or (k in before and k not in alive and here):
                 del self.objs[k]
 
     def known(self, t):
@@ -92,8 +96,10 @@ class Memory:
         return [dict(x) for k, x in self.objs.items() if k not in self.now]
 
     def tiles(self):
-        """The remembered buildings' tiles: ask whether they are in sight before the next update."""
-        return sorted({(int(x['x']), int(x['y'])) for x in self.objs.values() if x['kind'] == 'building'})
+        """The tiles to ask about before the next update: the remembered buildings' and those of the units the last
+        update saw."""
+        return sorted({(int(x['x']), int(x['y'])) for k, x in self.objs.items()
+                       if x['kind'] == 'building' or k in self.now})
 
 
 def make_snapshot(me, t, frame, bounds, own, others, seen, memory, enemies, cities):
@@ -191,6 +197,12 @@ def _types(units):
 
 def _fname(f):
     return '@' + f['name'] if f.get('group') else f['name']
+
+
+def _tkey(f):
+    """A force's own digest key: its group name, or for an unnamed cluster its smallest unit id (every cluster is
+    named 'other units', so two of them would take turns on one topic)."""
+    return _fname(f) if f.get('group') else '%s #%d' % (f['name'], min(u['id'] for u in f['units']))
 
 
 def order_text(o):
@@ -326,8 +338,11 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
         p = centre(c)
         if around is not None and not inside(p):
             continue
-        key.append('%sS %d %s around (%d,%d)%s' % (_mark(c[0]), len(c), _types(c), round(p[0]), round(p[1]),
-                                                     _nearest(p, forces)))
+        old = [x['last_seen'] for x in c if x.get('last_seen') is not None]
+        seen = (', last seen %s' % gametime(max(old)) if len(old) == len(c) else
+                ', %d of them last seen %s' % (len(old), gametime(max(old))) if old else '')
+        key.append('%sS %d %s around (%d,%d)%s%s' % (_mark(c[0]), len(c), _types(c), round(p[0]), round(p[1]),
+                                                       _nearest(p, forces), seen))
     for n, f in enumerate(named, 1):
         key.append('%s %s: %d (%s) around (%d,%d)%s%s' % (
             n if n <= 9 else '+', _fname(f), len(f['units']), _types(f['units']), round(f['centre'][0]),
@@ -429,29 +444,29 @@ class Digest:
                 gap, d = best
                 inside = gap <= 0
                 where = 'is inside the reach of' if inside else 'is %d tiles from the reach of' % max(1, round(gap))
-                say(('reach', _fname(f)), (d['who'], d['id'], round(len(f['units']) / 5.0), inside,
+                say(('reach', _tkey(f)), (d['who'], d['id'], round(len(f['units']) / 5.0), inside,
                                            band(_dist(f['centre'], (d['x'], d['y'])))),
                     'BOARD: %s (%d units around (%d,%d)) %s %s %d:%d (%d,%d), reach %d' % (
                         _fname(f), len(f['units']), round(f['centre'][0]), round(f['centre'][1]), where, d['type'],
                         d['who'], d['id'], d['x'], d['y'], int(d['reach'])))
         # 2. Closing in: an enemy group of soldiers within NEAR_TILES of a force or your city, nearer than before
-        targets = [(_fname(f), f['centre']) for f in forces] + \
-            [('your %s %d' % (x['type'], x['id']), (x['x'], x['y'])) for x in objs
+        targets = [(_fname(f), _tkey(f), f['centre']) for f in forces] + \
+            [('your %s %d' % (x['type'], x['id']),) * 2 + ((x['x'], x['y']),) for x in objs
              if x['who'] == me and x['kind'] == 'building' and x.get('city')]
         foes = clusters([x for x in objs if x['who'] in enemies and x['kind'] == 'unit' and x.get('military')], 6.0)
-        for name, pos in targets:
+        for name, tk, pos in targets:
             close = [(_dist(centre(c), pos), c) for c in foes]
             close = [dc for dc in close if dc[0] <= NEAR_TILES]
             if not close:
-                self.near.pop(name, None)
+                self.near.pop(tk, None)
                 continue
             d, c = min(close, key=lambda dc: dc[0])
-            before = self.near.get(name)
-            self.near[name] = d
+            before = self.near.get(tk)
+            self.near[tk] = d
             if before is not None and d >= before - 0.5:
                 continue
             p = centre(c)
-            say(('closing', name), (round(len(c) / 5.0), band(d)),
+            say(('closing', tk), (round(len(c) / 5.0), band(d)),
                 'BOARD: %d enemy soldiers (%s) around (%d,%d), %d tiles from %s' % (
                     len(c), _types(c), round(p[0]), round(p[1]), round(d), name))
         # 3. Found: an enemy city or defence the player sees for the first time
