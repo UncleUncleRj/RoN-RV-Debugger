@@ -2662,6 +2662,7 @@ class PlayOps:
                 'building_first': orders.FIRST_BUILDING_ID, 'captain_fns': list(orders.CAPTAIN_FNS),
                 'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
                 'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),
+                'active_fns': list(orders.ACTIVE_FNS),
                 'cost_fns': list(orders.COST_FNS), 'tech_first': orders.BUILD_LAST + 1,
                 'options_bytes': buttons.OPTIONS_BYTES, 'option_bytes': buttons.OPTION_BYTES,
                 'option_room': buttons.OPTION_ROOM, 'buy_last': max(buttons.BUY_CODES),

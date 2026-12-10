@@ -765,6 +765,21 @@ size = 0; put16(0xE8FF98, 0);
 out.cannot = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2002], fn_va: 0x941BE0,
   args: [0x40, 1], len: 9, budget: 20, checks: [{check: 'can_queue', type: 0x40}]}));
 calls.splice(0);
+// each building's reason: 2001 a construction site (vtable +0x4C = WallData::is_active, flags +8 bit 4 clear), 2002
+// finished (bit 4 set) with queue_fail 2; the vtable is copied so the other objects keep theirs
+for (let i = 0; i < 0x200; i++) mem[0x51000 + i] = mem[0x50000 + i];
+put32(0x51000 + 0x4C, 0x472350);
+put32(0x6100, 0x51000); put32(0x6200, 0x51000);
+mem[0x6100 + 8] = 1; mem[0x6200 + 8] = 1 | 4;
+put32(0xCAB3A4, 2);
+out.why = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2001, 2002], fn_va: 0x941BE0,
+  args: [0x40, 1], len: 9, budget: 20, checks: [{check: 'can_queue', type: 0x40}], active_fns: [0x472350],
+  queue_fail_va: 0xCAB3A4}));
+out.whyPoor = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2001], fn_va: 0x941BE0,
+  args: [0x41, 1], len: 9, budget: 20, checks: [{check: 'pay', type: 0x41}, {check: 'can_queue', type: 0x41}],
+  active_fns: [0x472350], queue_fail_va: 0xCAB3A4}));
+put32(0x6100, 0x50000); put32(0x6200, 0x50000);
+calls.splice(0);
 out.gatherFull = orderRun(Object.assign({}, A, {kind: 'unit', group: true, ids: [1], fn_va: 0x941A20,
   args: [2001, 2], len: 9, budget: 20, checks: [{check: 'full', target: 2001}]}));
 out.gatherCalls = calls.splice(0);
@@ -856,6 +871,22 @@ class AgentOrderTest(unittest.TestCase):
         self.assertTrue(r['cityRoom']['accepted'], r['cityRoom'])
         self.assertTrue(r['notCity']['accepted'], r['notCity'])
         self.assertEqual(r['cannot']['refused'], 'can_queue')
+        # each building's reason: unknown without the is_active slot and queue_fail (the generic line stays)
+        self.assertEqual(r['cannot']['buildings'], [{'building': True, 'active': None, 'fail': None}])
+        self.assertEqual(orders.refusal('can_queue', 'Musketeer', None, r['cannot']),
+                         'refused: ' + orders.REFUSED['can_queue'].format(t='Musketeer'))
+        # a construction site is named as one; a finished building gives can_queue's reason (queue_fail 2)
+        self.assertEqual(r['why']['buildings'], [{'building': True, 'active': False, 'fail': 2},
+                                                 {'building': True, 'active': True, 'fail': 2}])
+        self.assertEqual(orders.refusal('can_queue', 'Supply Wagon', None, r['why']),
+                         'refused: none of these buildings can queue Supply Wagon now: #2001 is still being built (a '
+                         'construction site trains and researches nothing until it is finished); #2002 has a full '
+                         'queue (for Citizens: 6 gatherers and queued together)')
+        # too few resources, and the building is a construction site anyway: both said
+        self.assertEqual(r['whyPoor']['refused'], 'pay')
+        self.assertTrue(orders.refusal('pay', 'Catapult', None, r['whyPoor']).endswith(
+            '(short 15f); and #2001 is still being built (a construction site trains and researches nothing until '
+            'it is finished)'), orders.refusal('pay', 'Catapult', None, r['whyPoor']))
         self.assertEqual(r['gatherFull']['refused'], 'full')
         self.assertIn(['gatherers', 0x6100, 0, 0], r['gatherCalls'])
         self.assertTrue(r['unqueue']['accepted'], r['unqueue'])

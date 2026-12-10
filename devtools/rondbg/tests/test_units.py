@@ -64,5 +64,20 @@ class UnitsTest(unittest.TestCase):
         self.assertIn('3 Bowmen around tile (11, 5), 2 hurt: ids 0 1 2', line)
 
 
+class BuiltTest(unittest.TestCase):
+    """A construction site: a building whose vtable +0x4C is WallData::is_active and whose flags +8 lack bit 4."""
+    def test_built_and_the_list(self):
+        g = FakeGame()
+        g.put(0x1000, struct.pack('<I', 0x9000) + bytes(4) + bytes([1]))           # vtable 0x9000, flags 1
+        g.put(0x2000, struct.pack('<I', 0x9000) + bytes(4) + bytes([1 | 4]))       # finished
+        g.put(0x3000, struct.pack('<I', 0x9100) + bytes(4) + bytes([1]))           # another +0x4C: unknown
+        g.put(0x9000, bytes(0x4C) + struct.pack('<I', units.ACTIVE_FN))
+        g.put(0x9100, bytes(0x4C) + struct.pack('<I', 0x00472351))
+        self.assertEqual([units.built(g, p) for p in (0x1000, 0x2000, 0x3000, 0x4000)], [False, True, None, None])
+        b = {'id': 2049, 'type': 'Siege Factory', 'x': 10, 'y': 20, 'hp': 50, 'max_hp': 900, 'built': False}
+        self.assertEqual(units.building_lines([b]), ['  1 Siege Factory: #2049 at (10, 20) BEING BUILT'])
+        self.assertEqual(units.building_lines([dict(b, built=True)]), ['  1 Siege Factory: #2049 at (10, 20) hurt'])
+
+
 if __name__ == '__main__':
     unittest.main()

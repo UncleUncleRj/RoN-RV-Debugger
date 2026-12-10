@@ -2364,6 +2364,23 @@ function orderBuildData(a, p) {
   return orderNamed(p.readPointer().add(0x3C).readPointer(), a.self_fns) ? p : null;
 }
 
+// Why each building of a refused train or research cannot queue the type, for the refusal line (in ptrs' order):
+// whether it is finished, read as its vtable +0x4C reads it when that slot is WallData::is_active (flags +8 & 4;
+// BuildData::can_make says no for a building that is not active, a construction site, before anything else), and
+// can_queue's own reason (BuildData::queue_fail: 1 cannot make it here, 2 queue full or too many gatherers, 5 cannot
+// pay). Only reads and the queue checks, which change nothing but queue_fail, a static no function reads.
+function orderQueueWhy(a, t, ptrs) {
+  const f = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int']);
+  return ptrs.map((p) => {
+    const b = orderBuildData(a, p);
+    if (b === null) return {building: false};
+    const isActive = p.readPointer().add(0x4C).readPointer();
+    const active = orderNamed(isActive, a.active_fns || []) ? (p.add(8).readU8() & 4) !== 0 : null;
+    const ok = f(b, t) !== 0;
+    return {building: true, active: active, fail: ok ? 0 : a.queue_fail_va ? va(a.queue_fail_va).readS32() : null};
+  });
+}
+
 function orderCheck(a, c, ptrs) {
   const leader = va(a.leaders_va + a.who * a.leader_bytes);
   if (c.check === 'pay') {
@@ -2520,6 +2537,10 @@ function orderRun(a) {
     if (r) {
       out.refused = r;
       if (r === 'pay') Object.assign(out, orderCostStock(a, c.type));
+      const q = (a.checks || []).find((k) => k.check === 'can_queue');
+      if ((r === 'pay' || r === 'can_queue') && q && ptrs.length) {
+        try { out.buildings = orderQueueWhy(a, q.type, ptrs); } catch (e) { out.buildings_error = String(e.message); }
+      }
       return out;
     }
   }
@@ -2624,6 +2645,8 @@ function queueCheck(a, leader, b, t) {
   if (b !== null) {
     it.can_queue = orderFn(va(a.fn.can_queue), 'int', ['pointer', 'int'])(b, t) !== 0;
     it.queue_fail = va(a.queue_fail_va).readS32();
+    const isActive = b.readPointer().add(0x4C).readPointer();     // finished, as orderQueueWhy reads it
+    it.active = orderNamed(isActive, a.active_fns || []) ? (b.add(8).readU8() & 4) !== 0 : null;
   }
   return it;
 }
