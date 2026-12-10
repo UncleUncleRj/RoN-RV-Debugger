@@ -253,7 +253,6 @@ Deferred minors (from the reviews):
 - **`NOTICE.md` covers Frida only through its wheel's `COPYING`.**
 - **The README's uninstall** leaves Claude Code's own traces of the workspace (its project entry and history).
 - **A crash during the game's own shut-down leaves no thread list or dump**: by then the agent's script is gone ("script has been destroyed", WinError 299 on the process), so the incident has the exception line only (run 2026-12-09-007, the `d3d11.dll` unload the capture DLL now prevents).
-- **The installed 0.7.0 carries the capture DLL from before the `d3d11.dll` pin** (2026-12-09); the next build includes it.
 - `devtools/rondbg/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
 
 ## UI (`ui/`)
