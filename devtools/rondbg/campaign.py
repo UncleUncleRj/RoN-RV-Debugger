@@ -225,7 +225,8 @@ def read_view(g, neighbors='armies'):
             name = None
         nodes.append({'node': i, 'name': name or '#%d' % i, 'owner': owner, 'over': over,
                       'level': _i(raw_n, o + N_LEVEL), 'wonder': _i(raw_n, o + N_WONDER),
-                      'capital': bool(_i(raw_n, o + N_FLAGS) & 2), 'target': _i(raw_n, o + N_TARGET) != 0,
+                      'capital': bool(_i(raw_n, o + N_FLAGS) & 2), 'depot': bool(_i(raw_n, o + N_FLAGS) & 4),
+                      'target': _i(raw_n, o + N_TARGET) != 0,
                       'army': None})
     # armies, every nation's (ConquestPieces lists per tribe index, which is the leader index)
     armies, others = [], []
@@ -247,14 +248,20 @@ def read_view(g, neighbors='armies'):
     # the links of the territories asked for
     want = set(range(len(nodes))) if neighbors == 'all' else {a['node'] for a in armies}
     near = {}
-    for i in sorted(want):
-        if not 0 <= i < len(nodes):
-            continue
-        o = i * N_BYTES
-        k, lp = _i(raw_n, o + N_LINK_N), _u(raw_n, o + N_LINKS)
-        if lp and 0 < k <= 32:
-            raw = g.read(lp, k * LINK_BYTES)
-            near[i] = sorted({_i(raw, j * LINK_BYTES) for j in range(k)} - {i})
+
+    def read_links(ids):
+        for i in sorted(ids):
+            if not 0 <= i < len(nodes) or i in near:
+                continue
+            o = i * N_BYTES
+            k, lp = _i(raw_n, o + N_LINK_N), _u(raw_n, o + N_LINKS)
+            if lp and 0 < k <= 32:
+                raw = g.read(lp, k * LINK_BYTES)
+                near[i] = sorted({_i(raw, j * LINK_BYTES) for j in range(k)} - {i})
+    read_links(want)
+    if neighbors != 'all':
+        # the territories next to your armies too: who else stands next to a territory you could attack
+        read_links({n for ns in list(near.values()) for n in ns})
     # the attacks the game offers this turn (ConquestGame::find_available_links fills cg+0x8C4: entries {to, from};
     # read as ConquestIFace::on_button_clicked and drop_piece read them, inferred order, Live)
     links = []
@@ -628,10 +635,44 @@ def army_line(v, a):
     near = v['near'].get(a['node'])
     out = '  army %d on %s: %s' % (a['piece'], where, doing)
     if near:
-        out += '; next to ' + ', '.join('%s (%s)' % (node_name(v, n), 'yours' if v['nodes'][n]['over'] == v['me']
-                                                    else nation_of(v, v['nodes'][n]['over']))
-                                        for n in near if 0 <= n < len(v['nodes']))
+        out += '; next to ' + ', '.join(neighbour_text(v, n) for n in near if 0 <= n < len(v['nodes']))
     return out
+
+
+def adjacent(v, t):
+    """The territories linked to t, from the links read (a link goes both ways)."""
+    return set(v['near'].get(t, [])) | {n for n, ns in v['near'].items() if t in ns}
+
+
+def side_of(v, tribe):
+    """A nation's side: its overlord when it is a vassal."""
+    ld = v['leaders'][tribe] if 0 <= tribe < len(v['leaders']) else None
+    return ld['vassal_of'] if ld and ld['vassal_of'] >= 0 else tribe
+
+
+def support(v, t):
+    """-> (your armies next to t, its side's armies on or next to t): the armies that would join a battle for t
+    (ConquestNode::num_supporting_armies counts a side's armies in the territories linked to the battlefield). Only
+    the armies in the view count, so with Matrix Vision off only those the map shows."""
+    adj = adjacent(v, t)
+    side = v['nodes'][t]['over']
+    mine = sum(1 for a in v['armies'] if a['node'] in adj)
+    theirs = sum(1 for a in v['others'] if side >= 0 and side_of(v, a['tribe']) == side
+                 and (a['node'] == t or a['node'] in adj))
+    return mine, theirs
+
+
+def neighbour_text(v, n):
+    """'Sonora (Aztecs, supply depot; 2 of your armies next to it, 1 of theirs on or next to it)'."""
+    node = v['nodes'][n]
+    depot = ', supply depot' if node.get('depot') else ''
+    if node['over'] == v['me']:
+        return '%s (yours%s)' % (node_name(v, n), depot)
+    mine, theirs = support(v, n)
+    parts = (['%d of your armies next to it' % mine] if mine else []) + \
+        (['%d of theirs on or next to it' % theirs] if theirs else [])
+    return '%s (%s%s%s)' % (node_name(v, n), nation_of(v, node['over']), depot,
+                            '; ' + ', '.join(parts) if parts else '')
 
 
 def view_lines(v, filtered=False, everything=False):
@@ -659,9 +700,9 @@ def view_lines(v, filtered=False, everything=False):
             ' (battle)' if h['tactical'] else '', ' [chosen for the battle]' if h['selected'] else '')
             for h in v['hand']))
     own = [n for n in v['nodes'] if n['over'] == v['me']]
-    lines.append('your territories (%d): %s' % (len(own), ', '.join('%s L%d%s%s' % (
-        n['name'], n['level'], ' capital' if n['capital'] else '', ' wonder' if n['wonder'] >= 0 else '')
-        for n in own)))
+    lines.append('your territories (%d): %s' % (len(own), ', '.join('%s L%d%s%s%s' % (
+        n['name'], n['level'], ' capital' if n['capital'] else '', ' wonder' if n['wonder'] >= 0 else '',
+        ' supply depot' if n.get('depot') else '') for n in own)))
     for ld in v['leaders']:
         if ld['leader'] == v['me'] or not any(n['over'] == ld['leader'] for n in v['nodes']):
             continue
@@ -682,9 +723,10 @@ def map_lines(v, filtered=False, max_=200):
     seen_armies = {a['node'] for a in v['armies']} | {a['node'] for a in v['others'] if a['visible'] or not filtered}
     for n in v['nodes'][:max_]:
         owner = 'yours' if n['over'] == v['me'] else nation_of(v, n['over'])
-        lines.append('  %d %s: %s, L%d%s%s%s%s' % (
+        lines.append('  %d %s: %s, L%d%s%s%s%s%s' % (
             n['node'], n['name'], owner, n['level'], ' capital' if n['capital'] else '',
-            ' wonder' if n['wonder'] >= 0 else '', ' army' if n['node'] in seen_armies else '',
+            ' wonder' if n['wonder'] >= 0 else '', ' supply depot' if n.get('depot') else '',
+            ' army' if n['node'] in seen_armies else '',
             '; next to ' + ', '.join(str(k) for k in v['near'].get(n['node'], [])) if v['near'].get(n['node']) else ''))
     if len(v['nodes']) > max_:
         lines.append('  ... %d more (--max)' % (len(v['nodes']) - max_))

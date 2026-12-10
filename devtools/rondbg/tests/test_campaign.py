@@ -213,10 +213,28 @@ class LinesTest(unittest.TestCase):
     def test_turn_and_armies(self):
         text = '\n'.join(view_lines(make_view()))
         self.assertIn('round 2, Classical Age: your turn', text)
-        self.assertIn('army 0 on Texas: ready; next to Ohio (yours), Sonora (Aztecs), Cuba (barbarians)', text)
+        self.assertIn('army 0 on Texas: ready; next to Ohio (yours), Sonora (Aztecs; 1 of your armies next to it, '
+                      '1 of theirs on or next to it), Cuba (barbarians; 1 of your armies next to it)', text)
         self.assertIn('army 1 on Ohio: may not move this turn', text)
         self.assertIn('0 Build Wonder (strategic: campaign card 0 TERRITORY)', text)
         self.assertIn('Aztecs (war): 2 territories, tribute 150, 2 armies', text)
+
+    def test_enemy_neighbours_show_depots_and_who_would_join(self):
+        v = make_view()
+        v['nodes'][2]['depot'] = True
+        text = '\n'.join(view_lines(v))
+        self.assertIn('next to Ohio (yours), Sonora (Aztecs, supply depot; 1 of your armies next to it, 1 of theirs '
+                      'on or next to it), Cuba (barbarians; 1 of your armies next to it)', text)
+
+    def test_who_would_join_counts_only_seen_armies_with_matrix_vision_off(self):
+        text = '\n'.join(view_lines(filtered_view(make_view()), filtered=True))
+        self.assertIn('Sonora (Aztecs; 1 of your armies next to it)', text)  # the Aztec army there is not shown
+
+    def test_your_depots_are_marked(self):
+        v = make_view()
+        v['nodes'][1]['depot'] = True
+        self.assertIn('Ohio L1 supply depot', '\n'.join(view_lines(v)))
+        self.assertIn('1 Ohio: yours, L1 supply depot', '\n'.join(campaign.map_lines(v)))
 
     def test_phases(self):
         self.assertIn('the other nations move', view_lines(make_view(ret=0))[0])

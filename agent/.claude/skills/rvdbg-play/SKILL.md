@@ -115,7 +115,7 @@ On Hybrid during a match add `why` to each call below (`click(x=, y=, why="the b
 `pause`, read and queue actions (orders, clicks, keys, selection, menus and the camera work while paused; they run on `resume`), then `resume`; or `step(frames=15)`, one game second at a time. Keep pauses short while the person watches. A match the person paused is theirs: leave it paused. In LMH the pause hotkey does it.
 
 ## Conquer the World
-`state` shows the campaign each turn; read it instead of looking. Battles start paused behind Battle Objectives: `modal(press="Begin")`, then `resume`. A battle's end: `modal(press="QUIT_CTW")`, then the news pop-up `modal(press="ok")`. Details and click points: `ronplay.md`, section `ctw`.
+`state` shows the campaign each turn; read it instead of looking. `campaign` names each army's neighbours with their supply depots and the armies that would join a battle there (yours next to it, theirs on or next to it): pick attacks by them (ronplay.md `## ctw`). Battles start paused behind Battle Objectives: `modal(press="Begin")`, then `resume`. A battle's end: `modal(press="QUIT_CTW")`, then the news pop-up `modal(press="ok")`. Details and click points: `ronplay.md`, section `ctw`.
 
 ## The ron-player agent
 Matches the person starts are played by the `ron-player` agent, handed over the moment they start, while they still load (`status` has a `starting:` line then): CLAUDE.md, "Handing a match over". Play only a short check of a few inputs yourself.

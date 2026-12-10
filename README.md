@@ -240,7 +240,8 @@ tribute, answering the others' offers), and reads what happens as short lines (`
 under attack, unit trained, building finished, research done, age reached, citizen idle, unit or
 building lost, enemy spotted, resources low, an offer or a demand from another player, a change of
 stance. On the Conquer the World map it plays the same way (`campaign`): moving armies, building and
-buying in territories, bonus cards, diplomacy and ending the turn, with no mouse. Other players' units and buildings come from a separate
+buying in territories, bonus cards, diplomacy and ending the turn, with no mouse. It sees which territories are supply
+depots and which armies would join a battle there, and picks its attacks by them. Other players' units and buildings come from a separate
 list of what is seen (`seen`). It keeps each force as a named group (`group`), named first for what is in it
 (`@infantry-1`, `@mixed-army-1`) and then for its task (`@attack-blue`, `@defend-city`), and remembers the
 battlefield on a board (`board`: a text map of its forces, the defences and enemies it knows, and what changed).
