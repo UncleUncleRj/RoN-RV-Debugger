@@ -197,8 +197,11 @@ the selection or the camera; each refusal is one line, before anything is sent.
   an order or, on Hybrid and LMH, by the mouse.
 - `modal` lists a popup's text box without its text, so the reason for a refusal shown in a Popup (the
   campaign's war without the tribute) is not read.
-- A `ctw` start crashed once in the game's own setup (`Tribes::init`, frame 0) right after `stop`; the retry
-  worked (run 2026-12-09-005, incident 01, guess.md).
+- A `ctw` start crashed in the game's own setup (`Tribes::init`, frame 0; run 2026-12-09-005, incident 01).
+  Corrected the same day: not a one-off and not caused by `stop`. Every new CtW campaign crashed with RON
+  Revived 2026.12.08 (its 25th nation enlarged only the global nation array, not Conquer the World's own);
+  the retry worked only because it was a safe start with no plugins (run 2026-12-09-006, `installed.txt`).
+  Fixed in RON Revived 2026.12.09.
 - Not built: the Negotiate window's trade lists and tribute box, nuke targeting on the map (click mode 10),
   `air-strike` on a tile (use `air-patrol`), the missile-shield refusal of attack ground, the click's army-centre
   facing for `about-face` and `advance` (ours takes the first non-Citizen unit), a team-lock check before `diplomacy
