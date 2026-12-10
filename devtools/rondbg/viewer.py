@@ -38,7 +38,7 @@ STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('inde
           '/demo': ('demo.html', 'text/html; charset=utf-8')}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
-       '/api/front')
+       '/api/front', '/api/flags')
 POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
          '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived')
 STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
@@ -201,6 +201,19 @@ class ViewerServer:
 
     def stopping(self):
         return self._stop.is_set()
+
+    def flags(self):
+        """The nation flags for the Players strip (flags.py): from the plugins the running game loaded, else from the
+        game folder alone. {'tribes': {index: data URL}, 'names': {name: data URL}, 'source': file or None}."""
+        import flags
+        import mods
+        from common import GAME
+        d = self.daemon
+        stems = []
+        if d.game and d.game.rpc and d.game.alive():
+            info = mods.describe(GAME, d.game.mod_paths())
+            stems = [Path(p['file']).stem for p in info.get('plugins') or ()]
+        return flags.cached(GAME, stems)
 
     def snapshot(self):
         d = self.daemon
@@ -365,6 +378,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._frame()
         if path == '/events':
             return self._events()
+        if path == '/api/flags':
+            try:
+                return self._json(200, self.server.viewer.flags())
+            except Exception as e:
+                return self._json(200, {'tribes': {}, 'names': {}, 'source': None, 'error': str(e)})
         if path == '/api/ctw-nations':
             try:
                 return self._json(200, {'nations': self.server.viewer.daemon.op_ctw_nations()['nations']})

@@ -864,6 +864,27 @@ const CHECKS = {
         'all eight seats one width (got ' + widths.join(', ') + ')');
       expect((await p.text('#tiles .tile[data-empty] .tile-name')) === 'No player', 'an empty seat says No player');
     }],
+    ['each player sits in their lobby slot with their team, colour and flag', async (p) => {
+      // the fake match: players 8, 2, 5 and 7 (their colours) in lobby slots 1 to 4
+      const seats = await p.eval("[...document.querySelectorAll('#tiles .tile')].map((t) => t.dataset.empty ? '-' : " +
+        "t.querySelector('.tile-name').textContent)");
+      expect(seats.join('|') === 'Agent Smith|Napoleon|Cleopatra|Genghis Khan|-|-|-|-',
+        'the seats follow the lobby slots, not the colours (got ' + seats.join('|') + ')');
+      const teams = await p.eval("[...document.querySelectorAll('#tiles .tile:not([data-empty]) .tile-team')]" +
+        ".map((t) => t.textContent)");
+      expect(teams.join('|') === 'Team 1|Team 2|Team 1|No team', 'each card says its team (got ' + teams.join('|') + ')');
+      const banner = await p.eval("getComputedStyle(document.querySelector('#tiles .tile .tile-banner')).color");
+      expect(banner === 'rgb(255, 105, 0)', 'the first seat\'s banner has its player\'s colour (got ' + banner + ')');
+      expect(await p.eval("document.querySelectorAll('#tiles .tile[data-empty] .tile-banner:not([style*=\"none\"])').length") === 0,
+        'an empty seat has no banner');
+      await p.waitFor("document.querySelectorAll('#tiles .tile-flag:not([hidden])').length === 3", 'three flags shown');
+      const flags = await p.eval("[...document.querySelectorAll('#tiles .tile')].slice(0, 4)" +
+        ".map((t) => t.querySelector('.tile-flag').hidden ? '-' : t.querySelector('.tile-flag').title)");
+      expect(flags.join('|') === 'Americans flag|French flag|-|Mongols flag',
+        'a flag by nation index, one by name, none where the mod has none (got ' + flags.join('|') + ')');
+      expect((await p.eval("document.querySelector('#tiles .tile .tile-seat').title")).includes("game's player 8"),
+        'the seat number names the game\'s own player number');
+    }],
     ['the desk fills windows of every shape: no bars, no empty band, the players beside a wide picture', async (p, out) => {
       const fill = `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
         const pic = r('#picture'), stage = r('#stage'), pane = r('#agent-pane'), players = r('#players'), desk = r('#desk');
