@@ -203,9 +203,12 @@ def build_parser():
     a.add_argument('--enemies', action='store_true', help="every other player's units too: with Matrix Vision off only "
                    'those your player sees now; with Matrix Vision on all, the unseen under a line marked [engine]')
     a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
-    a = sub.add_parser('group', help='name your units for @NAME in ids (no name: list the groups)')
+    a = sub.add_parser('group', help='your forces as named groups for @NAME in ids: --ids alone names a new group for '
+                       'its make-up (infantry-1); no name and no ids: list them')
     a.add_argument('name', nargs='?')
     a.add_argument('--ids', nargs='+', help='the units (ids, or another @NAME)')
+    a.add_argument('--add', action='store_true', help='add the units to the group (they leave their old groups)')
+    a.add_argument('--rename', help='a new name for the group (its task: attack-blue)')
     a.add_argument('--drop', action='store_true', help='remove the group')
     a = sub.add_parser('tile', help='one map tile in text: terrain, territory, city, objects, free; '
                        '--build NAME: can it be placed (read-only)')
@@ -215,6 +218,10 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
+    a = sub.add_parser('board', help='the battlefield in text: a map and a key of defences with their reach, '
+                       'cities, enemy armies and your groups (Matrix Vision off: what your player knows)')
+    a.add_argument('--around', help='a group @NAME, an id, PLAYER:ID, or x,y (default: the whole map)')
+    a.add_argument('--radius', type=int, help='tiles around (default 12)')
     a = sub.add_parser('seen', help="the other players' units and buildings in text: with Matrix Vision off only those "
                        'your player sees now; with Matrix Vision on all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
@@ -490,10 +497,13 @@ def to_request(ns):
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
     if c == 'group':
-        args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids))) if v is not None}
-        if ns.drop:
-            args['drop'] = True
+        args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids)), ('rename', ns.rename)) if v is not None}
+        for flag in ('drop', 'add'):
+            if getattr(ns, flag):
+                args[flag] = True
         return 'group', args, timeout
+    if c == 'board':
+        return 'board', {k: v for k, v in (('around', ns.around), ('radius', ns.radius)) if v is not None}, timeout
     if c == 'seen':
         return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':

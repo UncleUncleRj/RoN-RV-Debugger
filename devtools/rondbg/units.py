@@ -79,9 +79,21 @@ def _objects(g, who, end_off, first, type_name, military_mask=None, mil_first=50
         x = (_u32(b, O_X) ^ POS_XOR) / WORLD_PER_TILE
         y = (_u32(b, O_Y) ^ POS_XOR) / WORLD_PER_TILE
         hp = _i32(b, O_HP)
-        out.append({'id': uid, 'type': type_name(ptype) if ptype else '?', 'type_index': idx, 'military': mil,
+        out.append({'id': uid, 'type': type_name(ptype) if ptype else '?', 'type_index': idx, 'ptype': ptype,
+                    'military': mil,
                     'x': round(x, 1), 'y': round(y, 1), 'hp': max(0, hp - _i32(b, O_DAMAGE)), 'max_hp': hp})
     return out
+
+
+# A type's fields (rise.pdb, all int): TypeData::cat (CAT in the rules: 0 Infantry .. 8 Air Force, Atlas hotkeys.html),
+# ObjectTypeData::max_range (RANGE's maximum in tiles; the bonuses come on top), x_size and y_size (the footprint)
+T_CAT, T_MAX_RANGE, T_XSIZE, T_YSIZE = 0x14, 0x1FC, 0x234, 0x238
+
+
+def type_info(g, ptype):
+    """{'cat', 'range', 'xs', 'ys'} of the type at ptype (an object's +0x18)."""
+    return {'cat': _i32(g.read(ptype + T_CAT, 4)), 'range': _i32(g.read(ptype + T_MAX_RANGE, 4)),
+            'xs': _i32(g.read(ptype + T_XSIZE, 4)), 'ys': _i32(g.read(ptype + T_YSIZE, 4))}
 
 
 def group_lines(units, max_lines=40):

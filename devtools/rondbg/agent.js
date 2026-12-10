@@ -154,7 +154,10 @@ function runJob(j) {
     } else if (j.kind === 'sites') {
       finish(j, sitesQuery(a));                     // the tile query section: blocked_site over many tiles
     } else if (j.kind === 'sees') {
-      finish(j, seesQuery(a));                      // the Sight section at the end of this file
+      const t0 = Date.now();                        // the Sight section at the end of this file
+      const r = seesQuery(a);
+      r.ms = Date.now() - t0;                       // its own time on the game thread (the board's online budget)
+      finish(j, r);
     } else if (j.kind === 'order') {
       finish(j, orderRun(a));                       // the Orders section at the end of this file
     } else if (j.kind === 'diplo') {

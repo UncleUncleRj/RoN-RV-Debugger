@@ -158,11 +158,19 @@ TOOLS = [
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
     {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'Name your units so you need not paste ids: name + ids saves a group, name + drop removes it, '
-                    'nothing lists them with how many are alive. Then @NAME works wherever ids are taken (order, '
-                    'army, options, camera follow). For this match only; not the game\'s Ctrl+number groups.',
-     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _).'),
+     'description': 'Your forces as named groups, one per task, as a person keeps control groups. ids alone saves a '
+                    'new group named for its make-up (infantry-1, cavalry-1, support-1, artillery-1, mixed-army-1, '
+                    "mixed-navy-1 ...: the game's own rule); name + ids saves or replaces that group; add=true adds "
+                    'the units to it (they leave their old groups, a group left empty is removed: that is how groups '
+                    'merge); rename gives it a task name (attack-blue, defend-city, reinforce-cavalry-3); drop removes '
+                    'it; nothing lists them with members by type, centre and last order. A unit is in one group at a '
+                    'time; the dead leave. Then @NAME works wherever ids are taken (order, army, options, camera, '
+                    "board). For this match only; not the game's Ctrl+number groups.",
+     'inputSchema': _schema({'name': _s('The group name (letters, digits, - and _); leave it out with ids to name '
+                                        'the group for its make-up.'),
                              'ids': _s('Unit ids (or @OTHER), space-separated.'),
+                             'add': _b('Add the units to the group instead of replacing it.', default=False),
+                             'rename': _s('A new name for the group (its task).'),
                              'drop': _b('Remove the group.', default=False)})},
     {'name': 'can', 'op': 'can', 'timeout': DEFAULT_TIMEOUT,
      'description': "What your buildings can queue now, without selecting them: for each building (ids from units) "
@@ -198,6 +206,17 @@ TOOLS = [
      'inputSchema': _schema({'ids': _s('Your building ids, or unit ids, space-separated (as units lists them).'),
                              'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
                             required=['ids'])},
+    {'name': 'board', 'op': 'board', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The battlefield in text: a map (the whole map in at most 48 columns, or around a group, an '
+                    'object or a tile at one character per tile) and a key: enemy defences with their reach in '
+                    'tiles, cities, enemy armies, your groups (group) with their last orders, each with its '
+                    'distance from your nearest force, and what changed since your last board. Call it before '
+                    'an attack (around=the target). With Matrix Vision off only what your player sees or '
+                    'remembers (buildings as last seen, units for 60 s); on, all of it, the unseen marked [engine]. '
+                    'The same board sends BOARD: lines with your replies when something matters (a group in a '
+                    "defence's reach, enemies closing in, a defence found, soldiers in no group)." + READS,
+     'inputSchema': _schema({'around': _s('A group @NAME, an id, PLAYER:ID, or x,y (default: the whole map).'),
+                             'radius': _i('Tiles around (with around).', default=12)})},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. With Matrix Vision off only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '

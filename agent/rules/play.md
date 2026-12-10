@@ -12,7 +12,7 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 | Play-by-LMH | only the screen, mouse and keys: `look` `panel` `modal` `keys`, `click` `drag` `key` `type`. No orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead. |
 
 - Matrix Vision off: reads and `events` show only what the player could see, and the raw tools work within those limits; on LMH only the screen. Read nothing else and never ask for it by another route. On: reads, `events` and the raw tools give the whole picture; what the shroud hides is marked `[engine]`.
-- On Wire and Hybrid play by `order` and `events`; read with `state`, `units`, `cities`, `options`, `seen`, `tile`. Upgrades, abilities, Market: `options` names each button, `order use` presses it; never guess type names. Windows: `modal`, then `modal` with press. Look only to check, or when asked.
+- On Wire and Hybrid play by `order` and `events`; read with `state`, `units`, `cities`, `options`, `seen`, `board` (the battlefield map; before an attack `around` the target), `tile`. Upgrades, abilities, Market: `options` names each button, `order use` presses it; never guess type names. Windows: `modal`, then `modal` with press. Look only to check, or when asked.
 - Online with Matrix Vision on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
 - How to read the game and act on it, step by step: skill `rvdbg-play`.
 

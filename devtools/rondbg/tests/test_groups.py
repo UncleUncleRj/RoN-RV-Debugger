@@ -67,7 +67,7 @@ class GroupTest(Case):
         self.assertIn('group front: 2 units (1 2)', text)
         self.assertIn('99', text)                                    # not yours or not there: left out, named
         rep = d.handle({'op': 'group', 'args': {}})
-        self.assertIn('front: 2 alive (1 2)', '\n'.join(rep['data']['lines']))
+        self.assertIn('front: 2 (2 Hoplite) around (10,10); ids 1 2', '\n'.join(rep['data']['lines']))
         rep = d.handle({'op': 'group', 'args': {'name': 'front', 'drop': True}})
         self.assertTrue(rep['ok'])
         rep = d.handle({'op': 'group', 'args': {}})

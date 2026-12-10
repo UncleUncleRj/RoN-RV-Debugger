@@ -1364,67 +1364,202 @@ class PlayOps:
                              'or "... to farms" / "to woodcutters" / "to mines")' % (c['o'], c.get('name') or '?'))
         return {'idle': [u['id'] for u in idle], 'citizens': len(cz), 'lines': lines}
 
-    # -- group names: @NAME wherever ids are taken (docs/buttons.md, part D) ----------------------------------------
+    # -- group names: @NAME wherever ids are taken (docs/buttons.md, part D; the forces: docs/board.md, 1b) ---------
+    _MATCH_LOCK = threading.Lock()
+
+    def _match_key(self, g):
+        """(pid, run, epoch): one match. The epoch rises when the frame goes back (a new battle in the same game
+        process and run, as Conquer the World starts them), so groups and the board never carry over. The frame is
+        read inside the lock: threads (the board's scanner, replies) then record frames in the order they read them,
+        and an older read that lands late is never taken for the frame going back."""
+        base = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
+        with self._MATCH_LOCK:
+            try:
+                frame = int(g.rpc.status().get('frame') or 0)
+            except Exception:
+                frame = None
+            if getattr(self, '_match_base', None) != base:
+                self._match_base, self._match_epoch, self._match_frame = base, 0, None
+            elif frame is not None and self._match_frame is not None and frame < self._match_frame:
+                self._match_epoch += 1
+            if frame is not None:
+                self._match_frame = frame
+            return base + (self._match_epoch,)
+
     def _group_store(self, g):
-        key = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
+        key = self._match_key(g)
         if getattr(self, '_groups_key', None) != key:
-            self._groups_key, self._groups = key, {}
+            self._groups_key, self._groups, self._group_orders = key, {}, {}
         return self._groups
 
+    def _group_orders_of(self, g):
+        """{group name: its last order {'verb', 'x', 'y', 'target', 'frame'}} for this match."""
+        self._group_store(g)
+        return self._group_orders
+
+    def _type_info(self, g, ptype):
+        """units.type_info, cached per game process; None when unreadable."""
+        import units
+        cache = getattr(self, '_type_infos', None)
+        if cache is None or cache[0] != getattr(g, 'pid', None):
+            cache = self._type_infos = (getattr(g, 'pid', None), {})
+        if ptype not in cache[1]:
+            try:
+                cache[1][ptype] = units.type_info(g, ptype) if ptype else None
+            except Exception:
+                cache[1][ptype] = None
+        return cache[1][ptype]
+
+    def _type_cat(self, g, ptype):
+        """The unit category of a type (TypeData::cat), -1 when unreadable."""
+        info = self._type_info(g, ptype)
+        return info['cat'] if info else -1
+
+    @staticmethod
+    def _group_name(name):
+        key = str(name).strip().lstrip('@').lower()
+        if not key or not key.replace('-', '').replace('_', '').isalnum():
+            raise ValueError('group: a name is letters, digits, - and _ (not %r)' % str(name))
+        return key
+
+    @staticmethod
+    def _one_group(ids):
+        """The group name when ids is one @NAME word, else None."""
+        words = ids if isinstance(ids, (list, tuple)) else str(ids or '').replace(',', ' ').split()
+        if len(words) == 1 and str(words[0]).startswith('@'):
+            return str(words[0])[1:].lower()
+        return None
+
     def _expand_ids(self, g, ids):
-        """ids with @NAME words -> the group's ids in their place (a string, as the ops take ids)."""
+        """ids with @NAME words -> the group's living units in their place (a string, as the ops take ids). A group
+        with no living unit is refused, so an order never goes out empty."""
         if ids is None:
             return None
         words = ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split()
         if not any(str(w).startswith('@') for w in words):
             return ids
         store = self._group_store(g)
+        alive = {u['id'] for u in self._units_of(g, self._me(g))}
         out = []
         for w in words:
             w = str(w)
             if w.startswith('@'):
                 name = w[1:].lower()
                 if name not in store:
-                    raise ValueError('no group named %s (group lists them; group NAME --ids ... makes one)' % name)
-                out += [str(i) for i in store[name]]
+                    raise ValueError('no group named %s (group lists them; group --ids ... makes one)' % name)
+                live = [i for i in store[name] if i in alive]
+                if not live:
+                    raise ValueError('group %s has no living units (group lists your groups)' % name)
+                out += [str(i) for i in live]
             else:
                 out.append(w)
         return ' '.join(dict.fromkeys(out))
 
-    def op_group(self, name=None, ids=None, drop=False):
-        """Name your units so orders need no ids: group NAME --ids ... saves (replaces) a group, group NAME --drop
-        removes it, group alone lists them with how many are still alive. Use @NAME wherever ids are taken (order,
-        army, options, camera --follow). Kept for this match only; not the game's own Ctrl+number groups."""
+    @staticmethod
+    def _order_text(o):
+        where = ' to (%s,%s)' % (o['x'], o['y']) if o.get('x') is not None and o.get('y') is not None else ''
+        return '%s%s%s' % (o['verb'], where, ' on %s' % o['target'] if o.get('target') else '')
+
+    def _group_list(self, store, gorders, own):
+        """group alone: each group with its living members by type, centre and last order; the dead leave."""
+        lines = []
+        for n in sorted(store):
+            gids = store[n]
+            live = [own[i] for i in gids if i in own]
+            if not live:
+                store.pop(n)
+                gorders.pop(n, None)
+                lines.append('%s: all its units are lost (the group is removed)' % n)
+                continue
+            store[n] = [u['id'] for u in live]
+            by = {}
+            for u in live:
+                by[u.get('type') or '?'] = by.get(u.get('type') or '?', 0) + 1
+            types = ', '.join('%d %s' % (c, t) for t, c in sorted(by.items(), key=lambda kv: (-kv[1], kv[0])))
+            cx = sum(u['x'] for u in live) / len(live)
+            cy = sum(u['y'] for u in live) / len(live)
+            o = gorders.get(n)
+            lost = len(gids) - len(live)
+            lines.append('%s: %d (%s) around (%d,%d)%s%s; ids %s' % (
+                n, len(live), types, round(cx), round(cy), ', last order ' + self._order_text(o) if o else '',
+                '; %d lost since the last list' % lost if lost else '',
+                ' '.join(str(u['id']) for u in live[:24]) + (' ...' if len(live) > 24 else '')))
+        if not lines:
+            lines.append('no groups (group --ids ... makes one named for its make-up; group NAME --ids ... names it)')
+        return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
+
+    def op_group(self, name=None, ids=None, drop=False, add=False, rename=None):
+        """Your forces as named groups, one per task (docs/board.md, 1b). group --ids ... saves a new group named for
+        its make-up by the game's own rule for control groups (infantry-1, cavalry-2, mixed-army-1, mixed-navy-1 ...);
+        group NAME --ids ... saves or replaces NAME; --add adds to it (merging: the units leave their old groups, and
+        a group left empty is removed); --rename NEW renames it for its task (attack-blue, defend-city); --drop
+        removes it; group alone lists them: living members by type, centre, last order. A unit is in one group at a
+        time; the dead leave. @NAME works wherever ids are taken (order, army, options, camera, board). This match
+        only; not the game's Ctrl+number groups."""
+        import board
         import orders
         g = self._game()
         me = self._me(g)
         store = self._group_store(g)
-        alive = {u['id'] for u in self._units_of(g, me)}
-        if name is None:
-            if not store:
-                return {'groups': {}, 'lines': ['no groups (group NAME --ids ... makes one)']}
-            lines = []
-            for n, gids in sorted(store.items()):
-                live = [i for i in gids if i in alive]
-                lines.append('%s: %d alive (%s)%s' % (n, len(live), ' '.join(str(i) for i in live[:24]),
-                                                      '; %d gone' % (len(gids) - len(live)) if len(live) < len(gids)
-                                                      else ''))
-            return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
-        key = str(name).strip().lstrip('@').lower()
-        if not key or not key.replace('-', '').replace('_', '').isalnum():
-            raise ValueError('group: a name is letters, digits, - and _')
+        gorders = self._group_orders
+        own = {u['id']: u for u in self._units_of(g, me)}
+        if name is None and ids is None:
+            if drop or add or rename is not None:
+                raise ValueError('group: --drop, --add and --rename need a group name')
+            return self._group_list(store, gorders, own)
+        key = self._group_name(name) if name is not None else None
+        if rename is not None:
+            if key not in store:
+                raise ValueError('no group named %s (group lists them)' % key)
+            new = self._group_name(rename)
+            if new != key and new in store:
+                raise ValueError('a group named %s exists already: pick another name, or merge with group %s --add '
+                                 '--ids @%s' % (new, new, key))
+            store[new] = store.pop(key)
+            if key in gorders:
+                gorders[new] = gorders.pop(key)
+            return {'groups': {n: list(v) for n, v in store.items()},
+                    'lines': ['group %s is now %s; use @%s for ids' % (key, new, new)]}
         if drop:
+            if key is None:
+                raise ValueError('group: --drop needs a group name')
             store.pop(key, None)
+            gorders.pop(key, None)
             return {'groups': {n: list(v) for n, v in store.items()}, 'lines': ['group %s dropped' % key]}
         rs = orders.refs(self._expand_ids(g, ids), me)
         if not rs:
-            raise ValueError('group %s: give its unit ids (--ids)' % key)
-        keep = [oid for who, oid in rs if who == me and oid in alive]
-        left = [('%d:%d' % (who, oid)) if who != me else str(oid) for who, oid in rs if who != me or oid not in alive]
+            raise ValueError('group: give its unit ids (--ids)')
+        keep = list(dict.fromkeys(oid for who, oid in rs if who == me and oid in own))
+        left = [('%d:%d' % (who, oid)) if who != me else str(oid) for who, oid in rs if who != me or oid not in own]
         if not keep:
-            raise ValueError('group %s: none of these is a unit of yours' % key)
-        store[key] = keep
-        lines = ['group %s: %d units (%s); use @%s for ids' % (key, len(keep), ' '.join(str(i) for i in keep[:24]), key)]
+            raise ValueError('group %s: none of these is a unit of yours' % (key or ''))
+        if key is None:
+            key = board.next_name(board.makeup_word([self._type_cat(g, own[i].get('ptype')) for i in keep]),
+                                  set(store))
+        base = [i for i in store.get(key, []) if i in own] if add else []
+        members = base + [i for i in keep if i not in base]
+        taken, emptied = [], []
+        moving = set(members)
+        for n in list(store):
+            if n == key:
+                continue
+            after = [i for i in store[n] if i not in moving]
+            if len(after) == len(store[n]):
+                continue
+            if after:
+                taken.append('@%s (%d)' % (n, len(store[n]) - len(after)))
+                store[n] = after
+            else:
+                store.pop(n)
+                gorders.pop(n, None)
+                emptied.append('@' + n)
+        store[key] = members
+        lines = ['group %s: %d units (%s); use @%s for ids' % (key, len(members), ' '.join(str(i) for i in members[:24]),
+                                                               key)]
+        if emptied:
+            lines.append('  %s merged into %s (no units left there: removed)' % (', '.join(emptied), key))
+        if taken:
+            lines.append('  taken from %s (a unit is in one group at a time)' % ', '.join(taken))
         if left:
             lines.append('  left out (not a unit of yours, or not there): ' + ' '.join(left))
         return {'groups': {n: list(v) for n, v in store.items()}, 'lines': lines}
@@ -1994,6 +2129,7 @@ class PlayOps:
         if not st.get('playing'):
             raise RuntimeError('no match is playing')
         me = self._me(g)
+        group = self._one_group(ids)                 # an order to one @NAME: the group's last order
         ids = self._expand_ids(g, ids)
         insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
         world = self._order_world(g, me, insight)
@@ -2015,6 +2151,9 @@ class PlayOps:
             stock0 = self._stock(g, me) if jobs[0]['verb'] in ('buy', 'sell') else None
         else:
             jobs = orders.plan(verb, me, args, world)
+        # the ground before the move: an order whose straight way crosses an enemy defence's reach is sent with a
+        # WARNING line (docs/board.md, 4), never refused
+        warn = self._board_warning(g, me, jobs[0]['verb'], ids, args['x'], args['y'], target) if jobs else None
         t0 = time.time()
         before = {}
         # jobs with a 'read' are judged by that field (orders.state_outcome); 'noread' ones (the second command of a
@@ -2083,8 +2222,15 @@ class PlayOps:
             now = self._endless_states(g, me, [i for j, _r in results for i in j['ids']])
             outcome = 'the engine: endless queue now %s' % ', '.join(
                 '#%d %s' % (i, 'on' if v else 'off' if v is not None else '?') for i, v in now.items())
+        if group:
+            self._group_orders_of(g)[group] = {'verb': jobs[0]['verb'], 'x': args['x'], 'y': args['y'],
+                                               'target': target, 'frame': frame}
         follow = None if ': nothing' in outcome else self._follow_order(g, st, me, jobs[0]['verb'], ids)
         lines.append(outcome + ('; ' + follow if follow else ''))
+        if warn:
+            lines.append(warn)
+        if self._board_live(st):
+            self._board_kick()            # scan the ground the units now move on
         if jobs[0]['verb'] == 'train':
             cap = self._cap_line(g, me)
             if cap:
