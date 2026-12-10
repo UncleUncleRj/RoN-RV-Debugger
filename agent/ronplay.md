@@ -73,6 +73,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? 2nd city early: just past your border by a forest (and a mountain), ~100 timber in hand, 2 Citizens sent to it for its first 2 farms (web)
 - Small City = 60 food + 60 timber (Ancient); city limit top right (1/1 at start). ! Small City button dimmed = at the city limit -> Civic research (Civic 1 -> 2 cities)
 - button does nothing -> `panel`: dimmed = can't afford or not allowed yet
+- ! Supply Wagons refused: the Siege Factory was still being built (2 Citizens on it for 3 min; run 2026-12-10-001) -> a building trains and researches nothing until it is finished: put more Citizens on it and train after "building finished"
 - ! a Small or Large Town start already has a Library: a 2nd says "Only one allowed per City" -> select the existing one
 - ! Barracks dimmed in the build menu -> research Military 1 at the Library first (L selects it, then W)
 - military build menu = page 2 (next arrow 221,1055): Barracks (32,935), Stable (95,935), Siege (158,935), Keep (221,935), Dock (32,975), Lookout (221,975)
@@ -91,6 +92,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - tech costs: Science 1 = 120 timber + 50 wealth (Americans); Military 1 = 96 food; Commerce (Barter) = 54 food + 54 timber; Science 4 = 300 wealth + 300 knowledge; Commerce 4 = 150 timber + 500 knowledge
 - knowledge is the age bottleneck from Medieval on (and blocks military research) -> a University (60 timber + 30 wealth; Ctrl+U, then V for Scholars) full of Scholars (7 slots) in EVERY city early
 - Scholars show "idle" once the Universities are full (7 each) -> turn the endless Scholar queue off then
+- ! trained Scholars stood idle beside a University that had room (16 idle reports, knowledge stuck at +80-110/min; run 2026-12-10-001) -> after each one trains, `order gather --ids <Scholars> --target <University id>`; idle Scholars make no knowledge
+- ! Commerce stayed at 3 (Trade, 02:10) for the rest of a 15-minute match, Military reached 3 only at 11:07, and the pop cap (100) was hit at 15:28 (run 2026-12-10-001) -> after each age-up research the next Commerce and Military levels at once; Military before pop nears the cap
 - parallel research: several techs at one building type (Temples etc.) -> start each at a DIFFERENT building, not one queue; or double-click a building (selects all of that type on screen) and click the techs: they spread over the queues (user). ? A Library in each city lets its lines research in parallel
 - Senate governments: TWO columns, pick ONE side and its later tiers follow in that column (user): left Despotism > Monarchy > Socialism (Despotism 63 food + 63 wealth: military and Barracks units -15%, Despot general; for a rush), right Republic > Democracy > Capitalism (Republic 63 food + 63 metal: Commerce Limit +50, Senator general; for an economy game)
 
@@ -109,6 +112,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - Merchant (Market, 30 timber + 10 wealth): only after a rare resource is found ("Rare resource discovered"): Market selected -> gather button (284,935) -> right-click the resource, THEN train, and it walks straight there (user). ! A move near the resource never claims it: right-click ON its icon; the panel then shows "Deploying Merchant nn%"
 - an order cannot make a Merchant claim a rare resource (gather needs a building; `tile` shows "goods X #id at"; BLOCKED_RARE on a build site = a rare resource there) -> on Hybrid or LMH do it by mouse (Hybrid: with `--why`); on Wire ask the person
 - ? a rare resource pays about 20 a minute, twice a Citizen, and most starts have 2-3 near -> Market + Merchant on one early (web)
+- ? rare resource in view (white salt patch, `tile px py` shows "goods X"): Hybrid: `camera` there, click the Merchant (it is selectable at its pixel), right-click the goods; panel Pack goes dimmed = deploying
 
 ## defend
 - ! sent 6 infantry alone and lost them -> with resources banked, build a bigger army first and attack with all of it at once
@@ -122,6 +126,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? siege (catapults, cannons, artillery) breaks buildings but does little to units, and its splash hits your own -> keep it behind the line, aimed at buildings (web)
 - ? enemy reaches Industrial -> build anti-air early: cheap and quick (web)
 - ? a city on the enemy's border -> a Fort or Towers there, plus its Temple (web)
+- an ally asks for help (RON Revived's request panel: an ALLY REQUEST message, and an "ally request open" line in `state` and `diplomacy`) -> answer within the time it gives: `diplomacy help N` or `diplomacy refuse N`
+- ! accepted the Turks' joint attack and never went: they waited, then marched alone (run 2026-12-10-001) -> having said yes, `army move` to the tile the answer names at once (the ally waits about 90 s), then attack beside them
 
 ## ctw (Conquer the World)
 - new campaign -> `ctw [--nation N]` (any nation or Random, ~11 s, lands on the strategic map) or the window's Start -> New CtW campaign; never with -automation (a battle's end would close the game)
@@ -144,6 +150,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - battle over -> end window: `modal --press QUIT_CTW` (Continue to Strategic Map); then the news pop-up: `modal --press ok`
 - resigned or lost and no window ("Game Over. Press F10 for menu.") -> `key f10`, then `modal --press QUIT_CTW`
 - ! Ohio Valley (Aztec city at 100,100 with Tower + 4 Drone Swarms, 36 Citizens) lost again with 20 units even after regrouping at (130,70): Drone Swarms + Tower killed cavalry first -> ? pick a barbarian territory instead, or keep ranged units out of Tower range and kill the swarms first
+- ! Ohio Valley again (run 015, `campaign` showed it as barbarians strength 0): Small City reach 13 plus 4 Drone Swarms killed 20 units in 3 min, even killing swarms first; the city's fire is the killer -> try Mississippi Valley (barbarian, rare resource) instead
 
 ## the person's lessons (their `learn` / `correction` messages, terse, in their words; newest last)
 - ! camera: don't follow a Scout around the map; keep the camera where the action is
@@ -171,3 +178,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! with a very small force taking a city, you must stay at the city center to attack it, but avoid its towers and forts as best you can (user)
 - CtW map, choosing what to attack: a supply depot is worth more than other territories, because every depot you hold lets you keep one more army. Your armies in the territories next to the one you attack join that battle as reinforcements, and the same works when you defend: the defender's armies on and next to the territory join theirs. (user)
 - ! the army was sent to a rally tile on a mountain: it could not form one group there and sat doing nothing for minutes. When something takes too long (an army not arriving, a group not forming, units standing still), check why at once instead of waiting (user)
+- keep Caravans at the maximum (the HUD shows n/max, e.g. 1/4): train more at the Market whenever below it (user)
