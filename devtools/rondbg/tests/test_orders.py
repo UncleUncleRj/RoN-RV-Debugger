@@ -881,7 +881,7 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(orders.refusal('can_queue', 'Supply Wagon', None, r['why']),
                          'refused: none of these buildings can queue Supply Wagon now: #2001 is still being built (a '
                          'construction site trains and researches nothing until it is finished); #2002 has a full '
-                         'queue (for Citizens: 6 gatherers and queued together)')
+                         'queue (a University: at most 7 Scholars inside and queued)')
         # too few resources, and the building is a construction site anyway: both said
         self.assertEqual(r['whyPoor']['refused'], 'pay')
         self.assertTrue(orders.refusal('pay', 'Catapult', None, r['whyPoor']).endswith(

@@ -115,7 +115,7 @@ Field notes, each with its evidence:
   scholar limit). Call those checks before `CommandManager::issue_queue_up` to refuse with a reason.
   `can_queue` leaves its reason in the global `BuildData::queue_fail` (`0x00CAB3A4`): 5 = cannot pay
   (`can_pay`), then `could_queue` `0x0062DA50`: 1 = the building does not make it (`can_make`, vtable `+0x198`),
-  2 = the queue is full (or, for Citizens, more than 6 gatherers queued together). `BuildData::can_make`
+  2 = the queue is full (or, at a University, more than 7 Scholars inside and queued: kinds `0x34`/`0x35`). `BuildData::can_make`
   `0x0062DB10` first asks vtable `+0x4C` (`WallData::is_active` `0x00472350`: byte `+8` bit 4) and refuses a
   building still under construction, so a construction site reads as code 1. Since 0.7.10 a refusal names, per
   building, "still being built" or the code's reason (`orders.queue_detail`).

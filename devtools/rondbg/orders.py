@@ -268,7 +268,7 @@ def refusal(code, type_name=None, obj=None, res=None):
 
 # can_queue's reason (BuildData::queue_fail) for one building, as the order job reads it (agent.js orderQueueWhy)
 QUEUE_WHY = {1: 'does not make {t} (another building makes it, or it is not available here)',
-             2: 'has a full queue (for Citizens: 6 gatherers and queued together)',
+             2: 'has a full queue (a University: at most 7 Scholars inside and queued)',
              5: 'cannot pay for it'}
 
 
