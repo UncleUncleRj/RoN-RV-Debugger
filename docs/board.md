@@ -1,7 +1,6 @@
 # The board: what is where, always in front of the agent
 
-Design, 2026-12-09. Status: approved approach (user: "I'll go with your pick"); this document awaits the
-person's approval before a plan.
+Design, 2026-12-09. Status: approved by the person ("make it so", 2026-12-09); plan in `board-plan.md`.
 
 ## Why
 
