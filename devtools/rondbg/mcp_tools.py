@@ -206,6 +206,17 @@ TOOLS = [
      'inputSchema': _schema({'ids': _s('Your building ids, or unit ids, space-separated (as units lists them).'),
                              'page': _s("main (default), or a Citizen's build menu page: build, military, wonders.")},
                             required=['ids'])},
+    {'name': 'board', 'op': 'board', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The battlefield in text: a map (the whole map in at most 48 columns, or around a group, an '
+                    'object or a tile at one character per tile) and a key: enemy defences with their reach in '
+                    'tiles, cities, enemy armies, your groups (group) with their last orders, each with its '
+                    'distance from your nearest force, and what changed since your last board. Call it before '
+                    'an attack (around=the target). With Matrix Vision off only what your player sees or '
+                    'remembers (buildings as last seen, units for 60 s); on, all of it, the unseen marked [engine]. '
+                    'The same board sends BOARD: lines with your replies when something matters (a group in a '
+                    "defence's reach, enemies closing in, a defence found, soldiers in no group)." + READS,
+     'inputSchema': _schema({'around': _s('A group @NAME, an id, PLAYER:ID, or x,y (default: the whole map).'),
+                             'radius': _i('Tiles around (with around).', default=12)})},
     {'name': 'seen', 'op': 'seen', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The other players\' units and buildings in text, with ids and tiles. With Matrix Vision off only what '
                     'your player sees now (the game\'s own sight tests: units in sight, buildings in sight now, '

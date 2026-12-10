@@ -2149,6 +2149,9 @@ class PlayOps:
             stock0 = self._stock(g, me) if jobs[0]['verb'] in ('buy', 'sell') else None
         else:
             jobs = orders.plan(verb, me, args, world)
+        # the ground before the move: an order whose straight way crosses an enemy defence's reach is sent with a
+        # WARNING line (docs/board.md, 4), never refused
+        warn = self._board_warning(g, me, jobs[0]['verb'], ids, args['x'], args['y'], target) if jobs else None
         t0 = time.time()
         before = {}
         # jobs with a 'read' are judged by that field (orders.state_outcome); 'noread' ones (the second command of a
@@ -2222,6 +2225,10 @@ class PlayOps:
                                                'target': target, 'frame': frame}
         follow = None if ': nothing' in outcome else self._follow_order(g, st, me, jobs[0]['verb'], ids)
         lines.append(outcome + ('; ' + follow if follow else ''))
+        if warn:
+            lines.append(warn)
+        if self._board_live(st):
+            self._board_kick()            # scan the ground the units now move on
         if jobs[0]['verb'] == 'train':
             cap = self._cap_line(g, me)
             if cap:

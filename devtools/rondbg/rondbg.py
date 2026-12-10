@@ -218,6 +218,10 @@ def build_parser():
     a.add_argument('--py', type=int, help='client pixel y')
     a.add_argument('--build', help='a building type name or index: could it be placed here, and why not')
     a.add_argument('--who', type=int, help='player number for --build and the city (default yours)')
+    a = sub.add_parser('board', help='the battlefield in text: a map and a key of defences with their reach, '
+                       'cities, enemy armies and your groups (Matrix Vision off: what your player knows)')
+    a.add_argument('--around', help='a group @NAME, an id, PLAYER:ID, or x,y (default: the whole map)')
+    a.add_argument('--radius', type=int, help='tiles around (default 12)')
     a = sub.add_parser('seen', help="the other players' units and buildings in text: with Matrix Vision off only those "
                        'your player sees now; with Matrix Vision on all, marked [engine]')
     a.add_argument('--who', type=int, help='one player (default every other player still in the game)')
@@ -498,6 +502,8 @@ def to_request(ns):
             if getattr(ns, flag):
                 args[flag] = True
         return 'group', args, timeout
+    if c == 'board':
+        return 'board', {k: v for k, v in (('around', ns.around), ('radius', ns.radius)) if v is not None}, timeout
     if c == 'seen':
         return 'seen', {'who': ns.who, 'max': ns.max}, timeout
     if c == 'tile':

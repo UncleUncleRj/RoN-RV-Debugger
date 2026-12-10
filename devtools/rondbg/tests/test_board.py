@@ -60,6 +60,12 @@ class MemoryTest(unittest.TestCase):
         m.update([t], {(FOE, 2010): False}, {(101, 98): True}, 30)          # its ground in sight, the tower not seen
         self.assertEqual(m.known(30), [])
 
+    def test_memory_holds_while_paused(self):
+        m = board.Memory()                                  # two scans at the same game time (the game paused)
+        m.update([tower()], {(FOE, 2010): True}, {}, 60)
+        m.update([tower()], {(FOE, 2010): False}, {(101, 98): False}, 60)
+        self.assertEqual([x['id'] for x in m.known(60)], [2010])
+
     def test_memory_keeps_the_last_seen_state(self):
         m = board.Memory()
         m.update([tower()], {(FOE, 2010): True}, {}, 10)

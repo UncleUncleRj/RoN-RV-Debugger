@@ -68,13 +68,16 @@ class Memory:
 
     def __init__(self):
         self.objs = {}
+        self.now = set()            # the keys the last update saw
 
     def update(self, others, seen, in_sight, t):
         """others: the other players' objects now; seen: {(who, id): seen now}; in_sight: {(x, y): in sight now}
         for the remembered buildings' tiles (tiles()); t: game seconds."""
+        self.now = set()
         for x in others:
             if seen.get(_k(x)):
                 self.objs[_k(x)] = dict(x, seen=False, last_seen=t)
+                self.now.add(_k(x))
         for k, x in list(self.objs.items()):
             if seen.get(k):
                 continue
@@ -85,8 +88,8 @@ class Memory:
                 del self.objs[k]
 
     def known(self, t):
-        """The remembered objects not seen at t, each with 'last_seen'."""
-        return [dict(x) for x in self.objs.values() if x['last_seen'] < t]
+        """The remembered objects the last update did not see, each with 'last_seen' (t: unused, kept for callers)."""
+        return [dict(x) for k, x in self.objs.items() if k not in self.now]
 
     def tiles(self):
         """The remembered buildings' tiles: ask whether they are in sight before the next update."""
@@ -221,10 +224,8 @@ def _nearest(pos, fs):
     return ', %d tiles from %s' % (round(_dist(pos, f['centre'])), _fname(f))
 
 
-def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=None, prev=None, t=0.0, label=None):
-    """The board in text. around: (x, y) for 1 char per tile (at most 48 across), None for the whole map scaled to
-    48 columns; explored(x, y) -> bool with Matrix Vision off (None: no fog); prev: the last call's 'state' for the
-    changes line. -> {'lines', 'map', 'key', 'state'}."""
+def grid_box(bounds, around=None, radius=12):
+    """(x0, y0, x1, y1, scale, cols, rows) of the map render draws: the whole map, or 2 radius + 1 tiles around."""
     W, H = bounds
     if around is None:
         x0, y0, x1, y1 = 0, 0, W - 1, H - 1
@@ -233,7 +234,28 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
         r = max(1, int(radius))
         x0, y0, x1, y1 = ax - r, ay - r, ax + r, ay + r
     s = max(1, -(-(x1 - x0 + 1) // MAX_COLS), -(-(y1 - y0 + 1) // MAX_COLS))
-    cols, rows = -(-(x1 - x0 + 1) // s), -(-(y1 - y0 + 1) // s)
+    return x0, y0, x1, y1, s, -(-(x1 - x0 + 1) // s), -(-(y1 - y0 + 1) // s)
+
+
+def cell_tile(box, i, j):
+    """The tile that stands for cell (i, j): its middle (the explored test and the reach shading)."""
+    x0, y0, _x1, _y1, s, _c, _r = box
+    return (x0 + i, y0 + j) if s == 1 else (int(x0 + i * s + s / 2.0), int(y0 + j * s + s / 2.0))
+
+
+def cell_tiles(box):
+    """Every cell's tile, for one sight job (Matrix Vision off: explored or not)."""
+    return [cell_tile(box, i, j) for j in range(box[6]) for i in range(box[5])]
+
+
+def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=None, prev=None, t=0.0, label=None):
+    """The board in text. around: (x, y) for 1 char per tile (at most 48 across), None for the whole map scaled to
+    48 columns; explored(x, y) -> bool with Matrix Vision off (None: no fog); prev: the last call's 'state' for the
+    changes line. -> {'lines', 'map', 'key', 'state'}."""
+    W, H = bounds
+    x0, y0, x1, y1, s, cols, rows = box = grid_box(bounds, around, radius)
+    if around is not None:
+        ax, ay = int(around[0]), int(around[1])
     named = [f for f in forces if f.get('group')]
     digit = {}
     for n, f in enumerate(named, 1):
@@ -271,12 +293,10 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
             if (i, j) in cell:
                 row.append(cell[(i, j)])
                 continue
-            mx, my = x0 + i * s + s / 2.0, y0 + j * s + s / 2.0
-            if s == 1:
-                mx, my = x0 + i, y0 + j
+            mx, my = cell_tile(box, i, j)
             if any(_dist((mx, my), (d['x'], d['y'])) <= d['reach'] for d in defs):
                 row.append(':')
-            elif explored is not None and not explored(int(mx), int(my)):
+            elif explored is not None and not explored(mx, my):
                 row.append(' ')
             else:
                 row.append('.')

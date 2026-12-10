@@ -57,10 +57,11 @@ def _key(who, oid):
     return (int(who), int(oid))
 
 
-def check_all(g, me, objects=(), tiles=(), bounds=None):
+def check_all(g, me, objects=(), tiles=(), bounds=None, timing=None):
     """One sight job. me: your player number (from 1); objects: [(player, id)]; tiles: [(x, y)]; bounds: the map in
     tiles (x, y), needed for tiles. -> (seen {(player, id): bool}, explored {(x, y): bool}, in_sight {(x, y): bool},
-    error text or None). Your own objects are seen without asking; anything unanswered is False."""
+    error text or None). Your own objects are seen without asking; anything unanswered is False. timing: a list that
+    gets the job's own time on the game thread in ms (the board's online budget)."""
     me = int(me)
     objects = list(dict.fromkeys(_key(w, o) for w, o in objects))
     tiles = list(dict.fromkeys((int(x), int(y)) for x, y in tiles))
@@ -85,6 +86,8 @@ def check_all(g, me, objects=(), tiles=(), bounds=None):
         res = g.job(JOB, args, JOB_MS)
     except Exception as e:      # the game's state is unknown: nothing passes
         return seen, explored, in_sight, str(e) or type(e).__name__
+    if timing is not None:
+        timing.append((res or {}).get('ms'))
     answers = (res or {}).get('objects') or []
     for i, k in enumerate(ask):
         a = answers[i] if i < len(answers) else None
