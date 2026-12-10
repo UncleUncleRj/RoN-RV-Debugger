@@ -993,6 +993,14 @@ class Daemon(PlayOps, CampaignOps):
             return self._ctw_you(timeout, recording, steam)
         return self._ctw_agent(nation, timeout, steam, recording)
 
+    def _ctw_clear_start_marker(self):
+        """A Conquer the World start reached a game screen: its start counts as good for the plugin loader, which
+        would otherwise keep plugins\\.start-marker and load no plugins at the next start (ctw.clear_start_marker)."""
+        import common
+        import ctw
+        if ctw.clear_start_marker(common.GAME):
+            _log("ctw: the plugin loader's start marker deleted (a Conquer the World start never draws the main menu)")
+
     def _ctw_you(self, timeout, recording, steam=True):
         """You play: the game opens (its menu loop's next game set to Conquer the World, as for the agent), and the
         person gets it at the Conquer the World campaign screen, the one the main menu's Conquer the World button
@@ -1022,6 +1030,8 @@ class Daemon(PlayOps, CampaignOps):
             head = 'Conquer the World: handed over at the main menu (the campaign screen did not open)'
         else:
             head = 'Conquer the World: handed over where the game is (the campaign screen did not open: %s)' % why
+        if first:
+            self._ctw_clear_start_marker()
         # a game that has closed gets its timeline and summary too: the Recorder ends at once (_you_begin)
         self._you_begin(head + ' (recording is not forced in Conquer the World battles: the game never records them)')
         return {'ctw': None, 'handed_over': first, 'lines': [head] + lines}
@@ -1062,6 +1072,7 @@ class Daemon(PlayOps, CampaignOps):
                         raise
 
         first, setup = ctw.wait_modal(g, ('ConquestSetupWin', 'TopMenu'), timeout, alive=g.alive)
+        self._ctw_clear_start_marker()
         if first == 'TopMenu':      # the main menu came up after all: click through it
             time.sleep(ctw.MENU_SETTLE_S)
             _, setup = click(ctw.MAIN_MENU_CTW, ('ConquestSetupWin',))

@@ -9,6 +9,7 @@ them). notes/headless-play.md "Conquer the World".
 """
 import struct
 import time
+from pathlib import Path
 
 CTW_SIZE = '1920x1080'
 GAME_TYPE_CTW = 9                   # GameIndex: Main::run_game_loop case 9 -> Game::run_solo(0,1,0)
@@ -54,6 +55,23 @@ def nation_names():
     while names and (not names[-1] or names[-1].lower() == 'random'):
         names.pop()
     return names[:MAX_TRIBES] if len(names) >= 2 else list(TRIBES)
+
+
+def clear_start_marker(game_dir):
+    """The plugin loader's safe-start marker, <game>\\plugins\\.start-marker: the loader deletes it once the main
+    menu draws or a battle runs. A Conquer the World start does neither (the menu loop's next game skips the main
+    menu, and the strategic map is no battle), so the marker would stay and the next start load no plugins.
+    Called once the start has reached a game screen: a marker reading "loaded" (every plugin loaded) is deleted,
+    as the loader would at the main menu; any other is the loader's to read. True when one was deleted; never
+    raises."""
+    marker = Path(game_dir) / 'plugins' / '.start-marker'
+    try:
+        if marker.read_bytes().strip() != b'loaded':
+            return False
+        marker.unlink()
+        return True
+    except OSError:
+        return False
 
 
 def nation_tribe(nation):
