@@ -530,12 +530,15 @@ class OpOrderTest(unittest.TestCase):
     def test_army_uses_order(self):
         g = FakeGame()
         d = self.make(g)
+        follows = []
+        d._set_follow = lambda who, ids: follows.append((who, list(ids)))
         rep = d.handle({'op': 'army', 'args': {'order': 'move', 'x': 10, 'y': 12}})
         self.assertTrue(rep['ok'], rep.get('error'))
         self.assertEqual([k for k, _a in g.jobs], ['order'])
         self.assertEqual(g.jobs[0][1]['ids'], [1, 2])                # your military units by default
         self.assertEqual(g.altered, [])
-        self.assertIsNone(getattr(d, '_follow', None))               # orders do not move the camera
+        self.assertEqual(follows, [(ME, [1, 2])])                    # the camera follows them, as rondbg's army did
+        self.assertIn('camera follows them', ' '.join(rep['data']['lines']))
         d.handle({'op': 'army', 'args': {'order': 'attack-to', 'x': 10, 'y': 12, 'ids': '1'}})
         self.assertEqual(g.jobs[-1][1]['args'][5], 2)                # attack-move (ATTACK_TO)
 

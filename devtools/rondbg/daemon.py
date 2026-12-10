@@ -137,6 +137,7 @@ class Daemon(PlayOps, CampaignOps):
         self._gt_rpc = None                 # the agent whose Game text hooks are on
         self._gt_sent = []                  # (time, text) of the agent's own setup-room lines: their echo is dropped
         self.last_start = None      # the arguments of the last start, for restart
+        self._ctw_starting = None   # the nation while _ctw_agent's op_start runs (status's starting: line), else None
         self.busy = None            # 'end' / 'restart' while a viewer button's work runs
         self.online = False         # online mode (start --online), until the next start says otherwise
         self.play_mode = 'hybrid'   # 'wire', 'hybrid' or 'lmh' (rules.PLAY_MODES); each start sets its default
@@ -445,13 +446,16 @@ class Daemon(PlayOps, CampaignOps):
             last = self.game.run.name if self.game and self.game.run else None
             return {'game': None, 'last_run': last, 'lines': ['no game' + (' (last run %s)' % last if last else ''),
                                                               self._modes_line()] + self._player_lines()}
+        # the Conquer the World map is not "menu/setup": the campaign waits there for the player (campaign reads it)
+        on_map = not s['playing'] and self._on_ctw_map()
         lines = ['pid %d  run %s  exe %s  frame %d  %s  pump %s  hooks %d' % (
             s['pid'], s['run'], s.get('exe_variant') or '?', s['frame'],
-            ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else 'menu/setup',
+            ('playing, PAUSED' if s.get('paused') else 'playing') if s['playing'] else
+            'on the Conquer the World map (no battle; campaign reads it)' if on_map else 'menu/setup',
             ('%d ms ago' % s['pumpAgeMs']) if s['pumpAgeMs'] >= 0 else 'not yet', s['hooks']),
                  'counts: %d pump calls, %d Game::loop, %d Game::do_frame' % (s['pumpCalls'], s.get('loopCalls', 0),
                                                                           s['frames'])]
-        starting = self._starting_line(s)
+        starting = None if on_map else self._starting_line(s)
         if starting:
             lines.insert(1, starting)
         if s.get('mode'):
@@ -596,6 +600,8 @@ class Daemon(PlayOps, CampaignOps):
         ls = self.last_start or {}
         if s.get('playing') or s.get('frame') or self.online:
             return None
+        if self._ctw_starting is not None:      # _ctw_agent's op_start still runs: last_start is not the campaign's yet
+            ls = {'ctw': self._ctw_starting}
         if 'ctw' in ls:
             return 'starting: a Conquer the World campaign%s (no battle playing yet)' % (
                 ' as %s' % ls['ctw'] if ls['ctw'] else '')
@@ -1050,13 +1056,15 @@ class Daemon(PlayOps, CampaignOps):
         lines += self._stop_before_start()
         t0 = time.time()
         self._you_setup_text = 'a new Conquer the World campaign as %s (The Entire World)' % nation
+        self._ctw_starting = nation     # status says "starting:" while op_start runs (its own last_start has no ctw)
         try:
             lines += self.op_start(autostart=False, size=ctw.CTW_SIZE, next_game=ctw.GAME_TYPE_CTW, steam=steam,
                                    recording=recording)['lines']
+            self.last_start = {'ctw': nation, 'player': 'agent', 'recording': bool(recording),  # restart: a new one
+                               'steam': self.last_start['steam']}
         finally:
             self._you_setup_text = None
-        self.last_start = {'ctw': nation, 'player': 'agent', 'recording': bool(recording),     # restart: a new campaign
-                           'steam': self.last_start['steam']}
+            self._ctw_starting = None
         g = self._game()
         g.job('wait', {'menu': True}, int(timeout * 1000))
 
@@ -2579,20 +2587,60 @@ class Daemon(PlayOps, CampaignOps):
     WAIT_CAP_S = 120
     WAIT_SLICE = 30             # frames per wait job: a message from the person is noticed within 2 s of game time
     WAIT_SLICE_MS = 5000        # a slice's deadline: a pause in the middle is noticed within 5 s
+    WAIT_STALL_S = 20           # wait --seconds: the frame standing still this long (wall clock) ends it
+    MAP_POLL_MS = 1000          # wait --playing: how often the Conquer the World map is looked at
 
     def op_wait(self, frame=None, playing=False, menu=False, timeout=60, seconds=None):
         g = self._game()
         if seconds is not None:
             return self._wait_seconds(g, float(seconds))
-        cond = {'frame': int(frame)} if frame is not None else {'playing': True} if playing else \
-            {'menu': True} if menu else {'pump': True}
+        if playing and frame is None:
+            return self._wait_playing(g, float(timeout))
+        cond = {'frame': int(frame)} if frame is not None else {'menu': True} if menu else {'pump': True}
         r = g.job('wait', cond, int(timeout * 1000))
         return dict(r, lines=['reached %s: frame %d, %s' % (cond, r['frame'], 'playing' if r['playing'] else 'not playing')])
+
+    def _wait_playing(self, g, timeout):
+        """wait --playing: until a match plays, or until the Conquer the World map waits for the player (any phase
+        but the other nations' turns, seen twice in a row): no battle plays there until campaign fight starts one, so
+        waiting on would only stall the campaign (run 2026-12-09-011 sat out the whole 120 s on the map)."""
+        import campaign
+        end = time.time() + max(0.0, timeout)
+        cond = {'playing': True}
+        seen = None
+        while True:
+            left = end - time.time()
+            try:
+                r = g.job('wait', cond, int(max(50, min(left * 1000, self.MAP_POLL_MS))))
+                return dict(r, lines=['reached %s: frame %d, %s' % (cond, r['frame'],
+                                                                    'playing' if r['playing'] else 'not playing')])
+            except RuntimeError as e:
+                if 'not reached' not in str(e):
+                    raise
+                err = e
+            try:
+                v = campaign.read_view(g)
+            except Exception:
+                v = None
+            ph = v['phase'] if v else None
+            if ph and ph != 'busy':
+                if seen == ph:
+                    head = campaign.view_lines(v)[0]
+                    return {'frame': 0, 'playing': False, 'ctw_map': ph,
+                            'lines': ['no battle plays: the Conquer the World map waits for you. %s' % head,
+                                      'campaign shows the turn; campaign fight starts a battle']}
+                seen = ph
+            else:
+                seen = None
+            if time.time() >= end:
+                raise RuntimeError('wait {"playing":true} not reached within %d ms (%s)' % (
+                    int(timeout * 1000), str(err).split('\n')[0].split(' ms ', 1)[-1].strip(' ()')))
 
     def _wait_seconds(self, g, seconds):
         """wait --seconds: that much game time (15 frames a second), no game event ending it, at most WAIT_CAP_S;
         a message from the person in the window ends it at once (the agent answers every message first); paused:
-        returns at once (the pause is the person's). Then one status line: time, treasury, population."""
+        returns at once (the pause is the person's); a game window that stops the frames, or no frame for
+        WAIT_STALL_S, ends it within a slice. Then one status line: time, treasury, population."""
         from play import treasury_line
         lines = []
         if seconds > self.WAIT_CAP_S:
@@ -2604,6 +2652,7 @@ class Daemon(PlayOps, CampaignOps):
         f0 = cur = st['frame']
         target = f0 + int(round(seconds * 15))
         why = None
+        moved = time.time()             # when the frame last moved (wall clock)
         while why is None and cur < target:
             if self.inbox.unread():
                 why = 'a message from the person came: read it and answer first'
@@ -2620,8 +2669,20 @@ class Daemon(PlayOps, CampaignOps):
             except RuntimeError as e:
                 if 'not reached' not in str(e):
                     raise
-                cur = g.rpc.status().get('frame', cur)      # a slow or paused game: look again
+                # a slice that timed out: the frame stood still (or crawled). A game window holds it (the modal
+                # loop runs no frames; run 2026-12-09-011 waited on under one with no end), or nothing moves at all
+                st = g.rpc.status()
+                now = st.get('frame', cur)
+                if now > cur:
+                    moved = time.time()
+                cur = now
+                if st.get('modal') and not st.get('paused'):
+                    why = 'a game window is open and holds the match: modal reads it, modal --press answers it'
+                elif time.time() - moved >= self.WAIT_STALL_S:
+                    why = 'the match did not move for %d s: state, modal or look tell why' % self.WAIT_STALL_S
                 continue
+            if r['frame'] > cur:
+                moved = time.time()
             cur = r['frame']
             if not r.get('playing'):
                 why = 'the match ended'

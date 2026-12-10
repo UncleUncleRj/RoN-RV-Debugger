@@ -66,6 +66,11 @@ READONLY_PREFIXES = ('get_', 'is_', 'num_', 'find_', 'has_', 'can_', 'count', 'p
 VIEW_ONLY = ('move_camera', 'jump_camera', 'center_camera_on')
 FOLLOW_S = 5.0          # the camera follow: how often it moves to the units it follows
 FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
+# orders that send units somewhere start the follow on their military units (as rondbg's script army orders did;
+# without it the camera stood still for a whole battle, run 2026-12-09-011); never on the scout line (the person does
+# not want a scout followed around the map), whose names are Data\unitrules.xml's <NAME>s
+FOLLOW_VERBS = ('move', 'attack', 'patrol', 'advance')
+SCOUT_TYPES = ('Scout', 'Explorer', 'Commando', 'Special Forces')
 
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
           'resume', 'step'}                                                                   # recorded by handle
@@ -1802,7 +1807,7 @@ class PlayOps:
 
     def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False):
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
-        order: Play-by-Wire, solo and online, the run not altered, the camera left alone). ids: these unit ids
+        order: Play-by-Wire, solo and online, the run not altered; solo the camera then follows them). ids: these unit ids
         (default every military unit of yours; who = your own seat is the same). who (another seat's units) and
         explore have no player command: they
         go through the game's script functions (unit_*_order), only on Play-by-Wire (on In sight your own units
@@ -1978,7 +1983,8 @@ class PlayOps:
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
                  queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
-        game thread, without the selection, the camera or the interface mode. ids: your units or buildings (as units
+        game thread, without the selection, the camera or the interface mode (solo, a move, attack or patrol of
+        military units then starts the camera follow: _follow_order). ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
         type: a unit, building or tech name. Refused in one line, before anything is sent, when a player could not
         give it. Online it waits for the turn the command lands in. The run is not marked altered."""
@@ -2077,7 +2083,8 @@ class PlayOps:
             now = self._endless_states(g, me, [i for j, _r in results for i in j['ids']])
             outcome = 'the engine: endless queue now %s' % ', '.join(
                 '#%d %s' % (i, 'on' if v else 'off' if v is not None else '?') for i, v in now.items())
-        lines.append(outcome)
+        follow = None if ': nothing' in outcome else self._follow_order(g, st, me, jobs[0]['verb'], ids)
+        lines.append(outcome + ('; ' + follow if follow else ''))
         if jobs[0]['verb'] == 'train':
             cap = self._cap_line(g, me)
             if cap:
@@ -2097,6 +2104,28 @@ class PlayOps:
             result['order_wait'] = wait
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
+
+    def _follow_order(self, g, st, me, verb, ids):
+        """After an order that sends units somewhere (FOLLOW_VERBS): the camera follows the military units among
+        them (not the scout line), for the person watching. Not online (camera is refused there), not after
+        camera --follow off. -> the line to add, or None."""
+        if verb not in FOLLOW_VERBS or st.get('mp') or not getattr(self, '_follow_auto', True):
+            return None
+        try:
+            words = ids if isinstance(ids, (list, tuple)) else str(ids or '').replace(',', ' ').split()
+            want = set()
+            for w in words:
+                who, _, oid = str(w).rpartition(':')            # PLAYER:ID: yours only
+                if not who or int(who) == me:
+                    want.add(int(oid))
+            pick = [u['id'] for u in self._units_of(g, me)
+                    if u['id'] in want and u['military'] and u.get('type') not in SCOUT_TYPES]
+        except Exception:
+            return None
+        if not pick:
+            return None
+        self._set_follow(me, pick)
+        return 'the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S
 
     @staticmethod
     def _state_reads(world, jobs):
@@ -2555,9 +2584,9 @@ class PlayOps:
         """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
         seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
         the agent needs no picture for it. Through the script functions move_camera / jump_camera /
-        center_camera_on, which change only the view. Only script army orders for another seat (army --who) start
-        or restart the follow (army explore does not); orders (order, army move / attack-to / patrol) never move
-        the camera."""
+        center_camera_on, which change only the view. Orders that send military units somewhere (order move /
+        attack / patrol / advance, army move / attack-to / patrol, army --who) start or restart the follow in single
+        player; army explore and the scout line do not (_follow_order)."""
         g = self._game()
         me = self._me(g) if who is None else int(who)
         lines = []
@@ -2566,7 +2595,7 @@ class PlayOps:
             if f in ('off', 'none', 'stop'):
                 self._follow = None
                 self._follow_auto = False
-                lines.append('camera follow off (script army orders no longer start it; "camera --follow army" again)')
+                lines.append('camera follow off (orders no longer start it; "camera --follow army" again)')
             else:
                 self._follow_auto = True
                 if f in ('army', 'military', 'on'):
@@ -2578,9 +2607,9 @@ class PlayOps:
                 self._set_follow(me, ids)
                 lines.append('the camera follows %d unit(s) every %g s' % (len(ids), FOLLOW_S))
         if (unit is not None or x is not None) and follow is None and getattr(self, '_follow', None):
-            # looking somewhere on purpose: the follow pauses until the next script army order (or --follow)
+            # looking somewhere on purpose: the follow pauses until the next order that sends military units
             self._follow = None
-            lines.append('camera follow paused (the next script army order, or --follow army, starts it again)')
+            lines.append('camera follow paused (the next order that sends military units, or --follow army, starts it again)')
         if unit is not None:
             self.op_eval('center_camera_on(%d, %d)' % (me, int(unit)))
             lines.append('camera on unit %d of player %d' % (int(unit), me))
@@ -2636,10 +2665,19 @@ class PlayOps:
             players = sight.filter_players(players, self._me(g)) if players else []
         state = {'frame': frame, 'game_time': '%d:%02d' % (secs // 60, secs % 60), 'playing': bool(st.get('playing')),
                  'paused': st.get('paused'), 'mp': st.get('mp'), 'modal': st.get('modal'), 'players': players}
-        lines = ['frame %d (game time %s)  %s%s' % (frame, state['game_time'],
-                                                    ('PAUSED' if st.get('paused') else 'playing') if st.get('playing')
-                                                    else 'menu / not in a match',
-                                                    '  a modal window is open' if st.get('modal') else '')]
+        where = ('PAUSED' if st.get('paused') else 'playing') if st.get('playing') else 'menu / not in a match'
+        window = '  a modal window is open' if st.get('modal') else ''
+        if not st.get('playing') and self._on_ctw_map():
+            # the map is the game's own modal window (ConquestWin), not a pop-up: only a window over it is one
+            import campaign
+            try:
+                v = campaign.read_view(g)
+            except Exception:
+                v = None
+            where = 'on the Conquer the World map, no battle'
+            window = ('  a window over the map is open: %s (%s)' % (v['window']['class'], v['window']['hint'])
+                      if v and v['phase'] == 'window' else '')
+        lines = ['frame %d (game time %s)  %s%s' % (frame, state['game_time'], where, window)]
         if st.get('playing'):
             ui = self._ui(g)
             state['interface'] = {k: ui.get(k) for k in ('mode', 'selected', 'camera')}

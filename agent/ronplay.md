@@ -165,3 +165,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! defending a city: fight until every last man dies, never retreat from it
 - garrison civilians (Citizens, Scholars) in the city or a tower while that city is under attack
 - with abundant resources build a wonder: one you can finish before the other civs and that helps you. ! Before starting one, check the GAME NOTICE "started a wonder" lines and pick one no rival has begun (the Pyramids were abandoned after the Greeks started them)
+- ! with a very small force taking a city, you must stay at the city center to attack it, but avoid its towers and forts as best you can (user)
