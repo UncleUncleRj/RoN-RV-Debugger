@@ -242,6 +242,7 @@ Deferred minors (from the reviews):
 - **Settings are saved without a flush.**
 
 ## Engine and agent pack (`devtools/rondbg/`, `agent/`)
+- **A Conquer the World start leaves the loader's `plugins\.start-marker`** (`loaded`), so the next start of the game, the person's own included, loads no plugins (safe start). `ctw` and Start a New CtW Game go from start-up straight to the campaign through `auto_game_type` 9: the main menu is never drawn and no battle runs, the two points at which the loader clears the marker. Seen in runs 2026-12-09-010 and -025 (the second ended fine on the strategic map). A battle later in the session would clear it. Fix: delete the marker once `ctw` reaches the strategic map, or at `stop` when the session played no battle.
 - **ctw, battle and restart stop the running game before the coexistence refusal**, so the person loses the match and nothing starts. Run the check before the stop.
 - **Coexistence is one-way**: rondbg cannot see this program. A developer who starts a rondbg game while one runs here gets the test settings saved as the "originals".
 - **The `agent-event` hook exits 1 while the engine is down**, which shows as a hook error in the pane on every notification.
