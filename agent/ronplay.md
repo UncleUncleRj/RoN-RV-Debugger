@@ -208,3 +208,5 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! correction: never build a city far away from resources (check forest, mountain, oil near it with `sites` before founding)
 - learn: short of a resource you need -> raise its collection rate (more gatherers/camps/mines, Commerce) unless you will have enough very soon
 - ! correction: place more buildings in every city early (Temples/Churches, Markets, Libraries, Granaries, Towers, etc.), don't leave Citizens idle and resources banked
+- learn: with abundant resources build a wonder; pick one you can finish before other civs and that benefits you
+- ! correction: started Pyramids after the Greeks had; abandoned. Before a wonder check GAME NOTICE "started a wonder" lines and pick one no rival has begun
