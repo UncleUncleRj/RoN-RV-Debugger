@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import common  # noqa: E402
 import ctw  # noqa: E402
 import daemon as daemon_mod  # noqa: E402
 import game  # noqa: E402
@@ -460,6 +461,49 @@ class YouDaemonTest(unittest.TestCase):
             out = d.op_ctw(player='you', timeout=5)
         self.assertIn('did not open: waited 5 s', out['lines'][0])
         self.assertEqual(len(self.begun), 2)
+
+    def marker(self, text):
+        """A game folder whose plugin loader left plugins\\.start-marker reading `text`; common.GAME points at it."""
+        game_dir = Path(tempfile.mkdtemp(dir=self.root))
+        (game_dir / 'plugins').mkdir()
+        m = game_dir / 'plugins' / '.start-marker'
+        m.write_bytes(text)
+        self.enterContext(mock.patch.object(common, 'GAME', game_dir))
+        return m
+
+    def test_ctw_you_at_a_screen_clears_the_loaders_start_marker(self):
+        d = self.daemon()
+        d.op_click = mock.Mock(side_effect=AssertionError('clicked'))
+        for screen in ('ConquestSetupWin', 'TopMenu'):
+            m = self.marker(b'loaded\r\n')
+            with mock.patch.object(ctw, 'wait_modal', return_value=(screen, 1)):
+                d.op_ctw(player='you', timeout=5)
+            self.assertFalse(m.exists(), screen)
+
+    def test_ctw_you_without_a_screen_keeps_the_start_marker(self):
+        d = self.daemon()
+        m = self.marker(b'loaded\r\n')
+        with mock.patch.object(ctw, 'wait_modal', side_effect=RuntimeError('waited 5 s')):
+            d.op_ctw(player='you', timeout=5)
+        self.assertTrue(m.exists())
+
+    def test_ctw_agent_at_the_setup_screen_clears_the_start_marker(self):
+        d = self.daemon()
+        made = d.new_game
+
+        def new_game():
+            g = made()
+            g.job = lambda *a, **kw: None
+            g.sym = types.SimpleNamespace(addr=lambda name: 0)
+            g.rpc.ctwskip = mock.Mock(side_effect=RuntimeError('stop here'))
+            return g
+        d.new_game = new_game
+        m = self.marker(b'loaded\r\n')
+        with mock.patch.object(ctw, 'wait_modal', return_value=('ConquestSetupWin', 1)), \
+                mock.patch.object(ctw, 'nation_tribe', return_value=(20, 'Americans')):
+            with self.assertRaisesRegex(RuntimeError, 'stop here'):
+                d.op_ctw(nation='Americans', timeout=5)
+        self.assertFalse(m.exists())
 
     def test_ctw_you_game_closed_before_the_screen_still_recorded(self):
         d = self.daemon()
