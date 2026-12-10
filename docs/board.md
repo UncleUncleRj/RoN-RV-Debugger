@@ -77,8 +77,15 @@ One snapshot of the match, kept by the engine:
 - for each building that shoots: its reach in tiles (see "left to the builder" for which range);
 - groups: each player's military units clustered by distance (a group = units within a few tiles of each
   other), with count, centre tile and types; generals and Supply Wagons named on their own;
-- your main army: your largest military group (my call). The camera follow is not changed by the board: it
-  keeps following the units of the last order, as checked live in 0.7.4.
+- **your forces** (the person, 2026-12-09: "'Your army' is whatever force you're currently attacking with. You
+  may be attacking two different cities at once with two different armies of two different sizes"): each order
+  that sends military units somewhere (`order` move, attack-to, patrol, advance, attack; `army`) makes those
+  units a force; a unit belongs to the force of its last such order, so a later order can split or merge
+  forces. Any number of forces at once, of any size. A force is named by its group when the order used one
+  (`@north`), else numbered (`force 1`, `force 2`), and shown with its order and destination (`force 2: attack
+  Small City 2:2031`). It ends when its units are all dead or taken into other forces. Your military units in
+  no force (defenders, new recruits) are shown as `your other units`, clustered by distance. The camera follow
+  is not changed: it keeps following the units of the last order, as checked live in 0.7.4.
 
 Kept by a background scanner while a match plays and the agent plays it (my call: every 3 s of wall time, and
 at once after each order and on each `board` call), so a reply never waits on a full scan; the digest reads the
@@ -95,30 +102,33 @@ Matrix Vision on needs no memory: the game is the memory.
 
 ### 2. `board` (pull)
 
-`board` (MCP and CLI), arguments: `around` (`army` = your main army, an id, or `x,y`), `radius` (tiles).
+`board` (MCP and CLI), arguments: `around` (a force by name or number, a unit or building id, or `x,y`),
+`radius` (tiles).
 
 - With no `around`: the whole map scaled to at most 48 columns (about 1 character per 4 to 5 tiles on a
   200-tile map). With `around`: 1 character per tile, at most 48 x 48.
-- One character per cell, the most important thing in it (my order): your army, enemy soldiers, enemy
+- One character per cell, the most important thing in it (my order): your forces (each by its number), enemy soldiers, enemy
   defence building, enemy city, your city or building, enemy civilian or other building, inside an enemy
   defence's reach (shaded), explored ground, unexplored (Matrix Vision off only).
 - A key under the map (at most 25 lines): cities, defence buildings with reach, armies (count, types, centre),
-  generals and Supply Wagons; each with owner, id, tile, hp when hurt, and its distance from your main army.
+  generals and Supply Wagons; your forces, each with its order and destination; each enemy entry with owner,
+  id, tile, hp when hurt, and its distance from the nearest of your forces (named).
 - `changes since your last board`: new sightings, buildings gone, groups that moved more than a few tiles.
 - Size: about 2,500 characters by default.
 
-A sketch (around your army, radius 12; legend in the reply):
+A sketch (around force 1, radius 12; legend in the reply):
 
 ```
-board around army (105,94), 1 char = 1 tile; you: A army, C city; enemy: S soldiers, T tower, F fort,
+board around force 1 (105,94), 1 char = 1 tile; you: 1 2 your forces, a other units, C city; enemy: S soldiers, T tower, F fort,
 X city centre, c civilians, b building, : in reach of an enemy defence
   ...........:::::::::....
   ..........::::T::::::...
-  ...AAA....:::::::::X:::.
-  ...AAA.....::::::::::::.
+  ...111....:::::::::X:::.
+  ...111.....::::::::::::.
   ..........SSS:::::::::..
-key: T Tower 2:2010 (101,98) reach 10, 9 tiles from your army | X Small City 2:2000 (100,100)
-     S 4 Drone Swarm around (99,103), 11 tiles | A your army: 17 (6 Slingers, 6 Bowmen, 4 Horse Archer, 1 ...)
+key: T Tower 2:2010 (101,98) reach 10, 9 tiles from force 1 | X Small City 2:2000 (100,100)
+     S 4 Drone Swarm around (99,103), 11 tiles from force 1 | 1 force 1: 17 (6 Slingers, 6 Bowmen, 4 Horse
+     Archer, 1 ...), attack-to (104,100) | 2 force 2 (off the map shown): 8 Hoplites, move to (40,145)
 changes since 0:54 ago: spotted Tower 2:2010; your Light Horse x4 lost
 ```
 
@@ -127,10 +137,11 @@ changes since 0:54 ago: spotted Tower 2:2010; your Light Horse x4 lost
 During a match, every reply to the agent (the same sources and place as `GAME NOTICE` lines) may carry up to
 3 `BOARD:` lines, only when one of these holds:
 
-1. **In reach:** one of your groups is inside, or within 3 tiles of, an enemy defence building's reach:
-   `BOARD: your 12 units around (105,94) are inside the reach of Tower 2:2010 (101,98), reach 10`.
-2. **Closing in:** an enemy group of soldiers within 15 tiles of your army or one of your cities, nearer than
-   at the last digest: `BOARD: 8 enemy soldiers (Hoplites, Slingers) around (90,80), 12 tiles from your city 2000`.
+1. **In reach:** one of your forces (or a cluster of your other units) is inside, or within 3 tiles of, an
+   enemy defence building's reach: `BOARD: force 1 (12 units around (105,94)) is inside the reach of Tower
+   2:2010 (101,98), reach 10`.
+2. **Closing in:** an enemy group of soldiers within 15 tiles of one of your forces or cities, nearer than at
+   the last digest: `BOARD: 8 enemy soldiers (Hoplites, Slingers) around (90,80), 12 tiles from your city 2000`.
 3. **Found:** an enemy city or defence building the player sees for the first time (the game's sight test,
    with either Matrix Vision). With Matrix Vision on, the first scan of a match (or of a daemon that attaches
    mid-match) instead gives one summary line, `BOARD: enemy defences: 2 cities, 3 Towers, 1 Fort (board shows
