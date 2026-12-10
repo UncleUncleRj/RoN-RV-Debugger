@@ -267,11 +267,33 @@ def battle_options():
             'team_styles': {s: team_style(lists, s) for s in lists['gamestyles']}}
 
 
+def flag_png(rgb):
+    """A 4 x 4 PNG of one colour as a data URL: a stand-in for a flag cell of the engine's /api/flags."""
+    import base64
+    import struct
+    import zlib
+
+    def chunk(tag, body):
+        return struct.pack('>I', len(body)) + tag + body + struct.pack('>I', zlib.crc32(tag + body) & 0xFFFFFFFF)
+    rows = b''.join(b'\x00' + bytes(rgb + (255,)) * 4 for _ in range(4))
+    data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 4, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+    return 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
+
+
+# the engine's tribe indexes (rules.xml order) of the nations the fake players use
+TRIBES = {'Americans': 1, 'French': 13, 'Egyptians': 11, 'Mongols': 21, 'British': 5, 'Germans': 14}
+COLOURS = ['#ff0000', '#0000ff', '#ff00ff', '#00ff00', '#ffff00', '#00ffff', '#ffffff', '#ff6900']
+
+
 def full_player(n, name, nation, you=False, human=False, age='Classical', age_index=1, score=1240, mult=1.0,
-                defeated=False, techs=(2, 1, 2, 1)):
+                defeated=False, techs=(2, 1, 2, 1), slot=None, team=None):
+    """n: the game's player number (the colour); slot: the lobby row (default n); team: 1-4, 0 none (default)."""
     t = {'food': 1234, 'timber': 456, 'wealth': 789, 'knowledge': 120, 'metal': 64, 'oil': 0}
     r = {'food': 24, 'timber': 18, 'wealth': 6, 'knowledge': 3, 'metal': -2, 'oil': 0}
-    return {'player': n, 'name': name, 'nation': nation, 'you': you, 'human': human, 'age': age,
+    return {'player': n, 'leader': n - 1, 'slot': slot or n, 'team': team if team is not None else 0,
+            'colour': COLOURS[(n - 1) % 8], 'tribe': TRIBES.get(nation),
+            'name': name, 'nation': nation, 'you': you, 'human': human, 'age': age,
             'age_index': age_index, 'score': score, 'defeated': defeated, 'shared': False,
             'treasury': {k: int(v * mult) for k, v in t.items()}, 'rate': {k: int(v * mult) for k, v in r.items()},
             'cities': 2 if not defeated else 0, 'military': int(9 * mult),
@@ -386,13 +408,14 @@ class World:
                       'workspace': {'dir': WORKSPACE, 'state': 'missing'}, 'done': False}
 
     def _scene_playing(self):
+        # colours out of seat order, as a Random Quick Match rolls them: the strip follows the lobby slots
         self._start_game(players=[
-            full_player(1, 'Agent Smith', 'Americans', you=True),
             full_player(2, 'Napoleon', 'French', age='Medieval', age_index=2, score=1710, mult=1.4,
-                        techs=(3, 2, 2, 3)),
-            full_player(3, 'Cleopatra', 'Egyptians', score=980, mult=0.8, techs=(1, 1, 2, 0)),
-            full_player(4, 'Genghis Khan', 'Mongols', age='Ancient', age_index=0, score=210, mult=0.2,
-                        defeated=True, techs=(1, 0, 0, 0))])
+                        techs=(3, 2, 2, 3), slot=2, team=2),
+            full_player(5, 'Cleopatra', 'Egyptians', score=980, mult=0.8, techs=(1, 1, 2, 0), slot=3, team=1),
+            full_player(7, 'Genghis Khan', 'Mongols', age='Ancient', age_index=0, score=210, mult=0.2,
+                        defeated=True, techs=(1, 0, 0, 0), slot=4),
+            full_player(8, 'Agent Smith', 'Americans', you=True, slot=1, team=1)])
         self._agent_running()
         self._backlog_playing()
         # the problem lines behind the count (Recorder.recent_problems): the latest five, oldest first
@@ -1027,6 +1050,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, battle_options())
         if path == '/api/ctw-nations':
             return self._json(200, {'nations': NATIONS})
+        if path == '/api/flags':           # the engine's flags.py: a flag by nation index, one by name (a mod's new nation)
+            return self._json(200, {'tribes': {'1': flag_png((60, 90, 200)), '13': flag_png((200, 40, 40))},
+                                    'names': {'mongols': flag_png((240, 200, 40))}, 'source': 'setupwin.xml'})
         return self._json(404, {'error': 'not found'})
 
     # streams

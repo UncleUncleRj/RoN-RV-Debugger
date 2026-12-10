@@ -857,18 +857,31 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
   overflow-x: auto; scrollbar-width: thin;
 }
 .tile {
+  position: relative;
   min-width: 0;
   padding: 6px 12px 4px;
   border-left: 1px solid var(--rule-2);
   border-top: 2px solid transparent;
 }
+/* the player's colour: a pennant hanging from the seat's top edge, outlined so white and yellow keep their shape */
+.tile-banner {
+  position: absolute; top: -2px; right: 12px;
+  width: 10px; height: 20px;
+  fill: currentColor; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; stroke-linejoin: round;
+  pointer-events: none;
+}
+.tile[data-defeated] .tile-banner { opacity: 0.7; }
 .tile:first-child { border-left: 0; padding-left: 0; }
 .tile[data-you] { border-top-color: var(--verdigris); }
 .tile[data-defeated] { opacity: 0.55; border-top-color: var(--madder); }
 .tile[data-empty] { border-left-style: dashed; border-top-color: transparent; opacity: 1; }
 .tile[data-empty] .tile-body, .tile[data-empty] .tile-tag { display: none; }
 .tile[data-empty] .tile-name { font-weight: 400; color: var(--vellum-4); }
-.tile-head { display: flex; align-items: baseline; gap: 6px; min-height: 20px; }
+.tile-head { display: flex; align-items: center; gap: 6px; min-height: 22px; padding-right: 16px; }
+.tile[data-empty] .tile-head { padding-right: 0; }
+/* the nation's flag, as the game's setup screen draws it (only where a mod brings flag art) */
+.tile-flag { flex: none; width: 22px; height: 22px; object-fit: contain; }
+.tile-flag[hidden] { display: none; }
 .tile-seat { flex: none; font: 500 13px/1 var(--display); color: var(--vellum-3); }
 .tile[data-you] .tile-seat { color: var(--verdigris); }
 .tile[data-empty] .tile-seat { color: var(--vellum-4); }
@@ -879,7 +892,9 @@ body[data-fs-fallback="1"] .picture { position: fixed; inset: 0; z-index: 50; }
 }
 .tile-tag { flex: none; font-size: 12.5px; font-weight: 700; padding: 0 6px; border-radius: 8px; line-height: 16px;
   color: var(--madder); background: var(--madder-soft); }
-.tile-who { margin: 0; font-size: 13.5px; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-whorow { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.tile-who { min-width: 0; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-team { flex: none; color: var(--vellum-2); white-space: nowrap; }
 .tile-line { margin: 1px 0 3px; display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
 .tile-age { font-weight: 700; color: var(--vellum-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-score { color: var(--vellum-2); white-space: nowrap; }

@@ -17,7 +17,7 @@ internal sealed class DesktopWindow : IHotKeys
     public const string ClassName = "RoNRVDebuggerWindow";
     public const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
-    private const string Title = "RoN-RV-Debugger";
+    private const string Title = "RoN: Revived - Debugger";     // the title bar (owner, 2026-12-09)
     private const uint DispatchMessageId = 0x8001; // WM_APP + 1: run the queued continuations
     private static readonly Color Background = Color.FromArgb(20, 22, 25);
     private static readonly HashSet<string> EditingMenuItems = new(StringComparer.Ordinal)

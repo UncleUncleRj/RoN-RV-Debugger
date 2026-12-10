@@ -1212,7 +1212,8 @@
     t.tag.hidden = !p.defeated;
     setText(t.tag, p.defeated ? 'Defeated' : '');
     // the local player is the agent's seat
-    setText(t.who, [p.nation, p.you ? 'Agent' : p.human ? 'human' : 'computer'].filter(Boolean).join(', ')
+    const team = !isNum(p.team) ? '' : p.team >= 1 ? 'Team ' + p.team : 'no team';
+    setText(t.who, [p.nation, p.you ? 'Agent' : p.human ? 'human' : 'computer', team].filter(Boolean).join(', ')
       .replace(/^./, (c) => c.toUpperCase()));
     setText(t.age, (p.age || '–') + ' Age');
     t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
@@ -1239,10 +1240,20 @@
     t.li.setAttribute('aria-label', 'Player ' + p.player + ', ' + name + ', ' + (p.age || '') + ' Age' +
       (p.defeated ? ', defeated' : ''));
   }
+  // each player in their lobby slot (the setup row); one whose slot is unread takes their player number's seat or the
+  // first free one
   function renderRoster(players, g) {
     const bySlot = new Array(SLOTS).fill(null);
+    const rest = [];
     for (const p of players || []) {
-      if (p && isNum(p.player) && p.player >= 1 && p.player <= SLOTS) bySlot[p.player - 1] = p;
+      if (!p) continue;
+      if (isNum(p.slot) && p.slot >= 1 && p.slot <= SLOTS && !bySlot[p.slot - 1]) bySlot[p.slot - 1] = p;
+      else rest.push(p);
+    }
+    for (const p of rest) {
+      const own = isNum(p.player) && p.player >= 1 && p.player <= SLOTS && !bySlot[p.player - 1] ? p.player - 1 : -1;
+      const i = own >= 0 ? own : bySlot.indexOf(null);
+      if (i >= 0) bySlot[i] = p;
     }
     for (let i = 0; i < SLOTS; i++) fillTile(tiles[i], bySlot[i]);
     const n = (players || []).length;

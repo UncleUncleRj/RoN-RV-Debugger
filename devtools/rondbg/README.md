@@ -164,11 +164,18 @@ the command name, `--max` and `--json` before it.
   USER PAUSED THE MATCH`: leave it paused); the speed is the game's own Game Speed Slower / Faster keys, so
   the game keeps its range, Very Slow to Fast (`TurnControl::speed`, +0x30, now in `status` as `speed`). The
   user's own buttons are not the agent: no switch limits them. They dim while the pointer rests.
-  Under the picture, a Players strip (Hide / Show, remembered) shows eight tiles, one per player number, refreshed every second: name,
-  nation, human, agent or computer (the agent's seat, the local player, reads Agent), age, score, treasury and
+  Under the picture, a Players strip (Hide / Show, remembered) shows eight tiles, one per lobby slot (the
+  player's row in the game setup, `players` field `slot`; not the player number, which is the colour and differs
+  whenever the colours are not in row order, as in a Random Quick Match), refreshed every second: name,
+  nation, human, agent or computer (the agent's seat, the local player, reads Agent), team (`team`: 1-4, 0 no
+  team), age, score, treasury and
   income, cities, military units (counted as the game's `num_military_units` counts them) and the four Library
-  lines; empty seats read No player and keep the same width. In multiplayer (and any online run) the other players' tiles show only what the
-  game shows every player: name, nation, human, agent or computer, age (the Diplomacy window,
+  lines; empty seats read No player and keep the same width. The RoN-RV-Debugger window's tiles also hang a
+  pennant in the player's colour (`colour`, from the game's `team_colors` table, so `alternatecolors.xml` shows)
+  and show the nation's flag: `/api/flags` (`flags.py`) cuts the `flag_<nation index>` / `flag_<name>` cells a mod
+  declares in `Data\setupwin.xml` (RON Revived's `art\revived\nation_flags.tga`) from the files the game would
+  read, so a nation a mod adds brings its own flag; the stock game has none. In multiplayer (and any online run) the other players' tiles show only what the
+  game shows every player: lobby slot, team, colour, name, nation, human, agent or computer, age (the Diplomacy window,
   `IFaceDiplo::draw_player_age`), score (the score list) and defeated; their resources, army and research stay
   private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
   `Restart game` and `End game` (each needs a second click within 4 s), `Start new game` (a menu: New battle

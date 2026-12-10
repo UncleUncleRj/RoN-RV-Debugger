@@ -51,6 +51,11 @@ def cap_line(pop, cap, game_max=None):
 
 UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
 GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
+PLAYER_TEAM, TEAMS = 0x34, 4        # Player::team: TeamIndex TEAM_1..TEAM_4 = 0..3, NO_TEAM 8 (Atlas diplomacy.html#teams)
+# team_colors (TeamColors, 0x00E39CE0): TeamColor records of 0x64 bytes, record n for colour n (Player::who); the
+# setup screen draws a row's colour swatch from record [who] with TeamColor::get_iface (0x005C545C), whose plain
+# value is the Color iface (+0x40: red, green, blue bytes). TeamColors::init fills it, alternatecolors.xml included.
+TEAM_COLORS_VA, TEAM_COLOR_BYTES, TEAM_COLOR_IFACE = 0x00E39CE0, 0x64, 0x40
 KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
 READONLY_PREFIXES = ('get_', 'is_', 'num_', 'find_', 'has_', 'can_', 'count', 'population', 'score',
                      'resource_position', 'timer_expired', 'involved_', 'object_near', 'building_near')
@@ -95,7 +100,8 @@ MOUSE_NAMES = {1: 'Wheel Up', 2: 'Wheel Down', 3: 'Middle'}
 # What the game shows every player about the others: name and nation, human, agent or computer, defeated, the age (the
 # Diplomacy window, IFaceDiplo::draw_player_area -> draw_player_age, no multiplayer test) and the score (the
 # score list). Resources, cities, army and research only for our own seat.
-SHARED_FIELDS = ('player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age', 'age_index', 'score')
+SHARED_FIELDS = ('player', 'leader', 'slot', 'team', 'colour', 'tribe', 'name', 'nation', 'human', 'you', 'defeated',
+                 'age', 'age_index', 'score')
 
 
 # income per minute (docs/research/buttons.md, "Income per minute": Options::describe's resource tooltip)
@@ -131,6 +137,20 @@ def treasury_line(p):
     per = p.get('per_min') or {}
     return '  '.join('%s %d%s' % (k, v, ' (+%d/min)' % per[k] if per.get(k) else '')
                      for k, v in p['treasury'].items())
+
+
+def setup_row(slots, who):
+    """The setup row (GameInfo::player index from 0: the player's slot in the lobby) that plays leader who: the
+    first live row whose who byte names it, as LeaderData::get_name finds it (two rows sharing a nation: the
+    first). None when no row does or the rows are unreadable."""
+    if not slots:
+        return None
+    for n in range(min(8, len(slots) // PLAYER_BYTES)):
+        o = n * PLAYER_BYTES
+        flags = struct.unpack_from('<H', slots, o + PLAYER_FLAGS)[0]
+        if flags & 1 and not flags & 0x50 and slots[o + PLAYER_WHO] == who:
+            return n
+    return None
 
 
 def shared_view(rows):
@@ -2658,7 +2678,8 @@ class PlayOps:
 
     # -- the players, as the viewer's roster and state show them ------------------------------------
     def players(self, g, shared=False, calls=True):
-        """Every player in the match: name, nation, human, agent or computer, age, score, treasury and income, cities,
+        """Every player in the match: lobby slot, team, colour, name, nation (and its tribe index, for the flag), human,
+        agent or computer, age, score, treasury and income, cities,
         military units and the four Library lines, read from the leader records (Atlas players.html#leaders,
         #encoded) and the setup's player slots (#names). Per-run facts (the military unit types, nation
         names, player names) are read once and kept. shared: only what the game shows every player
@@ -2719,6 +2740,10 @@ class PlayOps:
         except Exception:
             slots = None
         try:
+            colours = g.read(live(TEAM_COLORS_VA), 8 * TEAM_COLOR_BYTES)
+        except Exception:
+            colours = None
+        try:
             me = self._seat(g)[1]       # your leader: no row is 'you' when it cannot be read
         except Exception:
             me = None
@@ -2758,8 +2783,20 @@ class PlayOps:
             except MemoryError:
                 pop = pop_cap = None
             nations = cache['nations'] or []
-            # leader record 0 is the game's (and the scripts') player 1: population(1) = its population
-            out.append({'player': who + 1, 'leader': who, 'name': self._player_name(g, ctx, slots, who, cache),
+            row = setup_row(slots, who)
+            team = None
+            if row is not None:
+                t = slots[row * PLAYER_BYTES + PLAYER_TEAM]
+                team = t + 1 if t < TEAMS else 0
+            colour = None
+            if colours:
+                c = who * TEAM_COLOR_BYTES + TEAM_COLOR_IFACE
+                colour = '#%02x%02x%02x' % tuple(colours[c:c + 3])
+            # leader record 0 is the game's (and the scripts') player 1: population(1) = its population. slot: the
+            # player's row in the lobby from 1, which the Players strip follows; team 1-4, 0 no team, None unread
+            out.append({'player': who + 1, 'leader': who, 'slot': row + 1 if row is not None else None,
+                        'team': team, 'colour': colour, 'tribe': tribe if 0 <= tribe < 0x100 else None,
+                        'name': self._player_name(g, ctx, slots, who, cache),
                         'nation': nations[tribe] if 0 <= tribe < len(nations) else None,
                         'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
                         'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
@@ -2798,22 +2835,18 @@ class PlayOps:
         """The name of leader who: the setup slot whose who byte names it (as LeaderData::get_name finds it)."""
         if who in cache['names']:
             return cache['names'][who]
-        if not slots:
+        n = setup_row(slots, who)
+        if n is None:
             return None
         from paths import string_text
         from paths import evaluate
-        for n in range(8):
-            o = n * PLAYER_BYTES
-            flags = struct.unpack_from('<H', slots, o + PLAYER_FLAGS)[0]
-            if flags & 1 and not flags & 0x50 and slots[o + PLAYER_WHO] == who:
-                try:
-                    name = string_text(ctx, evaluate(ctx, GAME_PLAYERS).addr + o + PLAYER_NAME, 60) or None
-                except Exception:
-                    return None
-                if name:
-                    cache['names'][who] = name
-                return name
-        return None
+        try:
+            name = string_text(ctx, evaluate(ctx, GAME_PLAYERS).addr + n * PLAYER_BYTES + PLAYER_NAME, 60) or None
+        except Exception:
+            return None
+        if name:
+            cache['names'][who] = name
+        return name
 
     def _row(self, g, command):
         table = self._keymap(g)

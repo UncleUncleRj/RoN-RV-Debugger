@@ -133,6 +133,47 @@ class PlayersTest(unittest.TestCase):
                 d._me(g)
             self.assertFalse(any(r['you'] for r in d.players(g)))             # unreadable: nobody is you
 
+    def test_slot_team_and_colour_follow_the_setup_rows(self):
+        """The strip's seat is the lobby row, not the colour: row 0 (the agent) plays colour 3 on Team 2, row 1
+        plays colour 0 with no team; each colour comes from the team_colors record of its who byte."""
+        m = match_memory()
+        head = m.read(LEADERS_VA, LEAD_CITIES + 4)
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES, head)
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
+        slots = bytearray(8 * play.PLAYER_BYTES)
+        for n, (who, team) in enumerate(((3, 1), (0, 8))):
+            o = n * play.PLAYER_BYTES
+            struct.pack_into('<H', slots, o + play.PLAYER_FLAGS, 1)
+            slots[o + play.PLAYER_WHO], slots[o + play.PLAYER_TEAM] = who, team
+        slots[2 * play.PLAYER_BYTES + play.PLAYER_WHO] = 0                  # row 2: not live (flags 0)
+        m.put(0x700000, slots)
+        table = bytearray(8 * play.TEAM_COLOR_BYTES)
+        for who, rgb in ((0, (255, 0, 0)), (3, (0, 208, 0))):
+            o = who * play.TEAM_COLOR_BYTES + play.TEAM_COLOR_IFACE
+            table[o:o + 3] = bytes(rgb)
+        m.put(play.TEAM_COLORS_VA, table)
+
+        class At:
+            addr = 0x700000
+        d = Daemon(sym=S, types=P)
+        with mock.patch('paths.read_number', lambda ctx, path: 0), \
+                mock.patch('paths.evaluate', lambda ctx, path: At), \
+                mock.patch('paths.string_text', lambda ctx, addr, n: None), \
+                mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            rows = d.players(FakeGame(m))
+            shared = d.players(FakeGame(m), shared=True)
+        self.assertEqual([(r['player'], r['slot'], r['team'], r['colour'], r['tribe'], r['you']) for r in rows],
+                         [(1, 2, 0, '#ff0000', 2, False), (4, 1, 2, '#00d000', 2, True)])
+        self.assertEqual([(r['slot'], r['team'], r['colour'], r['tribe']) for r in shared if r.get('shared')],
+                         [(2, 0, '#ff0000', 2)])                         # public: slot, team, colour, flag
+
+    def test_unreadable_setup_rows_leave_slot_and_team_unknown(self):
+        d = Daemon(sym=S, types=P)
+        with mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            p = d.players(FakeGame(match_memory()))[0]
+        self.assertEqual((p['slot'], p['team'], p['colour']), (None, None, None))
+
 
 class SoloTest(unittest.TestCase):
     def start(self, args, keep=None):
@@ -231,8 +272,8 @@ class SharedViewTest(unittest.TestCase):
         them = dict(me, player=2, leader=1, name='Spoodermen', nation='Americans', you=False, score=15000)
         rows = play.shared_view([me, them])
         self.assertEqual(rows[0], me)                                   # our own seat: everything
-        self.assertEqual(set(rows[1]), {'player', 'leader', 'name', 'nation', 'human', 'you', 'defeated', 'age',
-                                        'age_index', 'score', 'shared'})
+        self.assertEqual(set(rows[1]), {'player', 'leader', 'slot', 'team', 'colour', 'tribe', 'name', 'nation',
+                                        'human', 'you', 'defeated', 'age', 'age_index', 'score', 'shared'})
         self.assertTrue(rows[1]['shared'])
         self.assertEqual(rows[1]['score'], 15000)
         self.assertNotIn('shared', rows[0])

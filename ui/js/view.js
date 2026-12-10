@@ -1373,12 +1373,31 @@ export function startViewer(host) {
     const li = h('li', 'tile');
     li.dataset.empty = '1';
     const head = h('div', 'tile-head');
+    // the player's colour: a small pennant hanging from the seat's top edge (an SVG, so white and yellow keep an edge)
+    const banner = document.createElementNS(SVGNS, 'svg');
+    banner.setAttribute('class', 'tile-banner');
+    banner.setAttribute('viewBox', '0 0 10 20');
+    banner.setAttribute('aria-hidden', 'true');
+    const cloth = document.createElementNS(SVGNS, 'path');
+    cloth.setAttribute('d', 'M0.5 0 H9.5 V19.5 L5 15 L0.5 19.5 Z');
+    banner.append(cloth);
+    banner.style.display = 'none';
+    const flag = h('img', 'tile-flag');
+    flag.alt = '';
+    flag.width = 22; flag.height = 22;
+    flag.decoding = 'async';
+    flag.hidden = true;
     const seat = h('span', 'tile-seat', String(n + 1));
+    seat.title = 'Lobby slot ' + (n + 1);
     const name = h('span', 'tile-name', 'No player');
     const tag = h('span', 'tile-tag');
     tag.hidden = true;
-    head.append(seat, name, tag);
-    const who = h('p', 'tile-who');
+    head.append(flag, seat, name, tag);
+    li.append(banner);
+    const whoRow = h('p', 'tile-whorow');
+    const who = h('span', 'tile-who');
+    const team = h('span', 'tile-team');
+    whoRow.append(who, team);
     const line = h('p', 'tile-line');
     const age = h('span', 'tile-age');
     const score = h('span', 'tile-score');
@@ -1416,12 +1435,12 @@ export function startViewer(host) {
     }
     foot.append(counts, techs);
     const body = h('div', 'tile-body');
-    body.append(who, line, priv, res, foot);
+    body.append(whoRow, line, priv, res, foot);
     li.append(head, body);
     li.setAttribute('aria-label', 'Seat ' + (n + 1) + ': no player');
     li.title = 'Seat ' + (n + 1) + ': no player';
     el.tiles.append(li);
-    return {n, li, name, tag, who, age, score, priv, resCells, cities, mil, techCells};
+    return {n, li, banner, flag, seat, name, tag, who, team, age, score, priv, resCells, cities, mil, techCells};
   }
   for (let i = 0; i < SLOTS; i++) tiles.push(buildTile(i));
 
@@ -1434,6 +1453,10 @@ export function startViewer(host) {
       setText(t.name, 'No player');
       t.name.title = '';
       t.tag.hidden = true;
+      t.banner.style.display = 'none';
+      setFlag(t, null, '');
+      setText(t.team, '');
+      t.seat.title = 'Lobby slot ' + (t.n + 1);
       t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ': no player');
       t.li.title = 'Seat ' + (t.n + 1) + ': no player';
       return;
@@ -1451,6 +1474,14 @@ export function startViewer(host) {
     const mine = (S.status || {}).player === 'you' ? 'You' : 'Agent';
     setText(t.who, [p.nation, p.you ? mine : p.human ? 'human' : 'computer'].filter(Boolean).join(', ')
       .replace(/^./, (c) => c.toUpperCase()));
+    const team = teamText(p.team);
+    setText(t.team, team);
+    const colour = typeof p.colour === 'string' && /^#[0-9a-f]{6}$/i.test(p.colour) ? p.colour : null;
+    if (colour) t.banner.style.color = colour;
+    t.banner.style.display = colour ? '' : 'none';
+    setFlag(t, flagFor(p), p.nation ? p.nation + ' flag' : '');
+    // the seat is the lobby slot; the game's own number (F1-F8, the scripts' player N) is the colour's
+    t.seat.title = 'Lobby slot ' + (t.n + 1) + (isNum(p.player) ? '; the game\'s player ' + p.player : '');
     setText(t.age, (p.age || '–') + ' Age');
     t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
     setText(t.score, isNum(p.score) ? 'Score ' + num(p.score) : '');
@@ -1475,14 +1506,67 @@ export function startViewer(host) {
       setText(c.val, say);
       c.row.title = say;
     }
-    t.li.setAttribute('aria-label', 'Seat ' + p.player + ', ' + name + ', ' + (p.age || '') + ' Age' +
-      (p.defeated ? ', defeated' : ''));
+    t.li.setAttribute('aria-label', 'Seat ' + (t.n + 1) + ', ' + name + (team ? ', ' + team : '') + ', ' +
+      (p.age || '') + ' Age' + (p.defeated ? ', defeated' : ''));
   }
+  function teamText(team) {
+    return !isNum(team) ? '' : team >= 1 ? 'Team ' + team : 'No team';
+  }
+  function setFlag(t, url, label) {
+    if (!url) {
+      t.flag.hidden = true;
+      if (t.flag.dataset.src) { t.flag.removeAttribute('src'); delete t.flag.dataset.src; }
+      return;
+    }
+    if (t.flag.dataset.src !== url) { t.flag.src = url; t.flag.dataset.src = url; }
+    t.flag.title = label;
+    t.flag.hidden = false;
+  }
+
+  // ---- nation flags: the art the game's mod declares (the engine's /api/flags), asked once per game ---------
+  // A nation's flag is the cell for its index, else the one for its name, so a nation a mod adds brings its own.
+  const FLAGS = {key: null, tribes: {}, names: {}, asking: false};
+  function flagFor(p) {
+    const byTribe = isNum(p.tribe) ? FLAGS.tribes[p.tribe] : null;
+    if (byTribe) return byTribe;
+    const name = String(p.nation || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return (name && FLAGS.names[name]) || null;
+  }
+  function syncFlags(players) {
+    const st = S.status || {};
+    const mods = ((st.mods || {}).plugins || []).map((x) => x.file).join('|');
+    const key = (S.runKey || '') + '#' + mods;
+    if (!players || !players.length || FLAGS.asking || key === FLAGS.key) return;
+    FLAGS.asking = true;
+    request('GET', '/api/flags', undefined, 15000).then((r) => {
+      const d = (r && r.ok && r.data) || {};
+      FLAGS.tribes = d.tribes || {};
+      FLAGS.names = d.names || {};
+      FLAGS.key = key;
+      for (let i = 0; i < SLOTS; i++) {
+        const p = S.roster[i];
+        if (p) setFlag(tiles[i], flagFor(p), p.nation ? p.nation + ' flag' : '');
+      }
+    }).catch(() => { /* no flags this time: the next status asks again */ }).finally(() => { FLAGS.asking = false; });
+  }
+
+  // Each player sits in their lobby slot (the setup row the engine reads), as in the game's own setup screen; a
+  // player whose slot could not be read takes their player number's seat when it is free, else the first free one.
   function renderRoster(players, g) {
     const bySlot = new Array(SLOTS).fill(null);
+    const rest = [];
     for (const p of players || []) {
-      if (p && isNum(p.player) && p.player >= 1 && p.player <= SLOTS) bySlot[p.player - 1] = p;
+      if (!p) continue;
+      if (isNum(p.slot) && p.slot >= 1 && p.slot <= SLOTS && !bySlot[p.slot - 1]) bySlot[p.slot - 1] = p;
+      else rest.push(p);
     }
+    for (const p of rest) {
+      const own = isNum(p.player) && p.player >= 1 && p.player <= SLOTS && !bySlot[p.player - 1] ? p.player - 1 : -1;
+      const i = own >= 0 ? own : bySlot.indexOf(null);
+      if (i >= 0) bySlot[i] = p;
+    }
+    S.roster = bySlot;
+    syncFlags(players);
     for (let i = 0; i < SLOTS; i++) fillTile(tiles[i], bySlot[i]);
     const n = (players || []).length;
     const shared = (players || []).some((p) => p && p.shared);
