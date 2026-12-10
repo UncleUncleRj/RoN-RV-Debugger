@@ -109,5 +109,84 @@ class ForcesTest(unittest.TestCase):
         self.assertEqual(len(board.clusters(us, 2.0)), 4)
 
 
+
+def force(name, units, order=None, group=True):
+    return {'name': name, 'units': units, 'centre': board.centre(units), 'order': order, 'group': group}
+
+
+class RenderTest(unittest.TestCase):
+    def setUp(self):
+        self.army = [o(ME, i, 110, 98) for i in range(1, 4)]
+        self.fs = [force('attack-blue', self.army, {'verb': 'attack', 'x': 104, 'y': 100})]
+        self.objs = self.army + [dict(tower(), seen=True), dict(o(FOE, 2000, 100, 100, name='Small City', reach=10.0,
+                                                                  city=True), seen=True)]
+
+    def render(self, **kw):
+        args = dict(objs=self.objs, me=ME, enemies={FOE}, forces=self.fs, bounds=(200, 200), t=100.0)
+        args.update(kw)
+        return board.render(**args)
+
+    def test_whole_map_scales_to_48_columns(self):
+        r = self.render()
+        self.assertTrue(r['map'])
+        self.assertTrue(all(len(row) <= 2 + 48 for row in r['map']), max(len(x) for x in r['map']))
+        self.assertIn('1 char = 5x5 tiles', r['lines'][0])
+
+    def test_around_is_one_tile_per_char(self):
+        r = self.render(around=(105, 94), radius=12, label='@attack-blue')
+        self.assertEqual(len(r['map']), 25)
+        self.assertTrue(all(len(row) == 2 + 25 for row in r['map']))
+        self.assertTrue(r['lines'][0].startswith('board around @attack-blue (105,94), 1 char = 1 tile'), r['lines'][0])
+
+    def test_cell_priority(self):
+        r = self.render(around=(105, 98), radius=12)
+        row = r['map'][98 - 86]
+        self.assertEqual(row[2 + 110 - 93], '1')             # the force stands inside the reach: its number wins
+        self.assertEqual(row[2 + 101 - 93], 'T')
+        self.assertEqual(r['map'][100 - 86][2 + 100 - 93], 'X')
+
+    def test_reach_is_shaded(self):
+        r = self.render(around=(105, 98), radius=12)
+        self.assertEqual(r['map'][98 - 86][2 + 106 - 93], ':')   # 5 tiles from the tower: inside its reach
+        self.assertEqual(r['map'][86 - 86][2 + 117 - 93], '.')   # far from both
+
+    def test_unexplored_is_blank_only_with_fog(self):
+        r = self.render(around=(105, 98), radius=12, explored=lambda x, y: x < 100)
+        self.assertEqual(r['map'][0][2], '.')
+        self.assertEqual(r['map'][0][-1], ' ')
+        self.assertIn('blank: unexplored', r['lines'][1])
+        r = self.render(around=(105, 98), radius=12)
+        self.assertNotIn(' ', r['map'][0][2:])
+
+    def test_key_names_distances(self):
+        text = '\n'.join(self.render()['key'])
+        self.assertIn('T Tower 2:2010 (101,98) reach 10+, 9 tiles from @attack-blue', text)
+        self.assertIn('1 @attack-blue: 3 (3 Hoplite) around (110,98), last order attack to (104,100)', text)
+
+    def test_key_marks_engine_knowledge(self):
+        objs = self.army + [dict(tower(), seen=False)]
+        text = '\n'.join(self.render(objs=objs)['key'])
+        self.assertIn('[engine] T Tower 2:2010', text)
+
+    def test_key_marks_memory(self):
+        objs = self.army + [dict(tower(), seen=False, last_seen=54.0)]
+        text = '\n'.join(self.render(objs=objs)['key'])
+        self.assertIn('last seen 0:54', text)
+        self.assertNotIn('[engine]', text)
+
+    def test_key_is_capped_at_25(self):
+        objs = self.army + [dict(o(FOE, 2100 + i, 3 * i, 3 * i, name='Tower', reach=8.0), seen=True) for i in range(40)]
+        r = self.render(objs=objs)
+        self.assertLessEqual(len(r['key']), 25)
+        self.assertIn('more', r['key'][-1])
+
+    def test_changes_line(self):
+        first = self.render(objs=self.army)
+        r = self.render(t=154.0, prev=first['state'])
+        self.assertIn('changes since 0:54 ago: spotted Tower 2:2010', r['lines'][-1])
+        r2 = self.render(t=160.0, prev=r['state'])
+        self.assertIn('changes since 0:06 ago: none', r2['lines'][-1])
+
+
 if __name__ == '__main__':
     unittest.main()
