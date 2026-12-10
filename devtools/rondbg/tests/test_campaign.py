@@ -213,8 +213,9 @@ class LinesTest(unittest.TestCase):
     def test_turn_and_armies(self):
         text = '\n'.join(view_lines(make_view()))
         self.assertIn('round 2, Classical Age: your turn', text)
-        self.assertIn('army 0 on Texas: ready; next to Ohio (yours), Sonora (Aztecs; 1 of your armies next to it, '
-                      '1 of theirs on or next to it), Cuba (barbarians; 1 of your armies next to it)', text)
+        self.assertIn('army 0 on Texas: ready; next to Ohio (yours), Sonora (Aztecs, strength 1; 1 of your armies '
+                      'next to it, 1 of theirs on or next to it), Cuba (barbarians, strength 1; 1 of your armies next '
+                      'to it)', text)
         self.assertIn('army 1 on Ohio: may not move this turn', text)
         self.assertIn('0 Build Wonder (strategic: campaign card 0 TERRITORY)', text)
         self.assertIn('Aztecs (war): 2 territories, tribute 150, 2 armies', text)
@@ -223,12 +224,52 @@ class LinesTest(unittest.TestCase):
         v = make_view()
         v['nodes'][2]['depot'] = True
         text = '\n'.join(view_lines(v))
-        self.assertIn('next to Ohio (yours), Sonora (Aztecs, supply depot; 1 of your armies next to it, 1 of theirs '
-                      'on or next to it), Cuba (barbarians; 1 of your armies next to it)', text)
+        self.assertIn('next to Ohio (yours), Sonora (Aztecs, strength 1; gains: supply depot; 1 of your armies next '
+                      'to it, 1 of theirs on or next to it), Cuba (barbarians, strength 1; 1 of your armies next to '
+                      'it)', text)
+
+    def test_enemy_neighbours_show_everything_their_capture_gains(self):
+        v = make_view()
+        v['nodes'][2].update(rare=7, rare_name='Oil', rare_avail=True, card='Elephants', wonder=40,
+                             wonder_name='Colossus', wonder_avail=True, tribute=50, depot=True, nukes=2)
+        text = '\n'.join(view_lines(v))
+        self.assertIn('Sonora (Aztecs, strength 1; gains: rare resource Oil, bonus card Elephants, wonder Colossus, '
+                      'tribute 50, supply depot, 2 nuclear missiles; 1 of your armies next to it, 1 of theirs on or '
+                      'next to it)', text)
+
+    def test_a_capital_whose_capture_eliminates_its_nation_says_so(self):
+        v = make_view()
+        v['nodes'][4].update(eliminates=True, nukes=1)
+        self.assertIn('Quebec (French, strength 1, capital; gains: 1 nuclear missile; capturing it eliminates the '
+                      'French; 1 of your armies next to it)', '\n'.join(view_lines(v)))
+
+    def test_rewards_of_a_later_age_are_marked(self):
+        v = make_view()
+        v['nodes'][2].update(rare=7, rare_name='Oil', rare_avail=False, wonder=40, wonder_name='Colossus',
+                             wonder_avail=False)
+        self.assertIn('Sonora (Aztecs, strength 1; gains: rare resource Oil (a later age), wonder Colossus (a later '
+                      'age); 1 of your', '\n'.join(view_lines(v)))
+
+    def test_matrix_vision_off_hides_what_the_territory_box_hides(self):
+        v = make_view(hide_depots=True)
+        v['nodes'][2].update(rare=7, rare_name='Oil', rare_avail=False, wonder=40, wonder_name='Colossus',
+                             wonder_avail=False, card='Elephants', depot=True)
+        text = '\n'.join(view_lines(filtered_view(v), filtered=True))
+        self.assertIn('Sonora (Aztecs, strength 1; gains: bonus card Elephants; 1 of your armies next to it)', text)
+        self.assertIn('Sonora (Aztecs, strength 1; gains: rare resource Oil (a later age), bonus card Elephants, '
+                      'wonder Colossus (a later age), supply depot; 1 of your', '\n'.join(view_lines(v)))
+
+    def test_the_map_lists_what_each_territory_holds(self):
+        v = make_view()
+        v['nodes'][2].update(rare=7, rare_name='Oil', rare_avail=True, tribute=50, depot=True)
+        v['nodes'][4]['eliminates'] = True
+        text = '\n'.join(campaign.map_lines(v))
+        self.assertIn('2 Sonora: Aztecs, L1 supply depot army; holds: rare resource Oil, tribute 50', text)
+        self.assertIn('4 Quebec: French, L1 capital; capturing it eliminates the French', text)
 
     def test_who_would_join_counts_only_seen_armies_with_matrix_vision_off(self):
         text = '\n'.join(view_lines(filtered_view(make_view()), filtered=True))
-        self.assertIn('Sonora (Aztecs; 1 of your armies next to it)', text)  # the Aztec army there is not shown
+        self.assertIn('Sonora (Aztecs, strength 1; 1 of your armies next to it)', text)  # their army is not shown
 
     def test_your_depots_are_marked(self):
         v = make_view()
@@ -264,6 +305,87 @@ class LinesTest(unittest.TestCase):
         lines, ok = campaign.result_lines('move', 'x', {'piece': 0, 'code': -1}, v)
         self.assertFalse(ok)
         self.assertIn('adjacent territory', lines[-1])
+
+
+class FakeMemory:
+    """A game whose memory is a few written values; everything else reads as zero."""
+    def __init__(self):
+        self.mem, self.syms, self.texts = {}, {}, {}
+
+    def put(self, addr, fmt, *vals):
+        for k, byte in enumerate(struct.pack(fmt, *vals)):
+            self.mem[addr + k] = byte
+
+    def read(self, addr, n):
+        return bytes(self.mem.get(a, 0) for a in range(addr, addr + n))
+
+    def ctx(self):
+        return types.SimpleNamespace(base=campaign.IMAGE_BASE)
+
+    @property
+    def sym(self):
+        return types.SimpleNamespace(addr=lambda name: self.syms[name])
+
+
+class ReadViewTest(unittest.TestCase):
+    def test_a_territory_reads_what_the_territory_box_shows(self):
+        g = FakeMemory()
+        cg, win, leaders, nodes, cards, types_l, goods_l = 0x100000, 0x200000, 0x300000, 0x310000, 0x320000, \
+            0x330000, 0x340000
+        for k, name in enumerate((campaign.CG_REF, campaign.CONSTANTS_REF, campaign.WINDOW_MODAL, campaign.TYPES,
+                                  campaign.GOODTYPES)):
+            g.syms[name] = 0x10000 + 0x100 * k
+        g.put(g.syms[campaign.CG_REF], '<I', cg)
+        g.put(g.syms[campaign.TYPES] + 0x14, '<I', types_l)
+        g.put(g.syms[campaign.GOODTYPES] + 0x10, '<I', goods_l)
+        g.put(cg + campaign.G_WIN, '<I', win)
+        g.put(cg + campaign.G_COUNTRIES, '<I', 1)
+        g.put(cg + campaign.G_LEADER_N, '<i', 2)
+        g.put(cg + campaign.G_LEADERS, '<I', leaders)
+        g.put(cg + campaign.G_NODE_N, '<i', 1)
+        g.put(cg + campaign.G_NODES, '<I', nodes)
+        g.put(cg + campaign.G_CARD_TYPES, '<I', cards)
+        g.put(cg + 0x2C, '<i', 3)
+        g.put(cg + 0x11C, '<i', 1)
+        g.put(leaders + campaign.L_BYTES + campaign.L_TRIBE, '<i', 0)
+        g.put(leaders + campaign.L_BYTES + campaign.L_VASSAL, '<i', -1)
+        g.put(leaders + campaign.L_BYTES + 0x33C, '<i', 1)        # leader 1's base_armies above 0: the box says
+                                                                  # conquering its capital eliminates it
+        g.put(leaders + campaign.L_VASSAL, '<i', -1)
+        g.put(nodes + 0x0, '<i', 1)
+        g.put(nodes + 0x4, '<i', 2)
+        g.put(nodes + 0x30, '<i', 2 | 4)
+        g.put(nodes + 0x20, '<i', 5)
+        g.put(nodes + 0x14, '<i', 7)
+        g.put(nodes + 0x2C, '<i', 40)
+        g.put(nodes + 0x38, '<i', 1)
+        g.put(nodes + 0x5C, '<i', 4)
+        g.put(nodes + 0x64, '<i', 5)
+        g.put(nodes + 0xA8, '<i', 0)
+        g.put(types_l + 4 * 5, '<I', 0x350000)                    # Oil: no age tech
+        g.put(0x350000 + 0x30, '<i', -1)
+        g.put(types_l + 4 * 7, '<I', 0x360000)                    # Colossus: the age tech of age 5, past age 3
+        g.put(0x360000 + 0x30, '<i', 0x220 + 5)
+        g.put(goods_l + 4 * 5, '<I', 0x370000)
+        g.texts = {nodes + 0x68: 'Sonora', 0x370000 + 0x74: 'Oil',
+                   0x360000 + 0x74: 'Colossus',
+                   cards + 4 * 0x58 + 0x14: 'Production'}
+
+        def text(ctx, addr, limit=200):
+            if addr not in g.texts:
+                raise ValueError('no string at 0x%X' % addr)
+            return g.texts[addr]
+        with mock.patch('paths.string_text', text), mock.patch('paths.read_number', return_value=3), \
+                mock.patch('ctw.nation_names', return_value=['Aztecs', 'Americans']):
+            v = campaign.read_view(g)
+        n = v['nodes'][0]
+        self.assertEqual((n['rare_name'], n['rare_avail'], n['wonder_name'], n['wonder_avail']),
+                         ('Oil', True, 'Colossus', False))
+        self.assertEqual((n['card'], n['tribute'], n['nukes'], n['depot'], n['eliminates']),
+                         ('Production (Oil)', 40, 1, True, True))
+        self.assertTrue(v['hide_depots'])
+        self.assertEqual(campaign.rewards(filtered_view(v)['nodes'][0]),
+                         ['rare resource Oil', 'bonus card Production (Oil)', 'tribute 40', '1 nuclear missile'])
 
 
 class MapUpTest(unittest.TestCase):

@@ -17,6 +17,7 @@ from common import IMAGE_BASE
 CG_REF = '?conquest_game@GameAccess@@2AAVConquestGame@@A'           # 0x00C0617C
 CONSTANTS_REF = '?constants@GameAccess@@2AAVConstants@@A'           # 0x00C061F0
 TYPES = '?types@@3VTypes@@A'                                         # 0x00E85DC8: +0x14 the TypeData* list
+GOODTYPES = '?goodtypes@@3V?$PtrArray@VGoodType@@@@A'                # 0x00C096E4: +0x10 the GoodType* list
 WINDOW_MODAL = '?modal@Window@@2PAV1@A'                              # 0x00E334D8
 MODAL_STACK = '?modal_stack@Window@@2PAPAV1@A'                       # 0x00E3339C: Window*[4], pushed by set_modal
 MODAL_COUNT = '?modal_count@Window@@2HA'                             # 0x00E33504
@@ -70,6 +71,15 @@ CARD_DATA_BYTES, CARD_NAME, CARD_STRATEGIC, CARD_TACTICAL = 0x58, 0x14, 0x3C, 0x
 # (ConquestLeader::can_buy_bonus_card 0x007A1740); the build cost +0xA20 + +0xA24 x level (can_buy_infra 0x007A1770)
 C_BUILD, C_BUILD_STEP, C_CARD, C_CARD_STEP, C_CARD_MAX = 0xA20, 0xA24, 0xA28, 0xA2C, 0xA30
 TYPE_SHOWN = 0x74                      # TypeData::display_name (ConquestWonderWin::on_redraw: [types+0x14][t] + 0x74)
+# what the territory box (ConquestIFace::draw_nation_text 0x00767240) shows of a territory: rare_resource +0x20, the
+# bonus_card's type +0x5C and argument +0x64 (ConquestBonusCard +0x4, +0xC), wonder +0x14, tribute +0x2C, the supply
+# depot flag unless ConquestGame::hide_supply_depots +0x11C, nukes +0x38, and "Conquer to eliminate" for another
+# nation's capital while its leader's base_armies +0x33C is above 0. A rare resource or wonder shows only when
+# ConquestGame::type_avail 0x00791EF0 passes: the type's age tech +0x30 is -1 or cur_age +0x2C > it - 0x220.
+N_RARE, N_TRIBUTE, N_NUKES, N_CARD_TYPE, N_CARD_ARG = 0x20, 0x2C, 0x38, 0x5C, 0x64
+G_CUR_AGE, G_HIDE_DEPOTS, G_TRIBES, TRIBE_BYTES, TRIBE_NAME = 0x2C, 0x11C, 0x770, 0x5F0, 0x18
+L_BASE_ARMIES, TYPE_AGE_TECH, AGE_TECH_BASE = 0x33C, 0x30, 0x220
+CARD_PRODUCTION, CARD_RACIAL, CARD_RESOURCE = 4, 0, 14  # get_name 0x00788D20 adds a good, a nation, a number
 STANCES = ('war', 'peace', 'ally', 'vassal')
 
 # ConquestBonusCardType (rise.pdb), for a card whose game name needs substitutions
@@ -212,6 +222,60 @@ def read_view(g, neighbors='armies'):
     node_n = _i(head, G_NODE_N)
     node_p = _u(head, G_NODES)
     nodes = []
+    cards_p = _u(head, G_CARD_TYPES)
+    cur_age = _i(head, G_CUR_AGE)
+
+    def list_at(name, off):
+        try:
+            return struct.unpack('<I', g.read(live(name) + off, 4))[0]
+        except Exception:
+            return 0
+    types_p, goods_p = list_at(TYPES, 0x14), list_at(GOODTYPES, 0x10)
+
+    def type_ptr(list_p, t):
+        try:
+            return struct.unpack('<I', g.read(list_p + 4 * t, 4))[0] if list_p and 0 <= t < 4096 else 0
+        except Exception:
+            return 0
+
+    def shown(list_p, t):
+        tp = type_ptr(list_p, t)
+        try:
+            return string_text(ctx, tp + TYPE_SHOWN, 40) if tp else None
+        except Exception:
+            return None
+
+    def available(t):
+        """ConquestGame::type_avail: the type's age tech is -1 or the campaign is past it."""
+        tp = type_ptr(types_p, t)
+        if not tp:
+            return True
+        try:
+            req = struct.unpack('<i', g.read(tp + TYPE_AGE_TECH, 4))[0]
+        except Exception:
+            return True
+        return req == -1 or cur_age > req - AGE_TECH_BASE
+
+    def card_text(t, arg):
+        """The territory's bonus card as the box names it (ConquestBonusCard::get_name)."""
+        try:
+            game_name = string_text(ctx, cards_p + t * CARD_DATA_BYTES + CARD_NAME, 40) if cards_p and t < 64 else None
+        except Exception:
+            game_name = None
+        detail = None
+        if t == CARD_PRODUCTION:
+            detail = shown(goods_p, arg)
+        elif t == CARD_RESOURCE:
+            detail = str(arg)
+        elif t == CARD_RACIAL:
+            tribes = _u(head, G_TRIBES)
+            try:
+                detail = string_text(ctx, tribes + arg * TRIBE_BYTES + TRIBE_NAME, 40) if tribes and 0 <= arg < 64 \
+                    else None
+            except Exception:
+                detail = None
+        name = card_name(t, game_name)
+        return '%s (%s)' % (name, detail) if detail else name
     raw_n = g.read(node_p, node_n * N_BYTES) if node_p and 0 < node_n <= 512 else b''
     for i in range(len(raw_n) // N_BYTES):
         o = i * N_BYTES
@@ -223,11 +287,21 @@ def read_view(g, neighbors='armies'):
             name = string_text(ctx, node_p + o + N_NAME, 40)
         except Exception:
             name = None
+        flags, rare, wonder = _i(raw_n, o + N_FLAGS), _i(raw_n, o + N_RARE), _i(raw_n, o + N_WONDER)
+        card = _i(raw_n, o + N_CARD_TYPE)
         nodes.append({'node': i, 'name': name or '#%d' % i, 'owner': owner, 'over': over,
-                      'level': _i(raw_n, o + N_LEVEL), 'wonder': _i(raw_n, o + N_WONDER),
-                      'capital': bool(_i(raw_n, o + N_FLAGS) & 2), 'depot': bool(_i(raw_n, o + N_FLAGS) & 4),
+                      'level': _i(raw_n, o + N_LEVEL), 'wonder': wonder,
+                      'capital': bool(flags & 2), 'depot': bool(flags & 4),
                       'target': _i(raw_n, o + N_TARGET) != 0,
-                      'army': None})
+                      'army': None,
+                      'rare': rare, 'rare_name': shown(goods_p, rare) if rare >= 0 else None,
+                      'rare_avail': available(rare) if rare >= 0 else True,
+                      'wonder_name': shown(types_p, wonder) if wonder >= 0 else None,
+                      'wonder_avail': available(wonder) if wonder >= 0 else True,
+                      'card': card_text(card, _i(raw_n, o + N_CARD_ARG)) if card >= 0 else None,
+                      'tribute': _i(raw_n, o + N_TRIBUTE), 'nukes': _i(raw_n, o + N_NUKES),
+                      'eliminates': bool(flags & 2) and 0 <= owner < len(leaders) and owner != me
+                      and _i(raw_l, owner * L_BYTES + L_BASE_ARMIES) > 0})
     # armies, every nation's (ConquestPieces lists per tribe index, which is the leader index)
     armies, others = [], []
     for t in range(len(leaders)):
@@ -273,7 +347,6 @@ def read_view(g, neighbors='armies'):
                 links.append((frm, to))
     # the hand
     hand = []
-    cards_p = _u(head, G_CARD_TYPES)
     if 0 <= me < len(leaders):
         mine = raw_l[me * L_BYTES:(me + 1) * L_BYTES]
         hn, hp = _i(mine, L_HAND_N), _u(mine, L_HAND)
@@ -312,7 +385,7 @@ def read_view(g, neighbors='armies'):
             'game_end': _i(head, G_GAME_END) != 0, 'attacking_piece': _i(head, G_ATTACK_PIECE),
             'no_negotiation': struct.unpack('<H', g.read(cg + G_NO_NEGOTIATION + 8, 2))[0] != 0,
             'leaders': leaders, 'nodes': nodes, 'armies': armies, 'others': others, 'near': near, 'links': links,
-            'hand': hand, 'prices': prices, 'choices': None}
+            'hand': hand, 'prices': prices, 'choices': None, 'hide_depots': _i(head, G_HIDE_DEPOTS) != 0}
     view['phase'] = phase(view)
     if window:
         view['choices'] = _choices(g, ctx, view, window)
@@ -662,17 +735,48 @@ def support(v, t):
     return mine, theirs
 
 
+def rewards(node, depot=True):
+    """What a territory holds, in the territory box's order: ['rare resource Oil', 'bonus card Elephants',
+    'wonder Colossus', 'tribute 50', 'supply depot', '2 nuclear missiles']. A rare resource or wonder of a later age
+    says so (the box leaves it out until then)."""
+    later = ' (a later age)'
+    out = []
+    if node.get('rare', -1) >= 0:
+        out.append('rare resource %s%s' % (node.get('rare_name') or 'type %d' % node['rare'],
+                                           '' if node.get('rare_avail', True) else later))
+    if node.get('card'):
+        out.append('bonus card ' + node['card'])
+    if node.get('wonder', -1) >= 0 and (node.get('wonder_name') or 'wonder_avail' in node):
+        out.append('wonder %s%s' % (node.get('wonder_name') or 'type %d' % node['wonder'],
+                                    '' if node.get('wonder_avail', True) else later))
+    if node.get('tribute', 0) > 0:
+        out.append('tribute %d' % node['tribute'])
+    if depot and node.get('depot'):
+        out.append('supply depot')
+    if node.get('nukes', 0) > 0:
+        out.append('%d nuclear missile%s' % (node['nukes'], '' if node['nukes'] == 1 else 's'))
+    return out
+
+
 def neighbour_text(v, n):
-    """'Sonora (Aztecs, supply depot; 2 of your armies next to it, 1 of theirs on or next to it)'."""
+    """'Sonora (Aztecs, strength 1; gains: tribute 50, supply depot; 2 of your armies next to it, 1 of theirs on or
+    next to it)': what capturing it gains (the territory box's lines) and the armies that would join the battle."""
     node = v['nodes'][n]
-    depot = ', supply depot' if node.get('depot') else ''
     if node['over'] == v['me']:
-        return '%s (yours%s)' % (node_name(v, n), depot)
+        return '%s (yours%s)' % (node_name(v, n), ', supply depot' if node.get('depot') else '')
+    parts = []
+    gains = rewards(node)
+    if gains:
+        parts.append('gains: ' + ', '.join(gains))
+    if node.get('eliminates'):
+        parts.append('capturing it eliminates the %s' % nation_of(v, node['owner']))
     mine, theirs = support(v, n)
-    parts = (['%d of your armies next to it' % mine] if mine else []) + \
+    fight = (['%d of your armies next to it' % mine] if mine else []) + \
         (['%d of theirs on or next to it' % theirs] if theirs else [])
-    return '%s (%s%s%s)' % (node_name(v, n), nation_of(v, node['over']), depot,
-                            '; ' + ', '.join(parts) if parts else '')
+    if fight:
+        parts.append(', '.join(fight))
+    return '%s (%s, strength %d%s%s)' % (node_name(v, n), nation_of(v, node['over']), node['level'],
+                                        ', capital' if node['capital'] else '', ''.join('; ' + p for p in parts))
 
 
 def view_lines(v, filtered=False, everything=False):
@@ -723,10 +827,12 @@ def map_lines(v, filtered=False, max_=200):
     seen_armies = {a['node'] for a in v['armies']} | {a['node'] for a in v['others'] if a['visible'] or not filtered}
     for n in v['nodes'][:max_]:
         owner = 'yours' if n['over'] == v['me'] else nation_of(v, n['over'])
-        lines.append('  %d %s: %s, L%d%s%s%s%s%s' % (
+        lines.append('  %d %s: %s, L%d%s%s%s%s%s%s%s' % (
             n['node'], n['name'], owner, n['level'], ' capital' if n['capital'] else '',
             ' wonder' if n['wonder'] >= 0 else '', ' supply depot' if n.get('depot') else '',
             ' army' if n['node'] in seen_armies else '',
+            '; holds: ' + ', '.join(rewards(n, depot=False)) if rewards(n, depot=False) else '',
+            '; capturing it eliminates the %s' % nation_of(v, n['owner']) if n.get('eliminates') else '',
             '; next to ' + ', '.join(str(k) for k in v['near'].get(n['node'], [])) if v['near'].get(n['node']) else ''))
     if len(v['nodes']) > max_:
         lines.append('  ... %d more (--max)' % (len(v['nodes']) - max_))
@@ -735,11 +841,16 @@ def map_lines(v, filtered=False, max_=200):
 
 def filtered_view(v):
     """The view as the player may know it with Matrix Vision off: the other nations' tribute and the armies the
-    map does not show (ConquestPiece::visible clear) are dropped; ownership, levels and stances stay (the map shows
-    them)."""
+    map does not show (ConquestPiece::visible clear) are dropped, and so is what the territory box leaves out (supply
+    depots while the campaign hides them, a rare resource or wonder of a later age); ownership, levels, stances and
+    the rest of the box stay (the map shows them)."""
     if not v:
         return v
     out = dict(v)
+    hide = v.get('hide_depots')
+    out['nodes'] = [dict(n, depot=bool(n.get('depot')) and not hide,
+                         rare=n.get('rare', -1) if n.get('rare_avail', True) else -1,
+                         wonder=n['wonder'] if n.get('wonder_avail', True) else -1) for n in v['nodes']]
     out['leaders'] = [ld if ld['leader'] == v['me'] else dict(ld, tribute=None) for ld in v['leaders']]
     out['others'] = [a for a in v['others'] if a['visible']]
     return out
