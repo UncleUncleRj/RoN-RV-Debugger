@@ -317,7 +317,8 @@ class Recorder:
                  on_severe: Callable[[incident.Incident], None] | None = None,
                  post_line: Callable[[str], None] | None = None, match_text: Callable[[], str] | None = None,
                  installed_text: Callable[[], str] | None = None, game_log: Path | None = None,
-                 free_bytes: Callable[[Path], int] | None = None, book: incident.Book | None = None):
+                 free_bytes: Callable[[Path], int] | None = None, book: incident.Book | None = None,
+                 plugin_line: Callable[[str, str, int | None], None] | None = None):
         if player not in ('agent', 'you'):
             raise ValueError("player must be 'agent' or 'you'")
         self.player = player                # who plays the session's game
@@ -332,6 +333,9 @@ class Recorder:
         # severe problems: the daemon's dump and agent message, the game's message log line (Task 9), the incident's
         # match.txt and installed.txt (the daemon's readers), the game's gamelog.txt (AllowLogs is on for every start)
         self.on_severe, self.post_line = on_severe, post_line
+        # every whole line a plugin log gains: (log name, line, frame); the daemon reads RON Revived's ally requests
+        # from it (allyask.py). Called under the lock, on the tick's thread: no game calls, nothing slow.
+        self.plugin_line = plugin_line
         self.match_text, self.installed_text = match_text, installed_text
         self.game_log = Path(game_log) if game_log else None
         # the session's Book: the daemon's when it opened one before this Recorder (a crash while loading: adopt_early)
@@ -775,6 +779,11 @@ class Recorder:
             t['partial'] = parts.pop()
             for raw in parts:
                 line = raw.decode('utf-8', 'replace').strip()
+                if line and self.plugin_line is not None:
+                    try:
+                        self.plugin_line(name, line, self.frame)
+                    except Exception:           # the reader's trouble never stops the tail
+                        pass
                 if line and PLUGIN_TRIGGER.search(line):
                     text = '%s: %s' % (name, one_line(line))
                     with self.lock:
