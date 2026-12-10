@@ -159,7 +159,9 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - at least one defensive Tower in every city
 - ! never send Scouts with an attack (`army` with no ids takes ALL military, Scouts included -> pass ids); the Senator IS a general: keep it with the attack group for its bonuses
 - ! send Supply Wagons and cavalry or vehicles with the army: in enemy land attrition wipes out an unsupplied army (20 units moved ~70 tiles were all hurt before any fight) -> strike only when close, or bring wagons
-- fight target priority: generals and heroes first, then Supply Wagons, then artillery (`order attack --target PLAYER:ID`)
+- targets in every fight: their generals (and heroes) and Supply Wagons first (`order attack --ids ... --target PLAYER:ID`)
+- then, when attacking: their remaining soldiers, cavalry and tanks; when defending against an attack (to save a city): their artillery first, then the rest
+- invading a city, or on a CtW map with no player city, against little resistance -> kill the farms and Citizens you find along the way first
 - ! defending a city: fight until every last man dies, never retreat from it
 - garrison civilians (Citizens, Scholars) in the city or a tower while that city is under attack
 - with abundant resources build a wonder: one you can finish before the other civs and that helps you. ! Before starting one, check the GAME NOTICE "started a wonder" lines and pick one no rival has begun (the Pyramids were abandoned after the Greeks started them)
