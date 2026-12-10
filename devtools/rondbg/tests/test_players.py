@@ -149,10 +149,12 @@ class PlayersTest(unittest.TestCase):
         slots[2 * play.PLAYER_BYTES + play.PLAYER_WHO] = 0                  # row 2: not live (flags 0)
         m.put(0x700000, slots)
         table = bytearray(8 * play.TEAM_COLOR_BYTES)
-        for who, rgb in ((0, (255, 0, 0)), (3, (0, 208, 0))):
+        for who, rgb in ((0, (255, 0, 0)), (3, (0, 208, 0)), (6, (255, 255, 255))):
             o = who * play.TEAM_COLOR_BYTES + play.TEAM_COLOR_IFACE
             table[o:o + 3] = bytes(rgb)
         m.put(play.TEAM_COLORS_VA, table)
+        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + play.LEAD_TEAM_COLOR, bytes([3]))   # leader 3 wears colour 3
+        # leader 0's team_color byte is unreadable here: its colour falls back to its who, record 0
 
         class At:
             addr = 0x700000
@@ -167,6 +169,13 @@ class PlayersTest(unittest.TestCase):
                          [(1, 2, 0, '#ff0000', 2, False), (4, 1, 2, '#00d000', 2, True)])
         self.assertEqual([(r['slot'], r['team'], r['colour'], r['tribe']) for r in shared if r.get('shared')],
                          [(2, 0, '#ff0000', 2)])                         # public: slot, team, colour, flag
+        # a scenario's own colour: LeaderData::team_color 6 wins over the who byte
+        m.regions.insert(0, (LEADERS_VA + 3 * play.LEADER_BYTES + play.LEAD_TEAM_COLOR, bytes([6])))
+        with mock.patch('paths.read_number', lambda ctx, path: 0), \
+                mock.patch('paths.evaluate', lambda ctx, path: At), \
+                mock.patch('paths.string_text', lambda ctx, addr, n: None), \
+                mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            self.assertEqual([r['colour'] for r in Daemon(sym=S, types=P).players(FakeGame(m))], ['#ff0000', '#ffffff'])
 
     def test_unreadable_setup_rows_leave_slot_and_team_unknown(self):
         d = Daemon(sym=S, types=P)

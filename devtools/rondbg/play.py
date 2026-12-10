@@ -52,10 +52,12 @@ def cap_line(pop, cap, game_max=None):
 UNITTYPES_REF, MIL_FIRST, MIL_TYPES, CAT_CIVIL = 0x00C061FC, 50, 0x160, 5
 GAME_PLAYERS, PLAYER_BYTES, PLAYER_FLAGS, PLAYER_WHO, PLAYER_NAME = 'game.info.player', 0x8C, 0x30, 0x33, 0x40
 PLAYER_TEAM, TEAMS = 0x34, 4        # Player::team: TeamIndex TEAM_1..TEAM_4 = 0..3, NO_TEAM 8 (Atlas diplomacy.html#teams)
-# team_colors (TeamColors, 0x00E39CE0): TeamColor records of 0x64 bytes, record n for colour n (Player::who); the
-# setup screen draws a row's colour swatch from record [who] with TeamColor::get_iface (0x005C545C), whose plain
-# value is the Color iface (+0x40: red, green, blue bytes). TeamColors::init fills it, alternatecolors.xml included.
-TEAM_COLORS_VA, TEAM_COLOR_BYTES, TEAM_COLOR_IFACE = 0x00E39CE0, 0x64, 0x40
+# team_colors (TeamColors, 0x00E39CE0): TeamColor records of 0x64 bytes, one per colour (Atlas rendering.html); a
+# leader's colour is LeaderData::team_color (+0x6928), which Setup::build_game sets to the leader index, Player::who
+# (Leader::init(who, tribe, who) at 0x005ACEF7), and a scenario may set otherwise. The setup screen draws a row's
+# swatch from record [who] with TeamColor::get_iface (0x005C545C), whose plain value is the Color iface (+0x40:
+# red, green, blue bytes). TeamColors::init fills the table, alternatecolors.xml included.
+TEAM_COLORS_VA, TEAM_COLOR_BYTES, TEAM_COLOR_IFACE, LEAD_TEAM_COLOR = 0x00E39CE0, 0x64, 0x40, 0x6928
 KEY_MAP_REF, KEYMAP_STRINGS, KEYMAP_ROWS, KEYMAP_ENTRY = 0x00C06228, 0x00C899D8, 461, 0x50
 READONLY_PREFIXES = ('get_', 'is_', 'num_', 'find_', 'has_', 'can_', 'count', 'population', 'score',
                      'resource_position', 'timer_expired', 'involved_', 'object_near', 'building_near')
@@ -2790,7 +2792,13 @@ class PlayOps:
                 team = t + 1 if t < TEAMS else 0
             colour = None
             if colours:
-                c = who * TEAM_COLOR_BYTES + TEAM_COLOR_IFACE
+                try:
+                    index = g.read(lead + LEAD_TEAM_COLOR, 1)[0]
+                except MemoryError:
+                    index = who
+                if index >= len(colours) // TEAM_COLOR_BYTES:
+                    index = who
+                c = index * TEAM_COLOR_BYTES + TEAM_COLOR_IFACE
                 colour = '#%02x%02x%02x' % tuple(colours[c:c + 3])
             # leader record 0 is the game's (and the scripts') player 1: population(1) = its population. slot: the
             # player's row in the lobby from 1, which the Players strip follows; team 1-4, 0 no team, None unread
