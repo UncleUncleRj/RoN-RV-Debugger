@@ -31,7 +31,7 @@ Before the plugin loader, RON Revived was a `winmm.dll` in the game folder, with
 RoN-RV-Debugger presses RON Revived's PLAY at every single-player match start, in either version; `log` and the action feed then show `play: pressed PLAY (RON Revived)`. If the person turned that off in the window's Settings, the match waits at PLAY: press Enter yourself (`key` enter). Online games have no PLAY.
 
 ## Traps
-1. **Safe start.** A start that never reaches the menu leaves `.start-marker`, and the next start loads no plugins; the loader's panel then says "Turn off the plugin that stopped it, then Apply and Restart." Read the end of `loader.log` first.
+1. **Safe start.** A start that never draws the main menu or runs a battle leaves `.start-marker`, and the next start loads no plugins (a Conquer the World start that stays on the strategic map is one); the loader's panel then says "Turn off the plugin that stopped it, then Apply and Restart." Read the end of `loader.log` first.
 2. **Apply and Restart** (the Plugins panel) and **Reload Assets** end the game and start a new one outside RoN-RV-Debugger: visible, with the settings already restored. Never press them in a game the debugger runs.
 3. **The crash panel** is a visible window that offers to upload the crash to the RON Revived Discord. Never press its Send: the person decides.
 4. **The exe.** Only the stock exe, or stock with the 4 GB flag (RON Revived's install sets it), runs; anything else is refused.
