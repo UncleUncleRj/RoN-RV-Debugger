@@ -3149,6 +3149,10 @@ class _TypeNames:
     def type_name(self, i):
         return self.d.type_name(self.g, i)
 
+    def tech_label(self, i, player):
+        """A tech as player (from 1) sees it now (PlayOps.tech_label: the game's name for it in that player's age)."""
+        return self.d.tech_label(self.g, i, player - 1)
+
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
