@@ -975,8 +975,13 @@ const CHECKS = {
       await p.waitFor("!document.querySelector('#rvDlg').open", 'Cancel closes it');
       expect(!(await p.calls()).some((c) => c.path === '/api/revived'), 'Cancel posts nothing');
       expect(await p.eval("document.querySelector('#revived').dataset.on") === '1', 'the switch stays On');
-      await p.click('#rvSwitch');
+      // open, Cancel and open again in one task: the first popup's close event comes after the second has opened,
+      // and must not clear its choice (it did, so Apply & Wait sent nothing)
+      await p.eval("(() => { const g = (id) => document.getElementById(id); g('rvSwitch').click(); g('rvCancel').click(); " +
+        "g('rvSwitch').click(); return true; })()");
       await p.waitFor("document.querySelector('#rvDlg').open", 'the popup again');
+      await sleep(100);
+      expect(await p.eval("document.querySelector('#rvDlg').open"), 'the late close event leaves the new popup open');
       await p.click('#rvWait');
       const c = await p.waitCall((x) => x.path === '/api/revived', 'POST /api/revived (Apply & Wait)');
       expect(c.body.on === false && c.body.action === 'write', 'Apply & Wait writes (got ' + JSON.stringify(c.body) + ')');
