@@ -172,6 +172,11 @@ included. The program records it from the first moment the game starts until it 
   Problems are the errors and warnings in the game's timeline, severe ones included. Click it to see the latest
   five with their game time (the rest are in `timeline.txt`), the last severe problem with **Open folder**,
   and **Open session folder**.
+- **The stock game's own messages are left out.** A few warnings and script lines come from the unmodded
+  game itself every time (a missing art file it names, a script it declares and never defines, a default
+  return the script compiler adds). They are no problem: they stay out of the count, the timeline and the
+  game's screen, `debug.txt` keeps them as `known vanilla`, and `summary.txt` counts them. Ending a game
+  with **End** is no crash either.
 - **Errors show in the game.** During a match, errors and warnings that are not severe appear as grey lines in the
   game's message log, where the chat appears, starting with `[Debugger]`. A severe problem gets a line
   too ("[Debugger] severe problem saved"). The same line shows at most once every 30 seconds, and repeats
@@ -260,6 +265,15 @@ Whatever the game shows the player in words reaches the agent as text, in every 
 reads them before its next move, so it stops repeating an order the game is refusing. Other players' chat, in the
 setup room and in a match, reaches it too, and it answers in the game's chat (by the game's chat command on
 Play-by-Wire and Hybrid, by the keyboard on Play-by-LMH). The browser's Global Chat room is left out.
+
+### What the agent knows about units, buildings and wonders
+
+The agent reads the game's own data files, so it does not guess what a unit, building, wonder or technology
+does. Its `info` tool gives cost and upkeep, hit points, attack, armor, range and speed, the upgrade line, which
+nations have it, the game's own help text with its numbers filled in (the Colosseum: borders +3, enemy attrition
++50%, Forts and Towers 20% cheaper), and, in a running game, what it deals more or less damage to and what hurts it
+most. With RON Revived loaded it reads RON Revived's files first. It needs no game, and every Play and Matrix
+Vision position allows it.
 
 ## One agent at a time
 

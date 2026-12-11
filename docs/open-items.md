@@ -2,6 +2,18 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The game's data, stock-game messages, End (0.7.13, 2026-12-10, run 2026-12-10-003)
+
+- **`info`** (the agent guessed the Colosseum's effect in that run): read from the data files and checked against
+  live prices (Citizen, Scholar, Woodcutter); the damage table read live (Phalanx: archers and gunpowder hurt it,
+  it beats cavalry). Open: a tech's cost is the data figure only (the game charged 180 timber 75 gold for Written
+  Word, 12 and 5 in the file, in a Gunpowder start: the tech scaling is not ported); the numbers in the Library's
+  category texts show as `?` (`Scene::set_help_type` fills them from another branch); `LeaderData::strong_vs`, the
+  game's own "strong against" list, is a long hard-coded chain and not ported (the damage table stands in).
+- **Stock-game messages** (`vanilla.py`, `docs/debug-sessions.md`): matched by text and function, so a mod's own
+  file giving the same text is left out too.
+- **End is no crash**: unit tests only; the race itself (Frida's `detached` before `finalize`) was not forced live.
+
 ## The score (0.7.12, 2026-12-10)
 
 Until 0.7.12 every score we showed (`state`, the Players strip, the Sight summary, `match.txt`) was the wrong

@@ -140,7 +140,10 @@ The session folder (new items in bold):
 ## Severe problems
 
 **Triggers (decision 4):**
-- **Crash:** the game process meets an unhandled exception, or ends without the game closing normally.
+- **Crash:** the game process meets an unhandled exception, or ends without the game closing normally. Since
+  0.7.13 the exit while the debugger itself closes the game (End, Stop: `Game.stop` marks it `stopping`) closes the
+  match as "End pressed" and is no crash; before, the race between Frida's `detached` message and the stop made
+  run 2026-12-10-003 save a false "process-terminated" incident. An unhandled exception during the stop still is one.
 - **Freeze:** You play's freeze rule (no new frame for 5 s while a match plays, the window active, not paused),
   now for every start. In a multiplayer match, not while the game is waiting for another player (the builder finds
   the game's own waiting state).
@@ -244,6 +247,26 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 - Our own lines are not reported back to the agent as `GAME NOTICE` lines.
 - They show in agent games too, on the picture the person watches.
 - A Settings switch **Show errors in the game** (default On).
+
+## The stock game's own messages (0.7.13)
+
+User, 2026-12-10: "whitelist those vanilla game errors and don't let them appear anymore", unless they are real
+bugs. Every warning and script line of the debug sessions from 2026-12-08 to 12-10 came from the stock game itself:
+each appears with RON Revived not loaded too, and each has its cause in the stock files or the exe.
+
+- `devtools/rondbg/vanilla.py` lists them (kind, message pattern, the reporting function, the evidence): the
+  selection circles (`CircleRender::init` wants 10), `NUM_OPTIONS` (`OptionInfo::init` wants 331, stock
+  `Data\options.xml` has 330), the missing `art\armsuplytruck_attackwalk.bha` (named by stock `anim_graphics.xml`)
+  and `tropical_mountain_plain` art (stock `tilesets.xml`), "Script expects a return value, default return added"
+  (stock AI, CtW and `general_powers` scripts), `new_world_rules` (stock `ctw_lib.bhs` declares it with a parameter
+  and defines it without), and "Can't find script "links"" (`ConquestGame::find_available_links` runs a script no
+  stock file defines). A warning matches only from the function it names.
+- Such a line is no problem: no timeline line, no count, no message on the game's screen. It goes to `debug.txt`
+  as `K  known vanilla: ...`, and `summary.txt` counts them ("Known vanilla messages left out: N").
+- The compiler's progress lines ("Compiling X...", "N Script(s) Compiled Successfully", "[Skipping, Already
+  Compiled]") are no problem either. A real compile problem names its script: `... [compiling <file>]`.
+- Add a line to the list only with evidence that the stock game gives it alone. The match is by text (and
+  function), so the same text from a mod's own file is left out too; `debug.txt` still has it.
 
 ## The multiplayer debug mode
 
