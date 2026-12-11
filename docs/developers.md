@@ -467,3 +467,16 @@ the payload. When a part's version changes, check whether its licence file chang
 
 All text files are CRLF (`.gitattributes`: `* text=auto eol=crlf`). Convert files that an editor or a
 tool wrote with LF before you commit.
+
+## Why the code is like this
+
+Background that is longer than a comment, one subsection per area, each fact with the file and name it
+explains.
+
+### Host (C#)
+
+- `MarkKey.SevereFallback` (`src/RoNRVDebugger/App/MarkKey.cs`, used in `MarkKeyService.SetAsync`): the
+  severe mark key's default is Ctrl+Shift+F10, but settings saved before the severe mark key existed can
+  hold that chord as the mark key itself. Such a person keeps their mark key, and the severe mark key they
+  never picked moves to Ctrl+Shift+F11 instead of both keys failing. A severe mark key the person named
+  is never moved.
