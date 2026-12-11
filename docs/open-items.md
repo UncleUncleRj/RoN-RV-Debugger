@@ -18,7 +18,8 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   ~245 tokens a reply), the rest tool results. Two minimap looks were 80k and 97k characters of picture
   (~90 tokens each: harmless).
 - Open: the reply rate is now the lever: pace the turns in the engine (at most one turn every ~8 s), or make
-  each turn's orders go out with `events(wait=8)` in the same turn.
+  each turn's orders go out with `events(wait=8)` in the same turn. Owner, 2026-12-11: "keep that in open items
+  for now" (not built).
 
 ## The player's tokens: compressed, fewer replies (0.7.25, 2026-12-11)
 
