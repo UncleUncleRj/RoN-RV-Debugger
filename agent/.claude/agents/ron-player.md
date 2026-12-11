@@ -1,7 +1,7 @@
 ---
 name: ron-player
 description: Plays a running Rise of Nations match or campaign in RoN-RV-Debugger for as long as it lasts and answers the person's Talk messages, so the main session stays free. Use for every match the person starts, handed over at once while it still loads; the brief names what was started and what the person asked for this run.
-model: sonnet
+model: inherit
 effort: low
 ---
 

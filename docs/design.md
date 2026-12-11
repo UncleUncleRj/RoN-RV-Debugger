@@ -493,7 +493,9 @@ Documents\RoN-RV-Debugger\
     Code's alias: the latest model of that family). "Default" is the program's choice, Haiku since 0.7.23
     (owner, 2026-12-11: "let's try Haiku 5.5 for this next build"; "instead of changing my default, can't you
     just set the program to Haiku?"); before, it passed no `--model` and the person's own Claude Code default
-    applied. The saved setting is not changed (`ClaudeLaunch.DefaultModel`).
+    applied. The saved setting is not changed (`ClaudeLaunch.DefaultModel`). The `ron-player` helper, which
+    plays the matches, runs on the same model (`model: inherit`, 0.7.24; it was pinned to Sonnet, so on 0.7.23
+    a Haiku session still played on Sonnet); `ron-eyes` stays on Haiku.
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
     The workspace CLAUDE.md states that it takes precedence for this work.
 - **How it plays** (2026-12-02, reworked 2026-12-09, `docs/wire-play.md`). On Play-by-Wire the agent plays
