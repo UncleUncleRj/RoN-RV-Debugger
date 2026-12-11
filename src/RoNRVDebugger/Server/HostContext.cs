@@ -2,21 +2,6 @@ using System.Diagnostics;
 
 namespace RoNRVDebugger;
 
-/// <summary>The engine as GET /host/info reports it: state stopped|starting|running|failed, and the error when failed.</summary>
-internal sealed record EngineState(string State, string? Error)
-{
-    public static readonly EngineState Stopped = new("stopped", null);
-}
-
-/// <summary>The Claude Code a terminal session runs (part of C8).</summary>
-internal sealed record AgentClaude(string Path, string? Version);
-
-/// <summary>The terminal session (C8): state none|starting|running|exited, kind agent|installer, mode isolated|own.</summary>
-internal sealed record AgentState(string State, int? Pid, string? StartedAt, int? ExitCode, string? Kind, string Mode, AgentClaude? Claude)
-{
-    public static AgentState None(string mode) => new("none", null, null, null, null, mode, null);
-}
-
 /// <summary>
 /// What every part of the host shares: the home folder, the settings, the host events and the runtime folders.
 /// The engine and the agent plug their states in through <see cref="EngineStatus"/> and <see cref="AgentStatus"/>.

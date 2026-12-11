@@ -4,9 +4,6 @@ using System.Threading.Channels;
 
 namespace RoNRVDebugger;
 
-/// <summary>Starting a terminal session while one runs (C8 allows one at a time).</summary>
-internal sealed class TerminalBusyException() : InvalidOperationException("a terminal session is running");
-
 /// <summary>
 /// The one terminal session (C8): the agent or the Claude Code installer. It keeps the state, the last 256 KiB of output,
 /// and the WebSocket clients' frames, and publishes {"type":"agent", ...state} host events when the state changes.

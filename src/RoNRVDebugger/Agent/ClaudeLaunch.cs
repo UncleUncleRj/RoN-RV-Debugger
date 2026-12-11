@@ -1,33 +1,6 @@
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger;
-
-/// <summary>
-/// A program to start in the terminal (C10). <see cref="CommandLine"/> is what CreateProcess gets: the quoted program, then
-/// <see cref="Arguments"/>. In <see cref="Env"/>, which is added to the host's environment, an empty value removes that variable.
-/// </summary>
-internal sealed record LaunchSpec(string FileName, IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Env, string WorkingDirectory)
-{
-    /// <summary>
-    /// The arguments as one string: by default each one quoted for CommandLineToArgvW; a cmd.exe wrapper sets its own.
-    /// A copy made with "with" keeps it, so set it again when the arguments change.
-    /// </summary>
-    public string Arguments { get; init; } = CommandLines.JoinArguments(Args);
-
-    /// <summary>The whole command line, quoted per CommandLineToArgvW.</summary>
-    public string CommandLine => Arguments.Length == 0 ? $"\"{FileName}\"" : $"\"{FileName}\" {Arguments}";
-}
-
-/// <summary>What one Claude Code start needs. <see cref="Model"/> is an agentModel value (C6).</summary>
-internal sealed record LaunchOptions(string ClaudePath, string Home, string Workspace, string State, string Version)
-{
-    public string Model { get; init; } = "default";
-    public bool Resume { get; init; }
-
-    /// <summary>"Use my own Claude Code setup too": the person's user settings, MCP servers, memory and connectors load as well.</summary>
-    public bool OwnSetup { get; init; }
-}
 
 /// <summary>Builds Claude Code's command line and environment (C10, design §8 "Their login, our settings").</summary>
 internal static class ClaudeLaunch
@@ -103,55 +76,4 @@ internal static class ClaudeLaunch
             : Path.Combine(Environment.SystemDirectory, "cmd.exe");
         return new LaunchSpec(comspec, ["/d", "/s", "/c", whole], env, workingDirectory) { Arguments = $"/d /s /c {whole}" };
     }
-}
-
-/// <summary>Command-line quoting for CommandLineToArgvW (and the C runtime) and for cmd.exe.</summary>
-internal static partial class CommandLines
-{
-    /// <summary>
-    /// The arguments, each quoted when it needs it, separated by spaces. (The program goes first in double quotes as it is:
-    /// CommandLineToArgvW reads the program name up to the next quote, with no escapes, and a path has no quotes.)
-    /// </summary>
-    public static string JoinArguments(IEnumerable<string> args) => string.Join(' ', args.Select(Quote));
-
-    /// <summary>One argument as CommandLineToArgvW reads it back: as it is when it has no space, tab, newline or quote.</summary>
-    public static string Quote(string arg) =>
-        arg.Length > 0 && arg.IndexOfAny([' ', '\t', '\n', '\v', '"']) < 0 ? arg : QuoteAlways(arg);
-
-    /// <summary>One argument in double quotes: backslashes before a quote (or the closing quote) doubled, quotes escaped.</summary>
-    public static string QuoteAlways(string arg)
-    {
-        var quoted = new StringBuilder(arg.Length + 2);
-        quoted.Append('"');
-        int backslashes = 0;
-        foreach (char c in arg)
-        {
-            if (c == '\\')
-            {
-                backslashes++;
-                continue;
-            }
-            if (c == '"')
-            {
-                quoted.Append('\\', backslashes * 2 + 1).Append('"');
-            }
-            else
-            {
-                quoted.Append('\\', backslashes).Append(c);
-            }
-            backslashes = 0;
-        }
-        quoted.Append('\\', backslashes * 2).Append('"');
-        return quoted.ToString();
-    }
-
-    /// <summary>A caret before each character cmd.exe treats specially (twice: the caret survives one more cmd.exe pass).</summary>
-    public static string CmdEscape(string text, bool twice = false)
-    {
-        string once = CmdMeta().Replace(text, "^$1");
-        return twice ? CmdMeta().Replace(once, "^$1") : once;
-    }
-
-    [GeneratedRegex(@"([()\][%!^""`<>&|;, *?])")]
-    private static partial Regex CmdMeta();
 }

@@ -4,26 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger;
 
-/// <summary>A Claude Code found on this PC. <see cref="FoundBy"/> is setting, path, local-bin, winget or npm.</summary>
-internal sealed record ClaudeInfo(string Path, string? Version, string FoundBy);
-
-/// <summary>
-/// Where to look for Claude Code: the claudePath setting, the PATH folders and the three profile folders. Tests make a fake
-/// PC from these; <see cref="RunVersion"/> runs "&lt;path&gt; --version" and returns its output (null when it fails).
-/// </summary>
-internal sealed record DetectEnv(string? SettingPath, IReadOnlyList<string> PathDirs, string? UserProfile, string? LocalAppData, string? AppData)
-{
-    public Func<string, string?> RunVersion { get; init; } = ClaudeCode.RunVersion;
-
-    /// <summary>This PC, as the host process sees it.</summary>
-    public static DetectEnv FromSystem(string? settingPath) => new(
-        settingPath,
-        [.. (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Select(dir => dir.Trim().Trim('"').Trim()).Where(dir => dir.Length > 0)],
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
-}
-
 /// <summary>Finds Claude Code (design §7 step 3) and gives the command that installs it.</summary>
 internal static partial class ClaudeCode
 {

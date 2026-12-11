@@ -6,14 +6,6 @@ using System.Text.Json;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// What one write of the workspace did, by manifest path (C9): <see cref="Written"/> created or updated, <see cref="Kept"/>
-/// the person's files left as they are although the template's differ, <see cref="New"/> the .new files written beside
-/// kept owned files, <see cref="Unchanged"/> already the same as the template's.
-/// </summary>
-internal sealed record WorkspaceReport(IReadOnlyList<string> Written, IReadOnlyList<string> Kept, IReadOnlyList<string> New,
-    IReadOnlyList<string> Unchanged);
-
-/// <summary>
 /// Writes the agent's workspace from the template (contract C9) and tells whether a workspace is up to date. Owned files
 /// are ours: overwritten while the person has not changed them, otherwise ours goes to &lt;path&gt;.new. Seeded files are
 /// theirs once written. Merged files (ronplay.md) are both: ours with the lines written there since we last wrote it

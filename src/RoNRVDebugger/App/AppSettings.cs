@@ -4,9 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace RoNRVDebugger;
 
-/// <summary>The window's normal (restored) rectangle in workspace coordinates, physical pixels, and whether it was maximized.</summary>
-internal sealed record WindowPlacement(int X, int Y, int W, int H, bool Maximized);
-
 /// <summary>
 /// The host's settings, &lt;home&gt;\settings.json (contract C6). Fields this version does not know are kept and written back.
 /// </summary>

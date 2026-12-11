@@ -6,39 +6,6 @@ using System.Text.Json.Nodes;
 
 namespace RoNRVDebugger;
 
-/// <summary>The engine's port file, &lt;state&gt;\port.json (contract C3).</summary>
-internal sealed record EnginePortFile(int Port, int HttpPort, int Pid, string? Version, string Token)
-{
-    public const string FileName = "port.json";
-
-    /// <summary>The port file, or null when it is missing, half written or not in the C3 shape.</summary>
-    public static EnginePortFile? TryRead(string path)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-            int? Number(string name) =>
-                root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number &&
-                value.TryGetInt32(out int number) ? number : null;
-            string? Text(string name) =>
-                root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            if (Number("port") is not { } port || Number("http_port") is not { } http || Number("pid") is not { } pid ||
-                Text("token") is not { Length: > 0 } token)
-                return null;
-            return new EnginePortFile(port, http, pid, Text("version"), token);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
-}
-
-/// <summary>The engine refused a request, gave an error, or could not be reached; the message says which.</summary>
-internal sealed class EngineException(string message, Exception? inner = null) : Exception(message, inner);
-
 /// <summary>
 /// Sends one request to the engine's TCP port (contract C3): a JSON line {"id","op","args","token"} out, a JSON line back.
 /// The args carry "_source": "host", so the engine never treats the host as the agent (it hands an agent the person's

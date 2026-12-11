@@ -2,25 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace RoNRVDebugger;
-
-/// <summary>The warm-up step (C7): state idle|running|done|failed, the cache being built, and why it failed.</summary>
-internal sealed record WarmState(string State, string? Step,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error = null)
-{
-    public static readonly WarmState Idle = new("idle", null);
-}
-
-/// <summary>The workspace step (C7): the folder and its state missing|ok|outdated.</summary>
-internal sealed record WorkspaceInfo(string Dir, string State);
-
-/// <summary>A setup step that cannot run yet, or while another runs (HTTP 409).</summary>
-internal sealed class SetupConflictException(string message) : InvalidOperationException(message);
-
-/// <summary>setup_check.py gave no usable answer (HTTP 500).</summary>
-internal sealed class SetupCheckException(string message) : Exception(message);
 
 /// <summary>
 /// First-run setup (design section 7) before the engine runs: the game check and the cache warm-up through the engine's
