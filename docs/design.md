@@ -323,6 +323,9 @@ goes back to the old viewer's Talk to Agent and feed.
   pass the session's transcript to the engine (`agentuse.py`), which reads each reply's usage as the file grows
   and sends the sum with every status. It counts every reply's tokens, cache reads included, so it is the
   session's whole use, not its price. Hidden until the session's first reply; /clear starts a new count.
+  It counts from the program's start (owner, 2026-12-11: "I need it to display the run - the session from
+  starting the program"): replies written before the program opened are left out, so a resumed session or one
+  outside the program that drives the engine shows only this run's use; Restart engine keeps the start.
 - **The status row says which game and what kind** (owner, 2026-12-01).
   - The kind of game: a chip for where it is played (Single player, Multiplayer, Online multiplayer)
     and the match: Quick Battle, Conquer the World (or its campaign map), a scenario, a tutorial, with
@@ -486,8 +489,11 @@ Documents\RoN-RV-Debugger\
   - `--settings` adds our permission rules and hooks for this session; lists merge.
   - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
     and the environment variables.
-  - Settings also has "Agent model": Claude Code's default (the default), Sonnet, Opus or Haiku,
-    passed as `--model`.
+  - Settings also has "Agent model": Default (Haiku), Sonnet, Opus or Haiku, passed as `--model` (Claude
+    Code's alias: the latest model of that family). "Default" is the program's choice, Haiku since 0.7.23
+    (owner, 2026-12-11: "let's try Haiku 5.5 for this next build"; "instead of changing my default, can't you
+    just set the program to Haiku?"); before, it passed no `--model` and the person's own Claude Code default
+    applied. The saved setting is not changed (`ClaudeLaunch.DefaultModel`).
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
     The workspace CLAUDE.md states that it takes precedence for this work.
 - **How it plays** (2026-12-02, reworked 2026-12-09, `docs/wire-play.md`). On Play-by-Wire the agent plays

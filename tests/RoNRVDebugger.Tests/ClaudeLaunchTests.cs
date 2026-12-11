@@ -29,6 +29,7 @@ public class ClaudeLaunchTests
             "--mcp-config", Path.Combine(home, "claude", "mcp.json"),
             "--settings", Path.Combine(home, "claude", "session-settings.json"),
             "--name", "RoN-RV-Debugger",
+            "--model", "haiku",
             "Read CLAUDE.md and begin."
         ], spec.Args);
         Assert.Equal("1", spec.Env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]);
@@ -75,12 +76,13 @@ public class ClaudeLaunchTests
     }
 
     [Fact]
-    public void Default_model_adds_no_flag_and_the_prompt_loses_its_line_ending()
+    public void Default_model_is_haiku_and_the_prompt_loses_its_line_ending()
     {
         using var dir = new TempDir();
         string home = HomeWithPrompt(dir, "start here\r\n");
         LaunchSpec spec = ClaudeLaunch.Build(Options(home) with { Model = "default" });
-        Assert.DoesNotContain("--model", spec.Args);
+        int model = spec.Args.ToList().IndexOf("--model");
+        Assert.Equal("haiku", spec.Args[model + 1]);
         Assert.DoesNotContain("--continue", spec.Args);
         Assert.Equal("start here", spec.Args[^1]);
     }

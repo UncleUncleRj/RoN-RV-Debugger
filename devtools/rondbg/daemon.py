@@ -189,8 +189,9 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
-        # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window
-        self.agent_use = agentuse.Meter(appmode.STATE / 'agent-session.json')
+        # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window,
+        # counted from the program's start
+        self.agent_use = agentuse.Meter(appmode.STATE / 'agent-session.json', since=appmode.PROGRAM_STARTED)
 
     def _recover_settings(self):     # app mode
         """A program killed, or an engine that crashed, while a game ran leaves the restore marker, and the game

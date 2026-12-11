@@ -41,6 +41,28 @@ internal sealed record EngineStartInfo
 
     public string Version { get; init; } = HostContext.Version;
 
+    /// <summary>
+    /// RVDBG_PROGRAM_STARTED: when this program started, in Unix seconds; the same for every engine start, so the agent
+    /// readout counts the agent's tokens from the program's start, across Restart engine (devtools\rondbg\agentuse.py).
+    /// </summary>
+    public long ProgramStarted { get; init; } = ProgramStartSeconds;
+
+    private static readonly long ProgramStartSeconds = ReadProgramStart();
+
+    private static long ReadProgramStart()
+    {
+        try
+        {
+            using Process self = Process.GetCurrentProcess();
+            return new DateTimeOffset(self.StartTime).ToUnixTimeSeconds();
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        }
+    }
+
     /// <summary>How long the engine may take to write its port file.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -78,6 +100,7 @@ internal sealed record EngineStartInfo
             ["RVDBG_ATLAS"] = Atlas,
             ["RVDBG_USER_SHOTS"] = UserShots,
             ["RVDBG_VERSION"] = Version,
+            ["RVDBG_PROGRAM_STARTED"] = ProgramStarted.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["TEMP"] = TempDir,
             ["TMP"] = TempDir
         };

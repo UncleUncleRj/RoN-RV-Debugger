@@ -473,7 +473,11 @@ export function startAgent({initial, viewer, onClaude}) {
     el.usageModel.textContent = u.model_name || '';
     el.usageModel.hidden = !u.model_name;
     el.usageTokens.textContent = shortTokens(u.total) + ' tokens';
-    const lines = ['This Claude Code session' + (u.model_name ? ', on ' + u.model_name : ''),
+    const since = u.since > 0
+      ? ' since the program started at ' +
+        new Date(u.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const lines = ['This Claude Code session' + since + (u.model_name ? ', on ' + u.model_name : ''),
       'Input: ' + num(u.input), 'Output: ' + num(u.output),
       'Cache reads: ' + num(u.cache_read), 'Cache writes: ' + num(u.cache_write)];
     const hp = u.helpers || {};

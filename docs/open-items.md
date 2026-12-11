@@ -2,6 +2,25 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Haiku is the agent's default model (0.7.23, 2026-12-11)
+
+- Done: the agent setting "Default" now launches the agent with `--model haiku` (Claude Code's alias for its
+  latest Haiku: 5.5) instead of no `--model` (the person's own Claude Code default, Opus here); owner: "let's
+  try Haiku 5.5 for this next build", "instead of changing my default, can't you just set the program to
+  Haiku?". No settings file changes; Settings names it "Default (Haiku)"; Sonnet and Opus stay choices.
+- Open: whether Haiku plays well enough (the play check's rules, the ally requests' weighing, CtW turns) is
+  not yet seen; Sonnet is the step up if it does not.
+
+## The agent's tokens counted from the program's start (0.7.22, 2026-12-11)
+
+- Done: the readout counts only replies written after the program started (`RVDBG_PROGRAM_STARTED`, the reply's
+  transcript `timestamp`); before, a session connected from outside showed its whole life (394.5M tokens over 8
+  hours, 99% cache reads). The tooltip names the start time.
+- Open: the panel says "Claude Code Not started" while it shows the use of a session outside the program (one that
+  drives the engine through `rvdbg`); the readout could say whose session it counts.
+- Open: the readout counts tokens, not their price; cache reads (about 99% of a long session's count) cost far less
+  than fresh input, so a cheaper model lowers the price and the time per reply, not the count.
+
 ## The ally panel answered; weighing help; the session's model and tokens (0.7.21, 2026-12-11)
 
 - **RON Revived's ally panel** (the person: "try to figure out how to detect the Revived dialog popping up"):

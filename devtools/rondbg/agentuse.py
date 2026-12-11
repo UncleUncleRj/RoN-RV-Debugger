@@ -11,11 +11,16 @@ The session's hooks (session-settings.json: SessionStart, Notification) run rvdb
 hook's transcript_path and session_id; the engine keeps them in agent-session.json in its state folder (a restarted
 engine finds the session again) and reads the transcripts as they grow, on a thread of its own. /clear starts a new
 session, and the window then counts that one.
+
+The count starts when the program started (since, RVDBG_PROGRAM_STARTED; appmode.PROGRAM_STARTED): replies written
+before it, by the line's timestamp, are left out, so a session that ran before the program opened (resumed, or one
+outside the program that drives the engine) shows only what it used since. A line without a timestamp counts.
 """
 import json
 import re
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 POLL_S = 1.5                    # how often the transcripts are read for new lines
@@ -66,6 +71,17 @@ def reply_of(obj):
     return str(key), (str(model) if model else None), counts
 
 
+def time_of(obj):
+    """The transcript line's timestamp in Unix seconds ('2026-12-11T08:50:54.044Z'), or None."""
+    ts = obj.get('timestamp') if isinstance(obj, dict) else None
+    if not isinstance(ts, str) or not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
 class _File:
     def __init__(self, path, helper):
         self.path, self.helper = Path(path), helper
@@ -74,11 +90,13 @@ class _File:
 
 class Meter:
     """One session's use, read from its transcripts: set() names the session (the hook's transcript_path), summary()
-    is what the window shows. start() reads on a thread every POLL_S; poll() is one pass (the tests call it)."""
+    is what the window shows. start() reads on a thread every POLL_S; poll() is one pass (the tests call it).
+    since (Unix seconds): replies written before it are not counted; None counts the whole session."""
 
-    def __init__(self, state_file=None, clock=time.time):
+    def __init__(self, state_file=None, clock=time.time, since=None):
         self.state_file = Path(state_file) if state_file else None
         self.clock = clock
+        self.since = since
         self.lock = threading.Lock()
         self.transcript = self.session = None
         self._reset()
@@ -156,7 +174,7 @@ class Meter:
             pass
         found = []
         for f in files.values():
-            found.extend(self._read(f))
+            found.extend(self._read(f, self.since))
         with self.lock:
             if self.transcript != main:
                 return                      # a new session meanwhile: this pass belonged to the old one
@@ -170,7 +188,7 @@ class Meter:
                 self.updated = self.clock()
 
     @staticmethod
-    def _read(f):
+    def _read(f, since=None):
         try:
             size = f.path.stat().st_size
         except OSError:
@@ -193,9 +211,14 @@ class Meter:
             if b'"assistant"' not in raw:
                 continue
             try:
-                r = reply_of(json.loads(raw.decode('utf-8', 'replace')))
+                obj = json.loads(raw.decode('utf-8', 'replace'))
             except ValueError:
                 continue
+            r = reply_of(obj)
+            if r and since is not None:
+                t = time_of(obj)
+                if t is not None and t < since:
+                    continue
             if r:
                 out.append((f.helper,) + r)
         return out
@@ -203,7 +226,7 @@ class Meter:
     # -- what the window shows -----------------------------------------------------------------------------------
     def summary(self):
         """{'session', 'model', 'model_name', 'total', 'input', 'cache_write', 'cache_read', 'output', 'replies',
-        'helpers': {'total', 'replies', 'models'}, 'updated'} or None before a session is known."""
+        'helpers': {'total', 'replies', 'models'}, 'updated', 'since'} or None before a session is known."""
         with self.lock:
             if not self.transcript:
                 return None
@@ -224,6 +247,6 @@ class Meter:
             out = {k: main[k] + helpers[k] for k in KEYS}
             out.update(total=sum(out[k] for k in KEYS), replies=n_main + n_help, session=self.session,
                        model=self.main_model, model_name=model_name(self.main_model), updated=self.updated,
-                       helpers={'total': sum(helpers.values()), 'replies': n_help,
+                       since=self.since, helpers={'total': sum(helpers.values()), 'replies': n_help,
                                 'models': sorted(model_name(m) for m in help_models)})
             return out

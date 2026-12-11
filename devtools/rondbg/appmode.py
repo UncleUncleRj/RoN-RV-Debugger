@@ -13,6 +13,8 @@ one state folder, and the call sites that differ from upstream carry the comment
   RVDBG_USER_SHOTS   the user's own screenshots; else <Pictures>\\RoN-RV-Debugger
   RVDBG_HTTP_PORT    the HTTP server's port (0 picks a free one); else the viewer's own default
   RVDBG_HTTP_SECRET  app mode: the secret every HTTP request must carry as X-Rvdbg-Secret
+  RVDBG_PROGRAM_STARTED  when the program started (Unix seconds), so a restarted engine keeps it: the agent
+                     readout counts from it (agentuse.py); else this engine's start
 
 Standard library only: setup checks and tests load this file on its own.
 """
@@ -64,6 +66,20 @@ def _version():
 
 
 VERSION = _version()
+
+
+def _program_started():
+    """When the program started, in Unix seconds: RVDBG_PROGRAM_STARTED, else now (this engine's start)."""
+    try:
+        v = float(os.environ.get('RVDBG_PROGRAM_STARTED', '').strip())
+        if v > 0:
+            return v
+    except ValueError:
+        pass
+    return time.time()
+
+
+PROGRAM_STARTED = _program_started()
 MUTEX = 'Local\\rvdbg-daemon'
 PORT_FILE = STATE / 'port.json'
 

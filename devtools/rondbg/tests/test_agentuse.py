@@ -106,6 +106,26 @@ class MeterTest(unittest.TestCase):
         again.poll()
         self.assertEqual((again.summary()['session'], again.summary()['total']), ('sess2', 2))
 
+    def test_only_replies_since_the_program_started_count(self):
+        def at(obj, ts):
+            return dict(obj, timestamp=ts)
+        started = 1796976000.0                                         # 2026-12-11T08:00:00Z
+        m = agentuse.Meter(self.state, since=started)
+        self.write(self.main, at(reply('old', inp=500, cw=0, cr=90000, out=70), '2026-12-11T07:59:59.900Z'),
+                   at(reply('new', inp=1, cw=10, cr=100, out=2, model='claude-fable-5-2'), '2026-12-11T08:00:00.500Z'),
+                   reply('no-time', inp=1, cw=0, cr=0, out=1, model='claude-fable-5-2'))  # no timestamp: counted
+        self.write(self.main.with_suffix('') / 'subagents' / 'agent-a1.jsonl',
+                   at(reply('h-old', out=999), '2026-12-11T07:00:00Z'),
+                   at(reply('h-new', inp=0, cw=0, cr=0, out=4), '2026-12-11T09:00:00+00:00'))
+        m.set(str(self.main))
+        m.poll()
+        s = m.summary()
+        self.assertEqual((s['replies'], s['total'], s['model_name'], s['since']), (3, 113 + 2 + 4, 'Fable 5.2', started))
+        self.assertEqual(s['helpers']['replies'], 1)
+        self.m.set(str(self.main))                                     # no start given: the whole session
+        self.m.poll()
+        self.assertEqual((self.m.summary()['since'], self.m.summary()['replies']), (None, 5))
+
     def test_a_missing_or_broken_file_is_no_error(self):
         self.m.set(str(self.tmp / 'gone.jsonl'))
         self.m.poll()
