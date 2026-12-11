@@ -3,9 +3,9 @@ r"""Pull the lessons and tips written in the agent's workspace into the agent te
     python -P -E tools/pull_lessons.py [--workspace DIR] [--check]
 
 The person teaches the agent in the window's Talk box (`learn ...`, `correction ...`), and the agent writes those
-lessons, and its own `symptom -> fix` tips, into the workspace's ronplay.md. They are dev notes for teaching the agent
-to play (user, 2026-12-09), so they belong in agent\ronplay.md, which every build ships. For each file that
-agent\manifest.json lists under "merged":
+lessons, and its own `symptom -> fix` tips, into the workspace's ronplay.md. They are notes that teach the agent to
+play, so they belong in agent\ronplay.md, which every build ships. For each file that agent\manifest.json lists
+under "merged":
 
 - The added lines are the workspace's lines that are not in the template the program last wrote there
   (<workspace>\.rvdbg\base\<file>, written by the host at each start), not in agent\<file>, and not pulled before
@@ -18,8 +18,8 @@ The program's start does the same merge the other way (src\RoNRVDebugger\Setup\N
 workspace's added lines. Both follow tests\build\notes_merge_cases.json.
 
 --workspace: default the program's setting (workspaceDir in %LOCALAPPDATA%\RoN-RV-Debugger\settings.json), else
-Documents\RoN-RV-Debugger. --check writes nothing. Pull in a task worktree off main's latest commit and merge it at
-once: a pull on a branch that is dropped later would remove nothing, but the lines would wait in the workspace only.
+Documents\RoN-RV-Debugger. --check writes nothing. Pull on a branch off main's latest commit and merge it at once:
+a pull on a branch that is dropped later would remove nothing, but the lines would wait in the workspace only.
 Standard library only. Exit 0 with a summary; 1 with --check when something waits; 2 with one error: line.
 """
 import argparse
