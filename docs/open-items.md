@@ -7,8 +7,18 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 - Done: once the playing `ron-player`'s context passes 50k tokens the engine asks it to hand over (a
   `HANDOVER:` line, again each 10k more); it ends with a `HANDOVER` report and the main agent starts a fresh
   player with it (`docs/design.md`, "What the player costs"). Owner: yes to the fresh player.
-- Not yet seen live: a handover in a match (the gap while the fresh player starts, whether the report carries
-  enough), and the tokens over a long match against 0.7.25's 0.75M a minute.
+- Seen live (run 2026-12-11-005, Opus at medium, ended by End at 6:01 game time, 6.5 min): three handovers,
+  each at 50k; 4 to 5 s with no player each time; the main agent took 2 replies a handover (14 replies, 0.71M in
+  all). The reports carried the plan (cities, groups, what is under way) but ran ~200 words (the rule says 150).
+  Message #7 (a lesson) came to the third player, was answered and saved.
+- Measured: the four players took 114 replies and 4.71M (41k a reply; 0.7.25: 58k); with the main agent 5.42M,
+  about 0.85M a minute, no lower than 0.7.25's 0.75M because the players replied more often (18 a minute, was
+  13): they seldom waited (`events` with a wait 1 to 6 times per player), 40% of their turns had a single call,
+  median 2.7 s between replies. Each reply added ~0.9k: ~40% the player's own output (thinking and calls,
+  ~245 tokens a reply), the rest tool results. Two minimap looks were 80k and 97k characters of picture
+  (~90 tokens each: harmless).
+- Open: the reply rate is now the lever: pace the turns in the engine (at most one turn every ~8 s), or make
+  each turn's orders go out with `events(wait=8)` in the same turn.
 
 ## The player's tokens: compressed, fewer replies (0.7.25, 2026-12-11)
 
