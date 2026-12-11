@@ -361,6 +361,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 | `devtools/rondbg/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
 | `devtools/rondbg/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
 | `devtools/rondbg/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
+| `devtools/rondbg/aftermatch.py` | the after-battle report (`docs/aftermatch.md`): `Collector` (score samples from `play.players` rows, event counts and moments, notices; `me` names our seat), `report`, `verdict`, `text`; written by the Recorder (`_after_report`: `aftermatch.json`/`.txt`, `on_after`), read every 3 s by `Daemon._after_read`, sent as the `aftermatch` event and `GET /api/aftermatch`, shown by `view.js` "the after-battle report" |
 
 - **Severe path.** The Recorder's `_severe()` opens the incident (`Book.open`), writes the `severe` line
   and the shot, then on its worker thread: the `[Debugger]` line (`post_line`), RON Revived's crash files,
@@ -369,6 +370,10 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `Daemon._on_severe` -> `_dump` (rpc `threads()` within 2 s, else threads read from outside) ->
   `_tell_severe` (the `severe` inbox kind in `talk.py`; not sent past the cap). Callbacks never run on
   Frida's message thread or under the Recorder's lock.
+- **The quit guard.** `agent.js quitGuard()` replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
+  `cancel_ticket`) after its first 20 bytes match the stock code, and skips the cancel when Steam's user interface
+  is null (Steam did not start): the stock exit crashed there (`docs/debug-sessions.md` "The quit crash"). `status()`
+  reports `quitGuard: {on, skipped}`.
 - **The crash catch.** `agent.js crashCatch()` hooks `kernelbase!UnhandledExceptionFilter` and sends
   `crash-filter`; the faulting thread waits on `recv('crash-dumped-<id>')`, a type of its own per id
   (`game.crash_reply`), so concurrent crashes never take each other's reply. `Game._on_message`

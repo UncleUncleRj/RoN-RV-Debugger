@@ -55,7 +55,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `board`, `t
 | Build | `order(verb="build", ids=, type="Farm", city="0")` (the best spot `sites` finds), or `x=, y=` |
 | One of each building in every city | `cities`, then one `order(verb="build", ..., city=)` per missing building |
 | Press a button (upgrade, ability, Market, research, train) | `options(ids="2013")`, then `order(verb="use", ids="2013", button="upgrade to Elite Pikemen")`; several buildings at once |
-| Endless queue | `order(verb="use", ids=, button="endless", on=true)` (a unit must be queued) / `off=true` |
+| Endless queue | `order(verb="use", ids=, button="endless", on=true)` (queue exactly one unit first: units bought before stay queued and train after it stops, so unqueue extras for a refund, `verb="unqueue"` with `slot=1`) / `off=true` |
 | Idle Citizens to work | `order(verb="use", ids="<city centre id>", button="send idle Citizens to work")` |
 | Train, research, cancel | `order(verb="train", ids="<building>", type="Citizen", count=5)`, `verb="research"` with a tech, `verb="unqueue"` with `slot` |
 | Group a force; pick by type | `group(ids="31 32")` names it for its make-up (`@infantry-1`); `group(name="infantry-1", rename="attack-blue")` for its task; `add=true` merges; then `ids="@attack-blue"`; `army(..., type="hop", idle=true)` |

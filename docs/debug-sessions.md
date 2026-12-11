@@ -268,6 +268,22 @@ each appears with RON Revived not loaded too, and each has its cause in the stoc
 - Add a line to the list only with evidence that the stock game gives it alone. The match is by text (and
   function), so the same text from a mod's own file is left out too; `debug.txt` still has it.
 
+## The quit crash (0.7.14)
+
+Run 2026-12-10-004 ended in a crash after the match was over: Musical Chairs took the agent out at 2:00, the
+`-automation` switch made the game quit at once, and on its way out the stock game read address 0.
+
+- Cause (the stock exe): `Main::main` calls `SteamAuthentication::CancelSteamAuthTicket` (`0x00A2C440`) on every
+  exit. It takes Steam's user interface from `SteamInternal_ContextInit` (`+4`) and calls through it without a check;
+  when `SteamAPI_Init` failed (Steam not running or not signed in, `steam_signed_in` false in `run.json`) that
+  pointer is null.
+- The guard (`agent.js` "The quit guard", symbol `cancel_ticket` in `common.AGENT_SYMBOLS`): the function is
+  replaced only after its first bytes match the stock code; the new one asks Steam's context the same way and skips
+  the cancel when the interface is null, else runs the original. A skip writes `quit guard: Steam did not start, so
+  the sign-in ticket cancel was skipped` to `debug.txt` (an `H` line, no problem). With Steam signed in nothing
+  changes.
+- What a match was like before the quit: the after-battle report (`docs/aftermatch.md`).
+
 ## The multiplayer debug mode
 
 - **Switches on by itself** when a multiplayer match starts (the engine's existing `mp` check), off when it ends,

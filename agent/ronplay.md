@@ -30,7 +30,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile); idle ones -> `units --idle`, or the City Center's `order use --ids <city id> --button "send idle Citizens to work"`
 - build -> `order build --type Farm --city 0 --ids 12` (takes the best spot `sites` finds); `sites Farm --city 0` lists spots, never probe tiles one by one; what each city still lacks, with a spot -> `cities`
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
-- endless queue -> train one first, then `order use --ids <building> --button endless --on` (`--off` stops it)
+- endless queue -> train exactly one first (`--count 1`), then `order use --ids <building> --button endless --on` (`--off` stops it); more bought first -> unqueue them (below)
 - army -> `army attack-to X Y` (EVERY military unit, Scouts included) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name a group -> `group front --ids 31 32`, then `--ids @front`
 - let time pass -> `events --wait 5` while anything is under way (an army walking, a fight, a build); `wait seconds 30` only when nothing can be done (game events don't end it; a message from the person does)
 - reply "the engine: nothing ..." -> the game dropped the order: read the reason, check `tile --build`, resources and the queue; don't resend blindly
@@ -180,3 +180,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! the army was sent to a rally tile on a mountain: it could not form one group there and sat doing nothing for minutes. When something takes too long (an army not arriving, a group not forming, units standing still), check why at once instead of waiting (user)
 - keep Caravans at the maximum (the HUD shows n/max, e.g. 1/4): train more at the Market whenever below it (user)
 - build Barracks and other unit-production buildings just outside the city radius, so the room inside goes to resource buildings and wonders (user)
+- ! endless queue: units bought before turning it on stay in the queue and train after it stops or can't be paid (4 Citizens bought + endless = 3 more after you turn it off to stop growth): train one unit, then turn endless on; if more were bought, unqueue the extras for a refund (`order unqueue --ids <building> --slot 1`, once each)
