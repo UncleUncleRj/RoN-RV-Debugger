@@ -372,6 +372,7 @@ public class AgentEndpointsTests
             "--mcp-config", Path.Combine(claudeDir, "mcp.json"),
             "--settings", Path.Combine(claudeDir, "session-settings.json"),
             "--name", "RoN-RV-Debugger",
+            "--model", "haiku",
             prompt
         ], Argv.Split("claude " + argsLine).Skip(1));
         Assert.Equal($"1|{setup.Context.StateDir}|{HostContext.Version}|1|false", Frames.LineAfter(text, "ENV:"));

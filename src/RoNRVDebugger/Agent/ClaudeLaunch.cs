@@ -35,8 +35,15 @@ internal static class ClaudeLaunch
     public const string SessionName = "RoN-RV-Debugger";
 
     /// <summary>
-    /// The launch: the isolation flags unless OwnSetup, our MCP config and settings, the session name, --model unless
-    /// default, --continue on resume, and the first prompt from &lt;home&gt;\claude\kickstart.txt (render it first with
+    /// The model the agent runs on when the setting is "default": Claude Code's alias for its latest Haiku (owner,
+    /// 2026-12-11: "let's try Haiku 5.5"; "can't you just set the program to Haiku?"). Before 0.7.23 "default" passed
+    /// no --model, so the person's own Claude Code default applied.
+    /// </summary>
+    public const string DefaultModel = "haiku";
+
+    /// <summary>
+    /// The launch: the isolation flags unless OwnSetup, our MCP config and settings, the session name, --model (the
+    /// setting, or <see cref="DefaultModel"/> for "default"), --continue on resume, and the first prompt from &lt;home&gt;\claude\kickstart.txt (render it first with
     /// <see cref="SessionFiles.Render"/>). A .cmd or .bat Claude Code runs through cmd.exe.
     /// </summary>
     public static LaunchSpec Build(LaunchOptions o)
@@ -52,7 +59,7 @@ internal static class ClaudeLaunch
         var args = new List<string>();
         if (!o.OwnSetup) args.AddRange(["--setting-sources", "project,local", "--strict-mcp-config"]);
         args.AddRange(["--mcp-config", SessionFiles.McpConfig(o.Home), "--settings", SessionFiles.Settings(o.Home), "--name", SessionName]);
-        if (o.Model != "default") args.AddRange(["--model", o.Model]);
+        args.AddRange(["--model", o.Model == "default" ? DefaultModel : o.Model]);
         if (o.Resume) args.Add("--continue");
         args.Add(prompt);
 
