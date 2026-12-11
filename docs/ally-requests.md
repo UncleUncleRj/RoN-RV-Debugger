@@ -100,5 +100,9 @@ in one line, and the action feed shows it with the answer.
   which sets bit 0 of the window's flags (live: 4 hidden, so 5 shown), and `Window::hide` clears it: the bit the
   watch reads each second. With `[camera] log=0` the mod logs nothing; the watch still sees the panel, and after
   2.5 s the agent is told it is up, without who asks or what.
+- Detection seen live (0.7.21, run 2026-12-11-002): with no request, the panel forced up through the game's own
+  `Window::move` (730, 190) and `Window::show(1)` (`call --allow-write`; flags 4 -> 5): within a second the action
+  log had `ally_panel shown` with Accept (962, 335) and Decline (1106, 335), and 2.5 s later the agent got the
+  panel-on-screen ALLY REQUEST message; `Window::hide` (flags back to 4) logged `ally_panel shown false`.
 - Not seen in a live game yet: a press, the mod's answer line after it, and the ally's march after an accepted
   attack.
