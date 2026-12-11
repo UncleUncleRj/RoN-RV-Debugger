@@ -319,7 +319,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
             if op not in ('board', 'notices'):
                 lines += self._board_digest()        # what matters on the battlefield (docs/board.md, 3)
             if op not in ('board', 'notices', 'playcheck'):
-                lines += self._play_check_lines()    # the play rules, every 2 game minutes (docs/play-check.md)
+                lines += self._play_check_lines()    # the play rules: 1:00, 3:00, 5:00 ... (docs/play-check.md)
             unread = self.inbox.take() if op != 'inbox' else []
             self._chat_names(unread)
             lines += message_lines(unread)

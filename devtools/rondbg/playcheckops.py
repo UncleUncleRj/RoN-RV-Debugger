@@ -20,7 +20,7 @@ class PlayCheckOps:
     _PLAYCHECK_LOCK = threading.Lock()
 
     def _play_check_tracker(self, key):
-        """The Tracker for one match (PlayOps._match_key): a new match starts again at 2:00."""
+        """The Tracker for one match (PlayOps._match_key): a new match starts again at 1:00."""
         st = getattr(self, '_playcheck', None)
         if st is None or st[0] != key:
             st = self._playcheck = (key, playcheck.Tracker())
@@ -105,8 +105,8 @@ class PlayCheckOps:
                 'caravans': list(caravans), 'lines': playcheck.report_lines(t, found, filtered, caravans)}
 
     def _play_check_lines(self):
-        """The PLAY CHECK block for this reply when one is due (every playcheck.CHECK_S game seconds of a match the
-        agent plays); [] otherwise or on any failure (the next try waits a whole CHECK_S)."""
+        """The PLAY CHECK block for this reply when one is due (at 1:00, then every playcheck.CHECK_S game seconds of
+        a match the agent plays); [] otherwise or on any failure (the next try waits for the next check time)."""
         g = getattr(self, 'game', None)
         try:
             if not g or not g.rpc or not g.alive():

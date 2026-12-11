@@ -2,6 +2,22 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The play check from 1:00; tech prices by the Technology setting (0.7.18, 2026-12-10)
+
+- **The play check comes at 1:00, 3:00, 5:00 ...** (user: "start the cycle at 1, then 3 etc."), on fixed times:
+  a block that comes late no longer pushes the later ones back (app run 2026-12-10-006 drifted to 8:11, 10:24 and
+  12:42). Tested by unit tests only; the first block at 1:00 in a live match is not yet seen.
+- **Tech prices outside a match**: `info` gives a technology's cost at Normal technology costs (the data in tens,
+  Written Word 120 timber 50 wealth) and the Technology setting's factors, read from `TypeData::get_cost` (Cheap
+  x2/3, Expensive x5/4, Very Expensive x3/2; x3/2 and x2 for an age or a knowledge price). It was "12t/5g", and the
+  180t/75g once charged had been put down to a Gunpowder start: it was the Very Expensive setting (runs 2026-12-10-003,
+  -005 and -006 charged 180t/75g, 120t/50g and 80t/33g under Very Expensive, Normal and Cheap and Fast).
+- **A Random Quick Match can end in minutes on territory** (app run 2026-12-10-008): it rolled the Territory
+  victory at 30% of the world and a team of three (Dutch, Spanish, Bantu) of seven players; Territory wins at once
+  with no countdown, so at 2:59 everyone else was defeated and the autostarted game quit. The agent saw only
+  "defeated" and no attack. Left as rolled (the roll stays random but for the speed, user 2026-12-10); a fix would
+  roll the territory goal above the largest team's share of the players.
+
 ## Your price now from the engine; the armed Caravans and Merchants (0.7.17, 2026-12-10)
 
 - **`info` gives your price now** (user: "make sure it knows what the real costs of something is from the engine"):
@@ -55,8 +71,8 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 
 - **`info`** (the agent guessed the Colosseum's effect in that run): read from the data files and checked against
   live prices (Citizen, Scholar, Woodcutter); the damage table read live (Phalanx: archers and gunpowder hurt it,
-  it beats cavalry). Open: a tech's cost is the data figure only (the game charged 180 timber 75 gold for Written
-  Word, 12 and 5 in the file, in a Gunpowder start: the tech scaling is not ported); the numbers in the Library's
+  it beats cavalry). Open: a tech's cost was the data figure only (since 0.7.18 the Normal price and the Technology
+  setting's factors; in a match the engine's price, 0.7.17); the numbers in the Library's
   category texts show as `?` (`Scene::set_help_type` fills them from another branch); `LeaderData::strong_vs`, the
   game's own "strong against" list, is a long hard-coded chain and not ported (the damage table stands in).
 - **Stock-game messages** (`vanilla.py`, `docs/debug-sessions.md`): matched by text and function, so a mod's own

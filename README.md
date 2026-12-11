@@ -72,7 +72,7 @@ match for you.
   place: who won or lost and why, every player's score over time, the players at the end, what happened
   and when, and the agent's side in numbers. **Open session folder** shows `aftermatch.txt`, the same
   report as text; **Close** puts it away.
-- **The play check:** every 2 game minutes the agent is told which play rules it is breaking, by name:
+- **The play check:** at 1:00 game time and every 2 game minutes after (3:00, 5:00 ...) the agent is told which play rules it is breaking, by name:
   a Barracks or other unit-production building inside a city's circle, a camp, mine or farm outside
   every circle (it gets no Lumber Mill, Smelter or Granary bonus there), a rare resource in its territory
   with no Merchant, idle Citizens, fewer or more Caravans than the HUD's maximum. Two short reminders of

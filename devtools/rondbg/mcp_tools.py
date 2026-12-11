@@ -192,7 +192,8 @@ TOOLS = [
                     "or Granary help them), a Merchant on every rare resource in your territory, no idle "
                     "Citizens, Caravans once you have two cities. Each rule holds or is broken, with the building, "
                     "unit or rare resource and the fix; then the rules the engine cannot check. The same check "
-                    "comes by itself every 2 game minutes as a PLAY CHECK block on your replies." + READS,
+                    "comes by itself at 1:00 game time and every 2 game minutes after (3:00, 5:00 ...) as a PLAY "
+                    "CHECK block on your replies." + READS,
      'inputSchema': _schema({})},
     {'name': 'sites', 'op': 'sites', 'timeout': DEFAULT_TIMEOUT,
      'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
