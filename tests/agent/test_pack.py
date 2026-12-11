@@ -28,7 +28,7 @@ SAMPLE = {
     'VERSION': '0.1.0',
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
-AGENTS = {'ron-player': 'sonnet', 'ron-eyes': 'haiku'}
+AGENTS = {'ron-player': 'inherit', 'ron-eyes': 'haiku'}  # the player runs on the program's model
 RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md', 'rules/incident.md')   # read on demand, named in CLAUDE.md's "Read when" table
 OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \

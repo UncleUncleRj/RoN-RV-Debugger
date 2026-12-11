@@ -2,6 +2,15 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The player follows the program's model (0.7.24, 2026-12-11)
+
+- Done: `ron-player` was pinned to `model: sonnet`, so on 0.7.23 the Haiku main agent handed every match to
+  Sonnet: its first 85 s spent 2.36M of the session's 2.64M tokens (33 replies, 37k-81k context each, 96% cache
+  reads; owner: "it spent 2 and a half million tokens in under 2 minutes"). Now `model: inherit`: the player runs
+  on the model Settings picks.
+- Open: a player reply comes every 2.5 s or so and re-reads the whole context, so a match's count grows with its
+  length times its context; fewer, larger steps per reply or a smaller context would lower it.
+
 ## Haiku is the agent's default model (0.7.23, 2026-12-11)
 
 - Done: the agent setting "Default" now launches the agent with `--model haiku` (Claude Code's alias for its
