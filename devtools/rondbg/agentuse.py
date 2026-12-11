@@ -15,6 +15,12 @@ session, and the window then counts that one.
 The count starts when the program started (since, RVDBG_PROGRAM_STARTED; appmode.PROGRAM_STARTED): replies written
 before it, by the line's timestamp, are left out, so a session that ran before the program opened (resumed, or one
 outside the program that drives the engine) shows only what it used since. A line without a timestamp counts.
+
+The handover (docs/design.md, "What the player costs"): each reply re-reads the whole context, so a player's cost per
+reply grows with its history. Each subagent transcript has <name>.meta.json beside it (agentType); the meter keeps
+each helper's latest context (input + cache writes + cache reads of its last reply), and handover_due() tells the
+engine once the newest ron-player's passes HANDOVER_TOKENS (again each HANDOVER_AGAIN more): the engine then asks
+the player to end with a handover report, and the main agent starts a fresh one with it.
 """
 import json
 import re
@@ -26,6 +32,9 @@ from pathlib import Path
 POLL_S = 1.5                    # how often the transcripts are read for new lines
 READ_CAP = 8 * 1024 * 1024      # at most this much of one file a pass (a long transcript is caught up over passes)
 KEYS = ('input', 'cache_write', 'cache_read', 'output')
+PLAYER = 'ron-player'           # the agent type that plays the matches
+HANDOVER_TOKENS = 50_000        # a player whose context passes this is asked to hand over (fresh start ~25k)
+HANDOVER_AGAIN = 10_000         # and asked again each time it grows this much more without ending
 _FIELDS = {'input': 'input_tokens', 'cache_write': 'cache_creation_input_tokens',
            'cache_read': 'cache_read_input_tokens', 'output': 'output_tokens'}
 _FAMILY = re.compile(r'(opus|sonnet|haiku|fable)', re.I)
@@ -82,10 +91,28 @@ def time_of(obj):
         return None
 
 
+def context_of(counts):
+    """The context one reply read: its input, cache writes and cache reads (not what it wrote)."""
+    return counts['input'] + counts['cache_write'] + counts['cache_read']
+
+
 class _File:
     def __init__(self, path, helper):
         self.path, self.helper = Path(path), helper
         self.off, self.partial = 0, b''
+        self.kind = None            # a helper's agent type (<name>.meta.json agentType), once read
+        self.context = 0            # the context of its latest reply
+        self.seq = 0                # when its latest reply was read (the meter's count): the newest helper is highest
+        self.told = None            # the context at which the engine last asked it to hand over
+
+    def read_kind(self):
+        if self.kind is None and self.helper:
+            try:
+                d = json.loads(self.path.with_suffix('.meta.json').read_text(encoding='utf-8'))
+                self.kind = str(d.get('agentType') or '') if isinstance(d, dict) else ''
+            except (OSError, ValueError):
+                pass                # not written yet: tried again on the next pass
+        return self.kind
 
 
 class Meter:
@@ -108,6 +135,7 @@ class Meter:
         self.replies = {}           # key -> (helper, model, counts)
         self.main_model = None      # the model of the main agent's latest reply
         self.updated = None
+        self.seq = 0
 
     # -- the session -------------------------------------------------------------------------------------------
     def load(self):
@@ -173,13 +201,21 @@ class Meter:
         except OSError:
             pass
         found = []
+        news = []
         for f in files.values():
-            found.extend(self._read(f, self.since))
+            got = self._read(f, self.since)
+            found.extend(got)
+            if got and f.helper:
+                news.append((f, context_of(got[-1][3])))
+            f.read_kind()
         with self.lock:
             if self.transcript != main:
                 return                      # a new session meanwhile: this pass belonged to the old one
             for k, f in files.items():
                 self.files.setdefault(k, f)
+            for f, ctx in news:
+                self.seq += 1
+                f.context, f.seq = ctx, self.seq
             for helper, key, model, counts in found:
                 self.replies[key] = (helper, model, counts)
                 if not helper and model:
@@ -222,6 +258,25 @@ class Meter:
             if r:
                 out.append((f.helper,) + r)
         return out
+
+    # -- the handover -------------------------------------------------------------------------------------------
+    def player(self):
+        """The newest ron-player's transcript (_File; the one that replied last), or None."""
+        with self.lock:
+            ps = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq]
+            return max(ps, key=lambda f: f.seq) if ps else None
+
+    def handover_due(self, limit=HANDOVER_TOKENS, again=HANDOVER_AGAIN):
+        """The newest player's context when it is time to ask it to hand over (it passed limit, or grew again more
+        since it was last asked), else None. Asking is remembered: the next call says None until it grows again."""
+        f = self.player()
+        if f is None or f.context < limit:
+            return None
+        with self.lock:
+            if f.told is not None and f.context < f.told + again:
+                return None
+            f.told = f.context
+            return f.context
 
     # -- what the window shows -----------------------------------------------------------------------------------
     def summary(self):

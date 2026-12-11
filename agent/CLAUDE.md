@@ -33,11 +33,11 @@ Ask which job only when it is unclear.
 3. Otherwise run `./rvdbg.cmd inbox --wait 3600` as a background command (PowerShell or Bash tool), started again each time it ends: it wakes you when the person writes. If it ends at once saying the engine is not running, tell the person (the window has Restart engine) and start it again only once `status` works. `rvdbg.cmd` is for this wait only; all else goes through the MCP tools. Never run `shutdown`, `restore`, `window` or `attach` with it: the program owns the engine. Greet the person with `reply`, one short line.
 
 ## Handing a match over
-Hand every match the person starts to `ron-player` at once, even while it loads: it reads its notes during the load. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
+Hand every match the person starts to `ron-player` at once, even while it loads. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
 Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; the game's chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with a two-line brief: what was started, what the person asked for this run.
-3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. When it ends, start the inbox wait again and act on its report (skill `rvdbg-play`, "The ron-player agent").
+3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. A `HANDOVER` report: a new `ron-player` at once, that report its brief. Any other: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
 
 ## Talk
 - The person writes in the window's Talk box; their messages come with every tool reply and end the background wait.

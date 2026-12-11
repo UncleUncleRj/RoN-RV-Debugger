@@ -2,6 +2,14 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## A fresh player every few minutes (0.7.26, 2026-12-11)
+
+- Done: once the playing `ron-player`'s context passes 50k tokens the engine asks it to hand over (a
+  `HANDOVER:` line, again each 10k more); it ends with a `HANDOVER` report and the main agent starts a fresh
+  player with it (`docs/design.md`, "What the player costs"). Owner: yes to the fresh player.
+- Not yet seen live: a handover in a match (the gap while the fresh player starts, whether the report carries
+  enough), and the tokens over a long match against 0.7.25's 0.75M a minute.
+
 ## The player's tokens: compressed, fewer replies (0.7.25, 2026-12-11)
 
 - Done: the player's agent file is its rule sheet (was: it read `ronplay.md`, the `rvdbg-play` skill and
@@ -16,8 +24,8 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   first 85 s took 25 replies and 0.91M tokens (was 33 and 2.36M: -61%); the first reply re-read 25k (was 37k).
   The whole 7.7 min took 100 replies and 5.8M (about 0.75M per minute).
 - Open: the history is now the largest part late in a match (the context grew from 25k to 87k over 100
-  replies, about 620 tokens a reply); a fresh player every few minutes with a short handover, or shorter tool
-  replies, would cut it. Whether the player keeps the economy busy at 8 s is not yet judged.
+  replies, about 620 tokens a reply); a fresh player every few minutes with a short handover (done in 0.7.26),
+  or shorter tool replies, would cut it. Whether the player keeps the economy busy at 8 s is not yet judged.
 
 ## The player follows the program's model (0.7.24, 2026-12-11)
 

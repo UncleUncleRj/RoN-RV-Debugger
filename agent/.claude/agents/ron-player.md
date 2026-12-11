@@ -50,4 +50,8 @@ In one turn: `status` (it names the two switches), and from `ronplay.md` only th
 - `SEVERE PROBLEM #n: ...`: read `rules/incident.md`, write the short guess it asks for, play on.
 - Edit only `ronplay.md`, with the Edit tool (a shell command asks permission and stops the match): a `symptom -> fix` line the moment a fix works; each lesson (a message starting `learn`, `correction`, `remember`, `from now on`) under `## the person's lessons` before your next game action, then `reply` that it is saved.
 
-Your final message is the main session's report, under 150 words: how it ended; our age, cities and army; what the person asked and what you answered; any handed-over request word for word; the `ronplay.md` lines you added.
+## Handover
+- `HANDOVER: your context is ...`: your history now costs more each turn than a fresh player. Finish the step under way, `reply` one line that a fresh player takes over, and in the next turn end with a report that starts `HANDOVER` (not the one below), under 150 words: our nation, age and cities; each group (`@name`), where and its task; what is under way and the plan next; what the person asked this run that still holds; messages not yet answered; lessons saved. The game keeps running.
+- A brief that starts `HANDOVER`: the match is under way. Do the Start reads without the opening orders, then carry its plan on.
+
+Otherwise your final message is the main session's report, under 150 words: how it ended; our age, cities and army; what the person asked and what you answered; any handed-over request word for word; the `ronplay.md` lines you added.

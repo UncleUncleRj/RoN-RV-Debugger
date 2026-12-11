@@ -220,6 +220,18 @@ class DaemonTest(unittest.TestCase):
         self.assertIsNone(rep['data']['game'])
         self.assertEqual(rep['id'], 7)
 
+    def test_a_large_player_context_asks_for_the_handover_once(self):
+        d = Daemon(sym=S, types=P)
+        due = [52300, None]
+        d.agent_use.handover_due = lambda: due.pop(0)
+        rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        self.assertEqual([m for m in rep.get('messages', []) if m.startswith('HANDOVER')],
+                         ['HANDOVER: your context is 52k tokens (limit 50k): finish the step under way, then end '
+                          'with your HANDOVER report (your rules, "Handover"); a fresh player takes the running '
+                          'match over from it.'])
+        rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
+
     def test_unknown_op(self):
         rep = Daemon(sym=S, types=P).handle({'op': 'frobnicate'})
         self.assertFalse(rep['ok'])
