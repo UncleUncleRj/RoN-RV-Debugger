@@ -219,9 +219,16 @@ class ViewerServer:
     def snapshot(self):
         d = self.daemon
         g = None
+        link = self._link(d)
         try:
             if d.game and d.game.rpc and d.game.alive():
-                g = d.game.status()
+                if link:
+                    # the game runs but does not answer: its last status, marked, so the window keeps End (which
+                    # needs a game) and says why nothing moves; no call, it would fail at once
+                    g = dict(getattr(self, '_last_game', None) or {'pid': d.game.pid}, link_dead=True)
+                else:
+                    g = d.game.status()
+                    self._last_game = g
         except Exception:
             g = None
         cap = None
@@ -277,6 +284,7 @@ class ViewerServer:
         return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
+                'link': link,                # the game runs but does not answer the engine (rpclink.py)
                 'busy': getattr(d, 'busy', None),
                 'can_restart': bool(getattr(d, 'last_start', None)) and not online, 'online': online,
                 'play_mode': getattr(d, 'play_mode', 'hybrid'), 'sight': getattr(d, 'sight', 'engine'),
@@ -303,6 +311,14 @@ class ViewerServer:
             return None
         try:
             return rec.card()
+        except Exception:
+            return None
+
+    @staticmethod
+    def _link(d):
+        """None while the game answers the engine (or there is none), else {'dead': True, 'silent_s': seconds}."""
+        try:
+            return d.game.link_state() if d.game and hasattr(d.game, 'link_state') else None
         except Exception:
             return None
 

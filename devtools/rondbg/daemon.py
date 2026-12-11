@@ -35,6 +35,7 @@ from play import PlayOps  # noqa: E402
 import events  # noqa: E402
 import gametext  # noqa: E402
 import revived  # noqa: E402
+import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
 import sight  # noqa: E402
 from rules import (COMBINATIONS, FILTER_BUILT, HAND_OPS, LIMITS_BUILT, PLAY_LOCK_REASON, PLAY_MODES,  # noqa: E402
@@ -239,6 +240,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         g.on_you = lambda ev, g=g: self._on_you(g, ev)      # You play: the game's messages for the Recorder
         g.on_end = lambda why, g=g: self._you_game_ended(g, why)
         g.on_crash = lambda ev, g=g: self._on_crash_filter(ev, g)   # a crash before the game dies: dumped
+        g.on_link = lambda rep, g=g: self._on_link(g, rep)          # the game stopped answering, or answers again
         return g
 
     # -- dispatch -------------------------------------------------------------------------------
@@ -452,6 +454,13 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
 
     # -- lifecycle ------------------------------------------------------------------------------
     def op_status(self):
+        g = self.game
+        if g and getattr(g, 'link_dead', lambda: False)() and g.alive():
+            # the game runs but does not answer (rpclink.py): say so at once, so End and the host's question work
+            st = g.link_state() or {}
+            run = g.run.name if g.run else None
+            return {'game': {'pid': g.pid, 'run': run, 'owned': g.owned, 'link': st},
+                    'lines': ['pid %d  run %s: %s' % (g.pid, run, rpclink.dead_text(st.get('silent_s', 0)))]}
         s = self.game.status() if self.game else None
         if not s:
             last = self.game.run.name if self.game and self.game.run else None
@@ -810,6 +819,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         ids = [id] if id else list(getattr(self, 'traced', {}))
         if not ids:
             return {'lines': ['no start-up traces; use start --trace FN']}
+        getattr(g, 'drain', lambda t: True)(1.0)     # the game's messages still queued (Game._on_message)
         evs, _ = g.events_since(0, ('hook',))
         lines = []
         limited = self._limited()
@@ -1319,6 +1329,21 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self._gt_rpc = rpc
         self.notices.clear()
         rpc.gametext_on(gametext.agent_config(getattr(g, 'sym', None) or self.sym))
+
+    def _on_link(self, g, rep):
+        """The game stopped answering the engine (rep: rpclink's report, with its thread dump) or answers again (None):
+        a line in the action feed, so the person sees why calls fail (run 2026-12-10-010 showed only Disconnected)."""
+        if g is not self.game:
+            return
+        if rep:
+            op, lines = 'hang', [rpclink.dead_text(rep['silent_s']),
+                                 'thread dump: %s' % (rep.get('dump') or 'not written')]
+        else:
+            op, lines = 'hang over', ['the game answers the engine again']
+        try:
+            self.actions.record('engine', op, {}, {'lines': lines}, 0, None)
+        except Exception:
+            pass
 
     def _on_gametext(self, ev):
         """One line from the Game text hooks (the Frida thread: no calls to the game here)."""
@@ -3068,6 +3093,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
                                                           'to what the player could see; console answers its own '
                                                           'commands'))
         kinds = ('console',) if console else ('log', 'agent-error', 'detached')
+        getattr(self.game, 'drain', lambda t: True)(1.0)     # the game's messages still queued (Game._on_message)
         evs, _ = self.game.events_since(0, kinds)
         evs = [e for e in evs if e['type'] != 'log' or (e.get('text') or '').strip()]   # bare newlines
         hidden = 0

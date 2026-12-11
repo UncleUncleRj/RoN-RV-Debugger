@@ -335,6 +335,7 @@ class YouGameStartTest(unittest.TestCase):
         g = game.Game.__new__(game.Game)
         g.events = __import__('collections').deque()
         g.cond = threading.Condition()
+        g._init_messages()
         d = Path(tempfile.mkdtemp(prefix='you-ev-'))
         self.addCleanup(shutil.rmtree, str(d), True)
         g._events_file = d / 'events.jsonl'
@@ -342,12 +343,14 @@ class YouGameStartTest(unittest.TestCase):
         g.on_you = got.append
         g._on_message({'type': 'send', 'payload': {'type': 'you', 'kind': 'cmd', 'frame': 9, 'hex': '00'}}, None)
         g._on_message({'type': 'send', 'payload': {'type': 'log', 'src': 'A', 'text': 'hi', 'frame': 9}}, None)
+        self.assertTrue(g.drain())
         self.assertEqual([e['type'] for e in got], ['you', 'log'])
         self.assertEqual([e['type'] for e in g.events], ['log'])         # the agent's ring never holds them
         lines = [json.loads(x) for x in g._events_file.read_text(encoding='utf-8').splitlines()]
         self.assertEqual([e['type'] for e in lines], ['you', 'log'])
         g.on_you = None
         g._on_message({'type': 'send', 'payload': {'type': 'you', 'kind': 'match', 'on': True}}, None)   # no Recorder
+        self.assertTrue(g.drain())
 
 
 # -- the daemon's starts ------------------------------------------------------------------------------------------

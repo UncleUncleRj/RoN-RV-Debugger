@@ -321,10 +321,14 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   retried as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The stock game's own
   warnings and script lines (`vanilla.py`, each with its evidence) go to `debug.txt` only, as `known vanilla`;
   add one only with proof that the unmodded game gives it (`docs/debug-sessions.md`). The game's
-  messages reach it through a queue and its own thread (`Daemon._you_feed_loop`): `Game.on_you` runs on
-  Frida's message thread, which also delivers every RPC reply, so an RPC made there (the command
-  decoder's type names) waits forever and stops the whole engine. Never call the game from a message
-  callback. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
+  messages reach it through a queue and its own thread (`Daemon._you_feed_loop`). Since 0.7.20 every
+  message from the game is queued first: Frida's message thread, which also delivers every RPC reply, only
+  puts it on `Game`'s queue (`Game._on_message`, `_on_detached`), and the `game messages` worker handles them
+  in order (`Game._message_loop`). Before, the handlers ran on Frida's thread, and one that waited there hung
+  every call to the game while the game ran on (run 2026-12-10-010: a notice's handler, `Recorder.after_notice`,
+  waited for the Recorder's lock, which the tick held across the status line's calls to the game). Never hold
+  a lock across a call to the game when a message handler takes that lock; a reader of the events the game
+  has just sent calls `Game.drain()` first. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
   Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
   timeline as well (`Daemon._events_timeline`; before 0.7.10 an entry the agent drained first, such as an
   age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line
@@ -371,6 +375,17 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `Daemon._on_severe` -> `_dump` (rpc `threads()` within 2 s, else threads read from outside) ->
   `_tell_severe` (the `severe` inbox kind in `talk.py`; not sent past the cap). Callbacks never run on
   Frida's message thread or under the Recorder's lock.
+- **The game's link** (`devtools/rondbg/rpclink.py`, 0.7.20). `Game.rpc` is `rpclink.Calls` around the
+  script's exports: every call is timed. A call still unanswered `GRACE_S` (15 s) after it was due (a job's
+  deadline, else at once), while no call at all was answered for 15 s, marks the link dead
+  (`Game._link_watch`, every 2 s). Then, once: `hang-<time>.txt` in the run folder (every thread's stack,
+  `rpclink.dump_lines`), a `hang:` line in the host's log, a `link-dead` event and a `hang` line in the action
+  feed (`Daemon._on_link`). While dead, new calls fail at once with `LinkDead` (the op's error says End
+  stops the game), `status` names the game without calling it, the window keeps the last game status marked
+  `link_dead` (so End game stays enabled) and its corner says "Game not answering for N s: press End game",
+  and `Game.stop` end-tasks the game at once and restores the settings (the person's wish, 2026-12-10). A probe
+  every 10 s (and any late reply) brings the link back. `Game.stop`'s own calls are bounded
+  (`_you_close_recording` 8 s, `_detach` 5 s), so End also works in the 15 s before the link is found dead.
 - **The quit guard.** `agent.js quitGuard()` replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
   `cancel_ticket`) after its first 20 bytes match the stock code, and skips the cancel when Steam's user interface
   is null (Steam did not start): the stock exit crashed there (`docs/debug-sessions.md` "The quit crash"). `status()`

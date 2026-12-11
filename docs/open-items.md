@@ -2,6 +2,26 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The engine hang of run 2026-12-10-010; a game that stops answering (0.7.20, 2026-12-10)
+
+- **What happened:** at 7:02 (frame ~6342) every call to the game stopped getting its reply while the game ran on:
+  the agent's `units --idle`, its play-check answer, `status`, then End and the app's shutdown; the window said
+  "Disconnected, last update N s ago"; the app killed the engine after 30 s and the person ended the game in Task
+  Manager. Cause (code and timing): a lock cycle. The Recorder's tick held its lock while its once-a-minute status
+  line called the game (`_you_status_line`: `rpc.status()`, `players`); the reply comes through Frida's message
+  thread, which at that moment handled the notice "Arquebusiers created." and waited for the same lock
+  (`Recorder.after_notice`, since 0.7.14). The 7th status line was due at frame 6330 and was never written.
+- **Fixed:** (1) the person's idea, a queue: Frida's thread only queues the game's messages and one worker handles
+  them (`Game._on_message`); (2) the status line is read outside the Recorder's lock; (3) a game that stops
+  answering is found within about 17 s (`rpclink.py`): every thread's stack goes to `hang-<time>.txt` in the run
+  folder, calls fail at once with a clear error instead of hanging, the window says "Game not answering for N s:
+  press End game"; (4) End then end-tasks the game at once and puts the settings back (the person: "if it has no
+  working connection to it, it detects that and just end-tasks the game"). Tested by unit tests (the new
+  recorder test fails on 0.7.19's code); not yet seen in a live hang.
+- **Open:** a hang whose cause is in the game's script (not the engine's Python) shows in the dump only as calls
+  waiting; the app's own 30 s shutdown grace is unchanged (the engine now answers End and shutdown while the
+  game is silent, so it is not reached).
+
 ## Random Quick Matches by Conquest only (0.7.19, 2026-12-10)
 
 - **The victory is always Conquest** (user: "set the random rules to victory by elimination only, the rest of the
