@@ -107,6 +107,9 @@ and Granary where they help (R7), Caravans at the maximum (R8), a Senate (R9). T
 
 ## Not done
 
+- 0.7.17: C3 and C5 count the armed kinds (Armed Caravan 0x3C, Armed Merchant 0x3E) and the Fur Trapper (0x190), a
+  nation's Merchant: a Dutch match (app run 2026-12-10-007) got "Caravans 0 of a maximum 4" with four Armed
+  Caravans out. The maximum's read was checked live: 0 with one city.
 - Whether Caravans past the HUD's maximum still earn is not known; C5 says to train no more, as the user taught.
 - Caravans already queued at a Market are not counted: C5's text says to count them.
 - Missing buildings per city (`cities`) are not checked: that needs the build menu read, a heavier job.

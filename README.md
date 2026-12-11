@@ -284,7 +284,8 @@ The agent reads the game's own data files, so it does not guess what a unit, bui
 does. Its `info` tool gives cost and upkeep, hit points, attack, armor, range and speed, the upgrade line, which
 nations have it, the game's own help text with its numbers filled in (the Colosseum: borders +3, enemy attrition
 +50%, Forts and Towers 20% cheaper), and, in a running game, what it deals more or less damage to and what hurts it
-most. With RON Revived loaded it reads RON Revived's files first. It needs no game, and every Play and Matrix
+most. In a match it puts your price now first, asked from the game itself: what you pay for the next one (prices
+grow with how many you own and with the age), what you have and what you lack. With RON Revived loaded it reads RON Revived's files first. It needs no game, and every Play and Matrix
 Vision position allows it.
 
 ## One agent at a time

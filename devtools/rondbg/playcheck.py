@@ -36,8 +36,11 @@ PRODUCTION = {0x1AB: 'Barracks', 0x1AC: 'Stable', 0x1AD: 'Auto Plant', 0x1AE: 'S
               0x1BF: 'Airbase', 0x208: 'Missile Silo'}         # Docks stay on the coast: not checked
 GATHER = {0x1A1: ('Farm', 'Granary'), 0x1A2: ("Woodcutter's Camp", 'Lumber Mill'), 0x1A3: ('Mine', 'Smelter')}
 MARKET = {0x1B4: 'Market'}
-MERCHANT = {0x3D: 'Merchant'}
-CARAVAN = {0x3B: 'Caravan'}
+# unitrules.xml's Market units: the armed kinds (Commerce, or from the start for some nations, the Dutch among them)
+# and the Fur Trapper (a nation's Merchant) count too (run 2026-12-10-007: "Caravans 0 of a maximum 4" with four
+# Armed Caravans out)
+MERCHANT = {0x3D: 'Merchant', 0x3E: 'Armed Merchant', 0x190: 'Fur Trapper'}
+CARAVAN = {0x3B: 'Caravan', 0x3C: 'Armed Caravan'}
 CITIZEN = {0x32: 'Citizen', 0x33: 'Citizen'}
 # goods types are resourcerules.xml's order: 0..5 the base resources (an oil patch is a goods object too), 6 Fish,
 # 7..0x31 the rare resources, Whales (31) among them; Fish and Whales are fishing boats' work, not Merchants'
@@ -222,7 +225,8 @@ def _caravans(world, units, blds, cities):
         if len(cities) < 2 or not ready or n:
             return None
         return {'rule': 'C5', 'key': ('C5',), 'once': False, 'short': 'no Caravan with %d cities' % len(cities),
-                'text': 'no Caravan with %d cities: train ONE (order train --ids %d --type Caravan) and send it onto '
+                'text': 'no Caravan with %d cities: train ONE (order train --ids %d --type Caravan, or Armed Caravan where options on the Market '
+                        'names it) and send it onto '
                         'another of your cities (order move --ids CARAVAN --target CITY_ID); more only while the '
                         "HUD's Caravans n/max shows room" % (len(cities), ready[0]['id'])}
     if n > m:
@@ -233,7 +237,8 @@ def _caravans(world, units, blds, cities):
     if n < m and ready:
         return {'rule': 'C5', 'key': ('C5',), 'once': False, 'short': 'Caravans %d of a maximum %d' % (n, m),
                 'text': "Caravans %d of a maximum %d (the HUD's n/max): train %d more at Market #%d (order train "
-                        '--ids %d --type Caravan; count any already queued) and send each onto another of your '
+                        '--ids %d --type Caravan, or Armed Caravan where options names it; count any already queued) and '
+                        'send each onto another of your '
                         'cities (order move --ids CARAVAN --target CITY_ID); never past %d' % (
                             n, m, m - n, ready[0]['id'], ready[0]['id'], m)}
     return None

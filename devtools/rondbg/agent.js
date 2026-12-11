@@ -168,6 +168,8 @@ function runJob(j) {
       finish(j, incomeQuery(a));                    // the Orders section: the income period's terms
     } else if (j.kind === 'working') {
       finish(j, workingQuery(a));                   // the Orders section: gatherers per gathering building
+    } else if (j.kind === 'costs') {
+      finish(j, costsQuery(a));                     // the Orders section: your price now for types, and your stock
     } else if (j.kind === 'options') {
       finish(j, optionsQuery(a));                   // the Orders section: an object's buttons, as the panel's
     } else if (j.kind === 'read') {
@@ -2522,6 +2524,20 @@ function orderCostStock(a, type) {
     if (!s.isNull()) out.stock = [0, 1, 2, 3, 4, 5].map((r) => s.add(4 * r).readS32() ^ a.stock_key);
   } catch (e) {
     out.cost_error = String(e);
+  }
+  return out;
+}
+
+// Your price now for each type (info, play.py _prices): TypeData::get_cost as orderCostStock asks it, the same
+// number the game charges and its tooltip shows (it rises with how many you own and, for a technology, with the age),
+// and your stock once. A type with no named cost function gets null.
+function costsQuery(a) {
+  const out = {costs: {}, stock: null};
+  for (const type of a.types) {
+    const r = orderCostStock(a, type);
+    out.costs[type] = r.cost;
+    if (out.stock === null && r.stock) out.stock = r.stock;
+    if (r.cost_error) out.error = r.cost_error;
   }
   return out;
 }

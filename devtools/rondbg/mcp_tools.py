@@ -598,7 +598,9 @@ TOOLS = [
                     "tooltip shows with its numbers (a Wonder's effects). With a game running, a unit's counters too: "
                     "what it deals more or less damage to and what deals more to it (the game's damage table). Name "
                     "'wonders' lists every Wonder with its effects. Look it up before you choose; never guess what "
-                    "something does. Your price now (discounts, ramps) is in options and can. No game needed.",
+                    "something does. In a match the first cost line is your price now, from the engine (what the "
+                    "game charges you, with what you have and lack); the data's cost follows as the base it grows "
+                    "from. No game needed.",
      'inputSchema': _schema({'name': _s("A unit, building, Wonder or tech ('Colosseum', 'Phalanx', 'Thermodynamics'), "
                                         "or 'wonders'."),
                              'max': _i('How many matches to show.', default=3)}, ['name'])},
