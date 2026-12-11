@@ -1,4 +1,4 @@
-# The play check (0.7.15; 0.7.16: in the viewer, answered, the Caravan maximum)
+# The play check (0.7.15; 0.7.16: in the viewer, answered, the Caravan maximum; 0.7.18: from 1:00)
 
 User, 2026-12-10: "it still doesn't seem to take a lot of the play rules into regard. It wasn't sending out
 merchants, it wasn't building unit production buildings outside of city boundaries, it wasn't keeping resource
@@ -8,13 +8,17 @@ rules and delivers them to the agent to be checked/followed every 2 minutes or s
 The rules were in `agent/ronplay.md` all along; the agent read them once at the start of a match and then lost them
 under everything else. The engine now checks the rules it can check against the running match, and hands the agent
 what is broken, by name, every 2 game minutes. Approach chosen by the user: engine checks, not a plain list.
+The first check comes at 1:00 game time, then 3:00, 5:00 ... (user, 2026-12-10: "instead of sending the
+first notice to the agent at 2 mins then again at 4, we should start the cycle at 1, then 3 etc.").
 
 ## What the agent gets
 
-Every 2 game minutes of a match the agent plays (2:00, 4:00, ...), its next reply carries a block like this:
+At 1:00 game time and every 2 game minutes after (3:00, 5:00, ...) of a match the agent plays, its next reply
+carries a block like this. The times are fixed: a block that comes late (the first reply after 3:00 came at 3:40)
+does not push the next one back from 5:00.
 
 ```
-PLAY CHECK at 4:00 (every 2 game minutes; playcheck shows it all): 2 rules broken. Answer it in the viewer
+PLAY CHECK at 3:00 (every 2 game minutes; playcheck shows it all): 2 rules broken. Answer it in the viewer
   first, in one line (reply --check "what you will do"; the person watches for it), then fix each:
 - C1 Barracks #2014 at (55, 48) stands inside Delhi's circle (radius 20): build the next one just outside, e.g.
   order build --type "Barracks" 73 41 --ids CITIZENS (tile 73 41 --build "Barracks" checks the spot)

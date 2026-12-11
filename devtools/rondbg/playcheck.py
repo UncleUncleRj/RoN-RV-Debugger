@@ -1,6 +1,7 @@
 """The play check (docs/play-check.md): the play rules the engine can check, checked; the others as reminders.
 
-Every CHECK_S game seconds while the agent plays a match, its next reply carries a PLAY CHECK block: each checked
+At 1:00 game time and every CHECK_S game seconds after (3:00, 5:00 ...) while the agent plays a match, its next
+reply carries a PLAY CHECK block: each checked
 rule that is broken now, naming the building, unit or rare resource and the fix, then REMIND_N of the rules the
 engine cannot check, in turn. A misplaced building is named once (it cannot be moved; the lesson is the next one);
 a state that can be put right (idle Citizens, a rare resource with no Merchant, Caravans under or over the HUD's
@@ -24,7 +25,7 @@ from board import gametime
 from tiles import vector_dist
 
 CHECK_S = 120               # game seconds between blocks (user 2026-12-10: "every 2 minutes or so")
-FIRST_S = 120               # the first block at 2:00 game time
+FIRST_S = 60                # the first block at 1:00 game time, then 3:00, 5:00 ... (user 2026-12-10)
 REMIND_N = 2                # reminders in a block, in turn through REMINDERS
 ITEMS = 3                   # names per rule in a line; the rest as "+N more"
 MERCHANT_NEAR = 3           # tiles: a Merchant this near a rare resource works it
@@ -258,6 +259,7 @@ class Tracker:
 
     def __init__(self):
         self.last = None            # game time of the last block
+        self.next = FIRST_S         # game time the next block is due: FIRST_S, then every CHECK_S on that grid
         self.told = set()           # keys of once findings already named
         self.turn = 0               # the next reminder
         self.ask = None             # the block (its game time, M:SS) that named broken rules and waits for an answer
@@ -276,15 +278,21 @@ class Tracker:
                 '(one line; the person watches for it)' % self.ask)
 
     def due(self, t):
-        return t >= FIRST_S if self.last is None else t - self.last >= CHECK_S
+        return t >= self.next
+
+    def _done(self, t):
+        """A block given (or tried) at t: the next one is due at the next grid time after t (1:00, 3:00, 5:00 ...),
+        so a block that comes late does not push the later ones back."""
+        self.last = t
+        self.next = FIRST_S + (int((t - FIRST_S) // CHECK_S) + 1) * CHECK_S if t >= FIRST_S else FIRST_S
 
     def skip(self, t):
-        """A block that could not be made: wait a whole CHECK_S before the next try."""
-        self.last = t
+        """A block that could not be made: the next try at the next grid time."""
+        self._done(t)
 
     def block(self, t, findings, reminders_only=False, why=None):
         """The PLAY CHECK lines for game time t (and the block counted as given)."""
-        self.last = t
+        self._done(t)
         at = gametime(t)
         head = 'PLAY CHECK at %s (every %d game minutes; playcheck shows it all)' % (at, CHECK_S // 60)
         lines = []

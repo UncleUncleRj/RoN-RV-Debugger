@@ -97,7 +97,10 @@ def daemon(game, sight_mode='insight', play_mode='wire', players=(ME, ENEMY, ALL
                                  lambda self, g, who: [dict(b) for b in BUILDINGS.get(who, [])]),
                mock.patch.object(Daemon, '_ui', lambda self, g: {'mode': 0, 'selected': 0, 'camera': [1, 2]}),
                mock.patch.object(Daemon, 'type_name', lambda self, g, i, shown=True: names.get(i)),
-               mock.patch('ctw.summary', lambda g: None)]
+               mock.patch('ctw.summary', lambda g: None),
+               # the fake game stands at frame 900, 1:00, when the play check's first block is due; its own reads
+               # (tile, call) are not what these tests count (test_playcheck covers it)
+               mock.patch.object(Daemon, '_play_check_lines', lambda self: [])]
     for p in patches:
         p.start()
     d._patches = patches

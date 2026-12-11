@@ -12,8 +12,10 @@ increases"; checked against prices the game charged in run 2026-12-10-003):
   k knowledge, m metal, o oil. A unit's SUPPORT (raw, not tens) is added for each one already owned (Citizen 20 + 17
   owned = 37); a building's SUPPORTVALUE0/1 likewise per building of that type (Woodcutter's Camp 50 + 20). Forts,
   military buildings, cities and Wonders rise on their own curves, and nations and techs discount: the price to pay now
-  is the game's, which options and can show. Technology costs are scaled by the game (Written Word's 12t/5g was charged
-  180t/75g in a Gunpowder-age start), so only the data's figures are given for them.
+  is the game's, which options and can show. Technology costs are in tens too (rules.xml TECH_COST_FACTOR 10), then
+  the setup's Technology setting scales them (TypeData::get_cost reads GameInfo::tech_cost): Cheap x2/3, Normal x1,
+  Expensive x5/4, Very Expensive x3/2, an age or a knowledge price x3/2 and x2 instead. Written Word's 12t/5g was
+  charged 80t/33g (Cheap and Fast), 120t/50g (Normal) and 180t/75g (Very Expensive) in runs 2026-12-10-003..006.
 - TRIBE_MASK has one digit per nation, the last digit for the first nation of rules.xml's <TRIBES> (the Samurai's
   one 1 is the Japanese); GRAFT names the unit a nation's unique unit replaces; FROM and JUMP are the unit line's
   previous and next level.
@@ -91,6 +93,9 @@ def cost_words(parts):
 
 PRICE_RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')     # the engine's order (orders.RES_NAMES)
 NO_PRICE = 'in a match info gives your price now, from the engine'
+# TypeData::get_cost by GameInfo::tech_cost (game+0x2F), the setup's Technology setting (Atlas data-files "costs")
+TECH_SETTING = ('the setup\'s Technology setting scales it: Cheap x2/3, Expensive x5/4 (an age or a knowledge '
+                'price x3/2), Very Expensive x3/2 (x2); science and nation discounts come off')
 
 
 def price_line(price):
@@ -356,8 +361,9 @@ class Data:
                                                        '; needs %s' % ', '.join(needs) if needs else ''))
             if price:
                 L.append(price_line(price))
-            L.append('  %s %s (the game scales it%s).' % (
-                'Base cost in the data' if price else 'Cost in the data', f.get('COST') or '?',
+            L.append('  %s %s (the data\'s %s in tens; %s%s).' % (
+                'Base cost at Normal technology costs' if price else 'Cost at Normal technology costs',
+                cost_words(cost_parts(f.get('COST'), 10)), f.get('COST') or '?', TECH_SETTING,
                 '' if price else '; %s' % NO_PRICE))
         nations = self.nations(e)
         if nations:

@@ -155,7 +155,9 @@ class GameDataTest(unittest.TestCase):
                                        price=([0, 180, 75, 0, 0, 0], [10, 300, 75, 0, 0, 0])))
         self.assertIn('Your price now (the engine: what the game charges you): 180 timber 75 wealth; you have 300 '
                       'timber 75 wealth; you can pay it.', ww)
-        self.assertIn('Base cost in the data 12t/5g (the game scales it).', ww)
+        self.assertIn("Base cost at Normal technology costs 120 timber 50 wealth (the data's 12t/5g in tens; the "
+                      "setup's Technology setting scales it: Cheap x2/3, Expensive x5/4", ww)
+        self.assertNotIn(gamedata.NO_PRICE, ww)
 
     def test_unique_unit_names_its_nation(self):
         text = '\n'.join(self.d.describe(self.d.find('Hypaspist')[0]))
@@ -178,7 +180,9 @@ class GameDataTest(unittest.TestCase):
         self.assertEqual(e.name, 'Written Word')
         text = '\n'.join(self.d.describe(e, techs=techs, age=5))
         self.assertIn('Thermodynamics (Science 1, Written Word): technology at the Library.', text)
-        self.assertIn('Cost in the data 12t/5g', text)
+        self.assertIn("Cost at Normal technology costs 120 timber 50 wealth (the data's 12t/5g in tens;", text)
+        self.assertIn('Very Expensive x3/2 (x2)', text)
+        self.assertIn(gamedata.NO_PRICE, text)
         self.assertIn('Science research cuts costs by ?%.', text)
         self.assertIn('(? : a number the game fills in', text)
         age = '\n'.join(self.d.describe(self.d.find('Classical Age', techs)[0], techs=techs))

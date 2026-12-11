@@ -89,7 +89,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ages on the Library grid: hover the age button (20,935) for its cost; Medieval icon (100,940), Gunpowder (140,940); columns ~40 px apart from x=60
 - ! thought LIBRARY_SCIENCE had failed and pressed again -> queued Science 2 too: the key works, `state` lags ~1 s; wait, then check. `state` counts a line once its research starts; the Library box (bottom middle) shows "Researching X nn%"
 - age costs (past matches; prices vary by nation, age and what you own: `info NAME` in a match gives your price now from the engine): Classical 180 food (Lakota); Medieval 225 food + 225 knowledge + one more Library tech; Gunpowder 450 food + 450 knowledge; Enlightenment 500 food + 1000 knowledge + 3 Library techs beyond Gunpowder's
-- tech costs (past matches; `info NAME` in a match gives your price now): Science 1 = 120 timber + 50 wealth (Americans); Military 1 = 96 food; Commerce (Barter) = 54 food + 54 timber; Science 4 = 300 wealth + 300 knowledge; Commerce 4 = 150 timber + 500 knowledge
+- tech costs (past matches; the setup's Technology setting scales them, Cheap x2/3 to Very Expensive x3/2; `info NAME` in a match gives your price now): Science 1 = 120 timber + 50 wealth (Americans); Military 1 = 96 food; Commerce (Barter) = 54 food + 54 timber; Science 4 = 300 wealth + 300 knowledge; Commerce 4 = 150 timber + 500 knowledge
 - knowledge is the age bottleneck from Medieval on (and blocks military research) -> a University (60 timber + 30 wealth; Ctrl+U, then V for Scholars) full of Scholars (7 slots) in EVERY city early
 - Scholars never go idle: each one stays inside its University and makes knowledge; they take no gather or garrison order (user). A University holds 7, counting its queue ("full queue" after that) -> more knowledge = another University
 - ! Commerce stayed at 3 (Trade, 02:10) for the rest of a 15-minute match, Military reached 3 only at 11:07, and the pop cap (100) was hit at 15:28 (run 2026-12-10-001) -> after each age-up research the next Commerce and Military levels at once; Military before pop nears the cap
@@ -185,3 +185,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! correction: built 3 caravans with a limit of 1 -> check the caravan limit (GAME NOTICE "CARAVAN LIMIT REACHED", HUD n/max) before training more; Commerce research raises it (user)
 - ! low on metal (4 at 13:00): place new cities next to mountains asap so Mines can work (user)
 - when the population limit is approaching or full, research Military tech (user)
+- CtW: territories with a supply depot are higher value than others: attack them first, before other nations take them, so several armies can reinforce each other (user)

@@ -172,16 +172,28 @@ class GoodsTest(unittest.TestCase):
 
 
 class TrackerTest(unittest.TestCase):
-    def test_every_two_game_minutes(self):
+    def test_at_one_minute_then_every_two(self):
         tr = playcheck.Tracker()
-        self.assertFalse(tr.due(119.9))
-        self.assertTrue(tr.due(120))
-        lines = tr.block(120, [])
-        self.assertTrue(lines[0].startswith('PLAY CHECK at 2:00 (every 2 game minutes; playcheck shows it all): '
+        self.assertFalse(tr.due(59.9))
+        self.assertTrue(tr.due(60))
+        lines = tr.block(60, [])
+        self.assertTrue(lines[0].startswith('PLAY CHECK at 1:00 (every 2 game minutes; playcheck shows it all): '
                                             'the checked rules hold'))
         self.assertEqual(len(lines), 1 + playcheck.REMIND_N)
-        self.assertFalse(tr.due(200))
-        self.assertTrue(tr.due(240))
+        self.assertFalse(tr.due(179.9))
+        self.assertTrue(tr.due(180))
+
+    def test_a_late_block_keeps_the_odd_minutes(self):
+        tr = playcheck.Tracker()
+        tr.block(73, [])                        # the first reply after 1:00 came at 1:13
+        self.assertFalse(tr.due(179))
+        self.assertTrue(tr.due(180))            # still 3:00, not 3:13
+        tr.block(250, [])                       # a long wait: the 3:00 block came at 4:10
+        self.assertFalse(tr.due(299))
+        self.assertTrue(tr.due(300))            # 5:00
+        tr.skip(300)
+        self.assertFalse(tr.due(419))
+        self.assertTrue(tr.due(420))            # 7:00
 
     def test_a_misplaced_building_is_named_once(self):
         tr = playcheck.Tracker()
@@ -297,14 +309,14 @@ class Ops(PlayCheckOps):
 
 class OpsTest(unittest.TestCase):
     def test_block_on_the_reply_when_due(self):
-        ops = Ops(119 * 15, world(idle=[12]))
+        ops = Ops(59 * 15, world(idle=[12]))
         self.assertEqual(ops._play_check_lines(), [])
-        ops.game.rpc.s['frame'] = 120 * 15
+        ops.game.rpc.s['frame'] = 60 * 15
         lines = ops._play_check_lines()
-        self.assertIn('PLAY CHECK at 2:00', lines[0])
+        self.assertIn('PLAY CHECK at 1:00', lines[0])
         self.assertTrue(any(ln.startswith('- C4 1 idle Citizen') for ln in lines))
         self.assertTrue(ops.filtered)                       # Matrix Vision off: rare resources on explored ground
-        self.assertEqual(ops._play_check_lines(), [])       # not again until 4:00
+        self.assertEqual(ops._play_check_lines(), [])       # not again until 3:00
         self.assertEqual(ops.reads, 1)
 
     def test_matrix_vision_on_reads_everything(self):
@@ -324,18 +336,18 @@ class OpsTest(unittest.TestCase):
         ops.game.rpc.s['playing'] = False
         self.assertEqual(ops._play_check_lines(), [])
 
-    def test_a_failed_read_waits_a_whole_period(self):
-        ops = Ops(120 * 15, world())
+    def test_a_failed_read_waits_for_the_next_check_time(self):
+        ops = Ops(60 * 15, world())
 
         def boom(g, me, filtered):
             raise RuntimeError('no map')
         ops._play_check_world = boom
         self.assertEqual(ops._play_check_lines(), [])
         ops._play_check_world = lambda g, me, filtered: world()
-        ops.game.rpc.s['frame'] = 200 * 15
+        ops.game.rpc.s['frame'] = 150 * 15
         self.assertEqual(ops._play_check_lines(), [])
-        ops.game.rpc.s['frame'] = 240 * 15
-        self.assertIn('PLAY CHECK at 4:00', ops._play_check_lines()[0])
+        ops.game.rpc.s['frame'] = 180 * 15
+        self.assertIn('PLAY CHECK at 3:00', ops._play_check_lines()[0])
 
     def test_the_check_goes_to_the_viewer_and_waits_for_the_answer(self):
         ops = Ops(120 * 15, world(idle=[12]))
