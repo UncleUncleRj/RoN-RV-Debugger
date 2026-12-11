@@ -12,8 +12,12 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 - Done: the program's default model is Opus again (`--model opus`), every launch at `--effort medium`, the
   player at `effort: medium` (was low); owner: "switch opus 5.5 back on. Make sure it's set for normal / medium
   thinking".
-- Open: measured live only once the person plays a match on 0.7.25 (tokens per game minute against run
-  2026-12-11-003's 33 replies in 85 s, 2.36M); whether the player still keeps the economy busy at 8 s.
+- Measured live (run 2026-12-11-004, Opus at medium effort, against run 2026-12-11-003's Sonnet player): the
+  first 85 s took 25 replies and 0.91M tokens (was 33 and 2.36M: -61%); the first reply re-read 25k (was 37k).
+  The whole 7.7 min took 100 replies and 5.8M (about 0.75M per minute).
+- Open: the history is now the largest part late in a match (the context grew from 25k to 87k over 100
+  replies, about 620 tokens a reply); a fresh player every few minutes with a short handover, or shorter tool
+  replies, would cut it. Whether the player keeps the economy busy at 8 s is not yet judged.
 
 ## The player follows the program's model (0.7.24, 2026-12-11)
 
