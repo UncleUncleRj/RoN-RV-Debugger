@@ -406,6 +406,7 @@ RULES_PEACEFUL = 6                  # gamerules: "Peaceful Tech Race" (help.xml:
 NO_RUSH_UNTIL = 3                   # the Gunpowder Age
 PEACE_UNTIL = range(1, 8)           # rushrules 1-7: "Peace until Classical Age" (1) .. "Information Age" (7)
 NON_VIOLENT = 8                     # rushrules: "Non Violent"
+QUICK_SPEED = 2                     # gamespeeds: "Normal" (Very Slow, Slow, Normal, Fast; user 2026-12-10)
 INFO_AGE = 7                        # startingtechs: Ancient 0 .. Information 7, All Technologies 8, Random Age! 9
 _SIZE_MARK = re.compile(r'\((\d+(?:\s*/\s*\d+)*)\D*\)')     # "Small (2/3-player)", "Huge (7/8-player)"
 
@@ -448,7 +449,8 @@ def quick_match(cat, rng):
     style where each player picks a team, every player on team 1-4 with at least two teams and, from 3 players
     on, fewer teams than players (never everyone alone); map, size and
     every other rule random from the catalog's lists, leaving out what makes the match pointless (see above).
-    Handicaps stay at the list's first entry (Standard); the agent plays on Hybrid, Matrix Vision on."""
+    The game speed is always Normal (QUICK_SPEED). Handicaps stay at the list's first entry (Standard); the agent
+    plays on Hybrid, Matrix Vision on."""
     lists = cat['lists']
     n = rng.randint(2, MAX_PLAYERS)
     styles = lists.get('gamestyles') or []
@@ -482,6 +484,9 @@ def quick_match(cat, rng):
                                     not (i in PEACE_UNTIL and i >= end)] or names[:1])
         elif key == 'timelimits':
             opts[key] = rng.choice(names[QUICK_SHORT_TIMES:] or names[-1:])
+        elif key == 'gamespeeds':
+            rng.choice(names)                  # still rolled, so a seed rolls every other rule as before
+            opts[key] = names[QUICK_SPEED] if len(names) > QUICK_SPEED else names[-1]
         else:
             opts[key] = rng.choice(names)
     nations = [x for x in cat['nations'] if x.lower() != 'random'] or ['Random']

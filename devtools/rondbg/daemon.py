@@ -62,6 +62,7 @@ BUTTON_NAMES = {'end': 'End game', 'restart': 'Restart game', 'ctw': 'Start a Ne
 REVIVED_ACTIONS = ('write', 'restart')       # the RoN: Revived switch (docs/revived-switch.md)
 PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.md)
 YOU_TICK_S = 1.0                             # the Recorder's tick (ring sample, log tails, status, freeze check)
+AFTER_READ_S = 3.0                           # every player's score for the after-battle report (aftermatch.py)
 YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder's feed may take to empty
 YOU_EVENTS_KEEP = 2000                       # raw events the You tick drained, kept for the agent's `events`
 _EVENT_LINE = re.compile(r'frame (\d+)(?: \([^)]*\))?  (.*)$', re.S)   # events.format's line, its frame apart
@@ -155,6 +156,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         self.recording = True
         self.menu_start = False
         self.recorder = None
+        self.last_after = None      # the last match's after-battle report (aftermatch.py), for /api/aftermatch
+        self._after_read_t = 0.0
         self.ally_asks = None       # RON Revived's ally requests (allyask.Book), the session's: made with its Recorder
         self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
                                     # before the Recorder exists opens its incident there, and the Recorder takes it
@@ -1335,6 +1338,46 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             return
         self.notices.add(kind, text, frame)
         self.actions.record('game', 'notice', {'kind': kind, 'text': text}, {}, 0, frame, quiet=True)
+        rec = self.recorder
+        if rec is not None:
+            rec.after_notice(kind, text, frame)     # the after-battle report keeps the game's last words
+
+    # -- the after-battle report (aftermatch.py, docs/aftermatch.md) --------------------------------------------------
+    def _after_args(self, g):
+        """The Recorder's after-battle report arguments for game g: the setup's options, whether it runs with
+        -automation (then it quits at a match's end and the window shows our end screen), the Wonder test for its
+        key moments, and the receiver."""
+        info = getattr(g, 'info', None) or {}
+        argv = [str(a).lower() for a in info.get('argv') or ()]
+        return {'rules': dict(info.get('overrides') or {}), 'automation': '-automation' in argv,
+                'wonder': self._wonder_test(g), 'on_after': self._after_done}
+
+    def _wonder_test(self, g):
+        """name -> True for a Wonder of the data files game g reads (gamedata.py), read once, on the first ask."""
+        names = []
+
+        def wonder(name):
+            import gamedata
+            if not names:
+                try:
+                    import mods
+                    from pathlib import Path
+                    from common import GAME
+                    stems = [Path(p['file']).stem for p in mods.describe(GAME, g.mod_paths()).get('plugins') or ()]
+                    names.append({gamedata.key(e.name) for e in gamedata.cached(GAME, stems).wonders()})
+                except Exception:
+                    names.append(set())
+            return gamedata.key(name) in names[0]
+        return wonder
+
+    def _after_done(self, report):
+        """A match's after-battle report (the Recorder's): kept for /api/aftermatch and sent to the window, which
+        shows it as the end screen after an automation match."""
+        self.last_after = report
+        try:
+            self.hub.publish({'type': 'aftermatch', 't': round(time.time(), 3), **report})
+        except Exception as e:
+            _log('aftermatch: not sent: %s: %s' % (type(e).__name__, e))
 
     def _plugin_line(self, name, line, frame):
         """A line RON Revived's log gained (the Recorder's tail, its tick thread, under its lock: no game call). Its
@@ -2020,7 +2063,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
                                    recording=bool(self.recording), background=True, player=self.player,
                                    on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
                                    installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt',
-                                   book=book, plugin_line=self._plugin_line)
+                                   book=book, plugin_line=self._plugin_line, **self._after_args(g))
             self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:
@@ -2088,9 +2131,28 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             except Exception as e:      # one failed tick (a game closing under it) never ends the recording
                 _log('you: tick failed: %s: %s' % (type(e).__name__, e))
             try:
+                self._after_read(rec)
+            except Exception as e:      # the game closing under the read: the report keeps what it has
+                _log('you: score read failed: %s: %s' % (type(e).__name__, e))
+            try:
                 self._line_flush()      # a line the throttle held back, once its gap has passed
             except Exception as e:
                 _log('you: game line failed: %s: %s' % (type(e).__name__, e))
+
+    def _after_read(self, rec):
+        """Every player's row (the Players strip's) for the after-battle report, every AFTER_READ_S while a match
+        plays; the viewer need not be open."""
+        now = time.monotonic()
+        if (not getattr(rec, 'match', False) or not hasattr(rec, 'after_players')
+                or now - self._after_read_t < AFTER_READ_S):
+            return
+        self._after_read_t = now
+        g = self.game
+        if not (g and g.rpc and g.alive()):
+            return
+        st = g.status()
+        if st.get('playing'):
+            rec.after_players(self.players(g, shared=bool(st.get('mp') or self.online)), st.get('frame'))
 
     def _you_end(self, how='ended'):
         """Finish the Recorder of the person's game (once; Recorder.finish is idempotent) and stop its tick."""

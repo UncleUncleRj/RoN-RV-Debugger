@@ -92,6 +92,8 @@ AGENT_SYMBOLS = {
     'button_click': '?on_left_click@Button@@UAEXHH@Z',
     'checkbox_click': '?on_left_click@CheckBox@@UAEXHH@Z',
     'dropbutton_click': '?on_left_click@DropButton@@UAEXHH@Z',
+    # the quit guard (agent.js): the stock way out crashes here when Steam did not start (run 2026-12-10-004)
+    'cancel_ticket': '?CancelSteamAuthTicket@SteamAuthentication@@QAEXXZ',
 }
 # Console reply lines live in ConsoleWin::text, a ConsLinkList (LinkListBase of LLNode<String>):
 # (class, member) pairs whose offsets the agent needs, read from rise.pdb at start-up.

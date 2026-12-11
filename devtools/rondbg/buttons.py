@@ -260,6 +260,25 @@ def endless_line(on):
     return 'endless queue: off (order use ID endless --on starts it)'
 
 
+def endless_extra_line(bid, queued, on):
+    """The units bought into a queue before its endless queue turns on, or still there when it turns off: they stay
+    and are trained after the endless queue stops (or can no longer be paid), so a stop to growth comes that many
+    units late (the person's lesson, 2026-12-10). queued counts the one in production too (BuildData +0x82).
+    None when nothing waits behind it."""
+    extra = (queued or 0) - 1
+    if extra <= 0:
+        return None
+    many = '%d more units wait' % extra if extra > 1 else '1 more unit waits'
+    cancel = ('cancel them for a refund: order unqueue --ids %d --slot 1, once for each' % bid if extra > 1
+              else 'cancel it for a refund: order unqueue --ids %d --slot 1' % bid)
+    if on:
+        return ('#%d: %s behind the one in production; bought units stay queued while the endless queue runs and are '
+                'trained after it stops or can no longer be paid, so turning it off later still trains them. To grow '
+                'only by the endless queue, %s.' % (bid, many, cancel))
+    return ('#%d: %s behind the one in production; turning the endless queue off still trains them. To stop now, %s.'
+            % (bid, many, cancel))
+
+
 PAGES = {None: (0, 0), '': (0, 0), 'main': (0, 0), 'build': (1, 0), 'military': (1, 1), 'wonders': (1, 2),
          'wonder': (1, 2)}
 

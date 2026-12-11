@@ -205,6 +205,33 @@ class OpUseTest(unittest.TestCase):
         self.assertTrue(rep['ok'], rep.get('error'))
         self.assertEqual(self.orders_sent(g)[0]['args'], [0x40, 0])
 
+    def test_endless_on_names_the_units_bought_before(self):
+        # the person's lesson (2026-12-10): bought units stay queued behind an endless queue and train after it stops
+        g = UseGame({2000: ([], False)})
+        g.reply_queued = 4
+        d = self.make(g)
+        rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'endless', 'on': True}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        text = '\n'.join(rep['data']['lines'])
+        self.assertIn('#2000: 3 more units wait behind the one in production', text)
+        self.assertIn('order unqueue --ids 2000 --slot 1, once for each', text)
+        self.assertEqual(self.orders_sent(g)[0]['args'], [0x40, 0])
+
+    def test_endless_off_names_the_units_still_queued(self):
+        g = UseGame({2000: ([], True)})
+        g.reply_queued = 2
+        d = self.make(g)
+        rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'endless', 'off': True}})
+        text = '\n'.join(rep['data']['lines'])
+        self.assertIn('#2000: 1 more unit waits behind the one in production; turning the endless queue off still '
+                      'trains them', text)
+
+    def test_endless_on_with_one_queued_says_nothing_more(self):
+        g = UseGame({2000: ([], False)})
+        d = self.make(g)
+        rep = d.handle({'op': 'order', 'args': {'verb': 'use', 'ids': '2000', 'button': 'endless', 'on': True}})
+        self.assertNotIn('more unit', '\n'.join(rep['data']['lines']))
+
     def test_endless_on_needs_a_unit_in_the_queue(self):
         g = UseGame({2000: ([], False)})
         g.reply_queued = 0

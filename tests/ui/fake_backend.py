@@ -6,8 +6,8 @@ rondbg's viewer serves them, plus the C4 talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
 first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent,
-first-guide or you-playing (the person plays a battle in the game's own window: the You card)
-(default ready);
+first-guide, you-playing (the person plays a battle in the game's own window: the You card) or after-battle (an
+automation match ended and the game quit: the after-battle report) (default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
 later requests, so pages loaded one after another never share state.
 
@@ -37,7 +37,7 @@ UI_DIR = HERE.parent.parent / 'ui'
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
 STOP = threading.Event()
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater', 'first-agent', 'first-guide', 'you-playing')
+             'theater', 'first-agent', 'first-guide', 'you-playing', 'after-battle')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -300,6 +300,53 @@ def full_player(n, name, nation, you=False, human=False, age='Classical', age_in
             'techs': dict(zip(('military', 'civic', 'commerce', 'science'), techs))}
 
 
+def after_report():
+    """An after-battle report (devtools/rondbg/aftermatch.py Collector.report): 4 players in 2 teams, Musical Chairs
+    every 5 minutes; Bismarck out at the 5:00 check, the agent at 15:00."""
+    def climb(base, rate, wobble, until=13500):
+        pts, v = [], base
+        for i, f in enumerate(range(0, until + 1, 150)):
+            v += rate + (wobble if i % 7 in (2, 3) else -wobble // 2)
+            pts.append([f, max(0, int(v))])
+        return pts
+    rows = [
+        ('Agent Smith', 'Indians', 1, 1, True, climb(80, 14, 9), 13500, 'Medieval', 1, 14),
+        ('Qin Shi Huang', 'Chinese', 2, 1, False, climb(90, 17, 12), None, 'Gunpowder', 3, 22),
+        ('Napoleon', 'French', 3, 2, False, climb(70, 19, 6), None, 'Gunpowder', 2, 31),
+        ('Bismarck', 'Germans', 4, 2, False, climb(60, 6, 4, 4500), 4500, 'Classical', 0, 0)]
+    players = []
+    for name, nation, n, team, you, pts, out, age, cities, army in rows:
+        players.append({'player': n, 'name': name, 'nation': nation, 'team': team, 'colour': COLOURS[(n - 1) % 8],
+                        'age': age, 'cities': cities, 'military': army, 'pop': army + 20, 'human': False, 'you': you,
+                        'team_score': None, 'score': pts[-1][1], 'peak': max(v for _, v in pts), 'out': out,
+                        'scores': pts})
+    moments = [(0, 'contact', 'First sight of Napoleon (French)'), (2310, 'age', 'You reached the Classical Age'),
+               (3600, 'attack', 'First attack on you: Napoleon\'s Hoplites near Delhi'),
+               (4500, 'out', 'Bismarck (Germans) is out: the lowest score at the 5:00 chair'),
+               (6120, 'city', 'You founded Agra'), (8610, 'age', 'Napoleon reached the Gunpowder Age'),
+               (9000, 'out', 'Bismarck has no score left to check'),
+               (11400, 'loss', 'You lost a Barracks at Agra'), (13500, 'out', 'You are out: the lowest score at the '
+                                                                          '15:00 chair')]
+    return {'run': RUNS + '\\2026-12-10-004', 'match': 1, 'player': 'agent', 'automation': True, 'start': 0,
+            'end': 13500, 'length': '15:00', 'how': 'defeated', 'result': 'defeat',
+            'reason': 'Eliminated by Musical Chairs at the 15:00 chair: every 5 minutes the player with the lowest '
+                      'score is out. Your score was 2,154, the next lowest 2,610 (Qin Shi Huang).',
+            'setup': 'Random Quick Match: 4 players, 2 v 2, you with 1 ally; Random Land Map, Small; Musical Chairs '
+                     '(5 Minutes), Sudden Death; Normal speed',
+            'rules': [{'key': 'mapstyles', 'label': 'Map', 'value': 'Random Land Map'},
+                      {'key': 'mapsizes', 'label': 'Map size', 'value': 'Small (2/3-player)'},
+                      {'key': 'victories', 'label': 'Victory', 'value': 'Musical Chairs'},
+                      {'key': 'chairs', 'label': 'Musical Chairs', 'value': '5  Minutes'},
+                      {'key': 'eliminations', 'label': 'Elimination', 'value': 'Sudden Death'},
+                      {'key': 'gamespeeds', 'label': 'Game speed', 'value': 'Normal'}],
+            'chairs': 5, 'players': players, 'moments': [{'frame': f, 'kind': k, 'text': t} for f, k, t in moments],
+            'counts': {'trained': 31, 'built': 12, 'researched': 9, 'units_lost': 17, 'buildings_lost': 1,
+                       'killed': 11, 'destroyed': 0, 'cities_taken': 0, 'cities_lost': 0, 'attacks': 4,
+                       'captured': 0},
+            'notices': [{'frame': 13500, 'text': 'Agent Smith defeated.'}], 'problems': {'total': 2, 'severe': 0},
+            'file': 'aftermatch.txt'}
+
+
 def c5_ok():
     return {'ok': True, 'game_dir': GAME_DIR, 'found_by': 'steam-default',
             'exe': {'present': True, 'variant': 'stock+4gb', 'sha256': '7c1e' + '0' * 56 + '9f2a'},
@@ -386,6 +433,7 @@ class World:
         self.agent_event = None      # (delay, kind, message) sent after /events connects
         self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
         self.trust_pending = False   # the trust question is on the screen
+        self.after = None            # the last after-battle report (GET /api/aftermatch; aftermatch.py's shape)
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
         self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
@@ -475,6 +523,11 @@ class World:
         self.you = {'recording': True, 'lines': 214, 'warnings': 3, 'shots': 2,
                     'last': {'kind': 'error', 'text': 'Pathing: no route for unit 412 (level 2)', 'frame': 2455},
                     'ended': None, 'run': RUNS + '\\2026-12-07-004'}
+        self._agent_running()
+
+    def _scene_after_battle(self):
+        # a Random Quick Match under -automation ended (the agent out at a Musical Chairs check) and the game quit
+        self.after = after_report()
         self._agent_running()
 
     def _scene_engine_failed(self):
@@ -1050,6 +1103,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, battle_options())
         if path == '/api/ctw-nations':
             return self._json(200, {'nations': NATIONS})
+        if path == '/api/aftermatch':      # the engine's last after-battle report, {} before the first end
+            return self._json(200, w.after or {})
         if path == '/api/flags':           # the engine's flags.py: a flag by nation index, one by name (a mod's new nation)
             return self._json(200, {'tribes': {'1': flag_png((60, 90, 200)), '13': flag_png((200, 40, 40))},
                                     'names': {'mongols': flag_png((240, 200, 40))}, 'source': 'setupwin.xml'})
