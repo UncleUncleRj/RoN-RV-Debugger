@@ -239,6 +239,50 @@
           <p class="yc-run" id="youRunLine">Run folder <code class="path" id="youRun"></code></p>
         </div>
       </section>
+      <section class="after" id="after" aria-labelledby="afWord" hidden>
+        <div class="af-sheet" id="afSheet" data-result="over">
+          <header class="af-head">
+            <h2 class="af-title"><span class="af-seal" aria-hidden="true"></span><span id="afWord">Match over</span></h2>
+            <p class="af-length" id="afLength"></p>
+          </header>
+          <p class="af-reason" id="afReason"></p>
+          <p class="af-setup" id="afSetup"></p>
+          <figure class="af-chart">
+            <figcaption class="af-h">Score over time</figcaption>
+            <div class="af-plot" id="afPlot"></div>
+            <p class="af-note" id="afNote" hidden></p>
+          </figure>
+          <div class="af-scroll">
+            <table class="af-table">
+              <caption class="af-h">Players at the end</caption>
+              <thead><tr><th scope="col">Player</th><th scope="col">Team</th><th scope="col" class="n">Score</th>
+                <th scope="col" class="n">Best</th><th scope="col">Age</th><th scope="col" class="n">Cities</th>
+                <th scope="col" class="n">Army</th><th scope="col" class="n">Out at</th></tr></thead>
+              <tbody id="afRows"></tbody>
+            </table>
+          </div>
+          <div class="af-cols">
+            <section class="af-story" aria-labelledby="afStoryH">
+              <h3 class="af-h" id="afStoryH">What happened</h3>
+              <ol class="af-moments" id="afMoments"></ol>
+            </section>
+            <section class="af-side" aria-labelledby="afSideH">
+              <h3 class="af-h" id="afSideH">The agent's side</h3>
+              <dl class="af-counts" id="afCounts"></dl>
+              <p class="af-problems" id="afProblems"></p>
+            </section>
+          </div>
+          <details class="af-rules">
+            <summary>Setup and rules</summary>
+            <dl class="af-rulelist" id="afRules"></dl>
+          </details>
+          <div class="af-actions">
+            <button type="button" class="btn btn-go" id="afOpen">Open session folder</button>
+            <button type="button" class="btn btn-quiet" id="afClose">Close</button>
+            <span class="af-file" id="afFile"></span>
+          </div>
+        </div>
+      </section>
       <p class="frozen" id="frozen" role="status" hidden></p>
       <div class="waitover" id="waitover" role="status" aria-live="polite" hidden>
         <div class="wo-card">

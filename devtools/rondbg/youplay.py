@@ -56,6 +56,7 @@ from collections import Counter, deque
 from pathlib import Path
 from typing import Callable, Protocol
 
+import aftermatch
 import incident
 import vanilla
 
@@ -94,6 +95,8 @@ SCRIPT_CLASSES = {'Compiler', 'yyFlexLexer', 'Lexer', 'LexerFileEntry', 'OpCode'
                   'StructType', 'ConstType', 'LocalScriptType'}
 SCRIPT_ERROR = re.compile(r'(?i)script error|compile error|\berror\b')
 TRIGGER_KINDS = ('severe', 'warning', 'script', 'plugin')       # the card's "warnings"
+AFTER_DELAY_S = 1.5                 # the after-battle report waits this long after a match ends: the game's last
+                                    # notices ("... defeated.") come on another thread and may trail the end
 RECENT_PROBLEMS = 5                 # the window's debug card lists this many of the latest problem lines
 REVIVED_TEXT = 'RON Revived crash report'           # a revived-crash incident's identity: one per session
 REVIVED_JOIN_S = 60.0               # RON Revived's crash files this soon after a crash incident go into its folder
@@ -319,7 +322,9 @@ class Recorder:
                  post_line: Callable[[str], None] | None = None, match_text: Callable[[], str] | None = None,
                  installed_text: Callable[[], str] | None = None, game_log: Path | None = None,
                  free_bytes: Callable[[Path], int] | None = None, book: incident.Book | None = None,
-                 plugin_line: Callable[[str, str, int | None], None] | None = None):
+                 plugin_line: Callable[[str, str, int | None], None] | None = None, rules: dict | None = None,
+                 automation: bool = False, wonder: Callable[[str], bool] | None = None,
+                 on_after: Callable[[dict], None] | None = None):
         if player not in ('agent', 'you'):
             raise ValueError("player must be 'agent' or 'you'")
         self.player = player                # who plays the session's game
@@ -343,6 +348,13 @@ class Recorder:
         self.book = book if book is not None else \
             incident.Book(self.run, clock=clock, free_bytes=free_bytes or _free_bytes, player=player)
         self.lock = threading.RLock()
+        # the after-battle report (aftermatch.py, docs/aftermatch.md): the setup's options, whether the game ran with
+        # -automation (it then quits at a match's end and shows no end screen: the window shows ours), the report's
+        # receiver (the daemon: the window's event), and the match's collector
+        self.rules, self.automation, self.on_after = dict(rules or {}), bool(automation), on_after
+        self.after = aftermatch.Collector(wonder, me='You' if player == 'you' else 'The agent')
+        self._after_pending = None
+        self.reports = []
         self.ring = FrameRing()
         self.started = False
         self.ended = None
@@ -458,12 +470,27 @@ class Recorder:
             elif typ in ('event', 'note'):
                 self._see(ev.get('frame'))
                 self._write(typ, one_line(ev.get('text')), ev.get('frame'))
+                if typ == 'event':
+                    with self.lock:
+                        self.after.event(ev.get('text'), ev.get('frame'))
         except Exception as e:                    # a bad message never stops the recording
             self._write('note', 'recorder could not read a %s message: %s' % (typ, one_line(e, 120)))
 
     def note(self, text: str):
         if self._live():
             self._write('note', one_line(text))
+
+    def after_players(self, rows, frame):
+        """A read of every player (the Players strip's, play.players rows) for the after-battle report."""
+        if self._live() and self.match:
+            with self.lock:
+                self.after.players(rows, frame)
+
+    def after_notice(self, kind, text, frame):
+        """One of the game's notices (gametext; the daemon's Frida thread: no game call) for the report."""
+        if self._live() and (self.match or self._after_pending):
+            with self.lock:
+                self.after.notice(kind, text, frame)
 
     def adopt_early(self):
         """The incidents the daemon opened in this Recorder's Book before it existed (a crash while loading or in a
@@ -602,6 +629,9 @@ class Recorder:
                 self._status_frame = f or 0
                 self._advance_t = self.clock()
                 self._froze = False
+                if self._after_pending:
+                    self._after_report()        # the last match's report, before its collector starts over
+                self.after.reset(f)
                 self._write('match', 'match started (%d)' % len(self.matches), f)
             else:
                 self._close_match(f, 'ended in the game (victory, defeat or quit to the menu)')
@@ -614,6 +644,9 @@ class Recorder:
         self.waiting = False
         self._write('match', 'match ended: %s' % how, f)
         self._mp_mode(False, f)
+        # its after-battle report once the game's last words are in (tick), or at the run's end (finish)
+        self._after_pending = {'end': self.matches[-1]['end'] if self.matches else f, 'how': how,
+                               'match': len(self.matches), 'due': self.clock() + AFTER_DELAY_S}
 
     def _mp_mode(self, on, f=None):
         """The multiplayer debug mode on or off, with its timeline line each way (once)."""
@@ -719,6 +752,38 @@ class Recorder:
                              ring_only=True)
         self._check_revived()
         self._check_guesses()
+        if self._after_pending and self.clock() >= self._after_pending['due']:
+            self._after_report()
+
+    def _after_report(self):
+        """The ended match's after-battle report (aftermatch.py): aftermatch.json and aftermatch.txt in the run folder
+        (aftermatch-N for a later match of the run), a timeline line, and the receiver told (the window's end screen).
+        Never stops the recording."""
+        with self.lock:
+            pend, self._after_pending = self._after_pending, None
+            if not pend:
+                return None
+            try:
+                problems = {'total': sum(self.counts[k] for k in TRIGGER_KINDS), 'severe': self.counts['severe']}
+                rep = self.after.report(end_frame=pend['end'], how=pend['how'], rules=self.rules, setup=self.setup,
+                                        run=self.run, match=pend['match'], problems=problems,
+                                        automation=self.automation, player=self.player)
+                stem = 'aftermatch' if pend['match'] <= 1 else 'aftermatch-%d' % pend['match']
+                (self.run / (stem + '.json')).write_text(json.dumps(rep, indent=1, default=str), encoding='utf-8')
+                (self.run / (stem + '.txt')).write_bytes(aftermatch.text(rep).encode('utf-8'))
+                rep['file'] = stem + '.txt'
+                self.reports.append(rep)
+                self._write('note', 'after-battle report: %s (%s: %s)' % (
+                    rep['file'], rep['result'], one_line(rep['reason'], 160)))
+            except Exception as e:
+                self._write('note', 'after-battle report not written: %s' % one_line(e, 160))
+                return None
+        if self.on_after:
+            try:
+                self.on_after(rep)
+            except Exception:
+                pass
+        return rep
 
     def _check_guesses(self):
         """An incident whose guess.md the agent has written since incident.txt was last written: rewrite it, so its
@@ -1219,6 +1284,8 @@ class Recorder:
                 return self.summary_path
             if self.match:
                 self._close_match(None, how)
+            if self._after_pending:
+                self._after_report()            # before the files close: the game is gone, its last words are in
             self.ended = how                     # from here on, nothing new is taken in
         try:
             self._check_revived()               # RON Revived's crash files written as the game died: before the

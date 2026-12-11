@@ -2,6 +2,23 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The after-battle report, the quit guard, the endless queue (0.7.14, 2026-12-10, run 2026-12-10-004)
+
+- **The after-battle report** (`docs/aftermatch.md`): its reasons are worded for the rules seen so far (Musical
+  Chairs, an elimination after a lost city, the time limit, every rival out, End). Other victories (Wonder,
+  Territory, Economic, Score) fall back to the game's own words or "Won (rule)". The Wonder moment needs the
+  building's name to match `gamedata`'s Wonder list. The rondbg viewer (`devtools/rondbg/viewer`) has no end
+  screen; `aftermatch.txt` is there for it.
+- **The quit guard**: stops the stock exit crash when Steam did not start (`docs/debug-sessions.md` "The quit
+  crash"). Checked live once (rondbg, 2026-12-10: Steam kept out, 2 players, Musical Chairs every 2 minutes,
+  `-automation`): "Agent Smith defeated." at 2:00, the game quit with no crash, the skip line in `debug.txt`, and the
+  report written. Not yet run in the app itself (its window's end screen was checked against the fake backend).
+- **Random Quick Matches** always start at Normal speed (user, 2026-12-10). Musical Chairs every 2 minutes can still
+  be rolled; such a match may end at 2:00.
+- **The endless queue**: `order use ... endless` now says how many units bought before still wait behind the one
+  in production and how to cancel them (`order unqueue --slot 1`); `ronplay.md` and the play skill say to queue one
+  unit, then turn endless on.
+
 ## The game's data, stock-game messages, End (0.7.13, 2026-12-10, run 2026-12-10-003)
 
 - **`info`** (the agent guessed the Colosseum's effect in that run): read from the data files and checked against

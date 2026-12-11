@@ -65,8 +65,13 @@ match for you.
     agent and 1 to 7 computer players, each on a random nation) on fixed teams, so the agent sometimes
     has allies and never is every player on their own; and every rule random, except the ones that would
     make the match pointless (an ending age at or below the starting age, the shortest time limits, rules
-    that forbid fighting for the whole match). The status row names what was rolled (map, size, players,
-    teams), and Restart game plays the same roll again.
+    that forbid fighting for the whole match). The game speed is always Normal. The status row names what
+    was rolled (map, size, players, teams), and Restart game plays the same roll again.
+- **When an agent's match ends,** the game closes at once (the agent's games run with the game's
+  automation switch, which quits at the end), so the picture just stops. The after-battle report takes its
+  place: who won or lost and why, every player's score over time, the players at the end, what happened
+  and when, and the agent's side in numbers. **Open session folder** shows `aftermatch.txt`, the same
+  report as text; **Close** puts it away.
 - **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
 - **Restart game** plays the same match again from the beginning, with the same settings, nations and
@@ -176,7 +181,8 @@ included. The program records it from the first moment the game starts until it 
   game itself every time (a missing art file it names, a script it declares and never defines, a default
   return the script compiler adds). They are no problem: they stay out of the count, the timeline and the
   game's screen, `debug.txt` keeps them as `known vanilla`, and `summary.txt` counts them. Ending a game
-  with **End** is no crash either.
+  with **End** is no crash either, and neither is the game closing after a match when Steam is not
+  running: the unmodded game crashes on that way out, and the program now steps around it.
 - **Errors show in the game.** During a match, errors and warnings that are not severe appear as grey lines in the
   game's message log, where the chat appears, starting with `[Debugger]`. A severe problem gets a line
   too ("[Debugger] severe problem saved"). The same line shows at most once every 30 seconds, and repeats

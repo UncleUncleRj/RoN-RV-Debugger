@@ -38,7 +38,7 @@ STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('inde
           '/demo': ('demo.html', 'text/html; charset=utf-8')}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
-       '/api/front', '/api/flags')
+       '/api/front', '/api/flags', '/api/aftermatch')
 POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
          '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived')
 STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
@@ -61,7 +61,8 @@ BOUNDARY = 'frame'
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 LOOPBACK_NAMES = ('127.0.0.1', 'localhost')
-EVENTS = ('status', 'action', 'log', 'popup', 'message-read', 'message-answered')     # sent without 'type'
+EVENTS = ('status', 'action', 'log', 'popup', 'message-read', 'message-answered',     # sent without 'type'
+          'aftermatch')       # the after-battle report (aftermatch.py), once a match has ended
 WHOLE_EVENTS = ('agent', 'talk-state')      # app mode: sent as the window's contract states them, 'type' too
 
 
@@ -383,6 +384,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, self.server.viewer.flags())
             except Exception as e:
                 return self._json(200, {'tribes': {}, 'names': {}, 'source': None, 'error': str(e)})
+        if path == '/api/aftermatch':       # the last match's after-battle report, or {} before the first end
+            return self._json(200, getattr(self.server.viewer.daemon, 'last_after', None) or {})
         if path == '/api/ctw-nations':
             try:
                 return self._json(200, {'nations': self.server.viewer.daemon.op_ctw_nations()['nations']})

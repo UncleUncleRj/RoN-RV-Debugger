@@ -2437,6 +2437,9 @@ class PlayOps:
                     pre.append('#%d: the endless queue needs a unit in its queue: train one first, then turn it on'
                                % bid)
                 else:
+                    extra = buttons.endless_extra_line(bid, grp.get('queued'), want)
+                    if extra:
+                        pre.append(extra)
                     for j in orders.plan_endless(me, dict(args, ids=str(bid)), world, want):
                         jobs.append(dict(j, independent=True))
             if not jobs and len(groups) == 1 and 'needs a unit' in pre[-1]:

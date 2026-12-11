@@ -634,6 +634,132 @@ kbd { font: 500 12.5px/1 var(--mono); color: var(--vellum); background: var(--we
 @container (max-height: 360px) {
   .yc-key, .yc-run { display: none; }
 }
+/* The after-battle report: an automation match's end screen (view.js "the after-battle report"). The game quits at
+   the end, so the sheet takes the picture's place: a report page on glass, the outcome's colour along its top edge
+   and on the seal by the headline (verdigris won, madder lost, honey ended), the score chart as the one picture,
+   then the table, the moments and our side's counts. Scrolls inside the picture; Close or Esc puts it away. */
+.after {
+  position: absolute; inset: 0; z-index: 8;
+  overflow-y: auto; scrollbar-width: thin; padding: 18px;
+  background: var(--well);
+  container-type: inline-size;
+}
+.after[hidden] { display: none; }
+.picture[data-after] .transport, .picture[data-after] .pointer, .picture[data-after] .pic-name,
+.picture[data-after] .corner, .picture[data-after] .placeholder, .picture[data-after] .frozen { display: none; }
+.af-sheet {
+  --out: var(--honey); --out-soft: var(--honey-soft);
+  width: min(940px, 100%); margin: 0 auto;
+  padding: 20px 28px 18px;
+  background: var(--glass); border: 1px solid var(--glass-line); border-top: 3px solid var(--out);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
+  animation: af-in 0.22s ease-out;
+}
+.af-sheet[data-result="victory"] { --out: var(--verdigris); --out-soft: var(--verdigris-soft); }
+.af-sheet[data-result="defeat"], .af-sheet[data-result="crash"] { --out: var(--madder); --out-soft: var(--madder-soft); }
+@keyframes af-in { from { opacity: 0; translate: 0 6px; } }
+.af-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 18px; flex-wrap: wrap; }
+.af-title { display: flex; align-items: center; gap: 12px; margin: 0;
+  font: 500 34px/1.1 var(--display); color: var(--vellum); text-wrap: balance; }
+.af-seal { flex: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--out); box-shadow: 0 0 0 4px var(--out-soft); }
+.af-length { margin: 0; font-size: 15px; color: var(--vellum-2); font-variant-numeric: lining-nums tabular-nums; }
+.af-reason { margin: 10px 0 0; max-width: 70ch; font-size: 16.5px; line-height: 1.5; color: var(--vellum); }
+.af-setup { margin: 6px 0 0; max-width: 80ch; font-size: 14px; line-height: 1.45; color: var(--vellum-3); }
+.af-setup[hidden] { display: none; }
+.af-h { margin: 0 0 8px; padding: 0; text-align: left; font: 500 17px/1.25 var(--display); color: var(--vellum); }
+.af-chart { margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--glass-line); }
+.af-plot { position: relative; height: 232px; }
+.af-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.af-grid { stroke: rgb(236 227 210 / 0.08); stroke-width: 1; }
+.af-base { stroke: rgb(236 227 210 / 0.3); stroke-width: 1; }
+.af-tick { fill: var(--vellum-3); font: 12px var(--ui); font-variant-numeric: lining-nums tabular-nums; }
+.af-chair { stroke: var(--vellum-4); stroke-width: 1; stroke-dasharray: 3 4; }
+.af-halo { fill: none; stroke: #1b1611; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.af-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.af-drawn .af-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: af-draw 0.9s ease-out 0.12s forwards; }
+@keyframes af-draw { to { stroke-dashoffset: 0; } }
+.af-out { fill: #1b1611; stroke-width: 2; }
+.af-key { stroke-width: 2; stroke-linecap: round; }
+.af-end { fill: var(--vellum-2); font: 13px var(--ui); }
+.af-cross { stroke: rgb(236 227 210 / 0.45); stroke-width: 1; pointer-events: none; }
+.af-hit { fill: transparent; cursor: crosshair; }
+.af-tip {
+  position: absolute; top: 6px; z-index: 1; min-width: 150px; pointer-events: none;
+  padding: 7px 10px 6px; border-radius: 6px;
+  background: var(--leather); border: 1px solid var(--rule-hi);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.4);
+}
+.af-tip[hidden] { display: none; }
+.af-tip-t { margin: 0 0 4px; font-size: 12.5px; color: var(--vellum-3); font-variant-numeric: tabular-nums; }
+.af-tip-r { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; margin: 0;
+  font-size: 13.5px; line-height: 1.55; color: var(--vellum); }
+.af-tip-v { font-variant-numeric: lining-nums tabular-nums; }
+.af-note { margin: 6px 0 0; font-size: 13px; color: var(--vellum-3); }
+.af-note[hidden] { display: none; }
+.af-empty { margin: 0; padding: 90px 0 0; text-align: center; font-size: 14px; color: var(--vellum-3); }
+.af-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+.af-scroll { margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--glass-line); overflow-x: auto; }
+.af-table { width: 100%; border-collapse: collapse; font-variant-numeric: lining-nums tabular-nums; }
+.af-table th { padding: 0 12px 6px 0; text-align: left; font: 500 13px var(--ui); color: var(--vellum-3);
+  border-bottom: 1px solid var(--glass-line); white-space: nowrap; }
+.af-table td { padding: 7px 12px 7px 0; font-size: 14.5px; color: var(--vellum);
+  border-bottom: 1px solid rgb(236 227 210 / 0.06); white-space: nowrap; }
+.af-table .n { text-align: right; }
+.af-who { display: flex; align-items: center; gap: 8px; }
+.af-table tr[data-you] .af-name { font-weight: 700; }
+.af-table tr[data-out] td { color: var(--vellum-3); }
+.af-tag { padding: 1px 6px; border-radius: 9px; font-size: 12px; color: var(--vellum-2);
+  border: 1px solid var(--glass-line); }
+.af-nation { font-size: 13px; color: var(--vellum-3); }
+.af-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px;
+  margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--glass-line); }
+.af-moments { margin: 0; padding: 0; list-style: none; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
+.af-moments li { --k: var(--vellum-4);
+  display: grid; grid-template-columns: 8px 64px minmax(0, 1fr); align-items: baseline; gap: 8px;
+  padding: 4px 0; font-size: 14.5px; line-height: 1.4; }
+.af-moments li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k);
+  translate: 0 -1px; }
+.af-moments li[data-kind="out"], .af-moments li[data-kind="game"], .af-moments li[data-kind="end"],
+.af-moments li[data-kind="loss"], .af-moments li[data-kind="attack"] { --k: var(--madder); }
+.af-moments li[data-kind="age"] { --k: var(--verdigris); }
+.af-moments li[data-kind="city"], .af-moments li[data-kind="wonder"] { --k: var(--honey); }
+.af-at { color: var(--vellum-3); font-variant-numeric: lining-nums tabular-nums; }
+.af-what { color: var(--vellum); }
+.af-moments .af-none { display: block; color: var(--vellum-3); }
+.af-moments .af-none::before { display: none; }
+.af-counts { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+.af-count { display: contents; }
+.af-count dt { padding: 3px 0; font-size: 14px; color: var(--vellum-2); }
+.af-count dd { margin: 0; padding: 3px 0; text-align: right; font: 700 15px var(--ui);
+  font-variant-numeric: lining-nums tabular-nums; color: var(--vellum); }
+.af-count[data-zero] dt { color: var(--vellum-3); }
+.af-count[data-zero] dd { font-weight: 400; color: var(--vellum-4); }
+.af-problems { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--vellum-3); }
+.af-problems[data-some] { color: var(--vellum); }
+.af-problems[data-some="severe"] { color: var(--madder); }
+.af-rules { margin: 16px 0 0; padding: 12px 0 0; border-top: 1px solid var(--glass-line); }
+.af-rules summary { cursor: pointer; width: max-content; font-size: 15px; color: var(--vellum-2); }
+.af-rules summary:hover { color: var(--vellum); }
+.af-rules summary:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 3px; border-radius: 3px; }
+.af-rulelist { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 16px; margin: 10px 0 0; }
+.af-rulelist div { display: contents; }
+.af-rulelist dt { font-size: 14px; color: var(--vellum-3); }
+.af-rulelist dd { margin: 0; font-size: 14px; color: var(--vellum); }
+.af-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0; }
+.af-file { margin-left: auto; font-size: 13px; color: var(--vellum-3); }
+@container (max-width: 640px) {
+  .af-sheet { padding: 16px 16px 14px; }
+  .af-title { font-size: 28px; }
+  .af-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .af-file { margin-left: 0; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-sheet { animation: none; }
+  .af-drawn .af-line { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+}
 .frozen {
   position: absolute; top: 12px; right: 12px; z-index: 6; margin: 0;
   padding: 4px 10px; border-radius: 13px;
