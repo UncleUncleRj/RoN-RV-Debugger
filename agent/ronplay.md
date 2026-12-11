@@ -179,3 +179,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - CtW map, choosing what to attack: a supply depot is worth more than other territories, because every depot you hold lets you keep one more army. Your armies in the territories next to the one you attack join that battle as reinforcements, and the same works when you defend: the defender's armies on and next to the territory join theirs. (user)
 - ! the army was sent to a rally tile on a mountain: it could not form one group there and sat doing nothing for minutes. When something takes too long (an army not arriving, a group not forming, units standing still), check why at once instead of waiting (user)
 - keep Caravans at the maximum (the HUD shows n/max, e.g. 1/4): train more at the Market whenever below it (user)
+- build Barracks and other unit-production buildings just outside the city radius, so the room inside goes to resource buildings and wonders (user)

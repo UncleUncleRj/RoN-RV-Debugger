@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 import incident
+import vanilla
 
 FPS = 15                            # game frames per second of game time
 STATUS_FRAMES = 900                 # a status line every 60 s of game time ...
@@ -361,6 +362,8 @@ class Recorder:
         self.t0 = None
         self.date0 = None
         self.counts = Counter()
+        self.known_n = 0                    # the stock game's own messages left out (vanilla.py), for the summary
+        self._compiling = None              # the script the compiler is on ("Compiling <file>..."), for its problems
         self.recent = deque(maxlen=RECENT_PROBLEMS)  # the latest problem lines (TRIGGER_KINDS), for the debug card
         self.lines = 0
         self.last_trigger = None
@@ -387,6 +390,7 @@ class Recorder:
         self._revived = {}                  # crash report name without extension -> its Incident
         self._crash_inc = None              # the crash filter's incident (crash_filter): the later detached counts in
         self._crash_t = None                # when the crash incident was opened (RON Revived's files join it)
+        self._closing = False               # we are closing the game (a detached message with 'stopping'): no freeze
         self._adopted = set()               # the early incidents adopt_early has named
         self._game_log_off = 0              # gamelog.txt's size at the start
         self._match_off = None              # (timeline.txt, debug.txt) sizes at the current match's start
@@ -514,6 +518,8 @@ class Recorder:
                     report = {'thread_id': ev.get('threadId'), 'level': level, 'text': msg,
                               'frames': list(ev.get('stack') or []), 'regs': dict(ev.get('regs') or {})}
                 self._severe('fatal' if level >= 3 else 'error', text, f, inc_text=msg, where=where, report=report)
+            elif vanilla.known('warning', msg, where):
+                self._known(text, f)        # the stock game's own (vanilla.py): debug.txt only
             else:
                 self._write('warning', text, f)
                 self._offer('warning', msg)
@@ -632,11 +638,30 @@ class Recorder:
         msg = one_line(text)
         if not msg:
             return
-        if SCRIPT_ERROR.search(msg):
-            self._trigger('script', 'script', msg, f)
+        progress, cfile = vanilla.chatter(msg)
+        if progress:                        # "Compiling <file>...", "... Compiled Successfully": no message at all
+            with self.lock:
+                self._compiling = cfile
+            return
+        if vanilla.known('script', msg):     # the stock game's own (vanilla.py): already in debug.txt
+            with self.lock:
+                self.known_n += 1
+            return
+        error = SCRIPT_ERROR.search(msg)   # on the message itself, not the file name added below
+        line = '%s [compiling %s]' % (msg, self._compiling) if self._compiling else msg
+        if error:
+            self._trigger('script', 'script', line, f)
             self._offer('script', msg)
         else:
-            self._write('script', msg, f)
+            self._write('script', line, f)
+
+    def _known(self, text, frame):
+        """A stock-game message (vanilla.py): counted for the summary and kept in debug.txt, no timeline line."""
+        with self.lock:
+            self.known_n += 1
+            if self._debug:
+                self._debug.write('%6s  K  known vanilla: %s\n' % ('-' if frame is None else frame, text))
+                self._debug.flush()
 
     def crash_filter(self, text: str, where: str | None) -> incident.Incident | None:
         """The crash caught before the game dies (the daemon's _on_crash_filter, on its own thread, while the faulting
@@ -658,6 +683,10 @@ class Recorder:
                 self._severe('crash', filt.text, None, where=filt.where, ring_only=True)
                 if self.match:
                     self._close_match(None, 'crash')
+            elif ev.get('stopping') and not crash:
+                # we closed the game (End, Restart, a new start; game.py's stop): finish() closes the match in the
+                # person's words ("End pressed"), whichever of the two messages comes first
+                self._closing = True
             elif crash or (reason == 'process-terminated' and self.match):
                 text = ('the game crashed: %s' % one_line(crash, 300)) if crash else \
                     'the game process ended while a match played (%s)' % reason
@@ -683,7 +712,7 @@ class Recorder:
                 self._flush_fold()
             self._status(now)
             if self.match and self._drawn and self.active and not self.paused and not self.window \
-                    and not self.waiting and not self._froze \
+                    and not self.waiting and not self._froze and not self._closing \
                     and self._advance_t is not None and now - self._advance_t >= FREEZE_S:
                 self._froze = True
                 self._severe('freeze', 'freeze: no new frame for %d s while the match plays' % FREEZE_S, None,
@@ -1281,6 +1310,9 @@ class Recorder:
         L += ['', 'Recording:'] + ['  ' + ln for ln in self._recording_lines()]
         L += ['', 'Timeline lines per kind (repeats folded into (xN) counted each):']
         L += ['  %-8s %d' % (k, n) for k, n in sorted(self.counts.items())] or ['  (none)']
+        if self.known_n:
+            L += ['', "Known vanilla messages left out: %d (the stock game's own warnings and script lines, listed "
+                      "with their evidence in vanilla.py; each is in debug.txt)" % self.known_n]
         L += ['', 'Screenshots: %d taken, %d skipped by the limit%s' % (
             self.n_shots, self.skipped, '' if self.shot_list else ' (none)')]
         for s in self.shot_list:

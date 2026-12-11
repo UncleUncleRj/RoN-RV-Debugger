@@ -78,6 +78,7 @@ the command name, `--max` and `--json` before it.
 | `key KEY [--ctrl --shift --alt --hold MS]`, `key --command NAME [--force]`, `type "TEXT"` | Virtual keyboard; `--command` presses a key-map row's key (`cycle_peasant`, `build` ...). A build-menu row outside the build menu, or a normal row whose key the open menu takes, is refused, not pressed (`--force` presses it). During a match a key is refused while a window holds the input (it would go to the window: Enter on the end of a battle pressed Quit), Esc excepted, `--force` presses it. A wrong row name is a lookup, not a failed action. `type` sends characters only (WM_CHAR): capitals and punctuation come through and letters never act as hotkeys; a newline presses Enter, `\b` Backspace |
 | `input-test` | Check from inside the game that its cursor and key queries answer only the virtual state |
 | `state` | Game time, pause, modal window, and each player's name, nation, age, treasury and income, cities, military units and the four Library lines (Atlas `players.html`). With Matrix Vision off the other players (allies too) only as the game shows everyone: name, nation, human or computer, age, score, defeated; on, everything, those lines marked `[engine] ` |
+| `info NAME... [--matches N]` | What a unit, building, wonder or tech is, from the data files that win (plugins in load order, then the game; `gamedata.py`): cost (units and buildings x10 as the game charges), upkeep per one owned, stats, the upgrade line, the nations that have it, the game's help text with its `$NUMBERn` filled from `rules.xml` (`helpnumbers.py`), and in a running game the damage multipliers from the engine's table (`Balance::return_modifier`, `0x00C06AFC`, attacker row by target column). `info wonders` lists every wonder with its effect. Names match loosely (plurals, spacing, a tech's name in later ages); an unknown name suggests the nearest. No game needed; allowed in every Play and Matrix Vision position |
 | `atlas "QUERY"` | Search the Engine Atlas: page#section, evidence levels, matching text. Reads the local checkout when there is one, else the public site (riseofnations-dev.neocities.org, cached a day in `%LOCALAPPDATA%\rondbg\atlas-online.json`), else offline the package's copy; `RONDBG_ATLAS=online` forces the site |
 | `eval "EXPR" [--allow-sim]` | One script expression via console `eval`, checked against the Atlas's script-function table first |
 | `watch PATH [--rw] [--len 1\|2\|4] [--for S] [--n N]` | Hardware watchpoint on the main thread: who writes (reads) it |
@@ -361,7 +362,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
 ### MCP
 
 `mcp_server.py` is a stdio MCP server (standard library only) over the same daemon, so CLI and agent share
-one game; `mcp_tools.py` lists its 61 tools (most commands, plus `quick_match`, which has no CLI command; each
+one game; `mcp_tools.py` lists its 65 tools (most commands, plus `quick_match`, which has no CLI command; each
 tool's description names what the two switches allow it; `look` and `frame` return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
 
 ### Paths

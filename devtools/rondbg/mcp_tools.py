@@ -581,6 +581,17 @@ TOOLS = [
     {'name': 'sym', 'op': 'sym', 'timeout': DEFAULT_TIMEOUT,
      'description': 'A symbol by name (address, signature) or a regex search of the map. No game needed.',
      'inputSchema': _schema({'name': _s('Symbol name or regex.'), 'max': MAX}, ['name'])},
+    {'name': 'info', 'op': 'info', 'timeout': DEFAULT_TIMEOUT,
+     'description': "What a unit, building, Wonder or technology is and does, from the game's own data files (the "
+                    "ones that win: RON Revived's and other plugins' first): cost, hits, attack, armor, range, speed, "
+                    "line of sight, population, its upgrade line, which nations have it, and the text the game's "
+                    "tooltip shows with its numbers (a Wonder's effects). With a game running, a unit's counters too: "
+                    "what it deals more or less damage to and what deals more to it (the game's damage table). Name "
+                    "'wonders' lists every Wonder with its effects. Look it up before you choose; never guess what "
+                    "something does. Your price now (discounts, ramps) is in options and can. No game needed.",
+     'inputSchema': _schema({'name': _s("A unit, building, Wonder or tech ('Colosseum', 'Phalanx', 'Thermodynamics'), "
+                                        "or 'wonders'."),
+                             'max': _i('How many matches to show.', default=3)}, ['name'])},
     {'name': 'atlas', 'op': 'atlas', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Search the Engine Atlas (documentation of the engine) by section: page, anchor, heading, '
                     'text and evidence level.',

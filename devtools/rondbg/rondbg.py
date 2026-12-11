@@ -413,6 +413,10 @@ def build_parser():
     a.add_argument('text')
     a.add_argument('--why', help=WHY_HELP)
     sub.add_parser('input-test', help='check from inside the game that only virtual input reaches it')
+    a = sub.add_parser('info', help="what a unit, building, Wonder or tech is and does (the game's data files); "
+                                    "'wonders' lists every Wonder")
+    a.add_argument('name', nargs='+')
+    a.add_argument('--matches', type=int, default=3, help='how many matches to show (default 3)')
     a = sub.add_parser('atlas', help='search the Engine Atlas (page#section, evidence, text)')
     a.add_argument('query')
     a = sub.add_parser('eval', help='one script expression, checked against the Atlas script-function table')
@@ -658,6 +662,9 @@ def to_request(ns):
         if not kind:
             raise SystemExit('error: agent-event needs --kind or --stdin')
         return 'agent_event', {'kind': kind, 'message': message or '', '_source': 'hook'}, 10
+    if c == 'info':
+        ns.max = max(ns.max, 120)          # lines printed: one entry is 10-25 lines, 'wonders' one per Wonder
+        return 'info', {'name': ' '.join(ns.name), 'max': min(ns.matches, 10)}, 60
     if c == 'atlas':
         return 'atlas', {'query': ns.query, 'max': min(ns.max, 10)}, 60
     if c == 'eval':

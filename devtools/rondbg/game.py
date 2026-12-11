@@ -148,6 +148,7 @@ class Game:
         self.lock = threading.RLock()
         self._finalized = False
         self._starting = False
+        self._stopping = None             # why we are closing the game (stop, finalize): its exit is no crash
         self._events_file = None
         self.mute_host = False
         self.audio_hooks = False
@@ -273,6 +274,8 @@ class Game:
         crash = next((a for a in args if a is not None and 'crash' in type(a).__name__.lower()), None)
         ev = {'type': 'detached', 'pid': pid, 'reason': reason, 'crash': str(crash) if crash else None,
               't': time.time()}
+        if pid == self.pid and self._stopping:
+            ev['stopping'] = str(self._stopping)      # we closed it (End, Restart, a new start): not a crash
         with self.cond:
             self.events.append(ev)
             self.cond.notify_all()
@@ -348,6 +351,7 @@ class Game:
             self._events_file = self.run / 'events.jsonl'
             self.owned = True
             self._finalized = False
+            self._stopping = None
             self.before = listing(USER_DIR)
             # what the game itself writes during the run (options into rise2.ini and rise.ini) stays; only what the
             # start wrote is put back: rise2.ini when it writes any (always for the agent, for You only with
@@ -551,6 +555,7 @@ class Game:
             self._events_file = self.run / 'events.jsonl'
             self.owned = False
             self._finalized = False
+            self._stopping = None
             self.backup = None
             self.info = {'run': str(self.run), 'attached': self.pid, 'started': time.strftime('%Y-%m-%d %H:%M:%S')}
             self._load_agent(self.pid)
@@ -574,6 +579,9 @@ class Game:
         return r
 
     def stop(self, why='stop'):
+        # set before the window's close: the game's exit (the detached message, on Frida's thread) can reach the
+        # Recorder before finalize does, and must not read as a crash (run 2026-12-10-003: End made a crash incident)
+        self._stopping = why
         self._you_close_recording()
         with self.lock:
             pid = self.pid
@@ -607,6 +615,7 @@ class Game:
                 return {'already': True, 'run': self.run.name if self.run else None}
             out = {'why': why, 'run': self.run.name if self.run else None}
             if self.owned and self.pid and winproc.alive(self.pid):
+                self._stopping = self._stopping or why
                 winproc.kill(self.pid)
                 winproc.wait_exit(self.pid, 10)
             if self.backup:
