@@ -96,7 +96,9 @@ in one line, and the action feed shows it with the answer.
   (962, 335) and (1106, 335) on 1920x1080; clicks reach `allyreq_panel_click` through qol's Console click patch; the
   mod reads the point from the renderer's cursor cache, which the game fills from `GetCursorPos`, the call rondbg's
   virtual input answers; the 400 ms guard is waited out; the answer line is written (file closed) before the panel
-  hides; its player numbers are `Console::who`, the engine's leader index. With `[camera] log=0` the mod logs
-  nothing, so no request reaches the agent.
+  hides; its player numbers are `Console::who`, the engine's leader index. The mod shows it with `Window::show`,
+  which sets bit 0 of the window's flags (live: 4 hidden, so 5 shown), and `Window::hide` clears it: the bit the
+  watch reads each second. With `[camera] log=0` the mod logs nothing; the watch still sees the panel, and after
+  2.5 s the agent is told it is up, without who asks or what.
 - Not seen in a live game yet: a press, the mod's answer line after it, and the ally's march after an accepted
   attack.
