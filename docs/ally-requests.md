@@ -104,5 +104,10 @@ in one line, and the action feed shows it with the answer.
   `Window::move` (730, 190) and `Window::show(1)` (`call --allow-write`; flags 4 -> 5): within a second the action
   log had `ally_panel shown` with Accept (962, 335) and Decline (1106, 335), and 2.5 s later the agent got the
   panel-on-screen ALLY REQUEST message; `Window::hide` (flags back to 4) logged `ally_panel shown false`.
-- Not seen in a live game yet: a press, the mod's answer line after it, and the ally's march after an accepted
+- Pressed live (0.7.25, run 2026-12-11-004, Opus player): two resource requests (players 2 and 8, 50 timber
+  each). Each time the panel was logged up, the agent answered with `diplomacy help` and a reason ("50 timber is
+  cheap; we have 258 and timber is not our bottleneck"; "timber is plentiful for us; a stronger ally helps the
+  team") within 4 s, the engine pressed Accept at (962, 335), the mod's answer line confirmed it ("the mod took
+  it") and the panel closed within half a second.
+- Not seen in a live game yet: a Decline, an attack or defence request, and the ally's march after an accepted
   attack.
