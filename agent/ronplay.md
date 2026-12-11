@@ -184,3 +184,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - grab the ruins bonus if it is near a city: it takes only one unit (user)
 - ! correction: built 3 caravans with a limit of 1 -> check the caravan limit (GAME NOTICE "CARAVAN LIMIT REACHED", HUD n/max) before training more; Commerce research raises it (user)
 - ! low on metal (4 at 13:00): place new cities next to mountains asap so Mines can work (user)
+- when the population limit is approaching or full, research Military tech (user)
