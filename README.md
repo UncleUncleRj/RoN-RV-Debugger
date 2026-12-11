@@ -65,7 +65,9 @@ match for you.
     agent and 1 to 7 computer players, each on a random nation) on fixed teams, so the agent sometimes
     has allies and never is every player on their own; and every rule random, except the ones that would
     make the match pointless (an ending age at or below the starting age, the shortest time limits, rules
-    that forbid fighting for the whole match). The game speed is always Normal. The status row names what
+    that forbid fighting for the whole match). The game speed is always Normal, and the victory always
+    Conquest: the match ends only when one alliance is left, never by score, wonders, territory, income,
+    a time limit or Musical Chairs (a roll had ended one at 2:59 on territory). The status row names what
     was rolled (map, size, players, teams), and Restart game plays the same roll again.
 - **When an agent's match ends,** the game closes at once (the agent's games run with the game's
   automation switch, which quits at the end), so the picture just stops. The after-battle report takes its

@@ -394,12 +394,21 @@ def overrides(setup, cat):
 
 
 # -- Random Quick Match: a whole setup rolled from the game's own lists ------------------------------------
-# Left out of a roll, as making the match pointless or ending it at once: battle.NOT_OFFERED, an ending age at or
-# below the starting age, the QUICK_SHORT_TIMES shortest time limits, a map size too small for the players, and
-# any match where nobody may fight to the end: the Non Violent peace rule, a "Peace until X Age" with X at or after
-# the ending age, the Peaceful Tech Race game rules, and No Rush when the match ends by the Gunpowder Age.
-# The game's code reads the game rules and peace rules by their place in the list (Game::is_no_rush: game+0x32 not
-# 0; the rules byte game+0x2A), so these are places, not names, and hold in every language.
+# The victory is always Conquest (QUICK_VICTORY, user 2026-12-10: "victory by elimination only"): the match ends
+# only when one alliance is left. GameDaemon::process_victory checks wonders and territory only under victories
+# 0, 1, 6 and 7, the score under 3, the time limit under 4, Musical Chairs under 5 and income under 8, and
+# Leader::gain_tech the tech race under 9, so none of those goals ends a Conquest match: no Musical Chairs at
+# 2:00, no instant territory win at 2:59 (app runs 2026-12-10-004 and -008). The goal lists are still rolled and
+# written, and decide nothing.
+# Left out of a roll, as making the match pointless or one that cannot end: battle.NOT_OFFERED, an ending age at or
+# below the starting age, the QUICK_SHORT_TIMES shortest time limits (from before Conquest; kept so a roll stays
+# the same), a map size too small for the players, and any match where nobody may fight to the end, which under
+# Conquest would never end: the Non Violent peace rule, a "Peace until X Age" with X at or after the ending age,
+# the Peaceful Tech Race game rules, and No Rush when the match ends by the Gunpowder Age.
+# The game's code reads the game rules, peace rules and victory by their place in the list (Game::is_no_rush:
+# game+0x32 not 0; the rules byte game+0x2A; the victory byte game+0x38), so these are places, not names, and hold
+# in every language.
+QUICK_VICTORY = 2                   # victories: "Conquest" (VICTORY_CONQUEST: only the last alliance standing)
 QUICK_SHORT_TIMES = 2
 RULES_NO_RUSH = 2                   # gamerules: "No Rush" (help.xml: no attacks until someone reaches Gunpowder)
 RULES_PEACEFUL = 6                  # gamerules: "Peaceful Tech Race" (help.xml: players may not fight)
@@ -449,8 +458,8 @@ def quick_match(cat, rng):
     style where each player picks a team, every player on team 1-4 with at least two teams and, from 3 players
     on, fewer teams than players (never everyone alone); map, size and
     every other rule random from the catalog's lists, leaving out what makes the match pointless (see above).
-    The game speed is always Normal (QUICK_SPEED). Handicaps stay at the list's first entry (Standard); the agent
-    plays on Hybrid, Matrix Vision on."""
+    The game speed is always Normal (QUICK_SPEED) and the victory always Conquest (QUICK_VICTORY). Handicaps stay
+    at the list's first entry (Standard); the agent plays on Hybrid, Matrix Vision on."""
     lists = cat['lists']
     n = rng.randint(2, MAX_PLAYERS)
     styles = lists.get('gamestyles') or []
@@ -487,6 +496,9 @@ def quick_match(cat, rng):
         elif key == 'gamespeeds':
             rng.choice(names)                  # still rolled, so a seed rolls every other rule as before
             opts[key] = names[QUICK_SPEED] if len(names) > QUICK_SPEED else names[-1]
+        elif key == 'victories':
+            rng.choice(names)                  # still rolled, so a seed rolls every other rule as before
+            opts[key] = names[QUICK_VICTORY] if len(names) > QUICK_VICTORY else names[0]
         else:
             opts[key] = rng.choice(names)
     nations = [x for x in cat['nations'] if x.lower() != 'random'] or ['Random']

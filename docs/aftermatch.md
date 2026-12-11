@@ -44,7 +44,9 @@ the picture's place.
 - `report()` makes one dict; `verdict()` picks the result and writes the reason from the rules: Musical Chairs (the
   out time within 6 s of a chair, the scores 2 s before it), a city lost in the last 90 s under an elimination rule,
   the time limit, every rival out, End pressed (who led), a crash, else the game's own words. Our seat is "You" when
-  the person plays and the seat's name when the agent does.
+  the person plays and the seat's name when the agent does. Its rules list leaves out the goals the match's victory
+  never checks (`rules_shown`, `GOALS_OF`: a Conquest match shows no score, wonder, territory, income, time limit or
+  chairs goal; GameDaemon::process_victory checks each under its own victory only).
 - The Recorder (`youplay.py`) resets the collector at each match start, and writes the report 1.5 s after a match
   ends (`AFTER_DELAY_S`, for the game's last notices) or at once when the game closes first: `aftermatch.json` and
   `aftermatch.txt` in the session folder (`aftermatch-N` for a later match), and a timeline line.

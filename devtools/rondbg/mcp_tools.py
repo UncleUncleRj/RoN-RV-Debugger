@@ -116,7 +116,8 @@ TOOLS = [
     {'name': 'quick_match', 'op': 'quick_match', 'timeout': 640,
      'description': 'Close any running game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer '
                     'players) on random nations, every player on a fixed team (at least two teams), a random map, '
-                    "map size and rules from the game's own lists (never an ending age at or below the starting "
+                    "map size and rules from the game's own lists, the victory always Conquest (the match ends "
+                    "only when one alliance is left) and the speed Normal (never an ending age at or below the starting "
                     'age, the shortest time limits or a map too small for the players); you play on Hybrid with '
                     "Matrix Vision on (only the user flips the switches). The reply names the roll; restart replays the same match. The viewer's Random Quick "
                     'Match does the same.',

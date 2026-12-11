@@ -144,6 +144,23 @@ class CollectorTest(unittest.TestCase):
         self.assertIn('Problems in this run: 2 (1 severe)', t)
 
 
+class RulesShownTest(unittest.TestCase):
+    GOALS = {'chairs': '10 Minutes', 'timelimits': '3 Hours', 'scores': '15000', 'wonderwins': '12 Wonder Points',
+             'popwins': '30% of World Territory', 'econwins': '+700 Average Income', 'eliminations': 'Sudden Death'}
+
+    def keys(self, victory):
+        return [r['key'] for r in aftermatch.rules_shown(dict(self.GOALS, victories=victory))]
+
+    def test_a_conquest_match_shows_no_goals(self):
+        self.assertEqual(self.keys('Conquest'), ['victories', 'eliminations'])       # the Random Quick Match's
+
+    def test_each_victory_keeps_the_goals_it_checks(self):
+        self.assertEqual(self.keys('Musical Chairs'), ['victories', 'eliminations', 'chairs'])
+        self.assertEqual(self.keys('Territory'), ['victories', 'eliminations', 'popwins'])
+        self.assertEqual(self.keys('Standard'), ['victories', 'eliminations', 'wonderwins', 'popwins'])
+        self.assertEqual(len(self.keys('Victoire')), 8)           # a name it does not know: every goal stays
+
+
 class RecorderReportTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='aftermatch-'))
