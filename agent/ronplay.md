@@ -181,3 +181,6 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - keep Caravans at the maximum (the HUD shows n/max, e.g. 1/4): train more at the Market whenever below it (user)
 - build Barracks and other unit-production buildings just outside the city radius, so the room inside goes to resource buildings and wonders (user)
 - ! endless queue: units bought before turning it on stay in the queue and train after it stops or can't be paid (4 Citizens bought + endless = 3 more after you turn it off to stop growth): train one unit, then turn endless on; if more were bought, unqueue the extras for a refund (`order unqueue --ids <building> --slot 1`, once each)
+- grab the ruins bonus if it is near a city: it takes only one unit (user)
+- ! correction: built 3 caravans with a limit of 1 -> check the caravan limit (GAME NOTICE "CARAVAN LIMIT REACHED", HUD n/max) before training more; Commerce research raises it (user)
+- ! low on metal (4 at 13:00): place new cities next to mountains asap so Mines can work (user)
