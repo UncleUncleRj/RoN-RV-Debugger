@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace RoNRVDebugger;
 
-/// <summary>Everything one start of the engine needs: the command (C2's daemon command) and its app-mode environment.</summary>
+/// <summary>Everything one start of the engine needs: the daemon command and its app-mode environment.</summary>
 internal sealed record EngineStartInfo
 {
     public required string Python { get; init; }
@@ -81,7 +81,7 @@ internal sealed record EngineStartInfo
         AutoPlay = ctx.Settings.AutoPlay
     };
 
-    /// <summary>The app-mode variables (contract C2), set over the program's own environment.</summary>
+    /// <summary>The app-mode variables, set over the program's own environment.</summary>
     public IReadOnlyDictionary<string, string> Environment()
     {
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

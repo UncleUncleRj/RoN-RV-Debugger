@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger;
 
-/// <summary>Finds Claude Code (design §7 step 3) and gives the command that installs it.</summary>
+/// <summary>Finds Claude Code and gives the command that installs it.</summary>
 internal static partial class ClaudeCode
 {
     public const string InstallScript = "irm https://claude.ai/install.ps1 | iex";

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace RoNRVDebugger.Tests;
 
-/// <summary>The hub: one session at a time, the C8 state, the frames for the terminal WebSocket, no job object.</summary>
+/// <summary>The hub: one session at a time, its state, the frames for the terminal WebSocket, no job object.</summary>
 public class TerminalHubTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);

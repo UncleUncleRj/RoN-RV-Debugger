@@ -7,7 +7,7 @@ namespace RoNRVDebugger.Tests;
 
 public sealed class WorkspaceWriterTests
 {
-    /// <summary>The real agent template (C9) in the source tree; tests that change it work on a copy.</summary>
+    /// <summary>The real agent template in the source tree; tests that change it work on a copy.</summary>
     private static string Template { get; } = Path.Combine(SourceTree.Root, "agent");
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);

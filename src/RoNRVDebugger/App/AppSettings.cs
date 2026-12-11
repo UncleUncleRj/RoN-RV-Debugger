@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The host's settings, &lt;home&gt;\settings.json (contract C6). Fields this version does not know are kept and written back.
+/// The host's settings, &lt;home&gt;\settings.json. Fields this version does not know are kept and written back.
 /// </summary>
 internal sealed class AppSettings
 {
@@ -92,7 +92,7 @@ internal sealed class AppSettings
     }
 
     /// <summary>
-    /// Applies a PUT /host/settings body: any of the C6 fields without window and prefs. schema and setupDone are read-only
+    /// Applies a PUT /host/settings body: any settings field but window and prefs. schema and setupDone are read-only
     /// here and ignored. Every field is checked before any changes, so a bad body changes nothing (ArgumentException).
     /// </summary>
     public void Update(JsonElement patch)
@@ -149,7 +149,7 @@ internal sealed class AppSettings
             foreach (Action change in changes) change();
     }
 
-    /// <summary>What GET/PUT /host/settings show: C6 without window and prefs, in C6 order.</summary>
+    /// <summary>What GET/PUT /host/settings show: the fields but window and prefs, in the file's order.</summary>
     public object PublicView() => new
     {
         schema = Schema,

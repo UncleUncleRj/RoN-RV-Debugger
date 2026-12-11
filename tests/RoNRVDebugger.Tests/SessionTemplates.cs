@@ -1,6 +1,6 @@
 namespace RoNRVDebugger.Tests;
 
-/// <summary>A minimal agent template folder with the four session templates (C9), made by the test.</summary>
+/// <summary>A minimal agent template folder with the four session templates, made by the test.</summary>
 internal static class SessionTemplates
 {
     /// <summary>The first prompt: one line, full of the characters cmd.exe treats specially.</summary>

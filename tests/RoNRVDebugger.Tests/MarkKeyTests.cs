@@ -212,7 +212,7 @@ public sealed class MarkKeyTests
     [Fact]
     public async Task OldMarkKeyOnTheSevereDefaultKeepsIt()
     {
-        // A 0.4.0 person whose mark key is Ctrl+Shift+F10: the mark key stays theirs, the severe key (never picked)
+        // A person whose mark key is Ctrl+Shift+F10: the mark key stays theirs, the severe key (never picked)
         // moves to the next free chord instead of both failing.
         var keys = new FakeHotKeys();
         var service = new MarkKeyService(() => keys, () => null, _ => { });

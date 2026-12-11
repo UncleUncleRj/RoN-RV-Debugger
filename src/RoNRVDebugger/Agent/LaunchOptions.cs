@@ -1,6 +1,6 @@
 namespace RoNRVDebugger;
 
-/// <summary>What one Claude Code start needs. <see cref="Model"/> is an agentModel value (C6).</summary>
+/// <summary>What one Claude Code start needs. <see cref="Model"/> is a value of the agentModel setting.</summary>
 internal sealed record LaunchOptions(string ClaudePath, string Home, string Workspace, string State, string Version)
 {
     public string Model { get; init; } = "default";

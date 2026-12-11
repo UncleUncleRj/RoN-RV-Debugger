@@ -16,28 +16,28 @@ internal static partial class Runtime
     /// Resolves the runtime folders. <paramref name="path"/> stands in for %PATH% and <paramref name="payload"/> for the
     /// embedded payload (tests).
     /// </summary>
-    public static RuntimePaths Resolve(Options o, string? path = null, Payload? payload = null)
+    public static RuntimePaths Resolve(Options options, string? path = null, Payload? payload = null)
     {
-        if (o.Dev is null)
+        if (options.Dev is null)
         {
             payload ??= Payload.Embedded() ?? throw new InvalidOperationException(
                 "This build of RoN-RV-Debugger carries no runtime (build.ps1 makes the exe that does). Start it with " +
                 "--dev REPO, where REPO is the source folder that holds devtools\\rondbg, ui and agent.");
-            return Unpack(o.Home, payload);
+            return Unpack(options.Home, payload);
         }
 
-        string engine = Path.Combine(o.Dev, "devtools", "rondbg");    // the engine's source is rondbg (2026-12-09)
-        string ui = Path.Combine(o.Dev, "ui");
-        string agent = Path.Combine(o.Dev, "agent");
+        string engine = Path.Combine(options.Dev, "devtools", "rondbg");    // the engine is rondbg's source
+        string ui = Path.Combine(options.Dev, "ui");
+        string agent = Path.Combine(options.Dev, "agent");
         string[] missing = [.. new[] { engine, ui, agent }.Where(folder => !Directory.Exists(folder))];
         if (missing.Length > 0)
-            throw new ArgumentException($"--dev {o.Dev} lacks {string.Join(" and ", missing)}.");
+            throw new ArgumentException($"--dev {options.Dev} lacks {string.Join(" and ", missing)}.");
 
         string python = FindPython(path ?? Environment.GetEnvironmentVariable("PATH") ?? "")
             ?? throw new InvalidOperationException(
                 "--dev runs the engine with python.exe from PATH (Python 3.14 with Frida), and none was found. " +
                 "The Microsoft Store's python.exe alias does not count.");
-        return new RuntimePaths(python, engine, ui, agent, Path.Combine(o.Dev, "notices"), DevBuild);
+        return new RuntimePaths(python, engine, ui, agent, Path.Combine(options.Dev, "notices"), DevBuild);
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ using Microsoft.Extensions.FileProviders;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The loopback server (contract C7): the page from <see cref="RuntimePaths.Ui"/>, the host API under /host, and the
+/// The loopback server: the page from <see cref="RuntimePaths.Ui"/>, the host API under /host, and the
 /// extension points the engine proxy, the agent and setup fill in. Every request passes the guard first.
 /// </summary>
 internal sealed partial class HostServer : IAsyncDisposable
@@ -60,13 +60,13 @@ internal sealed partial class HostServer : IAsyncDisposable
     public string LaunchUrl => $"{Url}?{TokenParameter}={Token}";
 
     /// <summary>Starts the server on the port --port names (0 = any free one), otherwise on the first free one of 5280 to 5299.</summary>
-    public static HostServer Start(Options o, HostContext ctx) =>
-        Start(o, ctx, o.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)]);
+    public static HostServer Start(Options options, HostContext ctx) =>
+        Start(options, ctx, options.Port is { } chosen ? [chosen] : [.. Enumerable.Range(FirstPort, LastPort - FirstPort + 1)]);
 
     /// <summary>Starts the server on the first of <paramref name="ports"/> that is free (IOException when none is).</summary>
-    internal static HostServer Start(Options o, HostContext ctx, IReadOnlyList<int> ports)
+    internal static HostServer Start(Options options, HostContext ctx, IReadOnlyList<int> ports)
     {
-        string mode = o.Browser ? "browser" : "window";
+        string mode = options.Browser ? "browser" : "window";
         // Off the caller's thread: the window's thread (and a test runner) has a synchronization context of its own.
         return Task.Run(async () =>
         {
@@ -546,7 +546,7 @@ internal sealed partial class HostServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// The guard (C7): the Host header must name this loopback port; a request with an Origin must come from the page's
+    /// The guard: the Host header must name this loopback port; a request with an Origin must come from the page's
     /// own origin; nothing from another site (Sec-Fetch-Site); and every request but GET of the page needs the cookie (the
     /// page checks the token link or the cookie itself, and answers without either with no cookie and no page).
     /// </summary>

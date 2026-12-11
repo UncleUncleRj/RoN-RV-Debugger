@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The values of the template placeholders (C9) {{PYTHON}} {{ENGINE}} {{STATE}} {{WORKSPACE}} {{VERSION}}: the session
+/// The values of the template placeholders {{PYTHON}} {{ENGINE}} {{STATE}} {{WORKSPACE}} {{VERSION}}: the session
 /// files here and the workspace files fill them in.
 /// </summary>
 internal sealed partial record RenderValues(string Python, string Engine, string State, string Workspace, string Version)

@@ -2,12 +2,12 @@ using System.Text.Json;
 
 namespace RoNRVDebugger;
 
-/// <summary>The engine's port file, &lt;state&gt;\port.json (contract C3).</summary>
+/// <summary>The engine's port file, &lt;state&gt;\port.json: port, http_port, pid, token, optional version.</summary>
 internal sealed record EnginePortFile(int Port, int HttpPort, int Pid, string? Version, string Token)
 {
     public const string FileName = "port.json";
 
-    /// <summary>The port file, or null when it is missing, half written or not in the C3 shape.</summary>
+    /// <summary>The port file, or null when it is missing, half written or not in that shape.</summary>
     public static EnginePortFile? TryRead(string path)
     {
         try

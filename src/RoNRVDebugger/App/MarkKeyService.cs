@@ -1,10 +1,10 @@
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The mark keys (spec "The mark key"; docs/debug-sessions.md "Severe problems"): on while a You match runs. The mark key
-/// asks the engine for a mark (a screenshot and a "marked by you" line), the severe mark key for the severe mark (an
-/// incident folder with a dump, and the agent's guess), each as the person's own action (_source viewer), with a short
-/// sound when <see cref="Sound"/> is on.
+/// The mark keys (docs/you-play.md "The mark key"; docs/debug-sessions.md "Severe problems"): on while a You match
+/// runs. The mark key asks the engine for a mark (a screenshot and a "marked by you" line), the severe mark key for
+/// the severe mark (an incident folder with a dump, and the agent's guess), each as the person's own action (_source
+/// viewer), with a short sound when <see cref="Sound"/> is on.
 /// </summary>
 internal sealed class MarkKeyService(Func<IHotKeys?> hotKeys, Func<EngineClient?> engine, Action<uint> beep)
 {
@@ -33,7 +33,7 @@ internal sealed class MarkKeyService(Func<IHotKeys?> hotKeys, Func<EngineClient?
     /// Turns the mark keys on (<paramref name="key"/> and <paramref name="severeKey"/>, or the last ones) or off.
     /// ArgumentException when a key text is bad or both name the same chord. A severe mark key never named defaults to
     /// <see cref="MarkKey.SevereDefault"/>, or <see cref="MarkKey.SevereFallback"/> when the mark key is that chord (a
-    /// 0.4.0 person's pick keeps working). Ok false when there is no window or Windows refuses the mark key (another
+    /// person who picked it keeps it). Ok false when there is no window or Windows refuses the mark key (another
     /// program holds it); that key stays off then. The severe mark key is tried on its own: a refusal leaves it off and
     /// says why in SevereError.
     /// </summary>

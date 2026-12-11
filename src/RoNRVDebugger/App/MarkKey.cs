@@ -21,8 +21,8 @@ internal static class MarkKey
     public const string SevereDefault = "Ctrl+Shift+F10";
 
     /// <summary>
-    /// The severe mark key's default when the mark key is <see cref="SevereDefault"/> (a 0.4.0 person's own pick, kept):
-    /// the next free chord (the game binds F11, Shift+F11, Alt+F11 and Ctrl+Alt+F11, not this).
+    /// The severe mark key's default when the mark key is <see cref="SevereDefault"/> (a person who picked that chord
+    /// keeps it): the next free chord (the game binds F11, Shift+F11, Alt+F11 and Ctrl+Alt+F11, not this).
     /// </summary>
     public const string SevereFallback = "Ctrl+Shift+F11";
 

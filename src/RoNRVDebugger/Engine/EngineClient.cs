@@ -7,13 +7,13 @@ using System.Text.Json.Nodes;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// Sends one request to the engine's TCP port (contract C3): a JSON line {"id","op","args","token"} out, a JSON line back.
+/// Sends one request to the engine's TCP port: a JSON line {"id","op","args","token"} out, a JSON line back.
 /// The args carry "_source": "host", so the engine never treats the host as the agent (it hands an agent the person's
 /// unread Talk messages); a request that passes "_source": "viewer" (the person's own mark key) keeps it.
 /// </summary>
 internal sealed class EngineClient(Func<EnginePortFile?> portFile)
 {
-    /// <summary>What a request says when no engine answers (the words the engine's own clients use, C3).</summary>
+    /// <summary>What a request says when no engine answers (the words the engine's own clients use).</summary>
     public const string NotRunning =
         "RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), then try again.";
 

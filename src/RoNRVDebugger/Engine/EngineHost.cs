@@ -55,12 +55,12 @@ internal sealed class EngineHost : IAsyncDisposable
     /// The program's engine: with --engine-http the running one at that URL, whose secret is --engine-secret, or the
     /// "secret" in the port file of --engine-state when there is one; otherwise one it starts itself, in <paramref name="job"/>.
     /// </summary>
-    public static EngineHost ForProgram(HostContext ctx, Options o, JobObject? job)
+    public static EngineHost ForProgram(HostContext ctx, Options options, JobObject? job)
     {
-        if (o.EngineHttp is null) return Owned(ctx, job);
-        string? secret = o.EngineSecret ?? (o.EngineState is { } state ? SecretFromPortFile(state) : null);
-        HostLog.Write($"Using the engine at {o.EngineHttp} ({(secret is null ? "no secret" : "with a secret")}); none is started.");
-        return External(ctx, new EngineHttpTarget(new Uri(o.EngineHttp), secret), o.EngineState);
+        if (options.EngineHttp is null) return Owned(ctx, job);
+        string? secret = options.EngineSecret ?? (options.EngineState is { } state ? SecretFromPortFile(state) : null);
+        HostLog.Write($"Using the engine at {options.EngineHttp} ({(secret is null ? "no secret" : "with a secret")}); none is started.");
+        return External(ctx, new EngineHttpTarget(new Uri(options.EngineHttp), secret), options.EngineState);
     }
 
     /// <summary>True for an engine this program did not start (--engine-http).</summary>
