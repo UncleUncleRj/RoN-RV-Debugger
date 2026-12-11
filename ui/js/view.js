@@ -766,6 +766,7 @@ export function startViewer(host) {
     pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',
     playmode: 'You switched the play mode', sight: 'You switched Matrix Vision', revived: 'You switched RoN: Revived'};
   const msgs = new Map();       // message number -> {kind, state, read, answered, el}
+  const checks = new Map();     // a play check's time (M:SS) -> its answer state (addCheck, addSaid)
   function msgFor(id) {
     let m = msgs.get(id);
     if (!m) { m = {kind: null, state: null, read: null, answered: null, el: null}; msgs.set(id, m); }
@@ -800,6 +801,11 @@ export function startViewer(host) {
     // typed messages carry their number, which the agent answers by (reply --to 12)
     if (mine && (!a.kind || a.kind === 'say') && isNum(a.id)) who.append(h('span', 'said-id', ' #' + a.id));
     if (!mine && Array.isArray(a.to) && a.to.length) who.append(h('span', 'said-id', ' to #' + a.to.join(', #')));
+    if (!mine && a.check) {
+      who.append(h('span', 'said-id', ' on the play check at ' + a.check));
+      const st = checks.get(a.check);
+      if (st) { st.textContent = 'Answered'; st.dataset.state = 'answered'; st.title = ev.t ? 'Answered at ' + wall(ev.t) : ''; }
+    }
     body.append(who);
     body.append(h('span', 'said-text', clip(a.text, 2000)));
     const meta = h('span', 'act-meta');
@@ -812,6 +818,40 @@ export function startViewer(host) {
         m.el = st;
         renderMsg(a.id);
       }
+    }
+    li.append(when, body, meta);
+    el.acts.prepend(li);
+    while (el.acts.childElementCount > MAX_ACTIONS) el.acts.lastElementChild.remove();
+    el.actEmpty.hidden = true;
+  }
+  // the engine's play check (every 2 game minutes): the rules broken now, which the agent answers in the feed
+  function addCheck(ev) {
+    const a = ev.args || {};
+    const items = Array.isArray(a.items) ? a.items : [];
+    const li = h('li', 'act check' + (items.length ? ' warn' : ''));
+    li.dataset.op = 'play_check';
+    const when = h('span', 'when', isNum(ev.frame) ? gameTime(ev.frame) : '–');
+    when.title = (isNum(ev.frame) ? 'frame ' + num(ev.frame) : 'no frame') + (ev.t ? ', ' + wall(ev.t) : '');
+    const body = h('span', 'act-body');
+    const line = h('span', 'act-line');
+    line.append(h('span', 'op', 'Play check'));
+    body.append(line);
+    const res = h('span', 'act-res');
+    for (const it of items) res.append(h('span', 'res res-warn', clip(it.text, 240)));
+    const old = isNum(a.old) && a.old > 0 ? a.old : 0;
+    if (a.why) res.append(h('span', 'res res-note', 'Reminders only: ' + clip(a.why, 200)));
+    else if (!items.length) res.append(h('span', 'res res-note', old
+      ? 'Nothing new broken (' + old + ' misplaced building' + (old === 1 ? '' : 's') + ' named before)'
+      : 'The checked rules hold'));
+    else if (old) res.append(h('span', 'res res-note', 'And ' + old + ' misplaced building' + (old === 1 ? '' : 's') + ' named before'));
+    body.append(res);
+    const meta = h('span', 'act-meta');
+    if (items.length && a.at) {                     // the agent answers it with reply --check (addSaid marks it)
+      const st = h('span', 'said-state', 'Waiting for the agent\'s answer');
+      st.dataset.state = 'read';
+      meta.append(st);
+      checks.set(a.at, st);
+      while (checks.size > 40) checks.delete(checks.keys().next().value);
     }
     li.append(when, body, meta);
     el.acts.prepend(li);
@@ -855,6 +895,7 @@ export function startViewer(host) {
     m.el.title = 'From an earlier engine run' + (m.el.title ? ' (' + m.el.title + ')' : '');
   }
   function forgetMessages() {
+    checks.clear();
     for (const id of [...msgs.keys()]) forgetMessage(id);
   }
 
@@ -863,6 +904,7 @@ export function startViewer(host) {
   function addAction(ev) {
     const op = String(ev.op || '?');
     if (op === 'say' || op === 'reply') { addSaid(ev); return; }
+    if (op === 'play_check') { addCheck(ev); return; }
     const mine = ev.source === 'viewer' && (op === 'pause' || op === 'resume' ||
       (op === 'key' && USER_SPEED[(ev.args || {}).command]));
     if (mine && !(ev.result || {}).error && !ev.error) return;

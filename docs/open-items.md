@@ -2,6 +2,14 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The play check in the viewer, answered; the Caravan maximum (0.7.16, 2026-12-10)
+
+- **The feed entry and the answer** (`docs/play-check.md`, "In the viewer"): tested by unit tests only (the
+  Tracker, the ops, `reply --check` through `Daemon.handle`). Not checked live: the entry in the app's feed, its
+  "Answered" state, and whether the agent now answers each block and sends Merchants.
+- **C5 against the HUD's maximum**: `LeaderData::get_caravan_limit(leader, 1)` by a `call` job; the arguments are
+  pinned by a test, the read itself not yet checked in a live match. Caravans queued at a Market are not counted.
+
 ## The play check (0.7.15, 2026-12-10)
 
 - **The play check** (`docs/play-check.md`): five checked rules (C1-C5) every 2 game minutes and nine reminders.

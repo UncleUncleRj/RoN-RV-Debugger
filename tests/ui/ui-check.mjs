@@ -853,6 +853,18 @@ const CHECKS = {
       await p.eval("document.querySelector('#shotmsg').textContent = ''");   // the later layout checks measure a bar without it
       await sleep(300);
     }],
+    ['the play check shows in the feed with the agent\'s answer', async (p) => {
+      const checks = await p.eval(`[...document.querySelectorAll('#acts .act.check')].map((li) => li.textContent)`);
+      expect(checks.length === 2, 'two play checks in the feed: ' + checks.length);
+      const broken = checks.find((x) => x.includes('Sulphur with no Merchant')) || '';
+      expect(broken.includes('Play check') && broken.includes('3 idle Citizens'), 'the broken rules listed');
+      expect(broken.includes('Answered'), 'the answered check says Answered: ' + broken);
+      expect(checks.some((x) => x.includes('Nothing new broken (1 misplaced building named before)')),
+        'the check that holds says so');
+      const reply = await p.eval(`[...document.querySelectorAll('#acts .act.said.from-agent')]
+        .map((li) => li.textContent).find((x) => x.includes('on the play check at 2:00')) || ''`);
+      expect(reply.includes('a Merchant to the Sulphur'), 'the agent\'s answer names the check');
+    }],
     ['message states come from talk-state', async (p) => {
       await p.waitFor(`(${said(1)}) === 'Answered'`, '#1 Answered');
       await p.waitFor(`(${said(2)}) === 'Read, no answer yet'`, '#2 Read, no answer yet');

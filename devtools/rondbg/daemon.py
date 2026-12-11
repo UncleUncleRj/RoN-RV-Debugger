@@ -327,6 +327,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
             if op != 'reply':
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
                 lines += reminder_lines(self.inbox.remind(skip=fresh))
+            lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
             if lines:
                 rep['messages'] = lines
         return rep
@@ -1655,9 +1656,10 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self._chat_names(msgs)
         return {'messages': msgs, 'lines': message_lines(msgs)}
 
-    def op_reply(self, text, to=None):
+    def op_reply(self, text, to=None, check=False):
         """Show the agent's answer to the user in the viewer's feed. to: the message number(s) it answers
-        (12, "12,14", "#12" or a list); without it every message read so far counts as answered."""
+        (12, "12,14", "#12" or a list); without it every message read so far counts as answered. check: it answers
+        the last PLAY CHECK block instead (shown under it in the feed); messages count as answered only with to."""
         text = ' '.join(str(text or '').split())
         if not text:
             raise ValueError('reply needs text')
@@ -1672,14 +1674,19 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
             unknown = [i for i in ids if i not in known]
             if unknown:
                 raise ValueError('no message #%s from the user' % ', #'.join(str(i) for i in unknown))
+        label = self._play_check_answer() if check else None     # ValueError when no check came yet
         frame = self._frame_now()
         args = {'text': text[:2000]}
         if ids:
             args['to'] = ids
+        if label:
+            args['check'] = label
         self._record('reply', args, {}, time.time(), frame)
-        done = self.inbox.answer(ids)
+        done = self.inbox.answer(ids) if ids or not check else []
         left = [m['id'] for m in self.inbox.pending()]
         lines = ['shown in the viewer: ' + text[:120]]
+        if label:
+            lines.append('answers the play check at %s' % label)
         if ids:
             lines.append('answers message %s' % ', '.join('#%d' % i for i in ids))
         if left:

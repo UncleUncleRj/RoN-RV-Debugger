@@ -414,10 +414,12 @@ TOOLS = [
     {'name': 'reply', 'op': 'reply', 'timeout': DEFAULT_TIMEOUT,
      'description': "Answer the user: the text appears in the viewer's feed (keep it short). Every message the "
                     "user types has a number (MESSAGE FROM THE USER #12); until it is answered, replies end with "
-                    "'Please respond to message #12'.",
+                    "'Please respond to message #12'. check=true answers the last PLAY CHECK block instead (one "
+                    'line: what you are doing about it); it waits for that answer the same way.',
      'inputSchema': _schema({'text': _s('What to tell the user.'),
                              'to': _s('The message number(s) this answers, such as "12" or "12,14"; empty: every '
-                                      'message read so far.')}, ['text'])},
+                                      'message read so far (with check: none).'),
+                             'check': _b('This answers the last PLAY CHECK block.', default=False)}, ['text'])},
     {'name': 'chat', 'op': 'chat', 'timeout': DEFAULT_TIMEOUT,
      'description': "Say a line in the game's chat, to answer a CHAT FROM line. Play-by-Wire or Hybrid in a match: the game's "
                     'own chat command; Play-by-LMH: the chat hotkey, the text typed, Enter; the setup room: typed '

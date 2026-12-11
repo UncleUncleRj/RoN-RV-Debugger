@@ -118,6 +118,38 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(playcheck.checks(world(cities=[DELHI, AGRA],
                                                 buildings=[dict(market, built=False)])), [])  # Market not finished
 
+    def test_caravans_against_the_huds_maximum(self):
+        market = bld(2040, 0x1B4, 'Market', 45, 45)
+        two = dict(cities=[DELHI, AGRA], buildings=[market])
+        caravans = [unit(40 + i, 0x3B, 'Caravan', 80, 50) for i in range(3)]
+        under = playcheck.checks(world(caravan_max=3, units=caravans[:1], **two))
+        self.assertEqual(rules_of(under), ['C5'])
+        self.assertEqual(under[0]['short'], 'Caravans 1 of a maximum 3')
+        self.assertIn('train 2 more at Market #2040', under[0]['text'])
+        self.assertIn('never past 3', under[0]['text'])
+        over = playcheck.checks(world(caravan_max=1, units=caravans, **two))      # the user's correction, 2026-12-10
+        self.assertEqual(over[0]['short'], '3 Caravans, over the maximum of 1')
+        self.assertIn('train no more', over[0]['text'])
+        self.assertEqual(playcheck.checks(world(caravan_max=1, units=caravans[:1], **two)), [])     # at the maximum
+        self.assertEqual(playcheck.checks(world(caravan_max=0, **two)), [])                         # none allowed
+        self.assertEqual(playcheck.checks(world(caravan_max=3, cities=[DELHI, AGRA],
+                                                buildings=[dict(market, built=False)])), [])   # no Market to train
+        self.assertIn('train ONE', playcheck.checks(world(caravan_max=None, **two))[0]['text'])  # unread limit
+
+    def test_every_finding_has_a_short_text_for_the_viewer(self):
+        found = playcheck.checks(world(
+            cities=[DELHI, AGRA], idle=[12], caravan_max=1,
+            buildings=[bld(2014, 0x1AB, 'Barracks', 55, 48), bld(2015, 0x1A2, "Woodcutter's Camp", 75, 50, city=-1),
+                       bld(2040, 0x1B4, 'Market', 45, 45)],
+            goods=[{'type': 'Sulphur', 'type_index': 20, 'x': 60.0, 'y': 60.0}]))
+        self.assertEqual(sorted(rules_of(found)), ['C1', 'C2', 'C3', 'C4', 'C5'])
+        shorts = {f['rule']: f['short'] for f in found}
+        self.assertEqual(shorts['C1'], "Barracks #2014 stands inside Delhi's circle")
+        self.assertEqual(shorts['C2'], "Woodcutter's Camp #2015 belongs to no city, so no Lumber Mill helps it")
+        self.assertEqual(shorts['C3'], 'Sulphur with no Merchant')
+        self.assertEqual(shorts['C4'], '1 idle Citizen')
+        self.assertTrue(all(len(f['short']) < len(f['text']) for f in found))
+
 
 class GoodsTest(unittest.TestCase):
     def test_only_rare_land_goods_count(self):
@@ -164,6 +196,26 @@ class TrackerTest(unittest.TestCase):
         self.assertIn('Play-by-LMH, so only the reminders', lines[0])
         self.assertEqual(len(lines), 1 + playcheck.REMIND_N)
 
+    def test_a_broken_rule_waits_for_an_answer(self):
+        tr = playcheck.Tracker()
+        self.assertIsNone(tr.answer())                       # no check yet
+        lines = tr.block(120, playcheck.checks(world(idle=[12])))
+        self.assertIn('reply --check', lines[0])
+        self.assertEqual(tr.feed, {'at': '2:00', 'items': [{'rule': 'C4', 'text': '1 idle Citizen'}], 'old': 0})
+        self.assertIn('Please answer the play check at 2:00', tr.remind_line())
+        self.assertEqual(tr.answer(), '2:00')
+        self.assertIsNone(tr.remind_line())
+        tr.block(240, [])                                    # a check that holds asks for nothing
+        self.assertEqual(tr.feed, {'at': '4:00', 'items': [], 'old': 0})
+        self.assertIsNone(tr.remind_line())
+        self.assertEqual(tr.answer(), '4:00')               # an answer anyway names the last check
+        tr.block(360, playcheck.checks(world(idle=[12])))
+        tr.block(480, [])                                    # the next check replaces an unanswered one
+        self.assertIsNone(tr.remind_line())
+        tr.block(600, [], reminders_only=True, why='Play-by-LMH')
+        self.assertEqual(tr.feed['why'], 'Play-by-LMH')
+        self.assertIsNone(tr.ask)
+
     def test_report_lists_every_rule(self):
         found = playcheck.checks(world(idle=[12]))
         lines = playcheck.report_lines(300, found, True)
@@ -172,6 +224,10 @@ class TrackerTest(unittest.TestCase):
         self.assertTrue(any(ln.startswith('C4 no idle Citizens: BROKEN') for ln in lines))
         self.assertEqual(sum(1 for ln in lines if ln[:2] in {r[0] for r in playcheck.REMINDERS}),
                          len(playcheck.REMINDERS))
+        lines = playcheck.report_lines(300, found, False, (0, 1))
+        self.assertEqual(lines[lines.index('C5 Caravans at the maximum: holds') + 1],
+                         "  (Caravans 0 of a maximum 1, the HUD's n/max)")
+        self.assertIn("  (Caravans 2 of a maximum ?, the HUD's n/max)", playcheck.report_lines(300, [], False, (2, None)))
 
 
 class FakeRpc:
@@ -185,9 +241,23 @@ class FakeRpc:
 class FakeGame:
     def __init__(self, frame):
         self.rpc = FakeRpc(frame)
+        self.base = 0x400000
+        self.jobs = []
 
     def alive(self):
         return True
+
+    def job(self, kind, args, deadline_ms):
+        self.jobs.append((kind, args))
+        return {'ret': '2'}
+
+
+class FakeActions:
+    def __init__(self):
+        self.recs = []
+
+    def record(self, source, op, args, result, ms, frame=None, quiet=False):
+        self.recs.append((source, op, args, frame))
 
 
 class Ops(PlayCheckOps):
@@ -195,6 +265,7 @@ class Ops(PlayCheckOps):
     def __init__(self, frame, w, play='hybrid', sight='insight', you=False):
         self.game, self.play_mode, self.sight, self._you, self._w = FakeGame(frame), play, sight, you, w
         self.reads = 0
+        self.actions = FakeActions()
 
     def you_playing(self):
         return self._you
@@ -253,6 +324,39 @@ class OpsTest(unittest.TestCase):
         ops.game.rpc.s['frame'] = 240 * 15
         self.assertIn('PLAY CHECK at 4:00', ops._play_check_lines()[0])
 
+    def test_the_check_goes_to_the_viewer_and_waits_for_the_answer(self):
+        ops = Ops(120 * 15, world(idle=[12]))
+        self.assertEqual(ops._play_check_remind('state'), [])
+        ops._play_check_lines()
+        self.assertEqual(ops.actions.recs, [('engine', 'play_check',
+                                             {'at': '2:00', 'items': [{'rule': 'C4', 'text': '1 idle Citizen'}],
+                                              'old': 0}, 120 * 15)])
+        self.assertIn('Please answer the play check at 2:00', ops._play_check_remind('state')[0])
+        self.assertEqual(ops._play_check_remind('reply'), [])
+        ops.game.rpc.s['playing'] = False                   # the match is over: nothing to answer
+        self.assertEqual(ops._play_check_remind('state'), [])
+        ops.game.rpc.s['playing'] = True
+        ops._match_key = lambda g: ('pid', 'run', 1)        # another match: the old check asks nothing
+        self.assertEqual(ops._play_check_remind('state'), [])
+        with self.assertRaises(ValueError):
+            ops._play_check_answer()
+        ops._match_key = lambda g: ('pid', 'run', 0)
+        self.assertEqual(ops._play_check_answer(), '2:00')
+        self.assertEqual(ops._play_check_remind('state'), [])
+        with self.assertRaises(ValueError):
+            Ops(60 * 15, world())._play_check_answer()      # no check in this match yet
+
+    def test_the_caravan_maximum_is_the_huds(self):
+        ops = Ops(120 * 15, world())
+        self.assertEqual(PlayCheckOps._caravan_max(ops, ops.game, 2), 2)
+        kind, args = ops.game.jobs[0]
+        self.assertEqual(kind, 'call')
+        self.assertEqual((args['va'], args['conv'], args['types'], args['ret']),
+                         (0x006DCA50, 'thiscall', ['pointer', 'int'], 'int'))
+        self.assertEqual(args['values'], [hex(0x00E3A390 + 0x6EEC), 1])     # player 2's LeaderData, with the cap
+        ops.game.job = lambda *a: {'ret': '-1'}
+        self.assertIsNone(PlayCheckOps._caravan_max(ops, ops.game, 1))
+
     def test_a_new_match_starts_again(self):
         ops = Ops(120 * 15, world())
         ops._play_check_lines()
@@ -274,6 +378,10 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(tool[0]['op'], 'playcheck')
         op, args, _t = to_request(build_parser().parse_args(['playcheck']))
         self.assertEqual((op, args), ('playcheck', {}))
+        reply = [t for t in mcp_tools.TOOLS if t['name'] == 'reply'][0]
+        self.assertIn('check', reply['inputSchema']['properties'])
+        op, args, _t = to_request(build_parser().parse_args(['reply', 'Sending a Merchant', '--check']))
+        self.assertEqual((op, args['check'], args['to']), ('reply', True, None))
 
 
 class ReadsTest(unittest.TestCase):
