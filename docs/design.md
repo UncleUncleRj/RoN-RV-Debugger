@@ -470,7 +470,7 @@ Documents\RoN-RV-Debugger\
   - Since 0.3.2 the core keeps only what any moment may need (the jobs, session start, handing a match
     over, Talk, the safety rules, the tools) and a "Read when" table; the play-time rules and the
     skeleton moved to `rules\play.md` and `rules\report.md`, which the agent reads when their moment
-    comes (`ron-player` reads the game rules while the match loads). One CLAUDE.md only: the files are
+    comes (`ron-player` carries their short form in its own agent file, 0.7.25). One CLAUDE.md only: the files are
     plain Markdown named by the table, not `.claude\rules\` (those load at the start like CLAUDE.md).
   - Dropped: worktrees, Atlas editing, decomp, Brave, push notifications, and the owner's name.
 - **Their login, our settings** (owner, 2026-12-01). The session keeps the person's Claude Code login,
@@ -518,6 +518,16 @@ Documents\RoN-RV-Debugger\
     after the load left the match unplayed for 13 s (run 2026-12-03-002: playing at 19:32:14.7, the
     handover brief, the player's cold reads, first order at 19:32:28);
   - otherwise arm `rvdbg.cmd inbox --wait 3600` in the background.
+  - **What the player costs** (0.7.25; owner, 2026-12-11: "that count is superbly high and needs a way to
+    bring it down"; agreed steps: compress, then a third fewer replies). Every reply of the player re-reads
+    its whole context, so the count is replies times context. Run 2026-12-11-003 (Sonnet player, 85 s): 33
+    replies of 37k-81k: the fixed part (Claude Code's own prompt, all 66 tool descriptions, ~14k of them) plus
+    17k of notes read at the start (`ronplay.md` whole, the `rvdbg-play` skill, `rules/play.md`), 96% cache
+    reads. Now the player's agent file is its rule sheet (the play skill and `rules/play.md` in short), it
+    takes 42 of the 66 tools (`tools:`, no engine-debugging or game-start tools, no Bash), reads only the
+    lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
+    (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
+    MCP server runs them one after another, `mcp_server.py`).
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

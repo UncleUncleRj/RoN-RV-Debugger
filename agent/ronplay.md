@@ -22,7 +22,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - after `restart` every `key --command` row says "has no key" (tool) -> press the raw keys from the tooltips (Citizen = V) or click the panel buttons
 
 ## wire (Play-by-Wire and Hybrid: orders and events, few pictures)
-- the loop -> `events --wait 5` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
+- the loop -> `events --wait 8` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
 - ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order. POPULATION LIMIT REACHED -> stop training, research Military at the Library (it raises the cap); queued orders wait
 - ids -> your own units and buildings: `units` (units by type; buildings with `#id`, tile and queue); other players': `seen`; enemy positions without looking: `units --enemies` (it also lists units you cannot see: say so)
 - what a building or unit can do now (train, research, upgrades, abilities, Market) -> `options --ids 2013`; press one by its printed name: `order use --ids 2013 --button "upgrade to Elite Pikemen"`
@@ -32,7 +32,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
 - endless queue -> train exactly one first (`--count 1`), then `order use --ids <building> --button endless --on` (`--off` stops it); more bought first -> unqueue them (below)
 - army -> `army attack-to X Y` (EVERY military unit, Scouts included) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name a group -> `group front --ids 31 32`, then `--ids @front`
-- let time pass -> `events --wait 5` while anything is under way (an army walking, a fight, a build); `wait seconds 30` only when nothing can be done (game events don't end it; a message from the person does)
+- let time pass -> `events --wait 8` while anything is under way (an army walking, a fight, a build); `wait seconds 30` only when nothing can be done (game events don't end it; a message from the person does)
 - reply "the engine: nothing ..." -> the game dropped the order: read the reason, check `tile --build`, resources and the queue; don't resend blindly
 - `refused by Matrix Vision` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
 - Hybrid: no order or engine press for the step, or the order's reply says the game did nothing -> the mouse or keys, with `--why "<reason>"`; Wire refuses them in a match -> tell the person Hybrid would let them help
