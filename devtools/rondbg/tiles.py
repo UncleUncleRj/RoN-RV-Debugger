@@ -225,6 +225,36 @@ def objects_at(r, w, tx, ty, type_name):
     return found
 
 
+def goods_list(r, type_name):
+    """Every live goods object on the map (rare resources and the sea's Fish and Whales), as objects_at describes
+    one: [{'kind': 'goods', 'id' (its index in the goods array), 'type_index', 'type', 'x', 'y', 'footprint'}]. The
+    goods array is GOODS_VA +0x10, objects +0x154 (good_mark) of them."""
+    objects = r.ptr(OBJECTS_REF)
+    goods = _u32(r.read(r.live(GOODS_VA) + 0x10, 4))
+    n = _i32(r.read(objects + 0x154, 4))
+    if not goods or not 0 < n <= MAX_CHAIN:
+        return []
+    out = []
+    for i, p in enumerate(struct.unpack('<%dI' % n, r.read(goods, 4 * n))):
+        if not p:
+            continue
+        try:
+            d = _describe(r, p, None, i, 'goods', type_name)
+        except Exception:
+            continue
+        if d:
+            d.pop('next', None)
+            out.append(d)
+    return out
+
+
+def tile_mask(r, w, tx, ty):
+    """The tile's 16-bit mask (MASK_* bits; mask & 0x30 == 0x20 is water), 0 off the map."""
+    if not (0 <= tx < w['tiles_x'] and 0 <= ty < w['tiles_y']):
+        return 0
+    return _u16(r.read(w['tmask'] + (ty * w['tiles_x'] + tx) * 2, 2))
+
+
 def cities_info(r, cities, text):
     """cities: [{who, index, ptr, radius}] from the agent's job -> with names and tiles."""
     out = []

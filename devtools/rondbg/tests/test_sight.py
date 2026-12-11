@@ -456,7 +456,7 @@ class SwitchTest(unittest.TestCase):
     def test_filtered_reads_run(self):
         from rules import FILTER_BUILT
         self.assertEqual(FILTER_BUILT, {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities',
-                                        'diplomacy', 'campaign', 'board'})   # events .. board: own tests
+                                        'diplomacy', 'campaign', 'board', 'playcheck'})   # events .. playcheck: own tests
         d = daemon(FakeGame())
         self.addCleanup(lambda: [p.stop() for p in d._patches])
         rep = d.handle({'op': 'state'})

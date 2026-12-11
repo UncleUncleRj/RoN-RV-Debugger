@@ -2,6 +2,16 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The play check (0.7.15, 2026-12-10)
+
+- **The play check** (`docs/play-check.md`): five checked rules (C1-C5) every 2 game minutes and nine reminders.
+  C5 catches only no Caravan at all (the HUD's n/max is not read); missing buildings per city, research and
+  spending are reminders only. Checked live once (rondbg run 2026-12-10-003, Inca, Matrix Vision on): a Barracks
+  laid 5 tiles from Cuzco's centre and a Woodcutter's Camp outside the circle; at 2:03 the block named both (C1,
+  C2) and the rare resources with no Merchant (C3). That run also listed an oil patch as a rare resource: fixed
+  (goods types 0..5 are the base resources) and checked again in run 2026-12-10-004. Not checked live: Matrix
+  Vision off (rare resources on explored ground only), C4, C5, and the block in the app itself.
+
 ## The after-battle report, the quit guard, the endless queue (0.7.14, 2026-12-10, run 2026-12-10-004)
 
 - **The after-battle report** (`docs/aftermatch.md`): its reasons are worded for the rules seen so far (Musical

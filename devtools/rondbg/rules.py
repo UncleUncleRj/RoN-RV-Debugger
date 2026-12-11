@@ -122,7 +122,8 @@ _ROWS = (
     (('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), ('campaign',)),
     # reads and events
     (('filtered', 'run', 'filtered', 'run', 'refused', 'run'),
-     ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'board')),
+     ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'board',
+      'playcheck')),
     # the view and the clock (LMH: the minimap, the arrow keys, the pause hotkey)
     (('run', 'run', 'run', 'run', 'refused', 'refused'), ('camera', 'pause', 'resume', 'step', 'unpause')),
     # script orders (army with who: mode_rule)
@@ -189,7 +190,8 @@ def by_hand(op, args, play, playing):
 # the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
 # sight
 FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'campaign',
-                'board'}  # can, options, sites, cities, diplomacy: your own only; board: sight.py
+                'board', 'playcheck'}  # can, options, sites, cities, diplomacy: your own only; board: sight.py;
+# playcheck: your own side and rare resources on explored ground (playcheckops.py)
 
 # the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
 # within them. 'explore' is army's order (no op of its own); a 'limited' op added later without its limits is refused.
