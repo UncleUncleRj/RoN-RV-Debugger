@@ -186,6 +186,14 @@ TOOLS = [
                     "the nearest free spot to the city centre (or no room); buildings not available yet and the "
                     "Wonders you can build listed apart. Build one with order build (type, city, ids)." + READS,
      'inputSchema': _schema({})},
+    {'name': 'playcheck', 'op': 'playcheck', 'timeout': DEFAULT_TIMEOUT,
+     'description': "The play rules checked against your match now: unit-production buildings outside the city "
+                    "circles, camps, mines and farms inside one (only there does the city's Lumber Mill, Smelter "
+                    "or Granary help them), a Merchant on every rare resource in your territory, no idle "
+                    "Citizens, Caravans once you have two cities. Each rule holds or is broken, with the building, "
+                    "unit or rare resource and the fix; then the rules the engine cannot check. The same check "
+                    "comes by itself every 2 game minutes as a PLAY CHECK block on your replies." + READS,
+     'inputSchema': _schema({})},
     {'name': 'sites', 'op': 'sites', 'timeout': DEFAULT_TIMEOUT,
      'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
                     "city's radius asked with the game's own placement check, the free spots best first (camps and "

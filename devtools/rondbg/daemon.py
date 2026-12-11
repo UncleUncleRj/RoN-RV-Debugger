@@ -29,6 +29,7 @@ from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
 from common import IMAGE_BASE, MAP, MARKER, PDB, PORT_FILE, TMP, VERSION  # noqa: E402  app mode: VERSION
 from paths import PathError, evaluate, format_value  # noqa: E402
 from boardops import BoardOps  # noqa: E402
+from playcheckops import PlayCheckOps  # noqa: E402
 from campaign import CampaignOps  # noqa: E402
 from play import PlayOps  # noqa: E402
 import events  # noqa: E402
@@ -114,7 +115,7 @@ def _lifecycle(fn):
     return wrapper
 
 
-class Daemon(PlayOps, CampaignOps, BoardOps):
+class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -317,6 +318,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
             lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []
             if op not in ('board', 'notices'):
                 lines += self._board_digest()        # what matters on the battlefield (docs/board.md, 3)
+            if op not in ('board', 'notices', 'playcheck'):
+                lines += self._play_check_lines()    # the play rules, every 2 game minutes (docs/play-check.md)
             unread = self.inbox.take() if op != 'inbox' else []
             self._chat_names(unread)
             lines += message_lines(unread)

@@ -27,6 +27,7 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 8. Before calling anything a visual bug, `look` with zoom on it (the "black minimap" was the shroud). (rule from rondbg's developers)
 9. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works, with the Edit tool. (rule from ronplay.md)
 10. Know before you choose: `info` with a name gives a unit's, building's, wonder's or tech's cost, upkeep, stats, line, nations, effect and counters from the game's own data (`info wonders`: every wonder and what it does). Look it up before you pick what to build, train, research or which wonder to raise, and before you tell the person what one does; never guess. It works in every Play and Matrix Vision position. (rule from RoN-RV-Debugger)
+11. A `PLAY CHECK` block comes on a reply every 2 game minutes: the play rules you are breaking, by name (C1-C5), and two reminders. Put each broken rule right before your next plan step: C3-C5 at once; C1 and C2 name a misplaced building once, so place the next one of that kind right. `playcheck` shows the whole check any time. (rule from RoN-RV-Debugger)
 
 ## Cost
 It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let time pass with `events(wait=5)` or `wait`, not by looking.

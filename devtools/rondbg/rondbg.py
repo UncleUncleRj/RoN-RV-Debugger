@@ -264,6 +264,8 @@ def build_parser():
                    '2000,2001)')
     sub.add_parser('cities', help='each of your cities: what stands in it, what it can still have (one of each '
                    'building) with the nearest free spot')
+    sub.add_parser('playcheck', help='the play rules checked against your match now (production buildings outside '
+                   'the circles, camps and mines inside, Merchants, idle Citizens, Caravans), then the reminders')
     a = sub.add_parser('sites', help='where a building of yours can stand in a city (the placement check over the '
                        'city radius), best spots first')
     a.add_argument('type', help='the building, as options --page build names it')
@@ -527,6 +529,8 @@ def to_request(ns):
         return 'can', {'ids': _ids(ns.ids)}, timeout
     if c == 'cities':
         return 'cities', {}, timeout
+    if c == 'playcheck':
+        return 'playcheck', {}, timeout
     if c == 'sites':
         args = {'type': ns.type}
         if ns.city is not None:

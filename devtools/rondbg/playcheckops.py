@@ -1,0 +1,120 @@
+"""PlayCheckOps: the play check's reads, the playcheck tool and the PLAY CHECK block on the agent's replies
+(docs/play-check.md). The rules and their checks are playcheck.py.
+
+The reads are your own side only (buildings with their city, units, cities, idle Citizens) plus the rare resources
+in your territory: their block's owner is you (WData +0x0F), they are rare (not a base resource such as an oil
+patch, not Fish or Whales) and not on water, and
+with Matrix Vision off only those on explored ground (one sight job). So the check holds in every combination that
+lets the agent read; Play-by-LMH with Matrix Vision off gets the reminders alone.
+"""
+import threading
+
+import playcheck
+import sight
+from rules import mode_rule
+
+
+class PlayCheckOps:
+    _PLAYCHECK_LOCK = threading.Lock()
+
+    def _play_check_tracker(self, key):
+        """The Tracker for one match (PlayOps._match_key): a new match starts again at 2:00."""
+        st = getattr(self, '_playcheck', None)
+        if st is None or st[0] != key:
+            st = self._playcheck = (key, playcheck.Tracker())
+        return st[1]
+
+    def _play_check_goods(self, g, me, w, filtered):
+        """The rare resources in your territory that Merchants can work, as your player may know them."""
+        import tiles
+        from paths import string_text
+        from play import TYPE_NAME, TYPE_SHOWN
+        r = tiles.Reader(g.read, g.base)
+        ctx = g.ctx()
+        names = {}
+
+        def type_name(ptype):
+            if ptype not in names:
+                try:
+                    names[ptype] = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+                except Exception:
+                    names[ptype] = '?'
+            return names[ptype]
+        out = []
+        for gd in tiles.goods_list(r, type_name):
+            if not playcheck.merchant_good(gd.get('type_index')):
+                continue
+            tx, ty = int(gd['x']), int(gd['y'])
+            if not (0 <= tx < w['tiles_x'] and 0 <= ty < w['tiles_y']):
+                continue
+            if tiles.block_record(r, w, tx >> 2, ty >> 2)['who'] != me - 1:
+                continue
+            if tiles.tile_mask(r, w, tx, ty) & 0x30 == 0x20:
+                continue
+            out.append(gd)
+        if filtered and out:
+            _seen, explored, _now, err = sight.check_all(g, me, [], [(int(gd['x']), int(gd['y'])) for gd in out],
+                                                         bounds=(w['tiles_x'], w['tiles_y']))
+            out = [gd for gd in out if explored.get((int(gd['x']), int(gd['y'])))] if not err else []
+        return out
+
+    def _play_check_world(self, g, me, filtered):
+        """Everything playcheck.checks needs, read now."""
+        w, cities = self._site_world(g, me)
+        own = [c for c in cities if c['who'] == me - 1]
+        units = self._units_of(g, me)
+        cz = [u['id'] for u in units if u.get('type_index') in playcheck.CITIZEN]
+        flags = self._idle_flags(g, me, cz) if cz else {}
+        return {'me': me, 'buildings': self._own_buildings(g, me), 'units': units, 'cities': own,
+                'goods': self._play_check_goods(g, me, w, filtered), 'idle': [i for i in cz if flags.get(i)],
+                'bounds': (w['tiles_x'], w['tiles_y']), 'play': getattr(self, 'play_mode', 'hybrid')}
+
+    def op_playcheck(self):
+        """The play check now, in full: each checked rule, holding or broken (with the building, unit or rare
+        resource and the fix), then the rules the engine cannot check. The same check comes by itself every 2 game
+        minutes as a PLAY CHECK block on your replies."""
+        g = self._game()
+        status = g.rpc.status()
+        if not status.get('playing'):
+            raise RuntimeError('no match is playing')
+        me = self._me(g)
+        filtered = self._filtered()
+        found = playcheck.checks(self._play_check_world(g, me, filtered))
+        t = int(status.get('frame') or 0) / 15.0
+        return {'findings': [{k: f[k] for k in ('rule', 'text')} for f in found], 'time': t,
+                'lines': playcheck.report_lines(t, found, filtered)}
+
+    def _play_check_lines(self):
+        """The PLAY CHECK block for this reply when one is due (every playcheck.CHECK_S game seconds of a match the
+        agent plays); [] otherwise or on any failure (the next try waits a whole CHECK_S)."""
+        g = getattr(self, 'game', None)
+        try:
+            if not g or not g.rpc or not g.alive():
+                return []
+            status = g.rpc.status()
+            if not status.get('playing') or self.you_playing():
+                return []
+            t = int(status.get('frame') or 0) / 15.0
+            if not self._PLAYCHECK_LOCK.acquire(blocking=False):
+                return []                   # another reply is making the block
+        except Exception:
+            return []
+        try:
+            tr = self._play_check_tracker(self._match_key(g))
+            if not tr.due(t):
+                return []
+            rule = mode_rule('playcheck', {}, getattr(self, 'play_mode', 'hybrid'), getattr(self, 'sight', 'insight'))
+            if rule == 'refused':
+                return tr.block(t, [], reminders_only=True,
+                                why='this Play and Matrix Vision combination does not let the agent read the game')
+            try:
+                me = self._me(g)
+                found = playcheck.checks(self._play_check_world(g, me, rule != 'run'))
+            except Exception:
+                tr.skip(t)
+                return []
+            return tr.block(t, found)
+        except Exception:
+            return []
+        finally:
+            self._PLAYCHECK_LOCK.release()

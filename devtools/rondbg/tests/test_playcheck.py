@@ -1,0 +1,293 @@
+"""The play check (docs/play-check.md): the checked rules, the PLAY CHECK block every 2 game minutes, the
+reminders in turn, the switches, and the reads it rests on (the goods list, the tile mask)."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _test_state  # noqa: F401,E402
+import mcp_tools  # noqa: E402
+import playcheck  # noqa: E402
+import tiles  # noqa: E402
+from playcheckops import PlayCheckOps  # noqa: E402
+from rondbg import build_parser, to_request  # noqa: E402
+from rules import FILTER_BUILT, mode_rule  # noqa: E402
+from test_tiles import world_memory  # noqa: E402
+
+DELHI = {'who': 0, 'index': 0, 'o': 2000, 'name': 'Delhi', 'tx': 50, 'ty': 50, 'radius': 20}
+AGRA = {'who': 0, 'index': 1, 'o': 2100, 'name': 'Agra', 'tx': 120, 'ty': 50, 'radius': 20}
+
+
+def bld(i, type_index, name, x, y, city=0, built=True):
+    return {'id': i, 'type_index': type_index, 'type': name, 'x': float(x), 'y': float(y), 'city': city,
+            'built': built}
+
+
+def unit(i, type_index, name, x, y):
+    return {'id': i, 'type_index': type_index, 'type': name, 'x': float(x), 'y': float(y)}
+
+
+def world(**kw):
+    w = {'me': 1, 'buildings': [bld(2000, 0x19E, 'Small City', 50, 50)], 'units': [], 'cities': [DELHI],
+         'goods': [], 'idle': [], 'bounds': (200, 200), 'play': 'hybrid'}
+    w.update(kw)
+    return w
+
+
+def rules_of(found):
+    return [f['rule'] for f in found]
+
+
+class ChecksTest(unittest.TestCase):
+    def test_a_calm_city_breaks_nothing(self):
+        self.assertEqual(playcheck.checks(world()), [])
+
+    def test_production_inside_the_circle(self):
+        found = playcheck.checks(world(buildings=[bld(2014, 0x1AB, 'Barracks', 55, 48),
+                                                  bld(2015, 0x1AC, 'Stable', 75, 50, city=-1),
+                                                  bld(2016, 0x1B0, 'Dock', 52, 52)]))
+        self.assertEqual(rules_of(found), ['C1'])          # the Stable stands outside; Docks are not checked
+        f = found[0]
+        self.assertTrue(f['once'])
+        self.assertEqual(f['key'], ('C1', 2014))
+        self.assertIn("Barracks #2014 at (55, 48) stands inside Delhi's circle (radius 20)", f['text'])
+        self.assertIn('order build --type "Barracks"', f['text'])
+
+    def test_production_by_name_when_the_index_differs(self):
+        found = playcheck.checks(world(buildings=[bld(2014, 0x999, 'Siege Factory', 50, 52)]))
+        self.assertEqual(rules_of(found), ['C1'])
+
+    def test_the_suggested_spot_is_outside_the_circle(self):
+        for x, y in ((55, 48), (50, 50), (40, 65), (69, 50)):
+            sx, sy = playcheck.outside_spot(DELHI, x, y, (200, 200))
+            self.assertGreater(tiles.vector_dist(sx - 50, sy - 50), DELHI['radius'], (x, y))
+        self.assertEqual(playcheck.outside_spot({'tx': 2, 'ty': 2, 'radius': 20}, 0, 2, (200, 200))[0], 0)
+
+    def test_gathering_with_no_city(self):
+        found = playcheck.checks(world(buildings=[bld(2031, 0x1A2, "Woodcutter's Camp", 75, 40, city=-1),
+                                                  bld(2032, 0x1A2, "Woodcutter's Camp", 60, 40, city=0),
+                                                  bld(2033, 0x1A3, 'Mine', 30, 30, city=None),
+                                                  bld(2034, 0x1A3, 'Mine', 90, 90, city=-1)]))
+        self.assertEqual(rules_of(found), ['C2', 'C2'])    # city None (unreadable) is not judged
+        self.assertIn("Woodcutter's Camp #2031 at (75, 40) belongs to no city", found[0]['text'])
+        self.assertIn('no Lumber Mill', found[0]['text'])
+        self.assertIn('no Smelter', found[1]['text'])
+
+    def test_rare_resources_without_a_merchant(self):
+        silk = {'type': 'Silk', 'type_index': 11, 'x': 60.0, 'y': 61.0}
+        gold = {'type': 'Gold', 'type_index': 42, 'x': 70.0, 'y': 44.0}
+        found = playcheck.checks(world(goods=[silk, gold]))
+        self.assertEqual(rules_of(found), ['C3'])
+        self.assertIn('2 rare resources in your territory with no Merchant: Silk (60, 61), Gold (70, 44)',
+                      found[0]['text'])
+        self.assertIn('You have no Market', found[0]['text'])
+        market = bld(2040, 0x1B4, 'Market', 45, 45)
+        hybrid = playcheck.checks(world(goods=[silk], buildings=[market]))[0]['text']
+        self.assertIn('Market #2040 selected', hybrid)
+        wire = playcheck.checks(world(goods=[silk], buildings=[market], play='wire'))[0]['text']
+        self.assertIn('ask the person', wire)
+        site = playcheck.checks(world(goods=[silk], buildings=[dict(market, built=False)]))[0]['text']
+        self.assertIn('still being built', site)
+
+    def test_a_merchant_near_works_the_resource(self):
+        silk = {'type': 'Silk', 'type_index': 11, 'x': 60.0, 'y': 61.0}
+        gold = {'type': 'Gold', 'type_index': 42, 'x': 70.0, 'y': 44.0}
+        found = playcheck.checks(world(goods=[silk, gold], buildings=[bld(2040, 0x1B4, 'Market', 45, 45)],
+                                       units=[unit(30, 0x3D, 'Merchant', 61, 62)]))
+        self.assertEqual(len(found), 1)
+        self.assertIn('1 rare resource in your territory with no Merchant: Gold (70, 44); 1 Merchant',
+                      found[0]['text'])
+        found = playcheck.checks(world(goods=[silk], units=[unit(30, 0x3D, 'Merchant', 61, 62)]))
+        self.assertEqual(found, [])
+
+    def test_idle_citizens(self):
+        found = playcheck.checks(world(idle=[12, 13, 14, 15]))
+        self.assertEqual(rules_of(found), ['C4'])
+        self.assertIn('4 idle Citizens (ids 12, 13, 14 (+1 more))', found[0]['text'])
+        self.assertIn('order use --ids 2000 --button "send idle Citizens to work"', found[0]['text'])
+
+    def test_caravans_with_two_cities(self):
+        market = bld(2040, 0x1B4, 'Market', 45, 45)
+        found = playcheck.checks(world(cities=[DELHI, AGRA], buildings=[market]))
+        self.assertEqual(rules_of(found), ['C5'])
+        self.assertIn('order train --ids 2040 --type Caravan', found[0]['text'])
+        self.assertEqual(playcheck.checks(world(buildings=[market])), [])                   # one city
+        self.assertEqual(playcheck.checks(world(cities=[DELHI, AGRA], buildings=[market],
+                                                units=[unit(40, 0x3B, 'Caravan', 80, 50)])), [])
+        self.assertEqual(playcheck.checks(world(cities=[DELHI, AGRA],
+                                                buildings=[dict(market, built=False)])), [])  # Market not finished
+
+
+class GoodsTest(unittest.TestCase):
+    def test_only_rare_land_goods_count(self):
+        self.assertEqual([t for t in range(0, 0x40) if playcheck.merchant_good(t)],
+                         [t for t in range(7, 0x32) if t != 31])     # not Food..Oil, Fish, Whales, nor past Incense
+        self.assertFalse(playcheck.merchant_good(None))
+
+
+class TrackerTest(unittest.TestCase):
+    def test_every_two_game_minutes(self):
+        tr = playcheck.Tracker()
+        self.assertFalse(tr.due(119.9))
+        self.assertTrue(tr.due(120))
+        lines = tr.block(120, [])
+        self.assertTrue(lines[0].startswith('PLAY CHECK at 2:00 (every 2 game minutes; playcheck shows it all): '
+                                            'the checked rules hold'))
+        self.assertEqual(len(lines), 1 + playcheck.REMIND_N)
+        self.assertFalse(tr.due(200))
+        self.assertTrue(tr.due(240))
+
+    def test_a_misplaced_building_is_named_once(self):
+        tr = playcheck.Tracker()
+        found = playcheck.checks(world(buildings=[bld(2014, 0x1AB, 'Barracks', 55, 48)], idle=[12]))
+        first = tr.block(120, found)
+        self.assertIn('2 rules broken', first[0])
+        self.assertTrue(any('Barracks #2014' in ln for ln in first))
+        again = tr.block(240, found)
+        self.assertIn('1 rule broken', again[0])
+        self.assertFalse(any('Barracks #2014' in ln and ln.startswith('- C1') for ln in again))
+        self.assertIn('- (and 1 misplaced building named before)', again)
+        only = tr.block(360, [f for f in found if f['rule'] == 'C1'])
+        self.assertIn('nothing new broken (1 misplaced building named before)', only[0])
+
+    def test_reminders_come_in_turn(self):
+        tr = playcheck.Tracker()
+        seen = []
+        for k in range(len(playcheck.REMINDERS)):
+            seen += [ln.split(':')[0] for ln in tr.block(120 * (k + 1), []) if ln.startswith('- remember')]
+        ids = {s.split()[-1] for s in seen}
+        self.assertEqual(ids, {r[0] for r in playcheck.REMINDERS})
+
+    def test_reminders_only(self):
+        lines = playcheck.Tracker().block(120, [], reminders_only=True, why='Play-by-LMH')
+        self.assertIn('Play-by-LMH, so only the reminders', lines[0])
+        self.assertEqual(len(lines), 1 + playcheck.REMIND_N)
+
+    def test_report_lists_every_rule(self):
+        found = playcheck.checks(world(idle=[12]))
+        lines = playcheck.report_lines(300, found, True)
+        self.assertIn('Matrix Vision off', lines[0])
+        self.assertIn('C1 unit-production buildings outside the city circles: holds', lines)
+        self.assertTrue(any(ln.startswith('C4 no idle Citizens: BROKEN') for ln in lines))
+        self.assertEqual(sum(1 for ln in lines if ln[:2] in {r[0] for r in playcheck.REMINDERS}),
+                         len(playcheck.REMINDERS))
+
+
+class FakeRpc:
+    def __init__(self, frame, playing=True):
+        self.s = {'playing': playing, 'frame': frame}
+
+    def status(self):
+        return self.s
+
+
+class FakeGame:
+    def __init__(self, frame):
+        self.rpc = FakeRpc(frame)
+
+    def alive(self):
+        return True
+
+
+class Ops(PlayCheckOps):
+    """PlayCheckOps over a fixed world: the daemon's reads replaced."""
+    def __init__(self, frame, w, play='hybrid', sight='insight', you=False):
+        self.game, self.play_mode, self.sight, self._you, self._w = FakeGame(frame), play, sight, you, w
+        self.reads = 0
+
+    def you_playing(self):
+        return self._you
+
+    def _match_key(self, g):
+        return ('pid', 'run', 0)
+
+    def _me(self, g):
+        return 1
+
+    def _play_check_world(self, g, me, filtered):
+        self.reads += 1
+        self.filtered = filtered
+        return self._w
+
+
+class OpsTest(unittest.TestCase):
+    def test_block_on_the_reply_when_due(self):
+        ops = Ops(119 * 15, world(idle=[12]))
+        self.assertEqual(ops._play_check_lines(), [])
+        ops.game.rpc.s['frame'] = 120 * 15
+        lines = ops._play_check_lines()
+        self.assertIn('PLAY CHECK at 2:00', lines[0])
+        self.assertTrue(any(ln.startswith('- C4 1 idle Citizen') for ln in lines))
+        self.assertTrue(ops.filtered)                       # Matrix Vision off: rare resources on explored ground
+        self.assertEqual(ops._play_check_lines(), [])       # not again until 4:00
+        self.assertEqual(ops.reads, 1)
+
+    def test_matrix_vision_on_reads_everything(self):
+        ops = Ops(120 * 15, world(), sight='engine')
+        ops._play_check_lines()
+        self.assertFalse(ops.filtered)
+
+    def test_lmh_with_matrix_vision_off_gets_reminders_only(self):
+        ops = Ops(120 * 15, world(idle=[12]), play='lmh')
+        lines = ops._play_check_lines()
+        self.assertIn('only the reminders', lines[0])
+        self.assertEqual(ops.reads, 0)
+
+    def test_nothing_while_the_person_plays_or_no_match(self):
+        self.assertEqual(Ops(120 * 15, world(idle=[12]), you=True)._play_check_lines(), [])
+        ops = Ops(120 * 15, world(idle=[12]))
+        ops.game.rpc.s['playing'] = False
+        self.assertEqual(ops._play_check_lines(), [])
+
+    def test_a_failed_read_waits_a_whole_period(self):
+        ops = Ops(120 * 15, world())
+
+        def boom(g, me, filtered):
+            raise RuntimeError('no map')
+        ops._play_check_world = boom
+        self.assertEqual(ops._play_check_lines(), [])
+        ops._play_check_world = lambda g, me, filtered: world()
+        ops.game.rpc.s['frame'] = 200 * 15
+        self.assertEqual(ops._play_check_lines(), [])
+        ops.game.rpc.s['frame'] = 240 * 15
+        self.assertIn('PLAY CHECK at 4:00', ops._play_check_lines()[0])
+
+    def test_a_new_match_starts_again(self):
+        ops = Ops(120 * 15, world())
+        ops._play_check_lines()
+        ops._match_key = lambda g: ('pid', 'run', 1)
+        self.assertIn('PLAY CHECK at 2:00', ops._play_check_lines()[0])
+
+
+class WiringTest(unittest.TestCase):
+    def test_modes(self):
+        cells = [mode_rule('playcheck', {}, p, s) for p, s in (('wire', 'insight'), ('wire', 'engine'),
+                                                                 ('hybrid', 'insight'), ('hybrid', 'engine'),
+                                                                 ('lmh', 'insight'), ('lmh', 'engine'))]
+        self.assertEqual(cells, ['filtered', 'run', 'filtered', 'run', 'refused', 'run'])
+        self.assertIn('playcheck', FILTER_BUILT)
+
+    def test_tool_and_cli(self):
+        tool = [t for t in mcp_tools.TOOLS if t['name'] == 'playcheck']
+        self.assertEqual(len(tool), 1)
+        self.assertEqual(tool[0]['op'], 'playcheck')
+        op, args, _t = to_request(build_parser().parse_args(['playcheck']))
+        self.assertEqual((op, args), ('playcheck', {}))
+
+
+class ReadsTest(unittest.TestCase):
+    def test_goods_list_and_tile_mask(self):
+        m = world_memory()
+        r = tiles.Reader(m.read, 0x400000)
+        got = tiles.goods_list(r, lambda p: 'Gold Mine')
+        self.assertEqual([(g['id'], g['type_index'], g['type'], g['x'], g['y']) for g in got],
+                         [(0, 5, 'Gold Mine', 4.5, 4.5)])
+        w = tiles.world_info(r)
+        self.assertEqual(tiles.tile_mask(r, w, 0, 0) & 0x30, 0x20)         # water
+        self.assertEqual(tiles.tile_mask(r, w, 5, 6), 0x110)
+        self.assertEqual(tiles.tile_mask(r, w, 99, 0), 0)                  # off the map
+
+
+if __name__ == '__main__':
+    unittest.main()

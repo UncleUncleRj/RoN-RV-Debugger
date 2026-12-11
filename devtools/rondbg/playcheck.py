@@ -1,0 +1,278 @@
+"""The play check (docs/play-check.md): the play rules the engine can check, checked; the others as reminders.
+
+Every CHECK_S game seconds while the agent plays a match, its next reply carries a PLAY CHECK block: each checked
+rule that is broken now, naming the building, unit or rare resource and the fix, then REMIND_N of the rules the
+engine cannot check, in turn. A misplaced building is named once (it cannot be moved; the lesson is the next one);
+a state that can be put right (idle Citizens, a rare resource with no Merchant, no Caravan) comes back in every
+block while it lasts. The checks read only your own side and the rare resources on explored ground in your
+territory, so they hold with Matrix Vision off. The playcheck tool shows the whole check at any time.
+
+What the game does, from the binary (Atlas players.html "Which city a tile belongs to"):
+- a building's city (BuildData::city, +0x72) is decided when it is laid, and only where every footprint tile lies
+  in a city's circle (BuildTypeData::get_town); otherwise it has none (-1);
+- a gathering building works with its own city's bonus: BuildData::calc_gather passes BuildData::city to
+  BuildTypeData::calc_gather, which multiplies by that city's CityData::enhancer_amount (the Granary, Lumber Mill
+  and Smelter bonuses City::calc_gather sets). With no city it never gets one.
+
+This module is pure (no game reads): checks(world) takes what PlayCheckOps read; Tracker keeps one match's timing.
+"""
+import math
+
+from board import gametime
+from tiles import vector_dist
+
+CHECK_S = 120               # game seconds between blocks (user 2026-12-10: "every 2 minutes or so")
+FIRST_S = 120               # the first block at 2:00 game time
+REMIND_N = 2                # reminders in a block, in turn through REMINDERS
+ITEMS = 3                   # names per rule in a line; the rest as "+N more"
+MERCHANT_NEAR = 3           # tiles: a Merchant this near a rare resource works it
+OUTSIDE_PAD = 3             # tiles past the radius for a suggested spot (a 4 x 4 building wholly outside)
+
+# Building and unit types by TypeData index (buildingrules.xml / unitrules.xml order, from 0x19E and 0x32) or by the
+# type's shown name: either one matches, so a renamed age form or a moved index still counts.
+PRODUCTION = {0x1AB: 'Barracks', 0x1AC: 'Stable', 0x1AD: 'Auto Plant', 0x1AE: 'Siege Factory', 0x1AF: 'Factory',
+              0x1BF: 'Airbase', 0x208: 'Missile Silo'}         # Docks stay on the coast: not checked
+GATHER = {0x1A1: ('Farm', 'Granary'), 0x1A2: ("Woodcutter's Camp", 'Lumber Mill'), 0x1A3: ('Mine', 'Smelter')}
+MARKET = {0x1B4: 'Market'}
+MERCHANT = {0x3D: 'Merchant'}
+CARAVAN = {0x3B: 'Caravan'}
+CITIZEN = {0x32: 'Citizen', 0x33: 'Citizen'}
+# goods types are resourcerules.xml's order: 0..5 the base resources (an oil patch is a goods object too), 6 Fish,
+# 7..0x31 the rare resources, Whales (31) among them; Fish and Whales are fishing boats' work, not Merchants'
+RARE_FIRST, RARE_LAST = 7, 0x31
+SEA_GOODS = {6, 31}
+
+# The checked rules: id, short name (the "hold" line), the rule as ronplay.md gives it
+RULES = (
+    ('C1', 'unit-production buildings outside the city circles',
+     'build Barracks and other unit-production buildings just outside the city radius, so the room inside goes '
+     'to resource buildings and wonders'),
+    ('C2', 'camps, mines and farms in a city',
+     "Woodcutter's Camps, Mines and Farms wholly inside a city's circle: only there do the city's Lumber Mill, "
+     'Smelter and Granary raise what they gather'),
+    ('C3', 'Merchants on rare resources',
+     'a Market early, and a Merchant on every rare resource in your territory as soon as it is found'),
+    ('C4', 'no idle Citizens', 'keep every Citizen working'),
+    ('C5', 'Caravans between cities', 'with two or more cities, Caravans between them (as many as the HUD allows)'),
+)
+RULE_NAMES = {rid: name for rid, name, _ in RULES}
+
+# The rules the engine cannot check (ronplay.md), given in turn
+REMINDERS = (
+    ('R1', 'spend, do not bank: every few minutes put resources into buildings, Library techs and the next age'),
+    ('R2', 'after each age-up research the next Commerce and Military levels at once; Science first early'),
+    ('R3', 'one of each building in every city (cities lists what each lacks); a Market and a Temple as soon as a '
+           'city is founded'),
+    ('R4', 'after each age-up press the upgrades at every building: Senate, Temples, Towers, Forts, Granaries, '
+           'Lumber Mills, Smelters, Universities and each military building (options shows them)'),
+    ('R5', 'a University full of Scholars in every city early: knowledge holds back the ages from Medieval on'),
+    ('R6', 'research Military before the population cap stops your training; found more cities whenever Civic '
+           'allows (the city limit, top right)'),
+    ('R7', 'a Lumber Mill in each city with camps, a Smelter in each with mines, a Granary in each with farms'),
+    ('R8', 'Caravans at the maximum the HUD shows (n/max): train more at the Market whenever below it'),
+    ('R9', 'a Senate in your largest, safest city as soon as you can, and its first government tier'),
+)
+
+
+def merchant_good(type_index):
+    """True for a goods type a Merchant works: a rare resource, not a base resource or a sea one."""
+    return type_index is not None and RARE_FIRST <= type_index <= RARE_LAST and type_index not in SEA_GOODS
+
+
+def _is(obj, table):
+    return obj.get('type_index') in table or obj.get('type') in table.values()
+
+
+def _gather_kind(b):
+    if b.get('type_index') in GATHER:
+        return GATHER[b['type_index']]
+    for name, helper in GATHER.values():
+        if b.get('type') == name:
+            return name, helper
+    return None
+
+
+def _tile(o):
+    return int(o['x']), int(o['y'])
+
+
+def _more(items, fmt):
+    shown = [fmt(x) for x in items[:ITEMS]]
+    return ', '.join(shown) + (' (+%d more)' % (len(items) - ITEMS) if len(items) > ITEMS else '')
+
+
+def _city_name(c):
+    return c.get('name') or 'city %d' % c.get('index', -1)
+
+
+def circle_of(cities, x, y):
+    """The city whose circle holds point (x, y) (ObjectsData::find_city_at's measure: vector_dist in tiles, the
+    nearest wins), with 'dist'; None outside every circle."""
+    best = None
+    for c in cities:
+        d = vector_dist(int(round(x - c['tx'])), int(round(y - c['ty'])))
+        if d <= c['radius'] and (best is None or d < best['dist']):
+            best = dict(c, dist=d)
+    return best
+
+
+def outside_spot(c, x, y, bounds):
+    """A tile just outside city c's circle in the direction of (x, y) from its centre (east when they meet)."""
+    dx, dy = x - c['tx'], y - c['ty']
+    n = math.hypot(dx, dy)
+    ux, uy = (dx / n, dy / n) if n >= 0.5 else (1.0, 0.0)
+    r = c['radius'] + OUTSIDE_PAD
+    for _ in range(8):
+        sx, sy = int(round(c['tx'] + ux * r)), int(round(c['ty'] + uy * r))
+        if vector_dist(sx - c['tx'], sy - c['ty']) > c['radius'] + 1:
+            break
+        r += 1
+    if bounds:
+        sx = min(max(sx, 0), bounds[0] - 1)
+        sy = min(max(sy, 0), bounds[1] - 1)
+    return sx, sy
+
+
+def checks(world):
+    """world: {'me', 'buildings' (yours: id, type, type_index, x, y, city, built), 'units' (yours), 'cities' (yours:
+    index, o, name, tx, ty, radius), 'goods' (rare resources in your territory you may know of, land only),
+    'idle' (idle Citizen ids), 'bounds', 'play' ('wire' | 'hybrid' | 'lmh')} -> [finding], each {'rule', 'key',
+    'once', 'text'}: once findings name a building that cannot be put right (told once per match)."""
+    out = []
+    blds = world.get('buildings') or []
+    units = world.get('units') or []
+    cities = world.get('cities') or []
+    # C1: unit-production buildings inside a city's circle
+    for b in blds:
+        if not _is(b, PRODUCTION):
+            continue
+        c = circle_of(cities, b['x'], b['y'])
+        if not c:
+            continue
+        sx, sy = outside_spot(c, b['x'], b['y'], world.get('bounds'))
+        out.append({'rule': 'C1', 'key': ('C1', b['id']), 'once': True, 'text':
+                    "%s #%d at (%d, %d) stands inside %s's circle (radius %d): build the next one just outside, "
+                    'e.g. order build --type "%s" %d %d --ids CITIZENS (tile %d %d --build "%s" checks the spot)' % (
+                        b['type'], b['id'], int(b['x']), int(b['y']), _city_name(c), c['radius'], b['type'], sx, sy,
+                        sx, sy, b['type'])})
+    # C2: camps, mines and farms that belong to no city (BuildData::city -1: some footprint tile off every circle)
+    for b in blds:
+        kind = _gather_kind(b)
+        if not kind or b.get('city') is None or b['city'] >= 0:
+            continue
+        out.append({'rule': 'C2', 'key': ('C2', b['id']), 'once': True, 'text':
+                    '%s #%d at (%d, %d) belongs to no city (part of it stands outside every circle), so no %s '
+                    'ever raises what it gathers: put the next one wholly inside a circle (sites "%s")' % (
+                        b['type'], b['id'], int(b['x']), int(b['y']), kind[1], kind[0])})
+    # C3: rare resources in your territory with no Merchant near
+    merchants = [u for u in units if _is(u, MERCHANT)]
+    free = [gd for gd in (world.get('goods') or [])
+            if not any(max(abs(m['x'] - gd['x']), abs(m['y'] - gd['y'])) <= MERCHANT_NEAR for m in merchants)]
+    if free:
+        markets = [b for b in blds if _is(b, MARKET)]
+        ready = [b for b in markets if b.get('built') is not False]
+        what = _more(free, lambda gd: '%s (%d, %d)' % (((gd.get('type') or 'rare resource'),) + _tile(gd)))
+        if not markets:
+            fix = ('You have no Market: build one as soon as it is offered (cities lists it), then send a Merchant '
+                   'to each')
+        elif not ready:
+            fix = 'Your Market #%d is still being built: finish it, then send a Merchant to each' % markets[0]['id']
+        elif world.get('play') == 'wire':
+            fix = ('An order cannot make a Merchant claim one, and Play-by-Wire has no mouse: ask the person (reply) '
+                   'to send Merchants from Market #%d' % ready[0]['id'])
+        else:
+            fix = ('By mouse (Hybrid: --why): Market #%d selected -> its gather button -> right-click the resource, '
+                   'then train a Merchant; it walks straight there (an order cannot make a Merchant claim one)'
+                   % ready[0]['id'])
+        out.append({'rule': 'C3', 'key': ('C3',), 'once': False, 'text':
+                    '%d rare resource%s in your territory with no Merchant: %s; %d Merchant%s. %s' % (
+                        len(free), '' if len(free) == 1 else 's', what, len(merchants),
+                        '' if len(merchants) == 1 else 's', fix)})
+    # C4: idle Citizens
+    idle = list(world.get('idle') or [])
+    if idle:
+        city = sorted(cities, key=lambda c: c.get('index', 0))[0] if cities else None
+        fix = ('order use --ids %d --button "send idle Citizens to work" (%s\'s City Center), or order gather' % (
+            city['o'], _city_name(city)) if city and city.get('o') is not None else 'order gather each to work')
+        out.append({'rule': 'C4', 'key': ('C4',), 'once': False, 'text':
+                    '%d idle Citizen%s (ids %s): %s' % (len(idle), '' if len(idle) == 1 else 's',
+                                                       _more(idle, str), fix)})
+    # C5: two or more cities, a finished Market, and no Caravan
+    caravans = [u for u in units if _is(u, CARAVAN)]
+    ready = [b for b in blds if _is(b, MARKET) and b.get('built') is not False]
+    if len(cities) >= 2 and ready and not caravans:
+        out.append({'rule': 'C5', 'key': ('C5',), 'once': False, 'text':
+                    'no Caravan with %d cities: order train --ids %d --type Caravan, then send it onto another of '
+                    'your cities (order move --ids CARAVAN --target CITY_ID; each trip earns wealth)' % (len(cities),
+                                                                                       ready[0]['id'])})
+    return out
+
+
+def finding_lines(findings):
+    return ['- %s %s' % (f['rule'], f['text']) for f in findings]
+
+
+def reminder_lines(start, n=REMIND_N):
+    return ['- remember %s: %s' % REMINDERS[(start + i) % len(REMINDERS)] for i in range(n)]
+
+
+class Tracker:
+    """One match's play check: when the next block is due, the misplaced buildings already named, the next
+    reminder."""
+
+    def __init__(self):
+        self.last = None            # game time of the last block
+        self.told = set()           # keys of once findings already named
+        self.turn = 0               # the next reminder
+
+    def due(self, t):
+        return t >= FIRST_S if self.last is None else t - self.last >= CHECK_S
+
+    def skip(self, t):
+        """A block that could not be made: wait a whole CHECK_S before the next try."""
+        self.last = t
+
+    def block(self, t, findings, reminders_only=False, why=None):
+        """The PLAY CHECK lines for game time t (and the block counted as given)."""
+        self.last = t
+        head = 'PLAY CHECK at %s (every %d game minutes; playcheck shows it all)' % (gametime(t), CHECK_S // 60)
+        lines = []
+        if reminders_only:
+            lines.append('%s: %s, so only the reminders:' % (head, why or 'the rules cannot be read now'))
+        else:
+            new = [f for f in findings if not (f['once'] and f['key'] in self.told)]
+            old = len(findings) - len(new)
+            self.told |= {f['key'] for f in new if f['once']}
+            if new:
+                lines.append('%s: %d rule%s broken:' % (head, len({f['rule'] for f in new}),
+                                                        '' if len({f['rule'] for f in new}) == 1 else 's'))
+                lines += finding_lines(new)
+                if old:
+                    lines.append('- (and %d misplaced building%s named before)' % (old, '' if old == 1 else 's'))
+            elif old:
+                lines.append('%s: nothing new broken (%d misplaced building%s named before)' % (
+                    head, old, '' if old == 1 else 's'))
+            else:
+                lines.append('%s: the checked rules hold (%s)' % (head, ', '.join(n for _, n, _ in RULES)))
+        lines += reminder_lines(self.turn)
+        self.turn = (self.turn + REMIND_N) % len(REMINDERS)
+        return lines
+
+
+def report_lines(t, findings, filtered):
+    """The playcheck tool's answer: every checked rule with its state, then all the reminders."""
+    lines = ['play check at %s%s:' % (gametime(t), ' (Matrix Vision off: rare resources on explored ground only)'
+                                      if filtered else '')]
+    by = {}
+    for f in findings:
+        by.setdefault(f['rule'], []).append(f)
+    for rid, name, rule in RULES:
+        fs = by.get(rid)
+        if not fs:
+            lines.append('%s %s: holds' % (rid, name))
+            continue
+        lines.append('%s %s: BROKEN (%s)' % (rid, name, rule))
+        lines += ['  - ' + f['text'] for f in fs]
+    lines.append('the rules the engine cannot check:')
+    lines += ['%s %s' % r for r in REMINDERS]
+    return lines
