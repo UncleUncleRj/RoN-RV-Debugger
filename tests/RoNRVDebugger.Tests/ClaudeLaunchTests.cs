@@ -29,7 +29,8 @@ public class ClaudeLaunchTests
             "--mcp-config", Path.Combine(home, "claude", "mcp.json"),
             "--settings", Path.Combine(home, "claude", "session-settings.json"),
             "--name", "RoN-RV-Debugger",
-            "--model", "haiku",
+            "--model", "opus",
+            "--effort", "medium",
             "Read CLAUDE.md and begin."
         ], spec.Args);
         Assert.Equal("1", spec.Env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]);
@@ -70,19 +71,21 @@ public class ClaudeLaunchTests
         int model = spec.Args.ToList().IndexOf("--model");
         Assert.True(model > 0);
         Assert.Equal("sonnet", spec.Args[model + 1]);
+        Assert.Equal(["--effort", "medium"], spec.Args.Skip(model + 2).Take(2));   // every launch, every model
         Assert.Equal("--continue", spec.Args[^2]);
-        Assert.Equal(model + 2, spec.Args.Count - 2);
+        Assert.Equal(model + 4, spec.Args.Count - 2);
         Assert.Equal(SessionTemplates.ResumeText, spec.Args[^1]);
     }
 
     [Fact]
-    public void Default_model_is_haiku_and_the_prompt_loses_its_line_ending()
+    public void Default_model_is_opus_at_medium_effort_and_the_prompt_loses_its_line_ending()
     {
         using var dir = new TempDir();
         string home = HomeWithPrompt(dir, "start here\r\n");
         LaunchSpec spec = ClaudeLaunch.Build(Options(home) with { Model = "default" });
         int model = spec.Args.ToList().IndexOf("--model");
-        Assert.Equal("haiku", spec.Args[model + 1]);
+        Assert.Equal("opus", spec.Args[model + 1]);
+        Assert.Equal(["--effort", "medium"], spec.Args.Skip(model + 2).Take(2));
         Assert.DoesNotContain("--continue", spec.Args);
         Assert.Equal("start here", spec.Args[^1]);
     }

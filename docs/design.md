@@ -470,7 +470,7 @@ Documents\RoN-RV-Debugger\
   - Since 0.3.2 the core keeps only what any moment may need (the jobs, session start, handing a match
     over, Talk, the safety rules, the tools) and a "Read when" table; the play-time rules and the
     skeleton moved to `rules\play.md` and `rules\report.md`, which the agent reads when their moment
-    comes (`ron-player` reads the game rules while the match loads). One CLAUDE.md only: the files are
+    comes (`ron-player` carries their short form in its own agent file, 0.7.25). One CLAUDE.md only: the files are
     plain Markdown named by the table, not `.claude\rules\` (those load at the start like CLAUDE.md).
   - Dropped: worktrees, Atlas editing, decomp, Brave, push notifications, and the owner's name.
 - **Their login, our settings** (owner, 2026-12-01). The session keeps the person's Claude Code login,
@@ -489,11 +489,12 @@ Documents\RoN-RV-Debugger\
   - `--settings` adds our permission rules and hooks for this session; lists merge.
   - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
     and the environment variables.
-  - Settings also has "Agent model": Default (Haiku), Sonnet, Opus or Haiku, passed as `--model` (Claude
-    Code's alias: the latest model of that family). "Default" is the program's choice, Haiku since 0.7.23
-    (owner, 2026-12-11: "let's try Haiku 5.5 for this next build"; "instead of changing my default, can't you
-    just set the program to Haiku?"); before, it passed no `--model` and the person's own Claude Code default
-    applied. The saved setting is not changed (`ClaudeLaunch.DefaultModel`). The `ron-player` helper, which
+  - Settings also has "Agent model": Default (Opus), Sonnet, Opus or Haiku, passed as `--model` (Claude
+    Code's alias: the latest model of that family), always with `--effort medium` (owner, 2026-12-11: "Make
+    sure it's set for normal / medium thinking"). "Default" is the program's choice (`ClaudeLaunch.DefaultModel`):
+    Opus since 0.7.25 ("since we're trying this new method go ahead and switch opus 5.5 back on"), Haiku in
+    0.7.23-0.7.24 ("let's try Haiku 5.5"; "can't you just set the program to Haiku?"), before that no
+    `--model` (the person's own Claude Code default). The saved setting is never changed. The `ron-player` helper, which
     plays the matches, runs on the same model (`model: inherit`, 0.7.24; it was pinned to Sonnet, so on 0.7.23
     a Haiku session still played on Sonnet); `ron-eyes` stays on Haiku.
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
@@ -518,6 +519,16 @@ Documents\RoN-RV-Debugger\
     after the load left the match unplayed for 13 s (run 2026-12-03-002: playing at 19:32:14.7, the
     handover brief, the player's cold reads, first order at 19:32:28);
   - otherwise arm `rvdbg.cmd inbox --wait 3600` in the background.
+  - **What the player costs** (0.7.25; owner, 2026-12-11: "that count is superbly high and needs a way to
+    bring it down"; agreed steps: compress, then a third fewer replies). Every reply of the player re-reads
+    its whole context, so the count is replies times context. Run 2026-12-11-003 (Sonnet player, 85 s): 33
+    replies of 37k-81k: the fixed part (Claude Code's own prompt, all 66 tool descriptions, ~14k of them) plus
+    17k of notes read at the start (`ronplay.md` whole, the `rvdbg-play` skill, `rules/play.md`), 96% cache
+    reads. Now the player's agent file is its rule sheet (the play skill and `rules/play.md` in short), it
+    takes 42 of the 66 tools (`tools:`, no engine-debugging or game-start tools, no Bash), reads only the
+    lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
+    (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
+    MCP server runs them one after another, `mcp_server.py`).
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

@@ -2,6 +2,19 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The player's tokens: compressed, fewer replies (0.7.25, 2026-12-11)
+
+- Done: the player's agent file is its rule sheet (was: it read `ronplay.md`, the `rvdbg-play` skill and
+  `rules/play.md` whole, ~17k tokens kept in every reply); it reads only the lessons and its mode's section of
+  `ronplay.md`; it gets 42 of the 66 tools (`tools:` in its frontmatter); it decides about every 8 game
+  seconds (was 3 to 5) and sends independent calls together in one turn. Owner: compress (about -25%), then a
+  third fewer replies.
+- Done: the program's default model is Opus again (`--model opus`), every launch at `--effort medium`, the
+  player at `effort: medium` (was low); owner: "switch opus 5.5 back on. Make sure it's set for normal / medium
+  thinking".
+- Open: measured live only once the person plays a match on 0.7.25 (tokens per game minute against run
+  2026-12-11-003's 33 replies in 85 s, 2.36M); whether the player still keeps the economy busy at 8 s.
+
 ## The player follows the program's model (0.7.24, 2026-12-11)
 
 - Done: `ron-player` was pinned to `model: sonnet`, so on 0.7.23 the Haiku main agent handed every match to

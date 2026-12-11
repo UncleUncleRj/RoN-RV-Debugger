@@ -9,7 +9,7 @@ This file is the core. The rest waits in files you read only when their moment c
 
 | File | Read it |
 |---|---|
-| `rules/play.md` | before you act in a match or look at the game: the Play and Matrix Vision switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` reads it while the match loads. |
+| `rules/play.md` | before you act in a match or look at the game: the Play and Matrix Vision switches, play, pause and speed, looking and what it costs, keys, the notebook. `ron-player` carries its short form. |
 | `rules/report.md` | when you write a bug report: the skeleton, what to take out |
 | `rules/review.md` | reviewing a game the person played (You play): the run folder, the timeline |
 | `rules/incident.md` | a `SEVERE PROBLEM` line: read the incident folder, write your guess |
