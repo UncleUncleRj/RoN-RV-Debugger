@@ -168,7 +168,8 @@ the command name, `--max` and `--json` before it.
   player's row in the game setup, `players` field `slot`; not the player number, which is the colour and differs
   whenever the colours are not in row order, as in a Random Quick Match), refreshed every second: name,
   nation, human, agent or computer (the agent's seat, the local player, reads Agent), team (`team`: 1-4, 0 no
-  team), age, score, treasury and
+  team), age, score (`LeaderData::score`; in a team game also the team score, `team_score`, as the score list
+  shows it: the average of the team's scores), treasury and
   income, cities, military units (counted as the game's `num_military_units` counts them) and the four Library
   lines; empty seats read No player and keep the same width. The RoN-RV-Debugger window's tiles also hang a
   pennant in the player's colour (`colour`, from the game's `team_colors` table, so `alternatecolors.xml` shows)
@@ -176,8 +177,8 @@ the command name, `--max` and `--json` before it.
   declares in `Data\setupwin.xml` (RON Revived's `art\revived\nation_flags.tga`) from the files the game would
   read, so a nation a mod adds brings its own flag; the stock game has none. In multiplayer (and any online run) the other players' tiles show only what the
   game shows every player: lobby slot, team, colour, name, nation, human, agent or computer, age (the Diplomacy window,
-  `IFaceDiplo::draw_player_age`), score (the score list) and defeated; their resources, army and research stay
-  private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
+  `IFaceDiplo::draw_player_age`), score and team score (the score list) and defeated; their resources, army and
+  research stay private, and only our own seat's tile is whole. Its buttons: `Mute` / `Unmute`, `Save screenshot`,
   `Restart game` and `End game` (each needs a second click within 4 s), `Start new game` (a menu: New battle
   or New Conquer the World campaign, each opening a setup window whose Start is the confirmation), theater and
   full screen (`F`) in the lower-right corner of the picture pane, and the Talk to Agent box above the action

@@ -2,6 +2,17 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The score (0.7.12, 2026-12-10)
+
+Until 0.7.12 every score we showed (`state`, the Players strip, the Sight summary, `match.txt`) was the wrong
+field: `+0x18` of the leader's encoded block, `LeaderDataEncrypt::leftover`, not `+0x18` of the leader record. That
+is why it swung from minute to minute in runs 2026-12-10-001 and -002. The score is now `LeaderData::score`, the
+player's own, which `Leader::compute_score` sums every tenth frame and the script function `score` returns. In a
+team game (`Game::is_team_game`) each player also has `team_score`, shown as "score N (team M)": the score the
+score list and the Score victory use (`LeaderData::get_team_score`), the average of the player's score and its
+team-mates' (during a match, players allied both ways), rounded toward zero. Still open: not run live (unit tests
+only).
+
 ## Fixes from run 2026-12-10-002 (0.7.11, 2026-12-10)
 
 0.7.11 fixes four things that run showed:
@@ -18,7 +29,8 @@ Still open:
 - **Not run live**: all four (unit tests and the agent harness only). `has_tech` is called on the game thread
   like `researching`; the per-age names come from the files on disk, not the game's memory, so a plugin that
   changes them in memory only would not show.
-- **The score still swings** (8641, 16001, 15137, 11553, 13665, 9729, 12993 in that run): not looked into.
+- **The score still swings** (8641, 16001, 15137, 11553, 13665, 9729, 12993 in that run): explained and fixed
+  in 0.7.12 (we read the wrong field).
 - **No Military research in 7 minutes** while pop sat at 50/50: a play problem, not a tool one; the new refusal
   names the next level instead of a misleading "does not make".
 
@@ -32,8 +44,8 @@ the victim's own side "own fire". Still open:
   the construction-site reason in a refusal (unit tests and the agent harness only).
 - **Why `me` named another seat early in the match** is a hypothesis (read while the match loads); the 5 s
   re-read covers it without proving it.
-- **Every player's score swings between about 8k and 15k** from minute to minute in that run: not checked
-  whether the game or our read does it.
+- **Every player's score swings between about 8k and 15k** from minute to minute in that run: our read did it
+  (the wrong field; fixed in 0.7.12).
 - **`devtools/rondbg/ronplay.md` is an older copy** of `agent/ronplay.md` (160 lines against 181), and
   the workspace's `rondbg` skill still points at it.
 

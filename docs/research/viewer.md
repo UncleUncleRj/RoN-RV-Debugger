@@ -30,7 +30,7 @@ Read in `devtools/rondbg/` (nothing run): `viewer.py`, `viewer/*`, `talk.py`, `b
 - Corner `#corner`: Theater (T; hidden in full screen and under 900 px), Full screen (F; Esc leaves the fallback). Overlay controls dim after 2.4 s without pointer movement.
 
 ### Players strip (`details#roster`)
-Summary "Players" + count + Hide/Show pill (remembered). Eight tiles (players 1-8): name (+Defeated), "Nation, Agent|human|computer", Age, Score, six resources with signed income, cities, military, four Library lines as 7 pips (Military red, Civic blue, Commerce green, Science yellow). Empty: dashed "N/A"; agent seat: blue top rule. Multiplayer/online: others show only name, nation, age, score, defeated ("Resources, army and research are private"). Data: `status.players`, while `playing`.
+Summary "Players" + count + Hide/Show pill (remembered). Eight tiles (players 1-8): name (+Defeated), "Nation, Agent|human|computer", Age, Score (", team N" in a team game), six resources with signed income, cities, military, four Library lines as 7 pips (Military red, Civic blue, Commerce green, Science yellow). Empty: dashed "N/A"; agent seat: blue top rule. Multiplayer/online: others show only name, nation, age, score, defeated ("Resources, army and research are private"). Data: `status.players`, while `playing`.
 
 ### Feeds column
 - **Talk to Agent** (`form#talk`): textarea (max 2,000, grows to 120 px); Enter sends, Shift+Enter newline (the server collapses it to a space); hint "Enter sends. The agent reads it with its next command." then "Sent…" / "Not sent: …". `POST api/say`, 8 s.

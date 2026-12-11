@@ -2579,7 +2579,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         """The Recorder's status line, every 60 s of game time: the person's stock, income per minute, population,
         age, score and units, then each other player as the Players strip shows them (play.shared_view). None
         outside a match."""
-        from play import shared_view, treasury_line
+        from play import score_text, shared_view, treasury_line
         g = self.game
         if not g or not g.rpc or not g.alive():
             return None
@@ -2592,8 +2592,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
         parts = []
         for r in shared_view(rows):
             if r.get('you'):
-                txt = 'you (player %d, %s): %s age, score %s' % (r['player'], r.get('nation') or '?', r.get('age'),
-                                                                r.get('score'))
+                txt = 'you (player %d, %s): %s age, %s' % (r['player'], r.get('nation') or '?', r.get('age'),
+                                                          score_text(r))
                 if r.get('pop_cap') is not None:
                     txt += ', population %s of %s' % (r.get('pop'), r.get('pop_cap'))
                 if r.get('military') is not None:
@@ -2604,9 +2604,9 @@ class Daemon(PlayOps, CampaignOps, BoardOps):
                     txt += '; ' + treasury_line(r)
                 parts.insert(0, txt)
             else:
-                parts.append('player %d %s (%s, %s): %s age, score %s%s' % (
+                parts.append('player %d %s (%s, %s): %s age, %s%s' % (
                     r['player'], r.get('name') or '?', r.get('nation') or '?',
-                    'human' if r.get('human') else 'computer', r.get('age'), r.get('score'),
+                    'human' if r.get('human') else 'computer', r.get('age'), score_text(r),
                     ', defeated' if r.get('defeated') else ''))
         return ' | '.join(parts) or None
 
