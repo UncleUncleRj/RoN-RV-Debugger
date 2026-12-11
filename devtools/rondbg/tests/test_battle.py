@@ -319,6 +319,8 @@ class QuickMatchTest(unittest.TestCase):
                 self.assertNotIn(opts.get(k), bad)
             self.assertNotIn(opts['timelimits'], lists['timelimits'][:2])
             self.assertEqual(opts['gamespeeds'], 'Normal')                 # always Normal speed (user 2026-12-10)
+            self.assertEqual(lists['victories'].index(opts['victories']), battle.QUICK_VICTORY)
+            self.assertEqual(opts['victories'], 'Conquest')      # elimination only (user 2026-12-10)
             size = lists['mapsizes'].index(opts['mapsizes'])
             sizes.add(size)
             limit = battle.size_limits(lists['mapsizes'])[size]

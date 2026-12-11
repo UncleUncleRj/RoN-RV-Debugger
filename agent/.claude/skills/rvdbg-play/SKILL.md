@@ -16,7 +16,7 @@ Tool calls below are written as `tool(argument=value)`.
 ## Starting (only when the person asks; the window's Start does the same)
 - Random match: `start(autostart=true, switches=["-automation"], unpause=true)`.
 - Solo match (no opponent, nothing attacks): `solo=true` instead of `autostart`.
-- Random Quick Match: `quick_match()`: 2 to 8 players on fixed teams, a random map and rules; the reply names the roll, `restart` replays it.
+- Random Quick Match: `quick_match()`: 2 to 8 players on fixed teams, a random map and rules, Normal speed, Conquest victory (it ends only when one alliance is left: plan to fight it out); the reply names the roll, `restart` replays it.
 - Conquer the World: `ctw(nation="Americans")`, any nation or Random; about 11 s to the strategic map. Never with `-automation`.
 - Start the Game (Main Menu): `menu()`: the game's main menu, Play-by-LMH until a battle starts.
 - Options: `set=["PLAYER0_TRIBE=Americans", ...]` (option names in the game's language).

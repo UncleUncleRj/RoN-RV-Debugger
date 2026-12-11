@@ -2,6 +2,17 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Random Quick Matches by Conquest only (0.7.19, 2026-12-10)
+
+- **The victory is always Conquest** (user: "set the random rules to victory by elimination only, the rest of the
+  rules (except speed) can be random (within logical reason to not have a 2 minute game)"): `battle.QUICK_VICTORY`,
+  by its place in the list. `GameDaemon::process_victory` and `Leader::gain_tech` check every other goal only under
+  its own victory, so Musical Chairs (the 2:00 end of run 2026-12-10-004), an instant territory win (the 2:59 end of
+  run -008), score, income, a time limit and the tech race no longer end a Quick Match. The guards against a match
+  nobody may fight stay; under Conquest such a match would never end. The after-battle report leaves out the goals
+  its victory never checks. Tested by unit tests (1,000 rolls); not yet seen in a live Quick Match. Still possible:
+  an early loss to a rush where the elimination rule is Sudden Death (any city lost) and no peace was rolled.
+
 ## The play check from 1:00; tech prices by the Technology setting (0.7.18, 2026-12-10)
 
 - **The play check comes at 1:00, 3:00, 5:00 ...** (user: "start the cycle at 1, then 3 etc."), on fixed times:
@@ -15,8 +26,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 - **A Random Quick Match can end in minutes on territory** (app run 2026-12-10-008): it rolled the Territory
   victory at 30% of the world and a team of three (Dutch, Spanish, Bantu) of seven players; Territory wins at once
   with no countdown, so at 2:59 everyone else was defeated and the autostarted game quit. The agent saw only
-  "defeated" and no attack. Left as rolled (the roll stays random but for the speed, user 2026-12-10); a fix would
-  roll the territory goal above the largest team's share of the players.
+  "defeated" and no attack. Fixed in 0.7.19: the victory is always Conquest.
 
 ## Your price now from the engine; the armed Caravans and Merchants (0.7.17, 2026-12-10)
 
@@ -61,8 +71,8 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   crash"). Checked live once (rondbg, 2026-12-10: Steam kept out, 2 players, Musical Chairs every 2 minutes,
   `-automation`): "Agent Smith defeated." at 2:00, the game quit with no crash, the skip line in `debug.txt`, and the
   report written. Not yet run in the app itself (its window's end screen was checked against the fake backend).
-- **Random Quick Matches** always start at Normal speed (user, 2026-12-10). Musical Chairs every 2 minutes can still
-  be rolled; such a match may end at 2:00.
+- **Random Quick Matches** always start at Normal speed (user, 2026-12-10). Musical Chairs can no longer end one
+  (0.7.19: the victory is always Conquest).
 - **The endless queue**: `order use ... endless` now says how many units bought before still wait behind the one
   in production and how to cancel them (`order unqueue --slot 1`); `ronplay.md` and the play skill say to queue one
   unit, then turn endless on.

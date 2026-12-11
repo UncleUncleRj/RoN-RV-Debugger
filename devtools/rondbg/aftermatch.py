@@ -35,6 +35,20 @@ RULE_LABELS = (('gamestyles', 'Game'), ('mapstyles', 'Map'), ('mapsizes', 'Map s
                ('popwins', 'Territory victory'), ('econwins', 'Economic victory'), ('difficulties', 'Difficulty'),
                ('gamespeeds', 'Speed'), ('startingtechs', 'Starting age'), ('endingtechs', 'Ending age'),
                ('rushrules', 'Rush rules'), ('poplimits', 'Population limit'))
+# the goals each victory checks (GameDaemon::process_victory, Leader::gain_tech; Atlas victory.html): a goal the
+# match's victory never checks is left out of the report's rules (a Conquest match has none); an unknown victory
+# name keeps them all
+GOALS = ('chairs', 'timelimits', 'scores', 'wonderwins', 'popwins', 'econwins')
+GOALS_OF = {'standard': ('wonderwins', 'popwins'), 'sudden death': ('wonderwins', 'popwins'), 'conquest': (),
+            'score': ('scores',), 'time limit': ('timelimits',), 'musical chairs': ('chairs',),
+            'wonder': ('wonderwins',), 'territory': ('popwins',), 'economic': ('econwins',), 'tech race': ()}
+
+
+def rules_shown(rules):
+    """The setup's rules for the report, as RULE_LABELS orders them, without the goals its victory never checks."""
+    used = GOALS_OF.get(option_text(rules.get('victories')).strip().lower())
+    return [{'key': k, 'label': lab, 'value': option_text(rules[k])} for k, lab in RULE_LABELS
+            if rules.get(k) and (used is None or k not in GOALS or k in used)]
 
 
 def clock(frame):
@@ -259,8 +273,7 @@ class Collector:
         return {'run': str(run) if run else None, 'match': match, 'player': player, 'automation': bool(automation),
                 'start': self.start, 'end': end, 'length': clock(max(0, end - self.start)), 'how': how,
                 'result': result, 'reason': reason, 'setup': setup,
-                'rules': [{'key': k, 'label': lab, 'value': option_text(rules[k])} for k, lab in RULE_LABELS
-                          if rules.get(k)],
+                'rules': rules_shown(rules),
                 'chairs': minutes(rules.get('chairs')) if 'musical' in option_text(rules.get('victories')).lower()
                 else None,
                 'players': rows, 'moments': moments[-KEEP_MOMENTS:], 'counts': counts,
