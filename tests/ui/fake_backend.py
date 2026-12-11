@@ -434,6 +434,7 @@ class World:
         self.trusted = True          # False: Claude Code's first question is whether to trust the workspace
         self.trust_pending = False   # the trust question is on the screen
         self.after = None            # the last after-battle report (GET /api/aftermatch; aftermatch.py's shape)
+        self.agent_usage = None      # the agent session's model and tokens (agentuse.Meter.summary())
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
         self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
@@ -464,6 +465,10 @@ class World:
             full_player(7, 'Genghis Khan', 'Mongols', age='Ancient', age_index=0, score=210, mult=0.2,
                         defeated=True, techs=(1, 0, 0, 0), slot=4),
             full_player(8, 'Agent Smith', 'Americans', you=True, slot=1, team=1)])
+        self.agent_usage = {'session': 'f00d', 'model': 'claude-opus-5-5', 'model_name': 'Opus 5.5',
+                            'input': 4210, 'cache_write': 182400, 'cache_read': 2961000, 'output': 38750,
+                            'total': 3186360, 'replies': 214, 'updated': time.time(),
+                            'helpers': {'total': 96400, 'replies': 9, 'models': ['Haiku 4.5']}}
         self._agent_running()
         self._backlog_playing()
         # the problem lines behind the count (Recorder.recent_problems): the latest five, oldest first
@@ -721,6 +726,7 @@ class World:
                     'player': self.player, 'recording': self.recording, 'play_locked': self.play_locked(),
                     'you': dict(self.you) if self.you else None,
                     'debug': json.loads(json.dumps(self.debug)) if self.debug else None,
+                    'agent_usage': self.agent_usage,
                     'unread': sum(1 for m in self.messages.values() if not m['read'])}
 
     # event fan-out

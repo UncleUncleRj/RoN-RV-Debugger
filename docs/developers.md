@@ -332,7 +332,16 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
   timeline as well (`Daemon._events_timeline`; before 0.7.10 an entry the agent drained first, such as an
   age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line
-  to `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`).
+  to `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`). That
+  runs under the Recorder's lock, so a new request is only queued there; the Recorder's `after_tick`
+  (`Daemon._ally_tick`, outside the lock) posts it with the facts it reads and watches the mod's request panel
+  (`allypanel.py`), which `diplomacy help|refuse` press.
+- **The agent session's model and tokens** (`agentuse.py`, app mode): the session's hooks (`SessionStart`,
+  `Notification`) run `agent-event --stdin`, which passes the hook's `transcript_path` and `session_id`; the
+  engine keeps them in `<state>\agent-session.json` and a thread reads the transcript and its
+  `subagents\*.jsonl` every 1.5 s (each reply once, by `message.id`; `<synthetic>` lines left out). The viewer's
+  status carries `agent_usage`; `agent.js` `setUsage` shows it in the panel's head. The hook prints nothing and
+  exits 0 even with the engine down: `SessionStart` adds what it prints to the agent's context.
 - **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends
   `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
   `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).

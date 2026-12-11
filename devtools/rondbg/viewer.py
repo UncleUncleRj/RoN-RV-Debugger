@@ -281,6 +281,11 @@ class ViewerServer:
                 debug['mode'] = debug_mode
         except Exception:
             debug = None
+        try:
+            # app mode: the agent's Claude Code session, its model and tokens (agentuse.py), the agent pane's head
+            agent_usage = d.agent_use.summary() if getattr(d, 'agent_use', None) else None
+        except Exception:
+            agent_usage = None
         return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
@@ -293,7 +298,7 @@ class ViewerServer:
                 # You play: who plays, the game's recording, the Main Menu start's Play lock, the You card
                 'player': getattr(d, 'player', 'agent'), 'recording': bool(getattr(d, 'recording', True)),
                 'play_locked': self._play_locked(d), 'you': self._you_card(d),
-                'page': page_version(),
+                'page': page_version(), 'agent_usage': agent_usage,
                 'unread': len(d.inbox.unread()) if getattr(d, 'inbox', None) else 0}
 
     @staticmethod

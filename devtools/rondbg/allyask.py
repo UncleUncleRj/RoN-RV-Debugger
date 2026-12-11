@@ -33,11 +33,16 @@ GRACE_S = 10            # a request or a waiting army this long past its time wi
 
 _P = r'player (\d+)'
 LINES = (
-    ('resources', re.compile(r'ally request: %s asks %s for (\d+) of resource (\d+)' % (_P, _P))),
+    # allyreq.c consider(): what the ally saves for (a TypeIndex) and how much of the resource it has of the cost
+    ('resources', re.compile(r'ally request: %s asks %s for (\d+) of resource (\d+)'
+                             r'(?: \(wants type 0x([0-9A-Fa-f]+), has (-?\d+) of (\d+)\))?' % (_P, _P))),
     ('attack', re.compile(r'ally request: %s asks %s to join an attack \(army of (\d+) at cell (\d+),(\d+)\)'
                           % (_P, _P))),
     ('defence', re.compile(r'ally request: %s asks %s to defend a city \((\d+) enemy units near\)' % (_P, _P))),
     ('answer', re.compile(r"ally request: %s (accepts|declines) %s's (attack|defence) request" % (_P, _P))),
+    # allyreq_panel_click: an attack's or a defence's answer on the panel, the taunt it says (the line above follows
+    # once the chat command has run on every machine)
+    ('taunted', re.compile(r"ally request: %s answers %s's (attack|defence) request with taunt (\d+)" % (_P, _P))),
     ('sent', re.compile(r'ally request: accepted, %s sends (\d+) of resource (\d+) to %s' % (_P, _P))),
     ('declined', re.compile(r'ally request: declined, %s\s*$' % _P)),
     ('expired', re.compile(r"ally request: %s's request ran out unanswered" % _P)),
@@ -54,8 +59,10 @@ def parse(line):
             continue
         g = m.groups()
         if what == 'resources':
-            return {'what': what, 'from': int(g[0]) + 1, 'to': int(g[1]) + 1, 'amount': int(g[2]),
-                    'res': _res(g[3])}
+            out = {'what': what, 'from': int(g[0]) + 1, 'to': int(g[1]) + 1, 'amount': int(g[2]), 'res': _res(g[3])}
+            if g[4] is not None:
+                out.update(wants=int(g[4], 16), has=int(g[5]), cost=int(g[6]))
+            return out
         if what == 'attack':
             return {'what': what, 'from': int(g[0]) + 1, 'to': int(g[1]) + 1, 'army': int(g[2]),
                     'tile': muster_tile(int(g[3]), int(g[4]))}
@@ -64,6 +71,8 @@ def parse(line):
         if what == 'answer':
             return {'what': what, 'by': int(g[0]) + 1, 'yes': g[1] == 'accepts', 'from': int(g[2]) + 1,
                     'kind': g[3]}
+        if what == 'taunted':
+            return {'what': what, 'by': int(g[0]) + 1, 'from': int(g[1]) + 1, 'kind': g[2], 'taunt': int(g[3])}
         if what == 'sent':
             return {'what': what, 'by': int(g[0]) + 1, 'amount': int(g[1]), 'res': _res(g[2]),
                     'from': int(g[3]) + 1}
@@ -99,6 +108,46 @@ def settings(game_dir):
     return num('ally_request_answer', ANSWER_S), num('ally_attack_wait', WAIT_S)
 
 
+def log_path(game_dir):
+    """RON Revived's log, where the mod writes each request and each answer given on its panel."""
+    return Path(game_dir) / 'plugins' / 'RON Revived' / 'ron_camera.log'
+
+
+def log_size(path):
+    try:
+        return Path(path).stat().st_size
+    except OSError:
+        return None
+
+
+def answered_in_log(path, offset, a, me, kind, yes):
+    """Whether the log gained, past offset, the mod's line for an answer to player a's request given on its panel
+    (allyreq_panel_click writes it as it answers): a resource request's 'accepted, P sends' or 'declined, P', an
+    attack's or a defence's 'P answers ... with taunt' is read by the chat hook as 'accepts' or 'declines'. me: your
+    player number (from 1), None: any."""
+    if offset is None:
+        return False
+    try:
+        with open(path, 'rb') as fh:
+            fh.seek(offset)
+            data = fh.read(64 * 1024)
+    except OSError:
+        return False
+    for raw in data.split(b'\n'):
+        ev = parse(raw.decode('utf-8', 'replace'))
+        if ev is None or ev['from'] != a:
+            continue
+        if kind == 'resources':
+            if yes and ev['what'] == 'sent' and (me is None or ev['by'] == me):
+                return True
+            if not yes and ev['what'] == 'declined':
+                return True
+        elif ev['what'] == 'taunted' and ev['kind'] == kind and (ev['taunt'] != TAUNT_NO) == yes \
+                and (me is None or ev['by'] == me):
+            return True
+    return False
+
+
 def _who(p, names):
     n = (names or {}).get(p)
     return 'player %d (%s)' % (p, n) if n else 'player %d' % p
@@ -123,8 +172,12 @@ class Book:
 
     def __init__(self, answer_s=ANSWER_S, wait_s=WAIT_S):
         self.answer_s, self.wait_s = int(answer_s), int(wait_s)
-        self.open = {}          # asking player -> {'kind', 'to', 'frame', ... the parse fields}
+        self.open = {}          # asking player -> {'kind', 'to', 'frame', 'seq', ... the parse fields}
         self.waiting = {}       # asking player -> {'tile', 'until'}: an accepted attack, until its army goes
+        # asking player -> {'seq', 'frame'}: answered by order, not on the panel, so the mod still shows it until it
+        # runs out (its "ran out unanswered" line ends it here)
+        self.ghosts = {}
+        self.seq = 0            # the order the requests came in: the mod shows the oldest open one (allyreq_tick)
         self.last_frame = None
         self.lock = threading.RLock()
 
@@ -139,6 +192,7 @@ class Book:
         if isinstance(frame, int) and self.last_frame is not None and frame + FPS < self.last_frame:
             self.open.clear()                   # a new match in the same game process (the mod forgets them too)
             self.waiting.clear()
+            self.ghosts.clear()
         if isinstance(frame, int):
             self.last_frame = frame
         what, a = ev['what'], ev['from']
@@ -147,8 +201,10 @@ class Book:
         if what in ('resources', 'attack', 'defence'):
             if not mine(ev['to']):
                 return ev
-            q = dict(ev, kind=what, frame=frame if isinstance(frame, int) else None)
+            self.seq += 1
+            q = dict(ev, kind=what, frame=frame if isinstance(frame, int) else None, seq=self.seq)
             self.open[a] = q
+            self.ghosts.pop(a, None)
             ev['ask'] = q               # the daemon writes its message with the players' names (ask_text)
             return ev
         q = self.open.get(a)
@@ -161,6 +217,7 @@ class Book:
                 self.open.pop(a, None)
             return ev
         if what == 'expired':
+            self.ghosts.pop(a, None)
             if q is not None:
                 self.open.pop(a, None)
                 ev['text'] = ('ALLY REQUEST CLOSED: player %d\'s %s request ran out unanswered' %
@@ -178,18 +235,33 @@ class Book:
         return ev
 
     @_locked
-    def answered(self, a, yes, frame=None):
+    def answered(self, a, yes, frame=None, on_panel=True):
         """The agent answered player a's request (diplomacy help / refuse): no longer open; a joint attack it
-        accepted waits for its army. The log's answer line follows and finds nothing more to change."""
+        accepted waits for its army. The log's answer line follows and finds nothing more to change. on_panel False:
+        answered by order, so the mod keeps showing it until it runs out (a ghost, for on_panel())."""
         q = self.open.pop(a, None)
         if q is not None and yes and q['kind'] == 'attack':
             until = frame + self.wait_s * FPS if isinstance(frame, int) else None
             self.waiting[a] = {'tile': q.get('tile'), 'until': until}
+        if q is not None and not on_panel:
+            self.ghosts[a] = {'seq': q.get('seq', 0), 'frame': q.get('frame')}
         return q
 
     @_locked
     def request(self, a):
         return self.open.get(a)
+
+    @_locked
+    def on_panel(self, frame=None):
+        """The asking player whose request the mod's panel shows: the oldest open one to you, a request answered by
+        order included until it runs out (allyreq_tick picks the lowest t0 of those not answered on the panel), or
+        None."""
+        if isinstance(frame, int):
+            for a in [a for a, q in self.ghosts.items()
+                      if isinstance(q.get('frame'), int) and q['frame'] + self.answer_s * FPS < frame]:
+                del self.ghosts[a]
+        cands = [(q.get('seq', 0), a) for a, q in list(self.open.items()) + list(self.ghosts.items())]
+        return min(cands)[1] if cands else None
 
     @_locked
     def first_taunt(self, a):
@@ -204,10 +276,11 @@ class Book:
         return min(older)[1] if older else None
 
     @_locked
-    def lines(self, frame=None, names=None):
+    def lines(self, frame=None, names=None, panel=None):
         """The open requests and the waiting allied armies, one line each, for state and modal. Those past their
         time by more than GRACE_S are dropped: a close line the log never gained (a log line lost, a game loaded)
-        must not keep them on show."""
+        must not keep them on show. panel: the panel on screen ({'player', 'accept', 'decline'}: the request it
+        shows and its buttons' click points), named on that request's line."""
         if isinstance(frame, int):
             late = frame - GRACE_S * FPS
             for a in [a for a, q in self.open.items()
@@ -221,8 +294,12 @@ class Book:
             left = ''
             if isinstance(frame, int) and isinstance(q.get('frame'), int):
                 left = ', about %d s left' % _secs(q['frame'] + self.answer_s * FPS - frame)
-            out.append('ally request open (RON Revived panel): %s %s%s -> diplomacy help %d | refuse %d' % (
-                _who(a, names), _ask_words(q), left, a, a))
+            screen = ''
+            if panel and panel.get('player') == a and panel.get('accept'):
+                screen = '; on screen now: Accept at (%d, %d), Decline at (%d, %d)' % (
+                    tuple(panel['accept']) + tuple(panel['decline']))
+            out.append('ally request open (RON Revived panel): %s %s%s -> diplomacy help %d --why ... | refuse %d '
+                       '--why ...%s' % (_who(a, names), _ask_words(q), left, a, a, screen))
         for a in sorted(self.waiting):
             w = self.waiting[a]
             left = ''
@@ -233,26 +310,61 @@ class Book:
                            'set it off%s' % (w['tile'] + (NEAR_UNITS, NEAR_TILES, left)))
         return out
 
-    def ask_text(self, q, names=None):
-        """The message that wakes the agent for a new request."""
+    def ask_text(self, q, names=None, facts=None):
+        """The message that wakes the agent for a new request: what it asks, the facts to weigh it by, and how to
+        answer. facts (from the game, when the daemon could read them): 'want' the name of what the ally saves for,
+        'stock' and 'per_min' your amount and income of the resource asked, 'army' your fighting units, 'ally' and
+        'you' each {'score', 'military'}."""
+        facts = facts or {}
         a = q['from']
-        head = 'ALLY REQUEST from %s: %s.' % (_who(a, names), _ask_words(q, you=True))
-        answer = (' Answer within %d s: diplomacy help %d, or refuse %d (the panel\'s Accept and Decline at the top '
-                  'of the screen do the same).' % (self.answer_s, a, a))
+        out = ['ALLY REQUEST from %s: %s.' % (_who(a, names), _ask_words(q, you=True))]
         if q['kind'] == 'resources':
-            then = ' help gives the %d %s.' % (q['amount'], q['res'])
+            if q.get('cost'):
+                want, has = facts.get('want'), max(0, q.get('has') or 0)
+                if want:
+                    out.append('It saves for %s and has %d of the %d %s it costs.' % (
+                        _article(want), has, q['cost'], q['res']))
+                else:
+                    out.append('It has %d of the %d %s its next purchase costs.' % (has, q['cost'], q['res']))
+            if isinstance(facts.get('stock'), int):
+                inc = facts.get('per_min')
+                out.append('You have %d %s%s: %d after giving.' % (
+                    facts['stock'], q['res'], ' (%+d/min)' % inc if isinstance(inc, int) else '',
+                    facts['stock'] - q['amount']))
+        elif isinstance(facts.get('army'), int):
+            out.append('You have %d fighting units; %s.' % (facts['army'], 'its army has %d' % q['army']
+                                                             if q['kind'] == 'attack' else
+                                                             '%d enemy units are near its city' % q['enemies']))
+        ally, you = facts.get('ally') or {}, facts.get('you') or {}
+        if isinstance(ally.get('score'), int) and isinstance(you.get('score'), int):
+            out.append('Its score %d with %s military; yours %d with %s.' % (
+                ally['score'], _num(ally.get('military')), you['score'], _num(you.get('military'))))
+        out.append('Weigh it, then answer within %d s with your reason: diplomacy help %d --why "...", or '
+                   'diplomacy refuse %d --why "..." (the engine presses Accept or Decline on the mod\'s panel in '
+                   'the middle of the screen; your reason shows in the window\'s action feed).' % (
+                       self.answer_s, a, a))
+        if q['kind'] == 'resources':
+            out.append('help: the mod sends the %d %s itself.' % (q['amount'], q['res']))
         elif q['kind'] == 'attack':
             x, y = q['tile']
-            then = (' If you help, march there: army move %d %d (or attack-to). Its army waits until %d fighting '
-                    'units of yours are within %d tiles of (%d, %d), or %d s after your answer, then attacks.' % (
-                        x, y, NEAR_UNITS, NEAR_TILES, x, y, self.wait_s))
+            out.append('If you help, march there: army move %d %d (or attack-to). Its army waits until %d fighting '
+                       'units of yours are within %d tiles of (%d, %d), or %d s after your answer, then attacks.' % (
+                           x, y, NEAR_UNITS, NEAR_TILES, x, y, self.wait_s))
         else:
-            then = (' If you help, send your army to that city: seen %d lists its cities and the enemy units near '
-                    'them.' % a)
-        return head + answer + then
+            out.append('If you help, send your army to that city: seen %d lists its cities and the enemy units near '
+                       'them.' % a)
+        return ' '.join(out)
 
 
 _KIND_WORD = {'resources': 'resource', 'attack': 'joint attack', 'defence': 'defence'}
+
+
+def _article(name):
+    return ('an %s' if name[:1].lower() in 'aeiou' else 'a %s') % name
+
+
+def _num(v):
+    return '%d' % v if isinstance(v, int) else '?'
 
 
 def _ask_words(q, you=False):

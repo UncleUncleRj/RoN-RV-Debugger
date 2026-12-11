@@ -24,8 +24,9 @@ const SETUP_HIDDEN = ['#engine-banner', '#picture', '#talk', '#feed', '#tabOutpu
 const SPEC = {
   'first-run': {visible: ['#setup', '#agent-pane'], hidden: SETUP_HIDDEN, layout: 'setup'},
   'setup-problems': {visible: ['#setup', '#agent-pane'], hidden: SETUP_HIDDEN, layout: 'setup'},
-  'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
-  'playing': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
+  'ready': {visible: MAIN, hidden: ['#setup', '#engine-banner', '#agentUsage'], layout: 'main'},
+  // the agent session's model and tokens in the panel's head (hidden in 'ready': no session yet)
+  'playing': {visible: [...MAIN, '#agentUsage'], hidden: ['#setup', '#engine-banner'], layout: 'main'},
   'online': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main'},
   // the region check waits for the permission prompt's marker on the collapsed panel first
   'agent-waiting': {visible: MAIN, hidden: ['#setup', '#engine-banner'], layout: 'main',

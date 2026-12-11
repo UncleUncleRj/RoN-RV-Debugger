@@ -2,6 +2,24 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## The ally panel answered; weighing help; the session's model and tokens (0.7.21, 2026-12-11)
+
+- **RON Revived's ally panel** (the person: "try to figure out how to detect the Revived dialog popping up"):
+  found in the game's memory, a 460 x 178 IFaceButton under the Console (`allypanel.py`), watched once a second
+  (its showing and hiding in the action feed and the timeline), and answered on it: `diplomacy help|refuse` press
+  Accept or Decline and count the press only when the mod's answer line reaches its log. Run 2026-12-10-011 sent
+  the tribute by order, which the mod never counts, so the panel stayed up and both requests "ran out
+  unanswered" (`docs/ally-requests.md`).
+- **Weighing** ("make sure the agent weighs if it should send help or not"): the ALLY REQUEST message carries the
+  facts (what the ally saves for, your stock, income and what you keep, your army, both scores), help and refuse
+  need `why`, and rule 13 in `agent/rules/play.md` says when to help and when to refuse.
+- **The session's model and tokens** ("which model is being used and how many tokens have been spent in real
+  time ... that session"): in the agent panel's head, from the session's transcript (`agentuse.py`, a new
+  `SessionStart` hook). The hook now exits 0 with the engine down (the open item below is fixed).
+- **Not run live yet:** the panel found and pressed in a running game with RON Revived, the mod's answer line after
+  the press, and the readout during a real session in the app (unit tests, the UI check and a read of a real
+  transcript only).
+
 ## The engine hang of run 2026-12-10-010; a game that stops answering (0.7.20, 2026-12-10)
 
 - **What happened:** at 7:02 (frame ~6342) every call to the game stopped getting its reply while the game ran on:
@@ -419,7 +437,7 @@ Deferred minors (from the reviews):
 ## Engine and agent pack (`devtools/rondbg/`, `agent/`)
 - **ctw, battle and restart stop the running game before the coexistence refusal**, so the person loses the match and nothing starts. Run the check before the stop.
 - **Coexistence is one-way**: rondbg cannot see this program. A developer who starts a rondbg game while one runs here gets the test settings saved as the "originals".
-- **The `agent-event` hook exits 1 while the engine is down**, which shows as a hook error in the pane on every notification.
+- ~~**The `agent-event` hook exits 1 while the engine is down**, which shows as a hook error in the pane on every notification.~~ Fixed in 0.7.21: it exits 0 and prints nothing.
 - **`RVDBG_ATLAS=bundled` can never work** (no bundled index ships).
 - **`GetForegroundWindow` answers with the game's window for every caller** in a headless game, not only RON Revived.
 - **The PLAY module check is not a guarantee** with RON Revived's `[debug] remote_control=1`.

@@ -125,7 +125,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? siege (catapults, cannons, artillery) breaks buildings but does little to units, and its splash hits your own -> keep it behind the line, aimed at buildings (web)
 - ? enemy reaches Industrial -> build anti-air early: cheap and quick (web)
 - ? a city on the enemy's border -> a Fort or Towers there, plus its Temple (web)
-- an ally asks for help (RON Revived's request panel: an ALLY REQUEST message, and an "ally request open" line in `state` and `diplomacy`) -> answer within the time it gives: `diplomacy help N` or `diplomacy refuse N`
+- an ally asks for help (RON Revived's request panel: an ALLY REQUEST message, and an "ally request open" line in `state` and `diplomacy`) -> weigh it (what it costs you now against a stronger ally), then answer within the time it gives: `diplomacy help N --why "..."` or `diplomacy refuse N --why "..."`
 - ! accepted the Turks' joint attack and never went: they waited, then marched alone (run 2026-12-10-001) -> having said yes, `army move` to the tile the answer names at once (the ally waits about 90 s), then attack beside them
 - ! East Meets West: nations sit on separate landmasses; an army sent by land stops at the coast and the Shipyard has no transport. Enemy Dreadnoughts + Destroyers then shell the coast (Rome at 7:00) -> build ships and a coastal Fortress early, keep infantry off the shore; research Military (Feudalism, Library) before pop 50
 
@@ -186,3 +186,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! low on metal (4 at 13:00): place new cities next to mountains asap so Mines can work (user)
 - when the population limit is approaching or full, research Military tech (user)
 - CtW: territories with a supply depot are higher value than others: attack them first, before other nations take them, so several armies can reinforce each other (user)
+- ! correction (user, repeated): upgrade techs in every city building, Towers, etc. as you advance: check `options` on each building after each age/tech
+- ! disbanded citizens by guessed ids and killed a deployed Merchant (id 25): check `units` types for each id before `order disband`; ids are shared by Merchants, Scholars and Citizens
+- pop cap is the setup's (50 here, `state` says AT THE CAP): free slots by disbanding Citizens only where food/timber are in surplus, spend them on Scholars (knowledge is the age bottleneck)
+- Merchants can claim rare resources OUTSIDE the city radius too (user): send them to every rare resource, Salt and Relics included
+- Market is cheap: `order use <Market> "buy food"` costs ~50 wealth per 100 food after selling timber/metal; use it when food blocks cities, Citizens or techs

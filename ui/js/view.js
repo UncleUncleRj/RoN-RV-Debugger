@@ -1383,6 +1383,7 @@ export function startViewer(host) {
   function onStatus(st) {
     S.status = st;
     S.lastStatus = Date.now();
+    if (host.onAgentUsage) host.onAgentUsage(st ? st.agent_usage : null);    // the agent pane's model and tokens
     const g = st && st.game ? st.game : null;
     const key = g ? (g.pid || '') + '/' + (g.run || '') : null;
     S.game = g;

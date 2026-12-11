@@ -312,8 +312,9 @@ TOOLS = [
                     "give 'food=100 timber=50', ask 'wealth=200', attack '3' for a joint attack; the terms then "
                     'Propose, one turn; gifts alone run at once); accept and reject (answer their proposal); withdraw '
                     "(clear the table with them); help and refuse answer a RON Revived ally request from player (its "
-                    "ALLY REQUEST message: resources, a joint attack, a defence) as the mod's panel does: a taunt to "
-                    "the allies, or the gift asked for. A computer answers on its next strategy pass: events shows "
+                    "ALLY REQUEST message: resources, a joint attack, a defence): weigh it, then give why, your "
+                    "reason; the engine presses Accept or Decline on the mod's panel, and the mod sends the gift or "
+                    "says the taunt itself. A computer answers on its next strategy pass: events shows "
                     '"diplomacy" lines for proposals and answers to you and "stance" lines when a stance changes. '
                     'Refused in one line when the player could not do it (not met, already at war, an ally, too '
                     'soon after a broken alliance, teams locked, too few resources, a deal already on the table). '
@@ -325,7 +326,9 @@ TOOLS = [
                              'alliance': _b('propose: an alliance.', default=False),
                              'give': _s("propose: goods you give, 'food=100 wealth=50' (not knowledge)."),
                              'ask': _s("propose: goods you ask for, 'wealth=200'."),
-                             'attack': _s("propose: a joint attack on these players, '3 4'.")})},
+                             'attack': _s("propose: a joint attack on these players, '3 4'."),
+                             'why': _s('help and refuse: your reason, required (what it costs you now against '
+                                       'what a stronger ally is worth); shown in the action feed.')})},
     {'name': 'army', 'op': 'army', 'timeout': 90,
      'description': 'Your units to tile (x, y): move, attack-to (attack-move) or patrol, as player commands (a short '
                     'form of order; the run is not altered, the camera not moved). Default: all your military '

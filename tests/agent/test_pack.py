@@ -286,17 +286,21 @@ class PackTest(unittest.TestCase):
         for rule in ALLOW:
             self.assertIn(rule, data['permissions']['allow'])
         self.assertEqual(data['permissions']['disableAutoMode'], 'disable')
-        entries = data['hooks']['Notification']
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(len(entries[0]['hooks']), 1)
-        hook = entries[0]['hooks'][0]
-        self.assertEqual(hook['type'], 'command')
-        # Exec form (args set): no shell, so the hook runs the same with Git Bash or PowerShell. It
-        # starts python directly; RVDBG_APP, RVDBG_STATE and RVDBG_VERSION come from Claude Code's
-        # environment, which the program sets when it starts the session.
-        self.assertNotIn('shell', hook)
-        self.assertEqual(hook['command'], SAMPLE['PYTHON'])
-        self.assertEqual(hook['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\rondbg.py', 'agent-event', '--stdin'])
+        # SessionStart names the session's transcript (the window's model and tokens, agentuse.py) and
+        # Notification says when the agent waits for the person; both run the same command
+        self.assertEqual(sorted(data['hooks']), ['Notification', 'SessionStart'])
+        for event in ('SessionStart', 'Notification'):
+            entries = data['hooks'][event]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(len(entries[0]['hooks']), 1)
+            hook = entries[0]['hooks'][0]
+            self.assertEqual(hook['type'], 'command')
+            # Exec form (args set): no shell, so the hook runs the same with Git Bash or PowerShell. It
+            # starts python directly; RVDBG_APP, RVDBG_STATE and RVDBG_VERSION come from Claude Code's
+            # environment, which the program sets when it starts the session.
+            self.assertNotIn('shell', hook)
+            self.assertEqual(hook['command'], SAMPLE['PYTHON'])
+            self.assertEqual(hook['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\rondbg.py', 'agent-event', '--stdin'])
 
     def test_runs_folder_read_only(self):
         """The agent reads a run without a prompt, and nothing may change it but its guess.md in an incident folder."""

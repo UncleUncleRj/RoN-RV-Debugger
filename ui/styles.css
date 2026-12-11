@@ -1204,6 +1204,14 @@ summary.feed-head::before {
   flex: 1 1 auto; min-width: 0; margin: 0; align-self: center;
   font-size: 13.5px; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* the agent session's model and tokens (agentuse.py), read from its transcript every second */
+.pane-usage {
+  flex: none; align-self: center; display: inline-flex; align-items: baseline; gap: 8px;
+  padding-left: 12px; border-left: 1px solid var(--rule-2);
+  font-size: 13.5px; color: var(--vellum-2); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default;
+}
+.pane-usage[hidden], .pu-model[hidden] { display: none; }
+.pu-model { font-weight: 700; color: var(--vellum); }
 .pane-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .pane-icon {
   flex: none; align-self: center; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;

@@ -52,6 +52,7 @@ export function startAgent({initial, viewer, onClaude}) {
     chip: $('agentChip'), chipLamp: $('chipLamp'), chipText: $('chipText'),
     banner: $('agentBanner'), bannerTitle: $('agentBannerTitle'), bannerMsg: $('agentBannerMsg'),
     bannerOpen: $('agentBannerOpen'), trust: $('agentTrust'),
+    usage: $('agentUsage'), usageModel: $('agentModel'), usageTokens: $('agentTokens'),
     splitter: $('splitter'), desk: $('desk'), players: $('players'), game: $('game'), side: $('side'),
   };
   const A = {
@@ -454,6 +455,37 @@ export function startAgent({initial, viewer, onClaude}) {
     render();
   }
 
+  // ---- the session's model and tokens -------------------------------------------------------------------------
+  // The engine reads the session's transcript (agentuse.py; the hooks name it) and sends the sum with each status:
+  // every reply's input, output, cache reads and cache writes, the helper agents' included. Hidden until the first.
+  const num = (n) => (Number(n) || 0).toLocaleString('en-US');
+  function shortTokens(n) {
+    n = Number(n) || 0;
+    if (n < 1000) return String(n);
+    if (n < 9950) return (n / 1000).toFixed(1) + 'k';
+    if (n < 999500) return Math.round(n / 1000) + 'k';
+    if (n < 9995000) return (n / 1e6).toFixed(2) + 'M';
+    return (n / 1e6).toFixed(1) + 'M';
+  }
+  function setUsage(u) {
+    if (!el.usage) return;
+    if (!u || !(u.replies > 0)) { el.usage.hidden = true; return; }
+    el.usageModel.textContent = u.model_name || '';
+    el.usageModel.hidden = !u.model_name;
+    el.usageTokens.textContent = shortTokens(u.total) + ' tokens';
+    const lines = ['This Claude Code session' + (u.model_name ? ', on ' + u.model_name : ''),
+      'Input: ' + num(u.input), 'Output: ' + num(u.output),
+      'Cache reads: ' + num(u.cache_read), 'Cache writes: ' + num(u.cache_write)];
+    const hp = u.helpers || {};
+    if (hp.replies > 0) {
+      lines.push('Helper agents: ' + num(hp.total) + ' tokens in ' + num(hp.replies) + ' replies' +
+        (hp.models && hp.models.length ? ' (' + hp.models.join(', ') + ')' : ''));
+    }
+    lines.push('Total: ' + num(u.total) + ' tokens in ' + num(u.replies) + ' replies');
+    el.usage.title = lines.join('\n');
+    el.usage.hidden = false;
+  }
+
   // ---- the desk fills the window ------------------------------------------------------------------------------
   // The picture is 16:9 and meets its column on every side: no bars beside it, no empty band under the players.
   // One pass shares the room. The open panel keeps the height the person chose (0: a share of the window). The
@@ -711,6 +743,7 @@ export function startAgent({initial, viewer, onClaude}) {
     helloSeen,
     setState,
     onAgentEvent,
+    setUsage,
     onLayout: () => { renderImmersive(); queueDesk(); queueFit(); },
     state: () => A.s,
     install,
