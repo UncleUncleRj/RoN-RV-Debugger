@@ -136,6 +136,27 @@ class GameDataTest(unittest.TestCase):
         self.assertIn('- Heavy Infantry, Classical Age - powerful, slow units.', text)
         self.assertIn('start a game', text)                                         # no damage table without a game
 
+    def test_your_price_now_comes_first_in_a_match(self):
+        # user, 2026-12-10: "make sure it knows what the real costs of something is from the engine"
+        phalanx = self.d.find('phalanx')[0]
+        no_game = '\n'.join(self.d.describe(phalanx))
+        self.assertIn('Cost 50 food 30 metal, +1 food +1 metal for each one you have (in a match info gives your '
+                      'price now, from the engine).', no_game)
+        lines = self.d.describe(phalanx, price=([57, 0, 0, 0, 37, 0], [120, 900, 40, 0, 20, 0]))
+        self.assertEqual(lines[1], '  Your price now (the engine: what the game charges you): 57 food 37 metal; '
+                                   'you have 120 food 20 metal; short 17 metal.')
+        self.assertEqual(lines[2], '  Base cost in the data 50 food 30 metal, +1 food +1 metal for each one you have.')
+        ok = self.d.describe(phalanx, price=([57, 0, 0, 0, 37, 0], [120, 900, 40, 0, 90, 0]))
+        self.assertTrue(ok[1].endswith('you have 120 food 90 metal; you can pay it.'))
+        free = self.d.describe(phalanx, price=([0] * 6, None))
+        self.assertEqual(free[1], '  Your price now (the engine: what the game charges you): free.')
+        techs = techlines.parse('<ROOT>' + TECHS + '</ROOT>', '<ROOT></ROOT>')
+        ww = '\n'.join(self.d.describe(self.d.find('Written Word', techs)[0], techs=techs,
+                                       price=([0, 180, 75, 0, 0, 0], [10, 300, 75, 0, 0, 0])))
+        self.assertIn('Your price now (the engine: what the game charges you): 180 timber 75 wealth; you have 300 '
+                      'timber 75 wealth; you can pay it.', ww)
+        self.assertIn('Base cost in the data 12t/5g (the game scales it).', ww)
+
     def test_unique_unit_names_its_nation(self):
         text = '\n'.join(self.d.describe(self.d.find('Hypaspist')[0]))
         self.assertIn('Only for Koreans (replaces Phalanx).', text)
@@ -213,6 +234,32 @@ class VanillaTest(unittest.TestCase):
                          (True, 'ai\\scripts\\economic.bhs'))
         self.assertEqual(vanilla.chatter('9 Script(s) Compiled Successfully'), (True, None))
         self.assertEqual(vanilla.chatter('ERROR: Line 3'), (False, None))
+
+class PricesTest(unittest.TestCase):
+    """play.py _prices: one costs job for the types asked, for your leader, only while a match plays."""
+    def test_one_job_and_its_answer(self):
+        import types
+        from play import PlayOps
+        import orders
+        jobs = []
+
+        class G:
+            rpc = types.SimpleNamespace(status=lambda: {'playing': True})
+
+            @staticmethod
+            def job(kind, args, ms):
+                jobs.append((kind, args))
+                return {'costs': {'94': [57, 0, 0, 0, 37, 0], '95': None}, 'stock': [1, 2, 3, 4, 5, 6]}
+        me = types.SimpleNamespace(_seat=lambda g: (1, 3))
+        got = PlayOps._prices(me, G, [94, 95])
+        self.assertEqual(got, {94: ([57, 0, 0, 0, 37, 0], [1, 2, 3, 4, 5, 6])})
+        kind, args = jobs[0]
+        self.assertEqual((kind, args['types'], args['who']), ('costs', [94, 95], 3))
+        self.assertEqual((args['types_ref'], args['cost_fns'], args['stock_off'], args['stock_key']),
+                         (orders.TYPES_REF, list(orders.COST_FNS), orders.STOCK_OFF, orders.STOCK_KEY))
+        G.rpc = types.SimpleNamespace(status=lambda: {'playing': False})
+        self.assertEqual(PlayOps._prices(me, G, [94]), {})          # the menus: the data's cost alone
+        self.assertEqual(len(jobs), 1)
 
 
 if __name__ == '__main__':

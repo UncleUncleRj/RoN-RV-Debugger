@@ -89,6 +89,22 @@ def cost_words(parts):
     return ' '.join('%d %s' % (n, r) for n, r in parts) if parts else 'free'
 
 
+PRICE_RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')     # the engine's order (orders.RES_NAMES)
+NO_PRICE = 'in a match info gives your price now, from the engine'
+
+
+def price_line(price):
+    """(cost, stock) from the engine (play.py _prices) -> '  Your price now: ...; you have ...; short ...'."""
+    cost, stock = price
+    need = [(int(c), PRICE_RES[i]) for i, c in enumerate(cost) if c]
+    line = '  Your price now (the engine: what the game charges you): %s' % cost_words(need)
+    if stock and need:
+        have = [(int(stock[i]), PRICE_RES[i]) for i, c in enumerate(cost) if c]
+        short = [(int(c) - int(stock[i]), PRICE_RES[i]) for i, c in enumerate(cost) if c and int(c) > int(stock[i])]
+        line += '; you have %s; %s' % (cost_words(have), 'short %s' % cost_words(short) if short else 'you can pay it')
+    return line + '.'
+
+
 def help_text(raw):
     """A help.xml STRING -> lines: bullets split, {highlight} braces and #ICONn markers dropped, spaces folded."""
     s = _COMMENT.sub('', raw)
@@ -284,8 +300,10 @@ class Data:
         return out
 
     # -- the reply ----------------------------------------------------------------------------------------------------
-    def describe(self, e, damage=None, techs=None, age=None):
-        """The lines `info` gives for one entry. damage: a Damage over the running game's table, or None."""
+    def describe(self, e, damage=None, techs=None, age=None, price=None):
+        """The lines `info` gives for one entry. damage: a Damage over the running game's table, or None. price:
+        (cost, stock) from the engine in a match (play.py _prices): then the first cost line is your price now and
+        the data's cost follows as the base it grows from."""
         f = e.f
         L = []
         needs = [p for p in (f.get('PREQ0'), f.get('PREQ1'), f.get('PREQ2')) if p and key(p) not in ('none', '')]
@@ -295,9 +313,12 @@ class Data:
                 e.name, f.get('CAT') or '?', ', %s' % f['DOMAIN'] if f.get('DOMAIN') not in (None, '', 'Land') else '',
                 where, '; needs %s' % ', '.join(needs) if needs else ''))
             support = cost_parts(re.sub(r'(?i)support', '', f.get('SUPPORT', '')))
-            L.append('  Cost %s%s (your price now: options or can on the %s).' % (
-                cost_words(cost_parts(f.get('COST'), 10)),
-                ', +%s for each one you have' % ' +'.join('%d %s' % p for p in support) if support else '', where))
+            if price:
+                L.append(price_line(price))
+            L.append('  %s %s%s%s.' % (
+                'Base cost in the data' if price else 'Cost', cost_words(cost_parts(f.get('COST'), 10)),
+                ', +%s for each one you have' % ' +'.join('%d %s' % p for p in support) if support else '',
+                '' if price else ' (%s)' % NO_PRICE))
             rng = f.get('RANGE', '0-0rng').replace('rng', '')
             L.append('  Hits %s, attack %s, armor %s, range %s, speed %s, line of sight %s, population %s.' % (
                 f.get('HITS', '?'), f.get('ATTACK', '?'), f.get('ARMOR', '?'),
@@ -316,10 +337,12 @@ class Data:
                 '; at most one per city' if 'j' in f.get('BUILD_FLAGS', '') else ''))
             ramp = [(_int(f.get('SUPPORTVALUE%d' % i)), f.get('SUPPORT%d' % i)) for i in (0, 1)]
             ramp = [(v, r) for v, r in ramp if v and r and key(r) != 'none']
-            L.append('  Cost %s%s (your price now: cities, or options on a Citizen).' % (
-                cost_words(cost_parts(f.get('COST'), 10)),
+            if price:
+                L.append(price_line(price))
+            L.append('  %s %s%s%s.' % (
+                'Base cost in the data' if price else 'Cost', cost_words(cost_parts(f.get('COST'), 10)),
                 ', +%s for each one you have' % ' +'.join('%d %s' % p for p in ramp) if ramp and not wonder else
-                ', more for each Wonder you have' if wonder else ''))
+                ', more for each Wonder you have' if wonder else '', '' if price else ' (%s)' % NO_PRICE))
             stats = ['hits %s' % f.get('HITS', '?')]
             if _int(f.get('ATTACK')):
                 stats.append('attack %s, range %s' % (f['ATTACK'], f.get('RANGE', '?').replace('rng', '')))
@@ -331,8 +354,11 @@ class Data:
             shown = techs.label(e.name, age) if techs is not None else e.name
             L.append('%s: technology at the %s%s.' % (shown, f.get('WHERE') or '?',
                                                        '; needs %s' % ', '.join(needs) if needs else ''))
-            L.append('  Cost in the data %s (the game scales it; your price now: options on the %s).' % (
-                f.get('COST') or '?', f.get('WHERE') or 'building'))
+            if price:
+                L.append(price_line(price))
+            L.append('  %s %s (the game scales it%s).' % (
+                'Base cost in the data' if price else 'Cost in the data', f.get('COST') or '?',
+                '' if price else '; %s' % NO_PRICE))
         nations = self.nations(e)
         if nations:
             graft = f.get('GRAFT')

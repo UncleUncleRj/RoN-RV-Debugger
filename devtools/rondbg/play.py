@@ -1056,7 +1056,7 @@ class PlayOps:
             names = sorted({e.name for e in data.entries if e.name})
             near = difflib.get_close_matches(q, names, n=5, cutoff=0.6)
             raise ValueError('info: nothing named %r%s' % (q, '; did you mean %s?' % ', '.join(near) if near else ''))
-        age, damage = None, None
+        age, damage, prices = None, None, {}
         if g is not None:
             try:
                 age = self._leader_techs(g, self._seat(g)[1])[0]
@@ -1064,11 +1064,12 @@ class PlayOps:
                 age = None
             if any(e.kind == 'unit' for e in found[:int(max)]):
                 damage = self._damage_table(g)
+            prices = self._prices(g, [e.type for e in found[:int(max)]])
         lines = []
         for e in found[:int(max)]:
             if lines:
                 lines.append('')
-            lines += data.describe(e, damage=damage, techs=techs, age=age)
+            lines += data.describe(e, damage=damage, techs=techs, age=age, price=prices.get(e.type))
         if len(found) > int(max):
             lines.append('(%d more match: %s)' % (len(found) - int(max), ', '.join(e.name for e in found[int(max):][:12])))
         lines.append(gamedata.source_line(data))
@@ -2785,6 +2786,29 @@ class PlayOps:
                     'spellcaster': buttons.GET_SPELLCASTER, 'valid_spellcaster': buttons.GET_VALID_SPELLCASTER,
                     'market_prices': buttons.CALC_MARKET_PRICES}}
         return g.job('options', args, 15000)
+
+    def _prices(self, g, types):
+        """Your price now for each type index, from the engine: {type: (cost per resource, your stock)}, both lists
+        of six in RES_NAMES order (TypeData::get_cost as the game charges it, agent.js costsQuery). Only while a
+        match plays; {} otherwise or when it cannot be read (info then shows the data's cost alone)."""
+        import orders
+        try:
+            if not types or not g.rpc.status().get('playing'):
+                return {}
+            who = self._seat(g)[1]
+            r = g.job('costs', {'types': [int(t) for t in types], 'who': who, 'types_ref': orders.TYPES_REF,
+                                'cost_fns': list(orders.COST_FNS), 'leaders_va': orders.LEADERS_VA,
+                                'leader_bytes': orders.LEADER_BYTES, 'stock_off': orders.STOCK_OFF,
+                                'stock_key': orders.STOCK_KEY}, 10000)
+        except Exception:
+            return {}
+        stock = r.get('stock')
+        out = {}
+        for t in types:
+            cost = (r.get('costs') or {}).get(str(t))
+            if isinstance(cost, list) and len(cost) == 6:
+                out[t] = (cost, stock if isinstance(stock, list) and len(stock) == 6 else None)
+        return out
 
     def _button_name(self, g, t):
         """A type's name as order train / research / build --type takes it back (units, buildings, techs)."""

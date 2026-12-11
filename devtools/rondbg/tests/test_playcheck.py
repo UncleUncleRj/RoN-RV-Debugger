@@ -136,6 +136,19 @@ class ChecksTest(unittest.TestCase):
                                                 buildings=[dict(market, built=False)])), [])   # no Market to train
         self.assertIn('train ONE', playcheck.checks(world(caravan_max=None, **two))[0]['text'])  # unread limit
 
+    def test_armed_caravans_and_merchants_count(self):
+        # run 2026-12-10-007 (Dutch): "Caravans 0 of a maximum 4" with four Armed Caravans out
+        market = bld(2040, 0x1B4, 'Market', 45, 45)
+        armed = [unit(40 + i, 0x3C, 'Armed Caravan', 80, 50) for i in range(4)]
+        self.assertEqual(playcheck.checks(world(caravan_max=4, units=armed, cities=[DELHI, AGRA],
+                                                buildings=[market])), [])
+        silk = {'type': 'Silk', 'type_index': 20, 'x': 60.0, 'y': 61.0}
+        for t, name in ((0x3E, 'Armed Merchant'), (0x190, 'Fur Trapper')):
+            self.assertEqual(playcheck.checks(world(goods=[silk], buildings=[market],
+                                                    units=[unit(50, t, name, 61, 62)])), [], name)
+        self.assertIn('or Armed Caravan', playcheck.checks(world(caravan_max=2, cities=[DELHI, AGRA],
+                                                                 buildings=[market]))[0]['text'])
+
     def test_every_finding_has_a_short_text_for_the_viewer(self):
         found = playcheck.checks(world(
             cities=[DELHI, AGRA], idle=[12], caravan_max=1,

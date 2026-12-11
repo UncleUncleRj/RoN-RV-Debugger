@@ -2,6 +2,20 @@
 
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
+## Your price now from the engine; the armed Caravans and Merchants (0.7.17, 2026-12-10)
+
+- **`info` gives your price now** (user: "make sure it knows what the real costs of something is from the engine"):
+  in a match the first cost line is the price the game charges you, `TypeData::get_cost` through one `costs` job,
+  with your stock and what you lack; the data's cost follows as its base. Before, `info` gave only the data's cost
+  ("Cost in the data 12t/5g") and pointed elsewhere, and the agent learned real prices only from refused orders.
+  Checked live (rondbg run 2026-12-10-005, Inca): Citizen 25 food (data 20, +1 for each of 5), Written Word 120
+  timber 50 wealth (data 12t/5g), Barracks 120 timber, Caravan 10 food 30 timber; the Small City's and Library's
+  buttons (`options`) gave the same.
+- **C3 and C5 count the armed kinds** (app run 2026-12-10-007, Dutch: "Caravans 0 of a maximum 4" with four Armed
+  Caravans out, and rare resources named again with Merchants on them): Armed Caravan (0x3C), Armed Merchant (0x3E)
+  and Fur Trapper (0x190) now count. The Caravan maximum read itself was checked live in run 2026-12-10-005: 0 with
+  one city (no city pairs), as the formula gives.
+
 ## The play check in the viewer, answered; the Caravan maximum (0.7.16, 2026-12-10)
 
 - **The feed entry and the answer** (`docs/play-check.md`, "In the viewer"): tested by unit tests only (the
