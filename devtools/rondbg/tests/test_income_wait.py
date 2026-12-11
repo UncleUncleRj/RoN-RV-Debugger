@@ -15,6 +15,7 @@ import _test_state  # noqa: F401,E402
 import play  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from test_orders import FakeGame, ME, daemon  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 WORD = 30 * 16              # the income word: +30 a period, in sixteenths
 
@@ -212,7 +213,7 @@ console.log(JSON.stringify({out: incomeQuery({leaders_va: 0x1000, leader_bytes: 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentIncomeTest(unittest.TestCase):
     def test_income_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index('// ---- Orders'), src.index('// ---- end of Orders')
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'income_harness.js'

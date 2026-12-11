@@ -16,6 +16,7 @@ from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
 from symbols import Symbols  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
@@ -150,7 +151,7 @@ class DaemonTest(unittest.TestCase):
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentHookTest(unittest.TestCase):
     def test_hook_writes_once_and_reports(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'teams_harness.js'

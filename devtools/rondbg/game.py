@@ -23,7 +23,25 @@ from settings import (DEFAULT_SIZE, QUIET_RISE2, RECORD_DIR_KEY, RISE2_SECTION, 
                       autostart, diff, get_ini, ini_value, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
-AGENT_SRC = (HERE / 'agent.js').read_text(encoding='utf-8')
+AGENT_DIR = HERE / 'hooks'
+AGENT_PARTS = ('state', 'jobs', 'headless', 'input', 'revived-play', 'input-hooks', 'capture', 'probes',
+               'battle-teams', 'you-play', 'mod-list', 'quit-guard', 'rpc-exports', 'tiles', 'sight', 'events',
+               'orders', 'buttons', 'diplomacy', 'game-text', 'errors-on-screen', 'campaign', 'deferred-calls')
+
+
+def agent_source(folder=AGENT_DIR):
+    """The Frida script: hooks/<name>.js for each name of AGENT_PARTS, in that order, each after a
+    '// file: hooks/<name>.js' line. One script, one scope: a part may use what any other part declares."""
+    parts = []
+    for name in AGENT_PARTS:
+        text = (folder / (name + '.js')).read_text(encoding='utf-8')
+        if not text.endswith('\n'):
+            text += '\n'
+        parts.append('// file: hooks/' + name + '.js\n' + text)
+    return ''.join(parts)
+
+
+AGENT_SRC = agent_source()
 OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
 _D3DGL = {}
 FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '

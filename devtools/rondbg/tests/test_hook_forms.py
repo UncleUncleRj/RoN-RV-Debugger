@@ -17,7 +17,7 @@ import game  # noqa: E402
 from symbols import Symbols  # noqa: E402
 
 S = Symbols.load(MAP)
-AGENT = (Path(__file__).resolve().parents[1] / 'agent.js').read_text(encoding='utf-8')
+AGENT = game.AGENT_SRC
 
 
 class HookFormsTest(unittest.TestCase):

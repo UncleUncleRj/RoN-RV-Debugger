@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import command_names  # noqa: E402
 import commands  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 TYPES = {0x32: 'Citizen', 0x3C: 'Hoplite', 0x1A0: 'Town Center', 0x1B0: 'Farm', 0x230: 'Agriculture',
          0x300: 'Fervor'}
@@ -105,7 +106,7 @@ class DecoderTest(unittest.TestCase):
     def test_the_hook_drops_the_same_codes(self):
         # agent.js never sends them (15 a second on Frida's channel otherwise): its list is this one
         import re
-        js = (Path(__file__).resolve().parents[1] / 'agent.js').read_text(encoding='utf-8')
+        js = AGENT_SRC
         m = re.search(r'const YOU_SILENT = \[([^\]]*)\]', js)
         self.assertIsNotNone(m)
         self.assertEqual({int(x, 16) for x in m.group(1).split(',')}, commands.SILENT)

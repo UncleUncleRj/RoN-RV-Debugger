@@ -16,6 +16,7 @@ import events  # noqa: E402
 import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 import sight  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 E = events.entry
@@ -572,7 +573,7 @@ console.log(JSON.stringify(out));
 class AgentEventsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         block = ''.join(src[src.index(a):src.index(b)] for a, b in BLOCKS)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'events_harness.js'

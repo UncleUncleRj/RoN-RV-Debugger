@@ -23,6 +23,7 @@ import orders  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 from rules import mode_rule  # noqa: E402
 from symbols import Symbols  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 S = Symbols.load(MAP)
@@ -846,7 +847,7 @@ console.log(JSON.stringify(out));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentOrderTest(unittest.TestCase):
     def test_order_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'order_harness.js'

@@ -12,6 +12,7 @@ from pathlib import Path
 ENGINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+from game import AGENT_SRC  # noqa: E402
 
 import installed  # noqa: E402
 
@@ -208,7 +209,7 @@ class AgentModList(unittest.TestCase):
         # the offsets the game's own code uses (ModManager::readModStatus, calcFilePath; Atlas mods.html#state)
         self.assertEqual((L['title'], L['priority'], L['enabled'], L['storage']), (0x114, 0x144, 0x150, 0x140))
         self.assertEqual(L['localPoint'], 7)                # StoragePoint::MYMODS
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'modlist_harness.js'

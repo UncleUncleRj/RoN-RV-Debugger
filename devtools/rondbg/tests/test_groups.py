@@ -15,6 +15,7 @@ import _test_state  # noqa: F401,E402
 import units  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from test_orders import ENEMY, OWN, FakeGame, FakeWorld, ME, daemon, obj  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 UNITS = [{'id': 1, 'type': 'Hoplite', 'type_index': 0x40, 'military': True, 'x': 10, 'y': 10, 'hp': 50, 'max_hp': 50},
          {'id': 2, 'type': 'Hoplite', 'type_index': 0x40, 'military': True, 'x': 11, 'y': 10, 'hp': 50, 'max_hp': 50},
@@ -196,7 +197,7 @@ console.log(JSON.stringify({out: out, calls: calls}));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentWorkingTest(unittest.TestCase):
     def test_working_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index('// ---- Orders'), src.index('// ---- end of Orders')
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'working_harness.js'

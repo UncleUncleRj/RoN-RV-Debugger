@@ -15,6 +15,7 @@ import _test_state  # noqa: F401,E402
 import tiles  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from test_orders import FakeGame, ME, daemon  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 TREE, MOUNTAIN = 0x30, 0x2
@@ -201,7 +202,7 @@ console.log(JSON.stringify({out: out, calls: calls, scratch: mem[0xD00 + 0x1FC]}
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentSitesTest(unittest.TestCase):
     def test_sites_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index('// == tile query'), src.index('// ---- Sight')
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'sites_harness.js'

@@ -14,6 +14,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 import gametext  # noqa: E402
 import youplay  # noqa: E402
 from youplay import LineGate, line_text  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 MORE = ' (+%d more, see the timeline)'
 
@@ -140,7 +141,7 @@ class AgentSourceTest(unittest.TestCase):
     stack of a severe report, taken in the Error::report hook before its box."""
 
     def setUp(self):
-        self.src = (Path(youplay.__file__).parent / 'agent.js').read_text(encoding='utf-8')
+        self.src = AGENT_SRC
 
     def part(self, start, end):
         return self.src[self.src.index(start):self.src.index(end, self.src.index(start))]

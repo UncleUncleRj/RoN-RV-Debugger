@@ -732,7 +732,7 @@ class PlayTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
     def test_press_and_release_against_revived_loop(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = game.AGENT_SRC
         begin, end = src.index(PLAY_BLOCK_BEGIN), src.index(PLAY_BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'play_harness.js'

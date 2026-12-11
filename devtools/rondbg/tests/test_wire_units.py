@@ -17,6 +17,7 @@ import _test_state  # noqa: F401,E402
 import buttons  # noqa: E402
 import orders  # noqa: E402
 from test_orders import ENGINE, ENEMY, HARNESS, ME, OWN, S, FakeGame, FakeWorld, daemon, obj  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 AIRBASE, CARRIER = 2010, 7
 
@@ -468,7 +469,7 @@ console.log(JSON.stringify(res));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentJobTest(unittest.TestCase):
     def test_new_paths(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         block = src[src.index('// ---- Orders'):src.index('// ---- end of Orders')]
         base = HARNESS.replace('/*BLOCK*/', block)
         base = base[:base.rindex('const out = {};')]         # the base harness's objects and A, not its runs

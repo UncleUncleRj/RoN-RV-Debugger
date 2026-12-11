@@ -245,7 +245,7 @@ class YouGameStartTest(unittest.TestCase):
         g.start(autostart_on=True, player='you')
         self.assertEqual((h.rpc.cfg['you']['player'], h.rpc.cfg['you']['headless']), ('you', False))
         g.stop()
-        src = (Path(game.__file__).parent / 'agent.js').read_text(encoding='utf-8')
+        src = game.AGENT_SRC
         body = src[src.index('function youInstall(c)'):src.index('// ---- end of You play')]
         self.assertIn('out.msgbox = boxHooks(!!c.headless);', body)
         self.assertNotIn('youMsgboxes', src)

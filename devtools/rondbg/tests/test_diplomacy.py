@@ -19,6 +19,7 @@ import events  # noqa: E402
 import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 from rules import FILTER_BUILT, mode_rule, you_refusal  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 
@@ -330,7 +331,7 @@ class EventsTest(unittest.TestCase):
         self.assertEqual(cfg['fns']['respond'], 0x006D03C0)
         self.assertEqual((cfg['dip_off'], cfg['dip_bytes'], cfg['diplos_off']), (0x692C, 0x5C, 0x74))
         self.assertEqual(events.KIND['diplo'], 12)
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         self.assertIn('diplo: 12, stance: 13', src)                   # the agent's EVK and KIND agree
 
 
@@ -457,7 +458,7 @@ console.log(JSON.stringify(out));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploTest(unittest.TestCase):
     def test_diplo_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         orders_block = src[src.index('// ---- Orders'):src.index('// ---- end of Orders')]
         block = src[src.index('// ---- Diplomacy'):src.index('// ---- end of Diplomacy')]
         war = D.plan('war', snap(stances={(0, 1): 1}), {'player': 2})
@@ -800,7 +801,7 @@ console.log(JSON.stringify(evEntries()));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploEventsTest(unittest.TestCase):
     def test_respond_hook_and_stance_poll(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         block = ''.join(src[src.index(a):src.index(b)] for a, b in (('// ---- Sight', '// ---- end of Sight'),
                                                                      ('// ---- Events', '// ---- end of Events')))
         with tempfile.TemporaryDirectory() as tmp:

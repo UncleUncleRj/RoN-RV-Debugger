@@ -178,7 +178,7 @@ class CrashReplyTest(unittest.TestCase):
         # agent.js crashCatch under node with Frida's recv modelled: a message goes to a waiting recv of its type
         # only. Both replies are there before the first thread waits, the second thread's first (the race a shared
         # type lost: thread 1 took reply 2, and thread 2 waited forever)
-        src = (Path(daemon_mod.__file__).parent / 'agent.js').read_text(encoding='utf-8')
+        src = game.AGENT_SRC
         begin, end = src.index('const cr = {on: false'), src.index('function mainThread()')
         replies = json.dumps([game.crash_reply(2), game.crash_reply(1)])
         with tempfile.TemporaryDirectory() as tmp:
