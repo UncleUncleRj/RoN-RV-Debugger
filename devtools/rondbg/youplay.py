@@ -738,12 +738,14 @@ class Recorder:
         if not self._live():
             return
         self._sample()
+        # outside the lock: the status line calls the game, and the game's notices take this lock on their way in
+        # (after_notice); held across those calls, it hung the engine (run 2026-12-10-010). _write takes it itself.
+        self._status(self.clock())
         with self.lock:
             self._tail_plugins(trigger=True)
             now = self.clock()
             if self._fold and now - self._fold[4] > FOLD_S:
                 self._flush_fold()
-            self._status(now)
             if self.match and self._drawn and self.active and not self.paused and not self.window \
                     and not self.waiting and not self._froze and not self._closing \
                     and self._advance_t is not None and now - self._advance_t >= FREEZE_S:

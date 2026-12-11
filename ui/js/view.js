@@ -1370,7 +1370,10 @@ export function startViewer(host) {
     else if (!S.lastStatus) { text = S.connected ? 'Connected' : 'Connecting'; kind = 'connecting'; }
     else {
       const age = (Date.now() - S.lastStatus) / 1000;
+      const link = S.status && S.status.link;
       if (age > STALE_MS / 1000) { text = 'Disconnected, last update ' + Math.round(age) + ' s ago'; kind = 'down'; }
+      // the game runs but stopped answering the engine (rpclink.py): End game ends it at once
+      else if (link && link.dead) { text = 'Game not answering for ' + Math.round(link.silent_s || 0) + ' s: press End game'; kind = 'down'; }
       else { text = 'Live'; kind = 'live'; }
     }
     if (el.link.textContent !== text) el.link.textContent = text;

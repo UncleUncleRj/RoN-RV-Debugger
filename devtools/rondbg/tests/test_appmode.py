@@ -714,6 +714,7 @@ class PlayTest(unittest.TestCase):
         published = []
         g.hub = types.SimpleNamespace(publish=published.append)
         g._on_message({'type': 'send', 'payload': {'type': 'play', 'frame': 12}}, None)
+        self.assertTrue(g.drain())                  # handled by the message worker (Game._on_message)
         evs, _ = g.events_since(0, ('log',))
         self.assertEqual([e['text'] for e in evs], [PLAY_LINE])
         self.assertEqual(evs[0]['frame'], 12)

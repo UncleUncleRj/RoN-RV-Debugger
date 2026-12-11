@@ -330,6 +330,7 @@ class GameRouteTest(unittest.TestCase):
         got = []
         g.on_crash = got.append
         g._on_message({'type': 'send', 'payload': {'type': 'crash-filter', 'id': 3, 'threadId': 1}}, None)
+        self.assertTrue(g.drain())
         self.assertEqual([e['id'] for e in got], [3])
         self.assertEqual(g.posted, [])                          # the daemon answers, from its own thread
         self.assertEqual(list(g.events), [])                    # not the agent's ring
@@ -337,6 +338,7 @@ class GameRouteTest(unittest.TestCase):
     def test_crash_filter_without_handler_is_released(self):
         g = self.game()
         g._on_message({'type': 'send', 'payload': {'type': 'crash-filter', 'id': 4}}, None)
+        self.assertTrue(g.drain())
         self.assertEqual(g.posted, [{'type': 'crash-dumped-4', 'id': 4}])
 
 

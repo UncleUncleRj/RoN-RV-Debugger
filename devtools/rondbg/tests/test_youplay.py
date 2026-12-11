@@ -466,6 +466,25 @@ class RecorderTest(unittest.TestCase):
         self.frames_tick(3000, 61)
         self.assertEqual(len(self.kinds('status')), 2)
 
+    def test_status_line_is_read_outside_the_lock(self):
+        # run 2026-12-10-010: the tick held the Recorder's lock while the status line called the game, a game notice
+        # waited for that lock on Frida's message thread (the one that delivers the game's replies), and every call
+        # to the game hung. A notice arriving while the status line runs must get through.
+        import threading
+        free = []
+
+        def line():
+            t = threading.Thread(target=self.rec.after_notice, args=('log', 'Arquebusiers created.', 900))
+            t.start()
+            t.join(2)
+            free.append(not t.is_alive())
+            return 'pop 10/40'
+        self.make(status_line=line)
+        self.you('match', 0, on=True)
+        self.frames_tick(900, 61)
+        self.assertEqual(free, [True])
+        self.assertEqual(len(self.kinds('status')), 1)
+
     # -- the end -----------------------------------------------------------------------------------------------------
     def test_finish_without_match(self):
         self.make()

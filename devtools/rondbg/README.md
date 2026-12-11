@@ -395,7 +395,9 @@ Standalone in the RoN workspace `decomp/ron-ee-6674863f/runs/<yyyy-mm-dd>-<nnn>/
 in the app, or with `RVDBG_STATE` set: `<state>\runs\` (`RVDBG_RUNS` overrides standalone): `run.json` (exe hash and variant, arguments,
 settings written, start attempts and drawing method, what was restored, whether the run was altered or
 played), `events.jsonl` (hook calls, debug output, pop-ups, agent errors), `actions.jsonl` (every action:
-time, frame, source, arguments, result), `shots/`, `original-*.ini`, `game-logs/`.
+time, frame, source, arguments, result), `shots/`, `original-*.ini`, `game-logs/`, and `hang-<time>.txt` when
+the game stopped answering the engine (every thread's stack, written once; then calls fail at once and `stop`
+end-tasks the game: `rpclink.py`).
 
 ## How it works
 

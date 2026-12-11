@@ -2,7 +2,9 @@
 import collections
 import json
 import os
+import queue
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -10,6 +12,7 @@ from pathlib import Path
 import frida
 
 import gamefind
+import rpclink
 import winproc
 from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
                     D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
@@ -27,6 +30,8 @@ FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program di
                 '(in Task Manager if you cannot see its window).')
 PLAY_LINE = 'play: pressed PLAY (RON Revived)'
 MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin loader loads them at start)
+RECORD_CLOSE_WAIT_S = 8   # stop: the recording's close (a 5 s job) waited for at most this, answered or not
+DETACH_WAIT_S = 5         # stop of an attached game: unloading the script waited for at most this
 PLAYERS = ('agent', 'you')       # who plays a started game (docs/you-play.md)
 # You play: what agent.js hooks in the person's game (docs/you-play.md; docs/archive/plans/2026-12-07-you-play.md Tasks 3-4)
 YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0x1000000 (Record games), before the
@@ -157,6 +162,17 @@ class Game:
         self.on_you = None               # the daemon's: the game's messages for the session's Recorder (_tell_you)
         self.on_end = None               # the daemon's: called once with finalize's why
         self.on_crash = None             # the daemon's: a crash before the game dies (crash-filter); returns at once
+        self.on_link = None              # the daemon's: the link found dead (the report, with its dump), None: it answers
+        self.link = None                 # rpclink.Watch while the agent script is loaded: does the game answer?
+        self._init_messages()
+
+    def _init_messages(self):
+        """Frida's message thread only queues (_on_message); one worker handles the messages in order."""
+        self._msgq = queue.SimpleQueue()
+        self._msg_cond = threading.Condition()
+        self._msg_in = 0                 # messages queued
+        self._msg_done = 0               # messages handled
+        self._msg_worker = None
 
     @property
     def types(self):
@@ -199,7 +215,57 @@ class Game:
                 'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
                 'waitFlag': YOU_WAIT_FLAG}
 
-    def _on_message(self, msg, _data):
+    # -- the agent's messages: queued on Frida's thread, handled by one worker ------------------------------------
+    def _on_message(self, msg, data):
+        """Frida's message thread: the message is queued, never handled here. That thread also delivers every RPC
+        reply, so a handler that waited here (for a lock another thread held across a call to the game) hung every
+        call to the game while the game ran on (run 2026-12-10-010: the Recorder's tick held its lock across the
+        status line's calls, a notice's handler waited for that lock)."""
+        self._queue_message(('message', msg, data))
+
+    def _queue_message(self, item):
+        with self._msg_cond:
+            self._msg_in += 1
+            if self._msg_worker is None:
+                self._msg_worker = threading.Thread(target=self._message_loop, name='game messages', daemon=True)
+                self._msg_worker.start()
+            self._msgq.put(item)
+
+    def _message_loop(self):
+        while True:
+            item = self._msgq.get()
+            if item is None:                       # finalize's: the worker ends unless more came after it
+                with self._msg_cond:
+                    if self._msgq.empty():
+                        self._msg_worker = None
+                        return
+                continue
+            try:
+                if item[0] == 'detached':
+                    self._handle_detached(item[1], *item[2])
+                else:
+                    self._handle_message(item[1], item[2])
+            except Exception as e:                 # one message's failure never stops the rest
+                print('game messages: %s: %s' % (type(e).__name__, e), file=sys.stderr, flush=True)
+            finally:
+                with self._msg_cond:
+                    self._msg_done += 1
+                    self._msg_cond.notify_all()
+
+    def drain(self, timeout=2.0):
+        """Wait until every message queued so far is handled (a reader of events the game has just sent); False
+        when the time ran out first. Never from the worker itself."""
+        end = time.time() + timeout
+        with self._msg_cond:
+            target = self._msg_in
+            while self._msg_done < target:
+                left = end - time.time()
+                if left <= 0:
+                    return False
+                self._msg_cond.wait(left)
+        return True
+
+    def _handle_message(self, msg, _data):
         if msg.get('type') == 'send':
             ev = msg['payload']
         else:
@@ -215,8 +281,8 @@ class Game:
                     pass
             return
         if ev.get('type') == 'crash-filter':
-            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is Frida's
-            # message thread, which also delivers every RPC reply: on_crash hands the dump to a thread of its own and
+            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is the
+            # message worker, which every later message waits for: on_crash hands the dump to a thread of its own and
             # returns. Nobody to dump it: the game goes on at once.
             self._write_event(ev)
             cb = getattr(self, 'on_crash', None)
@@ -267,6 +333,10 @@ class Game:
                 pass
 
     def _on_detached(self, pid, *args):
+        """Frida's thread: queued behind the messages before it, like them (_on_message)."""
+        self._queue_message(('detached', pid, args))
+
+    def _handle_detached(self, pid, *args):
         # frida's Python binding passed a Session object where the reason text was expected (17.x):
         # take the reason text wherever it is, and the crash report as text. A detach event that
         # could not be written killed the daemon, and the daemon's exit took the game down (2026-11-25).
@@ -291,7 +361,82 @@ class Game:
         self.script = self.session.create_script(AGENT_SRC)
         self.script.on('message', self._on_message)
         self.script.load()
-        self.rpc = self.script.exports_sync
+        self.link = rpclink.Watch(on_dead=self._link_dead, on_alive=self._link_alive)
+        self.rpc = rpclink.Calls(self.script.exports_sync, self.link)
+        threading.Thread(target=self._link_watch, args=(self.link, self.rpc), name='game link watch',
+                         daemon=True).start()
+
+    # -- does the game answer? (rpclink.py) ---------------------------------------------------------------------
+    def link_dead(self):
+        return bool(self.link and self.link.dead())
+
+    def link_state(self):
+        """None while the game answers the engine, else {'dead': True, 'silent_s': seconds without a reply}."""
+        return self.link.state() if self.link else None
+
+    def _link_watch(self, link, calls):
+        while self.link is link and not self._finalized:
+            time.sleep(rpclink.CHECK_S)
+            if self.link is not link:
+                return
+            link.check()
+            if link.probe_due():
+                threading.Thread(target=self._link_probe, args=(calls,), name='game link probe', daemon=True).start()
+
+    @staticmethod
+    def _link_probe(calls):
+        try:
+            calls.probe()
+        except Exception:
+            pass
+
+    def _link_dead(self, rep):
+        """The link was found dead: every thread's stack in hang-<time>.txt (the run folder), a line for the host's
+        log, an event, and the daemon told (the action feed, the window)."""
+        lines = rpclink.dump_lines(rep)
+        path = None
+        try:
+            path = Path(self.run or TMP) / ('hang-%s.txt' % time.strftime('%H%M%S'))
+            path.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\r\n')
+        except OSError:
+            path = None
+        rep = dict(rep, dump=str(path) if path else None)
+        self.info['link_dead'] = {'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'silent_s': rep['silent_s'],
+                                  'dump': rep['dump']}
+        print('hang: %s; thread dump: %s' % (rpclink.dead_text(rep['silent_s']), rep['dump'] or 'not written'),
+              file=sys.stderr, flush=True)
+        self._write_event({'type': 'link-dead', 'silent_s': rep['silent_s'], 'late': rep['late'],
+                           'dump': rep['dump'], 't': round(time.time(), 3)})
+        cb = self.on_link
+        if cb:
+            cb(rep)
+
+    def _link_alive(self):
+        print('hang over: the game answers the engine again', file=sys.stderr, flush=True)
+        self._write_event({'type': 'link-alive', 't': round(time.time(), 3)})
+        cb = self.on_link
+        if cb:
+            cb(None)
+
+    @staticmethod
+    def _bounded(fn, timeout_s):
+        """fn() on a thread of its own, waited for at most timeout_s: (True, its result) or (False, None). A call to a
+        game that stopped answering never returns, and the stop path must go on without it."""
+        box = {}
+
+        def run():
+            try:
+                box['r'] = fn()
+            except Exception as e:
+                box['e'] = e
+        t = threading.Thread(target=run, name='bounded call', daemon=True)
+        t.start()
+        t.join(timeout_s)
+        if t.is_alive():
+            return False, None
+        if 'e' in box:
+            raise box['e']
+        return True, box.get('r')
 
     def post(self, msg):
         """A message to the agent script (its recv); False when there is no script or the post failed."""
@@ -572,7 +717,10 @@ class Game:
         if not (self.player == 'you' or self.recording) or not self.owned or not self.rpc or not self.alive():
             return None
         try:
-            r = self.job('you_record_close', {}, 5000)
+            # bounded: a game that stopped answering never replies, and End must still end it (run 2026-12-10-010)
+            done, r = self._bounded(lambda: self.job('you_record_close', {}, 5000), RECORD_CLOSE_WAIT_S)
+            if not done:
+                r = {'closed': False, 'why': 'no answer from the game within %d s' % RECORD_CLOSE_WAIT_S}
         except Exception as e:
             r = {'closed': False, 'why': '%s: %s' % (type(e).__name__, e)}
         self.info['recording_closed'] = r
@@ -586,7 +734,12 @@ class Game:
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
-                if self.owned:
+                if self.owned and self.link_dead():
+                    # no working connection to the game: end-task it at once (the person, 2026-12-10: "if it has no
+                    # working connection to it, it detects that and just end-tasks the game"); finalize restores
+                    winproc.kill(pid)
+                    winproc.wait_exit(pid, 10)
+                elif self.owned:
                     w = winproc.main_window(pid)
                     if w:
                         winproc.post_close(w[0])
@@ -598,16 +751,18 @@ class Game:
             return self.finalize(why)
 
     def _detach(self):
-        try:
-            if self.script:
-                self.script.unload()
-        except Exception:
-            pass
-        try:
-            if self.session:
-                self.session.detach()
-        except Exception:
-            pass
+        def unload():
+            try:
+                if self.script:
+                    self.script.unload()
+            except Exception:
+                pass
+            try:
+                if self.session:
+                    self.session.detach()
+            except Exception:
+                pass
+        self._bounded(unload, DETACH_WAIT_S)       # a game that stopped answering may never let go
 
     def finalize(self, why):
         with self.lock:
@@ -653,12 +808,14 @@ class Game:
             self.info['altered'] = self.altered
             self._save_info()
             self.rpc = None
+            self.link = None                      # the link watch ends
         cb = getattr(self, 'on_end', None)        # the daemon's: a You game's Recorder finishes (outside the lock)
         if cb:
             try:
                 cb(why)
             except Exception:
                 pass
+        self._msgq.put(None)                      # the message worker ends once the messages before it are handled
         return out
 
     def _save_info(self):
