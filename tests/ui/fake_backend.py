@@ -601,6 +601,13 @@ class World:
         self.backlog.append(('message-answered', {'ids': [1], 'answered': round(t, 3)}))
         self.messages[1]['read'] = self.messages[1]['answered'] = t
         act('click', {'x': 512, 'y': 300}, {'changes': ['selection: Citizen -> Temple']}, ms=310)
+        # the engine's play check (docs/play-check.md): one that names broken rules, answered; one that holds
+        act('play_check', {'at': '2:00', 'items': [{'rule': 'C3', 'text': 'Sulphur with no Merchant'},
+                                                   {'rule': 'C4', 'text': '3 idle Citizens'}], 'old': 0},
+            source='engine', ms=0)
+        act('reply', {'text': 'Play check: a Merchant to the Sulphur, the idle Citizens to the new camp.',
+                      'check': '2:00'}, ms=3)
+        act('play_check', {'at': '4:00', 'items': [], 'old': 1}, source='engine', ms=0)
         act('key', {'key': 'h'}, {}, ms=120)
         act('drag', {'x1': 300, 'y1': 420, 'x2': 520, 'y2': 560, 'button': 'right'}, {}, ms=420)
         act('wheel', {'x': 640, 'y': 360, 'delta': -240}, {'changes': ['THE CAMERA MOVED']}, ms=90)

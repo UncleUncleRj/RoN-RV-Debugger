@@ -316,6 +316,8 @@ def build_parser():
     a = sub.add_parser('reply', help="answer the user: the text appears in the viewer's feed")
     a.add_argument('text')
     a.add_argument('--to', help='the message number(s) this answers (12 or 12,14); default: every one read')
+    a.add_argument('--check', action='store_true', help='this answers the last PLAY CHECK block (then no message '
+                                                        'counts as answered unless --to names it)')
     a = sub.add_parser('chat', help="say a line in the game's chat (Wire: the chat command; LMH and the setup room: "
                                     'the keys)')
     a.add_argument('text')
@@ -588,7 +590,7 @@ def to_request(ns):
             args['raw'] = True
         return 'events', args, ns.wait + 30
     if c == 'reply':
-        return 'reply', {'text': ns.text, 'to': ns.to}, timeout
+        return 'reply', {'text': ns.text, 'to': ns.to, 'check': ns.check}, timeout
     if c == 'chat':
         return 'chat', {'text': ns.text, 'to': ns.to}, timeout
     if c == 'notices':

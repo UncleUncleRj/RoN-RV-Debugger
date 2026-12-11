@@ -75,8 +75,9 @@ match for you.
 - **The play check:** every 2 game minutes the agent is told which play rules it is breaking, by name:
   a Barracks or other unit-production building inside a city's circle, a camp, mine or farm outside
   every circle (it gets no Lumber Mill, Smelter or Granary bonus there), a rare resource in its territory
-  with no Merchant, idle Citizens, no Caravan once it has two cities. Two short reminders of the rules
-  the game cannot check come with it.
+  with no Merchant, idle Citizens, fewer or more Caravans than the HUD's maximum. Two short reminders of
+  the rules the game cannot check come with it. Each check shows in the feed as "Play check", and when it
+  names broken rules the agent answers it there in one line before it fixes them.
 - **Online games:** ask the agent, in Talk to Agent or in Claude Code. Steam must be running: the agent
   plays under your Steam name through the game's own lobby, and it joins only the game you name.
 - **Restart game** plays the same match again from the beginning, with the same settings, nations and

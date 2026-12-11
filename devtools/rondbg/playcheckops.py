@@ -13,6 +13,8 @@ import playcheck
 import sight
 from rules import mode_rule
 
+CARAVAN_LIMIT_VA = 0x006DCA50      # LeaderData::get_caravan_limit(int) (thiscall on the LeaderData)
+
 
 class PlayCheckOps:
     _PLAYCHECK_LOCK = threading.Lock()
@@ -67,7 +69,22 @@ class PlayCheckOps:
         flags = self._idle_flags(g, me, cz) if cz else {}
         return {'me': me, 'buildings': self._own_buildings(g, me), 'units': units, 'cities': own,
                 'goods': self._play_check_goods(g, me, w, filtered), 'idle': [i for i in cz if flags.get(i)],
-                'bounds': (w['tiles_x'], w['tiles_y']), 'play': getattr(self, 'play_mode', 'hybrid')}
+                'bounds': (w['tiles_x'], w['tiles_y']), 'play': getattr(self, 'play_mode', 'hybrid'),
+                'caravan_max': self._caravan_max(g, me)}
+
+    def _caravan_max(self, g, me):
+        """The HUD's Caravan maximum: LeaderData::get_caravan_limit(leader, 1), capped at the pairs of your cities
+        (Atlas trade-and-transport.html "How many caravans"); a pure read on the game thread. None when it fails."""
+        from common import to_live
+        from orders import LEADERS_VA, LEADER_BYTES
+        try:
+            leader = to_live(LEADERS_VA + (me - 1) * LEADER_BYTES, g.base)
+            r = g.job('call', {'va': CARAVAN_LIMIT_VA, 'types': ['pointer', 'int'], 'values': [hex(leader), 1],
+                               'ret': 'int', 'conv': 'thiscall'}, 10000)
+            v = int(r['ret'])
+        except Exception:
+            return None
+        return v if 0 <= v <= 99 else None
 
     def op_playcheck(self):
         """The play check now, in full: each checked rule, holding or broken (with the building, unit or rare
@@ -79,10 +96,13 @@ class PlayCheckOps:
             raise RuntimeError('no match is playing')
         me = self._me(g)
         filtered = self._filtered()
-        found = playcheck.checks(self._play_check_world(g, me, filtered))
+        world = self._play_check_world(g, me, filtered)
+        found = playcheck.checks(world)
         t = int(status.get('frame') or 0) / 15.0
+        caravans = (len([u for u in world.get('units') or [] if u.get('type_index') in playcheck.CARAVAN]),
+                    world.get('caravan_max'))
         return {'findings': [{k: f[k] for k in ('rule', 'text')} for f in found], 'time': t,
-                'lines': playcheck.report_lines(t, found, filtered)}
+                'caravans': list(caravans), 'lines': playcheck.report_lines(t, found, filtered, caravans)}
 
     def _play_check_lines(self):
         """The PLAY CHECK block for this reply when one is due (every playcheck.CHECK_S game seconds of a match the
@@ -105,16 +125,55 @@ class PlayCheckOps:
                 return []
             rule = mode_rule('playcheck', {}, getattr(self, 'play_mode', 'hybrid'), getattr(self, 'sight', 'insight'))
             if rule == 'refused':
-                return tr.block(t, [], reminders_only=True,
-                                why='this Play and Matrix Vision combination does not let the agent read the game')
+                return self._play_check_feed(tr, tr.block(
+                    t, [], reminders_only=True,
+                    why='this Play and Matrix Vision combination does not let the agent read the game'), status)
             try:
                 me = self._me(g)
                 found = playcheck.checks(self._play_check_world(g, me, rule != 'run'))
             except Exception:
                 tr.skip(t)
                 return []
-            return tr.block(t, found)
+            return self._play_check_feed(tr, tr.block(t, found), status)
         except Exception:
             return []
         finally:
             self._PLAYCHECK_LOCK.release()
+
+    def _play_check_feed(self, tr, lines, status):
+        """The block also goes to the viewer's feed, from the engine (view.js addCheck), so the person sees each
+        check; the agent's answer (reply --check) follows it there."""
+        try:
+            self.actions.record('engine', 'play_check', tr.feed, {}, 0, status.get('frame'))
+        except Exception:
+            pass
+        return lines
+
+    def _play_check_remind(self, op):
+        """'Please answer the play check at M:SS' on each reply until the agent answers a block that named broken
+        rules (not on the reply that answers it, nor once the match is over)."""
+        st = getattr(self, '_playcheck', None)
+        if op == 'reply' or st is None or not st[1].ask:
+            return []
+        g = getattr(self, 'game', None)
+        try:
+            if not g or not g.rpc or not g.alive() or not g.rpc.status().get('playing') \
+                    or self._match_key(g) != st[0]:
+                return []
+        except Exception:
+            return []
+        line = st[1].remind_line()
+        return [line] if line else []
+
+    def _play_check_answer(self):
+        """reply --check: the block it answers (M:SS); ValueError when no check came in this match."""
+        g = getattr(self, 'game', None)
+        st = getattr(self, '_playcheck', None)
+        try:
+            same = bool(g and g.rpc and g.alive() and st is not None and self._match_key(g) == st[0])
+        except Exception:
+            same = False
+        label = st[1].answer() if same else None
+        if not label:
+            raise ValueError('no play check has come in this match yet: --check answers the PLAY CHECK block')
+        return label

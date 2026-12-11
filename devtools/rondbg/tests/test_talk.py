@@ -238,6 +238,31 @@ class DaemonTalkTest(unittest.TestCase):
         d.handle({'op': 'reply', 'args': {'text': 'Farm going up', 'to': [2]}})
         self.assertEqual(d.inbox.pending(), [])
 
+    def test_reply_to_the_play_check(self):
+        import playcheck
+        d = Daemon(sym=S, types=P)
+        rep = d.handle({'op': 'reply', 'args': {'text': 'Sending a Merchant', 'check': True}})
+        self.assertFalse(rep['ok'])                      # no game, no check yet
+        self.assertIn('no play check', rep['error'])
+        d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Scout the east'}})
+        d.handle({'op': 'inbox'})                        # #1 read, not answered
+        tr = playcheck.Tracker()
+        tr.block(120, [{'rule': 'C4', 'key': ('C4',), 'once': False, 'short': '1 idle Citizen', 'text': 'x'}])
+        game = types.SimpleNamespace(rpc=types.SimpleNamespace(status=lambda: {'playing': True, 'frame': 1800}),
+                                     alive=lambda: True)
+        with mock.patch.object(d, 'game', game, create=True), \
+                mock.patch.object(d, '_match_key', lambda g: ('k',)):
+            d._playcheck = (('k',), tr)
+            msgs = d.handle({'op': 'inbox', 'args': {'peek': True}})['messages']
+            self.assertIn('Please answer the play check at 2:00', msgs[-1])
+            rep = d.handle({'op': 'reply', 'args': {'text': 'Sending a Merchant', 'check': True}})
+            self.assertTrue(rep['ok'], rep)
+            self.assertIn('answers the play check at 2:00', rep['data']['lines'])
+            self.assertEqual(d.actions.last['args'], {'text': 'Sending a Merchant', 'check': '2:00'})
+            self.assertEqual([m['id'] for m in d.inbox.pending()], [1])     # the message still waits
+            msgs = d.handle({'op': 'inbox', 'args': {'peek': True}})['messages']
+            self.assertFalse(any('play check' in m for m in msgs))
+
     def test_inbox_takes_without_an_echo(self):
         d = Daemon(sym=S, types=P)
         d.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': 'Scout the east'}})
