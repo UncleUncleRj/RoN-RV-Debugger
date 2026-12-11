@@ -33,6 +33,32 @@ TECH_LINES, TECH_OFF, TECH_KEY = ('military', 'civic', 'commerce', 'science'), 0
 # 50 + i of the unit-type list ([[0x00C061FC] + 0x10]), skipping types whose category (TypeData::cat, +0x14) is 5.
 LEAD_FLAGS, LEAD_TRIBE, LEAD_CITIES, LEAD_COUNTS = 0x0, 0xC, 0x3F8, 0x5762
 LEAD_POP_CAP, LEAD_POP = 0x7E4, 0x940    # LeaderData::pop_cap, the population (plain ints; check_population)
+# LeaderData::score (+0x18, a plain int Leader::compute_score sums every tenth frame; ScenarioFuncSet::score reads it)
+# and diplos[8] (+0x74: 2 = alliance). Game::is_team_game is game+0x820 bit 7; GameInfo style byte game+0x24 (7 =
+# Team Diplomacy, where LeaderData::is_team puts a no-team slot on nobody's team). Atlas victory.html#score.
+LEAD_SCORE, LEAD_DIPLOS, ALLIANCE = 0x18, 0x74, 2
+GAME_TEAM_GAME, GAME_STYLE, STYLE_TEAM_DIPLOMACY, NO_TEAM = 0x820, 0x24, 7, 8
+
+
+def team_scores(leaders, team_game, no_team=()):
+    """LeaderData::get_team_score (0x006D6520) for each leader. leaders: {who: (flags, score, diplos[8])}. Outside a
+    team game a player's own score; in one the average, rounded toward zero, of the scores of the player and every
+    leader in play (flags & 1) on its team. During a match LeaderData::is_team answers with is_ally: alliance both
+    ways. no_team: in Team Diplomacy the leaders whose slot has no team, who are on nobody's team."""
+    out = {}
+    for who, (_, own, diplos) in leaders.items():
+        if not team_game:
+            out[who] = own
+            continue
+        total, n = 0, 0
+        for other, (flags, score, theirs) in leaders.items():
+            mate = other == who or (flags & 1 and who not in no_team and other not in no_team
+                                    and diplos[other] == ALLIANCE and theirs[who] == ALLIANCE)
+            if mate:
+                total, n = total + score, n + 1
+        q = abs(total) // max(n, 1)
+        out[who] = -q if total < 0 else q
+    return out
 # the game's population limit: GameInfo::pop_limit (game+0x31) indexes pop_limits (its data pointer at 0x00E80030,
 # 0x58-byte entries, the number at +0x3C), as Build::do_queue and Leader::end_process read it
 POP_LIMIT_INDEX, POP_LIMITS_DATA, POP_LIMIT_BYTES, POP_LIMIT_VALUE = 0x31, 0x00E80030, 0x58, 0x3C
@@ -105,10 +131,16 @@ MOUSE_NAMES = {1: 'Wheel Up', 2: 'Wheel Down', 3: 'Middle'}
 
 
 # What the game shows every player about the others: name and nation, human, agent or computer, defeated, the age (the
-# Diplomacy window, IFaceDiplo::draw_player_area -> draw_player_age, no multiplayer test) and the score (the
-# score list). Resources, cities, army and research only for our own seat.
+# Diplomacy window, IFaceDiplo::draw_player_area -> draw_player_age, no multiplayer test) and the score and team score
+# (the score list, StatWin::setup_normal_entries). Resources, cities, army and research only for our own seat.
 SHARED_FIELDS = ('player', 'leader', 'slot', 'team', 'colour', 'tribe', 'name', 'nation', 'human', 'you', 'defeated',
-                 'age', 'age_index', 'score')
+                 'age', 'age_index', 'score', 'team_score')
+
+
+def score_text(p):
+    """'score N', with the team score in a team game: 'score N (team M)'."""
+    t = p.get('team_score')
+    return 'score %s' % p.get('score') + (' (team %s)' % t if t is not None else '')
 
 
 # income per minute (docs/research/buttons.md, "Income per minute": Options::describe's resource tooltip)
@@ -2900,7 +2932,7 @@ class PlayOps:
             who = ', '.join(x for x in (p['name'], p['nation'], 'human' if p['human'] else 'computer',
                                         'you' if p['you'] else '', 'DEFEATED' if p['defeated'] else '') if x)
             lines.append('player %d  %s' % (p['player'], who))
-            lines.append('   %s Age, score %s' % (p['age'], p['score']))
+            lines.append('   %s Age, %s' % (p['age'], score_text(p)))
             if p.get('shared'):
                 continue                # In sight: another player's own records are not shown
             mark = '' if p['you'] else sight.ENGINE     # what In sight would hide
@@ -3001,6 +3033,7 @@ class PlayOps:
         except Exception:
             me = None
         out = []
+        scores = {}                     # who: (flags, score, diplos) of every leader in play, for the team scores
         for who in range(8):
             lead = live(LEADERS_VA + who * LEADER_BYTES)
             try:
@@ -3008,6 +3041,8 @@ class PlayOps:
                 flags = u32(head, LEAD_FLAGS)
                 if not flags & 1:
                     continue
+                scores[who] = (flags, s32(u32(head, LEAD_SCORE)),
+                               struct.unpack_from('<8i', head, LEAD_DIPLOS))
                 blk = u32(g.read(lead + LEADER_BLOCK, 4), 0)
                 raw = g.read(blk, 0xF8) if blk else None
             except MemoryError:
@@ -3058,11 +3093,34 @@ class PlayOps:
                         'name': self._player_name(g, ctx, slots, who, cache),
                         'nation': nations[tribe] if 0 <= tribe < len(nations) else None,
                         'human': bool(flags & 4), 'you': me == who, 'defeated': bool(flags & 0x40),
-                        'age': AGES[age], 'age_index': age, 'score': s32(u32(raw, 0x18)),  # LeaderData::score, plain
+                        'age': AGES[age], 'age_index': age, 'score': scores[who][1],
                         'treasury': treasury, 'rate': rate, 'per_min': per_min,
                         'cities': s32(u32(head, LEAD_CITIES)), 'military': military, 'techs': techs,
                         'pop': pop, 'pop_cap': pop_cap})
+        team = self._team_scores(g, slots, scores)
+        for r in out:
+            r['team_score'] = team.get(r['leader'])
         return out
+
+    def _team_scores(self, g, slots, scores):
+        """{leader: team score} in a team game (the score list and the Score victory count it), {} otherwise or when
+        the game cannot be read."""
+        try:
+            game = struct.unpack('<I', g.read(g.base - 0x400000 + GAMEC_REF, 4))[0]
+            if not game or not g.read(game + GAME_TEAM_GAME, 1)[0] & 0x80:
+                return {}
+            no_team = ()
+            if g.read(game + GAME_STYLE, 1)[0] == STYLE_TEAM_DIPLOMACY and slots:
+                no_team = set()
+                for who in scores:
+                    row = setup_row(slots, who)
+                    if row is not None:
+                        rec = slots[row * PLAYER_BYTES:(row + 1) * PLAYER_BYTES]
+                        if rec[PLAYER_FLAGS] & 1 and rec[PLAYER_TEAM] == NO_TEAM:
+                            no_team.add(who)
+            return team_scores(scores, True, no_team)
+        except Exception:
+            return {}
 
     def _military_types(self, g):
         """For each of the 0x160 unit types num_military_units walks: True when it counts as military."""

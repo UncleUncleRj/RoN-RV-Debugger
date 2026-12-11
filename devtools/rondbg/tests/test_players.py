@@ -36,14 +36,27 @@ class Memory:
         raise MemoryError('unreadable 0x%X' % addr)
 
 
-def match_memory():
+def match_memory(team_game=None):
     """Leader 0: a human Chinese player (tribe 2) in the Medieval Age with 3 cities, 9 military units
-    (7 + 2; the 5 of the civilian type 0 do not count) and Library lines 1, 2, 3, 0. Leader 1 has no player."""
+    (7 + 2; the 5 of the civilian type 0 do not count), Library lines 1, 2, 3, 0 and score 1234. Leader 1 has no
+    player; with team_game True or False it is a player allied both ways with leader 0, score 3001, whose encoded
+    block cannot be read, and the game's team-game bit is set or clear."""
     m = Memory()
     head = bytearray(LEAD_CITIES + 4)
     struct.pack_into('<I', head, 0, 0x5)                 # exists, human
     struct.pack_into('<I', head, 0xC, 2)                 # tribe
     struct.pack_into('<i', head, LEAD_CITIES, 3)
+    struct.pack_into('<i', head, play.LEAD_SCORE, 1234)  # LeaderData::score, plain
+    if team_game is not None:
+        struct.pack_into('<i', head, play.LEAD_DIPLOS + 4 * 1, play.ALLIANCE)
+        other = bytearray(LEAD_CITIES + 4)
+        struct.pack_into('<I', other, 0, 0x1)
+        struct.pack_into('<i', other, play.LEAD_SCORE, 3001)
+        struct.pack_into('<i', other, play.LEAD_DIPLOS, play.ALLIANCE)
+        m.put(LEADERS_VA + play.LEADER_BYTES, other)
+        m.put(play.GAMEC_REF, struct.pack('<I', 0x600000))
+        m.put(0x600000 + play.GAME_STYLE, b'\x00')
+        m.put(0x600000 + play.GAME_TEAM_GAME, bytes([0x80 if team_game else 0]))
     m.put(LEADERS_VA, head)
     m.put(LEADERS_VA + LEADER_BLOCK, struct.pack('<I', 0x100000))
     counts = [0] * MIL_TYPES
@@ -57,6 +70,7 @@ def match_memory():
     struct.pack_into('<I', blk, 0x64, (40 * 16) ^ RATE_KEY)
     for r in range(1, 6):
         struct.pack_into('<I', blk, 0x64 + 4 * r, 0 ^ RATE_KEY)
+    struct.pack_into('<I', blk, 0x18, 0x5A5A1234)        # LeaderDataEncrypt::leftover, not the score
     struct.pack_into('<I', blk, 0xDC, 2 ^ AGE_KEY)
     for i, v in enumerate((1, 2, 3, 0)):
         struct.pack_into('<I', blk, 0xE8 + 4 * i, v ^ TECH_KEY)
@@ -100,6 +114,19 @@ class PlayersTest(unittest.TestCase):
         self.assertEqual(p['techs'], {'military': 1, 'civic': 2, 'commerce': 3, 'science': 0})
         self.assertEqual((p['treasury']['food'], p['treasury']['timber'], p['rate']['food']), (500, -3, 40))
         self.assertIsNone(p['name'])
+        self.assertEqual((p['score'], p['team_score']), (1234, None))   # the leader record's score; no team game
+
+    def test_team_score_in_a_team_game(self):
+        """get_team_score: the average of the player's and its allies' scores in a team game, an ally whose
+        encoded block cannot be read counting too; outside a team game no team score."""
+        d = Daemon(sym=S, types=P)
+        with mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
+            team = d.players(FakeGame(match_memory(team_game=True)))
+            alone = d.players(FakeGame(match_memory(team_game=False)))
+        self.assertEqual((team[0]['score'], team[0]['team_score']), (1234, (1234 + 3001) // 2))
+        self.assertEqual((alone[0]['score'], alone[0]['team_score']), (1234, None))
+        self.assertEqual(play.score_text(team[0]), 'score 1234 (team 2117)')
+        self.assertEqual(play.score_text(alone[0]), 'score 1234')
 
     def test_you_is_the_leader_of_your_setup_slot(self):
         """Colours not in seat order (live, a Random Quick Match): console.play 0 is setup slot 0, whose
@@ -182,6 +209,36 @@ class PlayersTest(unittest.TestCase):
         with mock.patch.object(Daemon, '_nation_names', staticmethod(lambda: ['Random', 'Aztecs', 'Chinese'])):
             p = d.players(FakeGame(match_memory()))[0]
         self.assertEqual((p['slot'], p['team'], p['colour']), (None, None, None))
+
+
+class TeamScoresTest(unittest.TestCase):
+    """play.team_scores against LeaderData::get_team_score: who counts as a team-mate during a match."""
+    @staticmethod
+    def diplos(**allied):
+        d = [1] * 8
+        for k in allied:
+            d[int(k[1:])] = play.ALLIANCE
+        return d
+
+    def test_not_a_team_game_is_the_own_score(self):
+        leaders = {0: (1, 100, self.diplos(p1=1)), 1: (1, 300, self.diplos(p0=1))}
+        self.assertEqual(play.team_scores(leaders, False), {0: 100, 1: 300})
+
+    def test_alliance_both_ways_counts_one_way_does_not(self):
+        leaders = {0: (1, 100, self.diplos(p1=1, p2=1)), 1: (1, 300, self.diplos(p0=1)), 2: (1, 50, self.diplos())}
+        self.assertEqual(play.team_scores(leaders, True), {0: 200, 1: 200, 2: 50})
+
+    def test_a_leader_out_of_play_does_not_count(self):
+        leaders = {0: (1, 100, self.diplos(p1=1)), 1: (0, 300, self.diplos(p0=1))}
+        self.assertEqual(play.team_scores(leaders, True)[0], 100)
+
+    def test_no_team_slot_in_team_diplomacy_is_on_nobodys_team(self):
+        leaders = {0: (1, 100, self.diplos(p1=1)), 1: (1, 300, self.diplos(p0=1))}
+        self.assertEqual(play.team_scores(leaders, True, no_team={1}), {0: 100, 1: 300})
+
+    def test_the_average_rounds_toward_zero(self):
+        leaders = {0: (1, -5, self.diplos(p1=1)), 1: (1, 2, self.diplos(p0=1))}
+        self.assertEqual(play.team_scores(leaders, True), {0: -1, 1: -1})
 
 
 class SoloTest(unittest.TestCase):
@@ -282,7 +339,8 @@ class SharedViewTest(unittest.TestCase):
         rows = play.shared_view([me, them])
         self.assertEqual(rows[0], me)                                   # our own seat: everything
         self.assertEqual(set(rows[1]), {'player', 'leader', 'slot', 'team', 'colour', 'tribe', 'name', 'nation',
-                                        'human', 'you', 'defeated', 'age', 'age_index', 'score', 'shared'})
+                                        'human', 'you', 'defeated', 'age', 'age_index', 'score', 'team_score',
+                                    'shared'})
         self.assertTrue(rows[1]['shared'])
         self.assertEqual(rows[1]['score'], 15000)
         self.assertNotIn('shared', rows[0])

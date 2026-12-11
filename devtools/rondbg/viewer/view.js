@@ -1217,7 +1217,9 @@
       .replace(/^./, (c) => c.toUpperCase()));
     setText(t.age, (p.age || '–') + ' Age');
     t.age.title = isNum(p.age_index) ? 'Age ' + (p.age_index + 1) + ' of 8' : '';
-    setText(t.score, isNum(p.score) ? 'Score ' + num(p.score) : '');
+    const teamScore = isNum(p.team_score) ? ', team ' + num(p.team_score) : '';
+    setText(t.score, isNum(p.score) ? 'Score ' + num(p.score) + teamScore : '');
+    t.score.title = teamScore ? "Team score: the average of the team's scores, as the score list shows it" : '';
     if (p.shared) t.li.dataset.shared = '1'; else delete t.li.dataset.shared;
     t.priv.hidden = !p.shared;
     for (const [k] of RES) {
