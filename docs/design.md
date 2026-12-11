@@ -529,6 +529,16 @@ Documents\RoN-RV-Debugger\
     lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
     (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
     MCP server runs them one after another, `mcp_server.py`).
+    The handover (0.7.26; owner: yes to "a fresh player every few minutes"): late in a match the history
+    is the largest part (run 2026-12-11-004: 25k to 87k over 100 replies). The engine's meter
+    (`agentuse.py`) reads each subagent transcript's `.meta.json` (agentType) and the context of its latest
+    reply; once the newest `ron-player` passes 50k (`HANDOVER_TOKENS`, again each 10k more) the engine adds
+    a `HANDOVER:` line to its replies (`daemon.py` `_handover_lines`). The player ends with a `HANDOVER`
+    report (its rules, "Handover") and the main agent starts a fresh player with that report as its brief
+    (CLAUDE.md, the `rvdbg-play` skill). A cost per reply of (fixed + history) with history growing ~620
+    tokens a reply and each handover costing ~200k (a few main-agent replies and the fresh player's start)
+    is lowest near 40 to 50k; 50k keeps the gaps with no player (seconds while the next one starts) to
+    about one every 3 minutes.
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

@@ -121,4 +121,6 @@ On Hybrid during a match add `why` to each call below (`click(x=, y=, why="the b
 ## The ron-player agent
 Matches the person starts are played by the `ron-player` agent, handed over the moment they start, while they still load (`status` has a `starting:` line then): CLAUDE.md, "Handing a match over". Play only a short check of a few inputs yourself.
 
-When it ends, start the background `./rvdbg.cmd inbox --wait 3600` again, then act on its report: it handed over a request -> do it, then hand the match over again if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.
+A report that starts `HANDOVER` (the engine asks a player whose context passed 50k tokens to hand over, so a long match does not re-read an ever longer history each turn): start a new `ron-player` in the background at once, its brief the report word for word; no inbox wait and no rvdbg tool in between.
+
+Any other report: start the background `./rvdbg.cmd inbox --wait 3600` again, then act on it: it handed over a request -> do it, then hand the match over again if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.

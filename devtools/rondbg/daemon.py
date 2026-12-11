@@ -340,9 +340,24 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
                 lines += reminder_lines(self.inbox.remind(skip=fresh))
             lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
+            lines += self._handover_lines()          # a player whose context grew large hands over to a fresh one
             if lines:
                 rep['messages'] = lines
         return rep
+
+    def _handover_lines(self):
+        """'HANDOVER: ...' once the playing ron-player's context passes agentuse.HANDOVER_TOKENS (and again each
+        HANDOVER_AGAIN more): it ends with its handover report and the main agent starts a fresh player with it, so a
+        long match does not re-read an ever longer history each turn (docs/design.md, "What the player costs")."""
+        try:
+            ctx = self.agent_use.handover_due()
+        except Exception:
+            return []
+        if not ctx:
+            return []
+        return ['HANDOVER: your context is %dk tokens (limit %dk): finish the step under way, then end with your '
+                'HANDOVER report (your rules, "Handover"); a fresh player takes the running match over from it.'
+                % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
 
     def _in_match(self):
         """The game's status while a match plays, else None (the switches apply only then; the menus and the lobby

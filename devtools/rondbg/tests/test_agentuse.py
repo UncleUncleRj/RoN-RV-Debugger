@@ -139,6 +139,45 @@ class MeterTest(unittest.TestCase):
         self.state.write_text('not json', encoding='utf-8')
         agentuse.Meter(self.state).load()                            # ignored
 
+    def sub(self, name, kind, *objs):
+        d = self.main.with_suffix('') / 'subagents'
+        if kind is not None:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / (name + '.meta.json')).write_text(json.dumps({'agentType': kind}), encoding='utf-8')
+        self.write(d / (name + '.jsonl'), *objs)
+
+    def test_a_player_past_the_limit_is_asked_to_hand_over_once_then_again_as_it_grows(self):
+        self.m.set(str(self.main))
+        self.write(self.main, reply('m1', cr=90000))                   # the main agent's context never counts
+        self.sub('agent-e', 'ron-eyes', reply('e1', cr=80000))          # nor another helper's
+        self.sub('agent-p1', 'ron-player', reply('p1', inp=5, cw=1000, cr=30000))
+        self.m.poll()
+        self.assertEqual(self.m.player().context, 31005)
+        self.assertIsNone(self.m.handover_due(limit=50000, again=10000))
+        self.sub('agent-p1', 'ron-player', reply('p2', inp=5, cw=1000, cr=50000))
+        self.m.poll()
+        self.assertEqual(self.m.handover_due(limit=50000, again=10000), 51005)
+        self.assertIsNone(self.m.handover_due(limit=50000, again=10000))          # asked once
+        self.sub('agent-p1', 'ron-player', reply('p3', cr=58000))
+        self.m.poll()
+        self.assertIsNone(self.m.handover_due(limit=50000, again=10000))          # grown less than 10k
+        self.sub('agent-p1', 'ron-player', reply('p4', cr=61000))
+        self.m.poll()
+        self.assertEqual(self.m.handover_due(limit=50000, again=10000), 61110)    # asked again
+
+    def test_the_fresh_player_is_the_one_measured(self):
+        self.m.set(str(self.main))
+        self.sub('agent-p1', 'ron-player', reply('p1', cr=70000))
+        self.m.poll()
+        self.assertEqual(self.m.handover_due(limit=50000), 70110)
+        self.sub('agent-p2', 'ron-player', reply('q1', cr=25000))      # the new player replied last
+        self.m.poll()
+        self.assertEqual(self.m.player().path.stem, 'agent-p2')
+        self.assertIsNone(self.m.handover_due(limit=50000))
+        self.sub('agent-p3', None, reply('r1', cr=99000))              # no meta file (yet): not a player
+        self.m.poll()
+        self.assertEqual(self.m.player().path.stem, 'agent-p2')
+
 
 if __name__ == '__main__':
     unittest.main()
