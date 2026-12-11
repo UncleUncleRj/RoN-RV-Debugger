@@ -21,7 +21,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 C2 = ('RVDBG_APP', 'RVDBG_STATE', 'RON_DIR', 'RVDBG_HTTP_PORT', 'RVDBG_HTTP_SECRET', 'RVDBG_AUTO_PLAY',
-      'RVDBG_TAKE_OVER', 'RVDBG_ATLAS', 'RVDBG_USER_SHOTS', 'RVDBG_VERSION', 'TEMP', 'TMP')
+      'RVDBG_TAKE_OVER', 'RVDBG_ATLAS', 'RVDBG_USER_SHOTS', 'RVDBG_VERSION', 'RVDBG_PROGRAM_STARTED',
+      'TEMP', 'TMP')
 
 STATE = os.environ['RVDBG_STATE']
 SECRET = os.environ.get('RVDBG_HTTP_SECRET', '')

@@ -323,6 +323,9 @@ goes back to the old viewer's Talk to Agent and feed.
   pass the session's transcript to the engine (`agentuse.py`), which reads each reply's usage as the file grows
   and sends the sum with every status. It counts every reply's tokens, cache reads included, so it is the
   session's whole use, not its price. Hidden until the session's first reply; /clear starts a new count.
+  It counts from the program's start (owner, 2026-12-11: "I need it to display the run - the session from
+  starting the program"): replies written before the program opened are left out, so a resumed session or one
+  outside the program that drives the engine shows only this run's use; Restart engine keeps the start.
 - **The status row says which game and what kind** (owner, 2026-12-01).
   - The kind of game: a chip for where it is played (Single player, Multiplayer, Online multiplayer)
     and the match: Quick Battle, Conquer the World (or its campaign map), a scenario, a tutorial, with

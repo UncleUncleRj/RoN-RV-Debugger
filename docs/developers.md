@@ -339,7 +339,9 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
 - **The agent session's model and tokens** (`agentuse.py`, app mode): the session's hooks (`SessionStart`,
   `Notification`) run `agent-event --stdin`, which passes the hook's `transcript_path` and `session_id`; the
   engine keeps them in `<state>\agent-session.json` and a thread reads the transcript and its
-  `subagents\*.jsonl` every 1.5 s (each reply once, by `message.id`; `<synthetic>` lines left out). The viewer's
+  `subagents\*.jsonl` every 1.5 s (each reply once, by `message.id`; `<synthetic>` lines left out; replies whose
+  `timestamp` is before the program's start left out: the host passes it as `RVDBG_PROGRAM_STARTED`, Unix
+  seconds, the same for every engine start, else the engine's own start). The viewer's
   status carries `agent_usage`; `agent.js` `setUsage` shows it in the panel's head. The hook prints nothing and
   exits 0 even with the engine down: `SessionStart` adds what it prints to the agent's context.
 - **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends

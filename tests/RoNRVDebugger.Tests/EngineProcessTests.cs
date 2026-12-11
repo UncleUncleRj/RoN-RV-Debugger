@@ -45,6 +45,9 @@ public sealed class EngineProcessTests
         Assert.Equal("online", Var("RVDBG_ATLAS"));
         Assert.Equal(ctx.ShotsDir, Var("RVDBG_USER_SHOTS"));
         Assert.Equal(SourceTree.ProjectVersion(), Var("RVDBG_VERSION"));
+        long started = long.Parse(Var("RVDBG_PROGRAM_STARTED"), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(started, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 86400, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        Assert.Equal(info.ProgramStarted, started);
         Assert.Equal(Path.Combine(ctx.StateDir, "tmp"), Var("TEMP"));
         Assert.Equal(Path.Combine(ctx.StateDir, "tmp"), Var("TMP"));
         Assert.True(Directory.Exists(Path.Combine(ctx.StateDir, "tmp")));
