@@ -432,6 +432,7 @@ function mk(v) {
     v: v, add(n) { return mk(v + n); }, isNull() { return v === 0; }, toString() { return '0x' + v.toString(16); },
     equals(o) { return o.v === v; },
     readPointer() { return mk(need(v)); }, readU8() { return need(v) & 0xFF; }, readS16() { return need(v); },
+    readU16() { return need(v) & 0xFFFF; },
     readS32() { return need(v); }, readU32() { return need(v) >>> 0; }, toInt32() { return v | 0; },
   };
 }
@@ -472,6 +473,7 @@ function obj(p, who, id, type, tx, ty, vt) {
   mem[p] = vt; mem[p + 8] = 1; mem[p + 9] = who; mem[p + 0xA] = id;
   mem[p + 0x10] = ((tx * 192) ^ 0x63637) >>> 0; mem[p + 0x14] = ((ty * 192) ^ 0x63637) >>> 0;
   mem[p + 0x18] = 0x900000 + type; mem[0x900000 + type + 4] = type; mem[p + 0xDC] = 0;
+  mem[p + 0x82] = 0xFFFF;                        // UnitData::inside_up -1: on the map
 }
 mem[0x50000 + 0x48] = 0x607A60;                  // unit vtable
 mem[0x60000 + 0x48] = 0x62E1A0; mem[0x60000 + 0x17C] = 0x62E130;   // building vtable
@@ -479,6 +481,9 @@ obj(0x4000, 0, 12, 0x5A, 30, 21, 0x50000);       // yours: Hoplite #12
 obj(0x4100, 0, 45, 0x32, 10, 11, 0x50000);       // yours: Citizen #45, idle (no order)
 obj(0x4200, 0, 46, 0x32, 10, 12, 0x50000);       // yours: Citizen #46, busy
 mem[0x4200 + 0xDC] = 0x7777;
+obj(0x4300, 0, 43, 0x34, 10, 13, 0x50000);       // yours: Scholar #43, no order: never idle (not a Citizen)
+obj(0x4400, 0, 44, 0x32, 10, 14, 0x50000);       // yours: Citizen #44, no order, inside building #2005: not idle
+mem[0x4400 + 0x82] = 2005;
 obj(0x5000, 1, 5, 0x5A, 40, 40, 0x50000);        // player 2's Hoplite #5: seen
 obj(0x6000, 1, 6, 0x5A, 80, 80, 0x50000);        // player 2's Hoplite #6: not seen
 obj(0x8000, 1, 2001, 0x1AA, 41, 41, 0x60000);    // player 2's Barracks: in sight now
@@ -495,7 +500,8 @@ const cfg = {me: 0, keep_all: true, ring: 8, hit_frames: 75, hit_recheck_frames:
              spot_frames: 900, poll_frames: 15, slice: 1000,
              objects_ref: 0xC0618C, building_first: 2000, leaders_va: 0xE3A390, leader_bytes: 0x6EEC,
              ally_mask: 0x6929, leader_block: 0x6EB8, treasury_key: 0x8221, cap_key: 0x8932, cap_off: 0x4C,
-             low: 100, rearm: 150, citizen_first: 0x32, citizen_last: 0x35, idle_off: 0xDC,
+             low: 100, rearm: 150, citizen_first: 0x32, citizen_last: 0x33, idle_off: 0xDC,
+             on_map_off: 0x82,
              age_first: 544, age_last: 550, seen_fns: [0x607A60, 0x62E1A0], now_fns: [0x62E130],
              fns: {take_damage: 0x652020, die: 0x647080, train: 0x62F9B0, activate: 0x623E20, gain_tech: 0x6DCB60,
                    capture_city: 0x733380, unit_swap: 0x6118D0, build_swap: 0xBAD}};

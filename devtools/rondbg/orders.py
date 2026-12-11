@@ -35,6 +35,9 @@ UNIT_MARK_VA = 0x00C0ACCC           # objects+0x15C: ObjectsData::unit_mark[lead
 TYPES_REF = 0x00E85DDC              # types+0x14: Type * list by type index
 LEADERS_VA, LEADER_BYTES = 0x00E3A390, 0x6EEC
 FN = {'researching': 0x006DB510,    # LeaderData::researching(TypeIndex, int, int, int): (t, -1, 0, 0) as the interface
+                                   # (only the queues: a tech already researched is not 'researching')
+      'has_tech': 0x006E0C80,      # LeaderData::has_tech(TypeIndex): for a tech, bit t of the leader's +0x6C18 set;
+                                   # BuildData::can_make refuses a tech the leader has (queue_fail 1)
       'type_avail': 0x006E33A0,     # LeaderData::type_avail(TypeIndex, int): (t, 1); 4 = available
       'can_queue': 0x0062DA00,      # BuildData::can_queue(TypeIndex)
       'num_gatherers': 0x00630450}  # BuildData::num_gatherers(int, int): (0, 0) against BuildData::gather_max +0x80
@@ -171,7 +174,8 @@ EXPLORE_TO, FLEE_TO, ATTACK = 3, 4, 10      # OrderIndex
 FORMS = ('line', 'refused', 'envelop', 'echelon-right', 'echelon-left')     # FormIndex 0..4 (rise.pdb)
 FORM_STEPS = {'next': -1, 'previous': -3}   # FORM_NEXT, FORM_BACK
 FORM_SAME = -2
-CITIZENS = (0x32, 0x33)             # the Citizen type line: about face and advance leave gathering Citizens behind
+CITIZENS = (0x32, 0x33)             # the Citizen type line: about face and advance leave gathering Citizens behind;
+                                   # build sends only these (Group::action_swarm_around)
 ABOUT_DIST, ADVANCE_DIST = -192, 0x480      # Options::exec case 0x17 / 0x18: one tile back, six tiles ahead
 ROTATE_STEP = 15                    # LEFT / RIGHT without modifier keys: 15 degrees (Options::exec 0x0071A9CD..)
 
@@ -186,7 +190,8 @@ REFUSED = {
     'no_valid': 'none of these can take the order now (dead, not yours, or not the leader of its squad)',
     'pay': 'too few resources for {t}',
     'avail': '{t} is not available to you (prerequisites, age or nation)',
-    'researching': '{t} is already researched or being researched',
+    'researched': '{t} is already researched',
+    'researching': '{t} is being researched (it is in a queue of yours)',
     'can_queue': 'none of these buildings can queue {t} now (wrong building, queue full, or too few resources)',
     'full': 'building {o} is full: no room for more gatherers',
     'city_limit': '{t}: you are at your city limit (LeaderData::at_city_limit), as the interface checks: Civic '
@@ -217,7 +222,7 @@ REFUSED = {
 
 
 # why a building cannot queue a type now (the read `can`), in the words the order refusals use
-WHY = {'avail': 'not available to you yet', 'researching': 'already researched or being researched',
+WHY = {'avail': 'not available to you yet', 'researched': 'already researched', 'researching': 'being researched',
        'pay': 'too few resources', 'full': "the building's queue is full", 'here': 'not available here now',
        'other': 'cannot be queued now', 'building': 'the building is still being built'}
 
@@ -226,6 +231,8 @@ def queue_why(it):
     """One 'can' job item -> None (can be queued now) or the reason, checked in the order refusals check."""
     if it.get('active') is False:      # a construction site: can_make says no first, whatever else holds
         return WHY['building']
+    if it.get('researched'):
+        return WHY['researched']
     if it.get('avail') != 4:
         return WHY['avail']
     if it.get('researching'):
@@ -458,6 +465,7 @@ def plan(verb, me, args, world):
     ids, missing = _own_objects(v, spec['acts'], me, args, world)
     target = tile = t = obj = None
     checks = []
+    notes = []
     if v == 'move':
         tile = _tile(v, args, world)
         values = list(world_xy(*tile)) + [q, 0, 0, MOVE_TO, -1, -1, 0]
@@ -502,6 +510,16 @@ def plan(verb, me, args, world):
         values = [target[1], q]
         checks = [{'check': 'full', 'target': target[1]}]
     elif v == 'build':
+        # Group::action_swarm_around (action 6, build): units of types other than 0x32 / 0x33 are split off and
+        # only moved to the site (a GroupMoveOrder); the game gives the build order to Citizens
+        builders = [i for i in ids if (world.object(me, i) or {}).get('type_index') in CITIZENS]
+        if not builders:
+            raise ValueError('build: none of %s can build: only Citizens build (the game would only move the '
+                             'others to the site)' % ' '.join(str(i) for i in ids[:12]))
+        if len(builders) < len(ids):
+            notes.append('not Citizens, left out (they cannot build): %s' % ' '.join(
+                str(i) for i in ids if i not in builders))
+            ids = builders
         t = _type(v, args, world, 'building')
         tile = _tile(v, args, world)
         code, why = world.blocked(t, *tile)
@@ -521,8 +539,8 @@ def plan(verb, me, args, world):
     elif v == 'research':
         t = _type(v, args, world, 'tech')
         values = [t, 1]
-        checks = [{'check': 'avail', 'type': t}, {'check': 'researching', 'type': t}, {'check': 'pay', 'type': t},
-                  {'check': 'can_queue', 'type': t}]
+        checks = [{'check': 'researched', 'type': t}, {'check': 'avail', 'type': t},
+                  {'check': 'researching', 'type': t}, {'check': 'pay', 'type': t}, {'check': 'can_queue', 'type': t}]
     elif v == 'unqueue':
         if len(ids) != 1:
             raise ValueError('unqueue: name one building')
@@ -536,7 +554,10 @@ def plan(verb, me, args, world):
         values = list(world_xy(*tile)) + [0, 1 if args.get('queue') else 0]
     elif v == 'eject':
         values = [0, -1, -1, -1]
-    return _jobs(v, spec, ids, values, checks, target, tile, t, obj, missing, group=v != 'unqueue')
+    jobs = _jobs(v, spec, ids, values, checks, target, tile, t, obj, missing, group=v != 'unqueue')
+    if notes:
+        jobs[0]['notes'] = notes + list(jobs[0].get('notes') or [])
+    return jobs
 
 
 def _jobs(v, spec, ids, values, checks, target=None, tile=None, t=None, obj=None, missing=(), group=True):

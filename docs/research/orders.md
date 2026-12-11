@@ -105,12 +105,16 @@ Field notes, each with its evidence:
   `type_avail == 4` branch); walls use the two ends. `Options::picked_spot` passes its own four Coord arguments
   (`0x007223F6..0x00722402`). Site legality: `BuildTypeData::blocked_site(Coord, Coord, int, int, int *)`
   `0x00636A50` (already in `devtools/rondbg/tiles.py`). `Group::action_build` refuses at execution when the city limit is
-  reached and puts feedback only on the local player's screen.
+  reached and puts feedback only on the local player's screen. Only Citizens build: `Group::action_swarm_around`
+  `0x0070FBE0` (action 6) splits off every unit of a type other than `0x32`/`0x33` (unless it holds units or can
+  cast a spell there) and only moves it to the site (a `GroupMoveOrder`; run 2026-12-10-002, a Rifleman). Since
+  0.7.11 `order build` sends only Citizens and refuses when none is named.
 - **train / research**: same command; `t` is a unit type for training and a technology for research (one
   numbering, `TypeIndex`). The stock wrapper `GroupOut::issue_queue_up` (`0x00708C90`) checks, in order:
   replay; `t == -1`; `TypeData::can_pay_cost` (vtable `+0x84`, `this` = `[0x00E85DDC][t]`, args `(who, -1, -1, 1)`;
-  0 -> `LeaderOut::warn_resources`, refused); for a tech already researched or being researched
-  (`LeaderData::researching(TypeIndex,int,int,int)` `0x006DB510`) refused with feedback; then counts the group's
+  0 -> `LeaderOut::warn_resources`, refused); for a tech being researched
+  (`LeaderData::researching(TypeIndex,int,int,int)` `0x006DB510`, which scans only the player's building queues)
+  refused with feedback; then counts the group's
   buildings with `BuildData::can_queue(TypeIndex)` `0x0062DA00` and sends only if one can (plus a University
   scholar limit). Call those checks before `CommandManager::issue_queue_up` to refuse with a reason.
   `can_queue` leaves its reason in the global `BuildData::queue_fail` (`0x00CAB3A4`): 5 = cannot pay
@@ -118,7 +122,12 @@ Field notes, each with its evidence:
   2 = the queue is full (or, at a University, more than 7 Scholars inside and queued: kinds `0x34`/`0x35`). `BuildData::can_make`
   `0x0062DB10` first asks vtable `+0x4C` (`WallData::is_active` `0x00472350`: byte `+8` bit 4) and refuses a
   building still under construction, so a construction site reads as code 1. Since 0.7.10 a refusal names, per
-  building, "still being built" or the code's reason (`orders.queue_detail`).
+  building, "still being built" or the code's reason (`orders.queue_detail`). For a tech `can_make` also refuses
+  one the leader already has (`LeaderData::has_tech(TypeIndex)` `0x006E0C80`: bit `t` of the leader's `+0x6C18`),
+  again code 1; the interface never offers such a button, so the stock wrapper does not ask. Since 0.7.11 the
+  research job asks `has_tech` first (refusal `researched`), and the line names the Library line's next level from
+  the leader block's line counters, in the name the game shows in the player's age (`techlines.py`; run
+  2026-12-10-002: The Art of War came with an Industrial start and read "does not make").
   `LeaderData::type_avail(TypeIndex, int)` `0x006E33A0` answers 4 when the type is available (Atlas `ai.html`).
 - **unqueue**: `process_unqueue` acts only while the building is alive and its `uid` (`+0x30`) still matches;
   it does **not** check who sent it. `slot` is the queue position (negative -> 0); `Build::action_unqueue`

@@ -23,7 +23,7 @@ S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
 ME = 1
 NAMES = {0x32: 'Citizen', 0x40: 'Hoplite', 0x41: 'Slinger', 0x220: 'Classical Age', 0x230: 'Bronze Working',
-         0x231: 'Writing'}
+         0x231: 'Writing', 0x232: 'Pottery'}
 
 
 def b(oid, name, x, y, queued=0):
@@ -36,9 +36,9 @@ ENEMY_B = [b(2000, 'Small City', 70, 70)]
 COST = [50, 0, 0, 0, 0, 0]
 
 
-def item(t, avail=4, pay=True, cq=True, qf=0, researching=False, cost=COST):
+def item(t, avail=4, pay=True, cq=True, qf=0, researching=False, cost=COST, researched=False):
     return {'type': t, 'avail': avail, 'pay': pay, 'can_queue': cq, 'queue_fail': qf, 'researching': researching,
-            'cost': list(cost)}
+            'researched': researched, 'cost': list(cost)}
 
 
 JOB = {'buildings': [
@@ -47,7 +47,8 @@ JOB = {'buildings': [
     {'id': 2001, 'queued': 0, 'queue_max': 5, 'items': [
         item(0x40), item(0x41, avail=2, cq=False, qf=1), item(0x40, cq=False, qf=2)]},
     {'id': 2002, 'queued': 0, 'queue_max': 5, 'items': [
-        item(0x230, researching=True, cq=False, qf=1), item(0x231)]}]}
+        item(0x230, researching=True, cq=False, qf=1), item(0x231),
+        item(0x232, researched=True, cq=False, qf=1)]}]}
 
 
 class FakeRpc:
@@ -190,7 +191,8 @@ class CanTest(Case):
         self.assertIn('Hoplite: yes', text)
         self.assertIn('Slinger: no, not available to you yet', text)
         self.assertIn('no, the building\'s queue is full', text)
-        self.assertIn('Bronze Working: no, already researched or being researched', text)
+        self.assertIn('Bronze Working: no, being researched', text)
+        self.assertIn('Pottery: no, already researched', text)
         self.assertIn('Writing: yes', text)
         self.assertIn('queue 2/5', text)
         cz = rep['data']['buildings'][0]['items'][0]

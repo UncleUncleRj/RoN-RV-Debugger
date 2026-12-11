@@ -256,7 +256,8 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 | Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
 | Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
 | `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `PlayOps.op_sites` / `op_cities` | the `sites` job (`sitesQuery`, in the tile query section; `first_only` for cities) |
-| Idle, working, groups, income, wait | `PlayOps._idle_citizens`, `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (Orders section) |
+| Tech lines and names by age | `techlines.py` (`parse`, `cached`, `Techs.label` / `next_text` / `bases`: `Data\techrules.xml` and `alternatenames.xml`, the plugins' folders first), `PlayOps.tech_label`, `tech_next`, `_tech_by_shown`, `_TypeNames.tech_label` in `daemon.py` | the `researched` check (`LeaderData::has_tech`) in `orderCheck` and `queueCheck` |
+| Idle, working, groups, income, wait | `PlayOps._idle_citizens` (`units.idle_flags`: on the map, no order), `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (Orders section) |
 | Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
 
 Rules that hold across them:

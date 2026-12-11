@@ -1759,7 +1759,7 @@ class PlayOps:
         return self._own_buildings(g, me)
 
     def _citizen_ids(self, g, me):
-        """Your Citizens' ids (types 0x32..0x35, the Citizen line)."""
+        """Your Citizens' ids (types 0x32, 0x33, the Citizen line; Scholars are not Citizens)."""
         import events
         return [u['id'] for u in self._units_of(g, me)
                 if events.CITIZEN_FIRST <= u.get('type_index', -1) <= events.CITIZEN_LAST]
@@ -2074,6 +2074,10 @@ class PlayOps:
                 part.append((i, names))
         if exact:
             return exact[0]
+        if kind == 'tech':
+            shown = self._tech_by_shown(g, s, lo, hi)
+            if shown is not None:
+                return shown
         if len(part) == 1:
             return part[0][0]
         if not part:
@@ -2170,6 +2174,8 @@ class PlayOps:
                       for r in self._order_reads(g, me, plain)}
         state0 = self._state_reads(world, jobs)
         tname = world.type_name(jobs[0]['type']) if jobs[0]['type'] is not None else None
+        if jobs[0]['verb'] == 'research' and jobs[0]['type'] is not None:
+            tname = self.tech_label(g, jobs[0]['type'], me - 1) or tname     # as the player sees it now
         lines, results = list(pre), []
         for job in jobs:
             lines += list(job.get('notes') or [])
@@ -2188,6 +2194,8 @@ class PlayOps:
                     obj = 'building %d' % job['target'][1]
                 why = orders.refusal(res.get('refused') or 'not_accepted', tname, obj,
                                      res)
+                if res.get('refused') == 'researched':
+                    why += self.tech_next(g, job['type'], me - 1)
                 if job.get('independent'):          # order use on several buildings: each on its own
                     lines.append('#%s: %s' % (' '.join(str(i) for i in job['ids'] or [job['object']]), why))
                     continue
@@ -2669,7 +2677,7 @@ class PlayOps:
                 'queue_codes': sorted(buttons.QUEUE_CODES), 'spell_code': buttons.SPELL,
                 'market_codes': sorted(buttons.BUY_CODES | buttons.SELL_CODES),
                 'craft_first': buttons.CRAFT_FIRST, 'craft_last': buttons.CRAFT_LAST, 'spelltypes_ref': buttons.SPELLTYPES_REF,
-                'fn': {k: orders.FN[k] for k in ('researching', 'type_avail', 'can_queue')} | {
+                'fn': {k: orders.FN[k] for k in ('researching', 'has_tech', 'type_avail', 'can_queue')} | {
                     'spellcaster': buttons.GET_SPELLCASTER, 'valid_spellcaster': buttons.GET_VALID_SPELLCASTER,
                     'market_prices': buttons.CALC_MARKET_PRICES}}
         return g.job('options', args, 15000)
@@ -3230,6 +3238,83 @@ class PlayOps:
             name = None
         cache[1][key] = name
         return name
+
+    def _techs(self, g):
+        """techlines.Techs of the running game: its Data\\techrules.xml and alternatenames.xml, the loaded plugins'
+        folders first. None when they cannot be read."""
+        import mods
+        import techlines
+        from pathlib import Path
+        from common import GAME
+        try:
+            stems = [Path(p['file']).stem for p in mods.describe(GAME, g.mod_paths()).get('plugins') or ()]
+        except Exception:
+            stems = []
+        try:
+            return techlines.cached(GAME, stems)
+        except Exception:
+            return None
+
+    def _leader_techs(self, g, who):
+        """(age index 0..7, {line: levels researched}) of leader who (from 0), from its encoded block (as _players
+        reads them); (None, {}) when it cannot be read."""
+        try:
+            lead = LEADERS_VA + who * LEADER_BYTES - 0x400000 + g.base
+            blk = struct.unpack('<I', g.read(lead + LEADER_BLOCK, 4))[0]
+            raw = g.read(blk, 0xF8) if blk else None
+        except Exception:
+            return None, {}
+        if not raw:
+            return None, {}
+        age = struct.unpack_from('<I', raw, 0xDC)[0] ^ AGE_KEY
+        words = struct.unpack_from('<4I', raw, TECH_OFF)
+        techs = {TECH_LINES[i]: struct.unpack('<i', struct.pack('<I', words[i] ^ TECH_KEY))[0] for i in range(4)}
+        return (age if age <= 7 else None), techs
+
+    def _tech_base(self, g, t):
+        """A tech's name as techrules.xml has it (the internal name, else the shown one)."""
+        return self.type_name(g, t, shown=False) or self.type_name(g, t)
+
+    def _tech_by_shown(self, g, name, lo, hi):
+        """A tech's type index from a name the game shows for it in some age ('Thermodynamics' = Written Word in the
+        Industrial Age; alternatenames.xml), the player's current age first. None when no tech has that name."""
+        import techlines
+        techs = self._techs(g)
+        bases = techs.bases(name) if techs is not None else set()
+        if not bases:
+            return None
+        try:
+            age = self._leader_techs(g, self._seat(g)[1])[0]
+        except Exception:
+            age = None
+        now = sorted(b for b in bases if age is not None and techlines.key(techs.shown(b, age)) == techlines.key(name))
+        for b in now + sorted(bases - set(now)):
+            for i in range(lo, hi + 1):
+                if techlines.key(self._tech_base(g, i) or '') == b:
+                    return i
+        return None
+
+    def tech_label(self, g, t, who):
+        """A tech as leader who (from 0) sees it now: 'Thermodynamics (Science 1, Written Word)' (the game's name for
+        it in the player's age, alternatenames.xml); None when it cannot be named."""
+        base = self._tech_base(g, t)
+        techs = self._techs(g)
+        if not base or techs is None:
+            return base
+        return techs.label(base, self._leader_techs(g, who)[0])
+
+    def tech_next(self, g, t, who):
+        """The 'already researched' refusal's tail: the tech's line and level, and the line's next level (named as
+        the player sees it now). '' when the tech is on no Library line or nothing can be read."""
+        base = self._tech_base(g, t)
+        techs = self._techs(g)
+        if not base or techs is None:
+            return ''
+        at = techs.line_of(base)
+        if not at:
+            return ''
+        age, counts = self._leader_techs(g, who)
+        return techs.next_text(base, age, counts.get(at[1]) if at[1] else None)
 
     # -- what the interface shows -------------------------------------------------------------------
     def _ui(self, g):

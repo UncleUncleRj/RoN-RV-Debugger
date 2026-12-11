@@ -172,7 +172,8 @@ building one of each building in all of its cities. a key aspect to the game" (p
 
 ## Part C: idle Citizens and free slots (wishlists 3 and 6b)
 
-- `units --idle`: your idle Citizens only (the same test the idle event uses: no order, UnitData +0xDC),
+- `units --idle`: your idle Citizens only (the same test the idle event uses, the game's own: on the map,
+  UnitData::is_on_map, and no order, UnitData +0xDC; `army --idle` uses it too, so a garrisoned unit is not idle),
   with tiles and the nearest city.
 - Auto-assign is the City Center's own button: `order use <city> send idle Citizens to work` (or to
   farms / woodcutters / mines). No auto-assign of our own (anti-goal: nothing a player cannot do).

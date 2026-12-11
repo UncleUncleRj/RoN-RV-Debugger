@@ -36,7 +36,7 @@ TYPES = {('Citizen', 'unit'): 0x32, ('Hoplite', 'unit'): 0x40, ('Barracks', 'bui
 def obj(who, oid, kind=None, x=10, y=10, military=True, name='Hoplite'):
     kind = kind or ('building' if oid >= 2000 else 'unit')
     return {'who': who, 'id': oid, 'kind': kind, 'x': x, 'y': y, 'military': military and kind == 'unit',
-            'type': name}
+            'type': name, 'type_index': {'Citizen': 0x32}.get(name, 0x60)}
 
 
 class FakeWorld:
@@ -112,6 +112,7 @@ class VerbsTest(unittest.TestCase):
         self.assertEqual(S.name_at(orders.GROUP_VTABLE), "Group::`vftable'")
         self.assertEqual(S.name_at(orders.UNIT_MARK_VA), 'objects+0x15C')
         self.assertEqual(S.name_at(orders.FN['researching']), 'LeaderData::researching')
+        self.assertEqual(S.name_at(orders.FN['has_tech']), 'LeaderData::has_tech')
         self.assertEqual(S.name_at(orders.FN['type_avail']), 'LeaderData::type_avail')
         self.assertEqual(S.name_at(orders.FN['can_queue']), 'BuildData::can_queue')
         self.assertEqual(S.name_at(orders.FN['num_gatherers']), 'BuildData::num_gatherers')
@@ -264,6 +265,15 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((j['code'], j['len'], j['args']), (0x19, 0x19, [x, y, x, y, 0x1A0, 2]))
         self.assertEqual([c['check'] for c in j['checks']], ['avail', 'city', 'pay'])
 
+    def test_build_is_for_citizens(self):
+        # Group::action_swarm_around only moves units other than Citizens to the site: refused, or left out
+        with self.assertRaises(ValueError) as e:
+            orders.plan('build', ME, {'ids': '1', 'type': 'Farm', 'x': 10, 'y': 12}, world())
+        self.assertIn('only Citizens build', str(e.exception))
+        j = orders.plan('build', ME, {'ids': '1 3', 'type': 'Farm', 'x': 10, 'y': 12}, world())[0]
+        self.assertEqual(j['ids'], [3])
+        self.assertIn('not Citizens, left out (they cannot build): 1', j['notes'])
+
     def test_types_must_fit_the_verb(self):
         with self.assertRaises(ValueError):
             orders.plan('build', ME, {'ids': '3', 'type': 'Hoplite', 'x': 1, 'y': 1}, world())
@@ -282,7 +292,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([c['check'] for c in j['checks']], ['pay', 'can_queue'])
         j = orders.plan('research', ME, {'ids': '2000', 'type': 'Bronze Working'}, world())[0]
         self.assertEqual(j['args'], [0x230, 1])
-        self.assertEqual([c['check'] for c in j['checks']], ['avail', 'researching', 'pay', 'can_queue'])
+        self.assertEqual([c['check'] for c in j['checks']], ['researched', 'avail', 'researching', 'pay', 'can_queue'])
 
     def test_gather_checks_full_and_takes_a_tile(self):
         j = orders.plan('gather', ME, {'ids': '3', 'target': '2001'}, world())[0]
@@ -675,6 +685,7 @@ const fns = {
   0x610AB0: (self) => { calls.push(['captain', self.v]); return self.v === 0x5300 ? 1 : -1; },
   0x667570: (t, who, a, b, c) => { calls.push(['pay', t.v, who, a, b, c]); return t.v === 0x7900 ? 0 : 1; },
   0x6DB510: (l, t, a, b, c) => { calls.push(['researching', l.v, t, a, b, c]); return 0; },
+  0x6E0C80: (l, t) => { calls.push(['has_tech', l.v, t]); return t === 0x231 ? 1 : 0; },   // 0x231 researched
   0x6E33A0: (l, t, a) => { calls.push(['avail', l.v, t, a]); return 4; },
   0x62DA00: (b, t) => { calls.push(['can_queue', b.v, t]); return b.v === 0x6000 ? 1 : 0; },
   0x630450: (b, a, c) => { calls.push(['gatherers', b.v, a, c]); return 5; },
@@ -711,6 +722,7 @@ mem[0x6100 + 0x80] = 5;               // building 2001: room for 5 gatherers
 for (let i = 0; i < 0x200; i++) mem[0x50000 + i] = 0;
 put32(0x50000 + 0xE4, 0x610AB0); put32(0x50000 + 0x3C, 0x41C000);
 put32(0xE85DDC, 0x7000); put32(0x7000 + 4 * 0x40, 0x7800); put32(0x7000 + 4 * 0x41, 0x7900);
+put32(0x7000 + 4 * 0x230, 0x7800); put32(0x7000 + 4 * 0x231, 0x7800);      // two techs
 for (let i = 0; i < 0x100; i++) mem[0x71000 + i] = 0;
 put32(0x7800, 0x71000); put32(0x7900, 0x71000); put32(0x71000 + 0x84, 0x667570);
 put32(0x71000 + 0x78, 0x664090);
@@ -728,8 +740,8 @@ const A = {who: 0, objects_va: 0xC0AB84, unit_mark_va: 0xC0ACCC, building_first:
            command_manager: 0xE8FF60, check_accept: 0x940A70, group_vtable: 0xB47C34, group_bytes: 0x9D4,
            captain_fns: [0x610AB0], pay_fns: [0x667570], self_fns: [0x41C000], cost_fns: [0x664090],
            city_fns: [0x472BC0], city_exempt: 0x213, stock_off: 0x6EB8, stock_key: 0x8221,
-           fn: {researching: 0x6DB510, type_avail: 0x6E33A0, can_queue: 0x62DA00, num_gatherers: 0x630450,
-                at_city_limit: 0x6E0D30}};
+           fn: {researching: 0x6DB510, has_tech: 0x6E0C80, type_avail: 0x6E33A0, can_queue: 0x62DA00,
+                num_gatherers: 0x630450, at_city_limit: 0x6E0D30}};
 const out = {};
 out.move = orderRun(Object.assign({}, A, {kind: 'unit', group: true, ids: [1, 2, 4, 6, 12, 2], fn_va: 0x941720,
   args: [2016, 2400, 2, 0, 0, 1, -1, -1, 0], len: 0x16, budget: 40, checks: []}));
@@ -752,6 +764,17 @@ out.trainCalls = calls.splice(0);
 out.poor = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0,
   args: [0x41, 1], len: 9, budget: 20, checks: [{check: 'pay', type: 0x41}]}));
 out.poorCalls = calls.splice(0);
+// research: a tech the leader has is refused before anything else is asked (can_make would say queue_fail 1)
+const researchChecks = (t) => [{check: 'researched', type: t}, {check: 'avail', type: t},
+  {check: 'researching', type: t}, {check: 'pay', type: t}, {check: 'can_queue', type: t}];
+out.researched = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0,
+  args: [0x231, 1], len: 9, budget: 20, checks: researchChecks(0x231)}));
+out.researchedCalls = calls.splice(0);
+size = 0; put16(0xE8FF98, 0);
+out.research = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0,
+  args: [0x230, 1], len: 9, budget: 20, checks: researchChecks(0x230)}));
+out.researchCalls = calls.splice(0);
+size = 0; put16(0xE8FF98, 0);
 const cityJob = {kind: 'building', group: true, ids: [2000], fn_va: 0x941BE0, args: [0x42, 1], len: 9, budget: 20,
   checks: [{check: 'city', type: 0x42}]};
 out.city = orderRun(Object.assign({}, A, cityJob));
@@ -870,6 +893,16 @@ class AgentOrderTest(unittest.TestCase):
         self.assertTrue(r['cityExempt']['accepted'], r['cityExempt'])
         self.assertTrue(r['cityRoom']['accepted'], r['cityRoom'])
         self.assertTrue(r['notCity']['accepted'], r['notCity'])
+        self.assertEqual(r['researched']['refused'], 'researched')
+        self.assertIn(['has_tech', 0xE3A390, 0x231], r['researchedCalls'])
+        self.assertNotIn('avail', [c[0] for c in r['researchedCalls']])
+        self.assertTrue(r['research']['accepted'], r['research'])
+        asked = [c[0] for c in r['researchCalls'] if c[0] in ('has_tech', 'avail', 'researching')]
+        self.assertEqual(asked, ['has_tech', 'avail', 'researching'])
+        self.assertEqual(orders.refusal('researched', 'General Staff (Military 1, The Art of War)'),
+                         'refused: General Staff (Military 1, The Art of War) is already researched')
+        self.assertEqual(orders.queue_why({'researched': True, 'avail': 4}), 'already researched')
+        self.assertEqual(orders.queue_why({'researching': True, 'avail': 4}), 'being researched')
         self.assertEqual(r['cannot']['refused'], 'can_queue')
         # each building's reason: unknown without the is_active slot and queue_fail (the generic line stays)
         self.assertEqual(r['cannot']['buildings'], [{'building': True, 'active': None, 'fail': None}])
