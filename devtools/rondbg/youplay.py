@@ -324,10 +324,13 @@ class Recorder:
                  free_bytes: Callable[[Path], int] | None = None, book: incident.Book | None = None,
                  plugin_line: Callable[[str, str, int | None], None] | None = None, rules: dict | None = None,
                  automation: bool = False, wonder: Callable[[str], bool] | None = None,
-                 on_after: Callable[[dict], None] | None = None):
+                 on_after: Callable[[dict], None] | None = None, after_tick: Callable[[], None] | None = None):
         if player not in ('agent', 'you'):
             raise ValueError("player must be 'agent' or 'you'")
         self.player = player                # who plays the session's game
+        # once a second, after the plugin logs were read, outside the lock: the daemon may read the game there
+        # (RON Revived's new ally requests go out with their facts, the mod's request panel is watched)
+        self.after_tick = after_tick
         self.run = Path(run)
         self.clock, self.shots, self.say = clock, shots, say
         self.decoder, self.type_name = decoder, type_name
@@ -754,6 +757,11 @@ class Recorder:
                              ring_only=True)
         self._check_revived()
         self._check_guesses()
+        if self.after_tick is not None:
+            try:
+                self.after_tick()
+            except Exception:           # the daemon's trouble never stops the tick
+                pass
         if self._after_pending and self.clock() >= self._after_pending['due']:
             self._after_report()
 

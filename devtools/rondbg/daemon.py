@@ -23,6 +23,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import agentuse  # noqa: E402  app mode: the agent session's model and tokens
 import appmode  # noqa: E402  app mode
 import winproc  # noqa: E402
 from battle import TEAM_KEY, agent_options, agent_text, team_pins  # noqa: E402
@@ -161,6 +162,12 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self.last_after = None      # the last match's after-battle report (aftermatch.py), for /api/aftermatch
         self._after_read_t = 0.0
         self.ally_asks = None       # RON Revived's ally requests (allyask.Book), the session's: made with its Recorder
+        # new requests from the log's tail (under the Recorder's lock: no game reads there), posted with their facts by
+        # _ally_tick; the mod's request panel on screen (allypanel.Watch), read there too
+        self._ally_pending = []
+        self._ally_lock = threading.Lock()
+        self._ally_watch = None
+        self._ally_unknown = None   # [since, told]: the panel up with no request read from the log
         self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
                                     # before the Recorder exists opens its incident there, and the Recorder takes it
         # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
@@ -182,6 +189,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
+        # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window
+        self.agent_use = agentuse.Meter(appmode.STATE / 'agent-session.json')
 
     def _recover_settings(self):     # app mode
         """A program killed, or an engine that crashed, while a game ran leaves the restore marker, and the game
@@ -1419,16 +1428,110 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         me = roster.get('me')
         ev = book.feed(line, frame if isinstance(frame, int) and frame >= 0 else None,
                        me + 1 if isinstance(me, int) else None)
-        if ev is None:
-            return
-        text = book.ask_text(ev['ask'], self._ally_names()) if ev.get('ask') else ev.get('text')
-        if not text or self.player == 'you':
+        if ev is None or self.player == 'you':
             return
         frame = frame if isinstance(frame, int) and frame >= 0 else None
+        if ev.get('ask'):
+            # a new request: _ally_tick posts it, right after this tail, with the facts it reads from the game
+            with self._ally_lock:
+                self._ally_pending.append((ev, frame))
+            return
+        if ev.get('text'):
+            self._ally_post(ev, ev['text'], frame)
+
+    def _ally_post(self, ev, text, frame):
         m = self.inbox.post(text, kind='ally', frame=frame)
         self.actions.record('game', 'ally_request', {'text': text, 'id': m['id'],
                                                      **{k: v for k, v in ev.items() if k not in ('text', 'ask')}},
                             {}, 0, frame)
+
+    def _ally_tick(self):
+        """Once a second from the Recorder's tick, outside its lock (game reads are allowed): the new ally requests go
+        to the agent with the facts to weigh them by, and RON Revived's request panel is watched (allypanel.py)."""
+        book, g = self.ally_asks, self.game
+        with self._ally_lock:
+            pending, self._ally_pending = self._ally_pending, []
+        if book is None:
+            return
+        for ev, frame in pending:
+            try:
+                facts = self._ally_facts(g, ev['ask'])
+            except Exception:
+                facts = None
+            self._ally_post(ev, book.ask_text(ev['ask'], self._ally_names(), facts), frame)
+        try:
+            self._ally_panel_tick(g, book)
+        except Exception as e:
+            _log('ally panel: not read: %s: %s' % (type(e).__name__, e))
+
+    def _ally_facts(self, g, q):
+        """What the agent weighs a request by (allyask.Book.ask_text): your stock and income of the resource asked,
+        your army, the ally's and your score and military, the name of what the ally saves for. Memory reads; with
+        Matrix Vision off only what the game shows every player."""
+        if g is None or not g.alive():
+            return None
+        shared = bool(getattr(self, 'online', False)) or getattr(self, 'sight', 'engine') != 'engine'
+        rows = self.players(g, shared=shared, calls=False) or []
+        you = next((r for r in rows if r.get('you')), None)
+        ally = next((r for r in rows if r.get('player') == q['from']), None)
+        facts = {}
+        if you:
+            facts['you'] = {'score': you.get('score'), 'military': you.get('military')}
+            facts['army'] = you.get('military')
+            if q['kind'] == 'resources':
+                facts['stock'] = (you.get('treasury') or {}).get(q['res'])
+                facts['per_min'] = (you.get('per_min') or {}).get(q['res'])
+        if ally:
+            facts['ally'] = {'score': ally.get('score'), 'military': ally.get('military')}
+        if q.get('wants') is not None:
+            name = self.type_name(g, q['wants'])
+            if name and name != '?':
+                facts['want'] = name
+        return facts
+
+    def _ally_panel_tick(self, g, book):
+        """RON Revived's request panel: its showing and hiding go to the action log and the timeline; up with no
+        request read from the log (a line lost) for a few seconds, the agent is told what is on screen."""
+        import allypanel
+        if g is None or not g.alive() or not g.rpc or (hasattr(g, 'link_dead') and g.link_dead()):
+            return
+        if self._ally_watch is None:
+            self._ally_watch = allypanel.Watch(clock=time.time)
+        change = self._ally_watch.tick(g)
+        st = self._ally_watch.state
+        rec = self.recorder
+        frame = getattr(rec, 'frame', None) if rec is not None else None
+        a = book.on_panel(frame if isinstance(frame, int) else None)
+        if change:
+            args = {'shown': change == 'shown', 'player': a}
+            if change == 'shown' and st:
+                args.update(accept=list(st['accept']), decline=list(st['decline']))
+            self.actions.record('game', 'ally_panel', args, {}, 0, frame)
+            if rec is not None:
+                rec.note("RON Revived's ally request panel %s%s" % (
+                    'up' if change == 'shown' else 'closed', ' (player %d\'s request)' % a if a else ''))
+        shown = bool(st and st['shown'])
+        if not shown or a is not None:
+            self._ally_unknown = None
+            return
+        if self._ally_unknown is None:
+            self._ally_unknown = [time.time(), False]
+        elif not self._ally_unknown[1] and time.time() - self._ally_unknown[0] >= 2.5 and self.player != 'you':
+            self._ally_unknown[1] = True
+            text = ("ALLY REQUEST: RON Revived's request panel is on screen, but its log line was not read, so the "
+                    "engine cannot tell who asks or what: look at the middle of the screen, weigh it, and answer it "
+                    "by hand with your reason: click Accept at (%d, %d) or Decline at (%d, %d)." % (
+                        tuple(st['accept']) + tuple(st['decline'])))
+            self._ally_post({'what': 'panel'}, text, frame if isinstance(frame, int) else None)
+
+    def ally_panel(self, frame=None):
+        """The panel on screen for state and modal lines: {'player', 'accept', 'decline'}, or None (no game read: the
+        last tick's)."""
+        w = self._ally_watch
+        st = w.state if w is not None else None
+        if not st or not st['shown'] or self.ally_asks is None:
+            return None
+        return {'player': self.ally_asks.on_panel(frame), 'accept': st['accept'], 'decline': st['decline']}
 
     def _ally_names(self):
         """Player number (from 1) -> name, from the roster the last players read kept (no game call)."""
@@ -1440,7 +1543,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         book = self.ally_asks
         if book is None or self.player == 'you':
             return []
-        return book.lines(frame, self._ally_names())
+        return book.lines(frame, self._ally_names(), self.ally_panel(frame))
 
     def _chat_name(self, who):
         """A player's name from the roster kept by the last players read (no game call), else None."""
@@ -1725,13 +1828,16 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         self._record('say', {'id': m['id'], 'text': m['text'], 'kind': kind}, {}, time.time(), frame)
         return {'id': m['id'], 'lines': ['message %d kept for the agent' % m['id']]}
 
-    def op_agent_event(self, kind, message=''):     # app mode
+    def op_agent_event(self, kind, message='', transcript=None, session=None):     # app mode
         """What Claude Code is doing, from its hooks (rvdbg agent-event): the window opens the agent's pane when
         the agent waits for the person. It only goes to the window's event stream, and a hook is not the agent,
-        so the user's messages stay unread for the agent."""
+        so the user's messages stay unread for the agent. transcript/session (every hook has them): the session
+        whose model and tokens the window shows (agentuse.py)."""
         kind = str(kind or '').strip()[:64]
         if not kind:
             raise ValueError('agent-event needs a kind')
+        if transcript:
+            self.agent_use.set(transcript, session)
         self.hub.publish({'type': 'agent', 'kind': kind, 'message': str(message or '')[:2000],
                           't': round(time.time(), 3)})
         return {}
@@ -2098,7 +2204,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
                                    recording=bool(self.recording), background=True, player=self.player,
                                    on_severe=self._on_severe, post_line=self._post_line, match_text=self.match_text,
                                    installed_text=self.installed_text, game_log=USER_DIR / 'Logs' / 'gamelog.txt',
-                                   book=book, plugin_line=self._plugin_line, **self._after_args(g))
+                                   book=book, plugin_line=self._plugin_line, after_tick=self._ally_tick,
+                                   **self._after_args(g))
             self._line_gate = youplay.LineGate(time.time)     # the session's own throttle
             rec.start(setup_text)
         except Exception as e:
@@ -3336,6 +3443,9 @@ def serve():
         return
     appmode.use_state_tmp()     # app mode: Frida's temporary files in <state>\tmp, old ones deleted
     d = Daemon()
+    if appmode.APP:     # app mode: the agent session the last hook named, read as it grows
+        d.agent_use.load()
+        d.agent_use.start()
     try:
         import viewer
         d.viewer = viewer.from_env(d).start()     # app mode: RVDBG_HTTP_PORT, and the host's secret

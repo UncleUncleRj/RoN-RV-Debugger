@@ -316,6 +316,13 @@ goes back to the old viewer's Talk to Agent and feed.
   (exec form, no shell), so it works whether Claude Code runs hooks in Git Bash or in PowerShell. In
   theater mode and full screen, an agent chip shows the state, and a wait for the person brings up a
   banner that opens Claude Code.
+- **The panel's head shows the session's model and tokens** (owner, 2026-12-11: "which model is being used and
+  how many tokens have been spent in real time ... that session"), such as "Opus 5.5 3.19M tokens", beside
+  Restart and Stop, also while the panel is collapsed; its tooltip splits input, output, cache reads, cache
+  writes and the helper agents. A `SessionStart` hook (the same command as `Notification`) and every later hook
+  pass the session's transcript to the engine (`agentuse.py`), which reads each reply's usage as the file grows
+  and sends the sum with every status. It counts every reply's tokens, cache reads included, so it is the
+  session's whole use, not its price. Hidden until the session's first reply; /clear starts a new count.
 - **The status row says which game and what kind** (owner, 2026-12-01).
   - The kind of game: a chip for where it is played (Single player, Multiplayer, Online multiplayer)
     and the match: Quick Battle, Conquer the World (or its campaign map), a scenario, a tutorial, with

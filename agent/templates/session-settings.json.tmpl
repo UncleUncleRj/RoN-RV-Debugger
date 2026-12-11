@@ -17,6 +17,17 @@
     "disableAutoMode": "disable"
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PYTHON}}",
+            "args": ["-P", "-E", "{{ENGINE}}\\rondbg.py", "agent-event", "--stdin"]
+          }
+        ]
+      }
+    ],
     "Notification": [
       {
         "hooks": [

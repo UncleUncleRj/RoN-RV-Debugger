@@ -34,20 +34,60 @@ debugger's "player N" is that number + 1.
 
 - The session's Recorder (`youplay.py`) already tails the plugin logs once a second, whoever plays. It hands
   each new line to `Daemon._plugin_line`, which passes `ron_camera.log`'s `ally request:` lines to an
-  `allyask.Book` (`devtools/rondbg/allyask.py`, pure: no game reads).
-- A new request to you becomes an inbox message of kind `ally` ("ALLY REQUEST from player N (name): ... Answer
-  within S s: diplomacy help N, or refuse N ... If you help, march there: army move X Y"). The book's other
-  lines (closed, the ally army marches, the ally attacks) go to the inbox too. Each message is also recorded
-  in the action feed (`ally_request`). While the person plays (You play), none of this reaches the agent.
+  `allyask.Book` (`devtools/rondbg/allyask.py`, pure: no game reads). The tail runs under the Recorder's lock,
+  where no game call may be made, so a new request is queued there and posted by `Daemon._ally_tick` (the
+  Recorder's `after_tick`, right after the tail, outside the lock).
+- A new request to you becomes an inbox message of kind `ally`, with the facts to weigh it by (0.7.21,
+  `Daemon._ally_facts`, memory reads; with Matrix Vision off only what every player sees): what the ally saves for
+  (the mod's line names the type and its price since it logs `wants type 0x.., has H of C`), your stock and income of
+  the resource asked and what you keep after giving, your fighting units, both scores and military. Then: "Weigh
+  it, then answer within S s with your reason: diplomacy help N --why "...", or diplomacy refuse N --why "..."".
+  The book's other lines (closed, the ally army marches, the ally attacks) go to the inbox too. Each message is
+  also recorded in the action feed (`ally_request`). While the person plays (You play), none of this reaches the
+  agent.
 - `state`, `diplomacy` and `modal` (when no game window is open) list what is still open: "ally request open
-  (RON Revived panel): ..." and "ally army waits for yours at tile (x, y): ...".
-- `diplomacy help P` / `diplomacy refuse P` answer player P's oldest open request: the taunt for an attack or a
-  defence, the tribute for resources. After an accepted attack the reply ends with the order to give next:
-  "now march: army move X Y".
-- The time limits come from the game folder's `ron_camera.ini` when it can be read, else the mod's defaults.
+  (RON Revived panel): ..." and "ally army waits for yours at tile (x, y): ...". The request the panel shows ends
+  with its buttons' click points.
+
+## The panel, and why the answer goes there (0.7.21)
+
+Run 2026-12-10-011 (0.7.20) answered two requests by order, a tribute sent as a gift. The mod counts only an
+answer on its own panel (`allyreq_panel_click` sets `ui_done`), so the panel stayed up for 60 s and the log said
+both requests "ran out unanswered". So `diplomacy help|refuse` now press the panel's own Accept or Decline.
+
+- **Finding it** (`allypanel.py`): the panel is one native IFaceButton of 460 x 178 pixels, a child of the
+  Console window (`MiscAccess::console`, 0x00C06210). The engine walks the Console's `children_order` for a child
+  of that size whose class is an IFaceButton, and caches the address per game process (the mod keeps the panel in
+  its static memory); without one it searches again every 10 s. Shown is Window flags bit 0; its place is
+  `rect_screen_clip` when whole on screen, else the Console's place plus `rect_client`. Accept and Decline are
+  drawn, not windows: their centres come from the mod's layout (buttons 132 x 30, 18 px from the bottom and right
+  edges, 12 px apart).
+- **Watching it**: `Daemon._ally_panel_tick` reads it once a second (two small reads). Showing and hiding go to the
+  action feed (`ally_panel`) and the session's timeline. Up for 2.5 s with no request read from the log (a log line
+  lost), the agent is told to look and answer it by hand, with both click points.
+- **Pressing it**: a virtual click at the button's centre (`input` job; the mod reads the pointer through
+  `Window::get_mouse_pos`, which rondbg's GetCursorPos hook feeds), after the mod's 400 ms guard. The press counts
+  only when the mod's own answer line reaches its log within 2 s (`allyask.answered_in_log`: "accepted, P sends"
+  or "declined" for resources, "answers ... with taunt" for an attack or a defence). Not confirmed: an error, and
+  nothing else is sent (a second answer could give twice). The panel shows the oldest open request; a later one
+  is refused until that one is answered.
+- **No panel** (an older RON Revived, a visible run, multiplayer outside online mode, or the panel still showing a
+  request already answered by order): the answer goes by order as before, the taunt or the gift, and the reply says
+  the mod keeps the panel up until the request runs out. The book keeps such a request as a "ghost" until then, so
+  it still knows which request the panel shows.
+
+## Weighing (0.7.21)
+
+The agent's rule 13 (`agent/rules/play.md`): a request is a choice, not an order. Help when it can spare it without
+stalling its next step (an age, a wonder, its own defence), since a stronger ally holds the line for the team;
+refuse when it would stall it, or the army is busy or far. `help` and `refuse` need `why` (CLI `--why`), the reason
+in one line, and the action feed shows it with the answer.
 
 ## Checked
 
-- Unit tests: `tests/test_allyask.py` (every log line, numbering, the book's timing), `test_youplay`
-  (`plugin_line`), `test_diplomacy` (help and refuse).
-- Not run in a live game yet: an answer sent by `diplomacy help` and the ally's march after it.
+- Unit tests: `tests/test_allyask.py` (every log line, numbering, the book's timing, the facts in the message, which
+  request the panel shows, the log confirmation), `tests/test_allypanel.py` (finding, reading and pressing the
+  panel in a fake game's memory), `test_youplay` (`plugin_line`), `test_diplomacy` (help and refuse: the reason, the
+  panel press, a press the mod did not take, the fallback by order).
+- Not run in a live game yet: the panel found and pressed in a running game, the mod's answer line after the press,
+  and the ally's march after an accepted attack.

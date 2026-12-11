@@ -401,12 +401,36 @@ class TalkFixesTest(unittest.TestCase):
         stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook).encode('utf-8')), encoding='cp1252')
         with mock.patch.object(sys, 'stdin', stdin):
             op, args, _t = rondbg.to_request(parse(['agent-event', '--stdin']))
+        # every hook names its session: the window's model and tokens are read from that transcript (agentuse.py)
         self.assertEqual((op, args), ('agent_event', {'kind': 'permission_prompt', '_source': 'hook',
-                                                      'message': 'Claude needs your permission to use Bash'}))
+                                                      'message': 'Claude needs your permission to use Bash',
+                                                      'transcript': 't', 'session': 's'}))
+        self.assertEqual(rondbg.hook_session(b'{"transcript_path": 5, "session_id": " "}'), {})
+        self.assertEqual(rondbg.hook_session(b'[1]'), {})
+        self.assertEqual(rondbg.hook_session(b'not json'), {})
         raw = json.dumps({'hook_event_name': 'Notification', 'message': 'Zoë waits'}, ensure_ascii=False)
         self.assertEqual(rondbg.hook_event(raw.encode('utf-8')), ('Notification', 'Zoë waits'))
         with self.assertRaises(SystemExit):
             rondbg.hook_event(b'not json')
+
+
+    def test_agent_event_names_the_session_and_prints_nothing(self):
+        d = Daemon(sym=S, types=P)
+        seen = []
+        d.agent_use = mock.Mock(set=lambda t, s=None: seen.append((t, s)))
+        rep = d.handle({'op': 'agent_event', 'args': {'_source': 'hook', 'kind': 'SessionStart', 'message': '',
+                                                      'transcript': 'C:\\x\\s1.jsonl', 'session': 's1'}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(seen, [('C:\\x\\s1.jsonl', 's1')])
+        # the SessionStart hook adds whatever it prints to the agent's context: it prints nothing
+        out = io.StringIO()
+        with mock.patch.object(rondbg, 'request', return_value={'ok': True, 'data': {}}), \
+                mock.patch.object(sys, 'stdout', out):
+            self.assertEqual(rondbg.main(['agent-event', '--kind', 'SessionStart']), 0)
+        with mock.patch.object(rondbg, 'request', return_value={'ok': False, 'error': 'the engine is not running'}), \
+                mock.patch.object(sys, 'stdout', out):
+            self.assertEqual(rondbg.main(['agent-event', '--kind', 'idle_prompt']), 0)     # no hook error either
+        self.assertEqual(out.getvalue(), '')
 
 
 class ViewerRoutesTest(unittest.TestCase):

@@ -1,0 +1,124 @@
+"""agentuse.py: the agent session's model and tokens, read from Claude Code's transcripts as they grow."""
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import agentuse  # noqa: E402
+
+
+def reply(mid, model='claude-opus-5-5', inp=10, cw=100, cr=1000, out=5):
+    return {'type': 'assistant', 'uuid': 'u-' + mid, 'message': {
+        'id': mid, 'model': model, 'role': 'assistant',
+        'usage': {'input_tokens': inp, 'cache_creation_input_tokens': cw, 'cache_read_input_tokens': cr,
+                  'output_tokens': out}}}
+
+
+class NameTest(unittest.TestCase):
+    def test_model_names(self):
+        self.assertEqual(agentuse.model_name('claude-opus-5-5'), 'Opus 5.5')
+        self.assertEqual(agentuse.model_name('claude-opus-5-5[1m]'), 'Opus 5.5')
+        self.assertEqual(agentuse.model_name('claude-fable-5-2'), 'Fable 5.2')
+        self.assertEqual(agentuse.model_name('claude-haiku-4-5-20251001'), 'Haiku 4.5')
+        self.assertEqual(agentuse.model_name('claude-sonnet-4-20250514'), 'Sonnet 4')
+        self.assertEqual(agentuse.model_name('claude-3-5-sonnet-20241022'), 'Sonnet 3.5')
+        self.assertEqual(agentuse.model_name('some-model'), 'some-model')
+        self.assertIsNone(agentuse.model_name(None))
+
+    def test_reply_of(self):
+        self.assertEqual(agentuse.reply_of(reply('m1')),
+                         ('m1', 'claude-opus-5-5', {'input': 10, 'cache_write': 100, 'cache_read': 1000, 'output': 5}))
+        self.assertIsNone(agentuse.reply_of({'type': 'user', 'message': {'content': 'hi'}}))
+        self.assertIsNone(agentuse.reply_of(reply('m2', model='<synthetic>')))     # Claude Code's own notice
+        self.assertIsNone(agentuse.reply_of({'type': 'assistant', 'message': {'id': 'm3', 'model': 'x'}}))
+
+
+class MeterTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='agentuse-'))
+        self.main = self.tmp / 'proj' / 'sess1.jsonl'
+        self.main.parent.mkdir(parents=True)
+        self.state = self.tmp / 'agent-session.json'
+        self.m = agentuse.Meter(self.state, clock=lambda: 1000.0)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, path, *objs, end='\n'):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'ab') as fh:
+            fh.write(('\n'.join(json.dumps(o) for o in objs) + end).encode('utf-8'))
+
+    def test_nothing_before_a_session(self):
+        self.assertIsNone(self.m.summary())
+        self.m.poll()
+        self.assertFalse(self.m.set('C:\\x\\not-a-transcript.txt'))
+        self.assertIsNone(self.m.summary())
+
+    def test_a_reply_counts_once_and_helpers_apart(self):
+        self.write(self.main, {'type': 'user', 'message': {'content': 'go'}},
+                   reply('m1', out=2), reply('m1', out=40),             # one reply in two parts: the last usage
+                   reply('m2', inp=3, cw=0, cr=2000, out=7),
+                   reply('n1', model='<synthetic>'))
+        self.write(self.main.with_suffix('') / 'subagents' / 'agent-a1.jsonl',
+                   reply('h1', model='claude-haiku-4-5-20251001', inp=1, cw=50, cr=0, out=9))
+        self.assertTrue(self.m.set(str(self.main), 'sess1'))
+        self.m.poll()
+        s = self.m.summary()
+        self.assertEqual((s['input'], s['cache_write'], s['cache_read'], s['output']), (14, 150, 3000, 56))
+        self.assertEqual(s['total'], 14 + 150 + 3000 + 56)
+        self.assertEqual((s['replies'], s['model'], s['model_name'], s['session']), (3, 'claude-opus-5-5', 'Opus 5.5',
+                                                                                      'sess1'))
+        self.assertEqual(s['helpers'], {'total': 60, 'replies': 1, 'models': ['Haiku 4.5']})
+        self.assertEqual(s['updated'], 1000.0)
+
+    def test_reads_as_it_grows_and_a_half_line_waits(self):
+        self.m.set(str(self.main))
+        self.write(self.main, reply('m1'))
+        line = json.dumps(reply('m2', model='claude-fable-5-2'))
+        with open(self.main, 'ab') as fh:
+            fh.write(line[:30].encode('utf-8'))                     # Claude Code is still writing it
+        self.m.poll()
+        self.assertEqual(self.m.summary()['replies'], 1)
+        with open(self.main, 'ab') as fh:
+            fh.write((line[30:] + '\n').encode('utf-8'))
+        self.m.poll()
+        s = self.m.summary()
+        self.assertEqual((s['replies'], s['model_name']), (2, 'Fable 5.2'))    # the latest reply's model
+
+    def test_a_new_session_starts_again_and_the_state_file_keeps_it(self):
+        self.write(self.main, reply('m1'))
+        self.m.set(str(self.main), 'sess1')
+        self.m.poll()
+        self.assertFalse(self.m.set(str(self.main), 'sess1'))        # the same session: the count goes on
+        self.assertEqual(json.loads(self.state.read_text(encoding='utf-8'))['transcript'], str(self.main))
+        other = self.tmp / 'proj' / 'sess2.jsonl'
+        self.write(other, reply('x1', inp=1, cw=0, cr=0, out=1))
+        self.assertTrue(self.m.set(str(other), 'sess2'))              # /clear: the window counts the new one
+        self.m.poll()
+        self.assertEqual(self.m.summary()['total'], 2)
+        again = agentuse.Meter(self.state)                            # a restarted engine
+        again.load()
+        again.poll()
+        self.assertEqual((again.summary()['session'], again.summary()['total']), ('sess2', 2))
+
+    def test_a_missing_or_broken_file_is_no_error(self):
+        self.m.set(str(self.tmp / 'gone.jsonl'))
+        self.m.poll()
+        self.assertEqual(self.m.summary()['total'], 0)
+        self.write(self.main, reply('m1'))
+        with open(self.main, 'ab') as fh:
+            fh.write(b'{"type": "assistant", not json\n')
+        self.m.set(str(self.main))
+        self.m.poll()
+        self.assertEqual(self.m.summary()['replies'], 1)
+        self.state.write_text('not json', encoding='utf-8')
+        agentuse.Meter(self.state).load()                            # ignored
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -152,8 +152,9 @@ the selection or the camera; each refusal is one line, before anything is sent.
 - `diplomacy propose P [--peace|--alliance] [--give food=100 ...] [--ask wealth=200] [--attack Q ...]`: the terms
   and Propose in one job, one package, one turn; a gift alone runs at once.
 - `diplomacy accept|reject|withdraw P`.
-- `diplomacy help|refuse P` (0.7.10): answers player P's oldest open RON Revived ally request (resources, join an
-  attack, defend a city); after an accepted attack the reply names the `army move` to the ally's gathering point
+- `diplomacy help|refuse P --why TEXT` (0.7.10; on the mod's panel and with a reason since 0.7.21): answers player
+  P's oldest open RON Revived ally request (resources, join an attack, defend a city) by pressing Accept or Decline
+  on the mod's panel; after an accepted attack the reply names the `army move` to the ally's gathering point
   (`docs/ally-requests.md`).
 - New `events` lines: `diplomacy` (another player proposes, accepts, rejects, gives, withdraws; a computer's demand
   reads "demands tribute"), and `stance` when your stance with a player changes.

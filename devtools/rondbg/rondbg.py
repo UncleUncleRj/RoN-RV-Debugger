@@ -259,6 +259,8 @@ def build_parser():
     a.add_argument('--give', nargs='+', help='propose: goods you give, food=100 wealth=50 (not knowledge)')
     a.add_argument('--ask', nargs='+', help='propose: goods you ask for, wealth=200')
     a.add_argument('--attack', nargs='+', help='propose: a joint attack on these players')
+    a.add_argument('--why', help='help and refuse: your reason, required (weigh the request first); shown in the '
+                                 "window's action feed")
     a = sub.add_parser('can', help='what your buildings can queue now: unit types and techs, cost, yes or why not')
     a.add_argument('--ids', nargs='+', required=True, help='your building ids, as units lists them (2000 2001 or '
                    '2000,2001)')
@@ -463,6 +465,25 @@ def hook_event(raw):    # app mode
     return (str(kind) if kind else None), str(ev.get('message') or '')
 
 
+def hook_session(raw):    # app mode
+    """{'transcript', 'session'} from a Claude Code hook's JSON input (every hook gets transcript_path and
+    session_id): the window shows the session's model and tokens from that transcript (agentuse.py). {} when absent."""
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8-sig', errors='replace')
+    try:
+        ev = json.loads(raw or '{}')
+    except ValueError:
+        return {}
+    if not isinstance(ev, dict):
+        return {}
+    out = {}
+    if isinstance(ev.get('transcript_path'), str) and ev['transcript_path'].strip():
+        out['transcript'] = ev['transcript_path'].strip()
+    if isinstance(ev.get('session_id'), str) and ev['session_id'].strip():
+        out['session'] = ev['session_id'].strip()
+    return out
+
+
 def _ids(words):
     """--ids as given (nargs: '1 2', or '1,2', or both) -> one space-separated string, every id kept."""
     return ' '.join(w for word in words for w in str(word).replace(',', ' ').split()) if words else None
@@ -664,10 +685,12 @@ def to_request(ns):
     if c == 'view':
         return 'view', {'open': not ns.no_open}, 30
     if c == 'agent-event':      # app mode: a hook, not the agent (it takes none of the user's messages)
-        kind, message = hook_event(sys.stdin.buffer.read()) if ns.stdin else (ns.kind, ns.message)
+        raw = sys.stdin.buffer.read() if ns.stdin else None
+        kind, message = hook_event(raw) if ns.stdin else (ns.kind, ns.message)
         if not kind:
             raise SystemExit('error: agent-event needs --kind or --stdin')
-        return 'agent_event', {'kind': kind, 'message': message or '', '_source': 'hook'}, 10
+        return 'agent_event', dict({'kind': kind, 'message': message or '', '_source': 'hook'},
+                                   **(hook_session(raw) if ns.stdin else {})), 10
     if c == 'info':
         ns.max = max(ns.max, 120)          # lines printed: one entry is 10-25 lines, 'wonders' one per Wonder
         return 'info', {'name': ' '.join(ns.name), 'max': min(ns.matches, 10)}, 60
@@ -714,6 +737,10 @@ def main(argv=None):
         import winproc
         if not winproc.wait_exit(pid, 15):
             rep.setdefault('data', {}).setdefault('lines', []).append('the daemon (pid %d) is still exiting' % pid)
+    if op == 'agent_event' and not ns.json:
+        # a hook: SessionStart adds what it prints to the agent's context, so nothing; and exit 0 even with the
+        # engine down, else Claude Code shows a hook error in the agent's pane at each event
+        return 0
     if ns.json:
         print(json.dumps(rep, indent=1))
     else:

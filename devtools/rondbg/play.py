@@ -2518,13 +2518,15 @@ class PlayOps:
         self._settle(g)
         return None
 
-    def op_diplomacy(self, verb=None, player=None, peace=False, alliance=False, give=None, ask=None, attack=None):
+    def op_diplomacy(self, verb=None, player=None, peace=False, alliance=False, give=None, ask=None, attack=None,
+                     why=None):
         """Battle diplomacy without the mouse. No verb (or show): what your Diplomacy panel shows: each player's stance
         with you, the deals on the table (who proposes what), with Matrix Vision on also the other players'
         stances. Verbs, each the game's own player command (the bytes the panel sends; never its pop-up): war P,
         cancel-alliance P, propose P [peace | alliance] [give 'food=100 ...'] [ask 'wealth=50 ...'] [attack 'Q ...'] (its
         terms, then Propose; gifts alone run at once), accept P, reject P, withdraw P. Refused in one line when the
-        player could not do it. The reply says what was sent and, after the turn ran, what the engine did."""
+        player could not do it. The reply says what was sent and, after the turn ran, what the engine did. help P /
+        refuse P answer a RON Revived ally request on the mod's panel and need why, the reason (_ally_answer)."""
         import diplomacy
         g = self._game()
         st = g.rpc.status()
@@ -2541,7 +2543,7 @@ class PlayOps:
             from sight import ENGINE
             return {'lines': diplomacy.describe(snap, names, insight, ENGINE) + self.ally_lines(snap.get('frame'))}
         if v in ('help', 'refuse'):
-            return self._ally_answer(v, player, st)
+            return self._ally_answer(v, player, st, why)
         args = {'player': player, 'peace': peace, 'alliance': alliance, 'give': give, 'ask': ask, 'attack': attack}
         p = diplomacy.plan(v, snap, args, insight)
         me = snap['me'] + 1
@@ -2568,11 +2570,15 @@ class PlayOps:
                      dict(result, lines=lines[:3]), t0, res.get('frame'))
         return dict(result, lines=lines)
 
-    def _ally_answer(self, verb, player, st):
-        """diplomacy help P / refuse P: answer RON Revived's ally request from player P (allyask.py) as its panel
-        does. A joint attack or a defence: the taunt said to the allies (78 accepts an attack, 80 a defence, 2
-        declines; chat, the game's own command); resources: help gives the amount asked as a gift (propose with give
-        alone), refuse sends nothing (the panel's Decline sends nothing either)."""
+    def _ally_answer(self, verb, player, st, why=None):
+        """diplomacy help P / refuse P: answer RON Revived's ally request from player P (allyask.py) on the mod's own
+        panel: a virtual click on its Accept or Decline (allypanel.py), so the mod answers as for a person (the
+        tribute or the taunt, its thanks, the panel closed, the request marked answered). P's request must be the
+        one the panel shows, the oldest open one. Without the panel (an older RON Revived, a visible run, a
+        multiplayer game outside online mode) the answer goes by order, as the panel's would: a joint attack or a
+        defence the taunt said to the allies (78 accepts an attack, 80 a defence, 2 declines), resources the amount
+        as a gift (help) or nothing (refuse); the mod then keeps showing the request until it runs out. why: the
+        reason, required: the agent weighs every request."""
         import allyask
         book = getattr(self, 'ally_asks', None)
         try:
@@ -2584,13 +2590,28 @@ class PlayOps:
         if q is None:
             raise ValueError("refused: player %d has no RON Revived ally request open for you (they come as ALLY "
                              "REQUEST messages; state lists the open ones)" % a)
+        why = ' '.join(str(why or '').split())
+        if not why:
+            raise ValueError('%s %d: give your reason (--why "..."; MCP why): weigh the request first, what it costs '
+                             'you now (your stock, income and next step) against what a stronger ally is worth to '
+                             'your team' % (verb, a))
+        yes = verb == 'help'
+        t0 = time.time()
+        g = self._game()
+        lines = self._ally_on_panel(g, st, book, a, q, yes)
+        if lines is not None:
+            frame = self._frame_now()
+            book.answered(a, yes, frame)
+            if st.get('paused'):
+                lines.append('  (the game is paused: the answer goes out with the next turn)')
+            self._record('diplomacy', {'verb': verb, 'player': a, 'kind': q['kind'], 'why': why},
+                         {'lines': lines[:3]}, t0, frame)
+            return {'verb': verb, 'player': a, 'kind': q['kind'], 'on_panel': True, 'lines': lines}
         first = book.first_taunt(a)
         if first is not None:
             raise ValueError("refused: the answer is a taunt, and RON Revived gives a taunt to the oldest open %s "
                              "request: player %d's; answer it first (diplomacy help %d or refuse %d)"
                              % (q['kind'], first, first, first))
-        yes = verb == 'help'
-        t0 = time.time()
         if q['kind'] == 'resources':
             if yes:
                 r = self.op_diplomacy('propose', player=a, give='%s=%d' % (q['res'], q['amount']))
@@ -2614,11 +2635,86 @@ class PlayOps:
                 lines.append('now send your army to its city under attack: seen %d lists its cities and the enemy '
                              'units near them' % a)
         frame = self._frame_now()
-        book.answered(a, yes, frame)
+        book.answered(a, yes, frame, on_panel=False)
+        lines.append("  RON Revived's panel was not answered (%s): it stays on screen until the request runs out"
+                     % (self._ally_panel_why or 'no panel'))
         if st.get('paused'):
             lines.append('  (the game is paused: the answer goes out with the next turn)')
-        self._record('diplomacy', {'verb': verb, 'player': a, 'kind': q['kind']}, {'lines': lines[:3]}, t0, frame)
-        return {'verb': verb, 'player': a, 'kind': q['kind'], 'lines': lines}
+        self._record('diplomacy', {'verb': verb, 'player': a, 'kind': q['kind'], 'why': why}, {'lines': lines[:3]},
+                     t0, frame)
+        return {'verb': verb, 'player': a, 'kind': q['kind'], 'on_panel': False, 'lines': lines}
+
+    _ally_panel_why = None
+
+    def _ally_on_panel(self, g, st, book, a, q, yes):
+        """Answer player a's request on RON Revived's panel -> the reply's lines, or None when the panel cannot take
+        it (self._ally_panel_why says why; the caller answers by order). Raises when another request is on the panel
+        first, or when the press was made but the mod did not take it (nothing else is sent then: a second answer
+        could give twice)."""
+        import allyask
+        import allypanel
+        from common import GAME
+        from rules import input_allowed
+        self._ally_panel_why = None
+        ok, _why = input_allowed(st.get('mp'), getattr(self, 'online', False))
+        if not ok:
+            self._ally_panel_why = 'a multiplayer game outside online mode takes no clicks'
+            return None
+        if st.get('mode') == 'visible':
+            self._ally_panel_why = 'a visible run takes no virtual clicks'
+            return None
+        watch = getattr(self, '_ally_watch', None)
+        if watch is None:
+            watch = self._ally_watch = allypanel.Watch(clock=time.time)
+        panel = watch.now(g)
+        if panel is None:
+            self._ally_panel_why = 'the panel was not found in the game'
+            return None
+        shows = book.on_panel(self._frame_now())
+        if shows is not None and shows != a:
+            if book.request(shows) is None:     # answered by order earlier: the mod shows it until it runs out
+                self._ally_panel_why = "it still shows player %d's request, answered by order" % shows
+                return None
+            raise ValueError("refused: RON Revived's panel shows the oldest open request first: player %d's; answer "
+                             "it first (diplomacy help %d or refuse %d, with --why)" % (shows, shows, shows))
+        end = time.time() + 2.0                 # it shows on the next drawn frame after the request
+        while not panel['shown'] and time.time() < end:
+            time.sleep(0.1)
+            panel = watch.now(g) or panel
+        if not panel['shown']:
+            self._ally_panel_why = 'the panel is not on screen'
+            return None
+        log = allyask.log_path(GAME)
+        off = allyask.log_size(log)
+        seat = self._seat(g)[1] + 1
+        button = 'accept' if yes else 'decline'
+        res = allypanel.press(g, watch, button,
+                              confirm=lambda: allyask.answered_in_log(log, off, a, seat, q['kind'], yes))
+        x, y = res['point']
+        if not res['closed']:
+            raise RuntimeError("pressed %s on RON Revived's panel at (%d, %d), but the mod did not take it (no answer "
+                               "line in its log): nothing else was sent; look at the panel and try again"
+                               % (button.title(), x, y))
+        lines = ["%s: pressed %s on RON Revived's ally request panel at (%d, %d); the mod took it" % (
+            'help' if yes else 'refuse', button.title(), x, y)]
+        if q['kind'] == 'resources':
+            lines.append('  the mod sends player %d the %d %s itself (the game\'s tribute) and the ally thanks you'
+                         % (a, q['amount'], q['res']) if yes else
+                         '  nothing is sent; the ally says it will manage')
+        else:
+            taunt = allyask.TAUNT_NO if not yes else (
+                allyask.TAUNT_COMING if q['kind'] == 'attack' else allyask.TAUNT_HOLD)
+            lines.append('  the mod says taunt %d to the allies (%s player %d\'s %s request)' % (
+                taunt, 'accepts' if yes else 'declines', a, q['kind']))
+            if yes and q['kind'] == 'attack':
+                x, y = q['tile']
+                lines.append('now march: army move %d %d (or attack-to; --ids or @GROUP for part of the army). Its '
+                             'army attacks once %d fighting units of yours are within %d tiles of (%d, %d), or after '
+                             '%d s' % (x, y, allyask.NEAR_UNITS, allyask.NEAR_TILES, x, y, book.wait_s))
+            elif yes:
+                lines.append('now send your army to its city under attack: seen %d lists its cities and the enemy '
+                             'units near them' % a)
+        return lines
 
     def _leader_order(self, g, st, me, verb, args, world, name=None):
         """order signal / order rename: the leader commands that act on the map or a building (diplomacy.py)."""

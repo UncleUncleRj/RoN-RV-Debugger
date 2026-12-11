@@ -27,14 +27,17 @@ STATUS = T + 'ally status: player 0 (minute 5): a request is open; armies that m
 class ParseTest(unittest.TestCase):
     def test_lines(self):
         self.assertEqual(allyask.parse(ATTACK), {'what': 'attack', 'from': 1, 'to': 3, 'army': 7, 'tile': (26, 290)})
-        self.assertEqual(allyask.parse(FOOD), {'what': 'resources', 'from': 1, 'to': 3, 'amount': 150, 'res': 'food'})
+        self.assertEqual(allyask.parse(FOOD), {'what': 'resources', 'from': 1, 'to': 3, 'amount': 150, 'res': 'food',
+                                               'wants': 0x220, 'has': 257, 'cost': 404})
+        self.assertNotIn('cost', allyask.parse(FOOD.split(' (wants')[0]))      # an older mod's line
         self.assertEqual(allyask.parse(DEFEND), {'what': 'defence', 'from': 2, 'to': 3, 'enemies': 14})
         self.assertEqual(allyask.parse(ACCEPTS), {'what': 'answer', 'by': 3, 'yes': True, 'from': 1,
                                                   'kind': 'attack'})
         self.assertEqual(allyask.parse(SENT)['from'], 1)
         self.assertEqual(allyask.parse(GOES), {'what': 'goes', 'from': 1, 'why': 'waited long enough'})
         self.assertEqual(allyask.parse(ATTACKS), {'what': 'attacks', 'from': 1, 'target': 4})
-        self.assertIsNone(allyask.parse(ANSWER))        # the panel's own line: the accepts line follows
+        # the panel's own line for an attack or a defence (the accepts line follows): what press waits for
+        self.assertEqual(allyask.parse(ANSWER), {'what': 'taunted', 'by': 3, 'from': 1, 'kind': 'attack', 'taunt': 78})
         self.assertIsNone(allyask.parse(STATUS))
         self.assertIsNone(allyask.parse('camera ready'))
 
@@ -51,12 +54,17 @@ class BookTest(unittest.TestCase):
         text = b.ask_text(q, {1: 'Suleiman the Magnificent'})
         self.assertTrue(text.startswith('ALLY REQUEST from player 1 (Suleiman the Magnificent): it asks you to join '
                                         'an attack: its army of 7 gathers at tile (26, 290).'), text)
-        self.assertIn('diplomacy help 1, or refuse 1', text)
+        self.assertIn('diplomacy help 1 --why "...", or diplomacy refuse 1 --why "..."', text)
+        self.assertIn("presses Accept or Decline on the mod's panel", text)
         self.assertIn('army move 26 290', text)
         self.assertIn('8 fighting units of yours are within 18 tiles', text)
         self.assertEqual(b.lines(6000 + 15 * 20), ['ally request open (RON Revived panel): player 1 asks you to join '
                                                    'an attack from tile (26, 290), about 40 s left -> diplomacy help 1 '
-                                                   '| refuse 1'])
+                                                   '--why ... | refuse 1 --why ...'])
+        panel = {'player': 1, 'accept': (796, 323), 'decline': (940, 323)}
+        self.assertTrue(b.lines(6300, panel=panel)[0].endswith('; on screen now: Accept at (796, 323), Decline at '
+                                                               '(940, 323)'))
+        self.assertNotIn('on screen', b.lines(6300, panel=dict(panel, player=2))[0])
         b.feed(ACCEPTS, frame=6300, me=3)
         self.assertIsNone(b.request(1))
         lines = b.lines(6300)
@@ -72,7 +80,8 @@ class BookTest(unittest.TestCase):
         b = allyask.Book()
         q = b.feed(FOOD, frame=100)['ask']
         self.assertIn('it asks you for 150 food', b.ask_text(q))
-        self.assertIn('help gives the 150 food', b.ask_text(q))
+        self.assertIn('It has 257 of the 404 food its next purchase costs.', b.ask_text(q))
+        self.assertIn('help: the mod sends the 150 food itself.', b.ask_text(q))
         b.feed(SENT, frame=200)
         self.assertEqual(b.lines(200), [])
 
@@ -81,7 +90,7 @@ class BookTest(unittest.TestCase):
         q = b.feed(DEFEND, frame=100, me=3)['ask']
         text = b.ask_text(q)
         self.assertIn('defend one of its cities: 14 enemy units are near it', text)
-        self.assertIn('Answer within 45 s', text)
+        self.assertIn('answer within 45 s with your reason', text)
         self.assertIn('seen 2', text)
         ev = b.feed(EXPIRED, frame=800)
         self.assertEqual(ev['text'], "ALLY REQUEST CLOSED: player 2's defence request ran out unanswered")
@@ -124,9 +133,81 @@ class BookTest(unittest.TestCase):
         b.feed(FOOD, frame=10)                              # frames went back: a new match
         self.assertEqual([q['kind'] for q in b.open.values()], ['resources'])
 
+    def test_the_facts_to_weigh_it_by(self):
+        b = allyask.Book()
+        q = b.feed(FOOD, frame=100)['ask']
+        text = b.ask_text(q, {1: 'Suleiman'}, {'want': 'Granary', 'stock': 600, 'per_min': 45, 'army': 12,
+                                                'ally': {'score': 900, 'military': 7},
+                                                'you': {'score': 1300, 'military': 12}})
+        self.assertIn('It saves for a Granary and has 257 of the 404 food it costs.', text)
+        self.assertIn('You have 600 food (+45/min): 450 after giving.', text)
+        self.assertIn('Its score 900 with 7 military; yours 1300 with 12.', text)
+        self.assertIn('It saves for an Archer', b.ask_text(q, None, {'want': 'Archer'}))
+        d = b.feed(DEFEND, frame=120)['ask']
+        self.assertIn('You have 12 fighting units; 14 enemy units are near its city.',
+                      b.ask_text(d, None, {'army': 12}))
+
+    def test_which_request_the_panel_shows(self):
+        b = allyask.Book(answer_s=60)
+        self.assertIsNone(b.on_panel())
+        b.feed(ATTACK, frame=100)
+        b.feed(DEFEND, frame=200)
+        self.assertEqual(b.on_panel(), 1)                   # the oldest open one
+        b.answered(1, False, frame=300)                     # on the panel: gone from it
+        self.assertEqual(b.on_panel(), 2)
+        b.feed(ATTACK, frame=400)
+        b.answered(1, True, frame=450, on_panel=False)      # by order: the mod still shows it until it runs out
+        self.assertEqual(b.on_panel(450), 2)                # 2 came first
+        b.answered(2, True, frame=460)
+        self.assertEqual(b.on_panel(460), 1)                # the ghost
+        self.assertIsNone(b.on_panel(400 + 61 * 15))        # its time is up
+        b.feed(ATTACK, frame=2000)
+        b.answered(1, True, frame=2010, on_panel=False)
+        b.feed(EXPIRED.replace("player 1's", "player 0's"), frame=2100)
+        self.assertIsNone(b.on_panel(2100))                 # its ran-out line ends it
+
     def test_message_lines_print_it_as_is(self):
         m = {'id': 4, 'kind': 'ally', 'text': 'ALLY REQUEST from player 1: it asks you for 150 food.', 'frame': 9}
         self.assertEqual(message_lines([m]), ['ALLY REQUEST from player 1: it asks you for 150 food.'])
+
+
+class LogTest(unittest.TestCase):
+    """answered_in_log: the mod's own line for an answer given on its panel, past the offset read before the click."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='allyask-'))
+        self.log = self.tmp / 'ron_camera.log'
+        self.log.write_bytes((FOOD + '\r\n').encode('utf-8'))
+        self.off = allyask.log_size(self.log)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def add(self, *lines):
+        with open(self.log, 'ab') as fh:
+            fh.write(''.join(x + '\r\n' for x in lines).encode('utf-8'))
+
+    def test_paths(self):
+        self.assertEqual(allyask.log_path(self.tmp), self.tmp / 'plugins' / 'RON Revived' / 'ron_camera.log')
+        self.assertIsNone(allyask.log_size(self.tmp / 'none.log'))
+        self.assertFalse(allyask.answered_in_log(self.log, None, 1, 3, 'resources', True))
+
+    def test_resources(self):
+        self.assertFalse(allyask.answered_in_log(self.log, self.off, 1, 3, 'resources', True))
+        self.add(SENT)
+        self.assertTrue(allyask.answered_in_log(self.log, self.off, 1, 3, 'resources', True))
+        self.assertFalse(allyask.answered_in_log(self.log, self.off, 1, 4, 'resources', True))    # another giver
+        self.assertFalse(allyask.answered_in_log(self.log, self.off, 1, 3, 'resources', False))
+        self.add(T + 'ally request: declined, player 0')
+        self.assertTrue(allyask.answered_in_log(self.log, self.off, 1, 3, 'resources', False))
+        self.assertFalse(allyask.answered_in_log(self.log, allyask.log_size(self.log), 1, 3, 'resources', False))
+
+    def test_attack_and_defence_by_taunt(self):
+        self.add(ANSWER)                                        # taunt 78: coming
+        self.assertTrue(allyask.answered_in_log(self.log, self.off, 1, 3, 'attack', True))
+        self.assertFalse(allyask.answered_in_log(self.log, self.off, 1, 3, 'attack', False))
+        self.assertFalse(allyask.answered_in_log(self.log, self.off, 1, 3, 'defence', True))
+        self.add(T + "ally request: player 2 answers player 1's defence request with taunt %d" % allyask.TAUNT_NO)
+        self.assertTrue(allyask.answered_in_log(self.log, self.off, 2, 3, 'defence', False))
 
 
 class SettingsTest(unittest.TestCase):

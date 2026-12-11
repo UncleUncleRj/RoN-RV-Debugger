@@ -39,6 +39,7 @@ async function main() {
   let agent = null, setup = null;
   const viewer = startViewer({
     onAgentEvent: (ev) => { if (agent) agent.onAgentEvent(ev); },
+    onAgentUsage: (u) => { if (agent) agent.setUsage(u); },
     // after a start: the agent comes too, when Settings says so and none runs, unless the person plays it
     // (and Please wait over the picture until the engine has the new game going)
     onGameStarting: (kind, player) => {
