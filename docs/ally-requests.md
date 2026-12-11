@@ -89,5 +89,14 @@ in one line, and the action feed shows it with the answer.
   request the panel shows, the log confirmation), `tests/test_allypanel.py` (finding, reading and pressing the
   panel in a fake game's memory), `test_youplay` (`plugin_line`), `test_diplomacy` (help and refuse: the reason, the
   panel press, a press the mod did not take, the fallback by order).
-- Not run in a live game yet: the panel found and pressed in a running game, the mod's answer line after the press,
-  and the ally's march after an accepted attack.
+- Found live (0.7.21, run 2026-12-11-001): the panel among the Console's children, hidden, 460x178; no request came
+  before the match ended, so it was never shown.
+- The press checked against the mod's source (`src/allyreq.c`, `qol.c`, `ron_camera.c`): the panel sits at
+  `((console width - 460) / 2, 190)` in the Console's full-screen client coordinates, so Accept and Decline are at
+  (962, 335) and (1106, 335) on 1920x1080; clicks reach `allyreq_panel_click` through qol's Console click patch; the
+  mod reads the point from the renderer's cursor cache, which the game fills from `GetCursorPos`, the call rondbg's
+  virtual input answers; the 400 ms guard is waited out; the answer line is written (file closed) before the panel
+  hides; its player numbers are `Console::who`, the engine's leader index. With `[camera] log=0` the mod logs
+  nothing, so no request reaches the agent.
+- Not seen in a live game yet: a press, the mod's answer line after it, and the ally's march after an accepted
+  attack.
