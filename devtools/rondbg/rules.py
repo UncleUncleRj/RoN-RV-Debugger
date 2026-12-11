@@ -134,7 +134,7 @@ _ROWS = (
     (('run',) * 6, ('start', 'stop', 'restart', 'battle', 'battle_options', 'quick_match', 'ctw',
                     'ctw_nations',
                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
-                    'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class',
+                    'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class', 'info',
                     'chat', 'notices', 'group',       # group: names for your own ids     # chat: Wire/Hybrid the command, LMH the keys (op_chat)
                     'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
                     'debug_status')),                 # the window's debug status (no game call)
@@ -271,8 +271,8 @@ YOU_ALLOWED = frozenset((
     'frame', 'modal', 'panel', 'keys', 'screenshot',
     # talk, with the person (not chat: the game's chat speaks from the person's seat, or types into their window)
     'inbox', 'reply', 'say', 'notices',
-    # the documentation
-    'atlas', 'sym', 'members', 'find_class',
+    # the documentation (info: the game's data files and its damage table, read only)
+    'atlas', 'sym', 'members', 'find_class', 'info',
     # the session
     # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
     'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status'))

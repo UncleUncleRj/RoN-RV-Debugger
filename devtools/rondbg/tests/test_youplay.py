@@ -167,6 +167,60 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(len(self.kinds('shot')), 1)
         self.assertEqual(self.incident_dirs(), [])                  # not severe
 
+    # -- the stock game's own messages (vanilla.py) -------------------------------------------------------------------
+    FUNCS = {0x401000: 'Compiler::comp_error', 0x402000: 'CircleRender::init', 0x403000: 'OptionInfo::init',
+             0x404000: 'Filemap::open_read', 0x405000: 'SomeMod::init'}
+
+    def test_vanilla_messages_left_out(self):
+        # run 2026-12-10-003's 18 problems: all the stock game's own; none is a problem any more
+        self.make(func_name=self.FUNCS.get)
+        self.you('error', 0, level=1, text='Wrong number of selection circles', caller=0x402000)
+        self.you('error', 0, level=1, text="options.xml entries don't equal NUM_OPTIONS!", caller=0x403000)
+        self.you('error', 0, level=1, caller=0x404000,
+                 text='File art\\armsuplytruck_attackwalk.bha not found!')
+        self.you('match', 0, on=True)
+        for name in ('economic', 'defensive'):
+            self.script(0, '================= Compiling ai\\scripts\\%s.bhs...' % name)
+            for _ in range(3):
+                self.script(0, 'Script expects a return value, default return added')
+            self.script(0, '9 Script(s) Compiled Successfully')
+        self.script(0, '================= Compiling ai\\scripts\\defensive.bhs...')
+        self.script(0, '[Skipping, Already Compiled]')
+        self.script(0, 'Script "new_world_rules" forward declared, but not implemented')
+        self.script(0, 'Run Time Error: Can\'t find script "links"')
+        self.assertEqual(self.kinds('warning'), [])
+        self.assertEqual(self.kinds('script'), [])
+        self.assertEqual(self.rec.card()['warnings'], 0)
+        self.assertEqual(self.rec.recent_problems(), [])
+        self.assertEqual(self.posted, [])                           # no [Debugger] line in the game
+        self.assertEqual(self.shot_files(), [])
+        text = self.rec.finish('End pressed').read_text(encoding='utf-8')
+        self.assertIn('Known vanilla messages left out: 11', text)
+        debug = (self.run / 'debug.txt').read_text(encoding='utf-8')
+        self.assertIn('known vanilla: WARNING: Wrong number of selection circles [CircleRender::init]', debug)
+        self.assertIn('Compiling ai\\scripts\\economic.bhs', debug)  # the raw lines stay in debug.txt
+
+    def test_vanilla_text_from_another_function_is_a_problem(self):
+        self.make(func_name=self.FUNCS.get)
+        self.you('match', 0, on=True)
+        self.you('error', 5, level=1, text='Wrong number of selection circles', caller=0x405000)
+        self.assertEqual(len(self.kinds('warning')), 1)
+        self.you('error', 6, level=1, text='Something a mod broke', caller=0x404000)
+        self.assertEqual(len(self.kinds('warning')), 2)
+
+    def test_compile_problem_names_its_script(self):
+        self.make_scripts()
+        self.you('match', 0, on=True)
+        self.script(0, '================= Compiling scenario\\mymod.bhs...')
+        self.script(0, 'ERROR: Line 12: unknown name')
+        self.script(0, '0 Script(s) Compiled Successfully')
+        self.script(5, 'Run Time Error: Can\'t find script "other"')
+        got = self.kinds('script')
+        self.assertEqual(len(got), 2, got)
+        self.assertIn('ERROR: Line 12: unknown name [compiling scenario\\mymod.bhs]', got[0])
+        self.assertNotIn('compiling', got[1])
+        self.assertEqual(self.posted[0], youplay.line_text('script', 'ERROR: Line 12: unknown name'))
+
     def test_msgbox_logged_no_shot(self):
         self.make()
         self.you('match', 0, on=True)
@@ -360,6 +414,30 @@ class RecorderTest(unittest.TestCase):
         self.assertRegex((before.parent / 'incident.txt').read_text(encoding='utf-8'),
                          r'shot\.png +not taken \(the game crashed, froze or died: the frames before only\)')
         self.assertTrue(any('ended' in ln for ln in self.kinds('match')))
+
+    def test_end_pressed_exit_is_no_crash(self):
+        # run 2026-12-10-003: End closed the game and its detached message reached the Recorder before finish():
+        # with 'stopping' (game.py's stop) the exit is the person's End, not a crash, in either order
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': None,
+                           'stopping': 'stop', 't': self.clock.t})
+        self.clock.t += 10                                      # no freeze while we close it
+        self.rec.tick()
+        self.assertEqual(self.kinds('severe'), [])
+        self.assertEqual(self.incident_dirs(), [])
+        text = self.rec.finish('End pressed').read_text(encoding='utf-8')
+        self.assertTrue(any('match ended: End pressed' in ln for ln in self.kinds('match')))
+        self.assertIn('Incidents: 0', text)
+
+    def test_crash_while_stopping_is_still_a_crash(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.frames_tick(15)
+        self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': 'access violation',
+                           'stopping': 'stop', 't': self.clock.t})
+        self.assertEqual(len(self.kinds('severe')), 1)
 
     def test_shot_falls_back_to_jpeg(self):
         self.shots.png_error = RuntimeError('screenshot failed: the frame did not fit its 8 MiB slot (0x00000000)')
