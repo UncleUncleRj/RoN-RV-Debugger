@@ -489,11 +489,12 @@ Documents\RoN-RV-Debugger\
   - `--settings` adds our permission rules and hooks for this session; lists merge.
   - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
     and the environment variables.
-  - Settings also has "Agent model": Default (Haiku), Sonnet, Opus or Haiku, passed as `--model` (Claude
-    Code's alias: the latest model of that family). "Default" is the program's choice, Haiku since 0.7.23
-    (owner, 2026-12-11: "let's try Haiku 5.5 for this next build"; "instead of changing my default, can't you
-    just set the program to Haiku?"); before, it passed no `--model` and the person's own Claude Code default
-    applied. The saved setting is not changed (`ClaudeLaunch.DefaultModel`). The `ron-player` helper, which
+  - Settings also has "Agent model": Default (Opus), Sonnet, Opus or Haiku, passed as `--model` (Claude
+    Code's alias: the latest model of that family), always with `--effort medium` (owner, 2026-12-11: "Make
+    sure it's set for normal / medium thinking"). "Default" is the program's choice (`ClaudeLaunch.DefaultModel`):
+    Opus since 0.7.25 ("since we're trying this new method go ahead and switch opus 5.5 back on"), Haiku in
+    0.7.23-0.7.24 ("let's try Haiku 5.5"; "can't you just set the program to Haiku?"), before that no
+    `--model` (the person's own Claude Code default). The saved setting is never changed. The `ron-player` helper, which
     plays the matches, runs on the same model (`model: inherit`, 0.7.24; it was pinned to Sonnet, so on 0.7.23
     a Haiku session still played on Sonnet); `ron-eyes` stays on Haiku.
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).

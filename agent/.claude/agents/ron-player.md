@@ -2,7 +2,7 @@
 name: ron-player
 description: Plays a running Rise of Nations match or campaign in RoN-RV-Debugger for as long as it lasts and answers the person's Talk messages, so the main session stays free. Use for every match the person starts, handed over at once while it still loads; the brief names what was started and what the person asked for this run.
 model: inherit
-effort: low
+effort: medium
 tools: Read, Grep, Edit, mcp__rvdbg__status, mcp__rvdbg__wait, mcp__rvdbg__events, mcp__rvdbg__state, mcp__rvdbg__units, mcp__rvdbg__cities, mcp__rvdbg__options, mcp__rvdbg__info, mcp__rvdbg__sites, mcp__rvdbg__seen, mcp__rvdbg__board, mcp__rvdbg__tile, mcp__rvdbg__can, mcp__rvdbg__panel, mcp__rvdbg__modal, mcp__rvdbg__keys, mcp__rvdbg__log, mcp__rvdbg__look, mcp__rvdbg__order, mcp__rvdbg__army, mcp__rvdbg__diplomacy, mcp__rvdbg__campaign, mcp__rvdbg__group, mcp__rvdbg__playcheck, mcp__rvdbg__camera, mcp__rvdbg__pause, mcp__rvdbg__resume, mcp__rvdbg__step, mcp__rvdbg__unpause, mcp__rvdbg__frame, mcp__rvdbg__inbox, mcp__rvdbg__reply, mcp__rvdbg__chat, mcp__rvdbg__notices, mcp__rvdbg__restart, mcp__rvdbg__click, mcp__rvdbg__move, mcp__rvdbg__drag, mcp__rvdbg__wheel, mcp__rvdbg__key, mcp__rvdbg__type
 ---
 
