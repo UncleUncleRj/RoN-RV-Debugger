@@ -28,6 +28,8 @@ _buf = ctypes.create_string_buffer(4096)
 
 
 def undecorate(name, flags=UNDNAME_NAME_ONLY):
+    """A mangled name demangled by dbghelp (NAME_ONLY by default, where a C name also loses its leading '_');
+    the name itself when dbghelp cannot."""
     if not name.startswith('?'):
         return name[1:] if name.startswith('_') and flags == UNDNAME_NAME_ONLY else name
     if not _und(name.encode('latin-1'), _buf, len(_buf), flags):
@@ -80,6 +82,8 @@ def parse_signature(text):
 
 
 class Symbols:
+    """One map's symbols, sorted by VA, with lookups by mangled and by short name."""
+
     def __init__(self, rows, timestamp, base=0x400000):
         # rows: (va, is_func, mangled, short); VAs at the map's preferred load address (base)
         self.rows = sorted(rows)
@@ -88,49 +92,51 @@ class Symbols:
         self.vas = [r[0] for r in self.rows]
         self.by_mangled = {}
         self.by_short = {}
-        for va, f, mg, sh in self.rows:
-            self.by_mangled.setdefault(mg, va)
-            self.by_short.setdefault(sh, []).append((va, f, mg))
+        for va, is_func, mangled, short in self.rows:
+            self.by_mangled.setdefault(mangled, va)
+            self.by_short.setdefault(short, []).append((va, is_func, mangled))
 
     @classmethod
     def load(cls, map_path, cache_dir=CACHE_DIR):     # app mode
+        """Parse a .map once; later loads read the cache file keyed on the map's size and mtime."""
         map_path = Path(map_path)
         st = map_path.stat()
         cache = Path(cache_dir) / ('symbols-%d-%d.tsv' % (st.st_size, st.st_mtime_ns))
         if cache.exists():
             rows = []
             with open(cache, encoding='latin-1') as f:
-                head = f.readline().split()       # 'timestamp <hex> base <hex>'; older: no base, parsed again
+                head = f.readline().split()       # 'timestamp <hex> base <hex>'; a cache without base: parse again
                 if len(head) >= 4 and head[2] == 'base':
                     for line in f:
-                        va, fl, mg, sh = line.rstrip('\n').split('\t')
-                        rows.append((int(va, 16), fl == 'f', mg, sh))
+                        va, func_flag, mangled, short = line.rstrip('\n').split('\t')
+                        rows.append((int(va, 16), func_flag == 'f', mangled, short))
                     return cls(rows, int(head[1], 16), int(head[3], 16))
-        rows, ts, base = [], 0, None
+        rows, timestamp, base = [], 0, None
         with open(map_path, encoding='latin-1') as f:
             for line in f:
-                if ts == 0 and 'Timestamp is' in line:
-                    ts = int(line.split('Timestamp is')[1].split()[0], 16)
+                if timestamp == 0 and 'Timestamp is' in line:
+                    timestamp = int(line.split('Timestamp is')[1].split()[0], 16)
                 if base is None and 'Preferred load address is' in line:
                     base = int(line.split('Preferred load address is')[1].split()[0], 16)
                 m = _LINE.match(line)
                 if not m:
                     continue
-                mg, va, fn = m.group(1), int(m.group(2), 16), bool(m.group(3))
+                mangled, va, is_func = m.group(1), int(m.group(2), 16), bool(m.group(3))
                 if va == 0:
                     continue
-                rows.append((va, fn, mg, undecorate(mg)))
+                rows.append((va, is_func, mangled, undecorate(mangled)))
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix('.part')
         base = 0x400000 if base is None else base
         with open(tmp, 'w', encoding='latin-1', newline='\n') as f:
-            f.write('timestamp %x base %x\n' % (ts, base))
-            for va, fn, mg, sh in rows:
-                f.write('%08x\t%s\t%s\t%s\n' % (va, 'f' if fn else '-', mg, sh.replace('\t', ' ')))
+            f.write('timestamp %x base %x\n' % (timestamp, base))
+            for va, is_func, mangled, short in rows:
+                f.write('%08x\t%s\t%s\t%s\n' % (va, 'f' if is_func else '-', mangled, short.replace('\t', ' ')))
         tmp.replace(cache)
-        return cls(rows, ts, base)
+        return cls(rows, timestamp, base)
 
     def candidates(self, name):
+        """[(va, is_func, mangled)]: every symbol of a short name, or one entry for a mangled name (is_func True)."""
         if name in self.by_mangled:
             return [(self.by_mangled[name], True, name)]
         return self.by_short.get(name, [])
@@ -139,35 +145,39 @@ class Symbols:
         """VA of a mangled name, a short name (if all its entries share one VA) or '0x...' text."""
         if re.fullmatch(r'0x[0-9a-fA-F]+', name):
             return int(name, 16)
-        c = self.candidates(name)
-        vas = sorted({va for va, _f, _m in c})
+        hits = self.candidates(name)
+        vas = sorted({va for va, _f, _m in hits})
         if len(vas) == 1:
             return vas[0]
         if len(vas) > 1:
-            listed = '; '.join('%s @0x%X' % (m, va) for va, _f, m in c[:6])
+            listed = '; '.join('%s @0x%X' % (m, va) for va, _f, m in hits[:6])
             raise KeyError('%s is ambiguous (%d addresses); pass a mangled name: %s' % (name, len(vas), listed))
         raise KeyError('no symbol %s%s' % (name, self.suggest(name)))
 
     def suggest(self, name):
+        """'; did you mean: ...' with up to five close short names (of the same class first), or ''."""
         pool = list(self.by_short)
         if '::' in name:
-            cls_ = name.rsplit('::', 1)[0] + '::'
-            same = [n for n in pool if n.startswith(cls_)]
+            class_prefix = name.rsplit('::', 1)[0] + '::'
+            same = [n for n in pool if n.startswith(class_prefix)]
             pool = same or pool
         close = difflib.get_close_matches(name, pool, n=5, cutoff=0.6)
         return ('; did you mean: ' + ', '.join(close)) if close else ''
 
     def search(self, rx, limit=40):
+        """Rows whose short or mangled name matches the regex -> (the first limit, how many in all)."""
         r = re.compile(rx)
-        out = [(va, f, mg, sh) for va, f, mg, sh in self.rows if r.search(sh) or r.search(mg)]
+        out = [(va, is_func, mangled, short) for va, is_func, mangled, short in self.rows
+               if r.search(short) or r.search(mangled)]
         return out[:limit], len(out)
 
     def name_at(self, va):
+        """va as the nearest symbol at or below it, 'name' or 'name+0x..'; '0x..' below every symbol."""
         i = bisect.bisect_right(self.vas, va) - 1
         if i < 0:
             return '0x%X' % va
-        sva, _f, _mg, sh = self.rows[i]
-        return sh if va == sva else '%s+0x%X' % (sh, va - sva)
+        start_va, _f, _mg, short = self.rows[i]
+        return short if va == start_va else '%s+0x%X' % (short, va - start_va)
 
     def func_at(self, va):
         """(start VA, short name) of the function containing va, or None."""
@@ -183,29 +193,31 @@ class Symbols:
         return f is not None and f[0] == va
 
     def vtable_class(self, va):
+        """The class whose vtable (??_7...) starts at va, or None."""
         i = bisect.bisect_left(self.vas, va)
         while i < len(self.rows) and self.rows[i][0] == va:
-            mg, sh = self.rows[i][2], self.rows[i][3]
-            if mg.startswith('??_7'):
-                return sh.split('::`vftable')[0]
+            mangled, short = self.rows[i][2], self.rows[i][3]
+            if mangled.startswith('??_7'):
+                return short.split('::`vftable')[0]
             i += 1
         return None
 
     def signature(self, name):
-        c = self.candidates(name)
-        mangled = [m for _va, _f, m in c if m.startswith('?')]
+        """The function's Sig from its first C++ mangled name, or None."""
+        hits = self.candidates(name)
+        mangled = [m for _va, _f, m in hits if m.startswith('?')]
         if not mangled:
             return None
         return parse_signature(undecorate(mangled[0], UNDNAME_COMPLETE))
 
     def data_type_text(self, name):
         """'class Game game' -> 'class Game'; None if not a C++ data symbol."""
-        c = self.candidates(name)
-        for _va, f, mg in c:
-            if not mg.startswith('?') or f:
+        hits = self.candidates(name)
+        for _va, is_func, mangled in hits:
+            if not mangled.startswith('?') or is_func:
                 continue
-            full = undecorate(mg, UNDNAME_COMPLETE)
-            short = undecorate(mg)
+            full = undecorate(mangled, UNDNAME_COMPLETE)
+            short = undecorate(mangled)
             full = re.sub(r'^(public|private|protected):\s*', '', full)
             full = re.sub(r'^static\s+', '', full)
             if full.endswith(short):

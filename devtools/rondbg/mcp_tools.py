@@ -2,7 +2,7 @@
 
 Each entry: name, description (for the agent), inputSchema (JSON Schema object), op (daemon op name),
 timeout (seconds for the daemon reply, or a callable args -> seconds). Not exposed: shutdown, restore,
-window (they act on the daemon or the user's screen, not on the game the agent is driving).
+window (they act on the daemon or the person's screen, not on the game the agent is driving).
 """
 from diplomacy import VERBS as DIPLOMACY_VERBS
 from rules import SIGHT_TOGGLE
@@ -13,9 +13,11 @@ DEFAULT_TIMEOUT = 60
 
 
 def _schema(props=None, required=()):
+    """A tool's inputSchema: an object with these properties and no others."""
     return {'type': 'object', 'properties': props or {}, 'required': list(required), 'additionalProperties': False}
 
 
+# One property of each JSON Schema type, with its description (kw: enum, default, ...).
 def _s(desc, **kw):
     return dict(kw, type='string', description=desc)
 
@@ -66,6 +68,7 @@ STEAM = _b('Let SteamAPI_Init run (Steam on; without it no mod loads). false kee
            'always has it.', default=True)
 
 
+# start's reply timeout: eight times its hang deadline plus 180 s (the same as the CLI's).
 def _start_timeout(a):
     return int(a.get('deadline', 30)) * 8 + 180
 
@@ -660,7 +663,8 @@ BY_NAME = {t['name']: t for t in TOOLS}
 
 
 def timeout_for(tool, args):
-    t = tool.get('timeout', DEFAULT_TIMEOUT)
+    """Seconds to wait for the daemon's reply to this call (the default when the entry's value is unusable)."""
+    t =tool.get('timeout', DEFAULT_TIMEOUT)
     try:
         return float(t(args)) if callable(t) else float(t)
     except (TypeError, ValueError):

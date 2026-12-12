@@ -40,7 +40,7 @@ def option_lists(data, keys=None):
 
 
 def cached_lists():
-    """option_lists of the user's autostart.ini, read again only when the file changes."""
+    """option_lists of autostart.ini in the game's settings folder, read again only when the file changes."""
     from common import USER_DIR
     p = USER_DIR / 'autostart.ini'
     try:
@@ -65,22 +65,22 @@ def describe(st, online=False, lists=None, quick=None):
     -> {'where': 'single'|'lan'|'online', 'where_label', 'type', 'kind', 'detail', 'options': {...}} or None."""
     if not st:
         return None
-    gt = st.get('gameType')
+    game_type = st.get('gameType')
     mp = bool(st.get('mp'))
-    if online or gt in ONLINE_TYPES:
+    if online or game_type in ONLINE_TYPES:
         where, where_label = 'online', 'Online multiplayer'
-    elif mp or gt == 2:
+    elif mp or game_type == 2:
         where, where_label = 'lan', 'Multiplayer'
     else:
         where, where_label = 'single', 'Single player'
-    kind = GAME_TYPES.get(gt) if isinstance(gt, int) else None
-    if kind and where == 'online' and gt not in ONLINE_TYPES:
+    kind = GAME_TYPES.get(game_type) if isinstance(game_type, int) else None
+    if kind and where == 'online' and game_type not in ONLINE_TYPES:
         kind = None                                 # the lobby's own match: named by its options below
     if where == 'online' and not kind:
         kind = 'Online game'
     options, detail = {}, None
     opts = st.get('opts')
-    if (gt in BATTLE_TYPES or where != 'single') and isinstance(opts, list) and st.get('playing'):
+    if (game_type in BATTLE_TYPES or where != 'single') and isinstance(opts, list) and st.get('playing'):
         lists = lists if lists is not None else cached_lists()
         for field, i, key in OPTION_BYTES:
             if i < len(opts):
@@ -90,14 +90,14 @@ def describe(st, online=False, lists=None, quick=None):
         parts = [options.get('team_style'),
                  (options['game_rules'] + ' rules') if options.get('game_rules') else None,
                  options.get('map_style'), options.get('map_size')]
-        if quick and gt == 1 and where == 'single':
+        if quick and game_type == 1 and where == 'single':
             kind = 'Random Quick Match'
             parts = [options.get('map_style'), options.get('map_size'), '%d players' % quick['players'],
                      'teams ' + quick['teams']]
         detail = ', '.join(p for p in parts if p) or None
-    if gt == 9 and not st.get('playing'):
+    if game_type == 9 and not st.get('playing'):
         detail = 'the campaign map'
-    return {'where': where, 'where_label': where_label, 'type': gt, 'kind': kind, 'detail': detail,
+    return {'where': where, 'where_label': where_label, 'type': game_type, 'kind': kind, 'detail': detail,
             'options': options}
 
 

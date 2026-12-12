@@ -520,3 +520,23 @@ tool wrote with LF before you commit.
 - **Test patches follow the module that reads a name.** A constant is read by the methods of the module that
   defines it (`incidentops.CRASH_REPLY_S`, `recorderops.YOU_TICK_S`, `eventops.YOU_EVENTS_KEEP`, ...), so a test
   patches it there; a patch of `daemon.<name>` reaches only the code in `daemon.py`.
+
+#### Engine files: entry points and plumbing
+
+- **The game's link is watched** (`devtools/rondbg/rpclink.py`, `Watch`, `Calls`). Every reply from the game
+  arrives on Frida's message thread. A game notice's handler, running on that thread, once waited for a lock that
+  the Recorder's tick held across a call to the game, and every reply stopped while the game ran on: the agent's
+  calls, the window's status and End all hung, the window said only "Disconnected", and nothing showed what the
+  engine waited on. The watch finds such a hang, writes every thread's stack (`dump_lines`), refuses new calls at once
+  (`LinkDead`) so status and End answer, and probes until the link answers again. `tests/test_rpclink.py` holds
+  that lock cycle's shape.
+- **Standalone rondbg's run folders** (`devtools/rondbg/common.py`, `runs_root`, `WORKSPACE_RUNS`). With its
+  default state (no `RVDBG_STATE`), standalone rondbg keeps its run folders where it kept them before it became
+  this engine: `RVDBG_RUNS`, else the `decomp\ron-ee-6674863f\runs` folder of the RoN workspace above it. In app
+  mode, or with a state folder given, run folders go to `<state>\runs` and nothing looks for a workspace.
+- **No local Atlas checkout** (`devtools/rondbg/atlas.py`, `AtlasIndex.load`). Standalone rondbg once read the
+  Atlas pages from a RoN-Engine-Atlas checkout it found above its own folder. The engine reads the online Atlas,
+  else the bundled index, and a folder of pages only when the caller passes one.
+- **The setup report is read by the host** (`devtools/rondbg/setup_check.py`, `gamefind.check_game`). The host's
+  setup (`src/RoNRVDebugger/Setup/SetupService.cs`) runs `setup_check.py` and reads its JSON report and the
+  `--warm` step lines, so their keys and codes stay as they are.

@@ -2,7 +2,7 @@
 
 find_game() picks the folder (an argument, RON_DIR, the default Steam path, any Steam library);
 check_game() reports what is there: the exe's variant, the symbol files, rise2.ini, RON Revived, the plugin
-loader. setup_check.py prints that report (contract C5) and common.py takes its GAME from find_game().
+loader. setup_check.py prints that report and common.py takes its GAME from find_game().
 
 Standard library only, and nothing from the engine: setup_check imports this before it decides the folder,
 since common.py fixes GAME when it is imported. Nothing here writes anything.
@@ -102,19 +102,19 @@ def exe_variant(data, hashes=None):
     when it has the 4 GB flag and, with the flag and the PE CheckSum cleared, its hash is a 'stock' one: a
     tool that sets the flag may also write a checksum (the stock exe has 0)."""
     hashes = EXE_HASHES if hashes is None else hashes
-    v = hashes.get(hashlib.sha256(data).hexdigest())
-    if v or len(data) < 0x40:
-        return v
-    pe = struct.unpack_from('<I', data, 0x3C)[0]
+    variant = hashes.get(hashlib.sha256(data).hexdigest())
+    if variant or len(data) < 0x40:
+        return variant
+    pe = struct.unpack_from('<I', data, 0x3C)[0]          # e_lfanew: the PE header's offset
     if pe + 92 > len(data) or data[pe:pe + 4] != b'PE\0\0':
         return None
-    ch = struct.unpack_from('<H', data, pe + 22)[0]
-    if not ch & LAA_FLAG:
+    flags = struct.unpack_from('<H', data, pe + 22)[0]    # FileHeader.Characteristics
+    if not flags & LAA_FLAG:
         return None
-    b = bytearray(data)
-    struct.pack_into('<H', b, pe + 22, ch & ~LAA_FLAG)
-    struct.pack_into('<I', b, pe + 88, 0)
-    return 'stock+4gb' if hashes.get(hashlib.sha256(b).hexdigest()) == 'stock' else None
+    cleared = bytearray(data)
+    struct.pack_into('<H', cleared, pe + 22, flags & ~LAA_FLAG)
+    struct.pack_into('<I', cleared, pe + 88, 0)           # OptionalHeader.CheckSum
+    return 'stock+4gb' if hashes.get(hashlib.sha256(cleared).hexdigest()) == 'stock' else None
 
 
 def file_version(path):
@@ -229,7 +229,7 @@ def user_dir():
 
 
 def check_game(game, found_by='argument'):
-    """The report on a game folder (contract C5): the exe and its variant, the sbl files, rise2.ini,
+    """The report on a game folder: the exe and its variant, the sbl files, rise2.ini,
     RON Revived, the plugin loader, and the problems, each {"code", "text"}. "ok" is true when there are none.
     A folder that is missing gets only no-game; one without the exe only no-exe (it is not the game's)."""
     codes = []
@@ -254,11 +254,11 @@ def check_game(game, found_by='argument'):
                 codes.append(code)
         revived = revived_info(game)
         loader = loader_info(game)
-    ud = user_dir()
-    rise2 = (ud / 'rise2.ini').is_file()
+    settings_dir = user_dir()
+    rise2 = (settings_dir / 'rise2.ini').is_file()
     if not rise2:
         codes.append('no-rise2-ini')
     return {'ok': not codes, 'game_dir': str(game) if game else None, 'found_by': found_by,
-            'exe': exe, 'sbl': sbl, 'user_dir': str(ud), 'rise2_ini': rise2,
+            'exe': exe, 'sbl': sbl, 'user_dir': str(settings_dir), 'rise2_ini': rise2,
             'revived': revived, 'loader': loader,
             'problems': [{'code': c, 'text': PROBLEM_TEXT[c]} for c in codes]}

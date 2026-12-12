@@ -34,11 +34,13 @@ _daemon_checked = False
 
 
 def log(*a):
+    """One line to stderr (stdout carries only JSON-RPC)."""
     print('rvdbg-mcp:', *a, file=sys.stderr, flush=True)    # app mode
 
 
 # -- daemon calls ----------------------------------------------------------------------------------
 def _ensure_daemon():
+    """Start the daemon on the first call if none runs (standalone only; checked once per server)."""
     global _daemon_checked
     if appmode.APP:     # app mode: the program starts the engine, never a client
         return
@@ -64,7 +66,8 @@ def _request(op, args, timeout):
 
 
 def _lines(rep):
-    msgs = list(rep.get('messages') or [])          # what the user wrote in the viewer meanwhile
+    """The reply's text lines (or its error), then the person's messages."""
+    msgs = list(rep.get('messages') or [])          # what the person wrote in the viewer meanwhile
     if not rep.get('ok'):
         err = str(rep.get('error', '?'))
         out = [err if err == rondbg.NOT_RUNNING else 'error: ' + err]     # app mode: that sentence as it is
@@ -75,17 +78,20 @@ def _lines(rep):
 
 
 def _text(rep):
+    """The reply as one MCP text item."""
     return {'type': 'text', 'text': '\n'.join(str(x) for x in _lines(rep))}
 
 
 def _image(rep):
-    data = (rep.get('data') or {}) if rep.get('ok') else {}
+    """A frame reply's JPEG as an MCP image item, or None when it has none."""
+    data =(rep.get('data') or {}) if rep.get('ok') else {}
     b64 = data.get('jpeg_b64')
     return {'type': 'image', 'mimeType': 'image/jpeg', 'data': b64} if b64 else None
 
 
 def _caption(rep):
-    data = rep.get('data') or {}
+    """The text beside a frame: its warning, its game frame and size, then the person's messages."""
+    data =rep.get('data') or {}
     text = 'game frame %s, %sx%s' % (data.get('game_frame', '?'), data.get('width', '?'), data.get('height', '?'))
     if data.get('warning'):
         text = data['warning'] + '\n' + text
@@ -105,7 +111,8 @@ _TYPES = {
 
 
 def _check_value(name, v, spec):
-    t = spec.get('type')
+    """None, or why v does not fit its property's schema (type, enum, array items)."""
+    t =spec.get('type')
     if t and not _TYPES[t](v):
         return '%s must be %s %s' % (name, 'an' if t[0] in 'aeiou' else 'a', t)
     if 'enum' in spec and v not in spec['enum']:
@@ -150,7 +157,10 @@ def _clean(tool, args):
 
 # -- tools/call ------------------------------------------------------------------------------------
 def call_tool(name, args):
-    tool = mcp_tools.BY_NAME.get(name)
+    """One tools/call -> its result: content items and isError. screenshot adds the frame as a picture; look
+    with a zoom, width or quality sends the picture file the daemon's look op wrote; the other tools on the frame
+    op (look, frame) send the frame with a caption."""
+    tool =mcp_tools.BY_NAME.get(name)
     if tool is None:
         raise KeyError(name)
     err = check_args(tool, args)
@@ -163,12 +173,12 @@ def call_tool(name, args):
         rep = _request('screenshot', args, timeout)
         content = [_text(rep)]
         if rep.get('ok'):
-            fr = _request('frame', {'max_width': FRAME_WIDTH}, 30)
-            img = _image(fr)
+            frame_rep = _request('frame', {'max_width': FRAME_WIDTH}, 30)
+            img = _image(frame_rep)
             if img:
                 content.append(img)
             else:
-                content[0]['text'] += '\n(no image: %s)' % ' '.join(_lines(fr)).removeprefix('error: ')
+                content[0]['text'] += '\n(no image: %s)' % ' '.join(_lines(frame_rep)).removeprefix('error: ')
         return {'content': content, 'isError': not rep.get('ok')}
 
     if tool['name'] == 'look' and (args.get('zoom') or args.get('width') or args.get('quality')):
@@ -178,16 +188,16 @@ def call_tool(name, args):
         import base64
         try:
             with open(rep['data']['path'], 'rb') as f:
-                png = base64.b64encode(f.read()).decode('ascii')
+                image_b64 = base64.b64encode(f.read()).decode('ascii')
         except OSError as e:
             return {'content': [{'type': 'text', 'text': 'error: %s' % e}], 'isError': True}
         mime = 'image/jpeg' if rep['data'].get('jpeg') else 'image/png'
-        return {'content': [_text(rep), {'type': 'image', 'mimeType': mime, 'data': png}], 'isError': False}
+        return {'content': [_text(rep), {'type': 'image', 'mimeType': mime, 'data': image_b64}], 'isError': False}
 
     if tool['op'] == 'frame':
-        fargs = dict({'max_width': FRAME_WIDTH}, **args)
-        fargs['look'] = True            # the feed shows "Agent is looking at the game"
-        rep = _request('frame', fargs, timeout)
+        frame_args = dict({'max_width': FRAME_WIDTH}, **args)
+        frame_args['look'] = True            # the feed shows "Agent is looking at the game"
+        rep = _request('frame', frame_args, timeout)
         img = _image(rep)
         if not img:
             text = _text(rep) if not rep.get('ok') else {'type': 'text', 'text': 'error: the frame had no image'}
@@ -251,6 +261,7 @@ def handle(msg):
 
 
 def main(stdin=None, stdout=None):
+    """Serve JSON-RPC, one message per line, until stdin closes -> exit code 0."""
     if stdin is None and stdout is None:
         rondbg.utf8_stdio(newline='\n')     # app mode: UTF-8 both ways, and a stray byte ends nothing
     if stdin is None:

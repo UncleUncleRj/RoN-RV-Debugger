@@ -14,12 +14,14 @@ from common import IMAGE_BASE
 from pdbtypes import TypeInfo, basic
 
 Value = namedtuple('Value', 'addr t path dyn')     # dyn: dynamic class name from the vtable, or None
+# sym: Symbols; types: PdbTypes; read(addr, n) -> bytes of live memory; base, image_size: the loaded exe's
 Ctx = namedtuple('Ctx', 'sym types read base image_size')
 
 U32 = basic('uint', 4, 'uint32')
 
 
 class PathError(Exception):
+    """A path that does not parse or cannot be followed (no such symbol or member, null pointer, unreadable memory)."""
     pass
 
 
@@ -50,6 +52,7 @@ def parse(path):
 
 
 def _type_named(ctx, text):
+    """The type a va:/@ root names: a class by its bare name, else type text ('unsigned int', 'Game *')."""
     text = text.strip()
     if ctx.types.has(text):
         return ctx.types.from_text('class ' + text)
@@ -57,14 +60,17 @@ def _type_named(ctx, text):
 
 
 def _u32(ctx, addr):
+    """The 32-bit unsigned number at a live address."""
     return struct.unpack('<I', ctx.read(addr, 4))[0]
 
 
 def in_exe(ctx, addr):
+    """True when a live address lies inside the loaded exe."""
     return ctx.base <= addr < ctx.base + ctx.image_size
 
 
 def va_of(ctx, addr):
+    """Live address -> stock VA."""
     return addr - ctx.base + IMAGE_BASE
 
 
@@ -80,6 +86,8 @@ def dyn_class(ctx, addr):
 
 
 def root_value(ctx, root):
+    """The Value a path starts from: va:/@ with an optional type (default uint32), or a data symbol typed by its
+    demangled name."""
     m = re.fullmatch(r'(va|@)[:]?\s*(0x[0-9a-fA-F]+)(?::(.+))?', root)
     if m:
         a = int(m.group(2), 16)
@@ -96,6 +104,7 @@ def root_value(ctx, root):
 
 
 def deref(ctx, v):
+    """Follow the pointer v -> the Value it points at (with the class its vtable names, for a class)."""
     try:
         p = _u32(ctx, v.addr)
     except Exception:
@@ -108,6 +117,8 @@ def deref(ctx, v):
 
 
 def evaluate(ctx, path):
+    """A path -> the Value at its end. A member missing from the static class is looked up in the dynamic one
+    (the vtable's class)."""
     root, steps = parse(path)
     v = root_value(ctx, root)
     shown = root
@@ -174,6 +185,8 @@ def string_text(ctx, addr, limit=200):
 
 
 def c_string(ctx, addr, wide=False, limit=120):
+    """A zero-terminated string at addr (UTF-16 when wide, else latin-1), read in 32-byte steps, at most limit
+    characters."""
     out = b''
     step = 2 if wide else 1
     for i in range(0, limit * step, 32):
@@ -192,6 +205,8 @@ def c_string(ctx, addr, wide=False, limit=120):
 
 
 def scalar_text(ctx, addr, t):
+    """One value of type t at addr as text: numbers (hex too when large), bools, characters, pointers with what
+    they point at, strings, the first 8 elements of a number array, {Class} for other classes."""
     k = t.kind
     try:
         if k in ('int', 'uint', 'char', 'wchar', 'bool', 'enum', 'bitfield'):
@@ -200,8 +215,8 @@ def scalar_text(ctx, addr, t):
             signed = k in ('int', 'char') or (k == 'enum')
             n = int.from_bytes(raw, 'little', signed=signed)
             if k == 'bitfield':
-                pos, ln = t.bits
-                n = (int.from_bytes(raw, 'little') >> pos) & ((1 << ln) - 1)
+                pos, width = t.bits
+                n = (int.from_bytes(raw, 'little') >> pos) & ((1 << width) - 1)
             if k == 'bool':
                 return 'true' if n else 'false'
             if k == 'char' and 32 <= n < 127:
@@ -217,17 +232,17 @@ def scalar_text(ctx, addr, t):
             if p == 0:
                 return 'null'
             out = '0x%X' % p
-            tt = t.target
+            target = t.target
             if in_exe(ctx, p):
                 out += ' = ' + ctx.sym.name_at(va_of(ctx, p))
-            elif tt.kind == 'class':
-                d = dyn_class(ctx, p)
-                if tt.cls == 'String':
+            elif target.kind == 'class':
+                dyn = dyn_class(ctx, p)
+                if target.cls == 'String':
                     out += ' "%s"' % string_text(ctx, p)
-                elif d:
-                    out += ' -> ' + d
-            elif tt.kind in ('char', 'wchar'):
-                out += ' "%s"' % c_string(ctx, p, wide=tt.kind == 'wchar')
+                elif dyn:
+                    out += ' -> ' + dyn
+            elif target.kind in ('char', 'wchar'):
+                out += ' "%s"' % c_string(ctx, p, wide=target.kind == 'wchar')
             return out
         if k == 'array':
             el = t.target
@@ -259,8 +274,8 @@ def format_value(ctx, v, max_lines=20):
         cls = v.dyn if v.dyn and ctx.types.has(v.dyn) else t.cls
         if not ctx.types.has(cls):
             return ['%s = {%s} @%s (no layout in the pdb)' % (v.path, t.cls, where)]
-        lay = ctx.types.cls(cls)
-        lines = ['%s : %s @%s, size 0x%X' % (v.path, cls, where, lay.size)]
+        layout = ctx.types.cls(cls)
+        lines = ['%s : %s @%s, size 0x%X' % (v.path, cls, where, layout.size)]
         for off, name, mt, owner in ctx.types.flat_members(cls):
             lines.append('  +0x%-5X %-28s = %s  %s%s' % (off, name, scalar_text(ctx, v.addr + off, mt), mt.name,
                                                        '  (%s)' % owner if owner else ''))

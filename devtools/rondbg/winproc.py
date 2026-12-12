@@ -47,14 +47,15 @@ def windows_of(pid):
     out = []
 
     def cb(hwnd, _lp):
-        p = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
-        if p.value == pid and not user32.GetWindow(hwnd, 4):   # GW_OWNER
-            t = ctypes.create_unicode_buffer(256)
-            c = ctypes.create_unicode_buffer(128)
-            user32.GetWindowTextW(hwnd, t, 256)
-            user32.GetClassNameW(hwnd, c, 128)
-            out.append((hwnd, t.value, c.value, bool(user32.IsWindowVisible(hwnd)), bool(user32.IsIconic(hwnd))))
+        owner_pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+        if owner_pid.value == pid and not user32.GetWindow(hwnd, 4):   # GW_OWNER
+            title = ctypes.create_unicode_buffer(256)
+            cls = ctypes.create_unicode_buffer(128)
+            user32.GetWindowTextW(hwnd, title, 256)
+            user32.GetClassNameW(hwnd, cls, 128)
+            out.append((hwnd, title.value, cls.value, bool(user32.IsWindowVisible(hwnd)),
+                        bool(user32.IsIconic(hwnd))))
         return True
 
     user32.EnumWindows(EnumWindowsProc(cb), 0)
@@ -62,29 +63,34 @@ def windows_of(pid):
 
 
 def main_window(pid):
-    vis = [w for w in windows_of(pid) if w[3]]
-    return vis[0] if vis else None
+    """The process's first visible top-level window (windows_of's tuple), or None."""
+    visible = [w for w in windows_of(pid) if w[3]]
+    return visible[0] if visible else None
 
 
 def _open(pid, access=PROCESS_QUERY_LIMITED_INFORMATION):
+    """A handle to the process with this access, or 0 when it cannot be opened."""
     return kernel32.OpenProcess(access, False, pid)
 
 
 def cpu_ms(pid):
+    """CPU time the process has used, kernel plus user, in ms; None when it cannot be read."""
     h = _open(pid)
     if not h:
         return None
     try:
-        c, e, k, u = (wintypes.FILETIME() for _ in range(4))
-        if not kernel32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(h, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel),
+                                        ctypes.byref(user)):
             return None
-        tot = (k.dwHighDateTime << 32 | k.dwLowDateTime) + (u.dwHighDateTime << 32 | u.dwLowDateTime)
-        return tot // 10000
+        total = (kernel.dwHighDateTime << 32 | kernel.dwLowDateTime) + (user.dwHighDateTime << 32 | user.dwLowDateTime)
+        return total // 10000         # FILETIME counts 100 ns
     finally:
         kernel32.CloseHandle(h)
 
 
 def alive(pid):
+    """True while the process runs (its exit code is still STILL_ACTIVE)."""
     if not pid:
         return False
     h = _open(pid)
@@ -157,10 +163,12 @@ def watch(pids):
 
 
 def any_exited(handles):
+    """True when any process watch() opened has exited (or could not be opened)."""
     return any(h is None or kernel32.WaitForSingleObject(h, 0) == WAIT_OBJECT_0 for h in handles)
 
 
 def close(handles):
+    """Close the handles watch() opened."""
     for h in handles:
         if h:
             kernel32.CloseHandle(h)
@@ -171,6 +179,7 @@ kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
 
 
 def image_name(pid):
+    """The full path of the process's exe, or None."""
     h = _open(pid)
     if not h:
         return None
@@ -193,6 +202,7 @@ def game_running(pid):
 
 
 def kill(pid):
+    """End the process at once (TerminateProcess, exit code 1) -> True when that worked."""
     h = _open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)
     if not h:
         return False
@@ -203,6 +213,7 @@ def kill(pid):
 
 
 def post_close(hwnd):
+    """Ask a window to close (WM_CLOSE, posted; no wait)."""
     return bool(user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
 
 
@@ -215,6 +226,7 @@ def short_path(path):
 
 
 def wait_exit(pid, seconds):
+    """Wait up to seconds for the process to exit -> True once it has."""
     end = time.time() + seconds
     while time.time() < end:
         if not alive(pid):
@@ -253,6 +265,7 @@ def place(hwnd, action):
 
 
 def foreground_is(pid):
+    """True when the foreground window belongs to the process."""
     h = user32.GetForegroundWindow()
     p = wintypes.DWORD()
     user32.GetWindowThreadProcessId(h, ctypes.byref(p))
@@ -277,6 +290,7 @@ def virtual_screen():
 
 
 def window_rect(hwnd):
+    """(x, y, w, h) of the window on the desktop, or None."""
     r = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
         return None
@@ -291,6 +305,7 @@ def is_onscreen(rect, vs):
 
 
 def ex_style(hwnd):
+    """The window's extended style bits (GWL_EXSTYLE), unsigned."""
     return user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
 
 
@@ -299,7 +314,7 @@ BRAVE = (r'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe',
 
 
 def open_in_browser(url):
-    """Open url as a new tab in Brave (the user's choice), else the default browser. Returns which."""
+    """Open url as a new tab in Brave when it is installed, else in the default browser. Returns which."""
     import os
     import subprocess
     local = os.path.join(os.environ.get('LOCALAPPDATA', ''), r'BraveSoftware\Brave-Browser\Application\brave.exe')
