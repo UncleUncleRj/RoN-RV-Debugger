@@ -248,7 +248,8 @@ def run(players, per_player, unit='Pikemen', fight=False, seconds=30, settle=20,
         centre = size // 2
         t0 = time.time()
         for who in range(1, players + 1):
-            sx, sy = int(console_eval('get_starting_loc_x(%d)' % who)), int(console_eval('get_starting_loc_y(%d)' % who))
+            sx = int(console_eval('get_starting_loc_x(%d)' % who))
+            sy = int(console_eval('get_starting_loc_y(%d)' % who))
             if sx < 0 or sy < 0:
                 sx = sy = centre
             # not on the starting spot itself: units made there cost the player a building or its city
@@ -259,7 +260,8 @@ def run(players, per_player, unit='Pikemen', fight=False, seconds=30, settle=20,
                 left = (per_player - mark) // soldiers
                 if left <= 0:
                     break
-                console_eval('create_unit_in_group(%d, %d, %d, "%s", %d)' % (who, sx, sy, unit, min(left, 150 // soldiers)))
+                console_eval('create_unit_in_group(%d, %d, %d, "%s", %d)'
+                             % (who, sx, sy, unit, min(left, 150 // soldiers)))
                 if get_int('objects.unit_mark[%d]' % (who - 1)) == mark:
                     result['spawn_stopped'] = {'player': who - 1, 'mark': mark}
                     break
@@ -459,7 +461,8 @@ def check_room(seconds=30):
         lift_pop_cap()
         rq = call(QUEUE_UP, barracks, pike, 0)
         queued0 = read(barracks + 0x88)
-        print('queue_up returned %s, queued %s, barracks flags 0x%X' % (rq, queued0, read(barracks + 8, 'uchar')), flush=True)
+        print('queue_up returned %s, queued %s, barracks flags 0x%X' % (rq, queued0, read(barracks + 8, 'uchar')),
+              flush=True)
         console_eval('create_unit_in_group(1, %d, %d, "Knight", 3)' % (sx, sy))
         rows = census(pid, 1)
         check('job queued, then the list filled to end - 2', queued0 >= 1 and mark() == end - 2 and

@@ -38,8 +38,8 @@ def message_state(m):       # app mode
 
 
 class Inbox:
-    """The messages of one daemon, numbered from 1 and kept up to KEEP. post() wakes a waiting take(); with a hub,
-    take() and answer() tell the viewer (message-read, message-answered)."""
+    """The messages of one daemon, numbered from 1 and kept up to KEEP. post() and wake() wake a waiting take();
+    with a hub, take() and answer() tell the viewer (message-read, message-answered)."""
 
     def __init__(self, hub=None):
         self.hub = hub

@@ -85,12 +85,12 @@ def check_layout(payload, version, problems):
     for name in NEEDED:
         if name not in files:
             problems.append('missing: %s' % name)
-    parts = agent_parts(payload)
-    if parts is None:
+    hook_parts = agent_parts(payload)
+    if hook_parts is None:
         if (payload / 'engine' / 'game.py').is_file():
             problems.append('engine/game.py: no AGENT_PARTS tuple')
     else:
-        for name in parts:
+        for name in hook_parts:
             if 'engine/hooks/' + name + '.js' not in files:
                 problems.append('missing: engine/hooks/' + name + '.js')
     for name in files:

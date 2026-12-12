@@ -12,5 +12,5 @@ __pycache__/
 # The capture DLL is built, never committed
 devtools/rondbg/capture/build/
 
-# old rondbg testers' zips (package.py, retired 2026-12-09)
+# rondbg's own tester zips: never tracked
 devtools/rondbg/dist/

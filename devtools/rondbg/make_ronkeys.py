@@ -62,7 +62,7 @@ for i, (r, line) in enumerate(zip(rows, text_rows)):
         note = ' (default %s)' % (key_text(key_default, mouse_default) if (key_default or mouse_default) else 'none')
     m = re.search(r'\[needs (.*)\]\s*$', line)
     needs = re.sub(r'^an? ', '', m.group(1)).replace(' selected', '') if m else ''
-    display = r['display'] if r['display'].upper() != r['name'] else ''     # only when it says more than the name
+    display = r['display'] if r['display'].upper() != r['name'] else ''     # only when it differs from the row name
     name = r['name'].replace('OPTION_', '')
     item = '%s%s | %s%s' % (key, note, name, ' | ' + display if display else '')
     mode = MODES.get(r['mode'], 'mode %d' % r['mode'])
