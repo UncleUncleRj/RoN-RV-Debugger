@@ -6,11 +6,26 @@ writes, and calls the function the click calls, as a deferred call (hooks/deferr
 (a Yes/No question, the wonder or card choice, the negotiation window) pumps and is answered by the next deferred call
 (`modal --press`, or `campaign pick`). The panel's buttons (Next Turn / Start, the card purchase) are pressed by the
 engine as `modal --press` presses them. docs/research/wire-ctw.md has the engine facts; addresses below are stock VAs.
+
+This file holds the op (CampaignOps.op_campaign), the functions the clicks call (FUNCS) and find_control (a panel
+button by name). Its parts: campaignmap.py (the map's layout in memory and read_view, which reads it into a view),
+campaignplan.py (an act verb and its words -> the deferred call, with the checks a player meets) and campaigntext.py
+(the view in text, and the view Matrix Vision off allows). In all four files `view` is the dict read_view returns.
+
+campaign.py is the campaign's public module: the daemon (daemon.py takes CampaignOps; switchops reads map_up,
+playerops read_view, waitops read_view and view_lines), mcp_tools.py and rondbg.py (VERBS, WAIT_MAX_S) and the
+tests read names as campaign.<name>. So campaign.py imports from its parts both the names it uses itself and, in the
+block under "Names other modules and the tests read as campaign.<name>", the ones only others read: map_up
+(switchops) and, for test_campaign only, the fake map's offsets and symbol names (the G_* and L_* offsets,
+CONSTANTS_REF, TYPES, GOODTYPES, WINDOW_MODAL, MODAL_STACK, MODAL_COUNT), phase, find_army, find_card, find_nation,
+find_node, rewards and IMAGE_BASE. A from-import binds the same object and none of them is rebound. The tests patch
+read_view, view_lines and find_control on this module (and the clock through campaign.time), which works because
+op_campaign and its helpers look those names up here.
 """
 import struct
 import time
 
-from campaignmap import CG_REF, WINDOW_HINTS, _i, _u, read_view
+from campaignmap import CG_REF, WINDOW_HINTS, int32_at, uint32_at, read_view
 from campaignplan import VERBS, plan
 from campaigntext import filtered_view, map_lines, result_lines, view_lines
 
@@ -52,10 +67,10 @@ FUNCS = {
     'right_click': '?on_right_click@ConquestWin@@UAEXHH@Z',                        # 0x00779B20
 }
 
-WAIT_MAX_S = 120
+WAIT_MAX_S = 120                    # campaign wait waits at most this many seconds
 
 
-# -- the map in text ---------------------------------------------------------------------------------------------------
+# -- a panel button by name (the press verbs: end, fight, buy-card) ----------------------------------------------------
 def find_control(g, root, name, limit=3000):
     """The visible window named name under root (depth first, as windows.controls walks), as a windows-style record
     with addr, class, name and disabled; None when absent or hidden."""
@@ -71,14 +86,14 @@ def find_control(g, root, name, limit=3000):
             head = g.read(p, 0x150)
         except Exception:
             return None
-        flags = _u(head, windows.W_FLAGS)
+        flags = uint32_at(head, windows.W_FLAGS)
         if not flags & windows.VISIBLE:
             return None
         if depth and windows._text(ctx, p + windows.W_NAME) == name:
             return {'addr': p, 'class': windows._class(ctx, p), 'name': name,
                     'disabled': bool(flags & windows.DISABLED)}
-        n = _i(head, windows.W_CHILDREN + 4)
-        data = _u(head, windows.W_CHILDREN + 0x10)
+        n = int32_at(head, windows.W_CHILDREN + 4)
+        data = uint32_at(head, windows.W_CHILDREN + 0x10)
         if data and 0 < n <= 400:
             for c in struct.unpack('<%dI' % n, g.read(data, 4 * n)):
                 if c:
@@ -94,6 +109,7 @@ class CampaignOps:
     """Daemon mixin: op_campaign."""
 
     def _ctw_fns(self, g):
+        """FUNCS as live addresses {name: address}, resolved once per symbol table."""
         cache = getattr(self, '_ctw_fn_cache', None)
         if cache and cache[0] is g.sym:
             return cache[1]
@@ -102,11 +118,12 @@ class CampaignOps:
         return fns
 
     def _ctw_view(self, g, neighbors='armies'):
-        v = read_view(g, neighbors)
-        if v is None:
+        """read_view, or RuntimeError when no campaign map is up."""
+        view = read_view(g, neighbors)
+        if view is None:
             raise RuntimeError('no campaign map is up (ctw starts a campaign; after a battle the map comes back by '
                                'itself)')
-        return v
+        return view
 
     def _ctw_run(self, g, kind, args, label, wait_s=3.0):
         """Queue one deferred call (hooks/deferred-calls.js) and wait until it ran: -> (state, modal class now).
@@ -148,31 +165,31 @@ class CampaignOps:
         if verb in ('show', 'map', 'wait'):
             if verb == 'wait':
                 end = time.time() + min(float(timeout or 30), WAIT_MAX_S)
-                v = self._ctw_view(g)
-                while v['phase'] == 'busy' and time.time() < end:
+                view = self._ctw_view(g)
+                while view['phase'] == 'busy' and time.time() < end:
                     time.sleep(0.5)
-                    v = read_view(g)
-                    if v is None:
+                    view = read_view(g)
+                    if view is None:
                         return {'phase': None, 'lines': ['the campaign map is gone (a battle started, or the campaign '
                                                          'ended): state and look tell what is up']}
             else:
-                v = self._ctw_view(g, 'all' if verb == 'map' else 'armies')
-            shown = filtered_view(v) if filtered else v
+                view = self._ctw_view(g, 'all' if verb == 'map' else 'armies')
+            shown = filtered_view(view) if filtered else view
             lines = map_lines(shown, filtered, int(max or 200)) if verb == 'map' else view_lines(shown, filtered)
-            if verb == 'wait' and v['phase'] == 'busy':
+            if verb == 'wait' and view['phase'] == 'busy':
                 lines.insert(0, 'still the other nations\' turn after %d s' % min(float(timeout or 30), WAIT_MAX_S))
-            return {'phase': v['phase'], 'window': (v['window'] or {}).get('class'), 'picking': v['picking'],
+            return {'phase': view['phase'], 'window': (view['window'] or {}).get('class'), 'picking': view['picking'],
                     'lines': lines}
         t0 = time.time()
-        v = self._ctw_view(g)
-        p = plan(verb, what, to, v)
+        view = self._ctw_view(g)
+        p = plan(verb, what, to, view)
         if p['kind'] == 'press':
-            rec = find_control(g, v['win'], p['button'])
+            rec = find_control(g, view['win'], p['button'])
             if not rec:
                 raise RuntimeError('%s: the panel shows no %s button now' % (p['label'], p['button']))
             if rec['disabled']:
                 raise RuntimeError('%s: the %s button is disabled (dimmed)' % (p['label'], p['button']))
-            s, now = self._ctw_run(g, 'press', {'btn': rec['addr'], 'root': v['win']}, p['label'])
+            s, now = self._ctw_run(g, 'press', {'btn': rec['addr'], 'root': view['win']}, p['label'])
             res, ok = {}, True
             lines = ['%s: pressed by the engine (no mouse)' % p['label']]
         else:

@@ -1,5 +1,13 @@
-"""An act verb and its words -> the deferred call, with the checks a player meets (names to indices, whose turn)."""
+"""An act verb and its words -> the deferred call, with the checks a player meets (names to indices, whose turn).
 
+Part of the campaign op (campaign.py). plan() takes the view (campaignmap.read_view) and either returns what to run
+(a deferred call of hooks/campaign.js by its kind and arguments, or 'press' for a panel button) or raises with the
+one line a player would meet instead: not your turn, a window over the map, an army that may not move, too little
+tribute, a stance the offer needs. Territories, armies, nations and cards are named by number or by name (exact,
+then the start, then a part).
+"""
+
+# the picking modes (ConquestWin's picking field, W_PICKING): what the map waits for while one is on
 MODES = {0: 'playing a card', 1: 'placing new armies', 2: 'building', 3: 'buying a territory', 4: 'buying a vassal',
          5: 'peace or alliance', 6: 'declaring war', 7: 'removing an army', 8: 'negotiating', 9: 'placing a nuke',
          10: 'targeting nukes'}
@@ -12,8 +20,10 @@ DIPLO = {'buy': ('territory', 3), 'vassal': ('vassal', 4), 'peace': ('peace', 5)
          'war': ('war', 6), 'negotiate': ('negotiate', 8)}
 
 
-# -- names to indices ------------------------------------------------------------------------------------------------
+# -- names to indices --------------------------------------------------------------------------------------------------
 def _match(items, word, key):
+    """The one item whose key matches word: exact, then the start, then a part; None when none does, ValueError
+    when several do."""
     w = str(word).strip().lower()
     for test in (lambda s: s == w, lambda s: s.startswith(w), lambda s: w in s):
         hit = [it for it in items if test((key(it) or '').lower())]
@@ -24,128 +34,134 @@ def _match(items, word, key):
     return None
 
 
-def find_node(v, word):
+def find_node(view, word):
     """A territory by its number or name (exact, then the start, then a part)."""
     if word is None or str(word).strip() == '':
         raise ValueError('name the territory (its name or number, as campaign map lists them)')
     w = str(word).strip()
     if w.lstrip('-').isdigit():
         i = int(w)
-        if 0 <= i < len(v['nodes']):
-            return v['nodes'][i]
-        raise ValueError('no territory %d (the map has %d)' % (i, len(v['nodes'])))
-    hit = _match(v['nodes'], w, lambda n: n['name'])
+        if 0 <= i < len(view['nodes']):
+            return view['nodes'][i]
+        raise ValueError('no territory %d (the map has %d)' % (i, len(view['nodes'])))
+    hit = _match(view['nodes'], w, lambda n: n['name'])
     if not hit:
         raise ValueError('no territory named %r (campaign map lists them)' % w)
     return hit
 
 
-def find_army(v, word):
+def find_army(view, word):
     """One of your armies by its number (as campaign lists them) or the territory it stands on."""
     if word is None or str(word).strip() == '':
         raise ValueError('name the army: its number or the territory it stands on (campaign lists them)')
     w = str(word).strip()
     if w.isdigit():
-        hit = [a for a in v['armies'] if a['piece'] == int(w)]
+        hit = [a for a in view['armies'] if a['piece'] == int(w)]
         if hit:
             return hit[0]
-        raise ValueError('you have no army %s (%s)' % (w, ', '.join(str(a['piece']) for a in v['armies']) or 'none'))
-    node = find_node(v, w)
-    hit = [a for a in v['armies'] if a['node'] == node['node']]
+        raise ValueError('you have no army %s (%s)' % (w, ', '.join(str(a['piece']) for a in view['armies']) or 'none'))
+    node = find_node(view, w)
+    hit = [a for a in view['armies'] if a['node'] == node['node']]
     if not hit:
         raise ValueError('none of your armies stands on %s' % node['name'])
     return hit[0]
 
 
-def find_nation(v, word):
+def find_nation(view, word):
     """Another nation (its leader record) by name, or the nation holding a named territory."""
     if word is None or str(word).strip() == '':
         raise ValueError('name the nation')
-    others = [ld for ld in v['leaders'] if ld['leader'] != v['me']]
+    others = [ld for ld in view['leaders'] if ld['leader'] != view['me']]
     hit = _match(others, word, lambda ld: ld['nation'])
     if hit:
         return hit
     try:
-        node = find_node(v, word)
+        node = find_node(view, word)
     except ValueError:
         raise ValueError('no nation named %r in this campaign' % word) from None
     if node['over'] < 0:
         raise ValueError('%s belongs to no nation (barbarians)' % node['name'])
-    if node['over'] == v['me']:
+    if node['over'] == view['me']:
         raise ValueError('%s is yours' % node['name'])
-    return v['leaders'][node['over']]
+    return view['leaders'][node['over']]
 
 
-def find_card(v, word):
+def find_card(view, word):
+    """A card in your hand by its number or name."""
     if word is None or str(word).strip() == '':
         raise ValueError('name the card: its number in your hand or its name (campaign lists them)')
     w = str(word).strip()
     if w.isdigit():
-        hit = [h for h in v['hand'] if h['index'] == int(w)]
+        hit = [h for h in view['hand'] if h['index'] == int(w)]
         if hit:
             return hit[0]
-        raise ValueError('no card %s in your hand (you hold %d)' % (w, len(v['hand'])))
-    hit = _match(v['hand'], w, lambda h: h['name'])
+        raise ValueError('no card %s in your hand (you hold %d)' % (w, len(view['hand'])))
+    hit = _match(view['hand'], w, lambda h: h['name'])
     if not hit:
         raise ValueError('no card named %r in your hand' % w)
     return hit
 
 
-def node_name(v, i):
-    return v['nodes'][i]['name'] if 0 <= i < len(v['nodes']) else '-'
+def node_name(view, i):
+    """Territory i's name, '-' for none."""
+    return view['nodes'][i]['name'] if 0 <= i < len(view['nodes']) else '-'
 
 
-def nation_of(v, i):
-    return v['leaders'][i]['nation'] if 0 <= i < len(v['leaders']) else 'barbarians'
+def nation_of(view, i):
+    """Leader i's nation, 'barbarians' for none."""
+    return view['leaders'][i]['nation'] if 0 <= i < len(view['leaders']) else 'barbarians'
 
 
-# -- planning: the checks a player would meet, before the round trip ----------------------------------------------------
-def _need_turn(v, what):
-    p = v['phase']
+# -- planning: the checks a player would meet, before the round trip ---------------------------------------------------
+def _need_turn(view, what):
+    """Raise with the reason when what (the act) cannot be done now: the campaign ended, a window is up, the other
+    nations move, the game asks for an army, or a picking mode is on."""
+    p = view['phase']
     if p == 'ended':
         raise RuntimeError('the campaign has ended')
     if p == 'window':
-        raise RuntimeError('%s waits: a window is up over the map (%s): %s' % (what, v['window']['class'],
-                                                                              v['window']['hint']))
+        raise RuntimeError('%s waits: a window is up over the map (%s): %s' % (what, view['window']['class'],
+                                                                              view['window']['hint']))
     if p == 'busy':
         raise RuntimeError('%s waits: the turn is being played (the other nations move): campaign wait' % what)
     if p in ('place', 'remove'):
         raise RuntimeError('%s waits: the game asks you to %s an army first (campaign %s TERRITORY)' % (what, p, p))
-    if v['picking'] >= 0:
-        raise RuntimeError('%s waits: %s is on (campaign cancel leaves it)' % (what, MODES.get(v['picking'],
+    if view['picking'] >= 0:
+        raise RuntimeError('%s waits: %s is on (campaign cancel leaves it)' % (what, MODES.get(view['picking'],
                                                                                               'a picking mode')))
 
 
-def plan(verb, what, to, v):
+def plan(verb, what, to, view):
     """-> {'kind': deferred kind or 'press', 'args': ..., 'label': ...} for an act verb; raises with the one line a
     player would meet instead. what / to: the words after the verb (army, card, choice / territory, nation)."""
     verb = (verb or '').lower()
     if verb not in ACT_VERBS:
         raise ValueError('unknown campaign verb %r: %s' % (verb, ', '.join(VERBS)))
     if verb == 'move':
-        _need_turn(v, 'the move')
+        _need_turn(view, 'the move')
         if to is None:
             raise ValueError('campaign move ARMY TERRITORY: name where it goes')
-        army = find_army(v, what)
-        if v['drag'] >= 0 and v['drag'] != army['piece']:
-            raise RuntimeError('a Teleport card waits for army %d: move that army' % v['drag'] if v['teleport'] else
-                               'army %d is picked up: campaign cancel puts it back' % v['drag'])
+        army = find_army(view, what)
+        if view['drag'] >= 0 and view['drag'] != army['piece']:
+            raise RuntimeError('a Teleport card waits for army %d: move that army' % view['drag']
+                               if view['teleport'] else
+                               'army %d is picked up: campaign cancel puts it back' % view['drag'])
         if army['moved'] and not army['dragging']:
             raise RuntimeError('army %d may not move this turn: armies gained during the current turn, or that '
                                'performed an overrun, may not move or support' % army['piece'])
-        dest = find_node(v, to)
+        dest = find_node(view, to)
         return {'kind': 'ctw_move', 'args': {'piece': army['piece'], 'node': dest['node']},
-                'label': 'army %d (%s) to %s' % (army['piece'], node_name(v, army['node']), dest['name'])}
+                'label': 'army %d (%s) to %s' % (army['piece'], node_name(view, army['node']), dest['name'])}
     if verb == 'stay':
-        _need_turn(v, 'the change')
-        army = find_army(v, what)
+        _need_turn(view, 'the change')
+        army = find_army(view, what)
         if army['move'] < 0 and army['attack'] < 0:
             raise RuntimeError('army %d has no move or attack to take back' % army['piece'])
         return {'kind': 'ctw_move', 'args': {'piece': army['piece'], 'node': army['node']},
-                'label': 'army %d stays on %s' % (army['piece'], node_name(v, army['node']))}
+                'label': 'army %d stays on %s' % (army['piece'], node_name(view, army['node']))}
     if verb in ('end', 'fight'):
-        _need_turn(v, 'the turn' if verb == 'end' else 'the battle')
-        attack = v['arrow'][0] >= 0 and v['arrow'][1] >= 0
+        _need_turn(view, 'the turn' if verb == 'end' else 'the battle')
+        attack = view['arrow'][0] >= 0 and view['arrow'][1] >= 0
         if verb == 'end' and attack:
             raise RuntimeError('an attack is chosen, so Next Turn would start the battle: campaign fight starts it, '
                                'campaign stay ARMY takes it back')
@@ -154,56 +170,56 @@ def plan(verb, what, to, v):
         return {'kind': 'press', 'button': 'start_button',
                 'label': 'Next Turn (end the turn)' if verb == 'end' else 'Start (the battle)'}
     if verb == 'buy-card':
-        _need_turn(v, 'the purchase')
-        price = (v['prices'] or {}).get('card')
-        me = v['leaders'][v['me']] if 0 <= v['me'] < len(v['leaders']) else {}
+        _need_turn(view, 'the purchase')
+        price = (view['prices'] or {}).get('card')
+        me = view['leaders'][view['me']] if 0 <= view['me'] < len(view['leaders']) else {}
         if price is not None and me.get('tribute', 0) < price:
             raise RuntimeError('a card costs %d tribute; you have %d' % (price, me.get('tribute', 0)))
         return {'kind': 'press', 'button': 'random_card', 'label': 'buy a bonus card (%s tribute)' % price}
     if verb in ('place', 'remove'):
         mode = 1 if verb == 'place' else 7
-        if v['phase'] == 'window':
-            _need_turn(v, 'the %s' % verb)
-        if v['picking'] != mode:
+        if view['phase'] == 'window':
+            _need_turn(view, 'the %s' % verb)
+        if view['picking'] != mode:
             raise RuntimeError('the game is not asking to %s an army now' % verb)
-        node = find_node(v, to if to is not None else what)
+        node = find_node(view, to if to is not None else what)
         return {'kind': 'ctw_click', 'args': {'mode': mode, 'node': node['node']},
                 'label': '%s an army on %s' % (verb, node['name'])}
     if verb == 'click':
-        if v['phase'] == 'window':
-            _need_turn(v, 'the click')
-        if v['picking'] < 0:
+        if view['phase'] == 'window':
+            _need_turn(view, 'the click')
+        if view['picking'] < 0:
             raise RuntimeError('no picking mode is on: nothing asks for a territory')
-        node = find_node(v, to if to is not None else what)
-        return {'kind': 'ctw_click', 'args': {'mode': v['picking'], 'node': node['node']},
-                'label': 'territory %s (%s)' % (node['name'], MODES.get(v['picking'], 'mode %d' % v['picking']))}
+        node = find_node(view, to if to is not None else what)
+        return {'kind': 'ctw_click', 'args': {'mode': view['picking'], 'node': node['node']},
+                'label': 'territory %s (%s)' % (node['name'], MODES.get(view['picking'], 'mode %d' % view['picking']))}
     if verb == 'build':
-        if not (v['picking'] == 2 and v['phase'] == 'turn'):
-            _need_turn(v, 'the build')
-        node = find_node(v, to if to is not None else what)
-        if node['over'] != v['me']:
+        if not (view['picking'] == 2 and view['phase'] == 'turn'):
+            _need_turn(view, 'the build')
+        node = find_node(view, to if to is not None else what)
+        if node['over'] != view['me']:
             raise RuntimeError('You may only upgrade your own territories.')
-        p = v['prices'] or {}
+        p = view['prices'] or {}
         if 'build_base' in p:
             cost = p['build_base'] + p['build_step'] * node['level']
-            have = v['leaders'][v['me']]['tribute']
+            have = view['leaders'][view['me']]['tribute']
             if have < cost:
                 raise RuntimeError("You do not have enough Tribute to upgrade this territory's strength.  You need "
                                    '%d Tribute (you have %d).' % (cost, have))
         return {'kind': 'ctw_click', 'args': {'enter': 'build', 'mode': 2, 'node': node['node']},
                 'label': 'build in %s (level %d)' % (node['name'], node['level'])}
     if verb in DIPLO:
-        _need_turn(v, 'the offer')
+        _need_turn(view, 'the offer')
         button, mode = DIPLO[verb]
         if verb == 'buy':
-            node = find_node(v, to if to is not None else what)
-            if node['over'] == v['me']:
+            node = find_node(view, to if to is not None else what)
+            if node['over'] == view['me']:
                 raise RuntimeError('%s is already yours' % node['name'])
             return {'kind': 'ctw_click', 'args': {'enter': button, 'mode': mode, 'node': node['node']},
-                    'label': 'offer to buy %s from the %s' % (node['name'], nation_of(v, node['over']))}
-        if verb == 'negotiate' and v['no_negotiation']:
+                    'label': 'offer to buy %s from the %s' % (node['name'], nation_of(view, node['over']))}
+        if verb == 'negotiate' and view['no_negotiation']:
             raise RuntimeError("this campaign has no negotiation (the diplomacy window's Negotiate button is disabled)")
-        ld = find_nation(v, to if to is not None else what)
+        ld = find_nation(view, to if to is not None else what)
         stance = ld.get('stance')
         if verb == 'peace' and stance != 'war':
             raise RuntimeError('you are not at war with the %s (%s): ally offers an alliance' % (ld['nation'], stance))
@@ -216,21 +232,21 @@ def plan(verb, what, to, v):
                                           'ally': 'offer an alliance to', 'war': 'declare war on',
                                           'negotiate': 'negotiate with'}[verb], ld['nation'])}
     if verb == 'card':
-        if not (v['picking'] == 0 and v['phase'] == 'turn'):
-            _need_turn(v, 'the card')
-        card = find_card(v, what)
+        if not (view['picking'] == 0 and view['phase'] == 'turn'):
+            _need_turn(view, 'the card')
+        card = find_card(view, what)
         if card['strategic'] is False:
             raise RuntimeError('%s is not a strategic card: it is played in a battle (the cards window before '
                                'one: campaign pick)' % card['name'])
-        node = find_node(v, to)
+        node = find_node(view, to)
         return {'kind': 'ctw_card', 'args': {'card': card['index'], 'node': node['node']},
                 'label': 'play %s on %s' % (card['name'], node['name'])}
     if verb == 'pick':
-        win = v['window']
+        win = view['window']
         if not win or win['class'] not in ('ConquestPickCardWin', 'ConquestWonderWin', 'ConquestCardWin'):
             raise RuntimeError('no choice to make: campaign pick answers the card purchase, the wonder and the '
                                'battle cards windows%s' % (' (up now: %s)' % win['class'] if win else ''))
-        choices = v['choices'] or []
+        choices = view['choices'] or []
         if win['class'] == 'ConquestWonderWin' and not choices:
             # ConquestWonderWin::init fills the list (ConquestGame::find_available_wonders); empty, the game greys OK
             raise ValueError('no wonder to choose: the game found none available here (its OK is greyed out); '
@@ -251,6 +267,6 @@ def plan(verb, what, to, v):
         return {'kind': 'ctw_pick', 'args': {'choice': hit[0]}, 'label': 'choose %s' % hit[1],
                 'pause': win['class'] == 'ConquestCardWin'}
     # cancel
-    if v['phase'] == 'window':
-        _need_turn(v, 'the cancel')
+    if view['phase'] == 'window':
+        _need_turn(view, 'the cancel')
     return {'kind': 'ctw_cancel', 'args': {}, 'label': 'cancel (the right click)'}

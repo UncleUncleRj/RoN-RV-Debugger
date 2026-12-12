@@ -1,7 +1,14 @@
-"""The order tool's engine facts: addresses, offsets, enums, command layouts, state reads, the job's arguments."""
+"""The order tool's engine facts: addresses, offsets, enums, command layouts, state reads, the job's arguments.
+
+Part of the order tool (orders.py plans with these tables). The addresses are stock VAs with their names from
+rise_z.map; most field offsets and enums are rise.pdb members (each comment names its source); each verb's command
+layout (SPECS, USE_SPECS: the issue_* function, its command byte and length) was read from the machine code
+(docs/research/orders.md "Per verb", docs/research/wire-units.md "Per command", docs/research/buttons.md).
+job_args() packs a job with the addresses the agent's 'order' job (hooks/orders.js) calls and reads.
+"""
 from units import ACTIVE_FN, FIRST_BUILDING_ID
 
-# -- engine addresses (stock VAs; rise_z.map names) -------------------------------------------------------------------
+# -- engine addresses (stock VAs; rise_z.map names) --------------------------------------------------------------------
 COMMAND_MANAGER = 0x00E8FF60        # command_manager: the issue_* functions' this (they ignore it)
 PACKAGE_SIZE = 0x00E8FF98           # command_manager+0x38: CommandPackage::size (short) of the local package
 PACKAGE_MAX = 0x200                 # CommandPackage::data: add_group / add_command refuse past it
@@ -33,10 +40,11 @@ CITY_EXEMPT = 0x213                 # the Forbidden City: picked_spot skips the 
 STOCK_OFF, STOCK_KEY = 0x6EB8, 0x8221   # leader +0x6EB8 -> the stock, each word xor 0x8221 (as can_pay_cost reads it)
 RES_LETTERS = ('f', 't', 'g', 'k', 'm', 'o')     # food timber wealth knowledge metal oil (Type::load_cost's letters)
 RES_NAMES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
-JOB = 'order'
-JOB_MS = 5000
+JOB = 'order'                       # the agent's job that sends one command (hooks/orders.js)
+JOB_MS = 5000                       # its deadline in ms
 RETRY_S = 3.0                       # a package with no room is retried on the next passes for this long
 
+# -- command limits, OrderIndex, type ranges ---------------------------------------------------------------------------
 GROUP_MAX = 64                      # ids per command: an order takes at most 3+128+2 + 0x19+2 bytes of the 0x200, so
                                     # the person's own clicks in the same turn still fit (128 ids: two commands)
 QUEUE_LAST, QUEUE_NEW = 1, 2        # QueuePos: a plain click replaces the orders (2), shift adds at the end (1)
@@ -50,6 +58,7 @@ COMBAT_STANCES = ('aggressive', 'defensive', 'stand-ground', 'raid', 'raze', 'ho
 WORKER_STANCES = ('gather', 'build-and-gather', 'build', 'stand')                          # WorkerStanceIndex
 STANCE_STEPS = {'next': -1, 'previous': -2}
 
+# -- the commands ------------------------------------------------------------------------------------------------------
 # verb -> the issue function, its command byte and length (what add_command gets), what it acts on, and what it
 # takes. Layouts: docs/research/orders.md, "Per verb" (read from each issue_* and its process_*).
 SPECS = {
@@ -119,10 +128,12 @@ INFINITE_MASK = 0x40                # WallData::build_masks: the endless queue b
 VALIDATE_SPELL = 0x007095E0         # GroupOut::validate_spell(type, id, who, x, y) on the group, 0 = valid: the click's
                                     # own check (Options::target_spell); a refusal adds the game's feedback line
 MARKET_FLAGS = {57: 0, 58: 1, 59: 2, 60: 0, 61: 1, 62: 2}   # Options::exec's pushes: one lot, five, all
-VALIDATE_DISBAND = 0x0070A4A0       # GroupOut::validate_disband (ECX = group, no args), 1 = refused: Options::do_disband
+VALIDATE_DISBAND = 0x0070A4A0       # GroupOut::validate_disband (ECX = group, no args), 1 = refused:
+                                    # Options::do_disband
 VERIFY_TRADE = 0x007C4FA0           # Console::verify_trade(ox1, who1, ox2, who2) (ECX = console), != 0 = refused
 CONSOLE_REF = 0x00C06210            # MiscAccess::console
-GAMEC_REF = 0x00C061E8              # GameAccessConst::gamec -> the Game; +0x20 = GameInfo::flags (Game +0xC info, +0x14)
+GAMEC_REF = 0x00C061E8              # GameAccessConst::gamec -> the Game; +0x20 = GameInfo::flags (Game +0xC info,
+                                    # +0x14)
 LEADERSC_REF = 0x00C061E0           # GameAccessConst::leadersc -> leaders; +0 LeaderData::leader_flags
 # selection trap 1: Options::exec (0x00718919..0x0071895C) and Console::execute_at_cursor (+0xF5) first send
 # issue_unitmask(UNIT_AI_CONTROL, 1) on a unit selection when GameInfo::flags & 0x10 and the owner's leader_flags & 8
@@ -132,8 +143,10 @@ AI_CLEAR = {'gamec_ref': GAMEC_REF, 'flags_off': 0x20, 'flags_bit': 0x10, 'leade
 FN_MORE = {'is_peace': 0x006E1200,  # LeaderData::is_peace(other) (ECX = your leader): picked_spot 0x22, attack ground
            'is_map_unit': 0x0046FFA0,   # ObjectData::is_map_unit (ECX = object): picked_spot 7, follow
            'can_carry': 0x00646C40}     # ObjectData::can_carry(DomainIndex) (ECX = object), 2 = air: picked_spot 0x23
-GARRISON_FNS = (0x0063ED40,)        # WallData::get_garrison_limit: vtable +0x178 of every building class (picked_spot 0xC)
+GARRISON_FNS = (0x0063ED40,)        # WallData::get_garrison_limit: vtable +0x178 of every building class
+                                    # (picked_spot 0xC)
 
+# -- object fields and enums (rise.pdb) --------------------------------------------------------------------------------
 U_ANGLE = 0x50                      # UnitData::angle (ulong; a full turn = 2**32)
 U_MASKS = 0x68                      # UnitData::unit_masks
 U_INSIDE, U_INSIDE_WHO = 0x82, 0xB4     # UnitData::inside_up (the container's id, -1 none) and the container's leader
@@ -156,6 +169,7 @@ ABOUT_DIST, ADVANCE_DIST = -192, 0x480      # Options::exec case 0x17 / 0x18: on
 ROTATE_STEP = 15                    # LEFT / RIGHT without modifier keys: 15 degrees (Options::exec 0x0071A9CD..)
 
 
+# -- the reads before and after, and the job's arguments ---------------------------------------------------------------
 # what op_order reads before and after a job with 'read' (GameWorld.state): (offset, struct format, mask)
 STATE_READS = {'alive': (0x08, '<B', 1), 'building_queue': (0x82, '<B', None), 'form': (U_FORM, '<B', None),
                'auto_explore': (U_MASKS, '<I', AUTO_EXPLORE), 'repeat_air': (U_MASKS, '<I', REPEAT_AIR),
