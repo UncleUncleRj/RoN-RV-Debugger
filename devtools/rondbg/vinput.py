@@ -2,7 +2,7 @@
 
 The agent keeps the virtual cursor and key state (what GetCursorPos / GetKeyState / GetAsyncKeyState /
 GetKeyboardState answer in a headless run) and posts the window messages; this module only describes
-what to do. Coordinates are the game's client pixels, as in a screenshot. notes/headless-play.md 3.
+what to do. Coordinates are the game's client pixels, as in a screenshot.
 """
 import ctypes
 
@@ -51,31 +51,36 @@ def vk(name):
 
 
 def mouse_lparam(x, y):
+    """A mouse message's lParam: y in the high word, x in the low word."""
     return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
 
 
 def key_lparam(code, up=False, alt=False):
+    """A key message's lParam: repeat 1, the scan code, the extended, Alt and release bits."""
     scan = _user32.MapVirtualKeyW(code, 0) & 0xFF
-    lp = 1 | (scan << 16)
+    lparam = 1 | (scan << 16)
     if code in EXTENDED:
-        lp |= 1 << 24
+        lparam |= 1 << 24
     if alt:
-        lp |= 1 << 29
+        lparam |= 1 << 29
     if up:
-        lp |= (1 << 30) | (1 << 31)
-    return lp
+        lparam |= (1 << 30) | (1 << 31)
+    return lparam
 
 
 def _key(code, down, alt):
+    """One key step; with Alt (or Alt itself) the agent posts it as a system key message."""
     return {'op': 'key', 'vk': code, 'down': down, 'lparam': key_lparam(code, up=not down, alt=alt),
             'sys': bool(alt or code == VK_MENU)}
 
 
 def _gap(n=GAP):
+    """A pause of n pump passes between steps."""
     return {'op': 'gap', 'passes': n}
 
 
 def _mods(ctrl, shift, alt, down):
+    """Key steps for the held modifiers: pressed in order Ctrl, Shift, Alt; released the other way round."""
     out = []
     for flag, code in ((ctrl, VK_CONTROL), (shift, VK_SHIFT), (alt, VK_MENU)):
         if flag:
@@ -84,6 +89,7 @@ def _mods(ctrl, shift, alt, down):
 
 
 def _clamp(v):
+    """A coordinate as an int; raises when it does not fit the message's 16 bits."""
     v = int(v)
     if not -32768 <= v <= 32767:
         raise ValueError('coordinate %d is out of range' % v)
@@ -97,7 +103,7 @@ def _held(out, a):
     if not (ctrl or shift):
         return out
     # held a while after the button: the game acts on a click later (Options::picked_spot reads
-    # GetKeyState(VK_SHIFT) then, to keep placing), and a release 4 passes after the click came first
+    # GetKeyState(VK_SHIFT) then, to keep placing), and a release 4 passes after the click comes first
     return (_mods(ctrl, shift, False, True) + [_gap(1)] + out + [{'op': 'gap', 'passes': GAP, 'ms': HOLD_MS}] +
             _mods(ctrl, shift, False, False) + [_gap(1)])
 
@@ -155,8 +161,8 @@ def steps(kind, **a):
         if len(text) > 500:
             raise ValueError('type takes at most 500 characters at a time')
         # Characters only (WM_CHAR). The game's message pump, in d3dgl.dll, runs TranslateMessage: a posted
-        # key-down became a second character in the chat box (every letter doubled), lost Shift (the
-        # translation reads the real keyboard, not the virtual one) and worked as a hotkey besides (P paused).
+        # key-down becomes a second character in the chat box (every letter doubled), loses Shift (the
+        # translation reads the real keyboard, not the virtual one) and works as a hotkey besides (P pauses).
         # Enter, Backspace and Tab go as keys: the edit boxes act on the key.
         out = []
         for ch in text:

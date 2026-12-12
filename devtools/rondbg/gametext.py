@@ -69,10 +69,11 @@ LINE_SYMBOLS = {
 LINE_DURATION = -3
 LINE_PING = 0
 LINE_PREFIX = '[Debugger]'      # youplay.LINE_PREFIX: our lines, never handed to the agent as notices
-WINDOW_S = 30.0
+WINDOW_S = 30.0                 # Notices: the same line within this many seconds is counted, not kept again
 
 
 def clean(text):
+    """The text on one line: runs of whitespace, line breaks included, become one space."""
     return ' '.join(str(text or '').split())
 
 
@@ -88,6 +89,7 @@ class Notices:
         self.items = []         # {'kind', 'text', 'frame', 'count', 'first', 'last', 'new'}
 
     def add(self, kind, text, frame=None, now=None):
+        """Keep a line (or count it again within window_s) -> the entry, or None for an empty line or our own."""
         text = clean(text)
         if not text or is_ours(text):
             return None
@@ -108,6 +110,7 @@ class Notices:
             return dict(it)
 
     def drain(self):
+        """The entries new or grown since the last drain, now handed out."""
         with self.lock:
             out = [dict(it) for it in self.items if it['new']]
             for it in self.items:
@@ -115,10 +118,12 @@ class Notices:
         return out
 
     def recent(self, n=20):
+        """The last n entries, without handing them out."""
         with self.lock:
             return [dict(it) for it in self.items[-max(0, int(n)):]] if n else []
 
     def clear(self):
+        """Forget every entry."""
         with self.lock:
             self.items = []
 
@@ -136,6 +141,7 @@ def line_config(sym):
 
 
 def notice_lines(entries):
+    """The agent's lines for notice entries: GAME NOTICE, game time, the text and its count."""
     out = []
     for e in entries:
         when = game_time(e.get('frame'))
@@ -161,12 +167,12 @@ def audience(bits, me, sender=None):
 
 def chat_text(m):
     """The agent's line for an inbox chat message (talk.message_lines)."""
-    x = m.get('chat') or {}
-    name = x.get('name') or ('player %d' % (x['from'] + 1) if isinstance(x.get('from'), int) else 'a player')
-    if x.get('room') == 'setup':
+    chat = m.get('chat') or {}
+    name = chat.get('name') or ('player %d' % (chat['from'] + 1) if isinstance(chat.get('from'), int) else 'a player')
+    if chat.get('room') == 'setup':
         where = 'setup room'
     else:
-        where = audience(x.get('bits'), x.get('me'), x.get('from'))
+        where = audience(chat.get('bits'), chat.get('me'), chat.get('from'))
         when = game_time(m.get('frame'))
         if when:
             where += ', game time ' + when

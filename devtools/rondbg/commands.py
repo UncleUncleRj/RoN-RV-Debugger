@@ -41,7 +41,7 @@ UNIT_FIRST, UNIT_LAST = 0x32, 0x19D          # TypeIndex ranges (Atlas objects.h
 TECH_FIRST = 0x21F
 ATTACK_TO, REPAIR = 2, 13                    # OrderIndex
 QUEUE_SUFFIX = {0: ' (first)', 1: ' (queued)'}
-# the interface sends these by itself every 8 frames (seen live 2026-12-07; player speed's bytes flip between two
+# the interface sends these by itself every 8 frames (seen live; player speed's bytes flip between two
 # patterns even while nothing changes), so they are not commands the person gave: no line. A speed change has its
 # own timeline line (the You hooks' 'speed').
 SILENT = {0x48, 0x4F}                        # process_camera, process_player_speed
@@ -69,28 +69,34 @@ LAYOUTS = {
 
 
 def tile(x, y):
+    """A world point as 'tile x,y' (192 world units a tile; a negative coordinate stays as it is)."""
     tx = x // PER_TILE if x >= 0 else x
     ty = y // PER_TILE if y >= 0 else y
     return 'tile %d,%d' % (tx, ty)
 
 
 def obj(ox, whom):
+    """An object by its id and its owner's leader index, as 'object N of player P'."""
     return 'object %d of player %d' % (ox, whom + 1)
 
 
 def queued(q):
+    """The QueuePos as words after a line: ' (first)', ' (queued)', or nothing for a new order."""
     return QUEUE_SUFFIX.get(q, '')
 
 
 def hex_bytes(raw):
+    """Bytes as spaced hex pairs."""
     return ' '.join('%02x' % b for b in raw)
 
 
 class Group:
+    """A sender's current group: object ids and, when the hook resolved them, their type indexes."""
     def __init__(self, ids, types):
         self.ids, self.types = list(ids), list(types)
 
     def text(self, type_name):
+        """The group in words: one unit by name and id, several counted by type, else a count."""
         n = len(self.ids)
         if self.types and len(self.types) == n:
             if n == 1:
@@ -109,6 +115,7 @@ class Decoder:
         self.groups = {}             # play -> Group (None: a repeat before any group was seen)
 
     def feed(self, ev, type_name):
+        """One 'cmd' message -> its timeline line, or None (a group, a silent command, no bytes)."""
         raw = _bytes(ev)
         play = ev.get('play')
         if not raw:
@@ -142,10 +149,10 @@ class Decoder:
 
     # -- commands ------------------------------------------------------------------------------------------------
     def _decode(self, code, raw, group, type_name):
-        lay = LAYOUTS.get(code)
-        if not lay:
+        layout = LAYOUTS.get(code)
+        if not layout:
             return None
-        fmt, names = lay
+        fmt, names = layout
         need = 1 + struct.calcsize(fmt)
         if len(raw) < need:
             return None
@@ -209,15 +216,17 @@ class Decoder:
         return None
 
     def _undecoded(self, code, raw, group):
+        """The line for a command with no layout here: code, handler name, group size, bytes."""
         name = NAMES.get(code, '(no handler)')
         size = 'group of %d' % len(group.ids) if group else 'no group seen'
         return 'command 0x%02X %s (%s) bytes %s' % (code, name, size, hex_bytes(raw))
 
 
 def _bytes(ev):
-    h = (ev.get('hex') or '').replace(' ', '')
+    """A 'cmd' message's bytes from its hex text; b'' when it is not hex."""
+    text = (ev.get('hex') or '').replace(' ', '')
     try:
-        return bytes.fromhex(h)
+        return bytes.fromhex(text)
     except ValueError:
         return b''
 

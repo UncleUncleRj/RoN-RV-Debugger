@@ -23,7 +23,7 @@ Hooks (stock VAs, rise_z.map names); every one reads only, copying the fields it
   proposing to you, answering your offer, giving, withdrawing (a computer's demand is a proposal that asks); the terms
   as masks, the amounts in `diplomacy`
 Script damage (the scenario function damage_object) calls Object::take_damage (vtable +0x16C, at 0x009F5C94), so
-it should make "under attack" events; one live test saw none, which is unexplained (to be probed again).
+it should make "under attack" events; one live test saw none, and why is not known.
 Polled (no cheap engine hook; in the agent, on the game thread, not when `events` is read):
 - spotted: another player's unit or building that comes into your sight (the objects' own is_seen tests, as
   sight.py asks them), at most once per object per 900 frames (60 s); players whose sight you share are left out;
@@ -118,17 +118,19 @@ def hook_config(me, keep_all, fns):
             'now_fns': list(fns.get('now') or []), 'fns': dict(FNS)}
 
 
-def _parse(r):
-    if isinstance(r, dict):
-        return dict(r)
-    if not isinstance(r, (list, tuple)) or len(r) < len(FIELDS):
+def _parse(record):
+    """One raw entry (a list as the agent records it, or a dict already) -> a dict by FIELDS, or None."""
+    if isinstance(record, dict):
+        return dict(record)
+    if not isinstance(record, (list, tuple)) or len(record) < len(FIELDS):
         return None
-    e = dict(zip(FIELDS, (int(v) for v in r[:len(FIELDS)])))
+    e = dict(zip(FIELDS, (int(v) for v in record[:len(FIELDS)])))
     e['kind'] = KIND_NAMES.get(e['kind'])
     return e if e['kind'] else None
 
 
 def _is_age(t):
+    """A tech type that is an age (Classical .. Information)."""
     return AGE_FIRST <= t <= AGE_LAST
 
 
@@ -179,6 +181,7 @@ def _view(e, me, insight):
 
 
 def _mask(m, names):
+    """The names whose bit is set in mask m (bit i: names[i])."""
     return [names[i] for i in range(len(names)) if m >> i & 1]
 
 
@@ -253,6 +256,7 @@ def select(raw, me, sight):
 
 
 def _name(world, t):
+    """A type's game name from world, else 'type N', or 'object' with no type."""
     n = None
     if world is not None and t is not None and t >= 0:
         try:
@@ -277,6 +281,7 @@ def _tech_name(world, t, player):
 
 
 def _whose(player, me):
+    """'your' for your own player, else "player N's"."""
     return 'your' if player == me else "player %d's" % player
 
 
@@ -351,6 +356,7 @@ ATTRITION_FRAMES = 450              # your attrition hits: one line per 30 s
 
 
 def _attrition(v):
+    """A hit with no attacker: attrition."""
     return v['kind'] == 'attacked' and not v.get('by_unseen') and v.get('by_who', -1) < 0
 
 
@@ -372,21 +378,22 @@ def quiet(vs, me):
             if not _attrition(v):
                 out.append(v)
             continue
-        attr = _attrition(v)
+        by_attrition = _attrition(v)
         tile = v.get('tile')
         group = None
-        for gr in open_groups:
-            if gr['attrition'] != attr:
+        for candidate in open_groups:
+            if candidate['attrition'] != by_attrition:
                 continue
-            if v['frame'] - gr['frame'] > (ATTRITION_FRAMES if attr else MERGE_FRAMES):
+            if v['frame'] - candidate['frame'] > (ATTRITION_FRAMES if by_attrition else MERGE_FRAMES):
                 continue
-            if not attr and (tile is None or gr['tile'] is None or
-                             max(abs(tile[0] - gr['tile'][0]), abs(tile[1] - gr['tile'][1])) > MERGE_TILES):
+            if not by_attrition and (tile is None or candidate['tile'] is None or
+                                     max(abs(tile[0] - candidate['tile'][0]),
+                                         abs(tile[1] - candidate['tile'][1])) > MERGE_TILES):
                 continue
-            group = gr
+            group = candidate
             break
         if group is None:
-            group = {'kind': 'hits', 'frame': v['frame'], 'tile': tile, 'player': me, 'attrition': attr,
+            group = {'kind': 'hits', 'frame': v['frame'], 'tile': tile, 'player': me, 'attrition': by_attrition,
                      'events': [], 'engine': v.get('engine', False)}
             open_groups.append(group)
             out.append(group)
@@ -394,22 +401,22 @@ def quiet(vs, me):
     return [g['events'][0] if g['kind'] == 'hits' and len(g['events']) == 1 else g for g in out]
 
 
-def _hits_parts(gr, world):
+def _hits_parts(group, world):
     """(label, subject, rest) of a merged group of hits on your side."""
     victims = {}
-    for v in gr['events']:
+    for v in group['events']:
         victims.setdefault(v.get('id'), _name(world, v.get('type')))
     by_type = {}
     for name in victims.values():
         by_type[name] = by_type.get(name, 0) + 1
     what = ', '.join('%d %s' % (n, name) for name, n in sorted(by_type.items(), key=lambda kv: (-kv[1], kv[0])))
-    n = len(gr['events'])
-    if gr['attrition']:
+    n = len(group['events'])
+    if group['attrition']:
         return 'under attack', 'your units by attrition:', '%d hits on %d unit%s within 30 s (%s)' % (
             n, len(victims), '' if len(victims) == 1 else 's', ', '.join('#%d' % i for i in list(victims)[:8]))
     who = {}
     unseen = 0
-    for v in gr['events']:
+    for v in group['events']:
         if v.get('by_unseen'):
             unseen += 1
         elif v.get('by_who', -1) >= 0:
@@ -417,7 +424,7 @@ def _hits_parts(gr, world):
     by = ['player %d (%d attacker%s)' % (p, len(ids), '' if len(ids) == 1 else 's') for p, ids in sorted(who.items())]
     if unseen:
         by.append('attackers not seen')
-    near = 'near (%d, %d):' % tuple(gr['tile']) if gr['tile'] else 'your side:'
+    near = 'near (%d, %d):' % tuple(group['tile']) if group['tile'] else 'your side:'
     return 'under attack', '%s %s,' % (near, what), 'by %s, %d hits' % (' and '.join(by) or 'unknown', n)
 
 
@@ -455,9 +462,9 @@ def format(raw, me, sight, world, raw_lines=False):
         groups.append({'key': key, 'ids': [v['id']] if 'id' in v and v['kind'] != 'tech' else [], 'tiles': [tile],
                        'names': None})
     lines = []
-    for gr in groups:
-        frame, label, subject, rest, engine = gr['key']
-        ids, tiles, names = gr['ids'], gr['tiles'], gr['names']
+    for group in groups:
+        frame, label, subject, rest, engine = group['key']
+        ids, tiles, names = group['ids'], group['tiles'], group['names']
         one_tile = len(set(tiles)) == 1 and tiles[0] is not None
         idtext = ''
         if names is not None:
@@ -476,8 +483,8 @@ def format(raw, me, sight, world, raw_lines=False):
                                                      for i, t in zip(ids, tiles)))
         what = ('%s%s %s' % (subject, idtext, rest)).strip()
         t = game_time(frame)
-        ln = 'frame %d%s  %s  %s' % (frame, ' (%s)' % t if t else '', label, what)
+        line = 'frame %d%s  %s  %s' % (frame, ' (%s)' % t if t else '', label, what)
         if one_tile:
-            ln += '  tile (%d, %d)' % tiles[0]
-        lines.append((ENGINE if engine else '') + ln)
+            line += '  tile (%d, %d)' % tiles[0]
+        lines.append((ENGINE if engine else '') + line)
     return lines

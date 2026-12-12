@@ -177,7 +177,7 @@ class QuietTest(unittest.TestCase):
         self.assertEqual(len(events.format(hits, ME, 'insight', W, raw_lines=True)), 6)
 
     def test_friendly_fire_is_not_an_attack(self):
-        # run 2026-12-10-001: a Keep's arrows that missed an enemy Scout landed on the Farms beside it
+        # from a real match: a Keep's arrows that missed an enemy Scout landed on the Farms beside it
         hits = [E('attacked', 300, 0, 2005, 30, 21, type=0x1A5, a=0, b=2010, seen=3),
                 E('attacked', 310, 0, 2004, 31, 21, type=0x1A5, a=0, b=2008, seen=3),
                 E('attacked', 312, 1, 2006, 50, 50, type=0x1A5, a=1, b=2009, seen=3)]
@@ -288,7 +288,7 @@ class OpTest(DaemonCase):
         d = self.make(rpc)
         d.handle({'op': 'status'})
 
-        def drain():                                        # the user switches while the agent is being asked
+        def drain():                                        # the person switches while the agent is being asked
             d.set_sight('insight')
             return {'events': [UNSEEN_DEATH, SEEN_DEATH], 'dropped': 3, 'on': True}
         rpc.events_drain = drain

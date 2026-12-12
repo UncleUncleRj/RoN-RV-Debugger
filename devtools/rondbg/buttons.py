@@ -80,6 +80,7 @@ def label(code, names, entry=None):
 
 
 def _type_word(entry, type_name):
+    """The word after a button's label: the resource, formation or type it carries; '' when none is shown."""
     code, t = entry['code'], entry.get('type', -1)
     if code in BUY_CODES | SELL_CODES:
         return RES_NAMES[t] if 0 <= t < len(RES_NAMES) else 'resource %d' % t
@@ -120,6 +121,7 @@ def name_entries(entries, names, type_name):
 
 
 def norm(text):
+    """Text lower case with its whitespace runs as single spaces, for matching names."""
     return ' '.join(str(text).lower().split())
 
 
@@ -196,6 +198,7 @@ def availability(e):
 
 
 def target_words(flags):
+    """A craft's target kinds (FLAGS bits) in words: 'cast at once' or 'aims at a unit or a tile'."""
     if not flags:
         return 'cast at once'
     kinds = [w for bit, w in ((TARGET_UNIT, 'a unit'), (TARGET_BUILDING, 'a building'), (TARGET_GROUND, 'a tile'))
@@ -255,6 +258,7 @@ def line(e):
 
 
 def endless_line(on):
+    """The endless queue's state line and the order that switches it."""
     if on:
         return 'endless queue: on (order use ID endless --off stops it)'
     return 'endless queue: off (order use ID endless --on starts it)'
@@ -263,7 +267,7 @@ def endless_line(on):
 def endless_extra_line(bid, queued, on):
     """The units bought into a queue before its endless queue turns on, or still there when it turns off: they stay
     and are trained after the endless queue stops (or can no longer be paid), so a stop to growth comes that many
-    units late (the person's lesson, 2026-12-10). queued counts the one in production too (BuildData +0x82).
+    units late. queued counts the one in production too (BuildData +0x82).
     None when nothing waits behind it."""
     extra = (queued or 0) - 1
     if extra <= 0:

@@ -18,10 +18,12 @@ MAX_DEPTH, MAX_CONTROLS = 6, 120
 
 
 def _u32(b, o=0):
+    """The unsigned dword at offset o of bytes b."""
     return struct.unpack_from('<I', b, o)[0]
 
 
 def _text(ctx, addr):
+    """The game String at addr as text, stripped; '' when it cannot be read."""
     from paths import string_text
     try:
         return (string_text(ctx, addr, 120) or '').strip()
@@ -30,6 +32,7 @@ def _text(ctx, addr):
 
 
 def _class(ctx, p):
+    """The class name of the object at p from its vtable, else the global it is; '?' when neither."""
     from paths import dyn_class, in_exe, va_of
     name = dyn_class(ctx, p)
     if not name and in_exe(ctx, p):
@@ -38,6 +41,7 @@ def _class(ctx, p):
 
 
 def clickable(cls):
+    """A class an agent can press: a button, check box, spot, combo box or list box."""
     c = cls.lower()
     return 'button' in c or 'checkbox' in c or c.endswith('spot') or 'combo' in c or 'listbox' in c
 
@@ -103,26 +107,28 @@ def rect_of(recs, cls):
 
 
 def label(rec):
+    """A control's words: its text, else its caption, else its name."""
     return rec.get('text') or rec.get('caption') or rec.get('name') or ''
 
 
 def find(recs, want):
     """The control a word names: its number in the list, or a name / text match (exact, then contained)."""
-    w = str(want).strip()
+    text = str(want).strip()
     press = [r for r in recs if clickable(r['class']) and r['center']]
-    if w.isdigit():
-        i = int(w)
+    if text.isdigit():
+        i = int(text)
         if 0 <= i < len(recs):
             return recs[i]
         raise ValueError('no control %d (the list has %d)' % (i, len(recs)))
-    lw = w.lower()
+    low = text.lower()
     for key in ('name', 'text', 'caption'):
-        hit = [r for r in press if (r.get(key) or '').lower() == lw]
+        hit = [r for r in press if (r.get(key) or '').lower() == low]
         if hit:
             return hit[0]
-    hit = [r for r in press if lw in label(r).lower() or lw in (r.get('name') or '').lower()]
+    hit = [r for r in press if low in label(r).lower() or low in (r.get('name') or '').lower()]
     if len(hit) == 1:
         return hit[0]
     if not hit:
-        raise ValueError('no button matches %r: %s' % (w, ', '.join(repr(label(r) or r['name']) for r in press[:20])))
-    raise ValueError('%r matches %d buttons: %s' % (w, len(hit), ', '.join(repr(label(r)) for r in hit[:10])))
+        raise ValueError('no button matches %r: %s' % (text, ', '.join(repr(label(r) or r['name'])
+                                                                       for r in press[:20])))
+    raise ValueError('%r matches %d buttons: %s' % (text, len(hit), ', '.join(repr(label(r)) for r in hit[:10])))

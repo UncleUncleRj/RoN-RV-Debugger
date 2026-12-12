@@ -76,7 +76,7 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(self.feed(cmd_ev(bytes([0x0C]))), 'stop 1 Citizen, 1 Hoplite')
 
     def test_real_packages_decode(self):
-        # a You match, 2026-12-07 (run 003): every command but the camera and speed ones (two of each kept), as the
+        # a recorded You match: every command but the camera and speed ones (two of each kept), as the
         # hook sent them; the type names as the game named them in that match
         import json
         names = {50: 'Citizen', 62: 'Armed Merchant', 69: 'Scout', 414: 'Small City', 417: 'Farm', 435: 'Library'}
@@ -95,12 +95,12 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(len(got), len(evs) - quiet)               # every other command has its line
 
     def test_camera_is_silent(self):
-        cam = bytes.fromhex('4805600f000060060000')            # live bytes, 2026-12-07
+        cam = bytes.fromhex('4805600f000060060000')            # live bytes
         self.assertIsNone(self.feed(cmd_ev(cam)))
         self.assertIsNone(self.feed(cmd_ev(bytes.fromhex('4805700f000060060000'))))
 
     def test_player_speed_is_silent(self):
-        for h in ('4f0800000000000000', '4f0800010000010000'):  # live bytes, 2026-12-07: they flip every 8 frames
+        for h in ('4f0800000000000000', '4f0800010000010000'):  # live bytes: they flip every 8 frames
             self.assertIsNone(self.feed(cmd_ev(bytes.fromhex(h))))
 
     def test_the_hook_drops_the_same_codes(self):

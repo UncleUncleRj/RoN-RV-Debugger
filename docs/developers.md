@@ -559,3 +559,18 @@ tool wrote with LF before you commit.
 - **The board scans every 3 s of wall time** (`devtools/rondbg/boardops.py`, `BOARD_SCAN_S`). The pace was chosen
   when the board was designed (docs/board.md, "1. The board (engine)"), not measured; orders and `board` calls scan
   at once besides.
+
+#### Engine files: talk, events, input
+
+- **Typed messages are reminded by number** (`devtools/rondbg/talk.py`, `Inbox.remind`, `reminder_lines`). Typed
+  messages went unanswered, so every reply ends with a reminder until a `reply` answers them. The person chose
+  that the reminder names the message's number rather than repeating its text. The first reminder still carries
+  the text: a reader stopped while it waited can take a message and print it to nobody, and a lesson lost that way
+  got an answer written without it.
+- **Ally requests are answered on the mod's panel** (`devtools/rondbg/allypanel.py`, `press`). In a match, a
+  tribute sent as an order left the mod's panel up until the request ran out, and the mod's log said "ran out
+  unanswered": only an answer on the panel marks the request answered. So the engine clicks Accept or Decline on
+  the panel, as a person would.
+- **Bought units behind an endless queue** (`devtools/rondbg/buttons.py`, `endless_extra_line`). The person found
+  in a match that units bought into a queue before its endless queue turns on are still trained after it stops,
+  so a stop to growth comes that many units late; the line says so and how to cancel them.

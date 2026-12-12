@@ -292,7 +292,7 @@ class DaemonTalkTest(unittest.TestCase):
             shell.wait()
         time.sleep(0.8)
         self.assertEqual([m['text'] for m in d.inbox.unread()], ['learn: queue buildings'])     # still unread
-        # a live shell: the wait takes the message as before
+        # a live shell: the wait takes the message
         rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [os.getpid()]}})
         self.assertEqual(len(rep['data']['messages']), 1)
         # a pid that is gone before the wait starts: nothing taken
@@ -546,7 +546,7 @@ class PlayHelpersTest(unittest.TestCase):
 
 
 class UserShotsTest(unittest.TestCase):
-    """The user's screenshots (the viewer's Save screenshot) go to their own folder; the agent's stay in the run."""
+    """The person's screenshots (the viewer's Save screenshot) go to their own folder; the agent's stay in the run."""
 
     def make(self, tmp):
         import types

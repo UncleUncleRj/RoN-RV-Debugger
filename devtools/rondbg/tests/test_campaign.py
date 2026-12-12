@@ -193,7 +193,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan('pick', 'pyr', None, v)['args'], {'choice': 1})
         self.assertEqual(plan('pick', '0', None, v)['label'], 'choose Colossus')
         self.refused('pick', '4', view=v, part='0..1')
-        # live 2026-12-09: the window can open with no wonder available (the game greys its OK)
+        # seen live: the window can open with no wonder available (the game greys its OK)
         self.refused('pick', '0', view=make_view(window=win, choices=None), part='no wonder to choose')
         cards ={'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
         v = make_view(window=cards, choices=[(1, 'Field Medicine (available)')])
