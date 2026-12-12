@@ -1,7 +1,7 @@
 # RoN-RV-Debugger
 
 RoN-RV-Debugger (*Rise of Nations: Revived - Debugger*) is a Windows program for playing, testing and debugging Rise of Nations: Extended Edition
-[Plugin Loader mods](https://github.com/UncleUncleRj/RoN-Plugin-Loader) with a Claude agent beside you.
+[Plugin Loader mods](https://github.com/UncleUncleRj/RoN-Plugin-Loader) using a Claude agent, created by the makers of [RoN: Revived](https://github.com/RoN-Revived-Team/Revived-Mod).
 
 ### This app requires a subscription to Anthropic Claude and an installation of Claude Code.
 
