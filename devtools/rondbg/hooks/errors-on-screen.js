@@ -1,4 +1,4 @@
-// ---- Errors on screen (Python: recorderops._post_line, youplay.LineGate; docs/debug-sessions.md "Errors on screen")
+// ---- Errors on screen (Python: recorderops._post_line, gamelines.LineGate; docs/debug-sessions.md "Errors on screen")
 // rpc dbgline(text) queues a line; the game thread adds it at the next Game::loop onEnter (never inside the error's
 // own call): MessageWin::add_simple_message(String const &, int duration, int ping), thiscall on the message window
 // object (cfg.msgwin), as LeaderOut::display_chat adds a chat line (duration -3: twice the profile's message length;

@@ -1,16 +1,22 @@
-"""Part of youplay.py's Recorder (not the Daemon's recorderops.py): game and plugin input, the after-battle report."""
+"""The Recorder's input: one part of youplay.py's Recorder (not the Daemon's recorderops.py).
+
+RecorderInput takes in what the game and the daemon send (on_event: the You hooks' messages, the debug output,
+message boxes, the game's exit, the daemon's own event and note lines), follows the matches and the multiplayer
+debug mode, tails the plugin logs once a second, and writes each match's after-battle report (aftermatch.py)
+AFTER_DELAY_S after its end.
+"""
 import json
 import re
 
 import aftermatch
 import vanilla
 from gamelines import line_text
-from recorderincidents import _size
+from recorderincidents import flushed_size
 from recordertimeline import TRIGGER_KINDS, one_line
 
 PLUGIN_READ_CAP = 1 << 20           # bytes read from one plugin log per tick
 
-LEVELS = {1: 'WARNING', 2: 'ERROR', 3: 'FATAL'}
+LEVELS = {1: 'WARNING', 2: 'ERROR', 3: 'FATAL'}         # Error::report's level, as the timeline names it
 PLUGIN_TRIGGER = re.compile(r'(?i)\b(error|warning|fail(ed)?)\b')
 # the script compiler and runtime: the classes whose functions write the scripts' debug output (rise_z.map; the
 # compiler's Compiler::comp_error writes "ERROR"/"Warning" lines, the lexer yyFlexLexer/Lexer, the runtime
@@ -24,11 +30,12 @@ AFTER_DELAY_S = 1.5                 # the after-battle report waits this long af
 
 
 class RecorderInput:
-    """The Recorder's input: script messages, matches, plugin logs."""
+    """The Recorder's input: the game's messages, matches, plugin logs, the after-battle report."""
 
     def on_event(self, ev: dict):
-        """game.py messages: `you` (the You hooks), `log` (debug output), `popup`, `detached`; also `event` and
-        `note` ({'text', 'frame'?}) for lines the daemon makes (the person's events, notices)."""
+        """The game's messages (gamemessages.py Game._tell_you, through the daemon's feed): `you` (the You hooks),
+        `log` (debug output), `popup`, `detached`; also `event` and `note` ({'text', 'frame'?}) for lines the daemon
+        makes (the person's events, notices)."""
         if not self._live():
             return
         typ = ev.get('type')
@@ -42,7 +49,7 @@ class RecorderInput:
             elif typ == 'detached':
                 self._detached(ev)
             elif typ in ('event', 'note'):
-                self._see(ev.get('frame'))
+                self._frame_seen(ev.get('frame'))
                 self._write(typ, one_line(ev.get('text')), ev.get('frame'))
                 if typ == 'event':
                     with self.lock:
@@ -51,6 +58,7 @@ class RecorderInput:
             self._write('note', 'recorder could not read a %s message: %s' % (typ, one_line(e, 120)))
 
     def note(self, text: str):
+        """A `note` line on the timeline."""
         if self._live():
             self._write('note', one_line(text))
 
@@ -67,9 +75,12 @@ class RecorderInput:
                 self.after.notice(kind, text, frame)
 
     def _you(self, ev):
+        """A message of the You hooks (hooks/you-play.js), by its kind: a command, an error report, a message box,
+        focus, a draw gap, pause, speed, a game window, a multiplayer wait, the match, the multiplayer mode, the
+        recording."""
         kind = ev.get('kind')
         f = ev.get('frame')
-        self._see(f)
+        self._frame_seen(f)
         if kind == 'cmd':
             line = self.decoder.feed(ev, self.type_name)
             if line:
@@ -79,7 +90,7 @@ class RecorderInput:
         elif kind == 'error':
             level = int(ev.get('level') or 0)
             msg = one_line(ev.get('text'))
-            where = self._fname(ev.get('caller'))
+            where = self._function_at(ev.get('caller'))
             text = '%s: %s%s' % (LEVELS.get(level, 'level %d' % level), msg, ' [%s]' % where if where else '')
             if level >= 2:
                 report = None
@@ -141,7 +152,7 @@ class RecorderInput:
         """A message box (hooks/headless.js boxHooks, every start): during a match it was not shown (answered, its text
         offered to the message log); at the menus a visible game showed it (shown), a headless one answered it."""
         f = ev.get('frame')
-        self._see(f)
+        self._frame_seen(f)
         cap, text = one_line(ev.get('caption'), 80), one_line(ev.get('text'))
         how = 'shown' if ev.get('shown') else 'not shown: answered %s' % ev.get('answer')
         self._write('msgbox', '"%s": %s (%s)' % (cap, text, how), f)
@@ -158,6 +169,7 @@ class RecorderInput:
         self._job('game line', lambda: self.post_line(text))
 
     def _match(self, on, f):
+        """A match started (a new entry in matches, its after-battle collector reset) or ended."""
         with self.lock:
             if on == self.match:
                 return
@@ -166,7 +178,7 @@ class RecorderInput:
                 self.waiting = False
                 self._drawn = False
                 self._flush_fold()          # match-log.txt starts at the match's start line
-                self._match_off = (_size(self._tl), _size(self._debug))
+                self._match_off = (flushed_size(self._tl), flushed_size(self._debug))
                 self.matches.append({'start': f, 'end': None, 'how': None})
                 self._status_frame = f or 0
                 self._advance_t = self.clock()
@@ -179,6 +191,7 @@ class RecorderInput:
                 self._close_match(f, 'ended in the game (victory, defeat or quit to the menu)')
 
     def _close_match(self, f, how):
+        """End the current match: its end frame and how, the multiplayer mode off, its after-battle report due."""
         if self.matches and self.matches[-1]['end'] is None:
             self.matches[-1]['end'] = f if f is not None else self.frame
             self.matches[-1]['how'] = how
@@ -199,6 +212,8 @@ class RecorderInput:
             self._write('note', 'multiplayer debug mode %s' % ('on' if on else 'off'), f)
 
     def _log(self, ev):
+        """A debug output line: always into debug.txt; a script class's line also on the timeline (a script error is
+        a trigger), except the compiler's progress lines and the stock game's own (vanilla.py)."""
         f = ev.get('frame')
         text = str(ev.get('text') or '').rstrip()
         with self.lock:
@@ -207,7 +222,7 @@ class RecorderInput:
                 self._debug.flush()
         if ev.get('src') in ('H', 'P', 'C', 'L'):           # our own lines: debug.txt only
             return
-        cls = self._class(ev.get('caller'))
+        cls = self._class_at(ev.get('caller'))
         if cls is None or not (cls in SCRIPT_CLASSES or cls.startswith('Script')):
             return
         msg = one_line(text)
@@ -239,6 +254,8 @@ class RecorderInput:
                 self._debug.flush()
 
     def _detached(self, ev):
+        """The game process ended: a crash incident (or a count on the crash filter's), our own close, or a plain
+        exit; the match closes."""
         crash, reason = ev.get('crash'), ev.get('reason') or '?'
         with self.lock:
             filt = self._crash_inc
@@ -296,6 +313,9 @@ class RecorderInput:
 
     # -- plugin logs ----------------------------------------------------------------------------------------------
     def _tail_plugins(self, trigger):
+        """What each plugin log gained since the last read, appended to the run's plugins\\; each whole line goes to
+        plugin_line, and an error or warning line is a trigger (trigger=False: a plain line) offered to the message
+        log."""
         for name, t in self._tails.items():
             try:
                 size = t['path'].stat().st_size

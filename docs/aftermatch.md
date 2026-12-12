@@ -47,9 +47,10 @@ the picture's place.
   the person plays and the seat's name when the agent does. Its rules list leaves out the goals the match's victory
   never checks (`rules_shown`, `GOALS_OF`: a Conquest match shows no score, wonder, territory, income, time limit or
   chairs goal; GameDaemon::process_victory checks each under its own victory only).
-- The Recorder (`youplay.py`) resets the collector at each match start, and writes the report 1.5 s after a match
-  ends (`AFTER_DELAY_S`, for the game's last notices) or at once when the game closes first: `aftermatch.json` and
-  `aftermatch.txt` in the session folder (`aftermatch-N` for a later match), and a timeline line.
+- The Recorder (`youplay.py`; this part in `recorderinput.py`) resets the collector at each match start, and writes
+  the report 1.5 s after a match ends (`AFTER_DELAY_S`, for the game's last notices) or at once when the game closes
+  first: `aftermatch.json` and `aftermatch.txt` in the session folder (`aftermatch-N` for a later match), and a
+  timeline line.
 - The daemon keeps the last report (`last_after`) and sends it as the `aftermatch` event; `GET /api/aftermatch`
   returns it for a window that connects later (the hub does not replay it).
 - The window (`ui/js/view.js`, "the after-battle report") shows it when `automation` is true and the report is not

@@ -1,11 +1,19 @@
-"""The Frida script's messages for Game (game.py): queued on Frida's thread, handled in order by one worker; events."""
+"""The Frida script's messages: one part of game.py's Game.
+
+GameMessages takes each message and the detach on Frida's thread and only queues them; one worker thread (`game
+messages`) handles them in order: the game's text to the daemon (on_gametext), a crash to the crash handler
+(on_crash), the You hooks' messages to the session's Recorder (on_you), every other message into the event ring
+(events, events_since, wait_event) and the viewer's hub, the debug output, message boxes and the detach also to the
+Recorder; all but the game's text are written to the run's events.jsonl. drain() waits until the messages queued so
+far are handled.
+"""
 import json
 import queue
 import sys
 import threading
 import time
 
-PLAY_LINE = 'play: pressed PLAY (RON Revived)'
+PLAY_LINE = 'play: pressed PLAY (RON Revived)'      # the log line of a press of RON Revived's PLAY
 
 
 def crash_reply(id_):
@@ -27,12 +35,13 @@ class GameMessages:
 
     def _on_message(self, msg, data):
         """Frida's message thread: the message is queued, never handled here. That thread also delivers every RPC
-        reply, so a handler that waited here (for a lock another thread held across a call to the game) hung every
-        call to the game while the game ran on (run 2026-12-10-010: the Recorder's tick held its lock across the
-        status line's calls, a notice's handler waited for that lock)."""
+        reply, so a handler that waited here (for a lock another thread holds across a call to the game) would hang
+        every call to the game while the game runs on: for example a notice's handler waiting for the Recorder's
+        lock while its tick holds it across the status line's calls."""
         self._queue_message(('message', msg, data))
 
     def _queue_message(self, item):
+        """Queue a message or a detach for the worker, starting the worker if none runs."""
         with self._msg_cond:
             self._msg_in += 1
             if self._msg_worker is None:
@@ -41,6 +50,7 @@ class GameMessages:
             self._msgq.put(item)
 
     def _message_loop(self):
+        """The `game messages` worker: handles the queue in order until finalize's None comes with nothing after it."""
         while True:
             item = self._msgq.get()
             if item is None:                       # finalize's: the worker ends unless more came after it
@@ -75,6 +85,7 @@ class GameMessages:
         return True
 
     def _handle_message(self, msg, _data):
+        """One message of the Frida script (a send, or a script error), routed by its type."""
         if msg.get('type') == 'send':
             ev = msg['payload']
         else:
@@ -134,6 +145,7 @@ class GameMessages:
                 pass
 
     def _write_event(self, ev):
+        """Append ev to the run's events.jsonl."""
         if self._events_file:
             try:
                 with open(self._events_file, 'a', encoding='utf-8', newline='\r\n') as f:
@@ -146,9 +158,9 @@ class GameMessages:
         self._queue_message(('detached', pid, args))
 
     def _handle_detached(self, pid, *args):
-        # frida's Python binding passed a Session object where the reason text was expected (17.x):
+        # Frida's Python binding (17.x) can pass a Session object where the reason text is expected:
         # take the reason text wherever it is, and the crash report as text. A detach event that
-        # could not be written killed the daemon, and the daemon's exit took the game down (2026-11-25).
+        # cannot be written would kill the daemon, and the daemon's exit takes the game down.
         reason = next((a for a in args if isinstance(a, str)), str(args[0]) if args else '?')
         crash = next((a for a in args if a is not None and 'crash' in type(a).__name__.lower()), None)
         ev = {'type': 'detached', 'pid': pid, 'reason': reason, 'crash': str(crash) if crash else None,
@@ -165,11 +177,13 @@ class GameMessages:
             threading.Thread(target=self.finalize, args=('game exited: ' + reason,), daemon=True).start()
 
     def events_since(self, idx, types=None):
+        """The ring's events from index idx on (of the given types), and the ring's length."""
         with self.cond:
             evs = list(self.events)
         return [e for e in evs[idx:] if types is None or e.get('type') in types], len(evs)
 
     def wait_event(self, pred, timeout):
+        """The newest event pred accepts, waited for at most timeout seconds; None when none came."""
         end = time.time() + timeout
         with self.cond:
             while True:

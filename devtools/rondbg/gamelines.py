@@ -1,4 +1,12 @@
-"""The `[Debugger] <kind>: <message>` lines the engine posts in the game's message log, and LineGate, their throttle."""
+"""The `[Debugger] <kind>: <message>` lines the engine posts in the game's message log, and LineGate, their throttle.
+
+Errors on screen (docs/debug-sessions.md "Errors on screen"): while a match plays, the Recorder (youplay.py; its
+recorderinput.py and recorderincidents.py parts) offers every problem that is not severe (a level 1 report, a
+script error, a plugin log's error or warning line, a message box not shown) to post_line as
+`[Debugger] <kind>: <message>` (line_text), and a severe problem's new incident as `[Debugger] severe problem saved
+(<kind>)` (severe_line); on its worker thread. The daemon (recorderops.py) throttles them with a LineGate and hands
+them to the game. No class: plain functions and LineGate, used by the Recorder and the daemon.
+"""
 import re
 import threading
 
@@ -15,6 +23,7 @@ LINE_MORE = ' (+%d more, see the timeline)'
 
 
 def _cut(text, cap):
+    """text cut to cap characters, its end replaced by '...' when cut."""
     return text if len(text) <= cap else text[:max(0, cap - 3)] + '...'
 
 
@@ -45,6 +54,7 @@ class LineGate:
         self._pending = None                # the newest of them that only the any_s gap held back
 
     def offer(self, text):
+        """The line to post now (with the count held back before it), or None when the gate holds it."""
         with self.lock:
             now = self.clock()
             key = re.sub(r'\d+', '', text)
@@ -59,6 +69,7 @@ class LineGate:
             return self._post(text, now, self._held)
 
     def flush(self):
+        """What is still held, once any_s has passed since the last line: a held line, the bare count, or None."""
         with self.lock:
             if not self._held:
                 return None
@@ -75,6 +86,7 @@ class LineGate:
             return None
 
     def _post(self, text, now, more):
+        """Record text as posted now and return it, with `(+N more ...)` for the more lines held before it."""
         self._held, self._pending = 0, None
         self._last_any = now
         self._last_by_key[re.sub(r'\d+', '', text)] = now

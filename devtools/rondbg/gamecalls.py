@@ -1,4 +1,9 @@
-"""Calls into the running game for Game (game.py): read, job, post, status, mod paths, and the link watch."""
+"""Calls into the running game: one part of game.py's Game.
+
+GameCalls reads memory, runs jobs on the game thread, posts messages to the Frida script, reads the game's status
+and its loaded DLLs, and watches the link to the game (rpclink.py): while the script is loaded, a thread checks
+that the game still answers, and a link found dead writes a thread dump and tells the daemon (on_link).
+"""
 import sys
 import threading
 import time
@@ -19,10 +24,12 @@ class GameCalls:
 
     @property
     def types(self):
+        """rise.pdb's class layouts (types_fn: Daemon.types, which waits while they load)."""
         return self._types_fn()
 
     # -- does the game answer? (rpclink.py) ---------------------------------------------------------------------
     def link_dead(self):
+        """True when the link watch found that the game no longer answers."""
         return bool(self.link and self.link.dead())
 
     def link_state(self):
@@ -30,6 +37,8 @@ class GameCalls:
         return self.link.state() if self.link else None
 
     def _link_watch(self, link, calls):
+        """The link watch's thread: a check every rpclink.CHECK_S, and a probe call when one is due, until the
+        link changes or the game is finalized."""
         while self.link is link and not self._finalized:
             time.sleep(rpclink.CHECK_S)
             if self.link is not link:
@@ -40,6 +49,7 @@ class GameCalls:
 
     @staticmethod
     def _link_probe(calls):
+        """A probe call on a thread of its own (a game that stopped answering never returns it)."""
         try:
             calls.probe()
         except Exception:
@@ -67,6 +77,7 @@ class GameCalls:
             cb(rep)
 
     def _link_alive(self):
+        """The game answers again after the link was found dead: a line, an event, and the daemon told."""
         print('hang over: the game answers the engine again', file=sys.stderr, flush=True)
         self._write_event({'type': 'link-alive', 't': round(time.time(), 3)})
         cb = self.on_link
@@ -93,6 +104,7 @@ class GameCalls:
             raise box['e']
         return True, box.get('r')
 
+    # -- calls into the game ------------------------------------------------------------------------------------
     def post(self, msg):
         """A message to the agent script (its recv); False when there is no script or the post failed."""
         sc = self.script
@@ -104,30 +116,35 @@ class GameCalls:
         except Exception:
             return False
 
-    # -- access -----------------------------------------------------------------------------------
-    def need(self):
+    def require_game(self):
+        """Raise unless a game is loaded and running."""
         if not self.rpc or not self.alive():
             raise RuntimeError('no game: run "start" or "attach" first')
 
     def read(self, addr, n):
-        self.need()
+        """n bytes at addr in the game's memory; MemoryError when they cannot be read."""
+        self.require_game()
         try:
             return bytes.fromhex(self.rpc.readabs(addr, n))
         except frida.core.RPCException as e:
             raise MemoryError(str(e))
 
     def ctx(self):
-        self.need()
+        """A paths.Ctx over this game, for reading named values."""
+        self.require_game()
         return Ctx(self.sym, self.types, self.read, self.base, self.size)
 
     def job(self, kind, args, deadline_ms):
-        self.need()
+        """Run a job of the Frida script on the game thread (hooks/jobs.js) and return its answer."""
+        self.require_game()
         try:
             return self.rpc.job(kind, args, deadline_ms)
         except frida.core.RPCException as e:
             raise RuntimeError(str(e))
 
     def status(self):
+        """The script's status with the pid, the run, the exe variant and the game window's state; None without a
+        game."""
         if not self.rpc or not self.alive():
             return None
         s = self.rpc.status()
@@ -165,6 +182,7 @@ class GameCalls:
         return paths
 
     def summary(self):
+        """status() with the run, the start attempts, Steam and loud: what start and attach return."""
         s = self.status() or {}
         s.update({k: self.info.get(k) for k in ('run', 'attempts', 'steam', 'loud') if k in self.info})
         return s

@@ -1,4 +1,11 @@
-"""Part of youplay.py's Recorder (not the Daemon's recorderops.py): severe problems, incidents, crash files."""
+"""The Recorder's severe problems: one part of youplay.py's Recorder (not the Daemon's recorderops.py).
+
+RecorderIncidents opens an incident for each new severe problem in the session's Book (incident.py) and fills its
+folder on the worker thread: the line for the game's message log, match.txt, installed.txt, match-log.txt,
+incident.txt, then on_severe (the daemon's dump and agent message). It also watches RON Revived's crash folder
+(a new crash report is an incident, or joins a crash incident opened just before) and copies the folder's new
+files into the run at the end.
+"""
 import os
 import shutil
 import threading
@@ -14,7 +21,7 @@ REVIVED_TEXT = 'RON Revived crash report'           # a revived-crash incident's
 REVIVED_JOIN_S = 60.0               # RON Revived's crash files this soon after a crash incident go into its folder
 
 
-def _size(fh):
+def flushed_size(fh):
     """The size of a file the Recorder writes (flushed first); 0 when it is not open."""
     if fh is None:
         return 0
@@ -86,7 +93,9 @@ class RecorderIncidents:
                 except OSError as e:
                     self._write('note', '%s\\incident.txt not written: %s' % (inc.folder, one_line(e, 160)))
 
+    # -- RON Revived's crash folder -------------------------------------------------------------------------------
     def _crash_listing(self):
+        """{path relative to the crash folder: (size, mtime_ns)} of every file in it."""
         out = {}
         if self.crash and self.crash.is_dir():
             for p in self.crash.rglob('*'):
@@ -136,6 +145,8 @@ class RecorderIncidents:
                     self._revived[stem] = inc
 
     def _copy_revived(self, inc, rels):
+        """Copy RON Revived's crash files rels into the incident's revived-crash\\ and note them in its incident.txt.
+        -> files copied."""
         if inc.capped:                      # past the session's limit: incident.txt only
             return 0
         d = inc.path / 'revived-crash'
@@ -158,6 +169,8 @@ class RecorderIncidents:
         return copied
 
     def _copy_crashes(self):
+        """At the run's end: the crash folder's files that are new or changed since the start, copied into the run's
+        plugins\\crash\\. -> their relative paths."""
         new = []
         for rel, sig in sorted(self._crash_listing().items()):
             if self._crash_before.get(rel) == sig:
@@ -171,7 +184,7 @@ class RecorderIncidents:
                 self._write('note', 'crash file %s not copied: %s' % (rel, one_line(e, 120)))
         return new
 
-    # -- incidents --------------------------------------------------------------------------------------------------
+    # -- a severe problem's incident and its files ----------------------------------------------------------------
     def _severe(self, kind, text, frame, *, inc_text=None, where=None, ring_only=False, revived=(), own_dump=False,
                 report=None):
         """A severe problem (incident.KINDS): a new incident (its line, shot, and on the worker thread its text
@@ -235,6 +248,7 @@ class RecorderIncidents:
 
     @staticmethod
     def _text_file(path, read):
+        """Write read()'s text to path (CRLF); -> its state for incident.txt."""
         if read is None:
             return 'not written (no reader)'
         try:
@@ -249,7 +263,7 @@ class RecorderIncidents:
         game log and the plugins' logs gained since the session's start; each its last LOG_CAP bytes."""
         with self.lock:
             self._tail_plugins(trigger=self._live())        # the plugins' last lines (the tick's are up to 1 s old)
-            _size(self._tl), _size(self._debug)             # flushed
+            flushed_size(self._tl), flushed_size(self._debug)   # flushed
             tails = list(self._tails)
         L = ['Match log of incident %02d (%s at %s): what the session wrote from the match\'s start up to it.'
              % (inc.n, inc.kind, inc.game_time or '--:--')]

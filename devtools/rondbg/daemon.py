@@ -151,7 +151,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._book = None           # the session's incident.Book, made at the first need (_session_book): a crash
                                     # before the Recorder exists opens its incident there, and the Recorder takes it
         # errors on screen (docs/debug-sessions.md "Errors on screen"): the window's Show errors in the game, as the
-        # last start from the window sent it; the session's LineGate (youplay.py) throttles what reaches the game
+        # last start from the window sent it; the session's LineGate (gamelines.py) throttles what reaches the game
         self.game_lines = True
         self._line_gate = None
         self._menu_battle = False   # a Main Menu start's battle is running (the Play switch unlocked)

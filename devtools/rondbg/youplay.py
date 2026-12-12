@@ -3,11 +3,22 @@ happened (docs/you-play.md; docs/debug-sessions.md: every start is a session).
 
 One Recorder per run, made by the daemon after the start. It gets everything injected (a clock, the capture
 as a ShotSource, a way to tell the agent one line, the command decoder, type names, the plugins' log paths, the
-crash folder, the status line), so it runs without the game in tests. Thread-safe: on_event comes from Frida's
-message thread, tick from the daemon's 1 s tick thread, mark from an op; screenshots are taken on a worker thread
-of its own and the ring is sampled every 250 ms by another (both only with background=True).
+crash folder, the status line), so it runs without the game in tests. Thread-safe: on_event comes from the daemon's
+feed thread (recorderops.py _you_feed_loop), its 1 s tick and the events op, tick from that tick thread, mark from
+an op; screenshots are taken on a worker thread of its own and the ring is sampled every 250 ms by another (both
+only with background=True).
 
-The run folder (spec "The run folder"):
+This file holds the Recorder's state, its start, tick, mark and end (summary.txt, run.json). The class is built from
+four parts, one job each: recordertimeline.py (timeline.txt), recordershots.py (frames, triggers, screenshots),
+recorderincidents.py (severe problems, incidents, crash files) and recorderinput.py (the game's messages, matches,
+plugin logs, the after-battle report). gamelines.py makes the lines the engine posts in the game's message log.
+
+Other modules and the tests read some names as youplay.<name>: the daemon reads youplay.LineGate, the tests read
+LINE_MAX, line_text (gamelines.py), REVIVED_JOIN_S (recorderincidents.py), AFTER_DELAY_S (recorderinput.py) and
+reader_shots (recordershots.py). This file imports them, so youplay.<name> is the object its part defines; nothing
+patches or rebinds them here.
+
+The run folder (docs/you-play.md "The run folder"):
 - timeline.txt  `mm:ss  frame  kind  text` (game time at 15 frames/s; `--:--  -` when no frame is known yet);
   kinds match cmd event status error warning msgbox script plugin focus pause speed hitch mark shot note. A line
   identical (kind and text) to the one before, within 1 s of it, is not written; the next different line (or
@@ -24,14 +35,8 @@ The run folder (spec "The run folder"):
 
 - incidents\\  one folder per severe problem (incident.py; docs/debug-sessions.md "The incident folder").
 
-Triggers: a script error in the debug output (writer class from func_name, a script class, and the text an error);
-a plugin log line matching PLUGIN_TRIGGER; mark. Not: message boxes, level 1, draw gaps.
-Errors on screen (docs/debug-sessions.md): while a match plays, every problem that is not severe (a level 1 report, a
-script error, a plugin log's error or warning line, a message box not shown) is offered to post_line as
-`[Debugger] <kind>: <message>` (line_text), and a severe problem's new incident as `[Debugger] severe problem saved
-(<kind>)`; on the worker thread. The daemon throttles them with a LineGate and hands them to the game.
-Limits: the same trigger text (digits stripped) once per SAME_TEXT_S; any trigger once per ANY_S (marks exempt);
-max_shots or max_bytes per run (marks and incidents count) -> `shot skipped (limit)`.
+Triggers and their limits: recordershots.py. Errors on screen (the lines offered to the game's message log):
+gamelines.py.
 
 Severe problems (docs/debug-sessions.md "Severe problems"), each an incident (incident.Book: once per distinct
 problem, a repeat only counts and writes `<kind> again -> incidents\\<folder>`): Error::report level 3 (`fatal`)
@@ -70,22 +75,24 @@ from recordershots import reader_shots
 
 STATUS_FRAMES = 900                 # a status line every 60 s of game time ...
 STATUS_WALL_S = 60.0                # ... and never more than once per 60 s of wall time
-FREEZE_S = 5.0
+FREEZE_S = 5.0                      # no new frame for this long while a match plays: a freeze incident
 
-MAX_SHOTS = 200
-MAX_BYTES = 500 * 1024 * 1024
+MAX_SHOTS = 200                     # screenshots per run (marks and incidents count)
+MAX_BYTES = 500 * 1024 * 1024       # bytes of screenshots per run
 
 RECENT_PROBLEMS = 5                 # the window's debug card lists this many of the latest problem lines
 
 
-# -- adapters for the daemon ------------------------------------------------------------------------------------------
+# -- what the daemon passes to the Recorder: the plugin logs, the crash folder, the function namer ---------------------
 def default_plugin_logs(game_dir) -> dict:
+    """The plugin logs a session tails: {name in the run's plugins\\: path in the game folder}."""
     g = Path(game_dir)
     return {'ron_camera.log': g / 'plugins' / 'RON Revived' / 'ron_camera.log',
             'loader.log': g / 'plugins' / 'loader.log'}
 
 
 def crash_dir(game_dir) -> Path:
+    """RON Revived's crash folder, where it writes its crash reports."""
     return Path(game_dir) / 'plugins' / 'RON Revived' / 'crash'
 
 
@@ -97,8 +104,8 @@ def func_namer(sym):
     return f
 
 
-# -- helpers -----------------------------------------------------------------------------------------------------------
 def _free_bytes(path):
+    """Free bytes on the disk that holds path: the Book's default free_bytes."""
     return shutil.disk_usage(path).free
 
 
@@ -129,7 +136,7 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
         self.status_line, self.func_name = status_line, func_name
         self.recording, self.background = recording, background
         self.max_shots, self.max_bytes = MAX_SHOTS, MAX_BYTES
-        # severe problems: the daemon's dump and agent message, the game's message log line (Task 9), the incident's
+        # severe problems: the daemon's dump and agent message, the game's message log line, the incident's
         # match.txt and installed.txt (the daemon's readers), the game's gamelog.txt (AllowLogs is on for every start)
         self.on_severe, self.post_line = on_severe, post_line
         # every whole line a plugin log gains: (log name, line, frame); the daemon reads RON Revived's ally requests
@@ -208,6 +215,8 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
 
     # -- start ----------------------------------------------------------------------------------------------------
     def start(self, setup_text: str):
+        """Open timeline.txt and debug.txt, note where each plugin log, the crash folder and gamelog.txt stand, ask
+        the capture for the ring's frames, and start the screenshot worker and the ring sampler. Once."""
         with self.lock:
             if self.started:
                 return
@@ -244,7 +253,7 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
             self._sampler = threading.Thread(target=self._sample_loop, name='youplay-ring', daemon=True)
             self._sampler.start()
 
-    # -- input ----------------------------------------------------------------------------------------------------
+    # -- marks ----------------------------------------------------------------------------------------------------
     def mark(self, source: str = 'key', severe: bool = False):
         """An ordinary mark (a shot in shots\\), or the severe mark: an incident of its own, always new; then the
         line naming its folder is returned."""
@@ -263,11 +272,15 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
 
     # -- the second's tick ----------------------------------------------------------------------------------------
     def tick(self):
+        """Once a second (the daemon's tick thread): a frame sample, the status line, the plugin logs, folded repeats
+        written out, the freeze check, RON Revived's crash folder, the agent's guesses, after_tick, and a due
+        after-battle report."""
         if not self._live():
             return
         self._sample()
         # outside the lock: the status line calls the game, and the game's notices take this lock on their way in
-        # (after_notice); held across those calls, it hung the engine (run 2026-12-10-010). _write takes it itself.
+        # (after_notice); held across those calls, a notice waiting for it hangs every call to the game. _write takes
+        # it itself.
         self._status(self.clock())
         with self.lock:
             self._tail_plugins(trigger=True)
@@ -291,6 +304,8 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
             self._after_report()
 
     def _status(self, now):
+        """A `status` line (status_line(): the daemon reads the game) every STATUS_FRAMES of game time while a match
+        plays, at most once per STATUS_WALL_S."""
         if not self.match or self.status_line is None or self.frame is None:
             return
         if self.frame - self._status_frame < STATUS_FRAMES:
@@ -306,7 +321,7 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
             self._status_t = now
             self._write('status', one_line(line, 1000))
 
-    def _see(self, f):
+    def _frame_seen(self, f):
         """A frame number from a message or a picture: the game advanced if it is newer (or far older: a new match)."""
         if f is None:
             return
@@ -324,6 +339,10 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
 
     # -- the end --------------------------------------------------------------------------------------------------
     def finish(self, how: str) -> Path:
+        """End the run: close the match, write a pending after-battle report, check the crash folder once more, stop
+        the worker, copy the plugin logs' and crash folder's new content, then summary.txt and run.json; the agent
+        is told when the person played. Returns summary.txt's path; a second call, or one before start, only
+        returns it."""
         with self.lock:
             if self.ended is not None or not self.started:
                 if not self.started and self.ended is None:
@@ -366,16 +385,19 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
         return self.summary_path
 
     def run_info(self) -> dict:
+        """The keys this Recorder adds to run.json (the daemon merges them into Game.info too)."""
         return {'player': self.player, 'recording': self.recording, 'how_ended': self.ended,
                 'incidents': [{'n': i.n, 'kind': i.kind, 'folder': i.folder} for i in self.book.incidents]}
 
     def card(self) -> dict:
+        """The window's debug card: recording on or off, lines written, problems, shots, the last trigger."""
         with self.lock:
             return {'recording': self.recording, 'lines': self.lines,
                     'warnings': sum(self.counts[k] for k in TRIGGER_KINDS), 'shots': self.n_shots,
                     'last': self.last_trigger, 'ended': self.ended, 'run': str(self.run)}
 
     def _write_run_json(self, how):
+        """Merge run_info() into run.json (game.py writes the rest), through a .part file."""
         p = self.run / 'run.json'
         try:
             info = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
@@ -389,6 +411,8 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
         os.replace(tmp, p)
 
     def _recording_lines(self):
+        """summary.txt's Recording lines: each replay in recording\\, its size, and whether the game closed it (a
+        closed replay is gzip, its first bytes 1F 8B)."""
         d = self.run / 'recording'
         files = sorted(d.glob('*.rcx')) if d.is_dir() else []
         if not files:
@@ -407,6 +431,8 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
         return out
 
     def _write_summary(self, how, new_crash):
+        """summary.txt, what the agent reads first: the setup, the matches, the replay, line counts, screenshots,
+        incidents, plugin logs and new crash files."""
         dur = int(max(0, self.clock() - (self.t0 or 0)))
         L = [('Debug session %s: the person played; the agent did not act.' if self.player == 'you' else
               'Debug session %s: the agent played.') % self.run.name, '',

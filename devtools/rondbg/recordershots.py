@@ -1,4 +1,16 @@
-"""Part of youplay.py's Recorder (not the Daemon's recorderops.py): frames, the frame ring, trigger screenshots."""
+"""The Recorder's frames and screenshots: one part of youplay.py's Recorder (not the Daemon's recorderops.py).
+
+RecorderShots samples the capture into a FrameRing (the last RING_SECONDS of small JPEGs, RING_RATE a second), and
+for each trigger writes its timeline line and, on the worker thread, the full-size picture of the next frame (PNG,
+JPEG when the PNG fails) with the ring's frames before it, in shots\\ or in an incident's folder. The ShotSource
+protocol and reader_shots adapt the capture reader (framebuf.py) for it.
+
+Triggers: a script error in the debug output (writer class from func_name, a script class, and the text an error);
+a plugin log line matching PLUGIN_TRIGGER; mark; a severe problem's incident. Not: message boxes, level 1, draw
+gaps.
+Limits: the same trigger text (digits stripped) once per SAME_TEXT_S; any trigger once per ANY_S (marks and
+incidents exempt); max_shots or max_bytes per run (marks and incidents count) -> `shot skipped (limit)`.
+"""
 import re
 import threading
 from collections import deque
@@ -6,17 +18,19 @@ from typing import Protocol
 
 from recordertimeline import one_line
 
-SAME_TEXT_S = 30.0
-ANY_S = 2.0
+SAME_TEXT_S = 30.0                  # the same trigger text (digits stripped) takes a shot at most this often
+ANY_S = 2.0                         # any trigger takes a shot at most this often
 
-RING_SECONDS, RING_RATE = 5, 4
-RING_QUALITY = 60
-SAMPLE_S = 0.25
-PNG_TIMEOUT_S = 5.0
-JPEG_FALLBACK = 90
+RING_SECONDS, RING_RATE = 5, 4      # the ring keeps the last 5 s of frames, 4 a second
+RING_QUALITY = 60                   # JPEG quality of the ring's frames
+SAMPLE_S = 0.25                     # the sampler's period
+PNG_TIMEOUT_S = 5.0                 # a full-size picture waited for at most this long
+JPEG_FALLBACK = 90                  # JPEG quality when the PNG fails (e.g. a 4K frame over the 8 MiB slot)
 
 
 class ShotSource(Protocol):
+    """What the Recorder needs of the capture: ask for the ring's frames, the latest frame, a full-size picture."""
+
     def want(self, on: bool, rate: int, quality: int) -> None: ...
     def latest(self, after: int | None) -> object | None: ...                 # framebuf.Frame
     def png(self, timeout_s: float, jpeg: int = 0) -> object: ...             # framebuf.Frame
@@ -56,6 +70,7 @@ class _ReaderShots:
 
 
 def reader_shots(reader) -> ShotSource:
+    """A ShotSource over a framebuf.FrameReader, or over a callable that gives the current one."""
     return _ReaderShots(reader)
 
 
@@ -84,7 +99,8 @@ class FrameRing:
             return [f for _t, f in self.items]
 
 
-def _key(stem_kind, text):
+def _trigger_key(stem_kind, text):
+    """A trigger's key for the SAME_TEXT_S limit: its kind and its text without digits."""
     return stem_kind + ':' + re.sub(r'\d+', '', text)
 
 
@@ -92,6 +108,7 @@ class RecorderShots:
     """The Recorder's frames, triggers and screenshots."""
 
     def _sample(self):
+        """The capture's newest frame into the ring; its game frame counts as seen."""
         try:
             f = self.shots.latest(self._last_seq)
         except Exception:
@@ -101,9 +118,10 @@ class RecorderShots:
         self._last_seq = f.seq
         self.ring.add(self.clock(), f)
         with self.lock:
-            self._see(f.game_frame)
+            self._frame_seen(f.game_frame)
 
     def _sample_loop(self):
+        """The ring sampler's thread: a sample every SAMPLE_S until the run ends."""
         while not self._stop.wait(SAMPLE_S):
             if self.ended:
                 return
@@ -118,7 +136,7 @@ class RecorderShots:
             now = self.clock()
             f = frame if frame is not None else self.frame
             self.last_trigger = '%s  %s' % (line_kind, text)
-            key = _key(stem_kind, trigger_text or text)
+            key = _trigger_key(stem_kind, trigger_text or text)
             if not exempt:
                 last = self._last_by_key.get(key)
                 if (self._last_any is not None and now - self._last_any < ANY_S) or \
@@ -164,6 +182,7 @@ class RecorderShots:
             fn()
 
     def _work(self):
+        """The worker thread: runs the jobs in order until None; a failed job is a note line."""
         while True:
             job = self._jobs.get()
             try:
@@ -176,6 +195,8 @@ class RecorderShots:
                 self._jobs.task_done()
 
     def _shoot(self, entry, before, png, frame):
+        """On the worker thread: the trigger's picture and the ring's frames before it, written to shots\\ or to the
+        incident's folder, then the `shot` line naming them (and the incident's incident.txt)."""
         inc = entry.get('inc')
         if inc is None:
             d, rel, base, before_name = self.run / 'shots', 'shots\\', entry['stem'], entry['stem'] + '-before'

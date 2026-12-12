@@ -3,8 +3,9 @@
 RON Revived (Revived-Mod src/allyreq.c) lets a computer ally ask the human player for help: resources, to join an
 attack, or to defend a city. It shows each request in a panel of its own (a button it draws at the top of the screen,
 not a game window: `modal` does not see it) with Accept and Decline, and writes every step to its log,
-<game>\\plugins\\RON Revived\\ron_camera.log. The session's Recorder (youplay.py) tails that log once a second and
-hands each line to Book.feed. Pure: no game reads; the daemon posts what feed returns to the agent's inbox.
+<game>\\plugins\\RON Revived\\ron_camera.log. The session's Recorder (youplay.py, recorderinput.py) tails that log
+once a second and hands each line to Book.feed. Pure: no game reads; the daemon posts what feed returns to the
+agent's inbox.
 
 The mod's answers, which `diplomacy help P` / `refuse P` send the same way (diplomacyops.py):
 - attack and defence: a taunt said to the allies, which every machine reads (hk_ally_chat): 78 "On my way." accepts

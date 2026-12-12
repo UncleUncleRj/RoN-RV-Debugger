@@ -1,4 +1,14 @@
-"""One game process under Frida: start (with test settings) or attach, events, stop and restore."""
+"""One game process under Frida: start (with test settings) or attach, events, stop and restore.
+
+Game is built from this file (start, attach, the Frida script's settings, stop, finalize) and two parts:
+gamemessages.py (the Frida script's messages, handled in order by one worker, and the event ring) and gamecalls.py
+(calls into the running game and the watch of the link to it). The Frida script itself is the files of hooks/,
+joined here (AGENT_PARTS, agent_source, AGENT_SRC).
+
+Other modules and the tests read crash_reply as game.crash_reply (the daemon's crash filter, test_crash); it lives
+in gamemessages.py beside the message handler that sends it, and this file imports it, so game.crash_reply is that
+same function; nothing patches or rebinds it here.
+"""
 import collections
 import json
 import os
@@ -46,7 +56,7 @@ def agent_source(folder=AGENT_DIR):
 
 AGENT_SRC = agent_source()
 OUR_FILES = ('rise2.ini', 'autostart.ini', 'rise.ini')
-_D3DGL = {}
+_D3DGL = {}                             # d3dgl_offsets' cache
 FOREIGN_GAME = ('Rise of Nations is already running (pid %d) and this program did not start it. Close it first '
                 '(in Task Manager if you cannot see its window).')
 
@@ -146,6 +156,9 @@ def current_variant():
 
 
 class Game(GameMessages, GameCalls):
+    """One game process under Frida, started by this engine (owned) or attached to; one per start or attach.
+    sym: the exe's Symbols; types_fn gives rise.pdb's class layouts (Daemon.types)."""
+
     def __init__(self, sym, types_fn):
         self.sym = sym
         self._types_fn = types_fn
@@ -180,8 +193,10 @@ class Game(GameMessages, GameCalls):
         self.link = None                 # rpclink.Watch while the agent script is loaded: does the game answer?
         self._init_messages()
 
-    # -- agent plumbing ---------------------------------------------------------------------------
+    # -- the Frida script's settings --------------------------------------------------------------
     def agent_cfg(self):
+        """rpc install's cfg: addresses, member offsets, the renderer's flag, the capture DLL, the start's sound and
+        PLAY options, and for a started game the You hooks' settings (you_cfg)."""
         va = {k: self.sym.addr(v) for k, v in AGENT_SYMBOLS.items()}
         t = self.types
         sem = t.member('TurnControl', 'semaphore')               # BitMask<8>; its byte array holds bit 0
@@ -218,8 +233,9 @@ class Game(GameMessages, GameCalls):
                 'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
                 'waitFlag': YOU_WAIT_FLAG}
 
-    # -- the agent's messages: queued on Frida's thread, handled by one worker ------------------------------------
     def _load_agent(self, pid):
+        """Attach to pid, load the Frida script (its messages and the detach go to gamemessages.py's queue), and
+        start the link watch (gamecalls.py) over the script's rpc exports."""
         self.session = self.dev.attach(pid)
         self.session.on('detached', lambda *args, pid=pid: self._on_detached(pid, *args))
         self.script = self.session.create_script(AGENT_SRC)
@@ -232,6 +248,7 @@ class Game(GameMessages, GameCalls):
 
     # -- lifecycle --------------------------------------------------------------------------------
     def alive(self):
+        """True while the game process runs."""
         return winproc.alive(self.pid)
 
     def needs_stop(self):
@@ -255,7 +272,7 @@ class Game(GameMessages, GameCalls):
         self.player = player
         self.recording = bool(recording)
         you = player == 'you'
-        logs = True                         # every start (the logs argument stays for old callers)
+        logs = True                         # every start turns the logs on; callers may still pass logs
         self._early_hooks = early_hooks or []
         self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (hooks/battle-teams.js)
         self._next_game = next_game          # a game type for the menu loop to start at once (rpc early's nextGame)
@@ -420,6 +437,7 @@ class Game(GameMessages, GameCalls):
             return self.summary()
 
     def _flips_rise(self, seconds):
+        """True when the game's count of presented frames (status flips) rises by more than 5 within seconds."""
         t0 = time.time()
         first = None
         while time.time() - t0 < seconds:
@@ -435,8 +453,8 @@ class Game(GameMessages, GameCalls):
         return False
 
     def _check_drawing(self, seconds=15):
-        """Headless runs must draw: if holding the flag by pointer gives no frames, patch its readers
-        (user decision 2026-11-29: the patch is the fallback)."""
+        """Headless runs must draw: if holding the flag by pointer gives no frames, patch its readers (the patch is
+        only the fallback)."""
         mode = self.headless['activation']
         if self._flips_rise(seconds):
             return {'activation': mode, 'ok': True}
@@ -451,6 +469,8 @@ class Game(GameMessages, GameCalls):
         return {'activation': mode, 'ok': False}
 
     def _watch_start(self, pid, t0, deadline):
+        """Watch a resumed game until rules.classify_start says how its start went (its window, its CPU time over the
+        last 5 s, the deadline): -> (outcome, seconds waited)."""
         samples = collections.deque()
         while True:
             el = time.time() - t0
@@ -468,6 +488,7 @@ class Game(GameMessages, GameCalls):
             time.sleep(0.5)
 
     def attach(self, pid=None):
+        """Attach to a running game (the first riseofnations.exe without pid): no settings are written or restored."""
         with self.lock:
             coexistence_guard(foreign=False)          # attaching is how a game started elsewhere is used
             if pid is None:
@@ -493,12 +514,12 @@ class Game(GameMessages, GameCalls):
     def _you_close_recording(self):
         """A You game, or any recorded game (the Recording switch applies to every start), ending by our hand (End,
         Restart, a new start): the game finishes its recording first, as at every match end. The window's close does
-        not end a match, so the process is killed and the recording stayed plain and possibly incomplete (live check
-        2026-12-07). Only while a match plays; never in multiplayer."""
+        not end a match, so without this the process is killed and the recording stays plain (not compressed) and
+        possibly incomplete. Only while a match plays; never in multiplayer."""
         if not (self.player == 'you' or self.recording) or not self.owned or not self.rpc or not self.alive():
             return None
         try:
-            # bounded: a game that stopped answering never replies, and End must still end it (run 2026-12-10-010)
+            # bounded: a game that stopped answering never replies, and End must still end it
             done, r = self._bounded(lambda: self.job('you_record_close', {}, 5000), RECORD_CLOSE_WAIT_S)
             if not done:
                 r = {'closed': False, 'why': 'no answer from the game within %d s' % RECORD_CLOSE_WAIT_S}
@@ -508,16 +529,18 @@ class Game(GameMessages, GameCalls):
         return r
 
     def stop(self, why='stop'):
+        """End the game: a started game is closed (its recording first), end-tasked when it does not close within 8 s
+        or the link to it is dead; an attached game is detached from. Then finalize."""
         # set before the window's close: the game's exit (the detached message, on Frida's thread) can reach the
-        # Recorder before finalize does, and must not read as a crash (run 2026-12-10-003: End made a crash incident)
+        # Recorder before finalize does, and must not read as a crash (else End makes a crash incident)
         self._stopping = why
         self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
                 if self.owned and self.link_dead():
-                    # no working connection to the game: end-task it at once (the person, 2026-12-10: "if it has no
-                    # working connection to it, it detects that and just end-tasks the game"); finalize restores
+                    # no working connection to the game: end-task it at once instead of asking it to close;
+                    # finalize restores
                     winproc.kill(pid)
                     winproc.wait_exit(pid, 10)
                 elif self.owned:
@@ -532,6 +555,7 @@ class Game(GameMessages, GameCalls):
             return self.finalize(why)
 
     def _detach(self):
+        """Unload the script and detach from an attached game, waited for at most DETACH_WAIT_S."""
         def unload():
             try:
                 if self.script:
@@ -546,6 +570,9 @@ class Game(GameMessages, GameCalls):
         self._bounded(unload, DETACH_WAIT_S)       # a game that stopped answering may never let go
 
     def finalize(self, why):
+        """Once per game: kill a started game still running, restore the settings, note what changed in USER_DIR
+        (the game's settings folder) and copy the game's new logs (up to 20 MiB) into game-logs\\, write run.json,
+        call on_end, and end the message worker after the messages before it."""
         with self.lock:
             if self._finalized:
                 return {'already': True, 'run': self.run.name if self.run else None}
@@ -600,5 +627,6 @@ class Game(GameMessages, GameCalls):
         return out
 
     def _save_info(self):
+        """Write Game.info to the run's run.json."""
         if self.run:
             (self.run / 'run.json').write_text(json.dumps(self.info, indent=1), encoding='utf-8')

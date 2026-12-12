@@ -316,24 +316,25 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job
   `you_record_close`), as `Game::run` does at every match end: the window's close does not end a match,
   so the game is killed and its replay would stay plain.
-- **The Recorder** (`devtools/rondbg/youplay.py`) writes `timeline.txt`, takes the screenshots (the capture ring
-  of small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is
-  retried as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The stock game's own
-  warnings and script lines (`vanilla.py`, each with its evidence) go to `debug.txt` only, as `known vanilla`;
-  add one only with proof that the unmodded game gives it (`docs/debug-sessions.md`). The game's
-  messages reach it through a queue and its own thread (`Daemon._you_feed_loop`). Since 0.7.20 every
-  message from the game is queued first: Frida's message thread, which also delivers every RPC reply, only
-  puts it on `Game`'s queue (`Game._on_message`, `_on_detached`), and the `game messages` worker handles them
-  in order (`Game._message_loop`). Before, the handlers ran on Frida's thread, and one that waited there hung
-  every call to the game while the game ran on (run 2026-12-10-010: a notice's handler, `Recorder.after_notice`,
-  waited for the Recorder's lock, which the tick held across the status line's calls to the game). Never hold
-  a lock across a call to the game when a message handler takes that lock; a reader of the events the game
-  has just sent calls `Game.drain()` first. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
-  Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
+- **The Recorder** (`devtools/rondbg/youplay.py` and its parts `recordertimeline.py`, `recordershots.py`,
+  `recorderincidents.py`, `recorderinput.py`) writes `timeline.txt`, takes the screenshots (the capture ring of
+  small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is retried
+  as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The stock game's own warnings
+  and script lines (`vanilla.py`, each with its evidence) go to `debug.txt` only, as `known vanilla`; add one
+  only with proof that the unmodded game gives it (`docs/debug-sessions.md`). The game's messages reach it
+  through a queue and its own thread (`Daemon._you_feed_loop`). Since 0.7.20 every message from the game is
+  queued first: Frida's message thread, which also delivers every RPC reply, only puts it on `Game`'s queue
+  (`Game._on_message`, `_on_detached`), and the `game messages` worker handles them in order
+  (`Game._message_loop`). Before, the handlers ran on Frida's thread, and one that waited there hung every call
+  to the game while the game ran on (run 2026-12-10-010: a notice's handler, `Recorder.after_notice`, waited for
+  the Recorder's lock, which the tick held across the status line's calls to the game). Never hold a lock across
+  a call to the game when a message handler takes that lock; a reader of the events the game has just sent calls
+  `Game.drain()` first. The daemon's 1 s tick also drains the event ring into the timeline (the person's events
+  as Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
   timeline as well (`Daemon._events_timeline`; before 0.7.10 an entry the agent drained first, such as an
-  age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line
-  to `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`). That
-  runs under the Recorder's lock, so a new request is only queued there; the Recorder's `after_tick`
+  age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line to
+  `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`). That runs
+  under the Recorder's lock, so a new request is only queued there; the Recorder's `after_tick`
   (`Daemon._ally_tick`, outside the lock) posts it with the facts it reads and watches the mod's request panel
   (`allypanel.py`), which `diplomacy help|refuse` press.
 - **The agent session's model and tokens** (`agentuse.py`, app mode): the session's hooks (`SessionStart`,
@@ -423,7 +424,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `waitFlag`) in multiplayer. `Daemon.debug_mode()` gives `single` or `multiplayer`; in `multiplayer`
   `rules.debug_call_refusal` allows only `dbgline` (`MP_DEBUG_CALLS`) through `Daemon._plan_call`. Every
   player's commands are logged there (`CommandPackage::process` only reads).
-- **Message-log lines.** `youplay.LineGate` (same text once per 30 s, any line once per 2 s, the rest
+- **Message-log lines.** `gamelines.LineGate` (same text once per 30 s, any line once per 2 s, the rest
   folded into `(+N more, see the timeline)`, 120 characters) -> `Daemon._post_line` -> rpc `dbgline`
   (queue only, 10 lines, 10 s) -> `dbglineDrain()` in the `Game::loop` hook: an owned `String`, then
   `MessageWin::add_simple_message` (`0x007E9A50`, duration `-3`, ping `0`). `gametext.is_ours` keeps our
@@ -553,3 +554,41 @@ tool wrote with LF before you commit.
 - **A unit's order list is compared, not only counted** (`OrderOps.op_order`). After the turn, a unit still on
   the same first order did not take the new one: a Citizen that keeps gathering after the game dropped its build
   is not counted as having taken it.
+
+#### Game and Recorder
+
+- **No lock is held across a call to the game when a message handler takes it** (`gamemessages.py`
+  `GameMessages._on_message`; `youplay.py` `Recorder.tick`). Frida's message thread also delivers every RPC reply,
+  so it only queues each message; the `game messages` worker handles them. A handler that waited on that thread for
+  a lock held across a call to the game would hang every call to the game while the game runs on: a notice's
+  handler (`Recorder.after_notice`) waiting for the Recorder's lock while the tick holds it across the status line's
+  calls is such a case. So `tick` reads the status line outside the lock.
+- **The detach handler never raises** (`gamemessages.py` `GameMessages._handle_detached`). Frida's Python binding
+  (17.x) can pass a `Session` object where the reason text is expected, so the handler takes the reason text
+  wherever it is and the crash report as text. A detach event that cannot be written would kill the daemon, and
+  the daemon's exit takes the game down.
+- **`_stopping` is set before the window closes** (`game.py` `Game.stop`). The game's exit (the `detached`
+  message, on Frida's thread) can reach the Recorder before `finalize` does; with `_stopping` set it carries
+  `stopping` and reads as our own close, not as a crash incident.
+- **The close of a recording is bounded** (`game.py` `Game._you_close_recording`, `RECORD_CLOSE_WAIT_S`;
+  `gamecalls.py` `GameCalls._bounded`). The window's close does not end a match, so End, Restart and a new start
+  ask the game to close its replay first (`RecordGame::close`); a game that stopped answering never replies, and
+  End must still end it, so the wait is at most `RECORD_CLOSE_WAIT_S` (8 s). `_detach` is bounded the same way
+  (`DETACH_WAIT_S`).
+- **A game with no working connection is end-tasked** (`game.py` `Game.stop`, `gamecalls.py` `GameCalls.link_dead`).
+  When the link watch has found the link dead, `stop` kills the game at once instead of asking its window to close;
+  `finalize` then restores the settings.
+- **Headless drawing falls back to the patch** (`game.py` `Game._check_drawing`). A headless run must draw: when
+  holding the renderer's flag by pointer gives no frames within 15 s, the engine patches the flag's readers
+  (`setactivation('patch')`); the pointer stays the first choice.
+
+#### Split modules and their re-exports
+
+- **`youplay.py` and `game.py` keep the names other modules read** (`youplay.py`, `game.py`, the import block under
+  "Names other modules and the tests read as ..."). The Recorder and Game are built from mixin parts in their own
+  files (`recordertimeline.py`, `recordershots.py`, `recorderincidents.py`, `recorderinput.py`; `gamemessages.py`,
+  `gamecalls.py`; `gamelines.py` holds the message-log lines). Each of the two imports the parts' names that others
+  read as `youplay.<name>` or `game.<name>` (`LineGate`, `LINE_MAX`, `line_text`, `REVIVED_JOIN_S`, `AFTER_DELAY_S`,
+  `reader_shots`; `crash_reply`), so the daemon's methods and the tests read them through the module they import. A
+  from-import binds the same object and none of these names is rebound or patched, so both names stay one value; a
+  test that patches one of them patches it in the module that reads it.

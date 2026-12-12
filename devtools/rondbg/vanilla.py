@@ -1,10 +1,10 @@
 """The stock game's own messages: warnings and script lines every unmodded Rise of Nations gives, which the debug
 session leaves out of its problems (docs/debug-sessions.md "Known vanilla messages").
 
-The Recorder (youplay.py) asks known() for each warning (Error::report level 1) and each line of the script
-compiler and runtime. A known message is no problem: it goes to debug.txt only (marked "known vanilla"), not to the
-timeline, the problem count, the window's debug card or the game's message log, and the summary counts them in one
-line. ERROR and FATAL reports (level 2 and 3) are never left out.
+The Recorder (youplay.py, recorderinput.py) asks known() for each warning (Error::report level 1) and each line of
+the script compiler and runtime. A known message is no problem: it goes to debug.txt only (marked "known vanilla"),
+not to the timeline, the problem count, the window's debug card or the game's message log, and the summary counts
+them in one line. ERROR and FATAL reports (level 2 and 3) are never left out.
 
 Every entry names its evidence: each was seen in debug sessions with RON Revived not loaded as well as loaded
 (2026-12-08 to 2026-12-10; the stock data files in the game folder are Steam's, dated 2026-11-26), and the cause is
