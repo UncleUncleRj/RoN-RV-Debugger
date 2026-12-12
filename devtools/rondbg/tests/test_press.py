@@ -98,7 +98,7 @@ class PressTest(unittest.TestCase):
         self.d.op_click = lambda x, y, **k: self.clicks.append((x, y)) or {'lines': ['click done at frame 9']}
         self.d._record = lambda op, args, result, t0, frame=None: self.records.append((op, args))
         names = {ROOT: 'BasePop', NEXT: 'BasePop2'}
-        self.patches = [mock.patch('play.time', types.SimpleNamespace(time=self.clock.time, sleep=self.clock.sleep)),
+        self.patches = [mock.patch('modalops.time', types.SimpleNamespace(time=self.clock.time, sleep=self.clock.sleep)),
                         mock.patch('paths.root_value', lambda ctx, name: types.SimpleNamespace(addr=MODAL_VAR)),
                         mock.patch.object(windows, 'controls', lambda g, root: recs()),
                         mock.patch.object(windows, '_class', lambda ctx, p: names.get(p, 'Window')),

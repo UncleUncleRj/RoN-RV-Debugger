@@ -98,7 +98,7 @@ class SessionInfoOps:
         """{leader: Player::team} from the setup's rows (GameInfo::player[]: flags bit 0 a seat in use, 0x50 not
         a player; Player::who the leader), as play._player_name finds a leader's row."""
         from paths import evaluate
-        from play import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
+        from leaderdata import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
         raw = g.read(evaluate(g.ctx(), GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
         out = {}
         for n in range(8):
@@ -112,7 +112,7 @@ class SessionInfoOps:
         """The Recorder's status line, every 60 s of game time: your player's stock, income per minute, population,
         age, score and units, then each other player as the Players strip shows them (play.shared_view). None
         outside a match."""
-        from play import score_text, shared_view, treasury_line
+        from leaderdata import score_text, shared_view, treasury_line
         g = self.game
         if not g or not g.rpc or not g.alive():
             return None

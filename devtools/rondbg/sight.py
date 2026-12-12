@@ -127,7 +127,7 @@ def explored(g, me, x, y):
 def filter_players(rows, me):
     """players() rows as your player may know them: your own row whole, every other player's (allies too) only the
     fields the game shows everyone (play.shared_view)."""
-    from play import shared_view
+    from leaderdata import shared_view
     me = int(me)
     return [dict(r) if r.get('player') == me else shared_view([dict(r, you=False)])[0] for r in rows]
 

@@ -542,7 +542,7 @@ class OpTest(unittest.TestCase):
         self.d._record = lambda op, args, result, t0, frame=None: self.records.append((op, args))
         self.d._settle = lambda g: None
         self.d.sight = 'insight'
-        self.patch = mock.patch('play.time', types.SimpleNamespace(time=lambda: 1000.0, sleep=lambda s: None))
+        self.patch = mock.patch('diplomacyops.time', types.SimpleNamespace(time=lambda: 1000.0, sleep=lambda s: None))
         self.patch.start()
 
     def tearDown(self):

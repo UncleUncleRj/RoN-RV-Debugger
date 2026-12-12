@@ -950,7 +950,7 @@ class AgentOrderTest(unittest.TestCase):
 
 class CapLineTest(unittest.TestCase):
     def test_cap_line(self):
-        from play import cap_line
+        from leaderdata import cap_line
         self.assertIsNone(cap_line(30, 35, 200))
         self.assertIsNone(cap_line(30, 0, 200))
         self.assertIn('Military research at the Library', cap_line(35, 35, 200))

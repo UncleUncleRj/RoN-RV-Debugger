@@ -48,7 +48,22 @@ from inspectops import InspectOps  # noqa: E402
 from boardops import BoardOps  # noqa: E402
 from playcheckops import PlayCheckOps  # noqa: E402
 from campaign import CampaignOps  # noqa: E402
-from play import PlayOps  # noqa: E402
+from viewerops import ViewerOps  # noqa: E402
+from lookops import LookOps  # noqa: E402
+from inputops import InputOps  # noqa: E402
+from interfaceops import InterfaceOps  # noqa: E402
+from modalops import ModalOps  # noqa: E402
+from sightops import SightOps  # noqa: E402
+from infoops import InfoOps  # noqa: E402
+from typeops import TypeOps  # noqa: E402
+from playerops import PlayerOps  # noqa: E402
+from unitops import UnitOps  # noqa: E402
+from groupops import GroupOps  # noqa: E402
+from mapops import MapOps  # noqa: E402
+from orderops import OrderOps  # noqa: E402
+from diplomacyops import DiplomacyOps  # noqa: E402
+from buttonops import ButtonOps  # noqa: E402
+from cameraops import CameraOps  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
@@ -77,7 +92,10 @@ def game_gone(e):
 
 
 class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, TalkOps, AllyOps, RecorderOps,
-             SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps, PlayOps, CampaignOps, BoardOps, PlayCheckOps):
+             SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
+             ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
+             UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
+             CampaignOps, BoardOps, PlayCheckOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it

@@ -30,7 +30,7 @@ class PlayCheckOps:
         """The rare resources in your territory that Merchants can work, as your player may know them."""
         import tiles
         from paths import string_text
-        from play import TYPE_NAME, TYPE_SHOWN
+        from typeops import TYPE_NAME, TYPE_SHOWN
         r = tiles.Reader(g.read, g.base)
         ctx = g.ctx()
         names = {}
