@@ -145,7 +145,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, p.stdout)
         self.assertRegex(lines[0], r'\b%d files\b' % len(files_under(out)))
         self.assertRegex(lines[0], r'\d+\.\d MB')
-        self.assertEqual(p.stderr.splitlines(), [l for l in p.stderr.splitlines() if l.startswith('warning:')])
+        self.assertEqual(p.stderr.splitlines(), [line for line in p.stderr.splitlines() if line.startswith('warning:')])
 
     def test_wheel_installs_its_modules_and_ships_its_licence(self):
         write(self.root / 'notices' / 'frida-LICENSE.txt', 'an older copy\n')

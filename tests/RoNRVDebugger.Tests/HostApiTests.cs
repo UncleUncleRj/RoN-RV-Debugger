@@ -33,7 +33,7 @@ public sealed class HostApiTests : IDisposable
         foreach (string name in new[] { "pid", "startedAt", "exitCode", "kind", "claude" })
             Assert.Equal(JsonValueKind.Null, agent.GetProperty(name).ValueKind);
 
-        // Later tasks plug the engine's and the agent's states in.
+        // The engine and the agent plug their states into the context.
         host.Context.EngineStatus = () => new EngineState("failed", "engine exited (code 3)");
         host.Context.Settings.UseOwnClaudeSetup = true;
         host.Context.Settings.SetupDone = true;

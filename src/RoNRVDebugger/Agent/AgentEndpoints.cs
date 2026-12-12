@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The agent routes (C7, C8): GET /host/agent, POST /host/agent/start {"resume":bool}, POST /host/agent/stop, and the
+/// The agent routes: GET /host/agent, POST /host/agent/start {"resume":bool}, POST /host/agent/stop, and the
 /// terminal WebSocket /host/term.
 /// </summary>
 internal static class AgentEndpoints
@@ -36,7 +36,7 @@ internal static class AgentEndpoints
 
     /// <summary>
     /// POST /host/agent/start: finds Claude Code (<paramref name="detect"/> gets the claudePath setting), renders the session
-    /// files, builds the launch and starts it. Returns the status and the reply: 200 with the C8 state; 404 with
+    /// files, builds the launch and starts it. Returns the status and the reply: 200 with the session's state; 404 with
     /// install:true when there is no Claude Code; 409 while a session runs or before setup made the workspace; 500 when
     /// the files or the program fail.
     /// </summary>
@@ -178,15 +178,15 @@ internal static class AgentEndpoints
         try
         {
             using var document = JsonDocument.Parse(text);
-            JsonElement m = document.RootElement;
-            if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("type", out JsonElement type)) return;
+            JsonElement message = document.RootElement;
+            if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("type", out JsonElement type)) return;
             switch (type.GetString())
             {
-                case "input" when m.TryGetProperty("data", out JsonElement data) && data.ValueKind == JsonValueKind.String:
+                case "input" when message.TryGetProperty("data", out JsonElement data) && data.ValueKind == JsonValueKind.String:
                     hub.Input(data.GetString()!);
                     break;
-                case "resize" when m.TryGetProperty("cols", out JsonElement cols) && cols.TryGetInt32(out int c) &&
-                                   m.TryGetProperty("rows", out JsonElement rows) && rows.TryGetInt32(out int r):
+                case "resize" when message.TryGetProperty("cols", out JsonElement cols) && cols.TryGetInt32(out int c) &&
+                                   message.TryGetProperty("rows", out JsonElement rows) && rows.TryGetInt32(out int r):
                     hub.Resize(c, r);
                     break;
             }

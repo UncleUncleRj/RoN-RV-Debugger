@@ -8,7 +8,7 @@
  *   still mix while the window is cloaked in the background) and WASAPI's IAudioClient / IAudioRenderClient
  *   vtables. ReleaseBuffer converts mixed audio to stereo 16-bit PCM in Local\rondbg-audio-<pid> while
  *   wanted, and passes AUDCLNT_BUFFERFLAGS_SILENT when mute_host is set so the host PC stays silent.
- * Layouts: framebuf.py and notes/headless-play.md.
+ * Layouts: CapHeader and AudHeader below; framebuf.py reads them.
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -716,8 +716,8 @@ static void publish_png(const CpuFrame *whole)
         : encode(&GUID_ContainerFormatPng, f, g_slots + 2u * SLOT_BYTES, SLOT_BYTES, 0.0f, &size);
     if (!ok) {
         /* a screenshot that cannot be made must say so: answered with png_size 0 (error_hr the encoder's), and
-           only this shot fails. A 4K PNG does not fit its slot; stopping all capture then (version 3) also ended
-           the stream and every later shot, the JPEG of the same frame included (live check 2026-12-07). */
+           only this shot fails. A 4K PNG does not fit its slot; stopping all capture there would also end the
+           stream and every later shot, the JPEG of the same frame included. */
         g_hdr->png_size = 0;
         g_hdr->png_width = f->w;
         g_hdr->png_height = f->h;
@@ -862,9 +862,9 @@ static void drain(void)
 /* Pins the module that implements a COM object (the one holding its vtable) until the process ends. At
    shut-down the game unloads its renderer (bighuge_close: graphsys close, then FreeLibrary of d3dgl.dll, the
    only module that imports d3d11.dll), which unmaps d3d11.dll while the graphics driver stays loaded with its
-   threads, some with d3d11.dll code on their stacks (probed 2026-12-09, with and without this DLL). A thread
-   that runs on in d3d11.dll then crashes the game on its way out (app run 2026-12-09-007: ucrtbase!memcpy
-   under a d3d11.dll frame, then "invalid exception handler" in the unmapped d3d11.dll). The objects held here
+   threads, some with d3d11.dll code on their stacks (with and without this DLL loaded). A thread that runs
+   on in d3d11.dll then crashes the game on its way out (ucrtbase!memcpy under a d3d11.dll frame, then
+   "invalid exception handler" in the unmapped d3d11.dll). The objects held here
    would also be released through unmapped code if the game restarted its renderer (System::init_graphics runs
    bighuge_close first). Pinned as init_audio_hooks pins dsound.dll and AudioSes.dll. */
 static void pin_owner(const void *com_obj)

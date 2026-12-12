@@ -4,11 +4,8 @@ using System.Threading.Channels;
 
 namespace RoNRVDebugger;
 
-/// <summary>Starting a terminal session while one runs (C8 allows one at a time).</summary>
-internal sealed class TerminalBusyException() : InvalidOperationException("a terminal session is running");
-
 /// <summary>
-/// The one terminal session (C8): the agent or the Claude Code installer. It keeps the state, the last 256 KiB of output,
+/// The one terminal session: the agent or the Claude Code installer. It keeps the state, the last 256 KiB of output,
 /// and the WebSocket clients' frames, and publishes {"type":"agent", ...state} host events when the state changes.
 /// </summary>
 internal sealed class TerminalHub
@@ -41,7 +38,7 @@ internal sealed class TerminalHub
         this.mode = mode;
     }
 
-    /// <summary>The C8 state.</summary>
+    /// <summary>The terminal session's state now.</summary>
     public AgentState State()
     {
         lock (gate) return CurrentState();
@@ -170,16 +167,16 @@ internal sealed class TerminalHub
         _ = finished.DisposeAsync().AsTask();
     }
 
-    private void Publish(AgentState s) => events.Publish(new
+    private void Publish(AgentState agentState) => events.Publish(new
     {
         type = "agent",
-        state = s.State,
-        pid = s.Pid,
-        startedAt = s.StartedAt,
-        exitCode = s.ExitCode,
-        kind = s.Kind,
-        mode = s.Mode,
-        claude = s.Claude
+        state = agentState.State,
+        pid = agentState.Pid,
+        startedAt = agentState.StartedAt,
+        exitCode = agentState.ExitCode,
+        kind = agentState.Kind,
+        mode = agentState.Mode,
+        claude = agentState.Claude
     });
 
     /// <summary>Sends a frame to every client; one that has fallen too far behind is dropped. Call under the gate.</summary>

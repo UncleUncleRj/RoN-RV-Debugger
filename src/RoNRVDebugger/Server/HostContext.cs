@@ -2,21 +2,6 @@ using System.Diagnostics;
 
 namespace RoNRVDebugger;
 
-/// <summary>The engine as GET /host/info reports it: state stopped|starting|running|failed, and the error when failed.</summary>
-internal sealed record EngineState(string State, string? Error)
-{
-    public static readonly EngineState Stopped = new("stopped", null);
-}
-
-/// <summary>The Claude Code a terminal session runs (part of C8).</summary>
-internal sealed record AgentClaude(string Path, string? Version);
-
-/// <summary>The terminal session (C8): state none|starting|running|exited, kind agent|installer, mode isolated|own.</summary>
-internal sealed record AgentState(string State, int? Pid, string? StartedAt, int? ExitCode, string? Kind, string Mode, AgentClaude? Claude)
-{
-    public static AgentState None(string mode) => new("none", null, null, null, null, mode, null);
-}
-
 /// <summary>
 /// What every part of the host shares: the home folder, the settings, the host events and the runtime folders.
 /// The engine and the agent plug their states in through <see cref="EngineStatus"/> and <see cref="AgentStatus"/>.
@@ -41,7 +26,7 @@ internal sealed class HostContext
     public HostEvents Events { get; }
     public RuntimePaths Runtime { get; }
 
-    /// <summary>&lt;home&gt;\state, the engine's RVDBG_STATE (C1).</summary>
+    /// <summary>&lt;home&gt;\state, the engine's RVDBG_STATE.</summary>
     public string StateDir => Path.Combine(Home, "state");
 
     /// <summary>The engine's run folders, &lt;its state&gt;\runs (engine common.runs_root): ours unless --engine-state names another.</summary>
@@ -50,7 +35,7 @@ internal sealed class HostContext
     /// <summary>&lt;home&gt;\logs.</summary>
     public string LogsDir => Path.Combine(Home, "logs");
 
-    /// <summary>&lt;home&gt;\claude, the session files (C9).</summary>
+    /// <summary>&lt;home&gt;\claude, the session files.</summary>
     public string ClaudeDir => Path.Combine(Home, "claude");
 
     /// <summary>Where saved screenshots go (the engine's RVDBG_USER_SHOTS).</summary>
@@ -90,7 +75,7 @@ internal sealed class HostContext
     /// <summary>The engine (start, restart, proxy target, client); set by <see cref="EngineHost"/>. Null: no engine yet.</summary>
     public EngineHost? Engine { get; set; }
 
-    /// <summary>The terminal session's state (C8); set by the terminal hub.</summary>
+    /// <summary>The terminal session's state; set by the terminal hub.</summary>
     public Func<AgentState> AgentStatus { get; set; }
 
     private static void ShowInExplorer(string folder)

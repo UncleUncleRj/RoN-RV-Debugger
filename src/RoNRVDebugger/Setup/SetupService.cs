@@ -2,30 +2,13 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace RoNRVDebugger;
 
-/// <summary>The warm-up step (C7): state idle|running|done|failed, the cache being built, and why it failed.</summary>
-internal sealed record WarmState(string State, string? Step,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Error = null)
-{
-    public static readonly WarmState Idle = new("idle", null);
-}
-
-/// <summary>The workspace step (C7): the folder and its state missing|ok|outdated.</summary>
-internal sealed record WorkspaceInfo(string Dir, string State);
-
-/// <summary>A setup step that cannot run yet, or while another runs (HTTP 409).</summary>
-internal sealed class SetupConflictException(string message) : InvalidOperationException(message);
-
-/// <summary>setup_check.py gave no usable answer (HTTP 500).</summary>
-internal sealed class SetupCheckException(string message) : Exception(message);
-
 /// <summary>
-/// First-run setup (design section 7) before the engine runs: the game check and the cache warm-up through the engine's
-/// setup_check.py (C5), Claude Code's detection and installer, the workspace (C9), and finish, which saves the settings
-/// (C6) and starts the engine. Every change is published as a host event {"type":"setup", &lt;key&gt;: &lt;the value GET
+/// First-run setup before the engine runs: the game check and the cache warm-up through the engine's
+/// setup_check.py, Claude Code's detection and installer, the workspace, and finish, which saves the settings
+/// and starts the engine. Every change is published as a host event {"type":"setup", &lt;key&gt;: &lt;the value GET
 /// /host/setup holds for it&gt;} with key game, warm, claude, workspace or done.
 /// </summary>
 internal sealed class SetupService
@@ -64,7 +47,7 @@ internal sealed class SetupService
     }
 
     /// <summary>
-    /// Updates the saved workspace from the template at program start (design section 8), once setup is done. Problems are
+    /// Updates the saved workspace from the template at program start, once setup is done. Problems are
     /// logged; the program starts anyway.
     /// </summary>
     public static void RefreshWorkspace(HostContext ctx)
@@ -94,7 +77,7 @@ internal sealed class SetupService
 
     /// <summary>
     /// Runs setup_check.py --json on <paramref name="dir"/>; without one, on the saved game folder unless RON_DIR names
-    /// one (then setup_check finds it: RON_DIR, then Steam). Returns its C5 report (SetupCheckException when there is none).
+    /// one (then setup_check finds it: RON_DIR, then Steam). Returns its report (SetupCheckException when there is none).
     /// </summary>
     public async Task<JsonElement> CheckGameAsync(string? dir)
     {
@@ -250,7 +233,7 @@ internal sealed class SetupService
         await DetectClaudeAsync().ConfigureAwait(false);
     }
 
-    /// <summary>setup_check.py --warm: its C5 lines become warm states; the end is done or failed.</summary>
+    /// <summary>setup_check.py --warm: its JSON lines become warm states; the end is done or failed.</summary>
     private async Task RunWarmAsync(string gameDir)
     {
         string? failure = null;
@@ -289,7 +272,7 @@ internal sealed class SetupService
     }
 
     /// <summary>
-    /// &lt;python&gt; -P -E &lt;engine&gt;\setup_check.py ARGS in the engine folder, with the app-mode environment (C2 without the
+    /// &lt;python&gt; -P -E &lt;engine&gt;\setup_check.py ARGS in the engine folder, with the app-mode environment (without the
     /// engine's ports and secret). Each stdout line goes to <paramref name="onLine"/>; returns the exit code and the end
     /// of stderr. SetupCheckException when Python does not start or the time runs out (the process is killed).
     /// </summary>

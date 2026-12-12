@@ -1,84 +1,7 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger.Tests;
-
-/// <summary>The window's side of the mark keys, recorded: what was registered under which id, and what Windows answers.</summary>
-internal sealed class FakeHotKeys : IHotKeys
-{
-    public List<(int Id, uint Mods, uint Vk)> All { get; } = [];
-    public List<int> UnregisteredIds { get; } = [];
-
-    /// <summary>The mark key's registrations (id "RP").</summary>
-    public List<(uint Mods, uint Vk)> Registered => All.Where(r => r.Id == MarkKeyService.HotKeyId).Select(r => (r.Mods, r.Vk)).ToList();
-
-    /// <summary>How often the mark key was let go.</summary>
-    public int Unregistered => UnregisteredIds.Count(id => id == MarkKeyService.HotKeyId);
-
-    /// <summary>What the next registrations answer (null = Windows took the chord).</summary>
-    public string? Refusal { get; set; }
-
-    /// <summary>Only these ids are refused (null: <see cref="Refusal"/> applies to every id).</summary>
-    public HashSet<int>? RefuseOnly { get; set; }
-
-    public Task<string?> RegisterAsync(int id, uint mods, uint vk)
-    {
-        All.Add((id, mods, vk));
-        return Task.FromResult(RefuseOnly is null || RefuseOnly.Contains(id) ? Refusal : null);
-    }
-
-    public Task UnregisterAsync(int id)
-    {
-        UnregisteredIds.Add(id);
-        return Task.CompletedTask;
-    }
-}
-
-/// <summary>An engine stand-in on a loopback port that records each request line and answers with <see cref="Reply"/>.</summary>
-internal sealed class RecordingEngine : IDisposable
-{
-    private readonly TcpListener listener = new(IPAddress.Loopback, 0);
-    private readonly Task serving;
-
-    public RecordingEngine(string reply = """{"ok": true, "data": {"shot": "x.png"}}""")
-    {
-        Reply = reply;
-        listener.Start();
-        serving = Task.Run(ServeAsync);
-    }
-
-    public string Reply { get; set; }
-    public List<JsonElement> Requests { get; } = [];
-    public EngineClient Client => new(() => new EnginePortFile(((IPEndPoint)listener.LocalEndpoint).Port, 0, 1, "t", "secret"));
-
-    private async Task ServeAsync()
-    {
-        while (true)
-        {
-            TcpClient client;
-            try { client = await listener.AcceptTcpClientAsync(); }
-            catch (Exception e) when (e is SocketException or ObjectDisposedException) { return; }
-            using (client)
-            {
-                var reader = new StreamReader(client.GetStream(), Encoding.UTF8);
-                string? line = await reader.ReadLineAsync();
-                if (line is null) continue;
-                lock (Requests) Requests.Add(TestJson.Parse(line));
-                byte[] answer = Encoding.UTF8.GetBytes(Reply + "\n");
-                await client.GetStream().WriteAsync(answer);
-            }
-        }
-    }
-
-    public void Dispose()
-    {
-        listener.Stop();
-        serving.Wait(TimeSpan.FromSeconds(5));
-    }
-}
 
 public sealed class MarkKeyTests
 {
@@ -289,7 +212,7 @@ public sealed class MarkKeyTests
     [Fact]
     public async Task OldMarkKeyOnTheSevereDefaultKeepsIt()
     {
-        // A 0.4.0 person whose mark key is Ctrl+Shift+F10: the mark key stays theirs, the severe key (never picked)
+        // A person whose mark key is Ctrl+Shift+F10: the mark key stays theirs, the severe key (never picked)
         // moves to the next free chord instead of both failing.
         var keys = new FakeHotKeys();
         var service = new MarkKeyService(() => keys, () => null, _ => { });

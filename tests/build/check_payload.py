@@ -29,6 +29,8 @@ def load_payload_script():
     spec.loader.exec_module(module)
     return module
 
+
+# Files the exe's runtime needs, as paths inside the payload.
 NEEDED = [
     'python/python.exe',
     'python/python314._pth',

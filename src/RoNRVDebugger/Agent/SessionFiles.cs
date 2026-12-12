@@ -3,7 +3,7 @@ using System.Text;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The files one Claude Code session reads (C9), rendered into &lt;home&gt;\claude\ from the agent template's templates\
+/// The files one Claude Code session reads, rendered into &lt;home&gt;\claude\ from the agent template's templates\
 /// folder before every start: mcp.json, session-settings.json and kickstart.txt (the first prompt).
 /// </summary>
 internal static class SessionFiles
@@ -28,14 +28,14 @@ internal static class SessionFiles
     /// anything is written, so a missing one (FileNotFoundException) or an unknown placeholder (InvalidDataException)
     /// leaves the last session's files as they were.
     /// </summary>
-    public static void Render(string templateDir, string home, RenderValues v, bool resume)
+    public static void Render(string templateDir, string home, RenderValues values, bool resume)
     {
         string templates = Path.Combine(templateDir, "templates");
         (string Target, string Text)[] files =
         [
-            (McpConfig(home), v.Fill(Read(templates, "mcp.json.tmpl"), RenderValues.JsonEscape)),
-            (Settings(home), v.Fill(Read(templates, "session-settings.json.tmpl"), RenderValues.JsonEscape)),
-            (Kickstart(home), v.Fill(Read(templates, resume ? "resume.txt" : "kickstart.txt")))
+            (McpConfig(home), values.Fill(Read(templates, "mcp.json.tmpl"), RenderValues.JsonEscape)),
+            (Settings(home), values.Fill(Read(templates, "session-settings.json.tmpl"), RenderValues.JsonEscape)),
+            (Kickstart(home), values.Fill(Read(templates, resume ? "resume.txt" : "kickstart.txt")))
         ];
         Directory.CreateDirectory(Folder(home));
         foreach ((string target, string text) in files)

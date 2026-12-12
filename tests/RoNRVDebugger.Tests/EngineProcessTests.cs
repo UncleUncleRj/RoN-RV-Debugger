@@ -30,7 +30,7 @@ public sealed class EngineProcessTests
         Assert.Equal(info.Secret, engine.HttpTarget!.Secret);
         Assert.Equal(new Uri($"http://127.0.0.1:{engine.PortFile.HttpPort}/"), engine.HttpTarget.BaseAddress);
 
-        // Every C2 variable, from the settings and the context.
+        // Every app-mode variable, from the settings and the context.
         JsonElement recorded = FakeEngine.RecordedEnvironment(ctx.StateDir);
         JsonElement env = recorded.GetProperty("env");
         string Var(string name) => env.GetProperty(name).GetString()!;

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The engine's routes on the host's origin (C7): /api/*, /stream.mjpg, /audio.pcm and /events go to the engine's HTTP
+/// The engine's routes on the host's origin: /api/*, /stream.mjpg, /audio.pcm and /events go to the engine's HTTP
 /// port with X-Rvdbg-Secret, streamed as they come (no buffering, a flush after every read), and end when the page
 /// leaves or the server stops. Also POST /host/engine/restart.
 /// </summary>

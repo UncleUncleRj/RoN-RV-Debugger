@@ -1,6 +1,6 @@
-"""A stand-in for the engine's daemon in app mode, for the host's tests (contracts C2 and C3).
+"""A stand-in for the engine's daemon in app mode, for the host's tests.
 
-It reads the C2 environment, listens on a TCP JSON-line port and an HTTP port on loopback, and then
+It reads the app-mode environment, listens on a TCP JSON-line port and an HTTP port on loopback, and then
 writes <RVDBG_STATE>/port.json. TCP ops: status and shutdown, each with the token. HTTP (every request
 needs X-Rvdbg-Secret): an endless chunked /stream.mjpg, an endless /events stream, /api/echo (what
 the request carried) and /api/streams (how many MJPEG streams are open).
@@ -9,7 +9,7 @@ Knobs for the tests, also from the environment:
   FAKE_ENGINE_IGNORE_SHUTDOWN=1  answer shutdown but keep running
   FAKE_ENGINE_GAME=1             status reports a running game
   FAKE_ENGINE_PART_MS=200        time between MJPEG parts
-It also writes <RVDBG_STATE>/fake_env.json: the C2 variables it got and its Python flags.
+It also writes <RVDBG_STATE>/fake_env.json: the app-mode variables it got and its Python flags.
 """
 import json
 import os
@@ -20,7 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-C2 = ('RVDBG_APP', 'RVDBG_STATE', 'RON_DIR', 'RVDBG_HTTP_PORT', 'RVDBG_HTTP_SECRET', 'RVDBG_AUTO_PLAY',
+APP_MODE_VARIABLES = ('RVDBG_APP', 'RVDBG_STATE', 'RON_DIR', 'RVDBG_HTTP_PORT', 'RVDBG_HTTP_SECRET', 'RVDBG_AUTO_PLAY',
       'RVDBG_TAKE_OVER', 'RVDBG_ATLAS', 'RVDBG_USER_SHOTS', 'RVDBG_VERSION', 'RVDBG_PROGRAM_STARTED',
       'TEMP', 'TMP')
 
@@ -183,7 +183,7 @@ class HttpServer(ThreadingHTTPServer):
 
 def main():
     with open(os.path.join(STATE, 'fake_env.json'), 'w', encoding='utf-8') as f:
-        json.dump({'env': {name: os.environ.get(name) for name in C2}, 'cwd': os.getcwd(),
+        json.dump({'env': {name: os.environ.get(name) for name in APP_MODE_VARIABLES}, 'cwd': os.getcwd(),
                    'safe_path': sys.flags.safe_path, 'ignore_environment': sys.flags.ignore_environment}, f)
     tcp = TcpServer(('127.0.0.1', 0), Tcp)
     http = HttpServer(('127.0.0.1', int(os.environ.get('RVDBG_HTTP_PORT') or 0)), Http)
