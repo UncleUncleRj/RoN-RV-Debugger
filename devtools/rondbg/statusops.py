@@ -4,7 +4,10 @@ from rules import debug_call_refusal
 
 
 class StatusOps:
+    """Daemon mixin: the `status` and `debug_status` ops and the multiplayer debug mode."""
     def op_status(self):
+        """The game's state (pid, run, exe, frame, what plays, the switches, who plays), or no game; a game that does
+        not answer is named without a call to it."""
         g = self.game
         if g and getattr(g, 'link_dead', lambda: False)() and g.alive():
             # the game runs but does not answer (rpclink.py): say so at once, so End and the host's question work

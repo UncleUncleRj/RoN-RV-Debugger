@@ -5,6 +5,7 @@ from daemonutil import _log
 
 
 class AllyOps:
+    """Daemon mixin: RON Revived's ally requests, read from its log, weighed, posted, and its request panel watched."""
     def _plugin_line(self, name, line, frame):
         """A line RON Revived's log gained (the Recorder's tail, its tick thread, under its lock: no game call). Its
         ally requests (allyask.py): a new one to you wakes the agent like a chat line, and so do the closes and
@@ -28,6 +29,7 @@ class AllyOps:
             self._ally_post(ev, ev['text'], frame)
 
     def _ally_post(self, ev, text, frame):
+        """One ally line to the agent's inbox (kind ally) and the action log."""
         m = self.inbox.post(text, kind='ally', frame=frame)
         self.actions.record('game', 'ally_request', {'text': text, 'id': m['id'],
                                                      **{k: v for k, v in ev.items() if k not in ('text', 'ask')}},

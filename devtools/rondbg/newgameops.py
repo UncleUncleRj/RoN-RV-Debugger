@@ -6,6 +6,7 @@ from startops import PLAYERS
 
 
 class NewGameOps:
+    """Daemon mixin: the named starts (Conquer the World, New Battle, Random Quick Match, Main Menu)."""
     # -- Conquer the World: a new campaign at once --------------------------------------------------
     def op_ctw_nations(self):
         """The nations a new Conquer the World campaign can start as: Random, then the game's own nation
@@ -162,6 +163,8 @@ class NewGameOps:
         return self._battle(setup, battle.catalog(), 'new battle: ', player=player, recording=recording, steam=steam)
 
     def _battle(self, setup, cat, head, quick=None, player='agent', recording=True, steam=True):
+        """A match from a New Battle setup (op_battle, op_quick_match): checked against the game's lists, started
+        through op_start, and kept with the last start so that Restart replays it. head: the reply's first words."""
         import battle
         import copy
         if player not in PLAYERS:

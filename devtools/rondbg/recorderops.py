@@ -12,6 +12,8 @@ YOU_FEED_JOIN_S = 5.0                        # at the end: how long the Recorder
 
 
 class RecorderOps:
+    """Daemon mixin: the session's Recorder (every start, whoever plays), the after-battle report, marks and errors on
+    screen."""
     # -- the after-battle report (aftermatch.py, docs/aftermatch.md) --------------------------------------------------
     def _after_args(self, g):
         """The Recorder's after-battle report arguments for game g: the setup's options, whether it runs with
@@ -49,7 +51,7 @@ class RecorderOps:
         except Exception as e:
             _log('aftermatch: not sent: %s: %s' % (type(e).__name__, e))
 
-    # -- You play: the Recorder of the person's game (youplay.py; docs/you-play.md) ----------------------
+    # -- the session's Recorder, every start whoever plays (youplay.py; docs/debug-sessions.md) -----------
     def op_mark(self, via=None, severe=False):
         """Mark this moment of the recorded game, whoever plays it (the mark key, the You card's Mark now, or the
         agent): a screenshot with the frames before it and a "marked" line in the timeline (not limited by the
@@ -89,7 +91,7 @@ class RecorderOps:
             feed.put(ev)        # never rec.on_event here: this runs on Frida's message thread (_you_feed_loop)
 
     def _you_how(self, why):
-        """How the person's game ended, in their words, from Game.finalize's why."""
+        """How the session's game ended, in the words of its summary, from Game.finalize's why."""
         how = getattr(self._tl, 'you_how', None)
         if how:
             return how
@@ -105,7 +107,7 @@ class RecorderOps:
         return why or 'ended'
 
     def _you_game_ended(self, g, why):
-        """Game.on_end (Game.finalize, once per game): the person's game has ended, whichever way (End, the game
+        """Game.on_end (Game.finalize, once per game): the session's game has ended, whichever way (End, the game
         closed or crashed, the engine shutting down): its Recorder finishes."""
         if g is self.game:
             self._you_end(self._you_how(why))
@@ -182,7 +184,7 @@ class RecorderOps:
         """The game's messages for the Recorder, on a thread of their own. Game calls on_you on Frida's message
         thread, and that thread also delivers every RPC reply: an RPC made there (the command decoder reads type names
         from game memory) waits forever, and with it every other call of the engine; a game that then closed was never
-        noticed and the person's settings stayed changed (live check 2026-12-07). None ends the loop."""
+        noticed and the person's settings stayed changed. None ends the loop."""
         while True:
             ev = feed.get()
             if ev is None:
@@ -193,6 +195,8 @@ class RecorderOps:
                 _log('you: a message was not recorded: %s: %s' % (type(e).__name__, e))
 
     def _you_tick_loop(self, rec, stop):
+        """The Recorder's tick, every YOU_TICK_S until stop is set: your player's events, rec.tick, the after-battle
+        scores and the held game line; a failed step is logged and the tick goes on."""
         while not stop.wait(YOU_TICK_S):
             try:
                 self._you_events(rec)
@@ -227,7 +231,7 @@ class RecorderOps:
             rec.after_players(self.players(g, shared=bool(st.get('mp') or self.online)), st.get('frame'))
 
     def _you_end(self, how='ended'):
-        """Finish the Recorder of the person's game (once; Recorder.finish is idempotent) and stop its tick."""
+        """Finish the session's Recorder (once; Recorder.finish is idempotent) and stop its tick."""
         with self._you_lock:
             rec, stop = self.recorder, self._you_tick_stop
             feed, feeder = self._you_feed, self._you_feeder
@@ -293,6 +297,7 @@ class RecorderOps:
         self.handle({'op': 'say', 'args': {'_source': 'viewer', 'kind': 'you', 'text': text}})
 
     def _you_type_name(self, g):
+        """The Recorder's type names for game g: type_name that never raises ('type N' when it cannot read one)."""
         def type_name(i):
             try:
                 return self.type_name(g, i) or 'type %d' % i

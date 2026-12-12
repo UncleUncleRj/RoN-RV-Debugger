@@ -3,6 +3,7 @@ import time
 
 
 class WaitOps:
+    """Daemon mixin: the `wait` op."""
     WAIT_CAP_S = 120
     WAIT_SLICE = 30             # frames per wait job: a message from the person is noticed within 2 s of game time
     WAIT_SLICE_MS = 5000        # a slice's deadline: a pause in the middle is noticed within 5 s
@@ -10,6 +11,7 @@ class WaitOps:
     MAP_POLL_MS = 1000          # wait --playing: how often the Conquer the World map is looked at
 
     def op_wait(self, frame=None, playing=False, menu=False, timeout=60, seconds=None):
+        """Wait for a frame, a playing match, the menus, an amount of game time (seconds), or else the next pump."""
         g = self._game()
         if seconds is not None:
             return self._wait_seconds(g, float(seconds))
@@ -22,7 +24,7 @@ class WaitOps:
     def _wait_playing(self, g, timeout):
         """wait --playing: until a match plays, or until the Conquer the World map waits for the player (any phase
         but the other nations' turns, seen twice in a row): no battle plays there until campaign fight starts one, so
-        waiting on would only stall the campaign (run 2026-12-09-011 sat out the whole 120 s on the map)."""
+        waiting on would only stall the campaign (a wait for a match would sit out its whole 120 s on the map)."""
         import campaign
         end = time.time() + max(0.0, timeout)
         cond = {'playing': True}
@@ -89,7 +91,7 @@ class WaitOps:
                 if 'not reached' not in str(e):
                     raise
                 # a slice that timed out: the frame stood still (or crawled). A game window holds it (the modal
-                # loop runs no frames; run 2026-12-09-011 waited on under one with no end), or nothing moves at all
+                # loop runs no frames: a wait under one would never end), or nothing moves at all
                 st = g.rpc.status()
                 now = st.get('frame', cur)
                 if now > cur:

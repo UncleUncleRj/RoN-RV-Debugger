@@ -157,7 +157,7 @@ class PressTest(unittest.TestCase):
         self.assertEqual(self.clicks, [])
 
     def test_wire_refuses_a_click_on_the_campaign_map(self):
-        # daemon.mode_of: the Conquer the World map counts as a match does for the hands (rules.map_rule)
+        # SwitchOps.mode_of: the Conquer the World map counts as a match does for the hands (rules.map_rule)
         self.d._tl.on_map = True
         with self.assertRaises(RuntimeError) as e:
             self.press(FakeGame(), 'Maps', 'wire')

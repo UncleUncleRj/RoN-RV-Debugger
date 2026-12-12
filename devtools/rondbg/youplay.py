@@ -497,7 +497,7 @@ class Recorder:
 
     def adopt_early(self):
         """The incidents the daemon opened in this Recorder's Book before it existed (a crash while loading or in a
-        plugin's start-up: Daemon._crash_incident): a timeline line each; a crash becomes the crash incident (the
+        plugin's start-up: IncidentOps._crash_incident): a timeline line each; a crash becomes the crash incident (the
         later detached counts into it, RON Revived's files join it). Once each; the summary lists them as any other."""
         if not self._live():
             return

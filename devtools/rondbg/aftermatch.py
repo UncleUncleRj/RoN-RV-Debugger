@@ -2,7 +2,7 @@
 automation match, where the game closes at once and shows no end screen of its own.
 
 The Recorder keeps one Collector per session. It takes the Players strip's rows (score, age, cities, army, defeated;
-the daemon reads them every 3 s while a match plays, daemon.AFTER_READ_S) as score samples, the timeline's `event`
+the daemon reads them every 3 s while a match plays, recorderops.AFTER_READ_S) as score samples, the timeline's `event`
 lines, and the game's notices (its own words, "Agent Smith defeated."). When a match ends, report() turns them into one
 dict: the result for the player the engine plays, the reason in plain words, every player's final figures and score
 over time, the key moments, and the counts of what happened. text() is the same as aftermatch.txt in the run folder.

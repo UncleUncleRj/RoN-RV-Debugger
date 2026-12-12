@@ -7,6 +7,11 @@ It exits after IDLE_S seconds without a request, stopping a game it started and 
 App mode (the host runs it): the host owns its lifetime, so there is no idle exit. Each start makes a token
 for the port file, and a TCP request without it is refused. At start it puts back the settings a killed
 program left (the restore marker of a game that has ended).
+
+Daemon is the core: its state, the dispatch of requests (handle) and what every reply to the agent carries. Its
+ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
+eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
+share is in daemonutil), then play.py's PlayOps, campaign.py's CampaignOps, boardops and playcheckops.
 """
 import hmac
 import json
@@ -139,8 +144,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._you_feeder = None     # its thread
         self._ev = None             # the agent's event hooks as last set (_events_sync)
         self._ev_lock = threading.Lock()
-        self._ev_drain_lock = threading.Lock()  # one drain of the event ring at a time (`events`, the You tick)
-        self._ev_pending = []       # raw events the You tick drained, waiting for the agent's `events`
+        self._ev_drain_lock = threading.Lock()  # one drain of the event ring at a time (`events`, the Recorder's tick)
+        self._ev_pending = []       # raw events the Recorder's tick drained, waiting for the agent's `events`
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
@@ -185,16 +190,19 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return hmac.compare_digest(str(token or '').encode('utf-8', 'replace'), self.token.encode('ascii'))
 
     def _load_types(self):
+        """rise.pdb's class layouts (pdbtypes.py), loaded on a thread of their own at start (types waits for them)."""
         from pdbtypes import PdbTypes
         self._types = PdbTypes.load(PDB)
         self._types_ready.set()
 
     def types(self):
+        """rise.pdb's class layouts, waited for up to 120 s while they still load."""
         if not self._types_ready.wait(120):
             raise RuntimeError('rise.pdb is still loading')
         return self._types
 
     def new_game(self):
+        """A Game (or the factory's, in tests) with the daemon's callbacks on it; nothing is started here."""
         if self._game_factory:
             g = self._game_factory(self)
         else:
@@ -210,6 +218,9 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
 
     # -- dispatch -------------------------------------------------------------------------------
     def handle(self, req):
+        """One request {id, op, args}: op_<op> runs if the You gate and the switches let it (mode_of), then the
+        action log, the event and Game text hooks follow, and a reply to the agent carries its messages. -> the
+        reply {id, ok, data | error}."""
         self.last = time.time()
         rid = req.get('id')
         op = (req.get('op') or '').replace('-', '_')
@@ -239,7 +250,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             if why:
                 return {'id': rid, 'ok': False, 'error': why}
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
-            # the switches limit the agent; the user's own viewer buttons (pause, speed, start) are not the agent,
+            # the switches limit the agent; the person's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
             mode = self.mode_of(op, args)
             # 'filtered' and 'limited' ops without a built filter or limits fail closed: on In sight nothing is let
@@ -281,7 +292,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         except Exception:
             pass
         if self.source in AGENT_SOURCES and op not in ('shutdown',):
-            # what the game told the player since the last reply, then what the user wrote in the viewer
+            # what the game told the player since the last reply, then what the person wrote in the viewer
             lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []
             if op not in ('board', 'notices'):
                 lines += self._board_digest()        # what matters on the battlefield (docs/board.md, 3)
@@ -290,7 +301,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             unread = self.inbox.take() if op != 'inbox' else []
             self._chat_names(unread)
             lines += message_lines(unread)
-            # and what it read but has not answered comes back until it does (user, 2026-11-30)
+            # and what it read but has not answered comes back until it does
             if op != 'reply':
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
                 lines += reminder_lines(self.inbox.remind(skip=fresh))
@@ -315,13 +326,14 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
                 % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
 
     def _game(self):
+        """The running game that answers calls; RuntimeError without one."""
         if not self.game or not self.game.alive() or not self.game.rpc:
             raise RuntimeError('no game: run "start" or "attach" first')
         return self.game
 
     def _on_link(self, g, rep):
         """The game stopped answering the engine (rep: rpclink's report, with its thread dump) or answers again (None):
-        a line in the action feed, so the person sees why calls fail (run 2026-12-10-010 showed only Disconnected)."""
+        a line in the action feed, so the person sees why calls fail, not only that the game is disconnected."""
         if g is not self.game:
             return
         if rep:
@@ -337,7 +349,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
     def op_agent_event(self, kind, message='', transcript=None, session=None):     # app mode
         """What Claude Code is doing, from its hooks (rvdbg agent-event): the window opens the agent's pane when
         the agent waits for the person. It only goes to the window's event stream, and a hook is not the agent,
-        so the user's messages stay unread for the agent. transcript/session (every hook has them): the session
+        so the person's messages stay unread for the agent. transcript/session (every hook has them): the session
         whose model and tokens the window shows (agentuse.py)."""
         kind = str(kind or '').strip()[:64]
         if not kind:
@@ -349,6 +361,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return {}
 
     def _frame_now(self):
+        """The game's frame now, or None (no game, or it does not answer)."""
         try:
             if self.game and self.game.rpc and self.game.alive():
                 return self.game.rpc.status().get('frame')
@@ -359,6 +372,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
 
 # -- server ---------------------------------------------------------------------------------------
 class _Handler(socketserver.StreamRequestHandler):
+    """One TCP client: a JSON line per request, the daemon's reply as a JSON line each."""
     def handle(self):
         d = self.server.daemon_obj
         for raw in self.rfile:
@@ -385,6 +399,8 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 def _idle_watch(d):
+    """Every 30 s: once the daemon has been idle IDLE_S (never in app mode), stop the game it runs and end the
+    server."""
     while True:
         time.sleep(30)
         if d.should_idle_exit(time.time()):     # app mode: never there
@@ -429,6 +445,8 @@ def _write_port_file(path, port, http_port, token):     # app mode
 
 
 def serve():
+    """The daemon process: take the engine slot, start the viewer, write the port file and answer requests until
+    shutdown; then stop the game it runs and remove the port file if it is still this process's."""
     TMP.mkdir(parents=True, exist_ok=True)
     mutex = _single_instance()
     if mutex is None and appmode.APP:      # app mode: take the slot back from a standalone rondbg (slot.py)

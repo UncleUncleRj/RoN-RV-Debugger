@@ -3221,7 +3221,7 @@ class PlayOps:
             colours = None
         try:
             me = self._seat(g)[1]       # your leader: no row is 'you' when it cannot be read
-            cache['me'] = me            # kept for readers that make no game call (the ally requests, daemon.py)
+            cache['me'] = me            # kept for readers that make no game call (the ally requests, allyops.py)
         except Exception:
             me = None
         out = []

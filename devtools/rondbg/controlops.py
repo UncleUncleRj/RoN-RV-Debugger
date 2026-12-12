@@ -14,7 +14,8 @@ REVIVED_ACTIONS = ('write', 'restart')       # the RoN: Revived switch (docs/rev
 
 
 def you_start_text(what, run, recording):
-    """The agent's line as the person's own game starts (docs/archive/plans/2026-12-07-you-play.md Task 2)."""
+    """The agent's message as the person's own game starts: what started, hands off, and where the run is recorded or
+    logged."""
     text = ('The person started %s and is playing it themselves (You play). Hands off: do not act in the game; read '
             'only if they ask. ' % what)
     if recording:
@@ -23,12 +24,14 @@ def you_start_text(what, run, recording):
 
 
 class ControlOps:
+    """Daemon mixin: the person's controls in the window (pause and speed, the start, End and Restart buttons, the
+    RoN: Revived switch)."""
     # -- the viewer's play controls: pause / resume and the game speed ----------------------------------
     def viewer_control(self, action):
         """The play/pause and speed buttons on the viewer's picture: a solo match only (multiplayer and
         online games keep their own pace). Pause and resume are the console's "pause" and "go"; the speed is
         the game's own Game Speed Slower / Faster keys (- and =), so the game keeps its limits (Very Slow to
-        Fast). Every change is told to the agent, with the user's rule (2026-11-30): keep the speed the user set,
+        Fast). Every change is told to the agent, with the rule that goes with it: keep the speed the person set,
         and leave their pause alone unless they have said nothing for a long time."""
         if action not in ('pause', 'resume', 'toggle', 'slower', 'faster'):
             raise ValueError('unknown play control %r' % action)

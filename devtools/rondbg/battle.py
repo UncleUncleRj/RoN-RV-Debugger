@@ -44,7 +44,7 @@ STANDARD_FIXED = frozenset(('startingresources', 'defenderresources', 'techcosts
 MAX_PLAYERS = 8
 COLOURS = 8                         # PLAYERn_WHO: the player's colour slot (rise.pdb Player::who, +0x33), 0..7
 NAME_MAX = 30
-AGENT_NAME = 'Agent Smith'          # player 1 is the agent's seat (daemon.AGENT_NAME)
+AGENT_NAME = 'Agent Smith'          # player 1 is the agent's seat (startops.AGENT_NAME)
 SEED_MAX = 0x7FFFFFFF
 AGENT_DEFAULT = {'play': 'hybrid', 'sight': 'engine'}  # the Agent options: Hybrid, Matrix Vision on
 

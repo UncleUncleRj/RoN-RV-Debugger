@@ -8,6 +8,7 @@ from startops import AUTOSTART_KEYS, PLAYER_BYTES, PLAYER_TEAM, STORED_PLUS
 
 
 class SessionInfoOps:
+    """Daemon mixin: what a session writes about the game (installed.txt, match.txt, the Recorder's status line)."""
     def _write_installed(self, run):
         """installed.txt in the session folder, once at its start (docs/debug-sessions.md). A failure is logged."""
         try:
@@ -108,7 +109,7 @@ class SessionInfoOps:
         return out
 
     def _you_status_line(self):
-        """The Recorder's status line, every 60 s of game time: the person's stock, income per minute, population,
+        """The Recorder's status line, every 60 s of game time: your player's stock, income per minute, population,
         age, score and units, then each other player as the Players strip shows them (play.shared_view). None
         outside a match."""
         from play import score_text, shared_view, treasury_line

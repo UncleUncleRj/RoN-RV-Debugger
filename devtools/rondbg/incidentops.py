@@ -17,6 +17,8 @@ SEVERE_TEXT = 300            # the problem's text in the agent's SEVERE PROBLEM 
 
 
 class IncidentOps:
+    """Daemon mixin: severe problems (the session's incident book, the small dump, caught crashes, the agent's
+    message)."""
     def _session_book(self, run):
         """The session's incident.Book for run folder run (under _you_lock): the one a crash before the Recorder
         opened, or a new one; the Recorder is made with it, so its summary lists every incident of the session."""
@@ -64,6 +66,7 @@ class IncidentOps:
                 _log('dump: %s\\incident.txt not written: %s' % (inc.folder, e))
 
     def _dump_files(self, inc, crash):
+        """_dump's work: game.dmp and dump.txt in the incident folder. -> (dump.txt's result, game.dmp's result)."""
         import dumptext
         import dumpwriter
         g = self.game
@@ -182,6 +185,7 @@ class IncidentOps:
 
     @staticmethod
     def _timeline_tail(run, n=TIMELINE_TAIL):
+        """The last n lines of the run's timeline.txt (read from its last 64 KB)."""
         try:
             with open(os.path.join(str(run), 'timeline.txt'), 'rb') as f:
                 f.seek(0, 2)

@@ -58,7 +58,7 @@ class Incident:
         # a severe Error::report's own stack, taken by hooks/you-play.js at the report (before its box is answered and
         # the thread moves on): {thread_id, level, text, frames, regs}; the dump's first section (dumptext.compose)
         self.report_stack = None
-        # why the agent is not asked for a guess ('limit': past the session's cap, Daemon._tell_severe), or None
+        # why the agent is not asked for a guess ('limit': past the session's cap, IncidentOps._tell_severe), or None
         self.guess_note = None
         self.guess_seen = False             # guess.md was there when incident.txt was last written
         # why this folder holds incident.txt only ('limit' or 'less than 2 GB free': Book.open past a cap), or None

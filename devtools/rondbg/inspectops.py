@@ -7,8 +7,11 @@ from rules import console_allowed
 
 
 class InspectOps:
+    """Daemon mixin: reading the game (paths, class layouts, symbols, the console, the debug log) and the opt-in
+    writes (set, call)."""
     # -- reading --------------------------------------------------------------------------------
     def op_get(self, path, max=20):
+        """The value at a path (paths.py), formatted; on In sight only what _limit_target lets through."""
         g = self._game()
         ctx = g.ctx()
         v = self._limit_target(g, path, 'get') if self._limited() else evaluate(ctx, path)
@@ -17,6 +20,7 @@ class InspectOps:
     op_dump = op_get
 
     def op_members(self, cls, max=60):
+        """A class's layout from rise.pdb: size, bases and its members with their offsets."""
         t = self.types()
         lay = t.cls(cls)
         lines = ['%s: size 0x%X, %d members%s' % (lay.name, lay.size, len(lay.members),
@@ -30,10 +34,12 @@ class InspectOps:
         return {'lines': lines}
 
     def op_find_class(self, rx, max=40):
+        """The rise.pdb classes whose names match the regular expression rx, with their sizes."""
         hits, n = self.types().find(rx, max)
         return {'lines': ['%d classes match' % n] + ['  %-50s size 0x%X' % h for h in hits]}
 
     def op_sym(self, name, max=20):
+        """A symbol's address and signature (or data type); for a name that is not one, the symbols that match it."""
         try:
             va = self.sym.addr(name)
             lines = ['%s = 0x%X' % (self.sym.name_at(va), va)]
@@ -54,6 +60,8 @@ class InspectOps:
 
     # -- console --------------------------------------------------------------------------------
     def op_console(self, line, allow_sim=False, timeout=10):
+        """Run a line in the game's console and return what it printed (rules.console_allowed decides which lines;
+        allow_sim lets one that changes the match through and marks the run altered)."""
         g = self._game()
         st = g.rpc.status()
         if self._limited():
@@ -72,6 +80,8 @@ class InspectOps:
 
     # -- logs -----------------------------------------------------------------------------------
     def op_log(self, grep=None, tail=20, console=False):
+        """The game's debug-output lines (or with console its console's), with the Frida script's errors and a detach:
+        grep filters them, the last tail are shown."""
         if not self.game:
             raise RuntimeError('no game this session')
         if console and self._limited():
@@ -110,6 +120,8 @@ class InspectOps:
 
     # -- writes (opt-in) ------------------------------------------------------------------------
     def op_set(self, path, value, allow_write=False):
+        """Write a number or pointer at a path (only with allow_write; never in multiplayer); the run is marked
+        altered."""
         if not allow_write:
             raise RuntimeError('set changes game memory; pass --allow-write (the run is then marked altered)')
         g = self._game()
@@ -160,6 +172,8 @@ class InspectOps:
         return ['0x%X' % v.addr] + list(given[1:])
 
     def op_call(self, fn, values=None, allow_write=False):
+        """Call a game function from the map with values (only with allow_write; never in multiplayer); the run is
+        marked altered."""
         if not allow_write:
             raise RuntimeError('call runs game code; pass --allow-write (the run is then marked altered)')
         g = self._game()

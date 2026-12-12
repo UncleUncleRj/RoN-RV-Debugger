@@ -168,7 +168,7 @@ def mode_rule(op, args, play, sight):
 
 
 def map_rule(op, args, play, sight):
-    """-> the rule for op while the Conquer the World map is up and no battle plays (daemon.mode_of): the Play switch
+    """-> the rule for op while the Conquer the World map is up and no battle plays (SwitchOps.mode_of): the Play switch
     counts for the hands (refused on Play-by-Wire; Hybrid logs them "by hand") and for the campaign op (an engine route:
     refused on Play-by-LMH, filtered with Matrix Vision off); everything else runs as at the menus."""
     op = op.replace('-', '_')

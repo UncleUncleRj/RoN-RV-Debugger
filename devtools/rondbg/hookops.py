@@ -6,6 +6,7 @@ from rules import decode_arg, trace_spec
 
 
 class HookOps:
+    """Daemon mixin: function hooks (trace, count, the hook list, unhook, start-up trace results)."""
     # -- hooks ----------------------------------------------------------------------------------
     def op_results(self, id=None):
         """Calls recorded by hooks placed with start --trace (or any hook id)."""
@@ -33,6 +34,7 @@ class HookOps:
         return {'lines': lines}
 
     def _resolve_fn(self, fn):
+        """A function's address and signature from the map (KeyError for an unknown name)."""
         va = self.sym.addr(fn)
         return va, self.sym.signature(fn)
 
@@ -72,6 +74,7 @@ class HookOps:
         return sightlimits.filter_calls(evs, me, self._hook_kind(va), sightlimits.SightWorld(g, me), base)
 
     def op_trace(self, fn, n=20, seconds=10, args=True, ret=False):
+        """Hook fn for up to n calls or seconds and return each call as a line (arguments, return value, caller)."""
         g = self._game()
         va, sig = self._resolve_fn(fn)
         spec, params = trace_spec(sig, self.types())
@@ -152,6 +155,7 @@ class HookOps:
         return out + '  from ' + cs
 
     def op_count(self, fns, seconds=5):
+        """Count the calls of each function in fns for seconds, with the frames that passed; the hooks come off."""
         g = self._game()
         ids = {}
         f0 = g.rpc.status()['frames']
@@ -176,6 +180,7 @@ class HookOps:
         return {'counts': out, 'frames': frames, 'lines': lines}
 
     def op_hooks(self):
+        """The game's hooks and their call counts; the lines list the ones still active."""
         g = self._game()
         c = g.rpc.hookcounts()
         live = {k: v for k, v in c.items() if not v['done']}
@@ -183,5 +188,6 @@ class HookOps:
                                                                       for k, v in live.items()]}
 
     def op_unhook(self, id='all'):
+        """Remove one hook by id, or all of them."""
         n = self._game().rpc.unhook(id)
         return {'lines': ['removed %d hook(s)' % n]}

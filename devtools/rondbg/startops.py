@@ -17,7 +17,7 @@ AUTOSTART_KEYS = ('gamestyles', 'mapstyles', 'mapsizes', 'numberofplayers', 'max
                   'endingtechs', 'eliminations', 'victories', 'wonderwins', 'scores', 'popwins', 'timelimits',
                   'chairs', 'econwins')
 STORED_PLUS = {'endingtechs': 1}             # "the last age, stored plus one" (Atlas devtools.html)
-AGENT_NAME = 'Agent Smith'                   # player 1's name in a match rondbg starts (user, 2026-11-29)
+AGENT_NAME = 'Agent Smith'                   # player 1's name in a match the agent starts
 PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.pdb Player)
 PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 
@@ -25,6 +25,7 @@ PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.
 
 
 class StartOps:
+    """Daemon mixin: start, attach, stop, restart and restore the game, the daemon's shutdown and the game window."""
     # -- lifecycle ------------------------------------------------------------------------------
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=True, loud=False, logs=False,
@@ -67,7 +68,7 @@ class StartOps:
             self.play_mode, self.sight = agent['play'], agent['sight']
         self._mp_match = False
         # who plays: set before the game exists, so the agent's gate is on from the first instruction
-        self._you_end()                         # an earlier You game's Recorder, if it was not finished yet
+        self._you_end()                         # an earlier session's Recorder, if it was not finished yet
         with self._you_lock:
             self.recorder = None
             self._book = None
@@ -207,6 +208,7 @@ class StartOps:
 
     @_lifecycle
     def op_attach(self, pid=None):
+        """Attach to a running game (pid, else the first riseofnations.exe found) instead of starting one."""
         if self.game and self.game.needs_stop():
             raise RuntimeError('a game is still running or attached (pid %d); "stop" it first' % self.game.pid)
         self.game = self.new_game()
@@ -216,10 +218,11 @@ class StartOps:
 
     @_lifecycle
     def op_stop(self):
+        """Stop the game, end the session's Recorder and restore the settings the start changed."""
         if not self.game:
             self._you_end('stopped')
             return {'lines': ['no game']}
-        out = self.game.stop()          # Game.finalize -> on_end: a You game's Recorder finishes (_you_game_ended)
+        out = self.game.stop()          # Game.finalize -> on_end: the session's Recorder finishes (_you_game_ended)
         self._you_end(self._you_how('stop'))
         lines = ['stopped; run %s' % out.get('run')]
         if out.get('restored') is not None:
@@ -278,6 +281,7 @@ class StartOps:
         return [g.read(info_addr + 0x38 + n * PLAYER_BYTES + PLAYER_TEAM, 1)[0] for n in range(min(players, 8))]
 
     def _fingerprint(self, g):
+        """The running match's map seed, nations, option bytes and teams, to compare after a restart."""
         from paths import evaluate, read_number
         ctx = g.ctx()
         info = evaluate(ctx, 'game.info')
@@ -293,7 +297,7 @@ class StartOps:
         option and nation pinned to what the running match resolved, so a Random nation stays the same."""
         if not self.last_start:
             raise RuntimeError('nothing to restart: this daemon has not started a game yet')
-        # a You game's summary says how it ended (_stop_before_start): Restart, whichever start runs again below
+        # the session's summary says how it ended (_stop_before_start): Restart, whichever start runs again below
         self._tl.restart_how = 'Restart pressed' if self.source == 'viewer' else 'restarted'
         try:
             return self._restart()
@@ -301,6 +305,8 @@ class StartOps:
             self._tl.restart_how = None
 
     def _restart(self):
+        """op_restart's work: the last start again (a campaign, a battle, the main menu or a plain start), who plays
+        and the switches kept."""
         # the switches stay as they are at Restart (the person may have flipped them on purpose), not the start's
         # defaults or the battle's Agent options; an online start keeps its own rules
         player = self.last_start.get('player', 'agent')     # who plays stays as it was (You play)
@@ -371,7 +377,7 @@ class StartOps:
         return dict(out, lines=lines)
 
     def _stop_before_start(self):
-        """A new start closes the running game first; a You game's summary says a new game replaced it (Restart:
+        """A new start closes the running game first; the session's summary says a new game replaced it (Restart:
         op_restart's restart_how)."""
         if not (self.game and self.game.needs_stop()):
             return []
@@ -384,6 +390,8 @@ class StartOps:
 
     @_lifecycle
     def op_restore(self, kill=False):
+        """Restore the settings a game that ended without its stop left changed (the restore marker); kill: end that
+        game first if it still runs."""
         if self.game and self.game.owned and self.game.needs_stop():
             raise RuntimeError('this daemon\'s game is not stopped yet; "stop" restores its settings')
         lines = []
@@ -399,6 +407,7 @@ class StartOps:
 
     @_lifecycle
     def op_shutdown(self):
+        """Stop the game this daemon runs, then end the daemon (the reply goes out first)."""
         self.exiting = True
         out = {'lines': ['daemon exiting']}
         try:
@@ -406,16 +415,18 @@ class StartOps:
                 r = self.game.stop('daemon shutdown')
                 out['lines'].insert(0, 'stopped the game; run %s' % r.get('run'))
         finally:
-            self._you_end(self._you_how('daemon shutdown'))      # a You game's summary even if the stop failed
+            self._you_end(self._you_how('daemon shutdown'))      # the session's summary even if the stop failed
         threading.Thread(target=self._exit_soon, daemon=True).start()
         return out
 
     def _exit_soon(self):
+        """End the server a moment after shutdown, so its reply is sent."""
         time.sleep(0.3)
         if self.server:
             self.server.shutdown()
 
     def op_window(self, action):
+        """Place the game's window: front (takes focus), back, min or restore (winproc.place)."""
         g = self._game()
         w = winproc.main_window(g.pid)
         if not w:

@@ -55,7 +55,7 @@ the player in the game's own on-screen messages, so they are seen while playing,
 - **Plugin loader 1.1.1 is installed** in the live game (2026-12-07), so an autostart no longer leaves the plugins
   off on the next start.
 - **Online starts are the agent's only** today: `op_start` refuses You with `online`, and an online start opens
-  headless at the main menu (`devtools/rondbg/daemon.py`).
+  headless at the main menu (`devtools/rondbg/startops.py`).
 - **One agent at a time:** while `ron-player` plays, it holds the inbox; the main agent uses no rvdbg tool
   (`agent/CLAUDE.md`).
 

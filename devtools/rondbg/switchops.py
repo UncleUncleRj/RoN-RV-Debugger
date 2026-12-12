@@ -3,6 +3,7 @@ from rules import COMBINATIONS, PLAY_LOCK_REASON, PLAY_MODES, SIGHT_MODES, SIGHT
 
 
 class SwitchOps:
+    """Daemon mixin: the Play and Matrix Vision switches, what they let the agent do now, and the viewer's routes."""
     def _in_match(self):
         """The game's status while a match plays, else None (the switches apply only then; the menus and the lobby
         take any command). A game whose state cannot be read counts as in a match: {'playing': True}."""
@@ -89,7 +90,7 @@ class SwitchOps:
                 self._tell_modes('playmode', 'Back at the menus: Play is locked on Play-by-LMH until a battle starts.')
 
     def set_play_mode(self, mode):
-        """The viewer's Play switch: Play-by-Wire, Hybrid or Play-by-LMH (only the user switches; the agent is
+        """The viewer's Play switch: Play-by-Wire, Hybrid or Play-by-LMH (only the person switches; the agent is
         told)."""
         if mode not in PLAY_MODES:
             raise ValueError('play mode must be one of %s' % ', '.join(PLAY_MODES))
@@ -104,7 +105,7 @@ class SwitchOps:
         return {'play_mode': mode, 'name': PLAY_MODES[mode]}
 
     def set_sight(self, mode):
-        """The viewer's Matrix Vision toggle: 'engine' on, 'insight' off (only the user switches; the agent is
+        """The viewer's Matrix Vision toggle: 'engine' on, 'insight' off (only the person switches; the agent is
         told)."""
         if mode not in SIGHT_MODES:
             raise ValueError('sight must be one of %s' % ', '.join(SIGHT_MODES))
@@ -117,4 +118,5 @@ class SwitchOps:
         return {'sight': mode, 'name': SIGHT_MODES[mode]}
 
     def _modes_line(self):
+        """The status line naming both switches as they are now."""
         return 'play: %s, %s' % (PLAY_MODES[self.play_mode], SIGHT_MODES[self.sight])

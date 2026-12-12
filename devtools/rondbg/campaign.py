@@ -151,7 +151,7 @@ def card_name(type_, game_name=None):
 
 def map_up(g):
     """True when the campaign map is on the window stack (it, or a window over it, holds the input) and no battle
-    plays: the place where the Play switch counts besides a match (daemon.mode_of)."""
+    plays: the place where the Play switch counts besides a match (SwitchOps.mode_of, switchops.py)."""
     ctx = g.ctx()
 
     def live(name):

@@ -7,6 +7,7 @@ from talk import message_lines
 
 
 class TalkOps:
+    """Daemon mixin: the game's text for the player, chat, and the messages between the person and the agent."""
     # -- the game's text for the player, and chat (gametext.py; docs/notices-and-chat.md) ----------------------------
     def _gametext_sync(self):
         """The Game text hooks on in a new game process (every mode: what they pass is on the player's screen)."""
@@ -121,9 +122,9 @@ class TalkOps:
         self._record('chat_send', {'text': text.strip(), 'to': to, 'how': how}, {'lines': [line]}, t0, frame)
         return {'sent': True, 'how': how, 'lines': [line]}
 
-    # -- talking with the user --------------------------------------------------------------------
+    # -- talking with the person ------------------------------------------------------------------
     def op_inbox(self, wait=0, peek=False, watch=None):
-        """Messages the user wrote in the viewer (and the buttons they pressed). wait: block up to that many
+        """Messages the person wrote in the viewer (and the buttons they pressed). wait: block up to that many
         seconds for one, so `rondbg inbox --wait 3600` run in the background wakes the agent when they write.
         watch: the waiting client's parent processes (rondbg.py sends them). Once one is gone the wait ends and
         takes nothing: stopping a background command can kill its shell and leave this client running, which
@@ -145,7 +146,7 @@ class TalkOps:
         return {'messages': msgs, 'lines': message_lines(msgs)}
 
     def op_reply(self, text, to=None, check=False):
-        """Show the agent's answer to the user in the viewer's feed. to: the message number(s) it answers
+        """Show the agent's answer to the person in the viewer's feed. to: the message number(s) it answers
         (12, "12,14", "#12" or a list); without it every message read so far counts as answered. check: it answers
         the last PLAY CHECK block instead (shown under it in the feed); messages count as answered only with to."""
         text = ' '.join(str(text or '').split())
@@ -182,7 +183,7 @@ class TalkOps:
         return {'answered': done, 'lines': lines}
 
     def op_say(self, text, kind='say'):
-        """A message from the user (the viewer's Talk to Agent box); kept for the agent's next reply."""
+        """A message from the person (the viewer's Talk to Agent box); kept for the agent's next reply."""
         frame = self._frame_now()
         m = self.inbox.post(text, kind=kind, frame=frame)
         self._record('say', {'id': m['id'], 'text': m['text'], 'kind': kind}, {}, time.time(), frame)

@@ -704,7 +704,7 @@ class YouDaemonTest(unittest.TestCase):
 
 # -- the Recorder's wiring ----------------------------------------------------------------------------------------
 def until(cond, timeout=3.0):
-    """Wait for the Recorder's feed thread (daemon._you_feed_loop)."""
+    """Wait for the Recorder's feed thread (RecorderOps._you_feed_loop, recorderops.py)."""
     end = threading.Event()
     for _ in range(int(timeout / 0.01)):
         try:

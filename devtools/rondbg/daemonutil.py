@@ -8,7 +8,9 @@ def _log(line):
 
 
 def _lifecycle(fn):
-    """start, attach, stop, restore and shutdown run one at a time (requests arrive on several threads)."""
+    """The lifecycle ops run one at a time under self.life (requests arrive on several threads): start, attach,
+    stop, restart, restore and shutdown (startops.py) and the named starts ctw, battle, quick_match and menu
+    (newgameops.py)."""
     def wrapper(self, *a, **k):
         with self.life:
             return fn(self, *a, **k)
