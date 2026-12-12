@@ -1,4 +1,4 @@
-"""Battle diplomacy and the leader commands by Wire (diplomacy.py, PlayOps.op_diplomacy and order signal / rename, the
+"""Battle diplomacy and the leader commands by Wire (diplomacy.py, DiplomacyOps.op_diplomacy and order signal / rename, the
 agent's 'diplo' job, the diplo and stance events; docs/research/wire-diplomacy.md). Each verb is the game's own player
 command, refused in one line before anything is sent when the player could not do it; the read shows what the
 player's Diplomacy panel shows, and with Matrix Vision off nothing about a pair the player is not in."""
@@ -19,6 +19,7 @@ import events  # noqa: E402
 import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 from rules import FILTER_BUILT, mode_rule, you_refusal  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 
@@ -330,7 +331,7 @@ class EventsTest(unittest.TestCase):
         self.assertEqual(cfg['fns']['respond'], 0x006D03C0)
         self.assertEqual((cfg['dip_off'], cfg['dip_bytes'], cfg['diplos_off']), (0x692C, 0x5C, 0x74))
         self.assertEqual(events.KIND['diplo'], 12)
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         self.assertIn('diplo: 12, stance: 13', src)                   # the agent's EVK and KIND agree
 
 
@@ -457,7 +458,7 @@ console.log(JSON.stringify(out));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploTest(unittest.TestCase):
     def test_diplo_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         orders_block = src[src.index('// ---- Orders'):src.index('// ---- end of Orders')]
         block = src[src.index('// ---- Diplomacy'):src.index('// ---- end of Diplomacy')]
         war = D.plan('war', snap(stances={(0, 1): 1}), {'player': 2})
@@ -541,7 +542,7 @@ class OpTest(unittest.TestCase):
         self.d._record = lambda op, args, result, t0, frame=None: self.records.append((op, args))
         self.d._settle = lambda g: None
         self.d.sight = 'insight'
-        self.patch = mock.patch('play.time', types.SimpleNamespace(time=lambda: 1000.0, sleep=lambda s: None))
+        self.patch = mock.patch('diplomacyops.time', types.SimpleNamespace(time=lambda: 1000.0, sleep=lambda s: None))
         self.patch.start()
 
     def tearDown(self):
@@ -583,7 +584,7 @@ class OpTest(unittest.TestCase):
         self.assertEqual(g.jobs, [])
         self.assertIn('player 2 (Bo): war', '\n'.join(out['lines']))
 
-    # -- RON Revived's ally requests: help / refuse (allyask.py, PlayOps._ally_answer) ------------------------------
+    # -- RON Revived's ally requests: help / refuse (allyask.py, DiplomacyOps._ally_answer) -------------------------
     ATTACK = 'ally request: player 0 asks player 2 to join an attack (army of 7 at cell 6,72)'
     FOOD = 'ally request: player 0 asks player 2 for 150 of resource 0 (wants type 0x220, has 257 of 404)'
     DEFEND = 'ally request: player 1 asks player 2 to defend a city (14 enemy units near)'
@@ -800,7 +801,7 @@ console.log(JSON.stringify(evEntries()));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploEventsTest(unittest.TestCase):
     def test_respond_hook_and_stance_poll(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         block = ''.join(src[src.index(a):src.index(b)] for a, b in (('// ---- Sight', '// ---- end of Sight'),
                                                                      ('// ---- Events', '// ---- end of Events')))
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,7 +13,7 @@ the game thread in one agent job ('sees') per read, one round trip:
 
 Shared vision comes with them: every test ANDs the fog bits with the player's ally_mask (leader +0x6929), so an
 ally's units pass when the game shares the ally's sight and not otherwise. Other players' records give only what
-the game shows every player (play.shared_view: name, nation, age, score, defeated), allies too.
+the game shows every player (leaderdata.shared_view: name, nation, age, score, defeated), allies too.
 
 Fail closed: an object or tile the job could not answer, or a failed job, counts as not seen. Players here are
 numbered from 1 as state and units count them; the job takes leader indexes from 0.
@@ -54,6 +54,7 @@ def allowed_functions(sym):
 
 
 def _key(who, oid):
+    """An object's (player, id) as ints, the key of the seen answers."""
     return (int(who), int(oid))
 
 
@@ -77,10 +78,10 @@ def check_all(g, me, objects=(), tiles=(), bounds=None, timing=None):
         return seen, explored, in_sight, None
     if not 1 <= me <= 8:
         return seen, explored, in_sight, 'no player of yours to see for'
-    fns = allowed_functions(getattr(g, 'sym', None))
+    allowed = allowed_functions(getattr(g, 'sym', None))
     args = {'me': me - 1, 'objects': [[w - 1, o] for w, o in ask], 'tiles': [list(t) for t in tiles_in],
             'objects_va': OBJECTS_VA, 'building_first': FIRST_BUILDING_ID, 'worldc_ref': WORLDC_REF,
-            'was_seen': WAS_SEEN, 'tile_seen': TILE_SEEN, 'seen_fns': fns['seen'], 'now_fns': fns['now'],
+            'was_seen': WAS_SEEN, 'tile_seen': TILE_SEEN, 'seen_fns': allowed['seen'], 'now_fns': allowed['now'],
             'tiles_x': bounds[0] if bounds else 0, 'tiles_y': bounds[1] if bounds else 0}
     try:
         res = g.job(JOB, args, JOB_MS)
@@ -126,8 +127,8 @@ def explored(g, me, x, y):
 
 def filter_players(rows, me):
     """players() rows as your player may know them: your own row whole, every other player's (allies too) only the
-    fields the game shows everyone (play.shared_view)."""
-    from play import shared_view
+    fields the game shows everyone (leaderdata.shared_view)."""
+    from leaderdata import shared_view
     me = int(me)
     return [dict(r) if r.get('player') == me else shared_view([dict(r, you=False)])[0] for r in rows]
 

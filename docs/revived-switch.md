@@ -102,9 +102,9 @@ debugger shows the file as the loader left it.
 ## As built (0.5.1)
 
 - `devtools/rondbg/revived.py`: `state`, `set_on` (temporary file + swap), `edit_order`, `goodbye_lines`, `GOODBYE`.
-  `daemon.py`: `revived_status` (the status field `revived`: installed, available, reason, plugin, on, loaded,
+  `controlops.py`: `revived_status` (the status field `revived`: installed, available, reason, plugin, on, loaded,
   pending, multiplayer, goodbye), `set_revived(on, action, goodbye)` with action `write` or `restart`,
-  `_say_goodbye`, and `_chat_command` (the chat command of Play-by-Wire and Hybrid, shared with `op_chat`). `viewer.py`:
+  `_say_goodbye`; `talkops.py`: `_chat_command` (the chat command of Play-by-Wire and Hybrid, shared with `op_chat`). `viewer.py`:
   `POST /api/revived`.
 - **Apply & Restart** writes the file at once (not between the end and the new start: the write is safe while the
   game runs, and an end that fails would otherwise lose the change), then on a thread says the goodbye

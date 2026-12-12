@@ -34,7 +34,7 @@ change the game only on this machine, and nothing limits what the agent may read
    Matrix Vision (on | off). What each combination does is in "The two switches" below.
 3. **With Matrix Vision off, the agent knows only what the player could see in the game**: its own
    side whole; other players only as the game shares them (the shared fields of the Players strip,
-   `play.shared_view`); other players' units and buildings only while the player's side sees them (fog of
+   `leaderdata.shared_view`); other players' units and buildings only while the player's side sees them (fog of
    war). **On, the engine gives the agent more:** the whole picture, through the same tools.
 4. **Where Matrix Vision starts depends on the kind of game:** on in single player, off in
    multiplayer.
@@ -67,7 +67,7 @@ change the game only on this machine, and nothing limits what the agent may read
 ## Approaches considered
 
 1. **The game's own player commands (chosen).** The daemon queues orders; the Frida agent runs them on the
-   game thread from its pump (`Game::loop`, `devtools/rondbg/agent.js` `pump`), building a group from the unit
+   game thread from its pump (`Game::loop`, `devtools/rondbg/hooks/jobs.js` `pump`), building a group from the unit
    ids and calling the matching `issue_*`, which writes into the local `CommandPackage` (0x00E8FF88) that
    `CommandManager::process_turn` sends once per turn (Atlas `sync.html#commands`). The most work (each
    order type checked against the engine), but online-safe, replay-valid and fair.

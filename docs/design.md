@@ -22,13 +22,13 @@ up with the MCP server, the skill, and the rules spread over AGENTS.md and memor
 that anyone with the game can start the program and start debugging, with the same tools and the
 same agent behaviour.
 
-**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You**
-under Who plays, the game is not headless: it opens in front, in its own window, with the person's own
-display and sound settings, and they play it with their own mouse and keyboard. The agent only reads and
-talks (`rules.YOU_ALLOWED`); the engine's Recorder (`devtools/rondbg/youplay.py`) writes everything about the match
-into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary)
-for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
-menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
+**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You** under Who
+plays, the game is not headless: it opens in front, in its own window, with the person's own display and sound
+settings, and they play it with their own mouse and keyboard. The agent only reads and talks (`rules.YOU_ALLOWED`);
+the engine's Recorder (`devtools/rondbg/youplay.py` and its `recorder*.py` parts) writes everything about the match
+into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary) for the
+agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main menu, for either
+player; for the agent the Play switch stays on LMH until a battle starts.
 
 **Every start is a debug session** (0.5.0, 2026-12-08; design `docs/debug-sessions.md`). Whoever plays,
 every start (New battle, Random Quick Match, Conquer the World, Start the Game (Main Menu), the agent's
@@ -105,7 +105,7 @@ Anti-goals, which would make it a failure even if it works:
   matches start on Hybrid with Matrix Vision off (§6, `docs/wire-play.md`).
 - **The engine.**
   - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
-  - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
+  - A 32-bit capture DLL built with zig cc, and the Frida script (`hooks/*.js`) injected into the game.
   - It needs real files on disk, so a PyInstaller one-file build is out.
 - **WebView2 cannot carry endless streams** through `WebResourceRequested`. The MJPEG picture, the PCM
   sound and the SSE events must come over real HTTP from a loopback server.
@@ -633,7 +633,7 @@ The conversion:
     mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
     Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
-  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `agent.js`'s Orders section): 15
+  - **Orders** (`orders.py`, `OrderOps.op_order`, the `order` job in `hooks/orders.js`): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
     0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
     what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
@@ -655,14 +655,14 @@ The conversion:
     `docs/research/script-functions-sight.tsv`), `get`/`dump`/`watch`/`set` paths against own-side
     allowlists, `call` (only `Leader::can_pay`), `console` (an allowlist), `trace`/`results` (calls on
     unseen objects only counted), `log` (only named writers shown).
-  - **Events** (`events.py`, the Events section of `agent.js`): hooks on `Object::take_damage`,
+  - **Events** (`events.py`, `hooks/events.js`): hooks on `Object::take_damage`,
     `Object::die`, `Build::train`, `Build::activate`, `Leader::gain_tech`, `Cities::capture_city`,
     `Unit::swap_team` and `Build::swap_team`, and a poll from the pump (spotted, citizen idle,
     resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
     carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
     pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
     `Daemon._events_sync`).
-  - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
+  - **`can`** (`ButtonOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
@@ -712,7 +712,7 @@ build.ps1            one command: capture DLL, payload, publish
     every daemon op is classified;
   - `test_orders.py`: each verb's byte layout against the map's `issue_*` addresses, the refusals
     (hidden and missing targets read the same), splitting, the online wait, `army` on orders and its
-    script form, and a Node harness that runs the real Orders section of `agent.js` on fake memory;
+    script form, and a Node harness that runs the real Orders code (`hooks/orders.js`, `hooks/buttons.js`) on fake memory;
   - `test_sight.py`: the filtered reads with Matrix Vision off and on, the tile allowlist, and the `sees` job
     in the Node harness;
   - `test_sightlimits.py`: the limits of each raw tool, the masking of pointers, and that the

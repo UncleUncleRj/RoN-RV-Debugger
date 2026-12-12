@@ -38,7 +38,7 @@ class ModeRuleTest(unittest.TestCase):
         # pure Wire: engine routes only, no mouse or keys during a match
         for op in ('move', 'click', 'drag', 'wheel', 'key', 'type'):
             self.row(op, ('refused', 'refused', 'run', 'run', 'run', 'run'))
-        # modal --press runs everywhere: the engine presses a button on Wire and Hybrid (play.py _press); op_modal
+        # modal --press runs everywhere: the engine presses a button on Wire and Hybrid (modalops.py _press); op_modal
         # itself refuses a click on Wire during a match
         self.row('modal', ('run',) * 6, {'press': 'OK'})
 

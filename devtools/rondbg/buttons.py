@@ -1,6 +1,6 @@
 """Buttons by name (docs/buttons.md, part A; engine facts in docs/research/buttons.md).
 
-The 'options' job (agent.js, section Buttons) asks the game for an object's buttons the way the panel does: it puts
+The 'options' job (hooks/buttons.js) asks the game for an object's buttons the way the panel does: it puts
 a group of your objects in the local selection slot, calls SelectGroup::make_options and copies the Options list,
 then puts the person's selection and panel back byte for byte. Each entry is an Option: the code (OptionIndex),
 the type it carries, the disabled flag and its grid cell, plus what the job read for it (a queue type's checks and
@@ -80,6 +80,7 @@ def label(code, names, entry=None):
 
 
 def _type_word(entry, type_name):
+    """The word after a button's label: the resource, formation or type it carries; '' when none is shown."""
     code, t = entry['code'], entry.get('type', -1)
     if code in BUY_CODES | SELL_CODES:
         return RES_NAMES[t] if 0 <= t < len(RES_NAMES) else 'resource %d' % t
@@ -120,6 +121,7 @@ def name_entries(entries, names, type_name):
 
 
 def norm(text):
+    """Text lower case with its whitespace runs as single spaces, for matching names."""
     return ' '.join(str(text).lower().split())
 
 
@@ -196,6 +198,7 @@ def availability(e):
 
 
 def target_words(flags):
+    """A craft's target kinds (FLAGS bits) in words: 'cast at once' or 'aims at a unit or a tile'."""
     if not flags:
         return 'cast at once'
     kinds = [w for bit, w in ((TARGET_UNIT, 'a unit'), (TARGET_BUILDING, 'a building'), (TARGET_GROUND, 'a tile'))
@@ -238,10 +241,7 @@ def line(e):
         if ok:
             return '%s: yes, %s' % (name, cost)
         return '%s: no, %s%s' % (name, why, ' (%s)' % cost if why == WHY['pay'] else '')
-    if code in SELL_CODES and ok:
-        res = RES_NAMES[e['type']] if 0 <= e.get('type', -1) < len(RES_NAMES) else 'resource'
-        return '%s: yes, 100 %s for %s wealth' % (name, res, e.get('price', '?'))
-    if code in BUY_CODES and ok:
+    if (code in SELL_CODES or code in BUY_CODES) and ok:
         res = RES_NAMES[e['type']] if 0 <= e.get('type', -1) < len(RES_NAMES) else 'resource'
         return '%s: yes, 100 %s for %s wealth' % (name, res, e.get('price', '?'))
     if e.get('page'):
@@ -255,6 +255,7 @@ def line(e):
 
 
 def endless_line(on):
+    """The endless queue's state line and the order that switches it."""
     if on:
         return 'endless queue: on (order use ID endless --off stops it)'
     return 'endless queue: off (order use ID endless --on starts it)'
@@ -263,7 +264,7 @@ def endless_line(on):
 def endless_extra_line(bid, queued, on):
     """The units bought into a queue before its endless queue turns on, or still there when it turns off: they stay
     and are trained after the endless queue stops (or can no longer be paid), so a stop to growth comes that many
-    units late (the person's lesson, 2026-12-10). queued counts the one in production too (BuildData +0x82).
+    units late. queued counts the one in production too (BuildData +0x82).
     None when nothing waits behind it."""
     extra = (queued or 0) - 1
     if extra <= 0:

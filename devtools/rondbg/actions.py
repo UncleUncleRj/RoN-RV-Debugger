@@ -25,11 +25,13 @@ class Hub:
         return q, backlog
 
     def unsubscribe(self, q):
+        """Stop sending events to the subscriber's queue q."""
         with self.lock:
             if q in self.subs:
                 self.subs.remove(q)
 
     def publish(self, ev):
+        """Send an event to every subscriber; an action, popup, log or message-read is kept among the recent ones."""
         with self.lock:
             if ev.get('type') in ('action', 'popup', 'log', 'message-read'):
                 self.recent.append(ev)
@@ -46,11 +48,14 @@ class Hub:
                     pass
 
     def clients(self):
+        """How many subscribers there are now."""
         with self.lock:
             return len(self.subs)
 
 
 class ActionLog:
+    """The actions of a run: one JSON line each (KEYS) in its actions.jsonl; record() keeps the last one and sends
+    it to the hub, except a quiet one."""
     KEYS = ('t', 'frame', 'source', 'op', 'args', 'result', 'ms')
 
     def __init__(self, hub=None):
@@ -60,6 +65,7 @@ class ActionLog:
         self.lock = threading.Lock()
 
     def bind(self, run_dir):
+        """Write into run_dir's actions.jsonl from now on; None writes no file."""
         self.path = (run_dir / 'actions.jsonl') if run_dir else None
 
     def record(self, source, op, args, result, ms, frame=None, quiet=False):

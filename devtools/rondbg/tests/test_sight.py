@@ -23,6 +23,7 @@ from symbols import Symbols  # noqa: E402
 import test_tiles  # noqa: E402
 import tiles  # noqa: E402
 import units  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 S = Symbols.load(MAP)
@@ -489,8 +490,8 @@ class SwitchTest(unittest.TestCase):
 BLOCK_BEGIN = '// ---- Sight'
 BLOCK_END = '// ---- end of Sight'
 
-# the sight section with the agent's globals stubbed: objects and their vtables as JS objects, NativeFunction
-# calling a JS function per address
+# the Sight block of hooks/sight.js with the agent's globals stubbed: objects and their vtables as JS objects,
+# NativeFunction calling a JS function per address
 HARNESS = r'''
 const NULL = null;
 let BASE = 0;
@@ -550,7 +551,7 @@ console.log(JSON.stringify({out: out, calls: calls}));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentSightTest(unittest.TestCase):
     def test_sees_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'sight_harness.js'

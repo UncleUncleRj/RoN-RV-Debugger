@@ -137,7 +137,7 @@ class GameDataTest(unittest.TestCase):
         self.assertIn('start a game', text)                                         # no damage table without a game
 
     def test_your_price_now_comes_first_in_a_match(self):
-        # user, 2026-12-10: "make sure it knows what the real costs of something is from the engine"
+        # in a match the agent learns the real price from the engine, before the data's base cost
         phalanx = self.d.find('phalanx')[0]
         no_game = '\n'.join(self.d.describe(phalanx))
         self.assertIn('Cost 50 food 30 metal, +1 food +1 metal for each one you have (in a match info gives your '
@@ -240,10 +240,10 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual(vanilla.chatter('ERROR: Line 3'), (False, None))
 
 class PricesTest(unittest.TestCase):
-    """play.py _prices: one costs job for the types asked, for your leader, only while a match plays."""
+    """InfoOps._prices: one costs job for the types asked, for your leader, only while a match plays."""
     def test_one_job_and_its_answer(self):
         import types
-        from play import PlayOps
+        from infoops import InfoOps
         import orders
         jobs = []
 
@@ -255,14 +255,14 @@ class PricesTest(unittest.TestCase):
                 jobs.append((kind, args))
                 return {'costs': {'94': [57, 0, 0, 0, 37, 0], '95': None}, 'stock': [1, 2, 3, 4, 5, 6]}
         me = types.SimpleNamespace(_seat=lambda g: (1, 3))
-        got = PlayOps._prices(me, G, [94, 95])
+        got = InfoOps._prices(me, G, [94, 95])
         self.assertEqual(got, {94: ([57, 0, 0, 0, 37, 0], [1, 2, 3, 4, 5, 6])})
         kind, args = jobs[0]
         self.assertEqual((kind, args['types'], args['who']), ('costs', [94, 95], 3))
         self.assertEqual((args['types_ref'], args['cost_fns'], args['stock_off'], args['stock_key']),
                          (orders.TYPES_REF, list(orders.COST_FNS), orders.STOCK_OFF, orders.STOCK_KEY))
         G.rpc = types.SimpleNamespace(status=lambda: {'playing': False})
-        self.assertEqual(PlayOps._prices(me, G, [94]), {})          # the menus: the data's cost alone
+        self.assertEqual(InfoOps._prices(me, G, [94]), {})          # the menus: the data's cost alone
         self.assertEqual(len(jobs), 1)
 
 

@@ -1,4 +1,4 @@
-"""The order tool (orders.py, PlayOps.op_order, the agent's 'order' job): the game's own player commands from code
+"""The order tool (orders.py, OrderOps.op_order, the agent's 'order' job): the game's own player commands from code
 (docs/wire-play.md, "Orders"; docs/research/orders.md). Orders move only your own units and buildings, never touch
 the selection, never mark the run altered; on In sight a target you do not see is refused exactly like one that
 is not there; army is a short form of order, army with who stays a script order."""
@@ -23,6 +23,7 @@ import orders  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 from rules import mode_rule  # noqa: E402
 from symbols import Symbols  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 S = Symbols.load(MAP)
@@ -846,7 +847,7 @@ console.log(JSON.stringify(out));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentOrderTest(unittest.TestCase):
     def test_order_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'order_harness.js'
@@ -949,7 +950,7 @@ class AgentOrderTest(unittest.TestCase):
 
 class CapLineTest(unittest.TestCase):
     def test_cap_line(self):
-        from play import cap_line
+        from leaderdata import cap_line
         self.assertIsNone(cap_line(30, 35, 200))
         self.assertIsNone(cap_line(30, 0, 200))
         self.assertIn('Military research at the Library', cap_line(35, 35, 200))

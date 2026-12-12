@@ -24,8 +24,8 @@ import math
 from board import gametime
 from tiles import vector_dist
 
-CHECK_S = 120               # game seconds between blocks (user 2026-12-10: "every 2 minutes or so")
-FIRST_S = 60                # the first block at 1:00 game time, then 3:00, 5:00 ... (user 2026-12-10)
+CHECK_S = 120               # game seconds between blocks: about every 2 game minutes
+FIRST_S = 60                # the first block at 1:00 game time, then 3:00, 5:00 ...
 REMIND_N = 2                # reminders in a block, in turn through REMINDERS
 ITEMS = 3                   # names per rule in a line; the rest as "+N more"
 MERCHANT_NEAR = 3           # tiles: a Merchant this near a rare resource works it
@@ -38,8 +38,8 @@ PRODUCTION = {0x1AB: 'Barracks', 0x1AC: 'Stable', 0x1AD: 'Auto Plant', 0x1AE: 'S
 GATHER = {0x1A1: ('Farm', 'Granary'), 0x1A2: ("Woodcutter's Camp", 'Lumber Mill'), 0x1A3: ('Mine', 'Smelter')}
 MARKET = {0x1B4: 'Market'}
 # unitrules.xml's Market units: the armed kinds (Commerce, or from the start for some nations, the Dutch among them)
-# and the Fur Trapper (a nation's Merchant) count too (run 2026-12-10-007: "Caravans 0 of a maximum 4" with four
-# Armed Caravans out)
+# and the Fur Trapper (a nation's Merchant) count too (without them a Dutch match read "Caravans 0 of a maximum 4"
+# with four Armed Caravans out)
 MERCHANT = {0x3D: 'Merchant', 0x3E: 'Armed Merchant', 0x190: 'Fur Trapper'}
 CARAVAN = {0x3B: 'Caravan', 0x3C: 'Armed Caravan'}
 CITIZEN = {0x32: 'Citizen', 0x33: 'Citizen'}
@@ -87,10 +87,12 @@ def merchant_good(type_index):
 
 
 def _is(obj, table):
+    """Whether obj is one of table's types, by its TypeData index or its shown name."""
     return obj.get('type_index') in table or obj.get('type') in table.values()
 
 
 def _gather_kind(b):
+    """(building name, the helper that raises its gathering) for a camp, mine or farm; None for another building."""
     if b.get('type_index') in GATHER:
         return GATHER[b['type_index']]
     for name, helper in GATHER.values():
@@ -100,15 +102,18 @@ def _gather_kind(b):
 
 
 def _tile(o):
+    """An object's tile (x, y) as ints."""
     return int(o['x']), int(o['y'])
 
 
 def _more(items, fmt):
+    """The first ITEMS items, each through fmt, joined by commas, with '(+N more)' for the rest."""
     shown = [fmt(x) for x in items[:ITEMS]]
     return ', '.join(shown) + (' (+%d more)' % (len(items) - ITEMS) if len(items) > ITEMS else '')
 
 
 def _city_name(c):
+    """A city's name, or 'city N' by its index without one."""
     return c.get('name') or 'city %d' % c.get('index', -1)
 
 
@@ -126,14 +131,14 @@ def circle_of(cities, x, y):
 def outside_spot(c, x, y, bounds):
     """A tile just outside city c's circle in the direction of (x, y) from its centre (east when they meet)."""
     dx, dy = x - c['tx'], y - c['ty']
-    n = math.hypot(dx, dy)
-    ux, uy = (dx / n, dy / n) if n >= 0.5 else (1.0, 0.0)
-    r = c['radius'] + OUTSIDE_PAD
-    for _ in range(8):
-        sx, sy = int(round(c['tx'] + ux * r)), int(round(c['ty'] + uy * r))
+    length = math.hypot(dx, dy)
+    ux, uy = (dx / length, dy / length) if length >= 0.5 else (1.0, 0.0)     # the unit direction
+    reach = c['radius'] + OUTSIDE_PAD
+    for _ in range(8):                  # step out until the spot is past the circle by vector_dist's measure
+        sx, sy = int(round(c['tx'] + ux * reach)), int(round(c['ty'] + uy * reach))
         if vector_dist(sx - c['tx'], sy - c['ty']) > c['radius'] + 1:
             break
-        r += 1
+        reach += 1
     if bounds:
         sx = min(max(sx, 0), bounds[0] - 1)
         sy = min(max(sy, 0), bounds[1] - 1)
@@ -146,11 +151,11 @@ def checks(world):
     'idle' (idle Citizen ids), 'bounds', 'play' ('wire' | 'hybrid' | 'lmh')} -> [finding], each {'rule', 'key',
     'once', 'text'}: once findings name a building that cannot be put right (told once per match)."""
     out = []
-    blds = world.get('buildings') or []
+    buildings = world.get('buildings') or []
     units = world.get('units') or []
     cities = world.get('cities') or []
     # C1: unit-production buildings inside a city's circle
-    for b in blds:
+    for b in buildings:
         if not _is(b, PRODUCTION):
             continue
         c = circle_of(cities, b['x'], b['y'])
@@ -164,7 +169,7 @@ def checks(world):
                         b['type'], b['id'], int(b['x']), int(b['y']), _city_name(c), c['radius'], b['type'], sx, sy,
                         sx, sy, b['type'])})
     # C2: camps, mines and farms that belong to no city (BuildData::city -1: some footprint tile off every circle)
-    for b in blds:
+    for b in buildings:
         kind = _gather_kind(b)
         if not kind or b.get('city') is None or b['city'] >= 0:
             continue
@@ -175,12 +180,12 @@ def checks(world):
                         b['type'], b['id'], int(b['x']), int(b['y']), kind[1], kind[0])})
     # C3: rare resources in your territory with no Merchant near
     merchants = [u for u in units if _is(u, MERCHANT)]
-    free = [gd for gd in (world.get('goods') or [])
-            if not any(max(abs(m['x'] - gd['x']), abs(m['y'] - gd['y'])) <= MERCHANT_NEAR for m in merchants)]
+    free = [good for good in (world.get('goods') or [])
+            if not any(max(abs(m['x'] - good['x']), abs(m['y'] - good['y'])) <= MERCHANT_NEAR for m in merchants)]
     if free:
-        markets = [b for b in blds if _is(b, MARKET)]
+        markets = [b for b in buildings if _is(b, MARKET)]
         ready = [b for b in markets if b.get('built') is not False]
-        what = _more(free, lambda gd: '%s (%d, %d)' % (((gd.get('type') or 'rare resource'),) + _tile(gd)))
+        what = _more(free, lambda good: '%s (%d, %d)' % (((good.get('type') or 'rare resource'),) + _tile(good)))
         if not markets:
             fix = ('You have no Market: build one as soon as it is offered (cities lists it), then send a Merchant '
                    'to each')
@@ -194,7 +199,7 @@ def checks(world):
                    'then train a Merchant; it walks straight there (an order cannot make a Merchant claim one)'
                    % ready[0]['id'])
         out.append({'rule': 'C3', 'key': ('C3',), 'once': False,
-                    'short': '%s with no Merchant' % _more(free, lambda gd: gd.get('type') or 'a rare resource'),
+                    'short': '%s with no Merchant' % _more(free, lambda good: good.get('type') or 'a rare resource'),
                     'text':
                     '%d rare resource%s in your territory with no Merchant: %s; %d Merchant%s. %s' % (
                         len(free), '' if len(free) == 1 else 's', what, len(merchants),
@@ -210,18 +215,18 @@ def checks(world):
                     '%d idle Citizen%s (ids %s): %s' % (len(idle), '' if len(idle) == 1 else 's',
                                                        _more(idle, str), fix)})
     # C5: Caravans at the HUD's maximum (LeaderData::get_caravan_limit(1): one per pair of cities at most), no more
-    c5 = _caravans(world, units, blds, cities)
+    c5 = _caravans(world, units, buildings, cities)
     if c5:
         out.append(c5)
     return out
 
 
-def _caravans(world, units, blds, cities):
+def _caravans(world, units, buildings, cities):
     """C5 against the HUD's n/max (world 'caravan_max'). A Market trains past it: the build queue holds only at the
     limit without the city-pair cap (Build::do_queue, Build::finished ask get_caravan_limit(0))."""
-    n = len([u for u in units if _is(u, CARAVAN)])
-    m = world.get('caravan_max')
-    ready = [b for b in blds if _is(b, MARKET) and b.get('built') is not False]
+    n = len([u for u in units if _is(u, CARAVAN)])     # the HUD's n: your Caravans
+    m = world.get('caravan_max')                        # the HUD's max
+    ready = [b for b in buildings if _is(b, MARKET) and b.get('built') is not False]
     if m is None:                       # the limit could not be read: only the plain case
         if len(cities) < 2 or not ready or n:
             return None
@@ -246,10 +251,12 @@ def _caravans(world, units, blds, cities):
 
 
 def finding_lines(findings):
+    """A block's lines for its findings: '- <rule> <text>'."""
     return ['- %s %s' % (f['rule'], f['text']) for f in findings]
 
 
 def reminder_lines(start, n=REMIND_N):
+    """n reminder lines, from REMINDERS[start] on and round to the first."""
     return ['- remember %s: %s' % REMINDERS[(start + i) % len(REMINDERS)] for i in range(n)]
 
 
@@ -278,6 +285,7 @@ class Tracker:
                 '(one line; the person watches for it)' % self.ask)
 
     def due(self, t):
+        """Whether a block is due at game time t."""
         return t >= self.next
 
     def _done(self, t):
@@ -308,10 +316,10 @@ class Tracker:
             self.feed.update(items=[{'rule': f['rule'], 'text': f.get('short') or f['text']} for f in new], old=old)
             if new:
                 self.ask = at
-                nr = len({f['rule'] for f in new})
+                broken = len({f['rule'] for f in new})
                 lines.append('%s: %d rule%s broken. Answer it in the viewer first, in one line (reply --check "what '
-                             'you will do"; the person watches for it), then fix each:' % (head, nr,
-                                                                                         '' if nr == 1 else 's'))
+                             'you will do"; the person watches for it), then fix each:' % (head, broken,
+                                                                                         '' if broken == 1 else 's'))
                 lines += finding_lines(new)
                 if old:
                     lines.append('- (and %d misplaced building%s named before)' % (old, '' if old == 1 else 's'))
@@ -330,19 +338,19 @@ def report_lines(t, findings, filtered, caravans=None):
     HUD's maximum or None), shown under C5."""
     lines = ['play check at %s%s:' % (gametime(t), ' (Matrix Vision off: rare resources on explored ground only)'
                                       if filtered else '')]
-    by = {}
+    by_rule = {}
     for f in findings:
-        by.setdefault(f['rule'], []).append(f)
+        by_rule.setdefault(f['rule'], []).append(f)
     for rid, name, rule in RULES:
-        fs = by.get(rid)
-        if not fs:
+        broken = by_rule.get(rid)
+        if not broken:
             lines.append('%s %s: holds' % (rid, name))
             if rid == 'C5' and caravans is not None:
                 lines.append('  (Caravans %d of a maximum %s, the HUD\'s n/max)' % (
                     caravans[0], '?' if caravans[1] is None else caravans[1]))
             continue
         lines.append('%s %s: BROKEN (%s)' % (rid, name, rule))
-        lines += ['  - ' + f['text'] for f in fs]
+        lines += ['  - ' + f['text'] for f in broken]
         if rid == 'C5' and caravans is not None:
             lines.append('  (Caravans %d of a maximum %s, the HUD\'s n/max)' % (
                 caravans[0], '?' if caravans[1] is None else caravans[1]))

@@ -1,5 +1,5 @@
 """A team per player in a New battle: battle.py's checks and keys, the daemon's split of PLAYERn_TEAM off the
-autostart keys and its restart pins, and agent.js's "Battle teams" hook run under node against a fake Game."""
+autostart keys and its restart pins, and hooks/battle-teams.js's hook run under node against a fake Game."""
 import json
 import shutil
 import subprocess
@@ -16,6 +16,7 @@ from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
 from symbols import Symbols  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
@@ -150,7 +151,7 @@ class DaemonTest(unittest.TestCase):
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentHookTest(unittest.TestCase):
     def test_hook_writes_once_and_reports(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'teams_harness.js'
@@ -173,7 +174,8 @@ class AgentHookTest(unittest.TestCase):
 BLOCK_BEGIN = '// ---- Battle teams'
 BLOCK_END = '// ---- end of Battle teams'
 
-# the section with the agent's globals stubbed: a Game as a byte array, Interceptor.attach recording the callbacks
+# the Battle teams block of hooks/battle-teams.js with the agent's globals stubbed: a Game as a byte array,
+# Interceptor.attach recording the callbacks
 HARNESS = r'''
 const keep = [];
 const logs = [];

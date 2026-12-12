@@ -51,4 +51,5 @@ def wonders(offer):
 
 
 def has_text(has):
+    """{name: count} -> 'Barracks, 2 Farm, Granary': by name, a count only when over one."""
     return ', '.join(('%d %s' % (n, name)) if n > 1 else name for name, n in sorted(has.items()))

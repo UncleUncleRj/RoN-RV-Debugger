@@ -31,10 +31,11 @@ from pathlib import Path
 
 POLL_S = 1.5                    # how often the transcripts are read for new lines
 READ_CAP = 8 * 1024 * 1024      # at most this much of one file a pass (a long transcript is caught up over passes)
-KEYS = ('input', 'cache_write', 'cache_read', 'output')
+KEYS = ('input', 'cache_write', 'cache_read', 'output')     # the counts of a reply, as summary() names them
 PLAYER = 'ron-player'           # the agent type that plays the matches
 HANDOVER_TOKENS = 50_000        # a player whose context passes this is asked to hand over (fresh start ~25k)
 HANDOVER_AGAIN = 10_000         # and asked again each time it grows this much more without ending
+# KEYS -> the usage fields of a transcript line
 _FIELDS = {'input': 'input_tokens', 'cache_write': 'cache_creation_input_tokens',
            'cache_read': 'cache_read_input_tokens', 'output': 'output_tokens'}
 _FAMILY = re.compile(r'(opus|sonnet|haiku|fable)', re.I)
@@ -48,14 +49,14 @@ def model_name(model_id):
     if not model_id:
         return None
     s = str(model_id)
-    fam = _FAMILY.search(s)
-    if not fam:
+    family = _FAMILY.search(s)
+    if not family:
         return s
-    m = _VERSION_BEFORE.search(s) or _VERSION_AFTER.search(s)
-    name = fam.group(1).title()
-    if not m:
+    version = _VERSION_BEFORE.search(s) or _VERSION_AFTER.search(s)
+    name = family.group(1).title()
+    if not version:
         return name
-    return '%s %s' % (name, m.group(1) + ('.' + m.group(2) if m.group(2) else ''))
+    return '%s %s' % (name, version.group(1) + ('.' + version.group(2) if version.group(2) else ''))
 
 
 def reply_of(obj):
@@ -97,19 +98,22 @@ def context_of(counts):
 
 
 class _File:
+    """One transcript being read: how far, and for a subagent's (helper) its type and latest context."""
+
     def __init__(self, path, helper):
         self.path, self.helper = Path(path), helper
-        self.off, self.partial = 0, b''
+        self.off, self.partial = 0, b''     # bytes read so far; the last line's start while it is not whole
         self.kind = None            # a helper's agent type (<name>.meta.json agentType), once read
         self.context = 0            # the context of its latest reply
         self.seq = 0                # when its latest reply was read (the meter's count): the newest helper is highest
         self.told = None            # the context at which the engine last asked it to hand over
 
     def read_kind(self):
+        """A helper's agent type from <name>.meta.json ('' when it names none), read once; None until it can be."""
         if self.kind is None and self.helper:
             try:
-                d = json.loads(self.path.with_suffix('.meta.json').read_text(encoding='utf-8'))
-                self.kind = str(d.get('agentType') or '') if isinstance(d, dict) else ''
+                meta = json.loads(self.path.with_suffix('.meta.json').read_text(encoding='utf-8'))
+                self.kind = str(meta.get('agentType') or '') if isinstance(meta, dict) else ''
             except (OSError, ValueError):
                 pass                # not written yet: tried again on the next pass
         return self.kind
@@ -134,8 +138,8 @@ class Meter:
         self.files = {}             # path -> _File: the session's transcript and its subagents'
         self.replies = {}           # key -> (helper, model, counts)
         self.main_model = None      # the model of the main agent's latest reply
-        self.updated = None
-        self.seq = 0
+        self.updated = None         # clock() when a pass last found a reply
+        self.seq = 0                # counts up each time a pass finds a helper's new reply (gives each _File its seq)
 
     # -- the session -------------------------------------------------------------------------------------------
     def load(self):
@@ -172,14 +176,17 @@ class Meter:
 
     # -- reading -----------------------------------------------------------------------------------------------
     def start(self):
+        """Read on a thread of its own every POLL_S (once; a second call does nothing)."""
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, name='agent-use', daemon=True)
             self._thread.start()
 
     def stop(self):
+        """End the reading thread after its pass."""
         self._stop.set()
 
     def _loop(self):
+        """The reading thread: one poll every POLL_S; a failed pass is tried again on the next."""
         while not self._stop.wait(POLL_S):
             try:
                 self.poll()
@@ -201,19 +208,19 @@ class Meter:
         except OSError:
             pass
         found = []
-        news = []
+        latest = []                         # (helper's _File, the context of its newest reply)
         for f in files.values():
             got = self._read(f, self.since)
             found.extend(got)
             if got and f.helper:
-                news.append((f, context_of(got[-1][3])))
+                latest.append((f, context_of(got[-1][3])))
             f.read_kind()
         with self.lock:
             if self.transcript != main:
                 return                      # a new session meanwhile: this pass belonged to the old one
             for k, f in files.items():
                 self.files.setdefault(k, f)
-            for f, ctx in news:
+            for f, ctx in latest:
                 self.seq += 1
                 f.context, f.seq = ctx, self.seq
             for helper, key, model, counts in found:
@@ -225,6 +232,8 @@ class Meter:
 
     @staticmethod
     def _read(f, since=None):
+        """File f's replies since the last pass, [(helper, key, model, counts)], from at most READ_CAP new bytes and
+        whole lines only; replies before since are left out."""
         try:
             size = f.path.stat().st_size
         except OSError:
@@ -234,9 +243,9 @@ class Meter:
         if size == f.off:
             return []
         try:
-            with open(f.path, 'rb') as fh:
-                fh.seek(f.off)
-                data = fh.read(min(size - f.off, READ_CAP))
+            with open(f.path, 'rb') as stream:
+                stream.seek(f.off)
+                data = stream.read(min(size - f.off, READ_CAP))
         except OSError:
             return []
         f.off += len(data)
@@ -244,7 +253,7 @@ class Meter:
         f.partial = parts.pop()
         out = []
         for raw in parts:
-            if b'"assistant"' not in raw:
+            if b'"assistant"' not in raw:     # not a reply: skipped without parsing
                 continue
             try:
                 obj = json.loads(raw.decode('utf-8', 'replace'))
@@ -263,8 +272,8 @@ class Meter:
     def player(self):
         """The newest ron-player's transcript (_File; the one that replied last), or None."""
         with self.lock:
-            ps = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq]
-            return max(ps, key=lambda f: f.seq) if ps else None
+            players = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq]
+            return max(players, key=lambda f: f.seq) if players else None
 
     def handover_due(self, limit=HANDOVER_TOKENS, again=HANDOVER_AGAIN):
         """The newest player's context when it is time to ask it to hand over (it passed limit, or grew again more

@@ -2,7 +2,7 @@
 
 The engine fixes its folders when it is imported (appmode.py), so each test module imports this first,
 before any engine module. The whole test run then keeps its state in a new temporary folder
-(RVDBG_STATE, removed at exit) and the user's screenshots in a temporary Pictures folder: never the
+(RVDBG_STATE, removed at exit) and the person's screenshots in a temporary Pictures folder: never the
 program's own folders, never rondbg's. The calling shell's RVDBG_ variables are dropped first, so a
 shell that runs the program (or its Claude Code session) changes nothing here.
 """

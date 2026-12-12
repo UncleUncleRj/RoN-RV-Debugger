@@ -191,7 +191,7 @@
         rate: {food: 96, timber: 64, wealth: 38, knowledge: 22, metal: i === 2 ? 0 : 40, oil: 0},
         cities, military, techs: {military: techs[0], civic: techs[1], commerce: techs[2], science: techs[3]},
         score: 600 + i * 410 + grow});
-      // multiplayer: the others only as the game shows them to every player (play.shared_view)
+      // multiplayer: the others only as the game shows them to every player (leaderdata.shared_view)
       if (online && i > 0) {
         const p = out[out.length - 1];
         out[out.length - 1] = {player: p.player, leader: p.leader, name: p.name, nation: p.nation, human: p.human,

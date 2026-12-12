@@ -46,7 +46,7 @@ the player in the game's own on-screen messages, so they are seen while playing,
 
 - **With Steam kept out, the game lists no mods at all.** `ModManager::buildModPackages` does nothing unless
   Steam's user interface is up and reports the user logged on (Atlas `mods.html#finding-mods`). Every start so far
-  kept Steam out (the `nosteam` hook on `SteamAPI_Init`, `devtools/rondbg/agent.js`), so local mods and Workshop items were
+  kept Steam out (the `nosteam` hook on `SteamAPI_Init`, `devtools/rondbg/hooks/rpc-exports.js`), so local mods and Workshop items were
   never loaded in a debugger game. Steam on is needed both for "as players play it" and for the mod list to mean
   anything.
 - **RON Revived writes its own crash report and a small minidump** into `<game>\plugins\RON Revived\crash\` when
@@ -55,7 +55,7 @@ the player in the game's own on-screen messages, so they are seen while playing,
 - **Plugin loader 1.1.1 is installed** in the live game (2026-12-07), so an autostart no longer leaves the plugins
   off on the next start.
 - **Online starts are the agent's only** today: `op_start` refuses You with `online`, and an online start opens
-  headless at the main menu (`devtools/rondbg/daemon.py`).
+  headless at the main menu (`devtools/rondbg/startops.py`).
 - **One agent at a time:** while `ron-player` plays, it holds the inbox; the main agent uses no rvdbg tool
   (`agent/CLAUDE.md`).
 
@@ -238,7 +238,7 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 - **No pop-ups during a match (decision 11):** while a battle plays, no Win32 message box the game raises
   (`MessageBoxTimeoutW`, `MessageBoxIndirect*`) is shown, whatever its level: `Error::report` levels 1 to 3 and any
   other error. Each is answered with the choice that lets the game go on, as headless runs answer it (the ignore or
-  OK answer, `POPUP_ANSWER` in `devtools/rondbg/agent.js`), and its text goes to the message log and the timeline. A severe
+  OK answer, `POPUP_ANSWER` in `devtools/rondbg/hooks/headless.js`), and its text goes to the message log and the timeline. A severe
   one's incident (screenshot, dump, files) is taken before the answer. After a FATAL report the game may go on in a
   bad state; that is what the person sees, the timeline says so, and a crash after it is its own incident. At the
   menus there is no message log, so boxes there show as always. The same rule holds in the multiplayer debug mode.
@@ -277,7 +277,7 @@ Run 2026-12-10-004 ended in a crash after the match was over: Musical Chairs too
   exit. It takes Steam's user interface from `SteamInternal_ContextInit` (`+4`) and calls through it without a check;
   when `SteamAPI_Init` failed (Steam not running or not signed in, `steam_signed_in` false in `run.json`) that
   pointer is null.
-- The guard (`agent.js` "The quit guard", symbol `cancel_ticket` in `common.AGENT_SYMBOLS`): the function is
+- The guard (`hooks/quit-guard.js`, symbol `cancel_ticket` in `common.AGENT_SYMBOLS`): the function is
   replaced only after its first bytes match the stock code; the new one asks Steam's context the same way and skips
   the cancel when the interface is null, else runs the original. A skip writes `quit guard: Steam did not start, so
   the sign-in ticket cancel was skipped` to `debug.txt` (an `H` line, no problem). With Steam signed in nothing
@@ -309,8 +309,8 @@ Run 2026-12-10-004 ended in a crash after the match was over: Musical Chairs too
 - No toast or pop-up when an incident is saved (decision 11): the debug status shows the last severe problem with
   **Open folder**.
 - **What the count counts:** "problems" is every problem line of the timeline (kinds `severe`, `warning`,
-  `script`, `plugin`: `youplay.TRIGGER_KINDS`, `Recorder.card()['warnings']`), severe ones included; each repeat
-  of a folded line counts once. Since 2026-12-09 the card lists the latest of those lines (`debug_status`
+  `script`, `plugin`: `recordertimeline.TRIGGER_KINDS`, `Recorder.card()['warnings']`), severe ones included;
+  each repeat of a folded line counts once. Since 2026-12-09 the card lists the latest of those lines (`debug_status`
   `recent`: at most 5, `{at, kind, text, n}`, oldest first, a repeat counted on its line), newest last, names
   the earlier ones by count ("N earlier problems are in timeline.txt"), and says when none is severe (user: "it
   shows 1 problem, but when clicked it shows no problems"). Before, the card showed only the last severe problem,

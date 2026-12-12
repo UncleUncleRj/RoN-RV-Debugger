@@ -13,7 +13,7 @@ import board
 import sight
 from rules import mode_rule
 
-BOARD_SCAN_S = 3.0          # wall seconds between scans (docs/board.md: my call)
+BOARD_SCAN_S = 3.0          # wall seconds between scans
 ONLINE_JOB_MS = 5           # online, the scanner and the digest run only while the sight job takes less on the game thread
 CITY_REFRESH_S = 30.0       # the city list (one tile job) is read at most this often
 STALE_S = 15.0              # a snapshot older than this gives no digest and no warning
@@ -21,12 +21,14 @@ WAY_VERBS = ('move', 'attack', 'patrol', 'advance')
 
 
 class BoardOps:
+    """The Daemon's board ops and the scanner behind them (a mixin: the methods it calls on self, such as _me,
+    players, _units_of and _group_store, are the other ops')."""
     _BOARD_LOCK = threading.RLock()         # the board's state: held briefly, never across a read of the game
     _SCAN_LOCK = threading.Lock()           # one scan at a time
 
     # -- state ---------------------------------------------------------------------------------------------------------
     def _board_state(self, key):
-        """The board's state for one match (PlayOps._match_key): a new match starts with a fresh memory and digest."""
+        """The board's state for one match (GroupOps._match_key): a new match starts with a fresh memory and digest."""
         st = getattr(self, '_board', None)
         if st is None or st['key'] != key:
             st = self._board = {'key': key, 'memory': board.Memory(), 'digest': board.Digest(), 'snap': None,
@@ -34,6 +36,7 @@ class BoardOps:
         return st
 
     def _board_sight(self):
+        """The Sight switch as the board reads it: 'engine' (Matrix Vision on), anything else 'insight'."""
         return 'engine' if getattr(self, 'sight', 'insight') == 'engine' else 'insight'
 
     def _board_allowed(self):
@@ -58,11 +61,14 @@ class BoardOps:
 
     # -- the scan --------------------------------------------------------------------------------------------------------
     def _board_bounds(self, g):
+        """The map's size in tiles (across, down)."""
         import tiles
         w = tiles.world_info(tiles.Reader(g.read, g.base))
         return (w['tiles_x'], w['tiles_y'])
 
     def _board_objs(self, g, who, objs, kind):
+        """Player who's units or buildings as board objects: with who, kind, the type's category and, for a
+        building, its reach."""
         out = []
         for x in objs:
             info = self._type_info(g, x.get('ptype'))
@@ -137,6 +143,7 @@ class BoardOps:
         self._board_wake.set()
 
     def _board_loop(self):
+        """The scanner thread: a scan every BOARD_SCAN_S, or at once when kicked, while the board may run."""
         while not getattr(self, 'exiting', False):
             self._board_wake.wait(BOARD_SCAN_S)
             self._board_wake.clear()
@@ -161,6 +168,7 @@ class BoardOps:
         return snap
 
     def _board_forces(self, g, snap, objs):
+        """Your forces on the board (board.forces): the agent's named groups, then the other soldiers clustered."""
         groups = self._group_store(g)
         return board.forces(objs, snap['me'], groups, self._group_orders)
 

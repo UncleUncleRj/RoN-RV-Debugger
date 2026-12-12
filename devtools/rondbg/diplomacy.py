@@ -10,7 +10,7 @@ between the other players, marked as engine knowledge; with it off nothing about
 
 The verbs (`diplomacy VERB PLAYER ...`): each a player command through the CommandPackage, the same bytes the
 interface sends (CommandManager::issue_*, first argument your leader record, whose LeaderData::who is the sender),
-on the game thread by the agent's 'diplo' job (agent.js section Diplomacy); never the confirm pop-up
+on the game thread by the agent's 'diplo' job (hooks/diplomacy.js); never the confirm pop-up
 (Options::do_declare_war) or any other window. Refused in one line before anything is sent when the player could not
 do it: the checks Options::do_declare_war, IFaceDiplo / IFaceDiploNeg::update_visibility and Leader::action_respond
 make, read from outside; the few that need a game function (Game::teams_locked, LeaderData::is_neutral,
@@ -26,7 +26,7 @@ LeaderData::afford_dow, Game::war_allowed) run in the job just before the comman
   when we have agreed already; issue_reject)
 - withdraw P: issue_clear_all (every term on the table with P gone, both agreements undone, escrow refunded)
 
-The leader commands as order verbs (play.py op_order): signal X Y (LeaderOut::issue_ping: its flood check, then
+The leader commands as order verbs (orderops.py op_order): signal X Y (LeaderOut::issue_ping: its flood check, then
 CommandManager::issue_ping) and rename (CommandManager::issue_rename_city on one of your buildings: its city takes
 the name; never the rename pop-up).
 
@@ -34,7 +34,8 @@ Players here are numbered from 1, as units and state count them; the records are
 """
 import struct
 
-from orders import (CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX, PACKAGE_SIZE,
+from dwords import i32 as _s32, u32 as _u32
+from orders import (B_CITY, CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX, PACKAGE_SIZE,
                     RES_LETTERS, RES_NAMES, STOCK_KEY, STOCK_OFF, TYPES_REF, world_xy)
 
 JOB = 'diplo'
@@ -74,7 +75,6 @@ FN = {'teams_locked': 0x00594880,   # Game::teams_locked (thiscall on the game):
       'war_allowed': 0x00594670}    # Game::war_allowed (thiscall on the game): the no-war-until age has passed
 CITIES_VA = 0x00C09960              # cities: + 0x10 + 0x1C * who -> CityData * by city index (process_rename_city)
 CITY_NAME = 0x90                    # CityData::name (String)
-B_CITY = 0x72                       # a building's city index (short; Options::exec's rename case reads it)
 OBJ_BUILDING = 0x20                 # object +8 flags: a building (process_rename_city renames only then)
 
 # -- the commands (stock VAs; each checked against its disassembly: the command byte, add_command's length, ret) ------
@@ -97,7 +97,7 @@ STRING_SYMBOLS = ('string_wctor', 'string_default', 'string_dup')   # gametext.S
 
 VERBS = ('show', 'war', 'cancel-alliance', 'propose', 'accept', 'reject', 'withdraw', 'help', 'refuse')
 ACTIONS = VERBS[1:-2]
-ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, play.py _ally_answer)
+ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, diplomacyops.py _ally_answer)
 ORDER_VERBS = ('signal', 'rename')  # the leader commands that act on the map or a building: order verbs
 
 REFUSED = {
@@ -118,18 +118,12 @@ REFUSED = {
 
 # -- reading ------------------------------------------------------------------------------------------------------------
 def _ints(b, off, n):
+    """n signed dwords from offset off of bytes b, as a list."""
     return list(struct.unpack_from('<%di' % n, b, off))
 
 
-def _u32(b, off=0):
-    return struct.unpack_from('<I', b, off)[0]
-
-
-def _s32(b, off=0):
-    return struct.unpack_from('<i', b, off)[0]
-
-
 def _dip(b, j):
+    """Diplomacy record j of a leader's dip array (bytes b): agree, treaty, offers, attacks."""
     o = j * DIP_BYTES
     return {'agree': _s32(b, o + D_AGREE), 'treaty': _s32(b, o + D_TREATY), 'offers': _ints(b, o + D_OFFERS, 6),
             'attacks': _ints(b, o + D_ATTACKS, 8)}
@@ -141,26 +135,27 @@ def snapshot(mem, me, slot):
     leaders = []
     for i in range(8):
         base = LEADERS_VA + i * LEADER_BYTES
-        h = mem.va(base, HEAD)
-        d = mem.va(base + DIP_OFF, 8 * DIP_BYTES)
-        leaders.append({'flags': _u32(h, L_FLAGS), 'chat': _ints(h, L_CHAT, 8), 'diplos': _ints(h, L_DIPLOS, 8),
-                        'treaties': _ints(h, L_TREATIES, 8), 'broke': _ints(h, L_BROKE, 8),
-                        'demanded': _ints(h, L_DEMANDED, 8), 'defeat': _s32(mem.va(base + L_DEFEAT, 4)),
-                        'dip': [_dip(d, j) for j in range(8)]})
+        head = mem.va(base, HEAD)
+        dips = mem.va(base + DIP_OFF, 8 * DIP_BYTES)
+        leaders.append({'flags': _u32(head, L_FLAGS), 'chat': _ints(head, L_CHAT, 8),
+                        'diplos': _ints(head, L_DIPLOS, 8), 'treaties': _ints(head, L_TREATIES, 8),
+                        'broke': _ints(head, L_BROKE, 8),
+                        'demanded': _ints(head, L_DEMANDED, 8), 'defeat': _s32(mem.va(base + L_DEFEAT, 4)),
+                        'dip': [_dip(dips, j) for j in range(8)]})
     stock = None
     try:
         p = _u32(mem.va(LEADERS_VA + me * LEADER_BYTES + STOCK_OFF, 4))
         stock = [v ^ STOCK_KEY for v in _ints(mem.at(p, 24), 0, 6)]
     except Exception:
         stock = None
-    gp = _u32(mem.va(GAMEC_REF, 4))
-    gf = mem.at(gp + G_FLAGS, 3)
-    cp = _u32(mem.va(CONSTANTS_REF, 4))
+    game = _u32(mem.va(GAMEC_REF, 4))
+    game_flags = mem.at(game + G_FLAGS, 3)
+    constants = _u32(mem.va(CONSTANTS_REF, 4))
     return {'me': me, 'slot': slot, 'leaders': leaders, 'stock': stock,
-            'flags': gf[0], 'scenario': bool(gf[1] & G_SCENARIO[1] or gf[2] & G_SCENARIO[3]),
-            'frame': _s32(mem.at(gp + G_FRAME, 4)),
-            'player_flags': struct.unpack('<H', mem.at(gp + G_PLAYERS + slot * PLAYER_BYTES, 2))[0],
-            'delay': _s32(mem.at(cp + ALLY_TO_WAR_DELAY, 4)),
+            'flags': game_flags[0], 'scenario': bool(game_flags[1] & G_SCENARIO[1] or game_flags[2] & G_SCENARIO[3]),
+            'frame': _s32(mem.at(game + G_FRAME, 4)),
+            'player_flags': struct.unpack('<H', mem.at(game + G_PLAYERS + slot * PLAYER_BYTES, 2))[0],
+            'delay': _s32(mem.at(constants + ALLY_TO_WAR_DELAY, 4)),
             'war_blocked': list(mem.va(WAR_BLOCKED + me * 8, 8))}
 
 
@@ -176,10 +171,12 @@ def stance(s, a, b):
 
 
 def valid(s, i):
+    """Leader i is a player of this match (LEADER_VALID)."""
     return 0 <= i < 8 and bool(s['leaders'][i]['flags'] & LEADER_VALID)
 
 
 def alive(s, i):
+    """Leader i is valid and still in the match (LEADER_ACTIVE)."""
     return valid(s, i) and bool(s['leaders'][i]['flags'] & LEADER_ACTIVE)
 
 
@@ -190,6 +187,7 @@ def listed(s, i):
 
 
 def met(s, i):
+    """You have met leader i and the panel does not grey it out (treaties: CONTACT set, NO_TALK clear)."""
     t = s['leaders'][s['me']]['treaties'][i]
     return bool(t & CONTACT) and not t & NO_TALK
 
@@ -205,11 +203,13 @@ def terms(s, a, b):
 
 
 def on_table(s, a, b):
+    """Any term on the table between leaders a and b."""
     t = terms(s, a, b)
     return bool(t['treaty'] or t['give'] or t['get'] or t['attacks'])
 
 
 def _goods(d):
+    """{resource name: amount} as '100 food, 50 wealth'."""
     return ', '.join('%d %s' % (n, g) for g, n in d.items())
 
 
@@ -302,8 +302,8 @@ def _player(s, arg, verb):
     me = s['me']
     if s['flags'] & DECIDED:
         raise ValueError('refused: the match is decided: diplomacy is closed (Options::exec sends nothing then)')
-    pf = s['player_flags']
-    if not pf & P_VALID or pf & P_WON or pf & P_OUT:
+    player_flags = s['player_flags']
+    if not player_flags & P_VALID or player_flags & P_WON or player_flags & P_OUT:
         raise ValueError('refused: your player is out of the match (won, resigned, defeated or dropped)')
     if arg is None or str(arg).strip() == '':
         raise ValueError('diplomacy %s: name the player (a number, as state lists them)' % verb)
@@ -372,6 +372,7 @@ def parse_goods(text, verb, flag):
 
 
 def _call(name, whom, *args):
+    """One planned CommandManager::issue_* call of ISSUE for the job, on your leader record."""
     fn, code, length = ISSUE[name]
     return {'name': name, 'kind': 'leader', 'fn': fn, 'code': code, 'len': length, 'args': [whom] + list(args)}
 
@@ -510,6 +511,7 @@ def plan_signal(x, y, tiles):
 
 
 def check_name(name):
+    """A city name for rename on one line, at most NAME_MAX characters; raises ValueError."""
     text = ' '.join(str(name or '').split())
     if not text:
         raise ValueError('rename: give the new name (name=...)')
@@ -541,6 +543,7 @@ def job_args(p, me, mp, strings=None, allied=False):
 
 
 def refusal(code, res=None, whom=None):
+    """The one-line refusal for the job's code, with the price or the failed command when known."""
     line = 'refused: ' + REFUSED.get(code, 'the diplomacy job said %s' % code)
     if code == 'afford' and res and res.get('cost'):
         from orders import pay_detail

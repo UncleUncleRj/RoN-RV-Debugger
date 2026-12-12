@@ -1,14 +1,13 @@
 """The engine's calls to the game's agent script (Frida RPC), watched: is the link to the game still answering?
 
-Run 2026-12-10-010 (0.7.19): at 7:02 every call to the game stopped getting its reply while the game itself ran on
-(a lock cycle on Frida's message thread, which delivers every reply). The agent's calls, the window's status and
-End all hung, the window said only "Disconnected", the app killed the engine after 30 s, and the person ended the
-game in Task Manager; nothing told what the engine was waiting on.
+Every reply from the game arrives on Frida's message thread. When that thread blocks (a lock cycle), every call
+to the game waits forever while the game itself runs on: without this watch the agent's calls, the window's status
+and End all hang, and nothing tells what the engine is waiting on.
 
 Calls() wraps script.exports_sync and times every call. A call still unanswered GRACE_S after it was due (its
 deadline: a job's third argument in ms; any other call is due at once), while no call at all was answered in the
 last GRACE_S, means the link is dead. Watch.check (the game's watchdog thread, every CHECK_S) then:
-  - writes every thread's stack once (dump_lines), the dump that run lacked;
+  - writes every thread's stack once (dump_lines), which shows where each thread waits;
   - makes new calls fail at once (LinkDead, a RuntimeError: the daemon reports it as the op's error), so status,
     the agent and End answer instead of hanging;
   - probes the link every PROBE_S on a thread of its own (status, with no wait for it): an answer, or any late
@@ -31,6 +30,7 @@ class LinkDead(RuntimeError):
 
 
 def dead_text(seconds):
+    """The error of a call refused while the link is dead: what is wrong and what End and Restart engine do."""
     return ('the game does not answer the engine (no reply for %d s; the game itself may still run). End stops '
             'the game; the window\'s Restart engine starts the engine again' % int(seconds))
 
@@ -43,6 +43,9 @@ def _due_s(name, args):
 
 
 class Watch:
+    """The link's state: the calls still waiting for a reply, the time of the last reply, and whether the link
+    is dead (with its probe schedule). Thread-safe; the clock is passed in."""
+
     def __init__(self, clock=time.monotonic, on_dead=None, on_alive=None):
         self.clock = clock
         self.on_dead = on_dead          # called once per dead spell with the report (dict); its errors are dropped
@@ -58,6 +61,7 @@ class Watch:
 
     # -- the calls --------------------------------------------------------------------------------------------
     def begin(self, name, args=()):
+        """A call goes out: records it with its thread, start time and due time -> its number for end()."""
         now = self.clock()
         with self._lock:
             n = next(self._n)
@@ -80,11 +84,13 @@ class Watch:
                 pass
 
     def pending(self):
+        """The calls still waiting: [(name, thread name, started, due)]."""
         with self._lock:
             return list(self._pending.values())
 
     # -- the state ----------------------------------------------------------------------------------------------
     def dead(self):
+        """True while the link is found dead (until any call answers again)."""
         return self.dead_since is not None
 
     def silent_s(self, now=None):
@@ -133,13 +139,14 @@ class Watch:
             return True
 
     def probe_done(self):
+        """The probe came back or failed: the next one may go when it is due."""
         with self._lock:
             self._probing = False
 
 
 class Calls:
-    """script.exports_sync, watched: rpc.status(), rpc.job(kind, args, ms) ... as before, timed by watch; while
-    the link is dead every call fails at once with LinkDead."""
+    """script.exports_sync, watched: rpc.status(), rpc.job(kind, args, ms) ... call the exports unchanged, each
+    timed by watch; while the link is dead every call fails at once with LinkDead."""
 
     def __init__(self, exports, watch):
         self._exports = exports

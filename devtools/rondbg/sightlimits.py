@@ -7,7 +7,7 @@ writes still need allow_write / allow_sim and mark the run altered, and the mult
   (check_path, then check_target follows the path's types: no pointer past the root, no raw address).
 - console: the commands of CONSOLE_INSIGHT_OK (check_console).
 - trace and results: calls about your own or seen objects (and your own leader) shown, the rest counted
-  (filter_calls); count and hooks give counts only, as before.
+  (filter_calls); count and hooks give counts only.
 - log: lines whose writer is not a shown source are hidden (filter_log); the hidden count does not depend on grep.
 
 Fail closed throughout: a function, path, command, hook or line not classified is refused or hidden; an object or
@@ -35,20 +35,20 @@ def refusal(op, why):
 # -- eval -------------------------------------------------------------------------------------------------------------
 def _strip_strings(expr):
     """expr with every string literal's content blanked (quotes kept), so names inside strings are not calls."""
-    out, i, q = [], 0, None
+    out, i, quote = [], 0, None
     while i < len(expr):
         c = expr[i]
-        if q:
+        if quote:
             if c == '\\':
                 out.append('  ')
                 i += 2
                 continue
-            out.append(c if c == q else ' ')
-            if c == q:
-                q = None
+            out.append(c if c == quote else ' ')
+            if c == quote:
+                quote = None
         else:
             if c in '"\'':
-                q = c
+                quote = c
             out.append(c)
         i += 1
     return ''.join(out)
@@ -56,18 +56,18 @@ def _strip_strings(expr):
 
 def _split_args(expr, start):
     """The argument texts of the call whose '(' ends just before start, and the index after its ')'."""
-    depth, i, q, args, cur = 0, start, None, [], []
+    depth, i, quote, args, cur = 0, start, None, [], []
     while i < len(expr):
         c = expr[i]
-        if q:
+        if quote:
             cur.append(c)
             if c == '\\' and i + 1 < len(expr):
                 cur.append(expr[i + 1])
                 i += 1
-            elif c == q:
-                q = None
+            elif c == quote:
+                quote = None
         elif c in '"\'':
-            q = c
+            quote = c
             cur.append(c)
         elif c == '(':
             depth += 1
@@ -124,7 +124,7 @@ def literal(text):
 
 
 def rows_for(name, n):
-    """The research table's overloads of name that take n arguments."""
+    """The overloads of script function name (sightlimits_data.SCRIPT_FUNCTIONS) that take n arguments."""
     return [r for r in D.SCRIPT_FUNCTIONS.get(name, ()) if r[0] <= n <= r[1]]
 
 
@@ -144,7 +144,7 @@ def _row_needs(call, row, me):
         return None, [], []
     if cls not in ('shared', 'own-only', 'own-relation', 'changes-game', 'interface', 'script-state'):
         return '%s is not classified for Matrix Vision off' % name, [], []
-    pv = {p: literal(arg(p)) for p in players}
+    player_args = {p: literal(arg(p)) for p in players}
     if cls in ('own-only', 'script-state'):
         if not players:
             if cls == 'own-only' and name not in D.OWN_NOARG_OK:
@@ -152,24 +152,24 @@ def _row_needs(call, row, me):
             if cls == 'script-state' and name not in D.SCRIPT_STATE_OK:
                 return "%s works on script groups or values that no player owns, so it is refused" % name, [], []
         for p in players:
-            if pv[p] is None:
+            if player_args[p] is None:
                 return 'player argument %d of %s must be a plain number with Matrix Vision off' % (p, name), [], []
-            if pv[p] != me:
+            if player_args[p] != me:
                 owned = [o for o, w in objects if w == p]
                 if cls == 'own-only' and name in D.SEEN_OBJECT_OK and owned:
                     continue                    # another player's object: checked below as seen now
                 return ("%s reads player %d's own side: with Matrix Vision off only your player (%d), or what the game shows "
-                        'every player' % (name, pv[p], me)), [], []
+                        'every player' % (name, player_args[p], me)), [], []
     elif cls in ('own-relation', 'changes-game', 'interface') and players:
-        if any(pv[p] is None for p in players):
-            p = next(p for p in players if pv[p] is None)
+        if any(player_args[p] is None for p in players):
+            p = next(p for p in players if player_args[p] is None)
             return 'player argument %d of %s must be a plain number with Matrix Vision off' % (p, name), [], []
-        if me not in pv.values():
+        if me not in player_args.values():
             return '%s names no player of yours: one of its players must be you (%d)' % (name, me), [], []
         for p in D.RELATION_ME.get(name, ()):
-            if pv.get(p) != me:
+            if player_args.get(p) != me:
                 return ('%s counts player %s\'s objects, which you may not see: that player must be you (%d)'
-                        % (name, pv.get(p), me)), [], []
+                        % (name, player_args.get(p), me)), [], []
     need_obj, need_tile = [], []
     for pos, owner in objects:
         who = literal(arg(owner))
@@ -216,11 +216,11 @@ def check_eval(calls, me, world=None):
             return refusal('eval', '%s with %d argument(s) is not classified for Matrix Vision off'
                            % (call.name, len(call.args)))
         for row in rows:                                # every overload that fits must keep to In sight
-            why, objs, tls = _row_needs(call, row, me)
+            why, call_objects, call_tiles = _row_needs(call, row, me)
             if why:
                 return refusal('eval', why)
-            objects += objs
-            tiles += tls
+            objects += call_objects
+            tiles += call_tiles
     objects = list(dict.fromkeys(objects))
     tiles = list(dict.fromkeys(tiles))
     if not objects and not tiles:
@@ -246,6 +246,7 @@ class SightWorld:
         self.seen, self.expl = {}, {}
 
     def prefetch(self, objects=(), tiles=()):
+        """Ask the game about these objects and tiles in one sight job and keep the answers."""
         import sight
         bounds = None
         if tiles:
@@ -260,6 +261,7 @@ class SightWorld:
         self.expl.update(explored)
 
     def sees(self, who, oid):
+        """Does your player see object (who, id) now? Your own always; others asked once, then kept."""
         k = (int(who), int(oid))
         if k[0] == self.me:
             return True
@@ -268,6 +270,7 @@ class SightWorld:
         return bool(self.seen.get(k))
 
     def explored(self, x, y):
+        """Is tile (x, y) explored by your player? Asked once, then kept."""
         k = (int(x), int(y))
         if k not in self.expl:
             self.prefetch([], [k])
@@ -360,8 +363,8 @@ def check_target(ctx, path, me, slot=None, op='get', record_ok=False):
                     raise PathError('%s is %s; [] needs an array' % (v.path, v.t.name))
                 if not 0 <= arg < v.t.count:
                     raise PathError('index %d out of range for %s (%d elements)' % (arg, v.path, v.t.count))
-                el = v.t.target
-                v = type(v)(v.addr + arg * el.size, el, '%s[%d]' % (v.path, arg), None)
+                element = v.t.target
+                v = type(v)(v.addr + arg * element.size, element, '%s[%d]' % (v.path, arg), None)
     except (PathError, KeyError) as e:
         return refusal(op, str(e.args[0] if e.args else e)), None
     return None, v
@@ -386,7 +389,7 @@ def derives(types, cls, base):
 
 # -- console ----------------------------------------------------------------------------------------------------------
 def check_console(line):
-    """None when a console line runs on In sight (as today, allow_sim where needed), else the refusal line."""
+    """None when a console line runs on In sight (allow_sim still applies where needed), else the refusal line."""
     words = str(line).strip().split()
     if not words:
         return None                                     # console_allowed answers the empty line
@@ -461,11 +464,12 @@ def filter_calls(events, me, kind, world=None, leaders_base=None):
 
 
 def filter_trace(lines, me, world=None, kind='object', leaders_base=None):
-    """filter_calls under the brief's name: lines are the hook events."""
+    """filter_calls for trace: lines are the hook events."""
     return filter_calls(lines, me, kind, world, leaders_base)
 
 
 def hidden_line(n):
+    """The line that counts the calls filter_calls hid."""
     return '(%d call(s) hidden because Matrix Vision is off: it shows calls about your own or seen objects only)' % n
 
 

@@ -2,8 +2,8 @@
 
 Sources, in order: the public Atlas at riseofnations-dev.neocities.org, fetched and cached for a day;
 otherwise, offline, the bundled index (vendor/atlas-index.json). RVDBG_ATLAS=online (the default) or
-=bundled picks one. App mode: no local RoN-Engine-Atlas checkout is looked for (rondbg used one when it
-found it above its folder). Each section is one h2/h3 with its text and the evidence badges in it.
+=bundled picks one. App mode: a local folder of Atlas pages is read only when AtlasIndex.load is given one;
+nothing looks for one. Each section is one h2/h3 with its text and the evidence badges in it.
 """
 import html
 import json
@@ -33,6 +33,7 @@ ONLINE_MAX_AGE = 24 * 3600
 
 
 def _get(url, timeout=30):
+    """The page at url as text."""
     req = urllib.request.Request(url, headers={'User-Agent': 'rvdbg/' + VERSION})    # app mode
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode('utf-8', 'replace')
@@ -76,8 +77,9 @@ def load_online(cache=ONLINE_CACHE, max_age=ONLINE_MAX_AGE, get=_get):
     return data
 
 
-# app mode: no atlas_pages_dir(). Nothing walks up the folder tree to a RoN-Engine-Atlas checkout.
+# app mode: nothing looks for a local folder of Atlas pages (see AtlasIndex.load).
 def _text(fragment):
+    """An HTML fragment as plain text: tags dropped, entities decoded, white space collapsed."""
     t = _TAG.sub(' ', fragment)
     return re.sub(r'\s+', ' ', html.unescape(t)).strip()
 
@@ -96,6 +98,7 @@ def parse_page(name, src):
 
 
 def parse_functions(src, page='script-functions.html'):
+    """The script-function table's rows -> {name: {name, ret, params, addr, page}}."""
     fns = {}
     for m in _ROW.finditer(src):
         params = [p.strip() for p in _text(m.group(4)).split(',')]
@@ -105,6 +108,7 @@ def parse_functions(src, page='script-functions.html'):
 
 
 def build_index(pages_dir):
+    """The index of a local folder of Atlas pages, stamped with each page's name, size and mtime."""
     pages_dir = Path(pages_dir)
     sections, fns, stamp = [], {}, []
     for f in sorted(pages_dir.glob('*.html')):
@@ -118,6 +122,8 @@ def build_index(pages_dir):
 
 
 class AtlasIndex:
+    """The Atlas's sections and script functions, and where they came from (source)."""
+
     def __init__(self, data, source):
         self.sections = data['sections']
         self.functions = data['functions']
@@ -125,6 +131,8 @@ class AtlasIndex:
 
     @classmethod
     def load(cls, pages_dir=None, cache=CACHE_DIR / 'atlas-index.json', get=_get):    # app mode
+        """The index from a pages folder when one is given (cached while its stamp holds), else the online
+        Atlas unless RVDBG_ATLAS=bundled, else the bundled index."""
         want = os.environ.get('RVDBG_ATLAS', '').lower()    # app mode
         pages_dir = Path(pages_dir) if pages_dir else None  # app mode: only a folder given here
         if pages_dir and pages_dir.is_dir():
@@ -152,6 +160,9 @@ class AtlasIndex:
         raise RuntimeError('no Engine Atlas: %s not reachable, and no bundled index' % SITE)    # app mode
 
     def search(self, query, max=5):
+        """The best max sections for a query, as Hits. The whole query in the text or heading scores most; each
+        term adds by how often it appears and more in the heading or page name; a section with every term
+        scores half again."""
         q = query.strip()
         if not q:
             return []
@@ -182,15 +193,19 @@ class AtlasIndex:
         return hits[:max]
 
     def script_function(self, name):
+        """The script function's ScriptFn, or None."""
         f = self.functions.get(name)
         return ScriptFn(**f) if f else None
 
     def near_functions(self, name, n=5):
+        """Up to n script-function names close to name."""
         import difflib
         return difflib.get_close_matches(name, list(self.functions), n=n)
 
 
 def excerpt(text, query, width=420):
+    """About width characters of text around the query's first hit (else its first term's, else the start),
+    with '...' where it is cut."""
     i = text.lower().find(query.lower())
     if i < 0:
         for t in re.findall(r'[\w:]+', query.lower()):

@@ -4,7 +4,7 @@ import struct
 
 # Console commands that only read, or control the session (Atlas, devtools page, "The developer
 # console"). Everything else needs --allow-sim: it may change the game directly on this machine,
-# outside the command queue, so replays and sync checks of the run are no longer valid.
+# outside the command queue, so replays and sync checks of the run are then not valid.
 SAFE_CONSOLE = {
     '?', 'cls', 'close', 'exit', 'quit', 'go', 'pause', 'break', 'coord', 'name', 'cursor', 'camera',
     'zoom', 'wheel', 'cbehind', 'bbox', 'ranges', 'colors', 'textureusage', 'loglevel', 'create_report',
@@ -38,6 +38,7 @@ def classify_start(elapsed_s, window_seen, recent_cpu_ms, deadline_s=30):
 
 
 def _slots(t):
+    """The stack words a parameter of type t takes: 2 for an 8-byte number, else 1."""
     return 2 if t.size == 8 and t.kind in ('int', 'uint', 'float') else 1
 
 
@@ -50,12 +51,12 @@ def trace_spec(sig, types):
             break
         t = types.from_text(p)
         params.append((p, t, slot))
-        tt = t.target if t.kind in ('ptr', 'ref') else None
-        if tt is not None and tt.kind == 'class' and tt.cls == 'String':
+        target = t.target if t.kind in ('ptr', 'ref') else None
+        if target is not None and target.kind == 'class' and target.cls == 'String':
             strs[str(slot)] = 'String'
-        elif tt is not None and tt.kind == 'char':
+        elif target is not None and target.kind == 'char':
             strs[str(slot)] = 'a'
-        elif tt is not None and tt.kind == 'wchar':
+        elif target is not None and target.kind == 'wchar':
             strs[str(slot)] = 'w'
         slot += _slots(t)
     spec = {'conv': conv, 'nargs': slot, 'strs': strs}
@@ -66,20 +67,20 @@ def decode_arg(t, words):
     """Raw stack words (hex strings) -> display text for one parameter."""
     vals = [int(w, 16) if isinstance(w, str) else int(w) for w in words]
     v = vals[0] & 0xFFFFFFFF
-    k = t.kind
-    if k == 'float' and t.size == 4:
+    kind = t.kind
+    if kind == 'float' and t.size == 4:
         return '%g' % struct.unpack('<f', struct.pack('<I', v))[0]
-    if k == 'float':
+    if kind == 'float':
         return '%g' % struct.unpack('<d', struct.pack('<II', v, vals[1] & 0xFFFFFFFF))[0]
-    if k in ('int', 'char', 'enum'):
+    if kind in ('int', 'char', 'enum'):
         size = t.size or 4
         v &= (1 << (8 * size)) - 1
         if v >= 1 << (8 * size - 1):
             v -= 1 << (8 * size)
         return str(v)
-    if k in ('uint', 'wchar'):
+    if kind in ('uint', 'wchar'):
         return str(v & ((1 << (8 * (t.size or 4))) - 1))
-    if k == 'bool':
+    if kind == 'bool':
         return 'true' if v & 0xFF else 'false'
     return '0x%X' % v
 
@@ -97,7 +98,7 @@ def input_allowed(mp, online=False):
 # keys during a match), Hybrid by orders first and the mouse and keys when no order can do it, Play-by-LMH (look,
 # mouse, hotkeys) only by the mouse and keys, as a person. Sight, the toggle "Matrix Vision": off ('insight')
 # the agent knows only what the player could see; on ('engine') everything the engine knows. Every start sets
-# Hybrid, with the toggle on in single player and off online; only the user switches, in the viewer. Outside a
+# Hybrid, with the toggle on in single player and off online; only the person switches, in the viewer. Outside a
 # match neither switch limits anything; the multiplayer refusals in the ops apply on top in every combination.
 PLAY_MODES = {'wire': 'Play-by-Wire', 'hybrid': 'Hybrid', 'lmh': 'Play-by-LMH'}
 SIGHT_MODES = {'insight': 'Matrix Vision off', 'engine': 'Matrix Vision on'}
@@ -136,7 +137,8 @@ _ROWS = (
                     'ctw_nations',
                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
                     'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class', 'info',
-                    'chat', 'notices', 'group',       # group: names for your own ids     # chat: Wire/Hybrid the command, LMH the keys (op_chat)
+                    # chat: Wire/Hybrid the command, LMH the keys (op_chat); group: names for your own ids
+                    'chat', 'notices', 'group',
                     'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
                     'debug_status')),                 # the window's debug status (no game call)
 )
@@ -159,7 +161,7 @@ def mode_rule(op, args, play, sight):
         cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
     if op == 'diplomacy' and diplomacy_acts(args):
         cells = _ORDERS                         # war, propose, accept ...: player commands, as order
-    # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (play.py _press); a control with
+    # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (modalops.py _press); a control with
     # no engine press is clicked, which op_modal itself refuses on Wire during a match
     i = MODE_CELLS.index((play, sight))
     if cells is None:
@@ -168,7 +170,7 @@ def mode_rule(op, args, play, sight):
 
 
 def map_rule(op, args, play, sight):
-    """-> the rule for op while the Conquer the World map is up and no battle plays (daemon.mode_of): the Play switch
+    """-> the rule for op while the Conquer the World map is up and no battle plays (SwitchOps.mode_of): the Play switch
     counts for the hands (refused on Play-by-Wire; Hybrid logs them "by hand") and for the campaign op (an engine route:
     refused on Play-by-LMH, filtered with Matrix Vision off); everything else runs as at the menus."""
     op = op.replace('-', '_')
@@ -198,7 +200,7 @@ FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 's
 LIMITS_BUILT = {'eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results', 'count', 'log', 'set', 'call',
                 'console', 'army', 'explore'}
 
-# until the In sight filter and limits are built, the other 'filtered' and 'limited' ops fail closed with these
+# the other 'filtered' and 'limited' ops (no In sight filter or limits built for them) fail closed with these
 # reasons
 NOT_BUILT = {'filtered': 'its filter for Matrix Vision off is not built yet: not filtered yet',
              'limited': 'its limits for Matrix Vision off are not classified yet'}

@@ -99,8 +99,8 @@ with the toggle off and runs with it on (fail closed). `tests/test_modes.py` hol
 
 ## Pressing a window's button by the engine
 
-`modal --press` on Wire and Hybrid presses a button without the mouse (`play.py` `_press`, `agent.js` "Deferred
-calls").
+`modal --press` on Wire and Hybrid presses a button without the mouse (`modalops.py` `_press`,
+`hooks/deferred-calls.js`).
 
 - **The call:** the control's own `on_left_click(x, y)` (vtable `+0xD8`, thiscall), only for the three classes
   whose override never reads the point: `Button::on_left_click` `0x00525B70`, `CheckBox::on_left_click`
@@ -214,9 +214,9 @@ the selection or the camera; each refusal is one line, before anything is sent.
 ## As built
 
 Engine: `rules.py` (switch names, `MODE_TABLE`, `by_hand`, `CAPTIONS`, `COMBINATIONS`, `refusal`), `daemon.py`
-(`why`), `play.py` (`_press`, `PressNotButton`), `agent.js` (deferred calls), `windows.py` (`engine_pressable`),
+(`why`), `modalops.py` (`_press`, `PressNotButton`), `hooks/deferred-calls.js`, `windows.py` (`engine_pressable`),
 `common.py` (the three `on_left_click` symbols); `orders.py` and `buttons.py` (the unit and building verbs),
-`diplomacy.py`, `campaign.py`, `events.py`, and `agent.js`'s Diplomacy and Campaign sections. Tests:
+`diplomacy.py`, `campaign.py`, `events.py`, and `hooks/diplomacy.js` and `hooks/campaign.js`. Tests:
 `test_modes.py`, `test_press.py`, `test_ui_captions.py`, `test_wire_units.py`, `test_diplomacy.py`,
 `test_campaign.py`.
 App: `ui/index.html`, `ui/styles.css`, `ui/js/view.js`, `ui/js/guide.js`; checks in `tests/ui/`.

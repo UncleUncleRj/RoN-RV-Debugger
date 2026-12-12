@@ -9,7 +9,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
 | `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
-| `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
+| `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida with its script in `hooks/`, the capture DLL's source in `capture/`) |
 | `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
 | `tools/payload.py` | assembles the payload that the exe carries |
@@ -185,7 +185,7 @@ warns, at its start and its end, when lines wait. At the program's start the hos
 | Suite | Command | What |
 |---|---|---|
 | engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Matrix Vision on and off), orders, sight, the limits for Matrix Vision off, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
-working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
+working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `hooks/` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
@@ -245,21 +245,22 @@ debug-output writers, the script-function classes). The same facts are on the En
 A request from the agent goes: `Daemon.handle` -> `mode_of(op, args)` (`rules.MODE_TABLE`, only during a
 match) -> refused with `rules.refusal`, or the op runs with the mode in `self._tl.mode`. Then:
 
-| Piece | Python | In the game (`agent.js`) |
+| Piece | Python | In the game (`hooks/`) |
 |---|---|---|
-| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`, the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (Deferred calls) |
-| The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `daemon.py` (`revived_status`, `set_revived`, `_say_goodbye`, `_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
-| Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, section `// ---- Orders` |
-| Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
+| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `switchops.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `daemon.py` (`handle`: the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (`deferred-calls.js`) |
+| The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `controlops.py` (`revived_status`, `set_revived`, `_say_goodbye`), `talkops.py` (`_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
+| Orders | `orders.py` (`plan`, `plan_use`, `plan_endless`; the tool's public module) and its parts: `ordertables.py` (addresses, offsets, enums, `VERBS`, `SPECS`, `USE_SPECS`, `job_args`), `orderwords.py` (`refusal`, `queue_why`, costs in text), `ordertargets.py` (ids, tiles, targets and types checked as a click checks them), `orderoutcome.py` (the reply lines: `sent_line`, `outcome_line`, `state_outcome`), `orderworld.py` (`GameWorld`); `OrderOps.op_order` and `op_army` in `orderops.py` | the `order` job, `orders.js` |
+| The Conquer the World map (`campaign`) | `campaign.py` (`CampaignOps.op_campaign`, `FUNCS`, `find_control`; the public module) and its parts: `campaignmap.py` (the map's layout, `read_view`, `map_up`, `phase`), `campaignplan.py` (`plan`, `VERBS`, the `find_*` lookups), `campaigntext.py` (`view_lines`, `map_lines`, `result_lines`, `filtered_view`) | the deferred calls, `campaign.js`, `deferred-calls.js` |
+| Sight | `sight.py` (`check`, `sees`, `mark`), `SightOps._filtered()` (`sightops.py`) and its reads in the op mixins, `tiles.insight_view` | the `sees` job, `sight.js` |
 | Matrix Vision off limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
-| Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
-| Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
-| Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
-| `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `PlayOps.op_sites` / `op_cities` | the `sites` job (`sitesQuery`, in the tile query section; `first_only` for cities) |
-| Tech lines and names by age | `techlines.py` (`parse`, `cached`, `Techs.label` / `next_text` / `bases`: `Data\techrules.xml` and `alternatenames.xml`, the plugins' folders first), `PlayOps.tech_label`, `tech_next`, `_tech_by_shown`, `_TypeNames.tech_label` in `daemon.py` | the `researched` check (`LeaderData::has_tech`) in `orderCheck` and `queueCheck` |
-| The game's data (`info`) | `gamedata.py` (`Data`, `describe`, `wonder_lines`, `Damage`, `cached`: `Data\unitrules.xml`, `buildingrules.xml`, `techrules.xml`, `help.xml`, `rules.xml`, the plugins' folders first), `helpnumbers.py` (which rules.xml constant fills each `$NUMBERn` of a help text, generated by root `decomp\ron-ee-6674863f\scripts\help_numbers.py` from `BuildTypeOut::set_parse_data`; `--check` compares), `PlayOps.op_info` / `_damage_table` (the damage table at `0x00C06AFC`, read once per run) / `_prices` (your price now: agent.js `costsQuery`, `TypeData::get_cost` as `orderCostStock` asks it) | none (a memory read; in a match one `costs` job) |
-| Idle, working, groups, income, wait | `PlayOps._idle_citizens` (`units.idle_flags`: on the map, no order), `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (Orders section) |
-| Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
+| Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | `events.js`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
+| Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | `game-text.js`, rpc `gametextOn`, the `chat` job |
+| Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `ButtonOps.op_options` / `op_can` (`buttonops.py`), `OrderOps._plan_use`, `orders.plan_use` and `USE_SPECS` (`ordertables.py`); design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`buttons.js` `optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
+| `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `MapOps.op_sites` / `op_cities` (`mapops.py`) | the `sites` job (`sitesQuery`, in `tiles.js`; `first_only` for cities) |
+| Tech lines and names by age | `techlines.py` (`parse`, `cached`, `Techs.label` / `next_text` / `bases`: `Data\techrules.xml` and `alternatenames.xml`, the plugins' folders first), `TypeOps.tech_label`, `tech_next`, `_tech_by_shown` (`typeops.py`), `_TypeNames.tech_label` in `eventops.py` | the `researched` check (`LeaderData::has_tech`) in `orderCheck` and `queueCheck` |
+| The game's data (`info`) | `gamedata.py` (`Data`, `describe`, `wonder_lines`, `Damage`, `cached`: `Data\unitrules.xml`, `buildingrules.xml`, `techrules.xml`, `help.xml`, `rules.xml`, the plugins' folders first), `helpnumbers.py` (which rules.xml constant fills each `$NUMBERn` of a help text, generated by root `decomp\ron-ee-6674863f\scripts\help_numbers.py` from `BuildTypeOut::set_parse_data`; `--check` compares), `InfoOps.op_info` / `_damage_table` (the damage table at `0x00C06AFC`, read once per run) / `_prices` (your price now: `orders.js` `costsQuery`, `TypeData::get_cost` as `orderCostStock` asks it) | none (a memory read; in a match one `costs` job) |
+| Idle, working, groups, income, wait | `UnitOps._idle_citizens` (`units.idle_flags`: on the map, no order), `_add_working`, `GroupOps.op_group` / `_expand_ids`, `leaderdata.income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (`orders.js`) |
+| Starts | `battle.py` (`agent_options`, `quick_match`), `NewGameOps.op_quick_match` (`newgameops.py`), `gamekind.py` (the roll in the status row) | none |
 
 Rules that hold across them:
 
@@ -296,7 +297,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
   `rise.ini` (`AllowLogs=1`, `RecordGameDirectory` = the run's `recording\`, in the system code page:
   `game.ini_path`), runs the game visible, in front and not muted, without `-automation`, and asks
-  `agent.js` for the You hooks (`cfg.you`). Afterwards `Backup` puts back only those two `rise.ini` keys
+  the Frida script for the You hooks (`cfg.you`, `hooks/you-play.js`). Afterwards `Backup` puts back only those two `rise.ini` keys
   (`save(keys=...)`, kept in the restore marker, so the crash path does the same) and leaves `rise2.ini`
   alone unless the start wrote it.
 - **The gate.** While a You game runs, `Daemon.handle` refuses the agent everything outside
@@ -305,7 +306,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   (`you_refusal(op, args)` refuses `press`). Trusted sources: `_source` `viewer` and `host`, and `hook`
   for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
   mark key sends `viewer` with `via: "key"`.
-- **The hooks** (`agent.js`, You section): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
+- **The hooks** (`hooks/you-play.js`): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
   in memory at `Game::run`'s test `0x0058473A` by a probe-form hook, see Hooks inside a
   function, put back at the first `Game::loop`, and taken out around
   every `PlayerProfile::save`, `0x005D1340`, while forced), every command of the console seat
@@ -316,24 +317,25 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   match. End, Restart and a new start run `RecordGame::close` on `record_game` first (job
   `you_record_close`), as `Game::run` does at every match end: the window's close does not end a match,
   so the game is killed and its replay would stay plain.
-- **The Recorder** (`devtools/rondbg/youplay.py`) writes `timeline.txt`, takes the screenshots (the capture ring
-  of small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is
-  retried as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The stock game's own
-  warnings and script lines (`vanilla.py`, each with its evidence) go to `debug.txt` only, as `known vanilla`;
-  add one only with proof that the unmodded game gives it (`docs/debug-sessions.md`). The game's
-  messages reach it through a queue and its own thread (`Daemon._you_feed_loop`). Since 0.7.20 every
-  message from the game is queued first: Frida's message thread, which also delivers every RPC reply, only
-  puts it on `Game`'s queue (`Game._on_message`, `_on_detached`), and the `game messages` worker handles them
-  in order (`Game._message_loop`). Before, the handlers ran on Frida's thread, and one that waited there hung
-  every call to the game while the game ran on (run 2026-12-10-010: a notice's handler, `Recorder.after_notice`,
-  waited for the Recorder's lock, which the tick held across the status line's calls to the game). Never hold
-  a lock across a call to the game when a message handler takes that lock; a reader of the events the game
-  has just sent calls `Game.drain()` first. The daemon's 1 s tick also drains the event ring into the timeline (the person's events as
-  Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
+- **The Recorder** (`devtools/rondbg/youplay.py` and its parts `recordertimeline.py`, `recordershots.py`,
+  `recorderincidents.py`, `recorderinput.py`) writes `timeline.txt`, takes the screenshots (the capture ring of
+  small JPEGs at 4 a second, the full-size shot of the next frame; a PNG too big for its 8 MiB slot is retried
+  as JPEG), and writes `summary.txt` and the run's `run.json` fields at the end. The stock game's own warnings
+  and script lines (`vanilla.py`, each with its evidence) go to `debug.txt` only, as `known vanilla`; add one
+  only with proof that the unmodded game gives it (`docs/debug-sessions.md`). The game's messages reach it
+  through a queue and its own thread (`Daemon._you_feed_loop`). Since 0.7.20 every message from the game is
+  queued first: Frida's message thread, which also delivers every RPC reply, only puts it on `Game`'s queue
+  (`Game._on_message`, `_on_detached`), and the `game messages` worker handles them in order
+  (`Game._message_loop`). Before, the handlers ran on Frida's thread, and one that waited there hung every call
+  to the game while the game ran on (run 2026-12-10-010: a notice's handler, `Recorder.after_notice`, waited for
+  the Recorder's lock, which the tick held across the status line's calls to the game). Never hold a lock across
+  a call to the game when a message handler takes that lock; a reader of the events the game has just sent calls
+  `Game.drain()` first. The daemon's 1 s tick also drains the event ring into the timeline (the person's events
+  as Matrix Vision off shows them). The agent's `events` drains the same ring, and what it takes reaches the
   timeline as well (`Daemon._events_timeline`; before 0.7.10 an entry the agent drained first, such as an
-  age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line
-  to `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`). That
-  runs under the Recorder's lock, so a new request is only queued there; the Recorder's `after_tick`
+  age-up, never reached it). The Recorder also tails the plugin logs once a second and hands each new line to
+  `plugin_line`: RON Revived's `ally request:` lines go to `allyask.Book` (`docs/ally-requests.md`). That runs
+  under the Recorder's lock, so a new request is only queued there; the Recorder's `after_tick`
   (`Daemon._ally_tick`, outside the lock) posts it with the facts it reads and watches the mod's request panel
   (`allypanel.py`), which `diplomacy help|refuse` press.
 - **The agent session's model and tokens** (`agentuse.py`, app mode): the session's hooks (`SessionStart`,
@@ -363,7 +365,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 `docs/archive/plans/2026-12-08-debug-sessions.md`.
 
 - **Every start** passes `steam` (default `True`; `--no-steam` in the CLI, `steam` on the MCP start tools,
-  `body.steam` from the window) and `recording`; the online start forces Steam. `agent.js early` watches
+  `body.steam` from the window) and `recording`; the online start forces Steam. `early` in `hooks/rpc-exports.js` watches
   `SteamAPI_Init`'s return (`steamInit` in `status`), and `run.json` gets `steam_signed_in`. The You hooks
   install for every player (`cfg.you`), and `_you_begin` starts a `youplay.Recorder(player='agent'|'you')`
   after every start. The You gate (`you_playing`, `rules.YOU_ALLOWED`) still keys on `player == 'you'`.
@@ -376,8 +378,9 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 | `devtools/rondbg/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
 | `devtools/rondbg/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
 | `devtools/rondbg/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
+| `devtools/rondbg/daemon.py` and its op mixins | `daemon.py` is the engine process: `Daemon` (its state, `handle`, what every reply to the agent carries, `_handover_lines`, `_recover_settings`) and the TCP server, port file, engine slot and idle watch. `Daemon` is built from one mixin per job (plain classes, no `__init__`, each op name defined once): `switchops.py` (the Play and Matrix Vision switches, `mode_of`), `statusops.py` (`status`, `debug_status`, the multiplayer debug mode), `startops.py` (start, attach, stop, restart, restore, shutdown, window), `newgameops.py` (Conquer the World, New Battle, Random Quick Match, Main Menu), `controlops.py` (the window's pause, speed and start buttons, the RoN: Revived switch), `eventops.py` (the event hooks, `events`), `talkops.py` (Game text, chat, inbox, reply, say), `allyops.py` (RON Revived's ally requests), `recorderops.py` (the session's Recorder, the after-battle report, marks, errors on screen), `sessioninfoops.py` (installed.txt, match.txt, the status line), `incidentops.py` (severe problems, dumps, caught crashes), `waitops.py` (`wait`), `hookops.py` (trace, count, hooks, unhook, results), `inspectops.py` (get, members, find_class, sym, console, log, set, call); then the play ops, one job each: `viewerops.py` (the request's thread-local `_tl` and `source`, the action log, the frame and audio readers, `view`), `lookops.py` (frame, look, screenshot), `inputops.py` (mouse and key input, pause, resume, step), `interfaceops.py` (panel, keys, the interface state), `modalops.py` (`modal` and the engine press), `sightops.py` (the In sight request limits, eval, watch), `infoops.py` (atlas, info), `typeops.py` (type and tech names), `playerops.py` (`_seat`, `players`, state), `unitops.py` (units, seen), `groupops.py` (group, the match key), `mapops.py` (tile, sites, cities), `orderops.py` (order, army), `diplomacyops.py` (diplomacy, the ally requests, the leader commands), `buttonops.py` (options, can) and `cameraops.py` (camera and its follow), with `leaderdata.py` (the leader record's offsets and the pure arithmetic over it); then `CampaignOps`, `BoardOps`, `PlayCheckOps`. `daemonutil.py` holds `_log` and the `_lifecycle` lock decorator: no module imports `daemon`, which runs as `__main__` |
 | `devtools/rondbg/playcheck.py`, `playcheckops.py` | the play check (`docs/play-check.md`): `playcheck.checks(world)` (rules C1-C5, pure), `Tracker` (every `CHECK_S` = 120 game s, buildings named once, reminders in turn), `report_lines`; `PlayCheckOps` (Daemon mixin) reads the world (`_site_world`, `_own_buildings` with BuildData::city, `_units_of`, `_idle_flags`, `tiles.goods_list`), serves `op_playcheck` and adds `_play_check_lines` to agent replies after the board digest; `_caravan_max` (the HUD's Caravan maximum, a thiscall `call` job), `_play_check_feed` (each block to the viewer's feed as a `play_check` action from `engine`, view.js `addCheck`), `_play_check_remind` / `_play_check_answer` (the block waits for `reply --check`) |
-| `devtools/rondbg/aftermatch.py` | the after-battle report (`docs/aftermatch.md`): `Collector` (score samples from `play.players` rows, event counts and moments, notices; `me` names our seat), `report`, `verdict`, `text`; written by the Recorder (`_after_report`: `aftermatch.json`/`.txt`, `on_after`), read every 3 s by `Daemon._after_read`, sent as the `aftermatch` event and `GET /api/aftermatch`, shown by `view.js` "the after-battle report" |
+| `devtools/rondbg/aftermatch.py` | the after-battle report (`docs/aftermatch.md`): `Collector` (score samples from `PlayerOps.players` rows, event counts and moments, notices; `me` names our seat), `report`, `verdict`, `text`; written by the Recorder (`_after_report`: `aftermatch.json`/`.txt`, `on_after`), read every 3 s by `Daemon._after_read`, sent as the `aftermatch` event and `GET /api/aftermatch`, shown by `view.js` "the after-battle report" |
 
 - **Severe path.** The Recorder's `_severe()` opens the incident (`Book.open`), writes the `severe` line
   and the shot, then on its worker thread: the `[Debugger]` line (`post_line`), RON Revived's crash files,
@@ -397,11 +400,11 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   and `Game.stop` end-tasks the game at once and restores the settings (the person's wish, 2026-12-10). A probe
   every 10 s (and any late reply) brings the link back. `Game.stop`'s own calls are bounded
   (`_you_close_recording` 8 s, `_detach` 5 s), so End also works in the 15 s before the link is found dead.
-- **The quit guard.** `agent.js quitGuard()` replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
+- **The quit guard.** `quitGuard()` (`hooks/quit-guard.js`) replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
   `cancel_ticket`) after its first 20 bytes match the stock code, and skips the cancel when Steam's user interface
   is null (Steam did not start): the stock exit crashed there (`docs/debug-sessions.md` "The quit crash"). `status()`
   reports `quitGuard: {on, skipped}`.
-- **The crash catch.** `agent.js crashCatch()` hooks `kernelbase!UnhandledExceptionFilter` and sends
+- **The crash catch.** `crashCatch()` (`hooks/probes.js`) hooks `kernelbase!UnhandledExceptionFilter` and sends
   `crash-filter`; the faulting thread waits on `recv('crash-dumped-<id>')`, a type of its own per id
   (`game.crash_reply`), so concurrent crashes never take each other's reply. `Game._on_message`
   routes it to `Daemon._on_crash_filter`, which returns at once; a worker dumps, and a 10 s timer
@@ -422,7 +425,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `waitFlag`) in multiplayer. `Daemon.debug_mode()` gives `single` or `multiplayer`; in `multiplayer`
   `rules.debug_call_refusal` allows only `dbgline` (`MP_DEBUG_CALLS`) through `Daemon._plan_call`. Every
   player's commands are logged there (`CommandPackage::process` only reads).
-- **Message-log lines.** `youplay.LineGate` (same text once per 30 s, any line once per 2 s, the rest
+- **Message-log lines.** `gamelines.LineGate` (same text once per 30 s, any line once per 2 s, the rest
   folded into `(+N more, see the timeline)`, 120 characters) -> `Daemon._post_line` -> rpc `dbgline`
   (queue only, 10 lines, 10 s) -> `dbglineDrain()` in the `Game::loop` hook: an owned `String`, then
   `MessageWin::add_simple_message` (`0x007E9A50`, duration `-3`, ping `0`). `gametext.is_ours` keeps our
@@ -480,3 +483,207 @@ explains.
   hold that chord as the mark key itself. Such a person keeps their mark key, and the severe mark key they
   never picked moves to Ctrl+Shift+F11 instead of both keys failing. A severe mark key the person named
   is never moved.
+
+### Engine
+
+#### Hooks
+
+- **One script in parts** (`devtools/rondbg/hooks/*.js`; `game.py` `AGENT_PARTS`, `agent_source`, `AGENT_SRC`).
+  The Frida script is the files of `hooks/`, joined in the order of `AGENT_PARTS`, each after a
+  `// file: hooks/<name>.js` line (built by concatenation, not a `%s.js` template), and loaded with one
+  `create_script`. The parts are one classic script, not modules: they share one scope, a part may use what any
+  other part declares, and none has an `import` or `export` line. `state.js` comes first because its
+  `'use strict'` applies to the whole script only as its first statement. The order matters at load time:
+  function declarations hoist, `const` and `let` do not; the one forward use, `rpc.exports` (`rpc-exports.js`)
+  naming `dl` (`errors-on-screen.js`), sits inside methods Python calls after the script has loaded.
+  `tests/test_agent_parts.py` checks the folder against the tuple, the markers and their order, `'use strict'`,
+  the 22 `rpc.exports` keys and that the joined script parses (Node); `tests/build/check_payload.py` reads
+  `AGENT_PARTS` from the payload's own `engine/game.py` with `ast`, so `AGENT_PARTS` stays a literal tuple at
+  the top level of `game.py`.
+- **Parts that hold more than one job.** Each part is one contiguous piece of the script. `headless.js` also
+  holds the message-box replacement of every start (`boxHooks`, between `cloakWindow` and
+  `headlessWindowHooks`); `probes.js` holds the watchpoints, the crash catch and the helpers of rpc
+  `hook`/`unhook`; `rpc-exports.js` is one statement, so the setup inside `early`, `install` and `hook` stays
+  in it.
+- **Section lines are test anchors.** The node tests cut blocks out of `AGENT_SRC` at the parts' section lines
+  (`// ---- Orders` ... `// ---- end of Orders`, `// ---- Sight`, `// ---- Events`, `// ---- Diplomacy`,
+  `// ---- Mod list`, `// ---- Battle teams`, `// ---- end of You play`, `// == tile query`,
+  `// -- RON Revived's PLAY`, `// ---- end of Errors on screen`) and at one comment, the
+  `// Error::report(int, String const &msg` line in `you-play.js`: keep those lines when editing a part. The
+  Orders block runs from `orders.js` through `buttons.js`, whose last line closes it.
+- **Frida error line numbers** count lines of the joined script; the `// file:` line above a line names its
+  part.
+
+#### Daemon
+
+- **One mixin per job, one core** (`devtools/rondbg/daemon.py` and the `*ops.py` files it imports). `Daemon`
+  inherits its ops from plain mixin classes. None has an `__init__` (`Daemon.__init__`, with `ViewerOps._play_init`,
+  sets up the state), so the base order cannot change what a name means. Each method and class attribute
+  is defined in exactly one class of `Daemon`'s bases, and no mixin defines `source` (`ViewerOps.source` is a
+  property the mixins' methods use). `handle` finds an op by its name (`getattr(self, 'op_' + op)`), so an
+  `op_<name>` method keeps its name wherever it lives.
+- **`daemonutil.py` holds `_log` and `_lifecycle`.** `daemon.py` runs as `__main__`. A mixin that imported
+  `daemon` would load the file a second time as the module `daemon`, with a second `Daemon` class and a second
+  `_log`, so no module imports `daemon` (only the tests do, and they never run it as `__main__`). The
+  `_lifecycle` decorator makes every start, stop, restart, restore and shutdown, and the named starts, take the
+  one lock `self.life`, because requests arrive on several threads.
+- **The `_you_*` names serve every session.** The Recorder (`youplay.Recorder`) runs after every start, whoever
+  plays; its methods (`_you_begin`, `_you_end`, `_you_tick_loop`, `_you_feed_loop`, `_you_how`,
+  `_you_status_line`, ...) keep the `_you_` prefix because the tests and docs name them.
+- **Test patches follow the module that reads a name.** A constant is read by the methods of the module that
+  defines it (`incidentops.CRASH_REPLY_S`, `recorderops.YOU_TICK_S`, `eventops.YOU_EVENTS_KEEP`, ...), so a test
+  patches it there; a patch of `daemon.<name>` reaches only the code in `daemon.py`.
+
+#### Play ops
+
+- **The income per minute is the tooltip's own arithmetic** (`leaderdata.income_per_minute`,
+  `PlayerOps._income_terms`). The resource tooltip says "+N every S seconds"; the engine turns that into a number
+  per minute in the game's integer arithmetic: N = (word + 8) >> 4 (rounded sixteenths of the leader's income
+  word), S = GATHER_RATE / 15 * 100 / (gather handicap + 100), two thirds of that under turbo resources, and for
+  knowledge 4/3 of it at game speeds 5 and 6 or twice it at 7 and above. The terms that need a game call (the
+  handicap of each leader, turbo resources) are asked once per run by the `income` job.
+- **The interface is read after a few more message-pump passes** (`InputOps._settle`). A click's selection is
+  applied after the input job returns, so a read at once misses a deselect. A solo order waits the same way: its
+  package runs in that pass's `CommandManager::process_turn`.
+- **Online, input and orders wait two turns** (`InputOps._order_wait`, `rules.ORDER_WAIT_S`). An order given online
+  is sent at the end of its turn and runs on every machine a turn later, so the reply reads the game after two
+  turns (at most `ORDER_WAIT_S`), and says so when the match did not move.
+- **In sight fails closed** (`SightOps._filtered`; the `insight` test in `OrderOps.op_order` and
+  `DiplomacyOps.op_diplomacy`). A request with no mode set is answered as filtered, and a Matrix Vision setting
+  that is not known counts as off.
+- **A control with no engine press** (`modalops.PressNotButton`). A control whose class's `on_left_click` reads
+  the mouse point has no engine press, so `hooks/deferred-calls.js` refuses it; `op_modal` then clicks it, except
+  on Play-by-Wire during a match, where it refuses.
+- **The camera follow** (`cameraops.FOLLOW_VERBS`, `SCOUT_TYPES`, `CameraOps._follow_order`). An order that sends
+  military units somewhere starts the follow, because without it the camera stands still through a whole battle.
+  It never follows the scout line (Scout, Explorer, Commando, Special Forces): the person does not want a scout
+  followed around the map.
+- **The key map is cached only when filled** (`InterfaceOps._keymap`). Read before the game builds it, every key
+  is 0; a cached empty map would make every row "has no key" for the rest of the run.
+- **A look takes only a picture made after it asked** (`LookOps.op_frame`). Without a viewer stream the capture
+  DLL encodes nothing, and its slot still holds the last look's picture however old, so a look waits up to
+  `FRESH_WAIT_S` for a new one and marks an old one OLD PICTURE.
+- **A unit's order list is compared, not only counted** (`OrderOps.op_order`). After the turn, a unit still on
+  the same first order did not take the new one: a Citizen that keeps gathering after the game dropped its build
+  is not counted as having taken it.
+
+#### Game and Recorder
+
+- **No lock is held across a call to the game when a message handler takes it** (`gamemessages.py`
+  `GameMessages._on_message`; `youplay.py` `Recorder.tick`). Frida's message thread also delivers every RPC reply,
+  so it only queues each message; the `game messages` worker handles them. A handler that waited on that thread for
+  a lock held across a call to the game would hang every call to the game while the game runs on: a notice's
+  handler (`Recorder.after_notice`) waiting for the Recorder's lock while the tick holds it across the status line's
+  calls is such a case. So `tick` reads the status line outside the lock.
+- **The detach handler never raises** (`gamemessages.py` `GameMessages._handle_detached`). Frida's Python binding
+  (17.x) can pass a `Session` object where the reason text is expected, so the handler takes the reason text
+  wherever it is and the crash report as text. A detach event that cannot be written would kill the daemon, and
+  the daemon's exit takes the game down.
+- **`_stopping` is set before the window closes** (`game.py` `Game.stop`). The game's exit (the `detached`
+  message, on Frida's thread) can reach the Recorder before `finalize` does; with `_stopping` set it carries
+  `stopping` and reads as our own close, not as a crash incident.
+- **The close of a recording is bounded** (`game.py` `Game._you_close_recording`, `RECORD_CLOSE_WAIT_S`;
+  `gamecalls.py` `GameCalls._bounded`). The window's close does not end a match, so End, Restart and a new start
+  ask the game to close its replay first (`RecordGame::close`); a game that stopped answering never replies, and
+  End must still end it, so the wait is at most `RECORD_CLOSE_WAIT_S` (8 s). `_detach` is bounded the same way
+  (`DETACH_WAIT_S`).
+- **A game with no working connection is end-tasked** (`game.py` `Game.stop`, `gamecalls.py` `GameCalls.link_dead`).
+  When the link watch has found the link dead, `stop` kills the game at once instead of asking its window to close;
+  `finalize` then restores the settings.
+- **Headless drawing falls back to the patch** (`game.py` `Game._check_drawing`). A headless run must draw: when
+  holding the renderer's flag by pointer gives no frames within 15 s, the engine patches the flag's readers
+  (`setactivation('patch')`); the pointer stays the first choice.
+
+#### Split modules and their re-exports
+
+- **`youplay.py` and `game.py` keep the names other modules read** (`youplay.py`, `game.py`, the import block under
+  "Names other modules and the tests read as ..."). The Recorder and Game are built from mixin parts in their own
+  files (`recordertimeline.py`, `recordershots.py`, `recorderincidents.py`, `recorderinput.py`; `gamemessages.py`,
+  `gamecalls.py`; `gamelines.py` holds the message-log lines). Each of the two imports the parts' names that others
+  read as `youplay.<name>` or `game.<name>` (`LineGate`, `LINE_MAX`, `line_text`, `REVIVED_JOIN_S`, `AFTER_DELAY_S`,
+  `reader_shots`; `crash_reply`), so the daemon's methods and the tests read them through the module they import. A
+  from-import binds the same object and none of these names is rebound or patched, so both names stay one value; a
+  test that patches one of them patches it in the module that reads it.
+- **`orders.py` and `campaign.py` do the same for their parts.** The order tool is `orders.py` (planning) with
+  `ordertables.py`, `orderwords.py`, `ordertargets.py`, `orderoutcome.py` and `orderworld.py`; the campaign op is
+  `campaign.py` (the op, `FUNCS`, `find_control`) with `campaignmap.py`, `campaignplan.py` and `campaigntext.py`.
+  The daemon's op mixins, `buttons.py`, `diplomacy.py`, `mcp_tools.py`, `rondbg.py` and the tests read the tools'
+  names as `orders.<name>` and `campaign.<name>`, so each old module imports the names it uses and, under "Names
+  other modules and the tests read as ...", the ones only others read (production: `orders.refs`, the job's
+  addresses, `outcome_line` and the other reply lines, `GameWorld`; `campaign.map_up`). Of those blocks the tests
+  alone read ten `orders` names (`AI_CLEAR`, `CONSOLE_REF`, `FN_MORE`, `GAMEC_REF`, `GARRISON_FNS`, `LEADERSC_REF`,
+  `STATE_READS`, `GROUP_VTABLE`, `REFUSED`, `nearest_gathering`) and every `campaign` name but `map_up` (the fake
+  map's offsets, `phase`, `rewards`, the `find_*` lookups, `IMAGE_BASE`); each module's docstring lists them. The
+  campaign tests patch `read_view`, `view_lines` and `find_control` on `campaign`, which reaches the code because
+  `op_campaign` looks those names up in `campaign.py`.
+
+#### Engine files: entry points and plumbing
+
+- **The game's link is watched** (`devtools/rondbg/rpclink.py`, `Watch`, `Calls`). Every reply from the game
+  arrives on Frida's message thread. A game notice's handler, running on that thread, once waited for a lock that
+  the Recorder's tick held across a call to the game, and every reply stopped while the game ran on: the agent's
+  calls, the window's status and End all hung, the window said only "Disconnected", and nothing showed what the
+  engine waited on. The watch finds such a hang, writes every thread's stack (`dump_lines`), refuses new calls at once
+  (`LinkDead`) so status and End answer, and probes until the link answers again. `tests/test_rpclink.py` holds
+  that lock cycle's shape.
+- **Standalone rondbg's run folders** (`devtools/rondbg/common.py`, `runs_root`, `WORKSPACE_RUNS`). With its
+  default state (no `RVDBG_STATE`), standalone rondbg keeps its run folders where it kept them before it became
+  this engine: `RVDBG_RUNS`, else the `decomp\ron-ee-6674863f\runs` folder of the RoN workspace above it. In app
+  mode, or with a state folder given, run folders go to `<state>\runs` and nothing looks for a workspace.
+- **No local Atlas checkout** (`devtools/rondbg/atlas.py`, `AtlasIndex.load`). Standalone rondbg once read the
+  Atlas pages from a RoN-Engine-Atlas checkout it found above its own folder. The engine reads the online Atlas,
+  else the bundled index, and a folder of pages only when the caller passes one.
+- **The setup report is read by the host** (`devtools/rondbg/setup_check.py`, `gamefind.check_game`). The host's
+  setup (`src/RoNRVDebugger/Setup/SetupService.cs`) runs `setup_check.py` and reads its JSON report and the
+  `--warm` step lines, so their keys and codes stay as they are.
+
+#### Engine files: game data and the board
+
+- **The `info` tool reads the game's own data** (`devtools/rondbg/gamedata.py`). The agent once guessed what the
+  Colosseum does; the data files hold the answer, so `info` gives the game's own text, numbers and costs. The tech
+  cost rules there were checked against what the game charged in matches: Written Word's 12t/5g cost 80t/33g at
+  Cheap and Fast, 120t/50g at Normal and 180t/75g at Very Expensive technology costs.
+- **A Random Quick Match is won by elimination only, at Normal speed** (`devtools/rondbg/battle.py`,
+  `quick_match`, `QUICK_VICTORY`, `QUICK_SPEED`). Quick matches are decided by elimination only, at Normal speed.
+  Under the other victories, quick matches were decided or upset by such goals: Musical Chairs at 2:00, an
+  instant territory win at 2:59. The victory and the speed are still drawn from the random sequence and then
+  dropped, and the `QUICK_SHORT_TIMES` shortest time limits are still left out though they decide nothing under
+  Conquest, so each roll number keeps giving the same setup as before the victory was fixed.
+- **The board's make-up words are its own** (`devtools/rondbg/board.py`, `CAT_WORDS`, `MIXED`,
+  `EXPEDITION`). The game's own control-group names give the rule; the words (`infantry`, `mixed-navy`,
+  `mixed-army`, `mixed-expedition`, ...) are the board's own, not the game's names.
+- **The board scans every 3 s of wall time** (`devtools/rondbg/boardops.py`, `BOARD_SCAN_S`). The pace was chosen
+  when the board was designed (docs/board.md, "1. The board (engine)"), not measured; orders and `board` calls scan
+  at once besides.
+
+#### Engine files: talk, events, input
+
+- **Typed messages are reminded by number** (`devtools/rondbg/talk.py`, `Inbox.remind`, `reminder_lines`). Typed
+  messages went unanswered, so every reply ends with a reminder until a `reply` answers them. The person chose
+  that the reminder names the message's number rather than repeating its text. The first reminder still carries
+  the text: a reader stopped while it waited can take a message and print it to nobody, and a lesson lost that way
+  got an answer written without it.
+- **Ally requests are answered on the mod's panel** (`devtools/rondbg/allypanel.py`, `press`). In a match, a
+  tribute sent as an order left the mod's panel up until the request ran out, and the mod's log said "ran out
+  unanswered": only an answer on the panel marks the request answered. So the engine clicks Accept or Decline on
+  the panel, as a person would.
+- **Bought units behind an endless queue** (`devtools/rondbg/buttons.py`, `endless_extra_line`). The person found
+  in a match that units bought into a queue before its endless queue turns on are still trained after it stops,
+  so a stop to growth comes that many units late; the line says so and how to cancel them.
+
+#### Engine files: debug sessions and reports
+
+- **The exception goes to dbghelp as a 64-bit copy** (`devtools/rondbg/dumpwriter.py`, `write`,
+  `_exception_copy`). A probe showed that MiniDumpWriteDump with ClientPointers=TRUE and the game's own 32-bit
+  EXCEPTION_POINTERS fails with ERROR_NOACCESS: the 64-bit dbghelp reads client pointers in its own layout. So the
+  engine reads the 32-bit record and context itself and passes a 64-bit copy (ClientPointers=FALSE).
+- **The known vanilla messages were seen with and without the mod** (`devtools/rondbg/vanilla.py`, `KNOWN`). Each
+  entry was seen in the debug sessions of 2026-12-08 to 2026-12-10, with RON Revived loaded and not loaded; the
+  stock data files in the game folder were Steam's, dated 2026-11-26.
+- **The play check's timing is the person's** (`devtools/rondbg/playcheck.py`, `CHECK_S`, `FIRST_S`). The person
+  asked for a check "every 2 minutes or so", the first at 1:00 game time.
+- **C5 flags Caravans over the maximum too** (`devtools/rondbg/playcheck.py`, `_caravans`). The person saw 3
+  Caravans out with a HUD maximum of 1 in a match, so a count over the maximum is a broken rule, as one under it
+  is. Armed Caravans count as Caravans for C5 (`CARAVAN`) because a Dutch match read "Caravans 0 of a maximum 4"
+  with four Armed Caravans out; Armed Merchants and the Fur Trapper (a nation's Merchant) count as Merchants for C3
+  (`MERCHANT`).

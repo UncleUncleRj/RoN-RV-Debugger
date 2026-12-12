@@ -1,14 +1,14 @@
-"""Messages between the user in the viewer and the agent driving the game.
+"""Messages between the person in the viewer and the agent driving the game.
 
 The viewer's "Talk to Agent" box and its End game / Restart game buttons post messages here. The agent
 reads them three ways: every daemon reply carries the unread ones (Daemon.handle appends them), `inbox`
 returns them, and `inbox --wait` blocks until one arrives, so an agent can leave it running in the
-background and be woken when the user writes. The agent answers with `reply`, which the viewer shows.
+background and be woken when the person writes. The agent answers with `reply`, which the viewer shows.
 A typed message (kind `say`) wants an answer. It reaches the agent with its number (`MESSAGE FROM THE USER
 #12`); once read and not answered, every reply the agent gets ends with `Please respond to message #12` until
-a `reply` answers it (`reply --to 12`, or a plain `reply` for every message read so far). User, 2026-11-30:
-messages went unanswered; the number instead of the whole text again was the user's idea.
-Both directions go into the run's actions.jsonl as `say` (user) and `reply` (agent) actions.
+a `reply` answers it (`reply --to 12`, or a plain `reply` for every message read so far). The reminder names
+the message by its number, not its whole text again, so no typed message is left unanswered unnoticed.
+Both directions go into the run's actions.jsonl as `say` (the person) and `reply` (agent) actions.
 
 App mode (the RoN-RV-Debugger window): a typed message keeps its line breaks (Shift+Enter), and each message
 has a state the window shows, also after it reconnects (message_state, Inbox.states).
@@ -16,8 +16,8 @@ has a state the window shows, also after it reconnects (message_state, Inbox.sta
 import threading
 import time
 
-MAX_TEXT = 2000
-KEEP = 500
+MAX_TEXT = 2000         # characters a message keeps (clean_text)
+KEEP = 500              # messages the inbox keeps, the newest
 
 
 def clean_text(text):       # app mode: line breaks are kept
@@ -29,7 +29,7 @@ def clean_text(text):       # app mode: line breaks are kept
 
 def message_state(m):       # app mode
     """What the window shows for a message: a typed one is unread, read or answered; any other kind (a button
-    the user pressed) is no-answer-needed, and never waits for a reply."""
+    the person pressed) is no-answer-needed, and never waits for a reply."""
     if m['kind'] != 'say':
         return 'no-answer-needed'
     if m.get('answered') is not None:
@@ -38,6 +38,9 @@ def message_state(m):       # app mode
 
 
 class Inbox:
+    """The messages of one daemon, numbered from 1 and kept up to KEEP. post() wakes a waiting take(); with a hub,
+    take() and answer() tell the viewer (message-read, message-answered)."""
+
     def __init__(self, hub=None):
         self.hub = hub
         self.cond = threading.Condition()
@@ -45,12 +48,12 @@ class Inbox:
         self.seq = 0
 
     def post(self, text, kind='say', frame=None, extra=None):
-        """A message from the user. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
+        """A message from the person. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
         sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
         chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer);
-        severe (the engine's line about a severe problem's incident, Daemon._tell_severe: wakes the agent, asks no
+        severe (the engine's line about a severe problem's incident, IncidentOps._tell_severe: wakes the agent, asks no
         answer; the agent writes its guess into the incident folder); ally (RON Revived's ally request, its close, its
-        army marching: Daemon._plugin_line, allyask.py; wakes the agent, asks no reply: diplomacy help / refuse
+        army marching: AllyOps._plugin_line, allyask.py; wakes the agent, asks no reply: diplomacy help / refuse
         answers the ally)."""
         text = clean_text(text)     # app mode
         if not text:
@@ -67,6 +70,7 @@ class Inbox:
         return dict(m)          # the daemon records it as a `say` action, which the viewer shows
 
     def unread(self):
+        """Copies of the messages not read yet, without marking them read."""
         with self.cond:
             return [dict(m) for m in self.msgs if m['read'] is None]
 
@@ -129,15 +133,18 @@ class Inbox:
         return ids
 
     def wake(self):
+        """Wake a waiting take() so it checks its stop() again."""
         with self.cond:
             self.cond.notify_all()
 
     def _publish(self, kind, data):
+        """Tell the viewer a message changed state (an event of type kind), when there is a hub."""
         if self.hub:
             self.hub.publish(dict(data, type=kind))
 
 
 def game_time(frame):
+    """A simulation frame as game time 'm:ss' (15 frames a second), or None for no frame."""
     if not isinstance(frame, int) or frame < 0:
         return None
     s = frame // 15
@@ -147,7 +154,7 @@ def game_time(frame):
 def reminder_lines(msgs):
     """One line naming the read but unanswered messages by number, until the agent replies. A message's first
     reminder (Inbox.remind sets 'first') adds a line with its text: a reader stopped while it waited may have taken
-    the message and printed it to nobody (2026-12-02: a lesson lost that way got a blind answer)."""
+    the message and printed it to nobody, and without the text the agent would answer it blind."""
     ids = ['#%d' % m['id'] for m in msgs]
     if not ids:
         return []

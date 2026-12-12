@@ -50,20 +50,22 @@ def load_order(plugins_dir):
 def plugin_folders(game_dir, stems):
     """The Folders (under plugins\\) of the loaded plugins named by their DLL stems, lowest in the load order (the
     one whose files win) first. Plugins missing from load-order.txt count as loaded after it, by name."""
-    pdir = Path(game_dir) / 'plugins'
-    order = [s.lower() for s in load_order(pdir)]
+    plugins_dir = Path(game_dir) / 'plugins'
+    order = [s.lower() for s in load_order(plugins_dir)]
     rank = {s: i for i, s in enumerate(order)}
     ranked = sorted(stems, key=lambda s: (rank.get(s.lower(), len(order)), s.lower()))
     out = []
     for stem in reversed(ranked):
-        ini = gamefind._ini(pdir / (stem + '.ini')) or {}
+        ini = gamefind._ini(plugins_dir / (stem + '.ini')) or {}
         folder = ini.get(('plugin', 'folder'), ini.get(('', 'folder')))
         if folder and '..' not in folder.replace('\\', '/').split('/'):
-            out.append(pdir / folder)
+            out.append(plugins_dir / folder)
     return out
 
 
 def _find(rel, roots):
+    """The first roots/rel that is a file, or None; an empty or absolute rel, or one with a '..' step, is not looked
+    for."""
     rel = rel.replace('/', '\\')
     while rel.startswith('.\\'):
         rel = rel[2:]
@@ -107,12 +109,12 @@ def read_tga(path):
     data = Path(path).read_bytes()
     if len(data) < 18:
         raise ValueError('not a tga file')
-    idlen, cmap, kind = data[0], data[1], data[2]
+    id_length, colour_map, kind = data[0], data[1], data[2]
     w, h, bpp, desc = struct.unpack_from('<HHBB', data, 12)
-    if cmap or kind not in (2, 10) or bpp not in (24, 32) or not w or not h:
+    if colour_map or kind not in (2, 10) or bpp not in (24, 32) or not w or not h:
         raise ValueError('a tga of type %d, %d bits: only true colour of 24 or 32 bits is read' % (kind, bpp))
     px, n = bpp // 8, w * h
-    pos = 18 + idlen
+    pos = 18 + id_length
     if kind == 2:
         raw = data[pos:pos + n * px]
         if len(raw) < n * px:
@@ -153,6 +155,8 @@ def png(w, h, rgba):
 
 
 def crop(atlas, box):
+    """The RGBA bytes of box (left, top, width, height) in atlas (width, height, RGBA), or None when it reaches
+    past the atlas."""
     w, h, rgba = atlas
     left, top, cw, ch = box
     if left + cw > w or top + ch > h:

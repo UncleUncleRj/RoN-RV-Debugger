@@ -2,7 +2,7 @@
 automation match, where the game closes at once and shows no end screen of its own.
 
 The Recorder keeps one Collector per session. It takes the Players strip's rows (score, age, cities, army, defeated;
-the daemon reads them every 3 s while a match plays, daemon.AFTER_READ_S) as score samples, the timeline's `event`
+the daemon reads them every 3 s while a match plays, recorderops.AFTER_READ_S) as score samples, the timeline's `event`
 lines, and the game's notices (its own words, "Agent Smith defeated."). When a match ends, report() turns them into one
 dict: the result for the player the engine plays, the reason in plain words, every player's final figures and score
 over time, the key moments, and the counts of what happened. text() is the same as aftermatch.txt in the run folder.
@@ -47,7 +47,7 @@ GOALS_OF = {'standard': ('wonderwins', 'popwins'), 'sudden death': ('wonderwins'
 def rules_shown(rules):
     """The setup's rules for the report, as RULE_LABELS orders them, without the goals its victory never checks."""
     used = GOALS_OF.get(option_text(rules.get('victories')).strip().lower())
-    return [{'key': k, 'label': lab, 'value': option_text(rules[k])} for k, lab in RULE_LABELS
+    return [{'key': k, 'label': label, 'value': option_text(rules[k])} for k, label in RULE_LABELS
             if rules.get(k) and (used is None or k not in GOALS or k in used)]
 
 
@@ -87,12 +87,15 @@ def event_kind(text):
 
 
 class Collector:
+    """One session's record of a match for the report (module docstring); reset() starts it over for the next match."""
+
     def __init__(self, wonder=None, me='You'):
         self.wonder = wonder                # name -> True for a Wonder's name (gamedata), or None
         self.me_word = me                   # our seat in the lines: 'You' (the person plays) or 'The agent'
         self.reset(None)
 
     def reset(self, frame):
+        """Forget the last match: a new one starts at frame."""
         self.start = frame if isinstance(frame, int) else 0
         self.samples = {}                   # player number -> [[frame, score], ...]
         self._tail = {}                     # player number -> True while the last sample is a stand-in
@@ -107,7 +110,7 @@ class Collector:
 
     # -- input ----------------------------------------------------------------------------------------------------
     def players(self, rows, frame):
-        """One read of every player (play.players rows) at frame."""
+        """One read of every player (PlayerOps.players rows) at frame."""
         if not isinstance(frame, int) or not rows:
             return
         self.frame = max(self.frame, frame)
@@ -116,20 +119,20 @@ class Collector:
             if not isinstance(p, int):
                 continue
             self.last[p] = dict(r)
-            sc = r.get('score')
-            if isinstance(sc, int):
-                self.peak[p] = max(self.peak.get(p, sc), sc)
-                pts = self.samples.setdefault(p, [])
-                if pts and self._tail.get(p):
-                    pts.pop()                       # the last read stood in until a newer one came
-                if pts and frame <= pts[-1][0]:
+            score = r.get('score')
+            if isinstance(score, int):
+                self.peak[p] = max(self.peak.get(p, score), score)
+                points = self.samples.setdefault(p, [])
+                if points and self._tail.get(p):
+                    points.pop()                    # the last read stood in until a newer one came
+                if points and frame <= points[-1][0]:
                     self._tail[p] = False
                 else:
                     # one kept point every SAMPLE_FRAMES; the newest read rides at the end until the next is due
-                    self._tail[p] = bool(pts) and frame - pts[-1][0] < SAMPLE_FRAMES
-                    pts.append([frame, sc])
-                if len(pts) > KEEP_SAMPLES:
-                    del pts[1:len(pts) - KEEP_SAMPLES + 1]
+                    self._tail[p] = bool(points) and frame - points[-1][0] < SAMPLE_FRAMES
+                    points.append([frame, score])
+                if len(points) > KEEP_SAMPLES:
+                    del points[1:len(points) - KEEP_SAMPLES + 1]
             if r.get('defeated') and p not in self.out_at:
                 self.out_at[p] = frame
                 who = self._who(p)
@@ -202,6 +205,7 @@ class Collector:
         return str(r['name']) if r and r.get('name') else self.me_word
 
     def _who(self, p):
+        """Player p as the lines name them: our seat as _me(), another as 'Name (Nation)'."""
         r = self.last.get(p) or {}
         if r.get('you'):
             return self._me()
@@ -210,11 +214,13 @@ class Collector:
 
     @staticmethod
     def _thing(text, kind, own=False):
+        """The building or unit an event line names, after its label and without 'your' or what follows the name."""
         s = text[len(kind):].strip()
         s = re.sub(r'^your\s+', '', s) if own or s.startswith('your ') else s
         return re.split(r'\s+(?:#\d|x\d|tile\b|\()', s)[0].strip() or 'building'
 
     def _is_wonder(self, text):
+        """Whether a 'building finished' line names a Wonder (False when it cannot be told)."""
         if not self.wonder:
             return False
         try:
@@ -223,6 +229,7 @@ class Collector:
             return False
 
     def _moment(self, frame, kind, text, own_loss=False):
+        """Add a key moment (at the latest frame seen when frame is not known), within KEEP_MOMENTS."""
         m = {'frame': frame if isinstance(frame, int) else self.frame, 'kind': kind, 'text': text}
         if own_loss:
             m['own_loss'] = True
@@ -239,6 +246,8 @@ class Collector:
     # -- the report -----------------------------------------------------------------------------------------------
     def report(self, *, end_frame=None, how=None, rules=None, setup=None, run=None, match=1, problems=None,
                automation=False, player='agent'):
+        """The report as one dict (the module docstring; aftermatch.txt is text(report)). how: how the match ended in
+        the engine's words; player: 'agent' or 'you', who played our seat."""
         rules = dict(rules or {})
         end = end_frame if isinstance(end_frame, int) else self.frame
         rows = []
@@ -323,24 +332,29 @@ def verdict(rows, me, col, end, how, rules):
 
 
 def _ally(a, b):
+    """Whether rows a and b are on one team."""
     return bool(a.get('team')) and a.get('team') == b.get('team')
 
 
 def _name(r, you='you'):
+    """A row's name in a sentence: `you` for our seat, 'nobody' for none."""
     if not r:
         return 'nobody'
     return you if r.get('you') else (r.get('name') or 'player %s' % r.get('player'))
 
 
 def _cap(s):
+    """s with its first letter upper case."""
     return s[:1].upper() + s[1:]
 
 
 def _num(n):
+    """A score with thousands commas; '?' when not known."""
     return '{:,}'.format(n) if isinstance(n, int) else '?'
 
 
 def _leader(rows):
+    """The row with the highest known score, or None."""
     live = [r for r in rows if isinstance(r.get('score'), int)]
     return max(live, key=lambda r: r['score']) if live else None
 
@@ -357,12 +371,14 @@ def _score_at(row, frame):
 
 
 def _why_out(me, at, rows, col, rules, victory, said, you='you'):
+    """Why our seat was out at frame `at`: a Musical Chairs round (with the scores just before it), a lost city in
+    the 90 s before, or the game's own words."""
     chairs = minutes(rules.get('chairs')) if 'musical' in victory.lower() else None
     if chairs:
         period = chairs * 60
         secs = at / FPS
-        k = round(secs / period)
-        if k >= 1 and abs(secs - k * period) <= CHAIR_SLACK_S:
+        chair = round(secs / period)                # the chair round nearest the defeat
+        if chair >= 1 and abs(secs - chair * period) <= CHAIR_SLACK_S:
             before = at - 2 * FPS
             live = [r for r in rows if r.get('out') is None or r['out'] >= at]
             scored = [(r, _score_at(r, before)) for r in live]
@@ -375,7 +391,7 @@ def _why_out(me, at, rows, col, rules, victory, said, you='you'):
                 tail = ' %s score was %s%s.' % (whose, _num(low[1]), ', the next lowest %s' % _num(others[-1])
                                                 if others else '')
             return ('Eliminated by Musical Chairs at the %s chair: every %d minute%s the player with the lowest '
-                    'score is out.%s' % (clock(int(k * period * FPS)), chairs, '' if chairs == 1 else 's', tail))
+                    'score is out.%s' % (clock(int(chair * period * FPS)), chairs, '' if chairs == 1 else 's', tail))
     lost = [m for m in col.moments if m['kind'] == 'city' and m.get('own_loss')
             and m['frame'] <= at and at - m['frame'] <= 90 * FPS]
     elim = option_text(rules.get('eliminations'))
@@ -388,6 +404,7 @@ def _why_out(me, at, rows, col, rules, victory, said, you='you'):
 
 
 def _why_won(me, rows, foes, rules, victory, said, you='you'):
+    """How our seat won: every rival out, the game's own words, or the victory's name."""
     if foes and all(r.get('out') is not None for r in foes):
         last = max(foes, key=lambda r: r['out'])
         return 'Every rival is out; the last, %s, at %s.' % (_name(last, you), clock(last['out']))

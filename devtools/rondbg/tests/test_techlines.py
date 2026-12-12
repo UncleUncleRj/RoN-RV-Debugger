@@ -59,7 +59,7 @@ class TechlinesTest(unittest.TestCase):
         self.assertEqual(self.t.bases('thermodynamics'), {'written word'})
 
     def test_next_level(self):
-        # run 2026-12-10-002: The Art of War came with an Industrial start; the next level is Mercenaries
+        # an Industrial start comes with The Art of War; the next level is Mercenaries
         self.assertEqual(self.t.next_text('The Art of War', 5, 1),
                          ' (you have Military 1; next: Military Academies (Military 2, Mercenaries))')
         self.assertEqual(self.t.next_text('The Art of War', 0, 2),
@@ -85,19 +85,19 @@ class TechlinesTest(unittest.TestCase):
             self.assertEqual(techlines.cached(game, ['mymod']).shown('Written Word', 6), 'Probability')
 
     def test_play_ops(self):
-        # PlayOps: the refusal's tail from the leader's line counter, and research by a name shown in some age
+        # TypeOps: the refusal's tail from the leader's line counter, and research by a name shown in some age
         from types import SimpleNamespace
-        from play import PlayOps
+        from typeops import TypeOps
         names = {0x230: 'Written Word', 0x231: 'Mathematics', 0x240: 'The Art of War', 0x241: 'Mercenaries'}
         fake = SimpleNamespace(_techs=lambda g: self.t, _tech_base=lambda g, t: names.get(t),
                                _leader_techs=lambda g, who: (5, {'military': 1, 'science': 2}),
                                _seat=lambda g: (0, 0))
-        self.assertEqual(PlayOps.tech_next(fake, None, 0x240, 0),
+        self.assertEqual(TypeOps.tech_next(fake, None, 0x240, 0),
                          ' (you have Military 1; next: Military Academies (Military 2, Mercenaries))')
-        self.assertEqual(PlayOps.tech_label(fake, None, 0x230, 0), 'Thermodynamics (Science 1, Written Word)')
-        self.assertEqual(PlayOps._tech_by_shown(fake, None, 'Thermodynamics', 0x230, 0x241), 0x230)
-        self.assertEqual(PlayOps._tech_by_shown(fake, None, 'General Staff', 0x230, 0x241), 0x240)
-        self.assertIsNone(PlayOps._tech_by_shown(fake, None, 'Nothing Like It', 0x230, 0x241))
+        self.assertEqual(TypeOps.tech_label(fake, None, 0x230, 0), 'Thermodynamics (Science 1, Written Word)')
+        self.assertEqual(TypeOps._tech_by_shown(fake, None, 'Thermodynamics', 0x230, 0x241), 0x230)
+        self.assertEqual(TypeOps._tech_by_shown(fake, None, 'General Staff', 0x230, 0x241), 0x240)
+        self.assertIsNone(TypeOps._tech_by_shown(fake, None, 'Nothing Like It', 0x230, 0x241))
 
     def test_event_lines_use_the_label(self):
         class World:

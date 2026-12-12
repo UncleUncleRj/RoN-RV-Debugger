@@ -680,8 +680,8 @@ class FakeTypes:
 
 
 class PlayTest(unittest.TestCase):
-    """RON Revived's PLAY: the agent cfg's autoPlay (RVDBG_AUTO_PLAY), the event line, and agent.js's press and
-    release run against a copy of RON Revived's wait loop (play_button.c c_play_wait) under node."""
+    """RON Revived's PLAY: the agent cfg's autoPlay (RVDBG_AUTO_PLAY), the event line, and hooks/revived-play.js's press
+    and release run against a copy of RON Revived's wait loop (play_button.c c_play_wait) under node."""
 
     def setUp(self):
         no_frida(self)
@@ -732,7 +732,7 @@ class PlayTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
     def test_press_and_release_against_revived_loop(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = game.AGENT_SRC
         begin, end = src.index(PLAY_BLOCK_BEGIN), src.index(PLAY_BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'play_harness.js'
@@ -762,7 +762,7 @@ class PlayTest(unittest.TestCase):
 PLAY_BLOCK_BEGIN = "// -- RON Revived's PLAY"
 PLAY_BLOCK_END = "// -- end of RON Revived's PLAY"
 
-# agent.js's PLAY block with the agent's globals stubbed, driven by a JS copy of RON Revived's wait loop
+# hooks/revived-play.js's PLAY block with the agent's globals stubbed, driven by a JS copy of RON Revived's wait loop
 # (play_button.c c_play_wait: was_* before the loop; per pass idle, then left button, Enter, Space while the
 # game is in front; break on a new Enter or Space; then wait for the key's release).
 PLAY_HARNESS = r'''

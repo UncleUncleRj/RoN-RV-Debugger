@@ -1,4 +1,4 @@
-"""setup_check.py and gamefind.py: the game folder check (contract C5) and the cache warm-up, on fake game
+"""setup_check.py and gamefind.py: the game folder check and the cache warm-up, on fake game
 folders in a temporary folder. The real game folder, %TEMP%\\rondbg and %LOCALAPPDATA%\\rondbg are never read
 or written."""
 import contextlib

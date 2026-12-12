@@ -21,7 +21,8 @@ from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from framebuf import FrameReader  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
-from play import PlayOps, key_text  # noqa: E402
+from interfaceops import InterfaceOps, key_text  # noqa: E402
+from lookops import LookOps  # noqa: E402
 from rondbg import format_reply  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -292,7 +293,7 @@ class DaemonTalkTest(unittest.TestCase):
             shell.wait()
         time.sleep(0.8)
         self.assertEqual([m['text'] for m in d.inbox.unread()], ['learn: queue buildings'])     # still unread
-        # a live shell: the wait takes the message as before
+        # a live shell: the wait takes the message
         rep = d.handle({'op': 'inbox', 'args': {'wait': 5, 'watch': [os.getpid()]}})
         self.assertEqual(len(rep['data']['messages']), 1)
         # a pid that is gone before the wait starts: nothing taken
@@ -501,30 +502,30 @@ class PlayHelpersTest(unittest.TestCase):
 
     def test_ui_changes(self):
         base = {'mode': 0, 'selected': 1, 'ids': [5], 'camera': (100, 100), 'placing': None}
-        said, nothing = PlayOps.ui_changes('click', {'button': 'left'}, base, dict(base))
+        said, nothing = InterfaceOps.ui_changes('click', {'button': 'left'}, base, dict(base))
         self.assertEqual(said, [])
         self.assertIn('no change seen', nothing)
-        said, nothing = PlayOps.ui_changes('click', {'button': 'right'}, base, dict(base))
+        said, nothing = InterfaceOps.ui_changes('click', {'button': 'right'}, base, dict(base))
         self.assertIsNone(nothing)                       # an order changes none of these
         after = dict(base, mode=1, selected=3, ids=[5, 6, 7], camera=(400, 100), placing=0x1A1,
                      placing_name='Farm')
-        said, nothing = PlayOps.ui_changes('key', {}, base, after)
+        said, nothing = InterfaceOps.ui_changes('key', {}, base, after)
         text = ' | '.join(said)
         for part in ('build menu', '1 -> 3', 'CAMERA MOVED', 'placing: Farm'):
             self.assertIn(part, text)
-        self.assertEqual(PlayOps.ui_changes('click', {}, {'error': 'x'}, base), ([], None))
+        self.assertEqual(InterfaceOps.ui_changes('click', {}, {'error': 'x'}, base), ([], None))
 
     def test_still_placing_is_not_no_change(self):
         # a Shift-click places a building and placement goes on: not "no change seen"
         base = {'mode': 1, 'selected': 2, 'ids': [5, 6], 'camera': (100, 100), 'placing': 0x1A1}
         after = dict(base, placing_name='Farm')
-        said, nothing = PlayOps.ui_changes('click', {'button': 'left', 'shift': True}, base, after)
+        said, nothing = InterfaceOps.ui_changes('click', {'button': 'left', 'shift': True}, base, after)
         self.assertEqual(said, [])
         self.assertNotIn('no change seen', nothing)
         self.assertIn('still placing Farm', nothing)
 
     def test_zoom_rect(self):
-        p = PlayOps()
+        p = LookOps()
         self.assertEqual(p._zoom_rect('minimap', 1920, 1080), (316, 890, 340, 190))
         self.assertEqual(p._zoom_rect('selection', 1920, 1080), (650, 910, 1270, 170))
         self.assertEqual(p._zoom_rect('10, 20, 30, 40', 1920, 1080), (10, 20, 30, 40))
@@ -546,7 +547,7 @@ class PlayHelpersTest(unittest.TestCase):
 
 
 class UserShotsTest(unittest.TestCase):
-    """The user's screenshots (the viewer's Save screenshot) go to their own folder; the agent's stay in the run."""
+    """The person's screenshots (the viewer's Save screenshot) go to their own folder; the agent's stay in the run."""
 
     def make(self, tmp):
         import types
