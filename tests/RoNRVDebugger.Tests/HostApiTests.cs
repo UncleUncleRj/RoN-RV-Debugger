@@ -15,7 +15,7 @@ public sealed class HostApiTests : IDisposable
     {
         JsonElement info = await host.JsonAsync(HttpMethod.Get, "/host/info");
 
-        Assert.Equal(new[] { "version", "build", "mode", "engine", "setupDone", "agent", "markKey", "severeKey" },
+        Assert.Equal(new[] { "version", "build", "mode", "engine", "setupDone", "agent", "markKey", "severeKey", "askModel", "update" },
             info.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal(MarkKey.Default, info.GetProperty("markKey").GetString());
         Assert.Equal(MarkKey.SevereDefault, info.GetProperty("severeKey").GetString());
@@ -25,6 +25,8 @@ public sealed class HostApiTests : IDisposable
         Assert.Equal("stopped", info.GetProperty("engine").GetProperty("state").GetString());
         Assert.Equal(JsonValueKind.Null, info.GetProperty("engine").GetProperty("error").ValueKind);
         Assert.False(info.GetProperty("setupDone").GetBoolean());
+        Assert.False(info.GetProperty("askModel").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, info.GetProperty("update").ValueKind);
         JsonElement agent = info.GetProperty("agent");
         Assert.Equal(new[] { "state", "pid", "startedAt", "exitCode", "kind", "mode", "claude" },
             agent.EnumerateObject().Select(p => p.Name).ToArray());
@@ -175,6 +177,35 @@ public sealed class HostApiTests : IDisposable
         JsonElement evt = TestJson.Parse(line["data: ".Length..]);
         Assert.Equal("notice", evt.GetProperty("type").GetString());
         Assert.Equal("Zoë says hi", evt.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task Model_question_is_asked_until_answered()
+    {
+        host.Context.AskModel = true; // opened by hand
+        Assert.True((await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("askModel").GetBoolean());
+
+        Assert.True((await host.JsonAsync(HttpMethod.Post, "/host/model-asked", "{}")).GetProperty("ok").GetBoolean());
+
+        Assert.False((await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("askModel").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Update_shows_in_info_and_opens_only_the_release_page()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"update"}"""));
+
+        string page = UpdateCheck.ReleasesUrl + "tag/v1.0.1";
+        host.Context.Update = new UpdateInfo("1.0.1", page);
+        JsonElement update = (await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("update");
+        Assert.Equal("1.0.1", update.GetProperty("version").GetString());
+        Assert.Equal(page, update.GetProperty("url").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"update"}"""));
+        Assert.Equal(page, Assert.Single(host.Opened));
+
+        host.Context.Update = new UpdateInfo("1.0.2", "https://example.com/not-ours");
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"update"}"""));
+        Assert.Single(host.Opened);
     }
 
     [Fact]

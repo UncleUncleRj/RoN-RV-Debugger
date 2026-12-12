@@ -4,12 +4,16 @@
 // with a game the person plays themselves: You play keeps the agent's hands off).
 // The page's own shortcuts (Space, -, =, T, F, M) live in viewer-core/shortcuts.js; Ctrl+` (the
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
+// Opened by hand, the program first asks which model the agent uses (model-ask.js); a newer release shows as
+// "Update available" in the header (update-notice.js).
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';
 import {startAgent} from './agent.js';
 import {startSetup} from './setup.js';
 import {startSettings} from './settings.js';
 import {startGuide} from './guide.js';
+import {startModelAsk} from './model-ask.js';
+import {startUpdateNotice} from './update-notice.js';
 
 const $ = (id) => document.getElementById(id);
 // the page's mode from its <meta name="rvdbg-mode">; /host/info's mode replaces it once it answers
@@ -61,7 +65,18 @@ async function main() {
   });
 
   const guide = startGuide({isMainScreen: () => document.body.dataset.screen === 'main'});
-  const guideOnce = () => requestAnimationFrame(() => requestAnimationFrame(guide.showOnce));
+  const modelAsk = startModelAsk({getSettings: () => settings, setSettings: (s) => { settings = s; }});
+  let askModel = !!info.askModel;
+  // on the game screen: the model question first (once per start by hand), then the Guide's first showing
+  const guideOnce = async () => {
+    if (askModel && document.body.dataset.screen === 'main') {     // not over the first run's setup
+      askModel = false;
+      await modelAsk.ask();
+    }
+    requestAnimationFrame(() => requestAnimationFrame(guide.showOnce));
+  };
+  const updates = startUpdateNotice({say: (text, kind) => viewer.say(text, kind)});
+  updates.show(info.update);
 
   // ---- the engine: the banner when it failed, the picture's stream while it runs ----------------------------
   const banner = $('engine-banner'), bannerErr = $('engineError'), restartBtn = $('engineRestart');
@@ -137,6 +152,7 @@ async function main() {
     if (evt.type === 'engine') applyEngine(evt);
     else if (evt.type === 'agent') { agent.setState(evt); setup.onAgentState(evt); }
     else if (evt.type === 'setup') setup.onEvent(evt);
+    else if (evt.type === 'update') updates.show(evt);
     else if (evt.type === 'notice') {
       const text = evt.text || evt.message;
       if (text) viewer.say(text, evt.kind === 'err' ? 'err' : 'ok');

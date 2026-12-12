@@ -83,6 +83,11 @@
         <button type="button" class="pm-switch" id="smSwitch" role="switch" aria-checked="true" aria-labelledby="smName"><span class="pm-knob"></span></button>
       </div>
       <div class="tools">
+        <button type="button" class="btn btn-update" id="updateBtn" hidden
+          title="Open the new version's release page in your browser to download it">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.6 7.4 8 10.8l3.4-3.4M3 13.5h10"/></svg>
+          <span>Update available: <span id="updateVer"></span></span>
+        </button>
         <button type="button" class="btn btn-sound" id="mute" data-audio="standby" title="Mute game sound (M)">
           <svg class="snd-ico" viewBox="0 0 16 16" aria-hidden="true">
             <path class="snd-cone" d="M2.4 6.1h2.5L8.7 3v10L4.9 9.9H2.4z"/>
@@ -625,6 +630,28 @@
         title="Save the change now; the game keeps running until you end or restart it">Apply &amp; Wait</button>
       <button type="button" class="btn btn-quiet" id="rvCancel">Cancel</button>
     </footer>
+  </form>
+</dialog>
+
+<dialog class="dlg dlg-small modeldlg" id="modelDlg" aria-labelledby="modelTitle" aria-describedby="modelSub">
+  <form class="dlg-form" id="modelForm" method="dialog" novalidate>
+    <header class="dlg-head">
+      <h2 class="dlg-title" id="modelTitle">Which model should the agent use?</h2>
+      <p class="dlg-sub" id="modelSub">The agent and its player run on it from their next start. Settings can change it later.</p>
+    </header>
+    <div class="dlg-body model-picks">
+      <button type="submit" class="model-pick" id="modelOpus" value="default">
+        <span class="model-name">Opus 5.5</span>
+        <span class="model-tag">Default</span>
+        <span class="model-what">Plays and reasons best.</span>
+      </button>
+      <button type="submit" class="model-pick" id="modelHaiku" value="haiku">
+        <span class="model-name">Haiku 5.5</span>
+        <span class="model-tag">Saves tokens</span>
+        <span class="model-what">Faster and cheaper; plays more simply.</span>
+      </button>
+      <p class="dlg-msg" id="modelMsg" aria-live="polite"></p>
+    </div>
   </form>
 </dialog>
 

@@ -39,7 +39,8 @@ internal static class Program
                 HostLog.Write($"Starting RoN-RV-Debugger {HostContext.Version} from {Environment.ProcessPath} ({string.Join(' ', args)}).");
                 AppSettings settings = AppSettings.Load(options.Home);
                 RuntimePaths runtime = Runtime.Resolve(options);
-                var context = new HostContext(options.Home, settings, new HostEvents(), runtime);
+                // Opened by hand (no command line): ask which model the agent runs on; tools and tests pass arguments.
+                var context = new HostContext(options.Home, settings, new HostEvents(), runtime) { AskModel = args.Length == 0 };
                 SetupService.RefreshWorkspace(context); // a new version's template reaches the saved workspace
                 using JobObject? job = CreateJob();
                 // The job holds the engine (and the game it starts), not the terminal: what Claude Code opens must outlive us.
@@ -58,6 +59,7 @@ internal static class Program
                 try
                 {
                     if (settings.SetupDone) engine.Start(); // with the saved settings; setup starts it otherwise
+                    if (!options.Browser && !options.VerifyHost) UpdateCheck.Start(context);
                     return options.Browser
                         ? ServeBrowser(server, shutdown)
                         : RunWindow(server, context, options, window => { owner = window; return shutdown.Confirm(); }, sessionEnd);

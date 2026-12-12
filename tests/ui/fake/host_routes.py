@@ -36,9 +36,14 @@ def host_write(world, method, path, body):
                     or '\\incidents\\' not in body['path']):
                 return 400, {'error': 'path must be an incident folder'}
             return 204, None
+        if body.get('what') == 'update':
+            return (204, None) if world.update else (404, {'error': 'No newer version was found.'})
         if body.get('what') not in ('workspace', 'reports', 'logs', 'shots', 'notices'):
             return 400, {'error': 'what must be workspace, reports, logs, shots or notices'}
         return 204, None
+    if path == '/host/model-asked':
+        world.ask_model = False
+        return 200, {'ok': True}
     if path == '/host/foreground':
         return 200, {'ok': True}
     if path == '/host/markkey':
