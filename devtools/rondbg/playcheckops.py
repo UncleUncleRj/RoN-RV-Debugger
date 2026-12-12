@@ -144,8 +144,8 @@ class PlayCheckOps:
             self._PLAYCHECK_LOCK.release()
 
     def _play_check_feed(self, tracker, lines, status):
-        """The block also goes to the viewer's feed, from the engine (view.js addCheck), so the person sees each
-        check; the agent's answer (reply --check) follows it there."""
+        """The block also goes to the viewer's feed, from the engine (viewer-app/messages.js addCheck), so the person
+        sees each check; the agent's answer (reply --check) follows it there."""
         try:
             self.actions.record('engine', 'play_check', tracker.feed, {}, 0, status.get('frame'))
         except Exception:

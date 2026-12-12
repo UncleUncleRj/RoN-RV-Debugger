@@ -1,0 +1,182 @@
+/* The game column: the engine-stopped banner, the desk's grid (game, splitter, side) and the picture's well. */
+/* ---- the engine stopped ------------------------------------------------------------------------------ */
+.engine-banner {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding: 9px 16px 9px 18px;
+  background: linear-gradient(90deg, rgb(226 117 113 / 0.2), rgb(226 117 113 / 0.07));
+  border-bottom: 1px solid var(--madder);
+}
+.eb-text { margin: 0; flex: 1 1 auto; min-width: 0; }
+.eb-text strong { color: var(--madder); font-weight: 700; }
+.eb-more { color: var(--vellum-2); }
+
+/* ---- the desk: the game viewer and the panel under it on the left, the agent's side on the right ------- */
+/* The desk fills the window: agent.js shares the room in one pass, so the 16:9 picture meets its column on every
+   side. --panel-h is the open panel's chosen height, grown by any height the picture cannot use; --side-w is the
+   width the picture cannot use (never under SIDE_MIN or the person's splitter floor). viewer-app/layout.js then
+   sets --pic-h from the height the game column has left after the players. Theater mode: the picture spans the
+   window, capped at its height (--theater-h); the players, Talk to Agent, the agent's actions and the panel
+   follow below, and the agent shows as a chip on the picture. */
+.desk {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9px var(--side-w);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.game { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.splitter { grid-column: 2; grid-row: 1 / 3; position: relative; cursor: col-resize; touch-action: none; }
+.splitter::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--rule);
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+.splitter:hover::before, .splitter:focus-visible::before, .splitter[data-drag]::before {
+  background: var(--verdigris); box-shadow: 0 0 0 1px var(--verdigris);
+}
+.splitter:focus-visible { outline: none; }
+.side { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* ---- the picture --------------------------------------------------------------------------------------- */
+.picture {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: var(--pic-h, 56.25vw);
+  background: var(--well);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+/* the well behind the picture shows where the box is not 16:9 (theater, full screen, a narrow game column): the
+   picture's own colours thrown softly into it (viewer-app/layout.js samples the stream into a 32 x 18 canvas),
+   under a chart's graticule etched in the glass, darkening towards the edges */
+.well { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ambient {
+  position: absolute; inset: -6%; width: 112%; height: 112%;
+  filter: blur(48px) saturate(1.35) brightness(0.5);
+  opacity: 0; transition: opacity 0.8s ease;
+}
+.picture[data-ambient] .ambient { opacity: 0.75; }
+.well::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 75% 85% at 50% 50%, transparent 45%, rgb(8 6 4 / 0.7) 100%),
+    repeating-linear-gradient(90deg, rgb(236 227 210 / 0.05) 0 1px, transparent 1px 72px),
+    repeating-linear-gradient(0deg, rgb(236 227 210 / 0.05) 0 1px, transparent 1px 72px);
+  background-position: center;
+}
+.stage { position: relative; width: 100%; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.stage img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.stage.blank img { visibility: hidden; }
+.stage.stale img { filter: saturate(0.25) brightness(0.7); transition: filter 0.4s; }
+.stage.blank .pointer, .stage.blank .caption, .stage.blank .fx, .stage.blank .trails { display: none; }
+
+.placeholder {
+  position: absolute; inset: 0;
+  display: grid; place-content: center;
+  text-align: center; padding: 24px;
+  color: var(--vellum-2);
+  pointer-events: none;
+}
+.ph-title { margin: 0; font: 500 24px/1.25 var(--display); color: var(--vellum); }
+.ph-sub { margin: 8px auto 0; max-width: 46ch; font-size: 15px; }
+.placeholder::before {
+  /* the empty frame, so the picture's place shows before the first frame */
+  content: ""; justify-self: center;
+  width: 64px; aspect-ratio: var(--ar);
+  border: 2px solid var(--rule); border-radius: 3px;
+  margin-bottom: 16px;
+}
+/* Please wait: End, Restart or a new game is under way. The picture dims under glass and one ring turns; the
+   play controls and corner buttons stay underneath, out of reach, until the engine is done. */
+.waitover {
+  position: absolute; inset: 0; z-index: 30;
+  display: grid; place-items: center;
+  background: rgb(22 18 14 / 0.62);
+  backdrop-filter: blur(3px) saturate(0.6);
+  animation: wo-in 0.18s ease-out;
+}
+.waitover[hidden] { display: none; }
+.wo-card {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 22px 34px 20px; min-width: 240px;
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px;
+  text-align: center;
+}
+.wo-spin {
+  width: 34px; height: 34px; margin-bottom: 6px; border-radius: 50%;
+  border: 3px solid rgb(236 227 210 / 0.16); border-top-color: var(--verdigris); border-right-color: var(--verdigris);
+  animation: wo-turn 0.9s linear infinite;
+}
+.wo-title { margin: 0; font: 500 22px/1.2 var(--display); color: var(--vellum); }
+.wo-what { margin: 0; font-size: 15px; color: var(--vellum-2); }
+@keyframes wo-turn { to { rotate: 360deg; } }
+@keyframes wo-in { from { opacity: 0; } }
+/* You play: the person plays in the game's own window, so the picture's place holds a card instead of a stream
+   (a stream would cost them frame rate for a picture nobody watches). Glass on the empty well, left-aligned as a
+   log page: what is being kept, the running counts, what to press, and after the end where it all went. */
+.youcard {
+  position: absolute; inset: 0; z-index: 5;
+  display: grid; place-items: center; padding: 18px;
+  overflow-y: auto; scrollbar-width: thin;
+  container-type: size;
+}
+.youcard[hidden] { display: none; }
+.yc-inner {
+  width: min(580px, 100%);
+  padding: 18px 24px 16px;
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: 10px;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.45);
+}
+.yc-rec { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px;
+  font: 700 13.5px/1 var(--ui); color: var(--vellum); }
+.yc-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--madder);
+  box-shadow: 0 0 0 3px var(--madder-soft); }
+.yc-rec[data-on="1"] .yc-dot { animation: yc-breathe 2.4s ease-in-out infinite; }
+.yc-rec[data-on="0"] { color: var(--vellum-3); font-weight: 500; }
+.yc-rec[data-on="0"] .yc-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--vellum-4); }
+@keyframes yc-breathe { 50% { box-shadow: 0 0 0 5px rgb(226 117 113 / 0.05); } }
+@media (prefers-reduced-motion: reduce) { .yc-rec[data-on="1"] .yc-dot { animation: none; } }
+.yc-title { margin: 0; font: 500 25px/1.2 var(--display); color: var(--vellum); text-wrap: balance; }
+.yc-sub { margin: 6px 0 0; max-width: 54ch; font-size: 15px; line-height: 1.45; color: var(--vellum-2); }
+.yc-counts {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 14px 0 0; border-top: 1px solid var(--glass-line); border-bottom: 1px solid var(--glass-line);
+}
+.yc-count { display: flex; flex-direction: column-reverse; gap: 2px; padding: 9px 0 10px; }
+.yc-count + .yc-count { padding-left: 16px; border-left: 1px solid rgb(236 227 210 / 0.1); }
+.yc-count dt { font-size: 13px; color: var(--vellum-3); }
+.yc-count dd { margin: 0; font: 700 24px/1.05 var(--ui); font-variant-numeric: lining-nums tabular-nums; color: var(--vellum); }
+.yc-count[data-some] dd { color: var(--madder); }
+.yc-last { margin: 10px 0 0; font-size: 14px; color: var(--vellum); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.yc-last-l { color: var(--vellum-3); margin-right: 4px; }
+.yc-key { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--vellum-2); }
+kbd { font: 500 12.5px/1 var(--mono); color: var(--vellum); background: var(--well); border: 1px solid var(--rule);
+  border-bottom-width: 2px; border-radius: 4px; padding: 2px 6px; white-space: nowrap; }
+.yc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; }
+.yc-actions[hidden] { display: none; }
+.yc-actions .btn-danger { margin-left: auto; }
+.yc-run { display: grid; gap: 3px; justify-items: start; margin: 12px 0 0; font-size: 13px; color: var(--vellum-3); }
+.yc-run[hidden] { display: none; }
+.yc-run .path { font-size: 12px; overflow-wrap: anywhere; }
+.youcard[data-state="ended"] .yc-sub { color: var(--vellum); }
+/* the card is the picture's whole content: no play controls, no pointer, no viewer tag or picture buttons */
+.picture[data-you] .transport, .picture[data-you] .pointer, .picture[data-you] .pic-name,
+.picture[data-you] .corner { display: none; }
+/* a short picture (a small window, the panel open): the card keeps its counts and buttons, drops the prose */
+@container (max-height: 470px) {
+  .yc-inner { padding: 12px 18px 12px; }
+  .yc-rec { margin-bottom: 4px; }
+  .yc-title { font-size: 21px; }
+  .yc-sub { display: none; }
+  .yc-counts { margin-top: 8px; }
+  .yc-count { padding: 6px 0 7px; }
+  .yc-count dd { font-size: 20px; }
+  .yc-last { margin-top: 7px; }
+  .yc-actions { margin-top: 10px; }
+  .yc-run { margin-top: 8px; }
+}
+@container (max-height: 360px) {
+  .yc-key, .yc-run { display: none; }
+}

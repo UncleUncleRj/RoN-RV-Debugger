@@ -36,6 +36,9 @@ export function startGuide({isMainScreen}) {
   const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const inWindow = (r) => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
 
+  // One region's frame and tag. The tag takes the first spot that fits, is in the window and covers no rectangle
+  // in taken (the key, the tags placed so far): inside the frame first, then outside it; then it adds its own
+  // rectangle to taken. f is the frame's box on the screen (fw x fh), tw x th the tag's size.
   function frameFor(region, taken) {
     const e = document.querySelector(region.sel);
     if (!e || !e.checkVisibility()) return null;

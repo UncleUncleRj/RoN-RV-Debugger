@@ -53,7 +53,7 @@ the picture's place.
   timeline line.
 - The daemon keeps the last report (`last_after`) and sends it as the `aftermatch` event; `GET /api/aftermatch`
   returns it for a window that connects later (the hub does not replay it).
-- The window (`ui/js/view.js`, "the after-battle report") shows it when `automation` is true and the report is not
+- The window (`ui/js/viewer-app/after-battle.js`) shows it when `automation` is true and the report is not
   of an earlier game than the one running.
 
 ## Testing
@@ -61,5 +61,5 @@ the picture's place.
 - `tests/test_aftermatch.py`: the collector, the verdicts (run 004's Musical Chairs end, every rival out, End
   pressed, a city lost), the wording for the person and the agent, the text file, the Recorder writing the files at
   a game's close and per match, the viewer's event.
-- `tests/ui/fake_backend.py` scenario `after-battle` and its checks in `tests/ui/ui-check.mjs` (the report's parts,
-  the tooltip, Open session folder, Close).
+- `tests/ui/fake_backend.py` scenario `after-battle` and its checks in `tests/ui/checks/after-battle.mjs` (the
+  report's parts, the tooltip, Open session folder, Close).

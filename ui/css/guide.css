@@ -1,0 +1,28 @@
+/* The Guide: a legend laid over the window, as on a map. */
+/* Ink-dashed survey frames on every region, paper tags with the region's name (in the display face) and what
+   it is for, and the key in the corner. guide.js places the tags so none covers another or the key. */
+.guide { position: fixed; inset: 0; z-index: 90; background: rgb(22 18 14 / 0.64); animation: guide-in 0.16s ease-out; }
+@keyframes guide-in { from { opacity: 0; } }
+.guide-frame {
+  position: fixed; pointer-events: none;
+  border: 1.5px dashed rgb(236 227 210 / 0.72); border-radius: 7px;
+}
+.guide-tag {
+  position: absolute; margin: 0; width: max-content;
+  padding: 8px 13px 9px;
+  color: #231d17; background: var(--vellum);
+  border-radius: 5px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+}
+.guide-name { display: block; font: 600 18px/1.2 var(--display); }
+.guide-text { display: block; margin-top: 2px; font: 400 14.5px/1.38 var(--ui); color: #4a4036; }
+.guide-tag.is-wide { display: flex; align-items: baseline; gap: 12px; }
+.guide-tag.is-wide .guide-name { flex: none; }
+.guide-tag.is-wide .guide-text { margin-top: 0; }
+.guide-key {
+  position: fixed; right: 16px; bottom: 16px; width: min(330px, calc(100vw - 32px));
+  padding: 16px 18px 18px;
+  color: var(--vellum); background: var(--leather);
+  border: 1px solid var(--rule-hi); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+}
+.guide-title { margin: 0; font: 500 22px/1.2 var(--display); }
+.guide-lede { margin: 6px 0 14px; font-size: 14.5px; line-height: 1.4; color: var(--vellum-2); }

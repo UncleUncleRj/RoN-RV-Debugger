@@ -8,7 +8,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 | Folder | What |
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
-| `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
+| `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`). Its game side is `ui/js/view.js` with `ui/js/viewer-app/`, on the viewer core `ui/js/viewer-core/`, which rondbg's own page (`devtools/rondbg/viewer/`) shares |
 | `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida with its script in `hooks/`, the capture DLL's source in `capture/`) |
 | `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
@@ -87,6 +87,7 @@ Outputs (all git-ignored):
 | `build\publish\` | `dotnet publish`'s output, the exe alone |
 | `build\logs\` | the test suites' and the publish's output |
 | `build\ui-check\` | the UI check's screenshots |
+| `build\viewer-check\` | the standalone viewer check's snapshots and screenshots |
 | `dist\RoN-RV-Debugger-<version>.exe` | the program |
 | `.cache\` | the downloaded Python zip and frida wheel |
 
@@ -162,6 +163,16 @@ dotnet run --project src\RoNRVDebugger -- --dev <repo> [--browser] [--home <dir>
 For UI work without a game, `python -P -E tests\ui\fake_backend.py --port 5290` serves the host API and
 the engine routes with canned data.
 
+The UI's test parts and stylesheets are split by job. `tests\ui\fake_backend.py` is the fake backend's entry
+(the HTTP handler and `main`); its canned parts are in `tests\ui\fake\` (the fake PC, the picture, game data,
+a page's world, the WebSocket, the engine's and the host's routes). `tests\ui\ui-check.mjs` is the UI check's
+runner; each scenario's behaviour checks are in `tests\ui\checks\<scenario>.mjs`, and `tests\ui\lib\` holds
+the Edge driver (`edge.mjs`), the screens' expected regions (`screens.mjs`) and the shared probes (`probes.mjs`).
+The two stylesheets are hubs of `@import` lines: `ui\styles.css` over `ui\css\*.css` and the standalone
+viewer's `devtools\rondbg\viewer\view.css` over `viewer\css\*.css`. The order of the imports is the cascade
+order, so `overrides.css` (the app) and `reduced-motion.css` (the viewer) stay last; `ui\fonts.css` sits in
+`ui\`, not `ui\css\`, so that its `url("fonts/...")` resolves to `ui\fonts\`.
+
 ## The person's lessons
 
 What the person teaches the agent in a match (Talk box messages starting `learn`, `correction`, `remember` or
@@ -191,6 +202,7 @@ working counts, merged events, income per minute and `wait seconds`, You play, a
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
+| viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the standalone viewer page in headless Edge: the demo at `/demo` (its fakes, with the CSP bypassed) and the real page at `/` from the real `viewer.py` over a scripted fake daemon, with the page's and the server's clocks frozen; each step's DOM, feeds, controls, focus, event listeners and requests must equal `tests\ui\viewer-golden.json`. After an intended change to the viewer page, run it with `--update` to rewrite the golden and commit it with the change. `--app <fake backend url>` adds the app's page (`tests\ui\fake_backend.py`) and `--compare <earlier out dir>` compares inline styles, element boxes, screenshots and the app's page with an earlier run |
 
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
 payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
@@ -247,7 +259,7 @@ match) -> refused with `rules.refusal`, or the op runs with the mode in `self._t
 
 | Piece | Python | In the game (`hooks/`) |
 |---|---|---|
-| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `switchops.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `daemon.py` (`handle`: the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (`deferred-calls.js`) |
+| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `switchops.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`), `daemon.py` (`handle`: the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/viewer-app/switches.js` (the two switches, checked by `test_ui_captions`) | the engine press behind `modal --press` (`deferred-calls.js`) |
 | The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `controlops.py` (`revived_status`, `set_revived`, `_say_goodbye`), `talkops.py` (`_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
 | Orders | `orders.py` (`plan`, `plan_use`, `plan_endless`; the tool's public module) and its parts: `ordertables.py` (addresses, offsets, enums, `VERBS`, `SPECS`, `USE_SPECS`, `job_args`), `orderwords.py` (`refusal`, `queue_why`, costs in text), `ordertargets.py` (ids, tiles, targets and types checked as a click checks them), `orderoutcome.py` (the reply lines: `sent_line`, `outcome_line`, `state_outcome`), `orderworld.py` (`GameWorld`); `OrderOps.op_order` and `op_army` in `orderops.py` | the `order` job, `orders.js` |
 | The Conquer the World map (`campaign`) | `campaign.py` (`CampaignOps.op_campaign`, `FUNCS`, `find_control`; the public module) and its parts: `campaignmap.py` (the map's layout, `read_view`, `map_up`, `phase`), `campaignplan.py` (`plan`, `VERBS`, the `find_*` lookups), `campaigntext.py` (`view_lines`, `map_lines`, `result_lines`, `filtered_view`) | the deferred calls, `campaign.js`, `deferred-calls.js` |
@@ -379,8 +391,8 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 | `devtools/rondbg/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
 | `devtools/rondbg/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
 | `devtools/rondbg/daemon.py` and its op mixins | `daemon.py` is the engine process: `Daemon` (its state, `handle`, what every reply to the agent carries, `_handover_lines`, `_recover_settings`) and the TCP server, port file, engine slot and idle watch. `Daemon` is built from one mixin per job (plain classes, no `__init__`, each op name defined once): `switchops.py` (the Play and Matrix Vision switches, `mode_of`), `statusops.py` (`status`, `debug_status`, the multiplayer debug mode), `startops.py` (start, attach, stop, restart, restore, shutdown, window), `newgameops.py` (Conquer the World, New Battle, Random Quick Match, Main Menu), `controlops.py` (the window's pause, speed and start buttons, the RoN: Revived switch), `eventops.py` (the event hooks, `events`), `talkops.py` (Game text, chat, inbox, reply, say), `allyops.py` (RON Revived's ally requests), `recorderops.py` (the session's Recorder, the after-battle report, marks, errors on screen), `sessioninfoops.py` (installed.txt, match.txt, the status line), `incidentops.py` (severe problems, dumps, caught crashes), `waitops.py` (`wait`), `hookops.py` (trace, count, hooks, unhook, results), `inspectops.py` (get, members, find_class, sym, console, log, set, call); then the play ops, one job each: `viewerops.py` (the request's thread-local `_tl` and `source`, the action log, the frame and audio readers, `view`), `lookops.py` (frame, look, screenshot), `inputops.py` (mouse and key input, pause, resume, step), `interfaceops.py` (panel, keys, the interface state), `modalops.py` (`modal` and the engine press), `sightops.py` (the In sight request limits, eval, watch), `infoops.py` (atlas, info), `typeops.py` (type and tech names), `playerops.py` (`_seat`, `players`, state), `unitops.py` (units, seen), `groupops.py` (group, the match key), `mapops.py` (tile, sites, cities), `orderops.py` (order, army), `diplomacyops.py` (diplomacy, the ally requests, the leader commands), `buttonops.py` (options, can) and `cameraops.py` (camera and its follow), with `leaderdata.py` (the leader record's offsets and the pure arithmetic over it); then `CampaignOps`, `BoardOps`, `PlayCheckOps`. `daemonutil.py` holds `_log` and the `_lifecycle` lock decorator: no module imports `daemon`, which runs as `__main__` |
-| `devtools/rondbg/playcheck.py`, `playcheckops.py` | the play check (`docs/play-check.md`): `playcheck.checks(world)` (rules C1-C5, pure), `Tracker` (every `CHECK_S` = 120 game s, buildings named once, reminders in turn), `report_lines`; `PlayCheckOps` (Daemon mixin) reads the world (`_site_world`, `_own_buildings` with BuildData::city, `_units_of`, `_idle_flags`, `tiles.goods_list`), serves `op_playcheck` and adds `_play_check_lines` to agent replies after the board digest; `_caravan_max` (the HUD's Caravan maximum, a thiscall `call` job), `_play_check_feed` (each block to the viewer's feed as a `play_check` action from `engine`, view.js `addCheck`), `_play_check_remind` / `_play_check_answer` (the block waits for `reply --check`) |
-| `devtools/rondbg/aftermatch.py` | the after-battle report (`docs/aftermatch.md`): `Collector` (score samples from `PlayerOps.players` rows, event counts and moments, notices; `me` names our seat), `report`, `verdict`, `text`; written by the Recorder (`_after_report`: `aftermatch.json`/`.txt`, `on_after`), read every 3 s by `RecorderOps._after_read`, sent as the `aftermatch` event and `GET /api/aftermatch`, shown by `view.js` "the after-battle report" |
+| `devtools/rondbg/playcheck.py`, `playcheckops.py` | the play check (`docs/play-check.md`): `playcheck.checks(world)` (rules C1-C5, pure), `Tracker` (every `CHECK_S` = 120 game s, buildings named once, reminders in turn), `report_lines`; `PlayCheckOps` (Daemon mixin) reads the world (`_site_world`, `_own_buildings` with BuildData::city, `_units_of`, `_idle_flags`, `tiles.goods_list`), serves `op_playcheck` and adds `_play_check_lines` to agent replies after the board digest; `_caravan_max` (the HUD's Caravan maximum, a thiscall `call` job), `_play_check_feed` (each block to the viewer's feed as a `play_check` action from `engine`, `ui/js/viewer-app/messages.js` `addCheck`), `_play_check_remind` / `_play_check_answer` (the block waits for `reply --check`) |
+| `devtools/rondbg/aftermatch.py` | the after-battle report (`docs/aftermatch.md`): `Collector` (score samples from `PlayerOps.players` rows, event counts and moments, notices; `me` names our seat), `report`, `verdict`, `text`; written by the Recorder (`_after_report`: `aftermatch.json`/`.txt`, `on_after`), read every 3 s by `RecorderOps._after_read`, sent as the `aftermatch` event and `GET /api/aftermatch`, shown by `ui/js/viewer-app/after-battle.js` |
 
 - **Severe path.** The Recorder's `_severe()` opens the incident (`Book.open`), writes the `severe` line
   and the shot, then on its worker thread: the `[Debugger]` line (`post_line`), RON Revived's crash files,
@@ -687,3 +699,10 @@ explains.
   is. Armed Caravans count as Caravans for C5 (`CARAVAN`) because a Dutch match read "Caravans 0 of a maximum 4"
   with four Armed Caravans out. Separately, Armed Merchants and the Fur Trapper (a nation's Merchant) count as
   Merchants for C3 (`MERCHANT`).
+
+### UI
+
+- `severeKeyFor` (`ui/js/settings.js`): the page's copy of the host's `MarkKey.SevereFallback` rule. Settings
+  saved before the severe mark key existed can hold Ctrl+Shift+F10, the severe key's default, as the mark key.
+  That mark key stays, and the severe mark key's default moves to Ctrl+Shift+F11; a stored severe key is never
+  moved. `tests/ui/checks/you-playing.mjs` checks the three cases.

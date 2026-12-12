@@ -133,7 +133,8 @@ class SlotTests(unittest.TestCase):
         self.assertFalse(slot.runs_game({'ok': False, 'error': 'x', 'data': {'game': {}}}))
 
     def test_sentences_fit_the_banner(self):
-        # app.js capitalises the first letter and adds the full stop; view.js adds ". Restart it ..."
+        # app.js capitalises the first letter and adds the full stop; viewer-app/status.js (renderPicState)
+        # adds ". Restart it ..."
         for text in (slot.UNKNOWN, slot.GAME % 1, slot.NO_ANSWER % 1, slot.STILL % (1, 30)):
             self.assertFalse(text.endswith('.'), text)
             self.assertNotIn('\n', text)

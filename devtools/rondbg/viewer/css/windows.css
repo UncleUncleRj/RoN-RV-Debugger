@@ -1,0 +1,122 @@
+/* The setup windows: New battle and New Conquer the World campaign. */
+.setup {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgb(10 25 38 / 0.35);
+}
+.setup-small { width: min(460px, calc(100vw - 32px)); }
+.setup::backdrop { background: rgb(9 16 21 / 0.55); }
+.setup-form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+.setup-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+.setup-title { margin: 0; font: 650 20px/1.2 var(--ui-display); letter-spacing: -0.005em; }
+.setup-sub { margin: 4px 0 0; max-width: 72ch; font-size: 13.5px; color: var(--ink-2); }
+.setup-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr);
+}
+.setup-small .setup-body { display: block; padding: 16px 20px 18px; }
+.setup[data-loading] .setup-body { opacity: 0.45; pointer-events: none; }
+.setup-players { padding: 14px 20px 18px; }
+/* the rules sit on paper, the way the game's setup screen keeps its rules in a panel of their own */
+.setup-rules { padding: 4px 20px 16px; background: var(--paper); border-left: 1px solid var(--line); }
+.setup-h { margin: 0 0 8px; font: 600 14.5px/1.3 var(--ui-display); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.pl-table { width: 100%; border-collapse: collapse; margin: 0 0 12px; }
+.pl-table thead th { padding: 0 6px 5px; text-align: left; font: 500 12px var(--ui); color: var(--ink-3); }
+.pl-table td, .pl-table tbody th { padding: 5px 6px; border-top: 1px solid var(--line-2); vertical-align: middle; }
+.pl-n { width: 1.6em; text-align: right; font: 650 16px/1 var(--ui-display); color: var(--ink-3); }
+.pl-agent .pl-n { color: var(--agent); }
+.pl-name { white-space: nowrap; }
+.pl-tag {
+  margin-left: 6px; padding: 0 6px; border-radius: 8px;
+  font-size: 11.5px; font-weight: 650; line-height: 16px;
+  color: var(--agent); background: var(--agent-soft);
+}
+.pl-cpu { color: var(--ink-2); }
+.pl-input, .pl-sel, .rule-v {
+  height: 30px;
+  max-width: 100%;
+  padding: 0 8px;
+  font: 14px var(--ui);
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.pl-input { width: 11em; }
+.pl-sel { width: 100%; min-width: 6.5em; }
+.pl-colour { min-width: 0; width: 4.2em; }
+.pl-input:focus-visible, .pl-sel:focus-visible, .rule-v:focus-visible { outline-offset: 0; }
+.pl-del { width: 30px; }
+.pl-x {
+  width: 28px; height: 28px; padding: 0; display: grid; place-items: center;
+  color: var(--ink-3); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+}
+.pl-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pl-x:hover { color: var(--right); background: var(--right-soft); }
+.btn-small { height: 28px; padding: 0 11px; font-size: 13px; }
+.setup-note { margin: 12px 0 0; font-size: 12.5px; color: var(--ink-3); max-width: 60ch; }
+
+.rule-group { min-width: 0; margin: 0; padding: 12px 0 8px; border: 0; border-bottom: 1px solid var(--line); }
+.rule-group:last-child { border-bottom: 0; }
+.rule-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
+.rule-row {
+  clear: both;
+  display: grid; grid-template-columns: minmax(120px, 10.5em) minmax(0, 1fr);
+  align-items: center; gap: 10px;
+  padding: 3px 0;
+}
+.rule-l { font-size: 13.5px; color: var(--ink-2); }
+.rule-v { width: 100%; }
+.rule-seed::placeholder { color: var(--ink-3); }
+.rule-row.fixed { min-height: 30px; }
+.rule-row.fixed .rule-l { color: var(--ink-3); }
+.rule-fixed { padding-left: 9px; font-size: 13px; color: var(--ink-3); }
+.rule-note {
+  clear: both; margin: 0 0 6px; padding: 6px 9px;
+  font-size: 12.5px; color: var(--amber); background: var(--amber-soft); border-radius: 5px;
+}
+.setup-foot {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 20px; border-top: 1px solid var(--line);
+}
+.setup-msg { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13px; color: var(--ink-2); }
+.setup-msg[data-kind="err"] { color: var(--right); font-weight: 600; }
+.btn-go { background: var(--good); color: var(--panel); }
+.btn-go:hover:not(:disabled) { background: color-mix(in srgb, var(--good) 82%, var(--ink)); }
+.btn-link { background: transparent; color: var(--ink-2); padding: 0 6px; }
+.btn-link:hover:not(:disabled) { background: transparent; color: var(--ink); text-decoration: underline; }
+
+@media (max-width: 760px) {
+  .setup, .setup-small { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .setup-form { max-height: calc(100dvh - 18px); }
+  .setup-body { display: block; }
+  .setup-rules { border-left: 0; border-top: 1px solid var(--line); }
+  .setup-head, .setup-players, .setup-rules, .setup-foot { padding-left: 14px; padding-right: 14px; }
+  .setup-foot { flex-wrap: wrap; }
+  .setup-msg { flex-basis: 100%; }
+  .setup-foot .btn-link { margin-right: auto; }
+  /* the player rows fold in two: the name on top, nation, colour and handicap below */
+  .pl-table thead { display: none; }
+  .pl-table tr {
+    display: grid; grid-template-columns: 1.6em minmax(0, 1.15fr) minmax(3.6em, 0.5fr) minmax(0, 1.25fr) 30px;
+    grid-template-areas: "n name name name del" "n nation colour hc del";
+    gap: 4px 6px; padding: 6px 0; border-top: 1px solid var(--line-2);
+  }
+  .pl-table td, .pl-table tbody th { padding: 0; border: 0; }
+  .pl-table tbody th { grid-area: n; align-self: start; padding-top: 6px; }
+  .pl-table td:nth-child(2) { grid-area: name; }
+  .pl-table td:nth-child(3) { grid-area: nation; }
+  .pl-table td:nth-child(4) { grid-area: colour; }
+  .pl-table td:nth-child(5) { grid-area: hc; }
+  .pl-table td:nth-child(6) { grid-area: del; }
+  .pl-cpu { line-height: 30px; }
+  .pl-colour { width: 100%; }
+  .rule-row { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+}

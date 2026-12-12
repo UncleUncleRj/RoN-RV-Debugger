@@ -1,0 +1,83 @@
+/* The feeds: the game's output (the panel's second tab) and the agent's actions on the right. */
+.output { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; }
+.feed { display: flex; flex-direction: column; min-height: 0; }
+.feed-head {
+  margin: 0; padding: 8px 14px 6px 16px;
+  font: 700 15px/1.3 var(--ui);
+  display: flex; align-items: baseline; gap: 8px;
+}
+.popcount { margin-left: auto; font: 700 12.5px var(--ui); color: var(--honey); background: var(--honey-soft);
+  padding: 1px 8px; border-radius: 9px; }
+summary.feed-head { cursor: pointer; list-style: none; }
+summary.feed-head::-webkit-details-marker { display: none; }
+summary.feed-head::before {
+  content: ""; width: 6px; height: 6px; flex: none; align-self: center;
+  border-right: 1.8px solid var(--vellum-2); border-bottom: 1.8px solid var(--vellum-2);
+  transform: translateY(-2px) rotate(45deg); transition: transform 0.15s;
+}
+.empty { margin: 2px 16px 12px; color: var(--vellum-3); font-size: 14px; }
+.acts, .logs {
+  list-style: none; margin: 0; padding: 0 0 8px;
+  overflow-y: auto; min-height: 0; flex: 1 1 auto;
+  overscroll-behavior: contain; scrollbar-width: thin;
+}
+.acts:empty, .logs:empty { display: none; }
+
+/* the time gutter: the game clock of each entry, a column down the left */
+.act, .log, .popup {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 6px 14px 6px 0;
+  border-top: 1px solid var(--rule-2);
+}
+.when { text-align: right; font-size: 13px; color: var(--vellum-3); padding-top: 1px; }
+.act-body { display: grid; gap: 2px; min-width: 0; }
+.act-line { overflow-wrap: anywhere; }
+.op { font-weight: 700; color: var(--verdigris); }
+.op.right { color: var(--madder); }
+.act[data-op="screenshot"] .op, .act[data-op="console"] .op { color: var(--vellum); }
+.args { color: var(--vellum-2); }
+.act-res { display: grid; gap: 2px; }
+.res { font-size: 13.5px; overflow-wrap: anywhere; }
+.res-err { color: var(--madder); font-weight: 700; }
+.res-warn { color: var(--honey); font-weight: 700; }
+.res-path { font: 12px var(--mono); color: var(--vellum-2); }
+.res-note { color: var(--vellum-2); }
+.act.err { background: linear-gradient(90deg, var(--madder-soft), transparent 70%); }
+.act.warn:not(.err) { background: linear-gradient(90deg, var(--honey-soft), transparent 70%); }
+.act-meta { display: grid; justify-items: end; align-content: start; gap: 1px; }
+.src { font: 700 12px/1.5 var(--ui); padding: 0 6px; border-radius: 4px; border: 1px solid var(--rule); color: var(--vellum-2); }
+.src-mcp { color: var(--verdigris); border-color: rgb(111 179 165 / 0.6); }
+.ms { font-size: 12.5px; color: var(--vellum-3); }
+.act:first-child { animation: arrive 0.6s ease-out; }
+@keyframes arrive { from { background-color: var(--verdigris-soft); } to { background-color: transparent; } }
+
+/* the conversation: the person's messages in ink, button messages in honey, the agent's replies in the accent */
+.act.said { box-shadow: inset 3px 0 0 var(--vellum-3); background: rgb(236 227 210 / 0.04); }
+.act.said .op { color: var(--vellum); }
+.act.said.from-agent { box-shadow: inset 3px 0 0 var(--verdigris); background: var(--verdigris-soft); }
+.act.said.from-agent .op { color: var(--verdigris); }
+.act.said.button-msg { box-shadow: inset 3px 0 0 var(--honey); background: var(--honey-soft); }
+.act.said.button-msg .op { color: var(--honey); }
+.said-text { font-size: 15px; line-height: 1.4; color: var(--vellum); overflow-wrap: anywhere; white-space: pre-wrap; }
+.said-state { font-size: 12.5px; color: var(--vellum-3); white-space: nowrap; }
+.said-state[data-state="read"] { color: var(--honey); font-weight: 700; }
+.said-state[data-state="answered"] { color: var(--verdigris); font-weight: 700; }
+.said-id { font-weight: 400; color: var(--vellum-3); }
+
+.log { grid-template-columns: 46px auto minmax(0, 1fr); padding-top: 3px; padding-bottom: 3px; }
+.log .tag { font-size: 12.5px; color: var(--vellum-3); min-width: 54px; padding-top: 1px; }
+.log[data-src="H"] .tag, .log[data-src="C"] .tag { color: var(--verdigris); }
+.log[data-src="P"] .tag { color: var(--honey); font-weight: 700; }
+.log .text { font: 12.5px/1.5 var(--mono); color: var(--vellum); overflow-wrap: anywhere; white-space: pre-wrap; }
+.popup {
+  grid-template-columns: 46px minmax(0, 1fr);
+  background: var(--honey-soft);
+  border-top-color: rgb(227 179 90 / 0.5);
+  box-shadow: inset 3px 0 0 var(--honey);
+}
+.pop-body { min-width: 0; }
+.pop-cap { display: block; color: var(--honey); font-weight: 700; overflow-wrap: anywhere; }
+.pop-text { margin: 2px 0 0; font-size: 14px; color: var(--vellum); overflow-wrap: anywhere; }
+.pop-ans { margin: 3px 0 0; font-size: 13.5px; color: var(--vellum-2); font-weight: 700; }

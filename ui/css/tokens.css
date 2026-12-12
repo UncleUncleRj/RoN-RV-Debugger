@@ -1,0 +1,62 @@
+/* The window's design tokens on :root: palette, Library and mark colours, the terminal's colours, fonts. */
+:root {
+  --walnut: #2a241e;          /* the desk: page background */
+  --leather: #342d26;         /* raised chrome: pane heads, menus, dialogs, buttons */
+  --leather-2: #3e362e;       /* hover */
+  --well: #16120e;            /* under glass: the picture's well and the terminal */
+  --vellum: #ece3d2;          /* ink */
+  --vellum-2: #c3b7a1;        /* secondary ink */
+  --vellum-3: #a39883;        /* tertiary ink, still 4.5:1 on walnut and leather */
+  --vellum-4: #7a705f;        /* disabled */
+  --rule: #4a4036;            /* lines */
+  --rule-2: #3a322a;          /* faint lines */
+  --rule-hi: #61564a;         /* lines that take a hover */
+  --verdigris: #6fb3a5;       /* the accent */
+  --verdigris-hi: #8cc8bb;
+  --verdigris-soft: rgb(111 179 165 / 0.15);
+  --on-accent: #10211d;       /* ink on a verdigris fill */
+  --honey: #e3b35a;
+  --honey-soft: rgb(227 179 90 / 0.15);
+  --madder: #e27571;
+  --madder-soft: rgb(226 117 113 / 0.15);
+  /* the game's Library lines */
+  --lib-military: #dc6f69;
+  --lib-civic: #72a2db;
+  --lib-commerce: #86b97c;
+  --lib-science: #e2c45b;
+  /* marks drawn on the picture: bright, with a white halo, over any terrain */
+  --fx-agent: #5fd6c1;
+  --fx-right: #ff6f66;
+  --halo: #ffffff;
+  --glass: rgb(16 13 10 / 0.8);
+  --glass-line: rgb(236 227 210 / 0.22);
+  /* the terminal (agent.js reads these for xterm's theme) */
+  --term-bg: #16120e;
+  --term-fg: #e6dccb;
+  --term-cursor: #6fb3a5;
+  --term-selection: rgb(111 179 165 / 0.32);
+  --term-black: #2a241e;
+  --term-red: #e27571;
+  --term-green: #93c084;
+  --term-yellow: #e3b35a;
+  --term-blue: #7fa7d9;
+  --term-magenta: #c895c2;
+  --term-cyan: #6fb3a5;
+  --term-white: #d9cfbd;
+  --term-bright-black: #74695a;
+  --term-bright-red: #f0958f;
+  --term-bright-green: #addb9e;
+  --term-bright-yellow: #f2cb7e;
+  --term-bright-blue: #a3c1e8;
+  --term-bright-magenta: #dcb3d7;
+  --term-bright-cyan: #94d0c3;
+  --term-bright-white: #f7f0e3;
+
+  --ui: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --display: "Alegreya", Georgia, serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+  --ar: 1280 / 720;
+  --side-w: 420px;
+  color-scheme: dark;
+}

@@ -83,7 +83,7 @@ with the toggle off and runs with it on (fail closed). `tests/test_modes.py` hol
   switch (on = verdigris, knob right). On in an online game it shows honey; the first click toward on in an online
   game arms it (honey outline) and says why; a second click within 4 s turns it on.
 - **What the pair means** (`rules.CAPTIONS`, shown in the switches' tooltips, the message after a change and the
-  New battle window; `tests/test_ui_captions.py` keeps `ui/js/view.js` in step):
+  New battle window; `tests/test_ui_captions.py` keeps `ui/js/viewer-app/switches.js` in step):
 
 | | Matrix Vision off | on |
 |---|---|---|
@@ -93,7 +93,7 @@ with the toggle off and runs with it on (fail closed). `tests/test_modes.py` hol
 
 - **New battle window, Agent group:** Play (Wire | Hybrid | LMH, Hybrid preselected) and Matrix Vision
   (On | Off, On preselected), with the caption below.
-- **rondbg's browser viewer** has the three-way Play only (`viewer/view.js`).
+- **rondbg's browser viewer** has the three-way Play only (`viewer/controls.js`).
 - Routes and values are unchanged: `/api/playmode {mode}` takes `wire`, `hybrid`, `lmh`; `/api/knowledge {sight}`
   takes `insight`, `engine`.
 
@@ -219,4 +219,5 @@ Engine: `rules.py` (switch names, `MODE_TABLE`, `by_hand`, `CAPTIONS`, `COMBINAT
 `diplomacy.py`, `campaign.py`, `events.py`, and `hooks/diplomacy.js` and `hooks/campaign.js`. Tests:
 `test_modes.py`, `test_press.py`, `test_ui_captions.py`, `test_wire_units.py`, `test_diplomacy.py`,
 `test_campaign.py`.
-App: `ui/index.html`, `ui/styles.css`, `ui/js/view.js`, `ui/js/guide.js`; checks in `tests/ui/`.
+App: `ui/index.html`, `ui/css/header.css` (the switches' rules; `ui/styles.css` imports it), `ui/js/view.js`
+with `ui/js/viewer-app/` and the viewer core `ui/js/viewer-core/`, `ui/js/guide.js`; checks in `tests/ui/`.

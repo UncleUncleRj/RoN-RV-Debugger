@@ -1,12 +1,14 @@
 """The loopback viewer: the live picture, the agent's actions and the game's output in a browser tab.
 
-Served by the daemon on 127.0.0.1 only (user decision 2026-11-29: this PC only). Guarded against other
-web pages in the same browser: the Host header must name this server (DNS rebinding), an Origin must be
-this server's and cross-site fetches are refused (no token: the user's choice, 2026-11-30; the address stays
-`rondbg view` puts in the URL. The page, now the RoN-RV-Debugger window's, acts only through the POST routes: a screenshot, a message for the
-agent (Talk to Agent), the End game / Restart game / Start a New Game buttons (a battle from the setup window, or a
-Conquer the World campaign) and the play controls on the picture (pause and speed, solo matches only).
-notes/headless-play.md section 4.
+Served by the daemon on 127.0.0.1 only: the viewer is for this PC. Guarded against other web pages in the
+same browser: the Host header must name this server (DNS rebinding), an Origin must be this server's and
+cross-site fetches are refused. There is no access token, so the address `rondbg view` puts in the URL is all a
+tab needs. The page acts only through the POST routes: a screenshot, a message for the agent (Talk to Agent), the
+End game / Restart game / Start a New Game buttons (a battle from the setup window, or a Conquer the World
+campaign) and the play controls on the picture (pause and speed, solo matches only).
+
+Standalone (no RVDBG_APP) it serves its own page: viewer/ (STATIC, the demo at /demo) and the viewer core it
+shares with the RoN-RV-Debugger window, ui/js/viewer-core (CORE_DIR, at /viewer-core/).
 
 App mode: the RoN-RV-Debugger host's proxy is the only client. RVDBG_HTTP_PORT names the port (0 picks a free
 one; the port file tells the host which), and every request must carry the host's secret as X-Rvdbg-Secret
@@ -15,6 +17,7 @@ one; the port file tells the host which), and every request must carry the host'
 import hmac
 import json
 import queue
+import re
 import secrets
 import struct
 import threading
@@ -29,13 +32,60 @@ import appmode  # app mode
 
 DEFAULT_PORT = 5185
 PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
-# app mode: the RoN-RV-Debugger window serves the page; the old page's addresses answer 404 with this error.
-# Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ again (2026-12-09).
-OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo')
+# view.css @imports these parts, in this order; each is served like the rest of the page
+VIEW_CSS = ('css/base.css', 'css/status-bar.css', 'css/layout.css', 'css/picture-controls.css',
+            'css/overlay.css', 'css/feeds.css', 'css/talk.css', 'css/players.css', 'css/narrow.css',
+            'css/windows.css', 'css/reduced-motion.css')
+# app mode: the RoN-RV-Debugger window serves the page; the standalone page's addresses answer 404 with this
+# error. Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ (STATIC, page_file).
+OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo',
+            '/markup.js', '/layout.js', '/status.js', '/events.js', '/players.js', '/controls.js', '/windows.js',
+            '/messages.js', '/demo.js', '/storage.js', '/demo-fakes.js', '/demo-open.js',
+            *('/' + name for name in VIEW_CSS))
 OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
           '/view.js': ('view.js', 'text/javascript; charset=utf-8'), '/view.css': ('view.css', 'text/css; charset=utf-8'),
-          '/demo': ('demo.html', 'text/html; charset=utf-8')}
+          '/demo': ('demo.html', 'text/html; charset=utf-8'),
+          # the standalone page's own modules beside view.js
+          '/markup.js': ('markup.js', 'text/javascript; charset=utf-8'),
+          '/layout.js': ('layout.js', 'text/javascript; charset=utf-8'),
+          '/status.js': ('status.js', 'text/javascript; charset=utf-8'),
+          '/events.js': ('events.js', 'text/javascript; charset=utf-8'),
+          '/players.js': ('players.js', 'text/javascript; charset=utf-8'),
+          '/controls.js': ('controls.js', 'text/javascript; charset=utf-8'),
+          '/windows.js': ('windows.js', 'text/javascript; charset=utf-8'),
+          '/messages.js': ('messages.js', 'text/javascript; charset=utf-8'),
+          '/demo.js': ('demo.js', 'text/javascript; charset=utf-8'),
+          '/storage.js': ('storage.js', 'text/javascript; charset=utf-8'),
+          '/demo-fakes.js': ('demo-fakes.js', 'text/javascript; charset=utf-8'),
+          '/demo-open.js': ('demo-open.js', 'text/javascript; charset=utf-8'),
+          **{'/' + name: (name, 'text/css; charset=utf-8') for name in VIEW_CSS}}
+# The viewer core both viewer pages load (ES modules): <repo>/ui/js/viewer-core, which the standalone page imports
+# as /viewer-core/<name>.js. Only a path: nothing here reads it in app mode, where the engine sits in the payload and
+# this path points above it.
+CORE_DIR = Path(__file__).resolve().parents[2] / 'ui' / 'js' / 'viewer-core'
+CORE_PREFIX = '/viewer-core/'
+CORE_NAME = re.compile(r'^[a-z][a-z0-9-]*\.js$')
+
+
+def old_page(path):
+    """True for an address of the standalone page (its files and the core's), which app mode answers with a 404."""
+    return path in OLD_PAGE or path.startswith(CORE_PREFIX)
+
+
+def page_file(path):
+    """(file, content type) the standalone page serves at path, or None: a STATIC path, or a core module whose
+    name is plain (no folder, no other extension) and which exists in CORE_DIR itself."""
+    if path in STATIC:
+        name, ctype = STATIC[path]
+        return PAGE_DIR / name, ctype
+    if path.startswith(CORE_PREFIX):
+        name = path[len(CORE_PREFIX):]
+        if CORE_NAME.match(name):
+            file = CORE_DIR / name
+            if file.resolve().parent == CORE_DIR.resolve() and file.is_file():
+                return file, 'text/javascript; charset=utf-8'
+    return None
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
        '/api/front', '/api/flags', '/api/aftermatch')
@@ -48,11 +98,21 @@ DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 41
 
 
 def page_version():
-    """Changes when the page's files change: an open tab reloads itself when it sees a new one."""
+    """Changes when the page's files change: an open tab reloads itself when it sees a new one.
+
+    Outside app mode it also covers the standalone page's modules (sorted by name), the core's (sorted) and
+    view.css's parts (VIEW_CSS, in import order); in app mode only the first three, so its value there stays the
+    same and nothing outside the engine's folder is read."""
+    files = [PAGE_DIR / name for name in ('index.html', 'view.js', 'view.css')]
+    if not appmode.APP:
+        files += [PAGE_DIR / name for name in sorted({name for name, _ in STATIC.values()
+                                                      if name.endswith('.js') and name != 'view.js'})]
+        files += sorted(CORE_DIR.glob('*.js'))
+        files += [PAGE_DIR / name for name in VIEW_CSS]
     parts = []
-    for name in ('index.html', 'view.js', 'view.css'):
+    for path in files:
         try:
-            st = (PAGE_DIR / name).stat()
+            st = path.stat()
             parts.append('%d.%d' % (st.st_mtime_ns, st.st_size))
         except OSError:
             parts.append('-')
@@ -67,7 +127,7 @@ WHOLE_EVENTS = ('agent', 'talk-state')      # app mode: sent as the window's con
 
 
 def guard(headers, port, secret=None):
-    """(ok, reason) for one request. headers: a dict-like with .get. No token (the user's choice, 2026-11-30):
+    """(ok, reason) for one request. headers: a dict-like with .get. There is no token:
     the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser.
 
     secret (app mode, appmode.http_secret()): the request must carry it as X-Rvdbg-Secret, and an empty one
@@ -374,17 +434,18 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, 'application/json; charset=utf-8', json.dumps(obj, default=str).encode())
 
     def do_GET(self):
-        # a page from before the token went (2026-11-30) asks for "stream.mjpg&r=N": the part after '&' is
-        # its cache-buster, so the tab still open from then keeps working
+        # a page from an older rondbg, which had an access token, asks for "stream.mjpg&r=N": the part after '&'
+        # is its cache-buster, so such a tab keeps working
         path = urlsplit(self.path).path.split('&', 1)[0]
-        if path in OLD_PAGE and appmode.APP:    # app mode: the window serves the page
+        if old_page(path) and appmode.APP:      # app mode: the window serves the page
             return self._json(404, OLD_PAGE_ERROR)
-        if path in STATIC:                      # standalone rondbg: its own page
+        found = page_file(path)
+        if found:                               # standalone rondbg: its own page
             if self._check(api=False) is None:
                 return
-            name, ctype = STATIC[path]
+            file, ctype = found
             try:
-                body = (PAGE_DIR / name).read_bytes()
+                body = file.read_bytes()
             except OSError:
                 return self._send(404, 'text/plain', b'the viewer page is missing\n')
             return self._send(200, ctype, body)

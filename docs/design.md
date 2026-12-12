@@ -244,7 +244,7 @@ goes back to the old viewer's Talk to Agent and feed.
     "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **The two switches** (owner, 2026-12-02, reworked 2026-12-09; design `docs/wire-play.md`, "The two
-  switches"; `ui/js/view.js` "the two switches").
+  switches"; `ui/js/viewer-app/switches.js`).
   - Play, `Wire | Hybrid | LMH`, the app's segmented control: how the agent acts. Play-by-Wire: only
     through the engine (orders, engine button presses, the camera, pause, the chat command); during a
     match the mouse and keys are refused. Hybrid: orders first, the mouse and keys only when no order or
@@ -253,7 +253,7 @@ goes back to the old viewer's Talk to Agent and feed.
     the engine knows; off, only what the player's side could see).
   - Both are the person's alone: `POST /api/playmode {mode}` and `POST /api/knowledge {sight}`, the
     window's routes. Each change reaches the agent as a message naming the new combination.
-  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `view.js`, checked by
+  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `viewer-app/switches.js`, checked by
     `devtools/rondbg/tests/test_ui_captions.py`), for example "Gives orders only; knows only what you can see" or
     "Plays by mouse and keys; may read the whole engine", shown in every part's tooltip, in the message
     line after a change and in New battle's Agent group. No status-row chip: it cost a row (67 px at
@@ -723,10 +723,10 @@ build.ps1            one command: capture DLL, payload, publish
   - additions to `test_battle.py` (Agent options; 1,000 Random Quick Match rolls each checked),
     `test_daemon.py` (start defaults, the multiplayer move to Matrix Vision off, the switch messages),
     `test_viewer.py` (`/api/knowledge`, `/api/quick`) and `test_gamekind.py`.
-- **UI, the switches:** `tests/ui/ui-check.mjs` checks both switches (order, tooltips, the online
-  arming of Matrix Vision), the New battle Agent group reaching `/api/battle`, and Random Quick
-  Match posting `/api/quick`; `devtools/rondbg/tests/test_ui_captions.py` checks the window's captions against
-  `rules.CAPTIONS`.
+- **UI, the switches:** `tests/ui/checks/ready.mjs` checks both switches (order, tooltips), the New battle
+  Agent group reaching `/api/battle`, and Random Quick Match posting `/api/quick`; `tests/ui/checks/online.mjs`
+  checks the online arming of Matrix Vision; `devtools/rondbg/tests/test_ui_captions.py` checks the window's
+  captions against `rules.CAPTIONS`.
 - **Host.**
   - Unit tests for finding things, writing and updating the workspace, and settings.
   - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it

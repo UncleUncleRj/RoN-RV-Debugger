@@ -9,7 +9,7 @@ In order:
   0. a warning (repeated at the end) when the agent's workspace holds lessons or tips agent\ronplay.md lacks
      (tools\pull_lessons.py --check);
   1. the capture DLL (devtools\rondbg\capture\build.ps1), unless -NoCapture, which uses the one already built;
-  2. with -Test: the engine, agent, build, host and UI tests;
+  2. with -Test: the engine, agent, build, host and UI tests, then the standalone viewer check;
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
      with -Test, tests\build\check_payload.py then checks the real payload;
   4. dotnet publish -c Release -p:PayloadZip=build\payload.zip into build\publish\;
@@ -103,6 +103,37 @@ function Invoke-UiCheck {
     }
 }
 
+# The standalone viewer check: tests\ui\viewer_backend.py (the real viewer.py over a scripted fake daemon, with a
+# control port for the check) in the background, then headless Edge over tests\ui\viewer-check.mjs, which compares
+# the page with tests\ui\viewer-golden.json.
+function Invoke-ViewerCheck {
+    $port = Get-FreePort
+    $controlPort = Get-FreePort
+    while ($controlPort -eq $port) { $controlPort = Get-FreePort }
+    $out = Join-Path $buildDir 'viewer-check'
+    $backendLog = Join-Path $logs 'viewer-backend.log'
+    $backend = Start-Process -FilePath $Python -PassThru -WindowStyle Hidden `
+        -ArgumentList @('-P', '-E', "`"$(Join-Path $root 'tests\ui\viewer_backend.py')`"", '--port', $port,
+            '--control-port', $controlPort) `
+        -RedirectStandardOutput $backendLog -RedirectStandardError (Join-Path $logs 'viewer-backend.err.log')
+    try {
+        $deadline = (Get-Date).AddSeconds(15)
+        foreach ($p in @($port, $controlPort)) {
+            while ($true) {
+                $client = [Net.Sockets.TcpClient]::new()
+                try { $client.Connect('127.0.0.1', $p); break } catch { } finally { $client.Dispose() }
+                if ($backend.HasExited) { throw "the viewer backend stopped (exit $($backend.ExitCode)); see $backendLog" }
+                if ((Get-Date) -gt $deadline) { throw "the viewer backend did not listen on port $p within 15 s" }
+                Start-Sleep -Milliseconds 200
+            }
+        }
+        Invoke-Logged 'viewer' 'node' @((Join-Path $root 'tests\ui\viewer-check.mjs'), "http://127.0.0.1:$port", $out,
+            '--control', "http://127.0.0.1:$controlPort")
+    } finally {
+        if (-not $backend.HasExited) { Stop-Process -Id $backend.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 $started = [Diagnostics.Stopwatch]::StartNew()
 Write-Output "RoN-RV-Debugger $version"
 
@@ -133,6 +164,7 @@ if ($Test) {
     Invoke-Logged 'pull-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_pull_lessons.py'))
     Invoke-Logged 'host-tests' 'dotnet' @('test', (Join-Path $root 'tests\RoNRVDebugger.Tests'), '--nologo')
     Invoke-UiCheck
+    Invoke-ViewerCheck
 }
 
 # 3. The payload, its zip and its build id.

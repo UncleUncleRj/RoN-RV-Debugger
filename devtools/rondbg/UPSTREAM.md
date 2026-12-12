@@ -4,8 +4,9 @@
 and replaced the frozen rondbg 2.5.0 that had been moved here unchanged from the RoN workspace's root
 repository the same day. rondbg is developed again, as the engine: one module, run by the app in app mode
 and by Claude Code on its own (`docs/developers.md`, "The engine and rondbg"). What rondbg 2.5.0 had that
-the engine had dropped came back: its viewer page (`viewer/`, served when standalone) and run folders in the
-RoN workspace. Its testers' zip (`package.py`) did not: the app's installer replaced it. Old rondbg's
+the engine had dropped came back: its viewer page (`viewer/`, served when standalone, on the viewer core
+`ui/js/viewer-core/` it shares with the window) and run folders in the RoN workspace. Its testers' zip
+(`package.py`) did not: the app's installer replaced it. Old rondbg's
 history before the move is in the root repository; git follows the 42 files the two shared.
 
 Everything below is the history of the copy: `engine/` in it is this folder before 2026-12-09.
@@ -97,7 +98,9 @@ devtools/rondbg/winproc.py
 Left out (6 files):
 - `package.py` and `package/README.txt`: rondbg's testers' zip. This program has its own build.
 - `viewer/index.html`, `viewer/view.js`, `viewer/view.css` and `viewer/demo.html`: rondbg's browser page.
-  The RoN-RV-Debugger window has its own page (`ui/`).
+  The RoN-RV-Debugger window has its own page (`ui/`). Standalone rondbg serves its page again (see the top of
+  this file): today `viewer/` holds the page's modules (`viewer/*.js`, the demo's `demo-fakes.js` and
+  `demo-open.js`), on the viewer core `ui/js/viewer-core/` that the window shares.
 
 `README.md`, `ronplay.md` and `ronkeys.md` were upstream's documents, kept unchanged so that ports stayed
 simple. The README describes rondbg as a tool of the RoN workspace, including the parts left out here;
@@ -107,8 +110,9 @@ since the engine went its own way it also describes this engine's own tools (Wir
 
 ## Changes from upstream
 
-- `viewer.py`: the old page's addresses (`/`, `/index.html`, `/view.js`, `/view.css`, `/demo`) answer 404
-  with `{"error": "the RoN-RV-Debugger window serves the page"}`.
+- `viewer.py`: in app mode the standalone page's addresses (`/`, `/index.html`, `/view.js`, `/view.css`, `/demo`,
+  the page's modules such as `/markup.js` and `/demo-fakes.js`, the stylesheet parts `/css/<part>.css` (`OLD_PAGE`),
+  and `/viewer-core/<name>.js`) answer 404 with `{"error": "the RoN-RV-Debugger window serves the page"}`.
 - `tests/test_viewer.py`: the tests that read the page's files are gone (`PageUrlTest`, and the page half
   of `test_page_and_refusals`, which is now `test_refusals`). `test_old_page_routes_answer_404` checks
   the 404.
