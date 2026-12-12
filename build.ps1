@@ -9,7 +9,8 @@ In order:
   0. a warning (repeated at the end) when the agent's workspace holds lessons or tips agent\ronplay.md lacks
      (tools\pull_lessons.py --check);
   1. the capture DLL (devtools\rondbg\capture\build.ps1), unless -NoCapture, which uses the one already built;
-  2. with -Test: the engine, agent, build, host and UI tests, then the standalone viewer check;
+  2. with -Test: the engine tests (tools\ptest.py: the suite in six worker processes), the agent, build, pull
+     and host tests, the UI check, then the standalone viewer check;
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
      with -Test, tests\build\check_payload.py then checks the real payload;
   4. dotnet publish -c Release -p:PayloadZip=build\payload.zip into build\publish\;
@@ -158,7 +159,7 @@ if ($NoCapture) {
 # 2. The test suites.
 if ($Test) {
     Write-Step 'tests'
-    Invoke-Logged 'engine-tests' $Python @('-P', '-E', '-m', 'unittest', 'discover', '-s', 'tests') (Join-Path $root 'devtools\rondbg')
+    Invoke-Logged 'engine-tests' $Python @('-P', '-E', (Join-Path $root 'tools\ptest.py'), $root)
     Invoke-Logged 'agent-tests' $Python @('-P', '-E', (Join-Path $root 'tests\agent\test_pack.py'))
     Invoke-Logged 'build-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_payload.py'))
     Invoke-Logged 'pull-tests' $Python @('-P', '-E', (Join-Path $root 'tests\build\test_pull_lessons.py'))

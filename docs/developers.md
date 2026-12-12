@@ -195,7 +195,7 @@ warns, at its start and its end, when lines wait. At the program's start the hos
 
 | Suite | Command | What |
 |---|---|---|
-| engine | `cd devtools\rondbg; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Matrix Vision on and off), orders, sight, the limits for Matrix Vision off, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
+| engine | `python -P -E tools\ptest.py .` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Matrix Vision on and off), orders, sight, the limits for Matrix Vision off, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
 working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (1248 tests; some run parts of `hooks/` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
@@ -204,10 +204,10 @@ working counts, merged events, income per minute and `wait seconds`, You play, a
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
 | viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the standalone viewer page in headless Edge: the demo at `/demo` (its fakes, with the CSP bypassed) and the real page at `/` from the real `viewer.py` over a scripted fake daemon, with the page's and the server's clocks frozen; each step's DOM, feeds, controls, focus, event listeners and requests must equal `tests\ui\viewer-golden.json`. After an intended change to the viewer page, run it with `--update` to rewrite the golden and commit it with the change. `--app <fake backend url>` adds the app's page (`tests\ui\fake_backend.py`) and `--compare <earlier out dir>` compares inline styles, element boxes, screenshots and the app's page with an earlier run |
 
-While you work, `python -P -E tools\ptest.py . [-p PATTERN ...] [--expect N]` runs the engine suite in six worker
-processes, in about 1.5 minutes instead of 3.5: each process pays the first symbol load (about 12 s) once, and the
-five start tests that wait out timeouts run beside the rest. `-p` narrows it to some test files. `build.ps1 -Test`
-still runs the suite serially.
+`tools\ptest.py` runs the engine suite in six worker processes, in about 1.5 minutes instead of 3.5: each process
+pays the first symbol load (about 12 s) once, and the five start tests that wait out timeouts run beside the rest.
+`-p PATTERN` narrows it to some test files and `--expect N` fails unless exactly N tests ran. The serial run is
+`cd devtools\rondbg; python -P -E -m unittest discover -s tests`.
 
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
 payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
