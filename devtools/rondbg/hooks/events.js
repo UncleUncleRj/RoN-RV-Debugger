@@ -1,7 +1,7 @@
-// ---- Events (Python: events.py; docs/research/events-sight.md (b))
+// ---- Events (rpc eventsOn / eventsDrain, evPoll from the pump; Python: events.py; docs/research/events-sight.md (b))
 // Hooks on engine functions record what happens into a ring (cfg.ring entries, Int32Array); events drains it.
 // Every hook only reads: it copies the fields it needs as the call starts (the object may be freed after) and
-// calls nothing but the named is_seen / is_now_seen functions the Sight section calls (sightAllowed), for your
+// calls nothing but the named is_seen / is_now_seen functions sight.js calls (sightAllowed), for your
 // player (cfg.me), so each entry carries what your player saw at that moment. Python passes every address.
 // Entry: kind, frame, who, id, x, y, type, a, b, seen, me (events.py FIELDS). seen: bit 0 the subject, bit 1 the
 // other object (the attacker); a hook never records an unknown answer as seen.
@@ -12,10 +12,11 @@
 // a new match, seen as the frame going backwards) only learns what is in sight, so it reports nothing.
 // Diplomacy: the respond hook (another player's proposal or answer to you) and the stance poll (your stance with
 // each player), both about your own pairs, so the player knows them too (the game tells them by chat lines).
-const EVF = 11;
+const EVF = 11;                      // Int32 fields per ring entry (the Entry list above)
 const EVK = {attacked: 1, trained: 2, finished: 3, tech: 4, died: 5, swapped: 6, city: 7, idle: 8, spotted: 9,
              cap: 10, low: 11, diplo: 12, stance: 13};
 const IDS = 32768;                    // per leader: object ids as shorts (SubObjectData +0x0A)
+// the hooks, the ring and its counters, and what the poll saw on its last pass
 const ev = {on: false, cfg: null, listeners: [], hooks: [], failed: {}, ring: null, cap: 0, head: 0, n: 0,
             dropped: 0, lastHit: null, lastSpot: null, wasSeen: null, wasIdle: null, res: null, sweep: null,
             lastPoll: -1};

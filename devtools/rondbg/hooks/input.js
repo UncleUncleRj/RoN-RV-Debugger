@@ -1,6 +1,9 @@
-// -- virtual input (notes/headless-play.md section 3) ------------------------------------------
-// In a headless run the game's cursor and key queries answer from this state only, so the user's
+// -- virtual input ------------------------------------------------------------------------------
+// In a headless run the game's cursor and key queries answer from this state only, so the person's
 // real mouse and keyboard never reach the game; actions post window messages to the game window.
+// This part: the state (vi), the steps of an 'input' job (runJob starts it, inputTick runs it from the
+// pump) and isModal. Python: vinput.py describes the steps, play.py sends them. input-hooks.js installs
+// the query replacements that answer from this state.
 const vi = {on: false, x: 0, y: 0, keys: new Uint8Array(256), job: null, steps: null, i: 0, wait: 0,
             waitUntil: 0, startPass: 0, posted: 0};
 const PAIRS = {0x10: [0xA0], 0x11: [0xA2], 0x12: [0xA4]};    // generic modifier -> left-hand key

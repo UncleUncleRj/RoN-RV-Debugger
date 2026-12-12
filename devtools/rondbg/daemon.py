@@ -620,7 +620,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
 
     @staticmethod
     def _steam_line(info, s):
-        """Steam as the start had it, and for Steam on what SteamAPI_Init returned (agent.js early; Game.status)."""
+        """Steam as the start had it, and for Steam on what SteamAPI_Init returned (rpc early; Game.status)."""
         if not info.get('steam'):
             return 'steam: off'
         signed = s.get('steamInit')
@@ -739,7 +739,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
             k, v = kv.split('=', 1)
             overrides[k.strip()] = v.strip()
         # PLAYERn_TEAM: not an autostart key (the game has none); the agent writes these teams as the match
-        # starts (battle.team_overrides, agent.js teams)
+        # starts (battle.team_overrides, hooks/battle-teams.js)
         import battle
         teams, overrides = battle.team_overrides(overrides)
         if teams and not autostart:
@@ -1093,7 +1093,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         """Close any running game and start a new Conquer the World campaign of The Entire World as `nation`
         (default Americans; Random lets the game draw one), up to the strategic map. The engine does most of
         it: the game starts with the menu loop's next game set to Conquer the World (no main menu), and the
-        nation list and the nation's introduction are answered in the game (agent.js ctwskip). Two clicks
+        nation list and the nation's introduction are answered in the game (rpc ctwskip). Two clicks
         remain, on the setup screen: The Entire World and New Campaign. Autostart cannot start a campaign
         (GameInfo::load_from_config only starts a match or the unit-balance run), and the -automation switch is
         left off: it turns a battle's end-of-game window into Quit."""
@@ -1301,7 +1301,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
                     'Faster' if action == 'faster' else 'Slower', where))}})
         return {'done': action, 'paused': bool(st.get('paused')), 'speed': st.get('speed')}
 
-    # -- events (events.py; the agent's Events section) ----------------------------------------------
+    # -- events (events.py; hooks/events.js) ---------------------------------------------------------
     events_poll_s = 0.25        # how often events --wait asks the agent for new entries
     EVENTS_ME_RETRY_S = 2.0     # while your player cannot be read (the menus), ask again at most this often
     EVENTS_ME_CHECK_S = 5.0     # once read, check it again this often (two reads; the hooks change only if it did)
@@ -2348,7 +2348,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
     # -- errors on screen (docs/debug-sessions.md "Errors on screen") ---------------------------------------------
     def _post_line(self, text):
         """The Recorder's post_line (on its worker thread): a problem's line for the game's message log, through the
-        session's LineGate (the same text once per 30 s, a line per 2 s, the rest folded), then agent.js dbgline,
+        session's LineGate (the same text once per 30 s, a line per 2 s, the rest folded), then rpc dbgline,
         which queues it for the next Game::loop. Nothing when Show errors in the game is off."""
         gate = self._line_gate
         if not self.game_lines or gate is None:
@@ -2365,8 +2365,8 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
         return self._send_line(line) if line else None
 
     def _send_line(self, line):
-        """agent.js dbgline: the one game call the multiplayer debug mode keeps (it only queues; the game thread adds
-        the line at its next Game::loop)."""
+        """rpc dbgline (hooks/errors-on-screen.js): the one game call the multiplayer debug mode keeps (it only queues;
+        the game thread adds the line at its next Game::loop)."""
         g = self.game
         rpc = getattr(g, 'rpc', None) if g is not None else None
         if rpc is None:
@@ -2536,7 +2536,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
             return ['(no timeline)']
         return lines[-n:] or ['(no lines)']
 
-    # -- a crash caught before the game dies (agent.js "crash") -----------------------------------------------------
+    # -- a crash caught before the game dies (hooks/probes.js crashCatch) -------------------------------------------
     def _on_crash_filter(self, ev, g=None):
         """Game.on_crash, on Frida's message thread: the faulting thread waits in UnhandledExceptionFilter. On a thread
         of its own (an RPC on the message thread waits forever: _you_feed_loop): the Recorder's crash incident, the
@@ -2705,7 +2705,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
 
     def installed_text(self):
         """installed.txt's text (installed.py): the plugins (loaded or not), the game's own mod list (read from
-        the running game, agent.js modlist), mod-status.txt, the Workshop items on disk, the exe, the versions and
+        the running game, rpc modlist), mod-status.txt, the Workshop items on disk, the exe, the versions and
         Steam. Reads files and game memory only; never raises (a part that cannot be read says so)."""
         import game as game_mod
         import gamefind
@@ -3058,7 +3058,7 @@ class Daemon(PlayOps, CampaignOps, BoardOps, PlayCheckOps):
 
     def _inside_fn(self, va, spec, ret=False):
         """A hook not on the first byte of a function the map names takes Frida's probe form (spec['probe']): the
-        {onEnter, onLeave} form would overwrite whatever the code keeps at [esp] there (agent.js hook). It has no
+        {onEnter, onLeave} form would overwrite whatever the code keeps at [esp] there (rpc hook). It has no
         caller and no return value, so --ret is refused."""
         if self.sym.is_func_start(va):
             return spec

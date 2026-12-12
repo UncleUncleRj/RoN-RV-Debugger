@@ -6,8 +6,9 @@
 // 5 RANDOM_TEAM, 8 NO_TEAM). Game::init_teams, called from it, then keeps 0-3, deals out 5 and leaves 8, as
 // for a match from the setup screen. On leaving, what the game made of them is logged ("teams: ...").
 // Only the first call is changed: a later match in the same process keeps its own setup.
+// rpc teams arms it (teamsArm; Python: battle.team_overrides, game.py).
 const TEAM_SLOT0 = 0x78, TEAM_SLOT_BYTES = 0x8c, TEAM_FLAGS = 0x74;
-const tm = {armed: null, done: false, game: null};
+const tm = {armed: null, done: false, game: null};    // the teams armed, whether the first call ran, its Game
 
 function teamsLine(game) {
   const out = [];

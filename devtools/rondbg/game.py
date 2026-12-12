@@ -23,6 +23,7 @@ from settings import (DEFAULT_SIZE, QUIET_RISE2, RECORD_DIR_KEY, RISE2_SECTION, 
                       autostart, diff, get_ini, ini_value, listing, new_run_dir, rondbg_owner, set_ini)
 from symbols import Symbols
 
+# The Frida script loaded into the game: the files of hooks/, joined in this order by agent_source.
 AGENT_DIR = HERE / 'hooks'
 AGENT_PARTS = ('state', 'jobs', 'headless', 'input', 'revived-play', 'input-hooks', 'capture', 'probes',
                'battle-teams', 'you-play', 'mod-list', 'quit-guard', 'rpc-exports', 'tiles', 'sight', 'events',
@@ -51,7 +52,7 @@ MODS_EVERY_S = 10     # how often the loaded DLLs are listed again (the plugin l
 RECORD_CLOSE_WAIT_S = 8   # stop: the recording's close (a 5 s job) waited for at most this, answered or not
 DETACH_WAIT_S = 5         # stop of an attached game: unloading the script waited for at most this
 PLAYERS = ('agent', 'you')       # who plays a started game (docs/you-play.md)
-# You play: what agent.js hooks in the person's game (docs/you-play.md; docs/archive/plans/2026-12-07-you-play.md Tasks 3-4)
+# You play: what hooks/you-play.js hooks in the person's game (docs/you-play.md)
 YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0x1000000 (Record games), before the
                                  # recording check; LoadGame::load_game's own test runs inside the same window
 YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
@@ -65,7 +66,7 @@ YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and 
                                  # on record_game at every match end (0x00585A64, 0x00585B4C)
 YOU_PROFILE_SAVE = 0x005D1340    # PlayerProfile::save(void), rise_z.map ?save@PlayerProfile@@QAEHXZ: writes prefs
                                  # (+0x34); 31 callers (setup screens, saves, options), any of which may run while the
-                                 # forced bit is set: agent.js takes the bit out for the save and puts it back after
+                                 # forced bit is set: hooks/you-play.js takes it out for the save, puts it back after
 YOU_GAP_MS = 250                 # a gap between two drawn frames longer than this, while active in a match
 YOU_WAIT_FLAG = 0x00EA5148       # CommandManager::message_set (+0x151E8 of command_manager, 0x00E8FF60): 1 while a
                                  # multiplayer turn waits for another player's commands and the game shows "Waiting on
@@ -75,7 +76,7 @@ _SPAWNED = set()       # every game pid this engine started (pruned to the runni
 
 
 def crash_reply(id_):
-    """The reply that releases a crash-filter's waiting thread: its own message type per id (agent.js crashCatch
+    """The reply that releases a crash-filter's waiting thread: its own message type per id (hooks/probes.js crashCatch
     waits on recv('crash-dumped-' + id)), so two threads crashing at once never take each other's reply."""
     return {'type': 'crash-dumped-%s' % id_, 'id': id_}
 
@@ -114,13 +115,13 @@ def cap_dll():
 
 def auto_play():
     """RVDBG_AUTO_PLAY: '0' leaves RON Revived's PLAY button to the agent (it presses Enter itself); unset or
-    anything else lets the engine press it at each match start of a headless run (agent.js)."""
+    anything else lets the engine press it at each match start of a headless run (hooks/revived-play.js)."""
     return os.environ.get('RVDBG_AUTO_PLAY', '1').strip() != '0'
 
 
 def revived_winmm():
     """True when the older RON Revived build (winmm.dll and ron_camera.ini in the game folder) is there: its PLAY
-    wait runs in that winmm.dll, so agent.js answers it there too (cfg revivedWinmm)."""
+    wait runs in that winmm.dll, so hooks/revived-play.js answers it there too (cfg revivedWinmm)."""
     return gamefind.revived_winmm(GAME) is not None
 
 
@@ -216,13 +217,14 @@ class Game:
         return cfg
 
     def you_cfg(self):
-        """What agent.js's You play sections hook (docs/you-play.md): the forced recording (recordForce: the person
-        wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put back
-        at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
+        """What the You play hooks cover (hooks/you-play.js; docs/you-play.md): the forced recording (recordForce: the
+        person wants Recording; the profile's Record games bit is set in memory only, around Game::run's test, and put
+        back at the first Game::loop; PlayerProfile::save never writes it), the command, error-report and message-box
         hooks, focus, draw gaps, pause, speed, the match and a multiplayer turn waiting for another player
         (waitFlag). Every start has them (docs/debug-sessions.md): player
-        says who plays; headless: the message boxes' one replacement (agent.js boxHooks) is already on, answering
-        every box; in a visible game youInstall puts it on: boxes during a match answered, at the menus shown."""
+        says who plays; headless: the message boxes' one replacement (hooks/headless.js boxHooks) is already on,
+        answering every box; in a visible game youInstall puts it on: boxes during a match answered, at the menus
+        shown."""
         from events import OBJECTS_REF
         return {'player': getattr(self, 'player', 'agent'),
                 'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
@@ -299,9 +301,9 @@ class Game:
                     pass
             return
         if ev.get('type') == 'crash-filter':
-            # agent.js "crash": the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This is the
-            # message worker, which every later message waits for: on_crash hands the dump to a thread of its own and
-            # returns. Nobody to dump it: the game goes on at once.
+            # hooks/probes.js crashCatch: the faulting thread waits in UnhandledExceptionFilter for crash-dumped. This
+            # is the message worker, which every later message waits for: on_crash hands the dump to a thread of its own
+            # and returns. Nobody to dump it: the game goes on at once.
             self._write_event(ev)
             cb = getattr(self, 'on_crash', None)
             try:
@@ -312,7 +314,7 @@ class Game:
                 self.post(crash_reply(ev.get('id')))
             return
         if ev.get('type') == 'you':
-            # You play (agent.js "You play"): the Recorder's (on_you), and events.jsonl; never the agent's ring
+            # You play (hooks/you-play.js): the Recorder's (on_you), and events.jsonl; never the agent's ring
             self._tell_you(ev)
             self._write_event(ev)
             return
@@ -483,8 +485,8 @@ class Game:
               activation='pointer', size=DEFAULT_SIZE, next_game=None, teams=None, player='agent', recording=True):
         """player 'you' (docs/you-play.md): the person plays in the game's own window, with their own rise2.ini display
         and sound settings and their own mouse and keyboard; the game's logs are on (rise.ini AllowLogs), and with
-        recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; agent.js forces
-        the profile's Record games option in memory only).
+        recording the game records into the run's recording\\ folder (rise.ini RecordGameDirectory; hooks/you-play.js
+        forces the profile's Record games option in memory only).
         Every start is a debug session (docs/debug-sessions.md): whoever plays, the logs are on and recording applies
         (the agent's games too); rise.ini gets back only the start's two keys, as for You."""
         if player not in PLAYERS:
@@ -494,8 +496,8 @@ class Game:
         you = player == 'you'
         logs = True                         # every start (the logs argument stays for old callers)
         self._early_hooks = early_hooks or []
-        self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (agent.js teams)
-        self._next_game = next_game          # a game type for the menu loop to start at once (agent.js nextGame)
+        self._teams = dict(teams or {})     # {slot: team byte}: written as the match starts (hooks/battle-teams.js)
+        self._next_game = next_game          # a game type for the menu loop to start at once (rpc early's nextGame)
         self.size_wh = parse_size(size)
         if activation not in ('pointer', 'patch'):
             raise ValueError('activation must be pointer or patch')
@@ -642,7 +644,7 @@ class Game:
             if outcome == 'ok' and self.headless['on'] and self.headless['draw']:
                 self.info['drawing'] = self._check_drawing()
             self.info['headless'] = self.headless
-            # what SteamAPI_Init returned (agent.js early): None with Steam kept out, or while it has not run yet
+            # what SteamAPI_Init returned (rpc early): None with Steam kept out, or while it has not run yet
             # (status() fills it in once known)
             self.info['steam_signed_in'] = None
             if steam and outcome == 'ok':

@@ -1,5 +1,5 @@
 """Errors on screen (docs/debug-sessions.md): the lines for the game's message log, throttled and folded
-(youplay.LineGate), cut to one short line, and the daemon's _post_line that hands them to agent.js's dbgline."""
+(youplay.LineGate), cut to one short line, and the daemon's _post_line that hands them to rpc dbgline."""
 import json
 import shutil
 import subprocess
@@ -137,8 +137,8 @@ class DaemonLineTest(unittest.TestCase):
 
 
 class AgentSourceTest(unittest.TestCase):
-    """agent.js's dbgline: the rpc only queues; the game thread adds the line at Game::loop's onEnter. And the
-    stack of a severe report, taken in the Error::report hook before its box."""
+    """rpc dbgline (hooks/errors-on-screen.js): it only queues; the game thread adds the line at Game::loop's onEnter.
+    And the stack of a severe report, taken in the Error::report hook before its box."""
 
     def setUp(self):
         self.src = AGENT_SRC

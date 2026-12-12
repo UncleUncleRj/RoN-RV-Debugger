@@ -1,6 +1,6 @@
 """Events, pushed (docs/wire-play.md, "Information" -> "Events, pushed"; docs/research/events-sight.md (b)).
 
-The agent (agent.js, the Events section) hooks the engine functions below and records what happens into a ring of
+The agent (hooks/events.js) hooks the engine functions below and records what happens into a ring of
 512 entries; three more kinds come from a poll it runs on the game thread once a second of game time. `events
 [--wait S]` drains the ring and shows one line per event: frame, kind, ids, tile.
 
@@ -89,7 +89,7 @@ DIP_OFF, DIP_BYTES = 0x692C, 0x5C     # LeaderData::dip, Diplomacy[8]: +0 agree,
 DIP_TREATY, DIP_OFFERS, DIP_ATTACKS = 0x8, 0xC, 0x3C
 STANCES = ('war', 'peace', 'alliance')
 TREATIES = {1: 'peace', 2: 'alliance'}
-# the diplo entry's outcome (agent.js, the respond hook): the line's words
+# the diplo entry's outcome (hooks/events.js, the respond hook): the line's words
 DIPLO_OUTCOMES = {1: 'proposes', 2: 'accepts your offer', 3: 'gives you', 4: 'rejects your offer',
                   5: 'rejects the terms on the table', 6: 'withdraws its offer',
                   7: 'could not agree (too few resources)'}

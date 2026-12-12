@@ -10,11 +10,15 @@
 // The wait runs in RON Revived.dll (a loader plugin) or, in RON Revived's older build, in winmm.dll in the
 // game's own folder (a proxy of the system's winmm.dll with the same wait loop; cfg.revivedWinmm when its
 // ron_camera.ini sits beside it). The system's own winmm.dll, in another folder, never counts.
+// rpc install sets it up (playSetup), Game::loop arms it again (playRearm), and the key queries reach playKey
+// through input-hooks.js (headless runs) or youKeyHook (the person's own game, from rpc early). Python: game.py
+// (cfg.autoPlay, cfg.revivedWinmm).
 const VK_RETURN = 0x0D;
 const VK_SPACE = 0x20;
 const PLAY_MODULE = 'ron revived.dll';
 const PLAY_WINMM = 'winmm.dll';
 const PLAY_HOLD_MS = 3000;          // a hold RON Revived never asks about again is dropped
+// the press: wanted, armed for the next wait, Enter held now and its timer, presses made, the older build's folder
 const pb = {auto: false, armed: true, held: false, timer: null, presses: 0, winmmDir: null};
 
 function dirOf(path) {              // a file's folder, lower case, with backslashes and a trailing one

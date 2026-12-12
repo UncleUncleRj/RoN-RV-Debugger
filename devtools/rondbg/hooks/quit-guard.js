@@ -1,9 +1,10 @@
 // ---- The quit guard (Python: common.AGENT_SYMBOLS cancel_ticket; docs/debug-sessions.md "The quit crash") -------
 // On the way out Main::main cancels the Steam sign-in ticket: SteamAuthentication::CancelSteamAuthTicket asks
-// SteamInternal_ContextInit for Steam's context and calls the user interface at its +4. When SteamAPI_Init failed
-// (Steam not signed in, or kept out) that interface is null, and the stock game dies reading address 0 after every
-// quit (app run 2026-12-10-004: the match ended, automation quit, then the access violation). The replacement asks
-// for the same context and runs the original only when the interface is there; else nothing needs cancelling.
+// SteamInternal_ContextInit for Steam's context and calls Steam's user interface at its +4. When SteamAPI_Init
+// failed (Steam not signed in, or kept out) that interface is null, and the stock game dies reading address 0 on
+// every quit, automation's quit after a match included. The replacement asks for the same context and runs the
+// original only when the interface is there; else nothing needs cancelling. rpc install puts it on
+// (quitGuard(v.cancel_ticket)); rpc status reports qg.
 const qg = {on: false, skipped: 0};
 // push <context static>; mov esi, ecx; call [<SteamInternal_ContextInit import>]; add esp, 4; mov ecx, [eax+4]
 const QUIT_GUARD_BYTES = [0x56, 0x68, -1, -1, -1, -1, 0x8B, 0xF1, 0xFF, 0x15, -1, -1, -1, -1, 0x83, 0xC4, 0x04,

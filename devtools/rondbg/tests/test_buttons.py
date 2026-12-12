@@ -264,7 +264,7 @@ class OptionsOpTest(Case):
         self.assertEqual(to_request(ns)[:2], ('options', {'ids': '2001', 'page': 'build'}))
 
 
-# -- the agent's options job under node (agent.js, section Orders) ---------------------------------------------------
+# -- the agent's options job under node (hooks/orders.js and buttons.js, the Orders block) ---------------------------
 
 BLOCK_BEGIN = '// ---- Orders'
 BLOCK_END = '// ---- end of Orders'

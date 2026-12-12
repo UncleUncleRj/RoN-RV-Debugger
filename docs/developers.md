@@ -9,7 +9,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
 | `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`) |
-| `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida, `agent.js`, the capture DLL's source in `capture/`) |
+| `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida with its script in `hooks/`, the capture DLL's source in `capture/`) |
 | `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
 | `tools/payload.py` | assembles the payload that the exe carries |
@@ -185,7 +185,7 @@ warns, at its start and its end, when lines wait. At the program's start the hos
 | Suite | Command | What |
 |---|---|---|
 | engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Matrix Vision on and off), orders, sight, the limits for Matrix Vision off, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
-working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `agent.js` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
+working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `hooks/` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
@@ -245,20 +245,20 @@ debug-output writers, the script-function classes). The same facts are on the En
 A request from the agent goes: `Daemon.handle` -> `mode_of(op, args)` (`rules.MODE_TABLE`, only during a
 match) -> refused with `rules.refusal`, or the op runs with the mode in `self._tl.mode`. Then:
 
-| Piece | Python | In the game (`agent.js`) |
+| Piece | Python | In the game (`hooks/`) |
 |---|---|---|
-| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`, the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (Deferred calls) |
+| The switches (Play: `wire`, `hybrid`, `lmh`; Matrix Vision: `insight` off, `engine` on) | `rules.py` (`PLAY_MODES`, `SIGHT_MODES`, `MODE_TABLE`, `refusal`, `by_hand`, `COMBINATIONS`, `CAPTIONS`), `daemon.py` (`mode_of`, `set_play_mode`, `set_sight`, `_tell_modes`, the `why` kept for Agent actions), `viewer.py` (`/api/playmode {mode}`, `/api/knowledge {sight}`); the window's copy of `CAPTIONS` in `ui/js/view.js` ("the two switches", checked by `test_ui_captions`) | the engine press behind `modal --press` (`deferred-calls.js`) |
 | The RoN: Revived switch | `revived.py` (`state`, `set_on`, `edit_order`, `goodbye_lines`, `GOODBYE`), `daemon.py` (`revived_status`, `set_revived`, `_say_goodbye`, `_chat_command`), `viewer.py` (status `revived`, `/api/revived`); `docs/revived-switch.md` | the `chat` job (the goodbye in a match) |
-| Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, section `// ---- Orders` |
-| Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, section `// ---- Sight` |
+| Orders | `orders.py` (`VERBS`, `SPECS`, `plan`, the reply lines, `GameWorld`), `PlayOps.op_order` and `op_army` in `play.py` | the `order` job, `orders.js` |
+| Sight | `sight.py` (`check`, `sees`, `mark`), the `_filtered()` reads in `play.py`, `tiles.insight_view` | the `sees` job, `sight.js` |
 | Matrix Vision off limits | `sightlimits.py` (checks), `sightlimits_data.py` (tables), `make_sightlimits_data.py` (generator) | the hooks' `owner` record and the debug-output `caller` |
-| Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | section `// ---- Events`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
-| Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | section `// ---- Game text`, rpc `gametextOn`, the `chat` job |
-| Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
-| `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `PlayOps.op_sites` / `op_cities` | the `sites` job (`sitesQuery`, in the tile query section; `first_only` for cities) |
+| Events | `events.py` (config, filter, lines), `Daemon._events_sync` and `op_events` | `events.js`, `evPoll()` in `pump()`, rpc `eventsOn` / `eventsDrain` |
+| Game text (notices, chat) | `gametext.py` (`Notices`, `notice_lines`, `chat_text`, `SYMBOLS`), `Daemon._gametext_sync`, `_on_gametext`, `op_notices`, `op_chat`; the `chat` inbox kind in `talk.py` | `game-text.js`, rpc `gametextOn`, the `chat` job |
+| Buttons (`options`, `can`, `order use`) | `buttons.py` (names, matching, lines), `PlayOps.op_options` / `op_can` / `_plan_use`, `orders.plan_use` and `USE_SPECS`; design `docs/buttons.md`, engine facts `docs/research/buttons.md` | the `options` job (`buttons.js` `optionsQuery`: the local selection slot and the Options list saved, `SelectGroup::make_options`, both written back and compared), the order job's `leader` path (Market) |
+| `sites`, `cities` | `tiles.py` (`site_candidates`, `rank_sites`, `mask_box`), `cityplan.py`, `PlayOps.op_sites` / `op_cities` | the `sites` job (`sitesQuery`, in `tiles.js`; `first_only` for cities) |
 | Tech lines and names by age | `techlines.py` (`parse`, `cached`, `Techs.label` / `next_text` / `bases`: `Data\techrules.xml` and `alternatenames.xml`, the plugins' folders first), `PlayOps.tech_label`, `tech_next`, `_tech_by_shown`, `_TypeNames.tech_label` in `daemon.py` | the `researched` check (`LeaderData::has_tech`) in `orderCheck` and `queueCheck` |
-| The game's data (`info`) | `gamedata.py` (`Data`, `describe`, `wonder_lines`, `Damage`, `cached`: `Data\unitrules.xml`, `buildingrules.xml`, `techrules.xml`, `help.xml`, `rules.xml`, the plugins' folders first), `helpnumbers.py` (which rules.xml constant fills each `$NUMBERn` of a help text, generated by root `decomp\ron-ee-6674863f\scripts\help_numbers.py` from `BuildTypeOut::set_parse_data`; `--check` compares), `PlayOps.op_info` / `_damage_table` (the damage table at `0x00C06AFC`, read once per run) / `_prices` (your price now: agent.js `costsQuery`, `TypeData::get_cost` as `orderCostStock` asks it) | none (a memory read; in a match one `costs` job) |
-| Idle, working, groups, income, wait | `PlayOps._idle_citizens` (`units.idle_flags`: on the map, no order), `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (Orders section) |
+| The game's data (`info`) | `gamedata.py` (`Data`, `describe`, `wonder_lines`, `Damage`, `cached`: `Data\unitrules.xml`, `buildingrules.xml`, `techrules.xml`, `help.xml`, `rules.xml`, the plugins' folders first), `helpnumbers.py` (which rules.xml constant fills each `$NUMBERn` of a help text, generated by root `decomp\ron-ee-6674863f\scripts\help_numbers.py` from `BuildTypeOut::set_parse_data`; `--check` compares), `PlayOps.op_info` / `_damage_table` (the damage table at `0x00C06AFC`, read once per run) / `_prices` (your price now: `orders.js` `costsQuery`, `TypeData::get_cost` as `orderCostStock` asks it) | none (a memory read; in a match one `costs` job) |
+| Idle, working, groups, income, wait | `PlayOps._idle_citizens` (`units.idle_flags`: on the map, no order), `_add_working`, `op_group` / `_expand_ids`, `income_per_minute`, `Daemon._wait_seconds` | the `working` and `income` jobs (`orders.js`) |
 | Starts | `battle.py` (`agent_options`, `quick_match`), `daemon.op_quick_match`, `gamekind.py` (the roll in the status row) | none |
 
 Rules that hold across them:
@@ -296,7 +296,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
   `rise.ini` (`AllowLogs=1`, `RecordGameDirectory` = the run's `recording\`, in the system code page:
   `game.ini_path`), runs the game visible, in front and not muted, without `-automation`, and asks
-  `agent.js` for the You hooks (`cfg.you`). Afterwards `Backup` puts back only those two `rise.ini` keys
+  the Frida script for the You hooks (`cfg.you`, `hooks/you-play.js`). Afterwards `Backup` puts back only those two `rise.ini` keys
   (`save(keys=...)`, kept in the restore marker, so the crash path does the same) and leaves `rise2.ini`
   alone unless the start wrote it.
 - **The gate.** While a You game runs, `Daemon.handle` refuses the agent everything outside
@@ -305,7 +305,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
   (`you_refusal(op, args)` refuses `press`). Trusted sources: `_source` `viewer` and `host`, and `hook`
   for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
   mark key sends `viewer` with `via: "key"`.
-- **The hooks** (`agent.js`, You section): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
+- **The hooks** (`hooks/you-play.js`): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
   in memory at `Game::run`'s test `0x0058473A` by a probe-form hook, see Hooks inside a
   function, put back at the first `Game::loop`, and taken out around
   every `PlayerProfile::save`, `0x005D1340`, while forced), every command of the console seat
@@ -363,7 +363,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 `docs/archive/plans/2026-12-08-debug-sessions.md`.
 
 - **Every start** passes `steam` (default `True`; `--no-steam` in the CLI, `steam` on the MCP start tools,
-  `body.steam` from the window) and `recording`; the online start forces Steam. `agent.js early` watches
+  `body.steam` from the window) and `recording`; the online start forces Steam. `early` in `hooks/rpc-exports.js` watches
   `SteamAPI_Init`'s return (`steamInit` in `status`), and `run.json` gets `steam_signed_in`. The You hooks
   install for every player (`cfg.you`), and `_you_begin` starts a `youplay.Recorder(player='agent'|'you')`
   after every start. The You gate (`you_playing`, `rules.YOU_ALLOWED`) still keys on `player == 'you'`.
@@ -397,11 +397,11 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   and `Game.stop` end-tasks the game at once and restores the settings (the person's wish, 2026-12-10). A probe
   every 10 s (and any late reply) brings the link back. `Game.stop`'s own calls are bounded
   (`_you_close_recording` 8 s, `_detach` 5 s), so End also works in the 15 s before the link is found dead.
-- **The quit guard.** `agent.js quitGuard()` replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
+- **The quit guard.** `quitGuard()` (`hooks/quit-guard.js`) replaces `SteamAuthentication::CancelSteamAuthTicket` (symbol
   `cancel_ticket`) after its first 20 bytes match the stock code, and skips the cancel when Steam's user interface
   is null (Steam did not start): the stock exit crashed there (`docs/debug-sessions.md` "The quit crash"). `status()`
   reports `quitGuard: {on, skipped}`.
-- **The crash catch.** `agent.js crashCatch()` hooks `kernelbase!UnhandledExceptionFilter` and sends
+- **The crash catch.** `crashCatch()` (`hooks/probes.js`) hooks `kernelbase!UnhandledExceptionFilter` and sends
   `crash-filter`; the faulting thread waits on `recv('crash-dumped-<id>')`, a type of its own per id
   (`game.crash_reply`), so concurrent crashes never take each other's reply. `Game._on_message`
   routes it to `Daemon._on_crash_filter`, which returns at once; a worker dumps, and a 10 s timer
@@ -467,3 +467,35 @@ the payload. When a part's version changes, check whether its licence file chang
 
 All text files are CRLF (`.gitattributes`: `* text=auto eol=crlf`). Convert files that an editor or a
 tool wrote with LF before you commit.
+
+## Why the code is like this
+
+### Engine
+
+#### Hooks
+
+- **One script in parts** (`devtools/rondbg/hooks/*.js`; `game.py` `AGENT_PARTS`, `agent_source`, `AGENT_SRC`).
+  The Frida script is the files of `hooks/`, joined in the order of `AGENT_PARTS`, each after a
+  `// file: hooks/<name>.js` line (built by concatenation, not a `%s.js` template), and loaded with one
+  `create_script`. The parts are one classic script, not modules: they share one scope, a part may use what any
+  other part declares, and none has an `import` or `export` line. `state.js` comes first because its
+  `'use strict'` applies to the whole script only as its first statement. The order matters at load time:
+  function declarations hoist, `const` and `let` do not; the one forward use, `rpc.exports` (`rpc-exports.js`)
+  naming `dl` (`errors-on-screen.js`), sits inside methods Python calls after the script has loaded.
+  `tests/test_agent_parts.py` checks the folder against the tuple, the markers and their order, `'use strict'`,
+  the 22 `rpc.exports` keys and that the joined script parses (Node); `tests/build/check_payload.py` reads
+  `AGENT_PARTS` from the payload's own `engine/game.py` with `ast`, so `AGENT_PARTS` stays a literal tuple at
+  the top level of `game.py`.
+- **Parts that hold more than one job.** Each part is one contiguous piece of the script. `headless.js` also
+  holds the message-box replacement of every start (`boxHooks`, between `cloakWindow` and
+  `headlessWindowHooks`); `probes.js` holds the watchpoints, the crash catch and the helpers of rpc
+  `hook`/`unhook`; `rpc-exports.js` is one statement, so the setup inside `early`, `install` and `hook` stays
+  in it.
+- **Section lines are test anchors.** The node tests cut blocks out of `AGENT_SRC` at the parts' section lines
+  (`// ---- Orders` ... `// ---- end of Orders`, `// ---- Sight`, `// ---- Events`, `// ---- Diplomacy`,
+  `// ---- Mod list`, `// ---- Battle teams`, `// ---- end of You play`, `// == tile query`,
+  `// -- RON Revived's PLAY`, `// ---- end of Errors on screen`) and at one comment, the
+  `// Error::report(int, String const &msg` line in `you-play.js`: keep those lines when editing a part. The
+  Orders block runs from `orders.js` through `buttons.js`, whose last line closes it.
+- **Frida error line numbers** count lines of the joined script; the `// file:` line above a line names its
+  part.

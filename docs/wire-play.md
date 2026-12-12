@@ -67,7 +67,7 @@ change the game only on this machine, and nothing limits what the agent may read
 ## Approaches considered
 
 1. **The game's own player commands (chosen).** The daemon queues orders; the Frida agent runs them on the
-   game thread from its pump (`Game::loop`, `devtools/rondbg/agent.js` `pump`), building a group from the unit
+   game thread from its pump (`Game::loop`, `devtools/rondbg/hooks/jobs.js` `pump`), building a group from the unit
    ids and calling the matching `issue_*`, which writes into the local `CommandPackage` (0x00E8FF88) that
    `CommandManager::process_turn` sends once per turn (Atlas `sync.html#commands`). The most work (each
    order type checked against the engine), but online-safe, replay-valid and fair.

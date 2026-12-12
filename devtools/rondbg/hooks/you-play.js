@@ -5,6 +5,9 @@
 // LoadGame::load_game's own test runs inside the same window) and put back at the first Game::loop after it, so the
 // profile file never sees it. Nothing is forced while a multiplayer match runs (the multiplayer debug mode: reads
 // only, every player's commands logged).
+// rpc install puts it on (cfg.you: youInstall); Game::loop, install's 100 ms timer and the scene render call
+// youLoop, youPoll and youDraw; the job you_record_close finishes the recording.
+// the hooks' cfg, the forced bit, and the last value sent of each state
 const you = {on: false, cfg: null, recordSet: false, lastMatch: null, lastPause: null, lastSpeed: null, lastModal: null,
              lastActive: null, lastDraw: 0, activeSince: 0, mpSent: false, lastWait: null, errs: {},
              stacked: new Set()};
@@ -105,9 +108,9 @@ function youPoll() {
   if (w !== you.lastWait) { if (you.lastWait !== null || w) youSend({kind: 'waiting', on: w}); you.lastWait = w; }
   const pz = isPaused();
   if (pz !== you.lastPause) { if (you.lastPause !== null) youSend({kind: 'pause', on: pz}); you.lastPause = pz; }
-  // a game window open in a match (the in-game menu, a dialog): the match may wait without the pause bit (live
-  // check 2026-12-07: 5 s without a sim frame while drawing went on, logged as a freeze); at the menus every screen
-  // is one, so only in a match
+  // a game window open in a match (the in-game menu, a dialog): the match may wait without the pause bit (5 s
+  // without a sim frame while drawing goes on, which would be logged as a freeze); at the menus every screen is
+  // one, so only in a match
   const md = m && isModal();
   if (md !== you.lastModal) { if (you.lastModal !== null) youSend({kind: 'window', on: md}); you.lastModal = md; }
   const sp = st.speedAddr ? st.speedAddr.readS32() : null;
@@ -139,8 +142,8 @@ function youInstall(c) {
   if (c.recordForce) {
     // recordTest is an instruction inside Game::run (+0x1AA), not a function's first byte, so it takes Frida's
     // probe form (a plain function). The {onEnter} form traps the return too: it overwrites [esp] with its
-    // on-leave trampoline, and at +0x1AA [esp] is the saved EDI, Game::run_solo's Game *. A Conquer the World
-    // campaign's second battle then ran Game::run on Frida's own memory and crashed (2026-12-09)
+    // on-leave trampoline, and at +0x1AA [esp] is the saved EDI, Game::run_solo's Game *: with that form a
+    // Conquer the World campaign's second battle runs Game::run on Frida's own memory and crashes
     keep.push(Interceptor.attach(va(c.recordTest), function () {
       if (youMp()) return;            // a multiplayer match: nothing forced
       try {

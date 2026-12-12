@@ -1,6 +1,6 @@
 """Game text: what the game tells the player in words, and other players' chat (docs/notices-and-chat.md).
 
-The agent (agent.js, the Game text section) hooks the places every line for the player enters (Atlas hud.html
+The agent (hooks/game-text.js) hooks the places every line for the player enters (Atlas hud.html
 #message-entries): the message window's four adds (MessageWin::add_message, the log; add_feedback, the red scroll;
 add_instructions; add_scen_message) and the centre notices (IFaceMainBase::do_notice, the form with a texture, which
 the other form and the clocks call). Chat: in a match CommandPackage::process_chat (the command's recipient bits)
@@ -50,7 +50,7 @@ CHAT_PREFIXES = '*!;:@/'        # a first character the game reads as the audien
 
 NOTICE_KINDS = ('feedback', 'log', 'instructions', 'scenario', 'notice', 'setup')
 
-# The debugger's own lines in the message log (docs/debug-sessions.md "Errors on screen"; agent.js dbgline):
+# The debugger's own lines in the message log (docs/debug-sessions.md "Errors on screen"; hooks/errors-on-screen.js):
 # MessageWin::add_simple_message(String const &, int duration, int ping) on the message window object itself, as
 # LeaderOut::display_chat adds a chat line. It calls add_message(text, x -1, y -1, ping, RED, -1, ..., duration,
 # no bubble): no minimap event (x < 0), the entry's colour the window's current one (light grey after every add),
@@ -129,7 +129,7 @@ def is_ours(text):
 
 
 def line_config(sym):
-    """agent.js dbgline's configuration: the addresses by map name, the tell flag, duration and ping."""
+    """rpc dbgline's configuration: the addresses by map name, the tell flag, duration and ping."""
     cfg = {k: sym.addr(v) for k, v in LINE_SYMBOLS.items()}
     cfg.update({'tell': MSGWIN_TELL, 'duration': LINE_DURATION, 'ping': LINE_PING})
     return cfg
@@ -188,7 +188,7 @@ def chat_check(text, to):
 
 
 def agent_config(sym):
-    """The Game text section's configuration: every address by its map name, plus the fixed offsets."""
+    """The configuration of hooks/game-text.js: every address by its map name, plus the fixed offsets."""
     return {'fns': {k: sym.addr(v) for k, v in SYMBOLS.items()}, 'game': sym.addr('?game@@3VGame@@A'),
             'tell': MSGWIN_TELL, 'bits': CHATCMD_BITS,
             'player_bytes': GAME_PLAYER_BYTES, 'player_who': GAME_PLAYER_WHO, 'leaders_va': LEADERS_VA,

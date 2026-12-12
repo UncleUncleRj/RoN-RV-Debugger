@@ -105,7 +105,7 @@ SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'o
 
 
 class PressNotButton(RuntimeError):
-    """op_modal: the control has no engine press (agent.js Deferred calls refused it): click it, or refuse on Wire."""
+    """op_modal: the control has no engine press (hooks/deferred-calls.js refused it): click it, or refuse on Wire."""
 FRESH_WAIT_S = 3.0      # how long look waits for a picture made after it asked
 STALE_FRAMES = 15       # a picture more than this many game frames (1 s) behind the game is called old
 GRID_X0, GRID_DX, GRID_UP, GRID_DY = 32, 63, 145, 40     # command-button centres: x0 + dx*col, height - up + dy*row
@@ -1206,7 +1206,7 @@ class PlayOps:
 
     def _press(self, g, ctx, root, r):
         """Presses a button of the modal window by the engine, without the mouse: the button's on_left_click, run
-        from a timer the game's own message loop calls (agent.js Deferred calls), so a window the press opens can
+        from a timer the game's own message loop calls (hooks/deferred-calls.js), so a window the press opens can
         be answered by the next press. Waits up to 3 s for the press to run and the modal window to change; a press
         whose window is still open is reported as waiting inside it. Raises PressNotButton when the control has no
         engine press (its class's on_left_click reads the point)."""
@@ -2138,7 +2138,7 @@ class PlayOps:
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
         return {'ordered': done, 'failed': failed, 'lines': lines}
 
-    # -- orders: the game's own player commands (orders.py, agent.js section Orders) ------------------------------
+    # -- orders: the game's own player commands (orders.py, hooks/orders.js) --------------------------------------
     def _order_world(self, g, me, insight):
         import orders
         return orders.GameWorld(self, g, me, insight)
@@ -2829,7 +2829,7 @@ class PlayOps:
             pass
         return cap_line(pop, cap, game_max)
 
-    # -- what your buildings can queue now (the 'can' job, agent.js section Orders) -----------------------------------
+    # -- what your buildings can queue now (the 'options' job, hooks/buttons.js) --------------------------------------
     def _queue_name(self, g, t, kind):
         """t's name as order --type takes it back to the same index: the shown name, else the internal one, else
         the index."""
@@ -2885,7 +2885,7 @@ class PlayOps:
 
     def _prices(self, g, types):
         """Your price now for each type index, from the engine: {type: (cost per resource, your stock)}, both lists
-        of six in RES_NAMES order (TypeData::get_cost as the game charges it, agent.js costsQuery). Only while a
+        of six in RES_NAMES order (TypeData::get_cost as the game charges it, hooks/orders.js costsQuery). Only while a
         match plays; {} otherwise or when it cannot be read (info then shows the data's cost alone)."""
         import orders
         try:

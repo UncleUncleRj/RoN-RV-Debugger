@@ -6,7 +6,7 @@ Sources, all read only:
 - Plugins: each DLL straight in <game>\\plugins\\ with its .ini (mods.plugin_meta), its place in load-order.txt
   (the loader's file: top loads first, a leading '-' turns a plugin off), loaded or not (the game process's
   modules, mods.describe) and why not (the loader's log, <game>\\plugins\\loader.log).
-- The game's own mod list: ModManager (TheModManager, 0x00ED6760; Atlas mods.html), read by agent.js modlist with
+- The game's own mod list: ModManager (TheModManager, 0x00ED6760; Atlas mods.html), read by rpc modlist with
   the offsets modlist_layout takes from rise.pdb. ModManager::buildModPackages lists mods only with Steam's user
   interface up and the user logged on (Atlas mods.html#finding-mods): with Steam off or signed out the list is
   empty, and the text says why.
@@ -45,8 +45,8 @@ _NONE = re.compile(r'\[loader\] ((?:the last start did not reach the menu|unknow
 
 
 def modlist_layout(types):
-    """What agent.js readModList needs, every offset named in rise.pdb: ModManager::m_mods (an MSVC std::list:
-    _Myhead, the sentinel node, and _Mysize), the node's _Next and _Myval, and ModPackage's m_modTitle,
+    """What readModList (hooks/mod-list.js) needs, every offset named in rise.pdb: ModManager::m_mods (an MSVC
+    std::list: _Myhead, the sentinel node, and _Mysize), the node's _Next and _Myval, and ModPackage's m_modTitle,
     m_modInstallDirectory, m_workshopID, m_storagePoint, m_priority and m_enabled; SkyString's m_Data and
     m_Length; StoragePoint::Location MYMODS (a local mod, mods\\<folder>)."""
     m = lambda c, n: types.member(c, n).offset     # noqa: E731
@@ -244,7 +244,7 @@ def _onoff(v):
 
 
 def text(*, plugins, game_mods, mod_status, workshop, exe, versions, steam, mods_why=None):
-    """installed.txt's text (CRLF is the writer's). game_mods: agent.js modlist's rows, None when not read
+    """installed.txt's text (CRLF is the writer's). game_mods: rpc modlist's rows, None when not read
     (mods_why says why; default: the game was not running). steam: {'on', 'signed_in'} (signed_in None: not
     known yet)."""
     steam = steam or {}

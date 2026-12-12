@@ -1,8 +1,8 @@
 """Play-by-Wire on the Conquer the World map: the campaign op (`campaign VERB ...`), a mixin of Daemon.
 
 The strategic map is single-player state changed in place (no CommandPackage). Every act here is the click the person
-would make: agent.js "Campaign" runs the click's own gates at the moment of the call, replays the UI state the click
-writes, and calls the function the click calls, as a deferred call (agent.js "Deferred calls"), so a window the act opens
+would make: hooks/campaign.js runs the click's own gates at the moment of the call, replays the UI state the click
+writes, and calls the function the click calls, as a deferred call (hooks/deferred-calls.js), so a window the act opens
 (a Yes/No question, the wonder or card choice, the negotiation window) pumps and is answered by the next deferred call
 (`modal --press`, or `campaign pick`). The panel's buttons (Next Turn / Start, the card purchase) are pressed by the
 engine as `modal --press` presses them. docs/research/wire-ctw.md has the engine facts; addresses below are stock VAs.
@@ -22,7 +22,7 @@ WINDOW_MODAL = '?modal@Window@@2PAV1@A'                              # 0x00E334D
 MODAL_STACK = '?modal_stack@Window@@2PAPAV1@A'                       # 0x00E3339C: Window*[4], pushed by set_modal
 MODAL_COUNT = '?modal_count@Window@@2HA'                             # 0x00E33504
 
-# the functions the clicks call (agent.js Campaign), by the map's names
+# the functions the clicks call (hooks/campaign.js), by the map's names
 FUNCS = {
     'drop_piece': '?drop_piece@ConquestPieces@@QAEHHHHH@Z',                        # 0x007AD6C0
     'can_drop_army': '?can_drop_army@ConquestNode@@QAEHHHH@Z',                     # 0x007A6540
@@ -932,7 +932,7 @@ class CampaignOps:
         return v
 
     def _ctw_run(self, g, kind, args, label, wait_s=3.0):
-        """Queue one deferred call (agent.js Deferred calls) and wait until it ran: -> (state, modal class now).
+        """Queue one deferred call (hooks/deferred-calls.js) and wait until it ran: -> (state, modal class now).
         A call that opened a window stays 'running' inside it: returned at once, the window named."""
         import ctw
         from rules import input_allowed

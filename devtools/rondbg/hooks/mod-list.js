@@ -1,6 +1,7 @@
 // ---- Mod list: the game's own list of mods (Python: installed.py; docs/debug-sessions.md) -----------------------
 // TheModManager's m_mods, an MSVC std::list<ModPackage *> (_Myhead is the sentinel node; _Next of the last node is
 // _Myhead again). Every offset comes from rise.pdb through installed.modlist_layout (L); read only, never a call.
+// rpc modlist calls it with TheModManager's address.
 function readModList(mgr, L) {
   const MAX_MODS = 500, MAX_CHARS = 1000;
   const sky = (s) => {                          // SkyString: m_Data (wchar_t *), m_Length characters

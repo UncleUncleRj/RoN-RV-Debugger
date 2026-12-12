@@ -104,7 +104,7 @@ class DecoderTest(unittest.TestCase):
             self.assertIsNone(self.feed(cmd_ev(bytes.fromhex(h))))
 
     def test_the_hook_drops_the_same_codes(self):
-        # agent.js never sends them (15 a second on Frida's channel otherwise): its list is this one
+        # hooks/you-play.js never sends them (15 a second on Frida's channel otherwise): its list is this one
         import re
         js = AGENT_SRC
         m = re.search(r'const YOU_SILENT = \[([^\]]*)\]', js)

@@ -2,13 +2,15 @@
 // The strategic map's actions as its clicks make them: each kind runs the click's own gates at the moment of the call,
 // replays the UI state the click writes, and calls the function the click calls: ConquestWin::on_left_click 0x00779B90
 // (the army pick-up and drop, then one branch per picking mode), ConquestIFace::on_left_click 0x00761FE0 (arming a
-// card), ConquestWin::on_right_click 0x00779B20 (leaving a mode). They are deferred calls (DEFER_KINDS below): most can
-// open a window (a BasePop question, ConquestWonderWin, ConquestNegotiateWin, ConquestRewardWin), which the next
-// deferred call answers. A refusal the game shows as a timed line on the map (ConquestWin::add_error 0x0076C7B0: the
-// String at win+0x59BC, its time at +0x59D0) comes back as the result's error. Function addresses come from Python
-// (a.fn, by the map's names); layouts from rise.pdb: ConquestGame (GameAccess::conquest_game), ConquestWin
-// (cg+0x1328), ConquestLeader (0x484 bytes, cg+0x198), ConquestNode (0xAC, cg+0x1E4), ConquestPiece (lists per tribe:
-// count cg+0x324+tribe*0x1C, pointers cg+0x330+tribe*0x1C).
+// card), ConquestWin::on_right_click 0x00779B20 (leaving a mode). They are deferred calls (DEFER_KINDS,
+// deferred-calls.js): most can open a window (a BasePop question, ConquestWonderWin, ConquestNegotiateWin,
+// ConquestRewardWin), which the next deferred call answers. A refusal the game shows as a timed line on the map
+// (ConquestWin::add_error 0x0076C7B0: the String at win+0x59BC, its time at +0x59D0) comes back as the result's error.
+// Function addresses come from Python (a.fn, by the map's names); layouts from rise.pdb: ConquestGame
+// (GameAccess::conquest_game), ConquestWin (cg+0x1328), ConquestLeader (0x484 bytes, cg+0x198), ConquestNode
+// (0xAC, cg+0x1E4), ConquestPiece (lists per tribe: count cg+0x324+tribe*0x1C, pointers cg+0x330+tribe*0x1C).
+// The field offsets below: CW ConquestGame, then ConquestWin from win; CL ConquestLeader; CN ConquestNode;
+// CP ConquestPiece.
 const CW = {
   player: 0x4, gameEnd: 0x40, retFromScen: 0xBC, nextTribe: 0xC4, stepAi: 0xC8, attackingPiece: 0xDC,
   attackingTribe: 0xE0, allyMove: 0x130, foucheTribe: 0x154, teleport: 0x15C, levelCapAge: 0x180, leaders: 0x198,
@@ -24,7 +26,7 @@ const CN = {bytes: 0xAC, owner: 0x0, level: 0x4, wonder: 0x14, target: 0xA8};
 const CP = {dragging: 0x8, moved: 0x10, move: 0x18, attack: 0x1C, node: 0x20};
 // the modes a territory click acts in while the diplomacy window is shown (on_left_click 0x00779BF0..0x00779C1C)
 const CW_DIPLO_MODES = [3, 4, 5, 6, 8];
-const cwFns = {};
+const cwFns = {};                     // NativeFunctions made by cwFn, one per map name and address
 
 function cwFn(a, key, ret, args) {
   const v = (a.fn || {})[key];

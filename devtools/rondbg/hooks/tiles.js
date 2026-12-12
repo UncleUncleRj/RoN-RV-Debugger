@@ -1,4 +1,4 @@
-// == tile query (job 'tile', tiles.py) ====================================================================
+// == tile query (jobs 'tile' and 'sites'; Python: tiles.py, play.py op_tile and op_sites) ===================
 // Read-only. Python passes every address (stock VAs). Calls, all on the main thread inside one job:
 //   Console::find_cam_vec 0x007C63A0 (thiscall; int x, int y, Point<float>&, Vector<float>&, int, int; ret 0x18)
 //     and TerrainOut::convert_mouse_to_terrain 0x00874840 (thiscall on [MiscAccess::terrain]; Point&, Vector&,

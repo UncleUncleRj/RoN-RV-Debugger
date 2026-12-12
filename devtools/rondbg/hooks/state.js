@@ -1,15 +1,20 @@
 // rondbg agent (Frida 17), loaded into riseofnations.exe by game.py.
-// It knows addresses and byte layouts only; names, formatting and safety rules live in Python.
+// The script is the files of hooks/, which game.py (agent_source) joins in AGENT_PARTS order, each after a line
+// naming its file, and loads with one create_script: the parts share one scope, so a part may use what any other
+// part declares. The parts keep three rules: no import or export, no second script, and this part first ('use
+// strict' below applies to the whole script only as its first statement).
+// This part: the shared state (st, F, BASE, SIZE, keep) and the address and memory helpers every part uses.
+// The script knows addresses and byte layouts only; names, formatting and safety rules live in Python.
 // Addresses from Python are stock VAs (image base 0x400000); va() rebases them on the live exe.
 'use strict';
 
-const IMG = 0x400000;
+const IMG = 0x400000;                  // the stock image base the addresses from Python are relative to
 const OPT_BYTES = 30;                  // GameInfo::data, uchar[0x1e]: one byte per setup option
-let BASE = null;
+let BASE = null;                       // the live exe's base and size, set by rpc early or install
 let SIZE = 0;
 const keep = [];                       // NativeCallbacks and listeners that must stay alive
 const F = {};                          // engine functions
-const st = {
+const st = {                           // the job queue and waits, the pump's counters, the game's addresses
   queue: [], waits: [], draining: false, budgetMs: 2,
   lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
   hooks: {}, capture: null, odsInW: {},

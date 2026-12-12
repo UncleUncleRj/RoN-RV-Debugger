@@ -1,6 +1,6 @@
 """Name each command the person's interface sends, one timeline line per command (docs/you-play.md, "The timeline").
 
-agent.js (You play: hooks) sends every package command of the console seat as {kind: 'cmd', play, len, hex,
+hooks/you-play.js sends every package command of the console seat as {kind: 'cmd', play, len, hex,
 group?}: the bytes CommandPackage::process (0x0094A700) consumed, its first byte the code (command_names.py, from
 the jump table). Code 0x00 is a group, `[00][count][who]` + count shorts (count 0: the same group as the last one
 sent, "repeat"); the hook resolves its ids to type indexes at once (`group`: who, ids, types). A group only sets

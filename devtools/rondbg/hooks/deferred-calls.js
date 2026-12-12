@@ -13,6 +13,7 @@
 //   the point. Checked at the moment of the press: the modal window is still the one listed, the button is under it,
 //   it and every window up to the modal one are shown (flags bit 0), and it and every parent are enabled (flags &
 //   0x18 == 0, which is all Window::is_enabled 0x0042A390 tests). Window: +0x08 flags, +0x74 parent (rise.pdb).
+// the calls queued and their ids, the timer and its depth, the on_left_click functions a press may reach
 const df = {items: [], seq: 0, armed: false, depth: 0, cb: null, setTimer: null, killTimer: null, clicks: []};
 const DF_MAX_DEPTH = 4, DF_KEEP = 40;
 const W_FLAGS = 0x08, W_PARENT = 0x74, W_ON_LEFT_CLICK = 0xD8;
@@ -116,5 +117,5 @@ function pressRun(a) {
 }
 
 const DEFER_KINDS = {press: pressRun, ctw_move: ctwMove, ctw_click: ctwClick, ctw_card: ctwCard, ctw_pick: ctwPick,
-                     ctw_cancel: ctwCancel};    // ctw_*: the Campaign section
+                     ctw_cancel: ctwCancel};    // ctw_*: campaign.js
 // ---- end of Deferred calls

@@ -1,7 +1,7 @@
 """Orders: the game's own player commands from code (docs/wire-play.md, "Orders"; the engine facts in
 docs/research/orders.md; Atlas sync.html#issuing).
 
-An order is what a click would send: the agent's 'order' job (agent.js, section Orders) builds a group of its own
+An order is what a click would send: the agent's 'order' job (hooks/orders.js) builds a group of its own
 (a 0x9D4-byte Group: +0x0C count, +0x4A the player's leader index, +0x8CC the ids) and calls the
 CommandManager::issue_* function for the verb on the game thread, which asks check_accept_issue and writes the
 group and the command bytes into the local CommandPackage (0x00E8FF88). The selection, the camera and the
@@ -273,7 +273,7 @@ def refusal(code, type_name=None, obj=None, res=None):
     return line
 
 
-# can_queue's reason (BuildData::queue_fail) for one building, as the order job reads it (agent.js orderQueueWhy)
+# can_queue's reason (BuildData::queue_fail) for one building, as the order job reads it (hooks/orders.js orderQueueWhy)
 QUEUE_WHY = {1: 'does not make {t} (another building makes it, or it is not available here)',
              2: 'has a full queue (a University: at most 7 Scholars inside and queued)',
              5: 'cannot pay for it'}

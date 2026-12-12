@@ -59,7 +59,7 @@ def cached_lists():
 
 
 def describe(st, online=False, lists=None, quick=None):
-    """st: the game's status (agent.js status: gameType, opts, mp, playing); online: the engine started the
+    """st: the game's status (rpc status: gameType, opts, mp, playing); online: the engine started the
     game with Steam and the lobby (start --online); quick: the Random Quick Match the engine rolled for this
     start ({'roll', 'players', 'teams'}, battle.quick_summary), named in place of the team style and rules.
     -> {'where': 'single'|'lan'|'online', 'where_label', 'type', 'kind', 'detail', 'options': {...}} or None."""

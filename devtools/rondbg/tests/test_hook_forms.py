@@ -22,14 +22,14 @@ AGENT = game.AGENT_SRC
 
 class HookFormsTest(unittest.TestCase):
     def test_fixed_hooks_on_function_starts(self):
-        # every fixed address agent.js hooks with the {onEnter, onLeave} form is a function's first byte
+        # every fixed address the hooks/ parts hook with the {onEnter, onLeave} form is a function's first byte
         fixed = dict(events.FNS)
         fixed.update(process=game.YOU_PROCESS, report=game.YOU_REPORT, profileSave=game.YOU_PROFILE_SAVE)
         inside = {k: S.name_at(va) for k, va in fixed.items() if not S.is_func_start(va)}
         self.assertEqual(inside, {})
 
     def test_record_hook_is_a_probe(self):
-        # the record test is an instruction inside Game::run: agent.js attaches it with a plain function
+        # the record test is an instruction inside Game::run: hooks/you-play.js attaches it with a plain function
         self.assertEqual(S.name_at(game.YOU_RECORD_TEST), 'Game::run+0x1AA')
         self.assertFalse(S.is_func_start(game.YOU_RECORD_TEST))
         self.assertRegex(AGENT, r'Interceptor\.attach\(va\(c\.recordTest\), function \(\) \{')
@@ -42,7 +42,7 @@ class HookFormsTest(unittest.TestCase):
         self.assertTrue(Daemon._inside_fn(d, 0x591EF4, {'count': True})['probe'])   # count takes it too
         with self.assertRaisesRegex(ValueError, r'Game::do_frame\+0x4'):
             Daemon._inside_fn(d, 0x591EF4, {}, ret=True)                            # no return value there
-        # agent.js hook(): a probe attaches the plain function, the rest the object form
+        # rpc hook() (hooks/rpc-exports.js): a probe attaches the plain function, the rest the object form
         self.assertIn('probe ? Interceptor.attach(target, enter)', AGENT)
         self.assertTrue(re.search(r'const wantRet = !!spec\.ret && !probe;', AGENT))
 

@@ -1,4 +1,4 @@
-"""campaign: Play-by-Wire on the Conquer the World map (campaign.py, agent.js Campaign): planning a verb into the click
+"""campaign: Play-by-Wire on the Conquer the World map (campaign.py, hooks/campaign.js): planning a verb into the click
 it stands for, the refusals a player would meet first, the map in text, and the op's round trip with fakes."""
 import struct
 import sys

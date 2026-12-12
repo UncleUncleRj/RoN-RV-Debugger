@@ -1,4 +1,8 @@
 // -- jobs on the main thread ---------------------------------------------------------------
+// Python's jobs (rpc job; game.py Game.job) wait in st.queue and run on the game thread from the pump
+// (System::modal_idle and Game::loop, hooked by rpc install), for up to st.budgetMs per pass; runJob hands
+// most kinds to the part that does the work. 'wait' jobs sit in st.waits and are checked by the pump and by
+// install's 100 ms timer; 'defer' and 'defer_state' are answered by rpc job itself (deferred-calls.js).
 function finish(j, val, err) {
   if (j.done) return;
   j.done = true;
@@ -80,28 +84,28 @@ function runJob(j) {
       vi.modalBefore = isModal();
       return;                                        // inputTick finishes it over the next passes
     } else if (j.kind === 'tile') {
-      finish(j, tileQuery(a));                      // the tile query section at the end of this file
+      finish(j, tileQuery(a));                      // tiles.js
     } else if (j.kind === 'sites') {
-      finish(j, sitesQuery(a));                     // the tile query section: blocked_site over many tiles
+      finish(j, sitesQuery(a));                     // tiles.js: blocked_site over many tiles
     } else if (j.kind === 'sees') {
-      const t0 = Date.now();                        // the Sight section at the end of this file
+      const t0 = Date.now();                        // sight.js
       const r = seesQuery(a);
       r.ms = Date.now() - t0;                       // its own time on the game thread (the board's online budget)
       finish(j, r);
     } else if (j.kind === 'order') {
-      finish(j, orderRun(a));                       // the Orders section at the end of this file
+      finish(j, orderRun(a));                       // orders.js
     } else if (j.kind === 'diplo') {
-      finish(j, diploRun(a));                       // the Diplomacy section, after Orders
+      finish(j, diploRun(a));                       // diplomacy.js
     } else if (j.kind === 'chat') {
-      finish(j, chatRun(a));                        // the Game text section at the end of this file
+      finish(j, chatRun(a));                        // game-text.js
     } else if (j.kind === 'income') {
-      finish(j, incomeQuery(a));                    // the Orders section: the income period's terms
+      finish(j, incomeQuery(a));                    // orders.js: the income period's terms
     } else if (j.kind === 'working') {
-      finish(j, workingQuery(a));                   // the Orders section: gatherers per gathering building
+      finish(j, workingQuery(a));                   // orders.js: gatherers per gathering building
     } else if (j.kind === 'costs') {
-      finish(j, costsQuery(a));                     // the Orders section: your price now for types, and your stock
+      finish(j, costsQuery(a));                     // orders.js: your price now for types, and your stock
     } else if (j.kind === 'options') {
-      finish(j, optionsQuery(a));                   // the Orders section: an object's buttons, as the panel's
+      finish(j, optionsQuery(a));                   // buttons.js: an object's buttons, as the panel's
     } else if (j.kind === 'read') {
       finish(j, {hex: hex(ptr(a.addr).readByteArray(a.n))});
     } else if (j.kind === 'write') {
@@ -131,8 +135,8 @@ function pump() {
   sendActivateOnce();
   loadCap();
   inputTick();
-  evPoll();                                          // the Events section: spotted, idle citizens, resources
-  deferArm();                                        // the Deferred calls section: a timer the game's loop runs
+  evPoll();                                          // events.js: spotted, idle citizens, resources
+  deferArm();                                        // deferred-calls.js: a timer the game's loop runs
   if (!st.draining && st.queue.length) {
     st.draining = true;
     const t0 = Date.now();

@@ -1,5 +1,5 @@
 """installed.txt (docs/debug-sessions.md, the incident folder): the game's mod-status.txt, the Workshop items on
-disk, the plugins with their load order, the text's sections, and agent.js's modlist reader run under node against
+disk, the plugins with their load order, the text's sections, and hooks/mod-list.js's reader run under node against
 a fake ModManager laid out by rise.pdb."""
 import json
 import shutil

@@ -544,7 +544,7 @@ class Recorder:
             text = '%s: %s%s' % (LEVELS.get(level, 'level %d' % level), msg, ' [%s]' % where if where else '')
             if level >= 2:
                 report = None
-                if ev.get('stack') or ev.get('regs'):    # agent.js: the stack and registers at the report
+                if ev.get('stack') or ev.get('regs'):    # hooks/you-play.js: the stack and registers at the report
                     report = {'thread_id': ev.get('threadId'), 'level': level, 'text': msg,
                               'frames': list(ev.get('stack') or []), 'regs': dict(ev.get('regs') or {})}
                 self._severe('fatal' if level >= 3 else 'error', text, f, inc_text=msg, where=where, report=report)
@@ -599,7 +599,7 @@ class Recorder:
             self._write('note', 'you hook %s: %s' % (kind, one_line(json.dumps(ev, default=str), 200)), f)
 
     def _popup(self, ev):
-        """A message box (agent.js's replacement, every start): during a match it was not shown (answered, its text
+        """A message box (hooks/headless.js boxHooks, every start): during a match it was not shown (answered, its text
         offered to the message log); at the menus a visible game showed it (shown), a headless one answered it."""
         f = ev.get('frame')
         self._see(f)
@@ -1112,7 +1112,7 @@ class Recorder:
         """A severe problem (incident.KINDS): a new incident (its line, shot, and on the worker thread its text
         files and on_severe), or a repeat counted into the first (one folded line). Returns the new Incident.
         own_dump: the caller makes the dump (crash_filter); the incident gets dump_pending, an Event it sets.
-        report: a severe Error::report's stack at the report (agent.js), kept as the incident's report_stack."""
+        report: a severe Error::report's stack, taken by hooks/you-play.js, kept as the incident's report_stack."""
         with self.lock:
             f = frame if frame is not None else self.frame
             self.last_trigger = 'severe  %s' % text

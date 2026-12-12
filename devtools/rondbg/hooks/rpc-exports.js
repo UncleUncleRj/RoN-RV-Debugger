@@ -1,3 +1,9 @@
+// -- rpc.exports: every method Python calls ----------------------------------------------------------
+// game.py calls them through rpclink (Game.rpc); the keys and their answers are the engine's interface.
+// Besides the table this holds real setup: early (at spawn: the crash catch, Steam, the headless window, the
+// person's PLAY keys, the next game), install (after early, or alone on an attach: the game's addresses, the
+// pump hooks on System::modal_idle and Game::loop, the deferred calls, the quit guard, the capture DLL, the
+// You hooks) and hook / unhook (the probes of trace and count).
 rpc.exports = {
   early(opts) {
     const exe = Process.enumerateModules()[0];
@@ -139,7 +145,7 @@ rpc.exports = {
     st.autoAddr = va(cfg.automation);
     st.consoleWinPtr = va(v.console_win);
     st.pauseAddr = va(v.turn_control + cfg.off.pause);
-  st.speedAddr = va(v.turn_control + cfg.off.speed);
+    st.speedAddr = va(v.turn_control + cfg.off.speed);
     st.gameTypeAddr = va(v.game_type);                        // GameIndex (gamekind.py)
     st.optAddr = va(v.game + cfg.off.options);                // GameInfo::data: the setup's option bytes
     if (cfg.budgetMs) st.budgetMs = cfg.budgetMs;
@@ -163,8 +169,8 @@ rpc.exports = {
       keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; if (you.on) youDraw(); } }));
     }
     st.modalPtr = v.window_modal ? va(v.window_modal) : null;
-    deferInit(v);                                             // the Deferred calls section: engine button presses
-    try { quitGuard(v.cancel_ticket); } catch (e) { /* the stock way out */ }   // the quit guard section
+    deferInit(v);                                             // deferred-calls.js: engine button presses
+    try { quitGuard(v.cancel_ticket); } catch (e) { /* the stock way out */ }   // quit-guard.js
     cap.path = cfg.capDll || null;
     cap.muteHost = cfg.muteHost !== false;
     cap.audioHooks = !!cfg.audioHooks;
@@ -261,7 +267,7 @@ rpc.exports = {
         reject(new Error(timeoutText(j, deadlineMs)));
       }, deadlineMs);
       if (kind === 'defer' || kind === 'defer_state') {
-        // the Deferred calls section: answered here, on the RPC thread, so they work while a deferred call
+        // deferred-calls.js: answered here, on the RPC thread, so they work while a deferred call
         // waits inside a window it opened (the pump's job queue may not drain then)
         try { finish(j, kind === 'defer' ? deferQueue(args) : deferState(args)); } catch (e) { finish(j, null, e); }
       } else if (kind === 'wait') { st.waits.push(j); checkWaits(); } else st.queue.push(j);
@@ -455,16 +461,16 @@ rpc.exports = {
     return {activation: hl.activation};
   },
 
-  // a New battle's teams, written as the match starts (the "Battle teams" section above)
+  // a New battle's teams, written as the match starts (battle-teams.js)
   teams(opts) { return teamsArm(opts); },
 
-  // the Events section (Python: events.py): hooks on or off, and the ring drained
+  // events.js (Python: events.py): hooks on or off, and the ring drained
   eventsOn(on, cfg) { return evOn(on, cfg); },
   eventsDrain() { return evDrain(); },
 
-  // the Game text section (Python: gametext.py): the hooks on, once per game process
+  // game-text.js (Python: gametext.py): the hooks on, once per game process
   gametextOn(cfg) { return gtOn(cfg); },
 
-  // errors on screen (docs/debug-sessions.md): a line for the game's message log, added at the next Game::loop
+  // errors-on-screen.js (docs/debug-sessions.md): a line for the game's message log, added at the next Game::loop
   dbgline(text, cfg) { return dbglineQueue(text, cfg); },
 };

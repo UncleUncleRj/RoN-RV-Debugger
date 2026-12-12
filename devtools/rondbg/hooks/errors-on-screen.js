@@ -10,7 +10,7 @@
 const DL_MAX_QUEUE = 10;
 const DL_MAX_AGE_MS = 10000;
 const DL_PER_LOOP = 2;
-const dl = {q: [], cfg: null, posted: 0, dropped: 0, error: null};
+const dl = {q: [], cfg: null, posted: 0, dropped: 0, error: null};   // the queue, its cfg, counts, last error
 
 function dbglineQueue(text, cfg) {
   if (cfg) dl.cfg = cfg;

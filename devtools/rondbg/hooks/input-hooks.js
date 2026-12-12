@@ -1,3 +1,7 @@
+// -- virtual input hooks ------------------------------------------------------------------------
+// headlessInputHooks (called by headlessWindowHooks, headless.js) replaces user32's GetCursorPos, GetKeyState,
+// GetAsyncKeyState, GetForegroundWindow and GetKeyboardState in a headless run, so the game sees the virtual
+// input (input.js) and RON Revived's PLAY press (revived-play.js) instead of the real devices.
 function headlessInputHooks() {
   U.PostMessageW = u32fn('PostMessageW', 'int', ['pointer', 'uint', 'pointer', 'pointer']);
   U.ClientToScreen = u32fn('ClientToScreen', 'int', ['pointer', 'pointer']);

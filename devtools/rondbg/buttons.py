@@ -1,6 +1,6 @@
 """Buttons by name (docs/buttons.md, part A; engine facts in docs/research/buttons.md).
 
-The 'options' job (agent.js, section Buttons) asks the game for an object's buttons the way the panel does: it puts
+The 'options' job (hooks/buttons.js) asks the game for an object's buttons the way the panel does: it puts
 a group of your objects in the local selection slot, calls SelectGroup::make_options and copies the Options list,
 then puts the person's selection and panel back byte for byte. Each entry is an Option: the code (OptionIndex),
 the type it carries, the disabled flag and its grid cell, plus what the job read for it (a queue type's checks and

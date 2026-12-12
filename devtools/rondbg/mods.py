@@ -1,6 +1,6 @@
 """Which game the person is watching: Vanilla Rise of Nations, RoN: Revived, or a Modded Game.
 
-The answer comes from the DLLs the game process has loaded (agent.js modpaths), not from the files on disk: a
+The answer comes from the DLLs the game process has loaded (rpc modpaths), not from the files on disk: a
 plugin the loader skipped (safe start, a winmm.dll in the game folder, a failed load) does not count. A plugin
 is a DLL straight in <game>\\plugins\\; its name, version, author and description come from the .ini of the
 same name ([Plugin] section, the plugin loader's format). The older RON Revived build is a winmm.dll proxy in

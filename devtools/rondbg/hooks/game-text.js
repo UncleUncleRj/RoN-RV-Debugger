@@ -1,4 +1,4 @@
-// ---- Game text (Python: gametext.py; docs/notices-and-chat.md)
+// ---- Game text (rpc gametextOn, job 'chat'; Python: gametext.py; docs/notices-and-chat.md)
 // What the game tells the player in words, and other players' chat, one send() per line ({type: 'gametext'}).
 // Hooks only read; they call String::str (stringText) and, in the setup room, NetPlayer::get_name (a const read
 // into our own String, closed after). Attached once per game process (gtOn), in every Play and Sight mode: what they
@@ -13,6 +13,7 @@
 //   game + row * 0x8C + 0x77 (Player::who). Once per recipient: only the call for the local player's leader
 //   (Console::who, console+0x298) passes, and not a line that player sent.
 // - SetupWin::add_chat: args[0] the text, args[2] the sender's NetPlayer (null: the room's own line, a notice).
+// the hooks and their cfg, a chat line's bits while it is received, lines sent
 const gt = {on: false, cfg: null, listeners: [], failed: {}, bits: null, inChat: 0, nameFn: null, sent: 0};
 
 function gtSend(kind, text, extra) {
@@ -110,8 +111,8 @@ function chatRun(a) {
   const size = va(a.package_size);
   const before = size.readS16();
   // String(wchar_t const*) only borrows the text (it stores the pointer, +0xA = 1), and a borrowed String handed to
-  // issue_chat arrived in the package with its first 8 bytes and last character overwritten (live, 2026-12-02): the
-  // chat box hands it a String that owns its text. So: borrow ours (kept alive), dup_string it into a String of the
+  // issue_chat arrives in the package with its first 8 bytes and last character overwritten; the chat box hands
+  // it a String that owns its text. So: borrow ours (kept alive), dup_string it into a String of the
   // game's own heap (as NetPlayer::get_name makes its result), pass that, and close both.
   const w = Memory.allocUtf16String(a.text);
   const b = Memory.alloc(0x40);

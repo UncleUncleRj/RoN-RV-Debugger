@@ -1,4 +1,4 @@
-"""A crash caught before the game dies (docs/debug-sessions.md "The memory dump"): agent.js waits in
+"""A crash caught before the game dies (docs/debug-sessions.md "The memory dump"): hooks/probes.js waits in
 UnhandledExceptionFilter for crash-dumped; the engine dumps on a thread of its own and always answers, within
 CRASH_REPLY_S whatever happened. Fakes only: the game is never started."""
 import json
@@ -158,7 +158,7 @@ class CrashReplyTest(unittest.TestCase):
         self.assertEqual((len(dumped), inc.seen), (1, 2))
 
     def test_two_crashes_at_once_each_get_their_own_reply(self):
-        # two threads in the filter at once: each reply has its own type (agent.js waits on 'crash-dumped-<id>'),
+        # two threads in the filter at once: each reply has its own type (hooks/probes.js waits on 'crash-dumped-<id>'),
         # so neither takes the other's and both are released, the late one by the timer
         gate = threading.Event()
         self.addCleanup(gate.set)
@@ -175,7 +175,7 @@ class CrashReplyTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
     def test_agent_waits_for_its_own_reply(self):
-        # agent.js crashCatch under node with Frida's recv modelled: a message goes to a waiting recv of its type
+        # hooks/probes.js crashCatch under node with Frida's recv modelled: a message goes to a waiting recv of its type
         # only. Both replies are there before the first thread waits, the second thread's first (the race a shared
         # type lost: thread 1 took reply 2, and thread 2 waited forever)
         src = game.AGENT_SRC
@@ -281,7 +281,7 @@ class DumpFilesTest(unittest.TestCase):
         self.assertRegex(txt, r'game\.dmp +written, small minidump, \d+\.\d MB')
 
     def test_report_stack_in_dump_txt(self):
-        # a severe Error::report: its stack from the report (agent.js) is dump.txt's first section
+        # a severe Error::report: its stack from the report (hooks/you-play.js) is dump.txt's first section
         inc = self.book.open('error', 'Unit lost its path', frame=30, game_time=None)
         inc.report_stack = {'thread_id': 4242, 'level': 2, 'text': 'Unit lost its path',
                             'frames': [0x00A2E550, 0x0057F1A3], 'regs': {'ecx': 0x10, 'eip': 0x00A2E550}}

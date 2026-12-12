@@ -1,13 +1,18 @@
-// -- headless (notes/headless-play.md section 1) ---------------------------------------------
+// -- headless -----------------------------------------------------------------------------------
 // The renderer draws and presents only while d3dgl's MessageHandler::is_active is set, and only
 // MessageHandler::OnActivate writes it. Headless runs hold it at 1 through a pointer (the default)
 // or patch its two readers (the fallback), and keep the window off-screen and off the taskbar.
-const hl = {
+// rpc early puts it on (headlessWindowHooks when opts.headless); the pump keeps it drawing (holdActive,
+// sendActivateOnce); rpc setactivation switches a running game to the patch fallback. Python: game.py.
+// This part holds a second job: between cloakWindow and headlessWindowHooks, the replacement of the game's
+// message boxes that every start puts on (boxHooks), from here in a headless game and from youInstall
+// (you-play.js) in a visible one.
+const hl = {                           // the headless state: activation, the window, draw counts, pop-ups
   on: false, draw: false, activation: null, cfg: null, d3: null, hwnd: null, offX: 0, offY: 0,
   drawn: 0, flips: 0, presented: 0, activeCleared: 0, held: false, activateSent: false, blocked: {},
   error: null, cloaked: false, popups: [],
 };
-const U = {};
+const U = {};                          // user32 functions called directly (u32fn), by name
 
 function u32fn(name, ret, args) {
   const a = findExport(['user32.dll'], name);
@@ -118,7 +123,7 @@ function blockCall(name, ret, args, value) {
 
 function cloakWindow(h) {
   // DWMWA_CLOAK: composed by DWM but never shown. The renderer needs its window on a monitor
-  // ("Could not fetch active DXGI output!" off every monitor, run 2026-11-29-072), so headless means
+  // (off every monitor it fails with "Could not fetch active DXGI output!"), so headless means
   // cloaked in place, at the bottom of the z-order, off the taskbar, never activated.
   const dwm = Process.findModuleByName('dwmapi.dll') || Module.load('dwmapi.dll');
   const set = new NativeFunction(dwm.getExportByName('DwmSetWindowAttribute'), 'int',
@@ -235,7 +240,7 @@ function headlessWindowHooks(opts) {
   }
   // message boxes can't be seen in a headless run: log them, answer them, never show them
   boxHooks(true);
-  // hands off the user's devices: nothing in the game may move, confine or synthesise them
+  // hands off the person's devices: nothing in the game may move, confine or synthesise them
   blockCall('ClipCursor', 'int', ['pointer'], 1);
   blockCall('SetCursorPos', 'int', ['int', 'int'], 1);
   blockCall('SendInput', 'uint', ['uint', 'pointer', 'int'], (n) => n);

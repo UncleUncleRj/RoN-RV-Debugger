@@ -105,7 +105,7 @@ Anti-goals, which would make it a failure even if it works:
   matches start on Hybrid with Matrix Vision off (§6, `docs/wire-play.md`).
 - **The engine.**
   - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
-  - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
+  - A 32-bit capture DLL built with zig cc, and the Frida script (`hooks/*.js`) injected into the game.
   - It needs real files on disk, so a PyInstaller one-file build is out.
 - **WebView2 cannot carry endless streams** through `WebResourceRequested`. The MJPEG picture, the PCM
   sound and the SSE events must come over real HTTP from a loopback server.
@@ -633,7 +633,7 @@ The conversion:
     mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
     Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
-  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `agent.js`'s Orders section): 15
+  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `hooks/orders.js`): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
     0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
     what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
@@ -655,7 +655,7 @@ The conversion:
     `docs/research/script-functions-sight.tsv`), `get`/`dump`/`watch`/`set` paths against own-side
     allowlists, `call` (only `Leader::can_pay`), `console` (an allowlist), `trace`/`results` (calls on
     unseen objects only counted), `log` (only named writers shown).
-  - **Events** (`events.py`, the Events section of `agent.js`): hooks on `Object::take_damage`,
+  - **Events** (`events.py`, `hooks/events.js`): hooks on `Object::take_damage`,
     `Object::die`, `Build::train`, `Build::activate`, `Leader::gain_tech`, `Cities::capture_city`,
     `Unit::swap_team` and `Build::swap_team`, and a poll from the pump (spotted, citizen idle,
     resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
@@ -712,7 +712,7 @@ build.ps1            one command: capture DLL, payload, publish
     every daemon op is classified;
   - `test_orders.py`: each verb's byte layout against the map's `issue_*` addresses, the refusals
     (hidden and missing targets read the same), splitting, the online wait, `army` on orders and its
-    script form, and a Node harness that runs the real Orders section of `agent.js` on fake memory;
+    script form, and a Node harness that runs the real Orders code (`hooks/orders.js`, `hooks/buttons.js`) on fake memory;
   - `test_sight.py`: the filtered reads with Matrix Vision off and on, the tile allowlist, and the `sees` job
     in the Node harness;
   - `test_sightlimits.py`: the limits of each raw tool, the masking of pointers, and that the

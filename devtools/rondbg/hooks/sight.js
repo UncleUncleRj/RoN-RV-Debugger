@@ -1,4 +1,4 @@
-// ---- Sight (Play-by-Wire + In sight; Python: sight.py)
+// ---- Sight (Play-by-Wire + In sight; job 'sees'; Python: sight.py)
 // Read-only answers to "does the player see this": one job for a whole read, on the main thread.
 //   Objects: [[0x00C0AB84 + 0x1C * who] + 4 * id] (Atlas objects.html#object-table). Each object answers through
 //   its own virtual is_seen(int who, int flag) at vtable +0x48 (UnitData::is_seen 0x00607A60: in sight now;
@@ -12,7 +12,7 @@
 //   the fog cell (tile / 2) by pointer; yes when AL is not 0.
 // An object or tile it cannot answer (a free slot, another owner in the slot, a function not on the list, a read
 // that fails, a tile off the map) gives null: Python counts that as not seen.
-const sightFns = {};
+const sightFns = {};                  // NativeFunctions made by sightFn, one per address and argument count
 function sightFn(addr, args) {
   const k = addr.toString() + '/' + args.length;
   if (!sightFns[k]) sightFns[k] = new NativeFunction(addr, 'int', args, 'thiscall');

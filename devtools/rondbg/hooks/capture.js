@@ -1,4 +1,7 @@
-// -- capture DLL (notes/headless-play.md section 2) ---------------------------------------------
+// -- capture DLL --------------------------------------------------------------------------------
+// Loads the capture DLL (cfg.capDll from rpc install) on the main thread and hands it each presented frame
+// (capOnFlip, from headless.js's present hook) while a reader wants one. Python: game.py cap_dll; framebuf.py
+// reads the frames from the DLL's shared memory.
 const cap = {ready: false, path: null, failed: null, fn: null, hdr: null, audHdr: null, muteHost: true, audioHooks: false};
 
 function loadCap() {

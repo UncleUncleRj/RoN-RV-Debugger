@@ -1,4 +1,4 @@
-// ---- Orders (Play-by-Wire; Python: orders.py, docs/research/orders.md)
+// ---- Orders (Play-by-Wire; jobs 'order', 'costs', 'income', 'working'; Python: orders.py, docs/research/orders.md)
 // One order = one player command, made as a click makes it but without the selection: a Group of our own (0x9D4
 // bytes, zeroed: +0x00 Group::vftable, +0x04 / +0x08 -1, +0x0C count, +0x4A the leader index, +0x8CC the ids as
 // shorts; the only fields CommandPackage::add_group reads are +0x0C, +0x4A and +0x8CC), then the verb's
@@ -17,8 +17,8 @@
 // unqueue, come out); the click's own check before the command (validate_va: validate_spell / validate_disband on
 // the group, Console::verify_trade on the console); target checks (is_peace, is_map_unit, the garrison limit,
 // can_carry); and, for a unit group, the UNIT_AI_CONTROL clear a click sends first (orderAiClear).
-const orderFns = {};
-let orderGroup = null;
+const orderFns = {};                  // NativeFunctions made by orderFn, one per address, return and argument count
+let orderGroup = null;                // our own Group buffer (a.group_bytes), made once and kept
 function orderFn(addr, ret, args) {
   const k = addr.toString() + '/' + ret + '/' + args.length;
   if (!orderFns[k]) orderFns[k] = new NativeFunction(addr, ret, args, 'thiscall');

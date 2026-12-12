@@ -178,7 +178,7 @@ class Symbols:
 
     def is_func_start(self, va):
         """True when va is the first byte of a function the map names. A Frida hook anywhere else must take the
-        probe form (agent.js hook)."""
+        probe form (rpc hook)."""
         f = self.func_at(va)
         return f is not None and f[0] == va
 

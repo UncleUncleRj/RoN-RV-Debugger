@@ -10,7 +10,7 @@ between the other players, marked as engine knowledge; with it off nothing about
 
 The verbs (`diplomacy VERB PLAYER ...`): each a player command through the CommandPackage, the same bytes the
 interface sends (CommandManager::issue_*, first argument your leader record, whose LeaderData::who is the sender),
-on the game thread by the agent's 'diplo' job (agent.js section Diplomacy); never the confirm pop-up
+on the game thread by the agent's 'diplo' job (hooks/diplomacy.js); never the confirm pop-up
 (Options::do_declare_war) or any other window. Refused in one line before anything is sent when the player could not
 do it: the checks Options::do_declare_war, IFaceDiplo / IFaceDiploNeg::update_visibility and Leader::action_respond
 make, read from outside; the few that need a game function (Game::teams_locked, LeaderData::is_neutral,

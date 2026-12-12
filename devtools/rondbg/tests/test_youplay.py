@@ -990,8 +990,8 @@ class RecorderTest(unittest.TestCase):
                                        '[Debugger] severe problem saved (error)'])
 
     def test_report_stack_reaches_the_incident(self):
-        # agent.js takes the stack and registers at a level 2/3 report (the box is answered after it): the incident
-        # keeps them for the daemon's dump.txt
+        # hooks/you-play.js takes the stack and registers at a level 2/3 report (the box is answered after it): the
+        # incident keeps them for the daemon's dump.txt
         self.make()
         self.you('match', 0, on=True)
         self.frames_tick(15)
@@ -1044,8 +1044,8 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(youplay.crash_dir(g), g / 'plugins' / 'RON Revived' / 'crash')
 
     def test_wait_flag_is_command_manager_message_set(self):
-        # the waiting state agent.js reads: CommandManager::message_set of the global command_manager (rise.pdb,
-        # rise_z.map), an int
+        # the waiting state hooks/you-play.js reads: CommandManager::message_set of the global command_manager
+        # (rise.pdb, rise_z.map), an int
         from common import MAP, PDB
         from game import YOU_WAIT_FLAG
         from pdbtypes import PdbTypes

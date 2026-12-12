@@ -1,5 +1,6 @@
-"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (play.py _press, agent.js Deferred
-calls); any other control is clicked, which Play-by-Wire refuses during a match; Play-by-LMH clicks."""
+"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (play.py _press,
+hooks/deferred-calls.js); any other control is clicked, which Play-by-Wire refuses during a match; Play-by-LMH
+clicks."""
 import struct
 import sys
 import types

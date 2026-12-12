@@ -416,7 +416,7 @@ class OpTest(DaemonCase):
 
 BLOCKS = (('// ---- Sight', '// ---- end of Sight'), ('// ---- Events', '// ---- end of Events'))
 
-# the Sight and Events sections with the agent's globals stubbed: memory as a map, Interceptor.attach keeping the
+# hooks/sight.js and hooks/events.js with the agent's globals stubbed: memory as a map, Interceptor.attach keeping the
 # callbacks for the test to call, NativeFunction calling a JS function per address
 HARNESS = r'''
 const IMG = 0x400000;

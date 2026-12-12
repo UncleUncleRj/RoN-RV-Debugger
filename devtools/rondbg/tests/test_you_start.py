@@ -229,8 +229,9 @@ class YouGameStartTest(unittest.TestCase):
         g.stop()
 
     def test_message_boxes_one_replacement(self):
-        # agent.js: one replacement of the message boxes for every start (boxHooks): a headless game's is on from
-        # early (every box answered), a visible game's from youInstall (answered during a match, shown at the menus)
+        # hooks/headless.js: one replacement of the message boxes for every start (boxHooks): a headless game's is on
+        # from early (every box answered), a visible game's from youInstall (answered during a match, shown at the
+        # menus)
         h = GameHarness(self)
         g = h.game()
         g.start(autostart_on=True)
@@ -292,7 +293,7 @@ class YouGameStartTest(unittest.TestCase):
             GameHarness(self).game().start(player='robot')
 
     def test_run_json_steam_signed_in(self):
-        # what SteamAPI_Init returned (agent.js early attaches its onLeave when Steam is on; status reads it)
+        # what SteamAPI_Init returned (rpc early attaches its onLeave when Steam is on; status reads it)
         h = GameHarness(self)
         h.rpc.status = lambda: {'frame': 0, 'playing': 0, 'flips': 0, 'steamInit': True}
         g = h.game()

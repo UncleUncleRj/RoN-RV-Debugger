@@ -1,5 +1,5 @@
 """A team per player in a New battle: battle.py's checks and keys, the daemon's split of PLAYERn_TEAM off the
-autostart keys and its restart pins, and agent.js's "Battle teams" hook run under node against a fake Game."""
+autostart keys and its restart pins, and hooks/battle-teams.js's hook run under node against a fake Game."""
 import json
 import shutil
 import subprocess

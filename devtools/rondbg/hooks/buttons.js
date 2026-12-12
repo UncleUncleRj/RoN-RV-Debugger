@@ -1,3 +1,7 @@
+// ---- Buttons (job 'options'; Python: buttons.py, PlayOps.op_options and op_can; docs/research/buttons.md)
+// An object's buttons as the panel shows them, with each queue type's checks; it uses orders.js's helpers. The
+// node tests take the Orders block from orders.js's first line to this part's last line ("end of Orders").
+
 // A queue type's checks on one building, as the order job makes them and as `can` reported them (Python:
 // orders.queue_why): type_avail(t, 1) (4 = available), has_tech(t) and researching(t, -1, 0, 0) for techs,
 // can_pay_cost(who, -1, -1, 1), can_queue(t) with queue_fail (1 cannot make here, 2 queue full, 5 cannot pay), and
@@ -104,7 +108,7 @@ function optionsGroup(a, grp, sel, opts, make, scratch) {
 // Your objects' buttons as the panel would show them (Python: PlayOps.op_options, buttons.py). The person's
 // selection slot, the Options header and its list are saved before and written back after, whatever happens, and
 // compared: 'restored' false means the bytes read back differ (reported, never silent).
-let optionsScratch = null;
+let optionsScratch = null;            // 8 bytes optionsGroup writes into, made once and kept
 function optionsQuery(a) {
   const play = va(a.console_ref).readPointer().add(0x2A0).readS32();
   const sel = va(a.sel_ref).readPointer().add(play * a.sel_bytes);

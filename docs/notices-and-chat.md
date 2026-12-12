@@ -47,7 +47,7 @@ and the agent should be able to answer, by the engine on Wire and Hybrid and by 
 
 ## Design
 
-**Capture (agent.js, a new Notices section).** Read-only hooks on the six functions above copy the text
+**Capture (`hooks/game-text.js`).** Read-only hooks on the six functions above copy the text
 (`String`, by value or by reference per signature) and the frame when the call starts, and push
 `[kind, frame, text, extra]` into a ring of 256. Kinds: `feedback`, `log`, `instructions`, `scenario`,
 `notice`. They run in every mode, single player and online (reading only, no game state written), and only

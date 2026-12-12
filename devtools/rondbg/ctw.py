@@ -1,8 +1,8 @@
 """Conquer the World: start a new campaign, and read the campaign's state.
 
 A new campaign: the game starts with the menu loop's next game set to Conquer the World, so it opens on the
-campaign setup screen; the nation list and the nation's introduction are answered in the game (agent.js
-nextGame, ctwskip); two clicks remain, on the setup screen, made with the same virtual input as play and
+campaign setup screen; the nation list and the nation's introduction are answered in the game (rpc early's
+nextGame, rpc ctwskip); two clicks remain, on the setup screen, made with the same virtual input as play and
 checked against the game's modal window (Window::modal and the class of its vtable) and the setup window's
 fields. Click points are client pixels of the 1920x1080 window rondbg makes by default (another --size moves
 them). notes/headless-play.md "Conquer the World".

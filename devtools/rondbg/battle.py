@@ -9,7 +9,7 @@ Teams: autostart has no team key and leaves every player at "no team" (GameInfo:
 autostart path skips the setup screen, whose Teams & Allies change deals the teams), so a team style started
 from autostart.ini alone plays everyone alone. A battle therefore carries a team per player as PLAYERn_TEAM
 (1-4, Random or None); the daemon keeps those keys out of autostart.ini and has the game's own team bytes
-written at the start of the match (agent.js "Battle teams", on Game::init_rules_and_teams, before
+written at the start of the match (hooks/battle-teams.js, on Game::init_rules_and_teams, before
 Game::init_teams reads them). init_teams keeps teams 1-4 in every style, deals out Random as the setup screen
 would (by Teams of 2/3/4's team size, else about half the players a team), and leaves None alone; only
 Barbarians at the Gates! overwrites them (the human team 1, the computers team 2). See TEAM_KIND below.
@@ -206,7 +206,7 @@ def team_style(lists, style):
 def team_overrides(overrides):
     """Split PLAYERn_TEAM keys (n 0-7; 1-4, Random or None) off an autostart override dict: returns
     ({slot: team byte (0-3, 5 random, 8 none)}, the other overrides). The game has no such key: the daemon
-    writes these bytes at the start of the match (agent.js teams). A wrong value raises ValueError."""
+    writes these bytes at the start of the match (hooks/battle-teams.js). A wrong value raises ValueError."""
     teams, rest = {}, {}
     for k, v in (overrides or {}).items():
         m = TEAM_KEY.match(str(k).strip())
