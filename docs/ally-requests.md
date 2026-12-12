@@ -33,12 +33,12 @@ debugger's "player N" is that number + 1.
 ## How it reaches the agent
 
 - The session's Recorder (`youplay.py`; the tail in `recorderinput.py`) already tails the plugin logs once a second,
-  whoever plays. It hands each new line to `Daemon._plugin_line`, which passes `ron_camera.log`'s `ally request:`
+  whoever plays. It hands each new line to `AllyOps._plugin_line`, which passes `ron_camera.log`'s `ally request:`
   lines to an `allyask.Book` (`devtools/rondbg/allyask.py`, pure: no game reads). The tail runs under the Recorder's
-  lock, where no game call may be made, so a new request is queued there and posted by `Daemon._ally_tick` (the
+  lock, where no game call may be made, so a new request is queued there and posted by `AllyOps._ally_tick` (the
   Recorder's `after_tick`, right after the tail, outside the lock).
 - A new request to you becomes an inbox message of kind `ally`, with the facts to weigh it by (0.7.21,
-  `Daemon._ally_facts`, memory reads; with Matrix Vision off only what every player sees): what the ally saves for
+  `AllyOps._ally_facts`, memory reads; with Matrix Vision off only what every player sees): what the ally saves for
   (the mod's line names the type and its price since it logs `wants type 0x.., has H of C`), your stock and income of
   the resource asked and what you keep after giving, your fighting units, both scores and military. Then: "Weigh
   it, then answer within S s with your reason: diplomacy help N --why "...", or diplomacy refuse N --why "..."".
@@ -62,7 +62,7 @@ both requests "ran out unanswered". So `diplomacy help|refuse` now press the pan
   `rect_screen_clip` when whole on screen, else the Console's place plus `rect_client`. Accept and Decline are
   drawn, not windows: their centres come from the mod's layout (buttons 132 x 30, 18 px from the bottom and right
   edges, 12 px apart).
-- **Watching it**: `Daemon._ally_panel_tick` reads it once a second (two small reads). Showing and hiding go to the
+- **Watching it**: `AllyOps._ally_panel_tick` reads it once a second (two small reads). Showing and hiding go to the
   action feed (`ally_panel`) and the session's timeline. Up for 2.5 s with no request read from the log (a log line
   lost), the agent is told to look and answer it by hand, with both click points.
 - **Pressing it**: a virtual click at the button's centre (`input` job; the mod reads the pointer through

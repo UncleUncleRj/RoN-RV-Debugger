@@ -143,7 +143,7 @@ paths (`devtools/rondbg/game.py` `start`):
 
 **Conquer the World as You: reaching the campaign screen.** Today's `op_ctw` cannot be reused: it clicks
 fixed points of a 1920x1080 window with virtual input, and virtual input needs a hidden window
-(`devtools/rondbg/play.py`: "virtual input needs a headless run"), while a You game has the person's own display
+(`devtools/rondbg/inputops.py`: "virtual input needs a headless run"), while a You game has the person's own display
 settings (perhaps fullscreen, another size) and real input. One step is needed, the main menu's Conquer the
 World button, done in a way that:
 - works at any window size and in fullscreen (no fixed points: either call what the button calls, on the

@@ -35,7 +35,7 @@ the picture's place.
 
 - `devtools/rondbg/aftermatch.py`: a `Collector` per session (the Recorder's), fed by
   - the Players strip's rows (`PlayerOps.players`), read by the daemon every 3 s while a match plays
-    (`Daemon._after_read`, `AFTER_READ_S`; the window need not be open): a score sample per player kept at the first
+    (`RecorderOps._after_read`, `AFTER_READ_S`; the window need not be open): a score sample per player kept at the first
     read 10 s after the last kept one, plus the newest read at the end; best score; the first read with the
     defeated flag (player flags `0x40`) as that player's out time;
   - the timeline's `event` lines (the events ring, `events.format` labels): counts by kind and side, and moments;
