@@ -13,6 +13,9 @@ internal sealed class EngineHost : IAsyncDisposable
     /// <summary>How long the engine gets to end a game and put the settings back before it is killed.</summary>
     public static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(30);
 
+    /// <summary>The same when Windows ends the session: the engine end-tasks the game at once, so this is plenty.</summary>
+    public static readonly TimeSpan SessionEndGrace = TimeSpan.FromSeconds(15);
+
     private static readonly EngineState ExternalState = new("running", null);
 
     private readonly HostContext ctx;
@@ -111,6 +114,18 @@ internal sealed class EngineHost : IAsyncDisposable
         if (process is null) return;
         await lifecycle.WaitAsync().ConfigureAwait(false);
         try { await process.StopAsync(StopGrace).ConfigureAwait(false); }
+        finally { lifecycle.Release(); }
+    }
+
+    /// <summary>
+    /// The stop for a logoff or shutdown: the engine end-tasks its game at once and puts the settings back, so it fits the
+    /// few seconds Windows allows.
+    /// </summary>
+    public async Task StopForSessionEndAsync()
+    {
+        if (process is null) return;
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try { await process.StopAsync(SessionEndGrace, quick: true).ConfigureAwait(false); }
         finally { lifecycle.Release(); }
     }
 

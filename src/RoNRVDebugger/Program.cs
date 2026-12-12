@@ -52,13 +52,15 @@ internal static class Program
                     ask: question => MessageBoxW(owner, question, "RoN-RV-Debugger",
                         MbYesNo | MbIconWarning | MbDefButton2 | (owner == 0 ? MbTopMost | MbSetForeground : 0)) == IdYes,
                     stopTerminal: () => server.Terminal.StopAsync(),
-                    stopEngine: engine.StopAsync);
+                    stopEngine: engine.StopAsync,
+                    stopEngineQuick: engine.StopForSessionEndAsync);
+                var sessionEnd = new SessionEnd(() => engine.GameRunningAsync(TimeSpan.FromSeconds(2)), shutdown.EndSessionAsync);
                 try
                 {
                     if (settings.SetupDone) engine.Start(); // with the saved settings; setup starts it otherwise
                     return options.Browser
                         ? ServeBrowser(server, shutdown)
-                        : RunWindow(server, context, options, window => { owner = window; return shutdown.Confirm(); });
+                        : RunWindow(server, context, options, window => { owner = window; return shutdown.Confirm(); }, sessionEnd);
                 }
                 finally
                 {
@@ -89,7 +91,8 @@ internal static class Program
     }
 
     /// <summary>The window; 2 when the WebView2 Runtime is missing. --verify-host: 0 once the page reached the host.</summary>
-    private static int RunWindow(HostServer server, HostContext context, Options options, Func<nint, bool> confirmClose)
+    private static int RunWindow(HostServer server, HostContext context, Options options, Func<nint, bool> confirmClose,
+        SessionEnd sessionEnd)
     {
         if (DesktopWindow.RuntimeVersion(out string? problem) is null)
         {
@@ -104,7 +107,7 @@ internal static class Program
             }
             return 2;
         }
-        new DesktopWindow(server, context, options) { ConfirmClose = confirmClose }.Run();
+        new DesktopWindow(server, context, options) { ConfirmClose = confirmClose, SessionEnd = sessionEnd }.Run();
         if (options.VerifyHost)
         {
             HostLog.Write("Check passed: the window's page reached the host.");

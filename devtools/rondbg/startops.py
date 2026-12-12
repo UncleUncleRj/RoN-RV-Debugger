@@ -407,13 +407,15 @@ class StartOps:
         return {'restored': done, 'lines': lines}
 
     @_lifecycle
-    def op_shutdown(self):
-        """Stop the game this daemon runs, then end the daemon (the reply goes out first)."""
+    def op_shutdown(self, quick=False):
+        """Stop the game this daemon runs, then end the daemon (the reply goes out first). quick: Windows is ending the
+        session and allows only seconds, so a started game is end-tasked at once (no recording close, no 8 s wait for
+        its window) and its settings put back."""
         self.exiting = True
         out = {'lines': ['daemon exiting']}
         try:
             if self.game and self.game.needs_stop():
-                r = self.game.stop('daemon shutdown')
+                r = self.game.stop('session end' if quick else 'daemon shutdown', quick=bool(quick))
                 out['lines'].insert(0, 'stopped the game; run %s' % r.get('run'))
         finally:
             self._you_end(self._you_how('daemon shutdown'))      # the session's summary even if the stop failed

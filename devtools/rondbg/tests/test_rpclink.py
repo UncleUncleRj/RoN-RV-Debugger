@@ -211,6 +211,32 @@ class StopTest(unittest.TestCase):
         self.assertEqual(calls, [('kill', 4242)])       # no window close and 8 s wait first
         self.assertEqual(out, {'why': 'End'})
 
+    def test_quick_stop_end_tasks_a_live_game_without_the_recording_close(self):
+        # the session ends: Windows allows seconds, so no window close, no 8 s wait and no recording close
+        g = self.dead_game()
+        g.link.dead_since = None                        # the game answers
+        g.recording, g.rpc = True, object()
+        g.alive = lambda: True
+        g.job = mock.Mock(side_effect=AssertionError('no recording close on a quick stop'))
+        calls = []
+        with mock.patch.multiple(game.winproc, alive=lambda pid: True, kill=lambda pid: calls.append(('kill', pid)),
+                                 wait_exit=lambda pid, s: True, main_window=lambda pid: [1],
+                                 post_close=lambda w: calls.append(('close', w))):
+            out = g.stop('session end', quick=True)
+        self.assertEqual(calls, [('kill', 4242)])
+        self.assertEqual(out, {'why': 'session end'})
+
+    def test_shutdown_quick_stops_the_game_quickly(self):
+        from daemon import Daemon
+        d = Daemon(sym=None, types=None)
+        g = mock.Mock()
+        g.needs_stop.return_value = True
+        g.stop.return_value = {'run': 'r1'}
+        d.game = g
+        with mock.patch.object(d, '_exit_soon'), mock.patch.object(d, '_you_end'):
+            d.op_shutdown(quick=True)
+        g.stop.assert_called_once_with('session end', quick=True)
+
     def test_the_recording_close_is_bounded(self):
         g = self.dead_game()
         g.link.dead_since = None                        # not yet found dead: the call itself hangs

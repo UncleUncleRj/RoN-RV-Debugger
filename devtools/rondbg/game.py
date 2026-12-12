@@ -529,17 +529,19 @@ class Game(GameMessages, GameCalls):
         self.info['recording_closed'] = r
         return r
 
-    def stop(self, why='stop'):
+    def stop(self, why='stop', quick=False):
         """End the game: a started game is closed (its recording first), end-tasked when it does not close within 8 s
-        or the link to it is dead; an attached game is detached from. Then finalize."""
+        or the link to it is dead; an attached game is detached from. Then finalize. quick (the session ends): a started
+        game is end-tasked at once, without its recording close."""
         # set before the window's close: the game's exit (the detached message, on Frida's thread) can reach the
         # Recorder before finalize does, and must not read as a crash (else End makes a crash incident)
         self._stopping = why
-        self._you_close_recording()
+        if not quick:
+            self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
-                if self.owned and self.link_dead():
+                if self.owned and (quick or self.link_dead()):
                     # no working connection to the game: end-task it at once instead of asking it to close;
                     # finalize restores
                     winproc.kill(pid)

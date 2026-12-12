@@ -45,8 +45,9 @@ class StartGame:
     def alive(self):
         return not self.stopped
 
-    def stop(self, why='stop'):
+    def stop(self, why='stop', quick=False):
         self.stopped = True
+        self.quick = quick
         if self.on_end:
             self.on_end(why)
         return {'run': self.run.name if self.run else None}
