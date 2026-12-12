@@ -87,6 +87,7 @@ Outputs (all git-ignored):
 | `build\publish\` | `dotnet publish`'s output, the exe alone |
 | `build\logs\` | the test suites' and the publish's output |
 | `build\ui-check\` | the UI check's screenshots |
+| `build\viewer-check\` | the standalone viewer check's snapshots and screenshots |
 | `dist\RoN-RV-Debugger-<version>.exe` | the program |
 | `.cache\` | the downloaded Python zip and frida wheel |
 
@@ -191,6 +192,7 @@ working counts, merged events, income per minute and `wait seconds`, You play, a
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
+| viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the standalone viewer page in headless Edge: the demo at `/demo` (its fakes, with the CSP bypassed) and the real page at `/` from the real `viewer.py` over a scripted fake daemon, with the page's and the server's clocks frozen; each step's DOM, feeds, controls, focus, event listeners and requests must equal `tests\ui\viewer-golden.json`. After an intended change to the viewer page, run it with `--update` to rewrite the golden and commit it with the change. `--app <fake backend url>` adds the app's page (`tests\ui\fake_backend.py`) and `--compare <earlier out dir>` compares inline styles, element boxes, screenshots and the app's page with an earlier run |
 
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
 payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
