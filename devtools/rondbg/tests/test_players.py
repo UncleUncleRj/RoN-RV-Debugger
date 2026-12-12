@@ -10,9 +10,9 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
-import play  # noqa: E402
-from play import (AGE_KEY, LEADER_BLOCK, LEADERS_VA, LEAD_CITIES, LEAD_COUNTS, MIL_FIRST, MIL_TYPES,  # noqa: E402
-                  RATE_KEY, TECH_KEY, TREASURY_KEY, UNITTYPES_REF)
+import leaderdata  # noqa: E402
+from leaderdata import (AGE_KEY, LEADER_BLOCK, LEADERS_VA, LEAD_CITIES, LEAD_COUNTS, MIL_FIRST, MIL_TYPES,  # noqa: E402
+                        RATE_KEY, TECH_KEY, TREASURY_KEY, UNITTYPES_REF)
 from rondbg import build_parser, to_request  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from viewer import ViewerServer  # noqa: E402
@@ -46,17 +46,17 @@ def match_memory(team_game=None):
     struct.pack_into('<I', head, 0, 0x5)                 # exists, human
     struct.pack_into('<I', head, 0xC, 2)                 # tribe
     struct.pack_into('<i', head, LEAD_CITIES, 3)
-    struct.pack_into('<i', head, play.LEAD_SCORE, 1234)  # LeaderData::score, plain
+    struct.pack_into('<i', head, leaderdata.LEAD_SCORE, 1234)  # LeaderData::score, plain
     if team_game is not None:
-        struct.pack_into('<i', head, play.LEAD_DIPLOS + 4 * 1, play.ALLIANCE)
+        struct.pack_into('<i', head, leaderdata.LEAD_DIPLOS + 4 * 1, leaderdata.ALLIANCE)
         other = bytearray(LEAD_CITIES + 4)
         struct.pack_into('<I', other, 0, 0x1)
-        struct.pack_into('<i', other, play.LEAD_SCORE, 3001)
-        struct.pack_into('<i', other, play.LEAD_DIPLOS, play.ALLIANCE)
-        m.put(LEADERS_VA + play.LEADER_BYTES, other)
-        m.put(play.GAMEC_REF, struct.pack('<I', 0x600000))
-        m.put(0x600000 + play.GAME_STYLE, b'\x00')
-        m.put(0x600000 + play.GAME_TEAM_GAME, bytes([0x80 if team_game else 0]))
+        struct.pack_into('<i', other, leaderdata.LEAD_SCORE, 3001)
+        struct.pack_into('<i', other, leaderdata.LEAD_DIPLOS, leaderdata.ALLIANCE)
+        m.put(LEADERS_VA + leaderdata.LEADER_BYTES, other)
+        m.put(leaderdata.GAMEC_REF, struct.pack('<I', 0x600000))
+        m.put(0x600000 + leaderdata.GAME_STYLE, b'\x00')
+        m.put(0x600000 + leaderdata.GAME_TEAM_GAME, bytes([0x80 if team_game else 0]))
     m.put(LEADERS_VA, head)
     m.put(LEADERS_VA + LEADER_BLOCK, struct.pack('<I', 0x100000))
     counts = [0] * MIL_TYPES
@@ -75,11 +75,11 @@ def match_memory(team_game=None):
     for i, v in enumerate((1, 2, 3, 0)):
         struct.pack_into('<I', blk, 0xE8 + 4 * i, v ^ TECH_KEY)
     m.put(0x100000, blk)
-    pops = bytearray(play.LEAD_POP + 4 - play.LEAD_POP_CAP)           # LeaderData::pop_cap 50, the population 48
+    pops = bytearray(leaderdata.LEAD_POP + 4 - leaderdata.LEAD_POP_CAP)           # LeaderData::pop_cap 50, the population 48
     struct.pack_into('<i', pops, 0, 50)
-    struct.pack_into('<i', pops, play.LEAD_POP - play.LEAD_POP_CAP, 48)
-    m.put(LEADERS_VA + play.LEAD_POP_CAP, pops)
-    m.put(LEADERS_VA + play.LEADER_BYTES, bytes(LEAD_CITIES + 4))   # leader 1: flags 0
+    struct.pack_into('<i', pops, leaderdata.LEAD_POP - leaderdata.LEAD_POP_CAP, 48)
+    m.put(LEADERS_VA + leaderdata.LEAD_POP_CAP, pops)
+    m.put(LEADERS_VA + leaderdata.LEADER_BYTES, bytes(LEAD_CITIES + 4))   # leader 1: flags 0
     # the unit-type list: entry 50 + i is type i of the military walk; type 0 is civilian (category 5)
     m.put(UNITTYPES_REF, struct.pack('<I', 0x200000))
     m.put(0x200000 + 0x10, struct.pack('<I', 0x300000))
@@ -125,20 +125,20 @@ class PlayersTest(unittest.TestCase):
             alone = d.players(FakeGame(match_memory(team_game=False)))
         self.assertEqual((team[0]['score'], team[0]['team_score']), (1234, (1234 + 3001) // 2))
         self.assertEqual((alone[0]['score'], alone[0]['team_score']), (1234, None))
-        self.assertEqual(play.score_text(team[0]), 'score 1234 (team 2117)')
-        self.assertEqual(play.score_text(alone[0]), 'score 1234')
+        self.assertEqual(leaderdata.score_text(team[0]), 'score 1234 (team 2117)')
+        self.assertEqual(leaderdata.score_text(alone[0]), 'score 1234')
 
     def test_you_is_the_leader_of_your_setup_slot(self):
         """Colours not in seat order (live, a Random Quick Match): console.play 0 is setup slot 0, whose
         Player::who is 3, so you are leader 3, player 4, not player 1."""
         m = match_memory()
         head = m.read(LEADERS_VA, LEAD_CITIES + 4)
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES, head)                     # leader 3: a copy of leader 0
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
-        slots = bytearray(8 * play.PLAYER_BYTES)
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES, head)                     # leader 3: a copy of leader 0
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
+        slots = bytearray(8 * leaderdata.PLAYER_BYTES)
         for n, who in enumerate((3, 6, 2, 5, 0, 1, 4, 7)):
-            slots[n * play.PLAYER_BYTES + play.PLAYER_WHO] = who
+            slots[n * leaderdata.PLAYER_BYTES + leaderdata.PLAYER_WHO] = who
         m.put(0x700000, slots)
         numbers = {'MiscAccess::console.play': 0}
 
@@ -165,22 +165,22 @@ class PlayersTest(unittest.TestCase):
         plays colour 0 with no team; each colour comes from the team_colors record of its who byte."""
         m = match_memory()
         head = m.read(LEADERS_VA, LEAD_CITIES + 4)
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES, head)
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
-        slots = bytearray(8 * play.PLAYER_BYTES)
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES, head)
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES + LEADER_BLOCK, struct.pack('<I', 0x100000))
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES + LEAD_COUNTS, m.read(LEADERS_VA + LEAD_COUNTS, 2 * MIL_TYPES))
+        slots = bytearray(8 * leaderdata.PLAYER_BYTES)
         for n, (who, team) in enumerate(((3, 1), (0, 8))):
-            o = n * play.PLAYER_BYTES
-            struct.pack_into('<H', slots, o + play.PLAYER_FLAGS, 1)
-            slots[o + play.PLAYER_WHO], slots[o + play.PLAYER_TEAM] = who, team
-        slots[2 * play.PLAYER_BYTES + play.PLAYER_WHO] = 0                  # row 2: not live (flags 0)
+            o = n * leaderdata.PLAYER_BYTES
+            struct.pack_into('<H', slots, o + leaderdata.PLAYER_FLAGS, 1)
+            slots[o + leaderdata.PLAYER_WHO], slots[o + leaderdata.PLAYER_TEAM] = who, team
+        slots[2 * leaderdata.PLAYER_BYTES + leaderdata.PLAYER_WHO] = 0                  # row 2: not live (flags 0)
         m.put(0x700000, slots)
-        table = bytearray(8 * play.TEAM_COLOR_BYTES)
+        table = bytearray(8 * leaderdata.TEAM_COLOR_BYTES)
         for who, rgb in ((0, (255, 0, 0)), (3, (0, 208, 0)), (6, (255, 255, 255))):
-            o = who * play.TEAM_COLOR_BYTES + play.TEAM_COLOR_IFACE
+            o = who * leaderdata.TEAM_COLOR_BYTES + leaderdata.TEAM_COLOR_IFACE
             table[o:o + 3] = bytes(rgb)
-        m.put(play.TEAM_COLORS_VA, table)
-        m.put(LEADERS_VA + 3 * play.LEADER_BYTES + play.LEAD_TEAM_COLOR, bytes([3]))   # leader 3 wears colour 3
+        m.put(leaderdata.TEAM_COLORS_VA, table)
+        m.put(LEADERS_VA + 3 * leaderdata.LEADER_BYTES + leaderdata.LEAD_TEAM_COLOR, bytes([3]))   # leader 3 wears colour 3
         # leader 0's team_color byte is unreadable here: its colour falls back to its who, record 0
 
         class At:
@@ -197,7 +197,7 @@ class PlayersTest(unittest.TestCase):
         self.assertEqual([(r['slot'], r['team'], r['colour'], r['tribe']) for r in shared if r.get('shared')],
                          [(2, 0, '#ff0000', 2)])                         # public: slot, team, colour, flag
         # a scenario's own colour: LeaderData::team_color 6 wins over the who byte
-        m.regions.insert(0, (LEADERS_VA + 3 * play.LEADER_BYTES + play.LEAD_TEAM_COLOR, bytes([6])))
+        m.regions.insert(0, (LEADERS_VA + 3 * leaderdata.LEADER_BYTES + leaderdata.LEAD_TEAM_COLOR, bytes([6])))
         with mock.patch('paths.read_number', lambda ctx, path: 0), \
                 mock.patch('paths.evaluate', lambda ctx, path: At), \
                 mock.patch('paths.string_text', lambda ctx, addr, n: None), \
@@ -212,33 +212,33 @@ class PlayersTest(unittest.TestCase):
 
 
 class TeamScoresTest(unittest.TestCase):
-    """play.team_scores against LeaderData::get_team_score: who counts as a team-mate during a match."""
+    """leaderdata.team_scores against LeaderData::get_team_score: who counts as a team-mate during a match."""
     @staticmethod
     def diplos(**allied):
         d = [1] * 8
         for k in allied:
-            d[int(k[1:])] = play.ALLIANCE
+            d[int(k[1:])] = leaderdata.ALLIANCE
         return d
 
     def test_not_a_team_game_is_the_own_score(self):
         leaders = {0: (1, 100, self.diplos(p1=1)), 1: (1, 300, self.diplos(p0=1))}
-        self.assertEqual(play.team_scores(leaders, False), {0: 100, 1: 300})
+        self.assertEqual(leaderdata.team_scores(leaders, False), {0: 100, 1: 300})
 
     def test_alliance_both_ways_counts_one_way_does_not(self):
         leaders = {0: (1, 100, self.diplos(p1=1, p2=1)), 1: (1, 300, self.diplos(p0=1)), 2: (1, 50, self.diplos())}
-        self.assertEqual(play.team_scores(leaders, True), {0: 200, 1: 200, 2: 50})
+        self.assertEqual(leaderdata.team_scores(leaders, True), {0: 200, 1: 200, 2: 50})
 
     def test_a_leader_out_of_play_does_not_count(self):
         leaders = {0: (1, 100, self.diplos(p1=1)), 1: (0, 300, self.diplos(p0=1))}
-        self.assertEqual(play.team_scores(leaders, True)[0], 100)
+        self.assertEqual(leaderdata.team_scores(leaders, True)[0], 100)
 
     def test_no_team_slot_in_team_diplomacy_is_on_nobodys_team(self):
         leaders = {0: (1, 100, self.diplos(p1=1)), 1: (1, 300, self.diplos(p0=1))}
-        self.assertEqual(play.team_scores(leaders, True, no_team={1}), {0: 100, 1: 300})
+        self.assertEqual(leaderdata.team_scores(leaders, True, no_team={1}), {0: 100, 1: 300})
 
     def test_the_average_rounds_toward_zero(self):
         leaders = {0: (1, -5, self.diplos(p1=1)), 1: (1, 2, self.diplos(p0=1))}
-        self.assertEqual(play.team_scores(leaders, True), {0: -1, 1: -1})
+        self.assertEqual(leaderdata.team_scores(leaders, True), {0: -1, 1: -1})
 
 
 class SoloTest(unittest.TestCase):
@@ -336,7 +336,7 @@ class SharedViewTest(unittest.TestCase):
               'defeated': False, 'age': 'Modern', 'age_index': 6, 'score': 900, 'treasury': {'food': 5},
               'rate': {'food': 1}, 'cities': 2, 'military': 40, 'techs': {'military': 3}}
         them = dict(me, player=2, leader=1, name='Spoodermen', nation='Americans', you=False, score=15000)
-        rows = play.shared_view([me, them])
+        rows = leaderdata.shared_view([me, them])
         self.assertEqual(rows[0], me)                                   # our own seat: everything
         self.assertEqual(set(rows[1]), {'player', 'leader', 'slot', 'team', 'colour', 'tribe', 'name', 'nation',
                                         'human', 'you', 'defeated', 'age', 'age_index', 'score', 'team_score',

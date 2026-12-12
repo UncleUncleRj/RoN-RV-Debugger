@@ -68,7 +68,7 @@ LINE_SYMBOLS = {
 }
 LINE_DURATION = -3
 LINE_PING = 0
-LINE_PREFIX = '[Debugger]'      # youplay.LINE_PREFIX: our lines, never handed to the agent as notices
+LINE_PREFIX = '[Debugger]'      # gamelines.LINE_PREFIX: our lines, never handed to the agent as notices
 WINDOW_S = 30.0                 # Notices: the same line within this many seconds is counted, not kept again
 
 

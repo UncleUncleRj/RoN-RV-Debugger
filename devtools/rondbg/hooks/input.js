@@ -2,7 +2,7 @@
 // In a headless run the game's cursor and key queries answer from this state only, so the person's
 // real mouse and keyboard never reach the game; actions post window messages to the game window.
 // This part: the state (vi), the steps of an 'input' job (runJob starts it, inputTick runs it from the
-// pump) and isModal. Python: vinput.py describes the steps, play.py sends them. input-hooks.js installs
+// pump) and isModal. Python: vinput.py describes the steps, inputops.py sends them. input-hooks.js installs
 // the query replacements that answer from this state.
 const vi = {on: false, x: 0, y: 0, keys: new Uint8Array(256), job: null, steps: null, i: 0, wait: 0,
             waitUntil: 0, startPass: 0, posted: 0};

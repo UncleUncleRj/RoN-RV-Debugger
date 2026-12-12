@@ -32,10 +32,10 @@ debugger's "player N" is that number + 1.
 
 ## How it reaches the agent
 
-- The session's Recorder (`youplay.py`) already tails the plugin logs once a second, whoever plays. It hands
-  each new line to `Daemon._plugin_line`, which passes `ron_camera.log`'s `ally request:` lines to an
-  `allyask.Book` (`devtools/rondbg/allyask.py`, pure: no game reads). The tail runs under the Recorder's lock,
-  where no game call may be made, so a new request is queued there and posted by `Daemon._ally_tick` (the
+- The session's Recorder (`youplay.py`; the tail in `recorderinput.py`) already tails the plugin logs once a second,
+  whoever plays. It hands each new line to `Daemon._plugin_line`, which passes `ron_camera.log`'s `ally request:`
+  lines to an `allyask.Book` (`devtools/rondbg/allyask.py`, pure: no game reads). The tail runs under the Recorder's
+  lock, where no game call may be made, so a new request is queued there and posted by `Daemon._ally_tick` (the
   Recorder's `after_tick`, right after the tail, outside the lock).
 - A new request to you becomes an inbox message of kind `ally`, with the facts to weigh it by (0.7.21,
   `Daemon._ally_facts`, memory reads; with Matrix Vision off only what every player sees): what the ally saves for

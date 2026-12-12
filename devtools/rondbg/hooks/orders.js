@@ -183,7 +183,7 @@ function orderCostStock(a, type) {
   return out;
 }
 
-// Your price now for each type (info, play.py _prices): TypeData::get_cost as orderCostStock asks it, the same
+// Your price now for each type (info, infoops.py _prices): TypeData::get_cost as orderCostStock asks it, the same
 // number the game charges and its tooltip shows (it rises with how many you own and, for a technology, with the age),
 // and your stock once. A type with no named cost function gets null.
 function costsQuery(a) {
@@ -313,7 +313,7 @@ function orderRun(a) {
   out.ok = out.accepted;
   return out;
 }
-// The income job (Python: PlayOps._income_terms): each live leader's LeaderData::get_gather_handicap (fastcall on the
+// The income job (Python: PlayerOps._income_terms): each live leader's LeaderData::get_gather_handicap (fastcall on the
 // leader, a read) and Game::is_turbo_resources (fastcall on the game): the terms of the resource tooltip's period.
 function incomeQuery(a) {
   const hcap = orderFn(va(a.fn.handicap), 'int', ['pointer']);

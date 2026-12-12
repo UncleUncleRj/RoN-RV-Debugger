@@ -66,7 +66,7 @@ class SessionInfoOps:
     def match_text(self):
         """match.txt's text (matchinfo.py): the type of game, every setup option and each player with who controls
         it, read from the running game once: its status (the setup's option bytes), the Players strip's readers
-        (play.shared_view in multiplayer, so nothing hidden is read) and the setup's teams. Reads only. Never
+        (leaderdata.shared_view in multiplayer, so nothing hidden is read) and the setup's teams. Reads only. Never
         raises: what cannot be read gives the line 'match details not read: <reason>'."""
         import gamekind
         import matchinfo
@@ -85,7 +85,7 @@ class SessionInfoOps:
                                               gamekind.option_lists(data, keys=AUTOSTART_KEYS), STORED_PLUS)
             online = bool(self.online or (kind or {}).get('where') == 'online')
             shared = bool(st.get('mp') or online)
-            # multiplayer: reads only, no game call (the income terms only when already read: play._income_terms)
+            # multiplayer: reads only, no game call (the income terms only when already read: PlayerOps._income_terms)
             rows = self.players(g, shared=shared, calls=not shared)
             players = matchinfo.player_rows(rows, self._match_teams(g), player=self.player,
                                             difficulty=options.get(matchinfo.LABELS['difficulties']))
@@ -96,9 +96,9 @@ class SessionInfoOps:
     @staticmethod
     def _match_teams(g):
         """{leader: Player::team} from the setup's rows (GameInfo::player[]: flags bit 0 a seat in use, 0x50 not
-        a player; Player::who the leader), as play._player_name finds a leader's row."""
+        a player; Player::who the leader), as PlayerOps._player_name finds a leader's row."""
         from paths import evaluate
-        from play import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
+        from leaderdata import GAME_PLAYERS, PLAYER_FLAGS, PLAYER_WHO
         raw = g.read(evaluate(g.ctx(), GAME_PLAYERS).addr, 8 * PLAYER_BYTES)
         out = {}
         for n in range(8):
@@ -110,9 +110,9 @@ class SessionInfoOps:
 
     def _you_status_line(self):
         """The Recorder's status line, every 60 s of game time: your player's stock, income per minute, population,
-        age, score and units, then each other player as the Players strip shows them (play.shared_view). None
+        age, score and units, then each other player as the Players strip shows them (leaderdata.shared_view). None
         outside a match."""
-        from play import score_text, shared_view, treasury_line
+        from leaderdata import score_text, shared_view, treasury_line
         g = self.game
         if not g or not g.rpc or not g.alive():
             return None

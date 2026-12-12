@@ -11,7 +11,7 @@ TOOL = Path(__file__).resolve().parent
 OUT = TOOL / 'ronkeys.md'
 sys.path.insert(0, str(TOOL))
 from common import find_game  # noqa: E402
-from play import key_text, MODES  # noqa: E402
+from interfaceops import key_text, MODES  # noqa: E402
 
 def _run(*a):
     return subprocess.run([sys.executable, '-P', '-E', str(TOOL / 'rondbg.py'), '--max', '500', *a, 'keys'],

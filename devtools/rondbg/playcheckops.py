@@ -22,7 +22,7 @@ class PlayCheckOps:
     _PLAYCHECK_LOCK = threading.Lock()      # one reply at a time makes a block
 
     def _play_check_tracker(self, key):
-        """The Tracker for one match (PlayOps._match_key): a new match starts again at 1:00."""
+        """The Tracker for one match (GroupOps._match_key): a new match starts again at 1:00."""
         current = getattr(self, '_playcheck', None)       # (match key, Tracker)
         if current is None or current[0] != key:
             current = self._playcheck = (key, playcheck.Tracker())
@@ -32,7 +32,7 @@ class PlayCheckOps:
         """The rare resources in your territory that Merchants can work, as your player may know them."""
         import tiles
         from paths import string_text
-        from play import TYPE_NAME, TYPE_SHOWN
+        from typeops import TYPE_NAME, TYPE_SHOWN
         reader = tiles.Reader(g.read, g.base)
         ctx = g.ctx()
         names = {}

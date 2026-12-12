@@ -62,7 +62,7 @@ class WaitOps:
         a message from the person in the window ends it at once (the agent answers every message first); paused:
         returns at once (the pause is the person's); a game window that stops the frames, or no frame for
         WAIT_STALL_S, ends it within a slice. Then one status line: time, treasury, population."""
-        from play import treasury_line
+        from leaderdata import treasury_line
         lines = []
         if seconds > self.WAIT_CAP_S:
             lines.append('(wait is at most %d s at a time)' % self.WAIT_CAP_S)

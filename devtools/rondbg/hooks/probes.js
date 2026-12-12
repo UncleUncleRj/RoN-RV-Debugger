@@ -1,8 +1,8 @@
 // -- probes -------------------------------------------------------------------------------------
 // The debugger's probes, three small jobs in this order: hardware watchpoints (rpc watch / unwatch; Python:
-// play.py op_watch), the crash catch (crashCatch, from rpc early and install; Python: game.py crash_reply,
-// incidentops.py _on_crash_filter), and the helpers of rpc hook / unhook (Python: hookops.py op_trace, op_count,
-// op_unhook).
+// sightops.py op_watch), the crash catch (crashCatch, from rpc early and install; Python: gamemessages.py
+// crash_reply, incidentops.py _on_crash_filter), and the helpers of rpc hook / unhook (Python: hookops.py op_trace,
+// op_count, op_unhook).
 
 // -- watch: hardware watchpoints on the main thread ------------------------------------------------
 const wt = {slots: [null, null, null, null], handler: false};    // the four debug registers' watches
@@ -37,8 +37,8 @@ function watchHandler(details) {
 // the CRT's call it), and runs the filter a module set with SetUnhandledExceptionFilter (RON Revived's) from inside
 // it, so onEnter comes first. Frida's single exception handler stays the watchpoints' (watchHandler): it would see
 // handled exceptions too. onEnter tells the engine (crash-filter) and waits for its reply, a message type of its own
-// per id ('crash-dumped-<id>', game.py crash_reply): Frida hands a message to the oldest waiting recv of its type, so
-// with one shared type two threads crashing at once could take each other's reply and one would wait forever.
+// per id ('crash-dumped-<id>', gamemessages.py crash_reply): Frida hands a message to the oldest waiting recv of its
+// type, so with one shared type two threads crashing at once could take each other's reply and one would wait forever.
 // recv().wait() releases the JS lock, so the engine's RPCs (threads()) run meanwhile; the engine always answers
 // (within 10 s, whatever happened). Then the game's own path goes on (RON Revived's filter, the game's end).
 const cr = {on: false, seq: 0, error: null, caught: 0};    // on, the last reply id, why it failed, crashes

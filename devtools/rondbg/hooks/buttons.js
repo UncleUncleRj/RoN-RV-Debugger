@@ -1,4 +1,4 @@
-// ---- Buttons (job 'options'; Python: buttons.py, PlayOps.op_options and op_can; docs/research/buttons.md)
+// ---- Buttons (job 'options'; Python: buttons.py, ButtonOps.op_options and op_can in buttonops.py; docs/research/buttons.md)
 // An object's buttons as the panel shows them, with each queue type's checks; it uses orders.js's helpers. The
 // node tests take the Orders block from orders.js's first line to this part's last line ("end of Orders").
 
@@ -105,7 +105,7 @@ function optionsGroup(a, grp, sel, opts, make, scratch) {
   return out;
 }
 
-// Your objects' buttons as the panel would show them (Python: PlayOps.op_options, buttons.py). The person's
+// Your objects' buttons as the panel would show them (Python: ButtonOps.op_options, buttons.py). The person's
 // selection slot, the Options header and its list are saved before and written back after, whatever happens, and
 // compared: 'restored' false means the bytes read back differ (reported, never silent).
 let optionsScratch = null;            // 8 bytes optionsGroup writes into, made once and kept

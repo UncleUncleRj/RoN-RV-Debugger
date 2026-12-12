@@ -1080,7 +1080,7 @@ class YouEventsTest(unittest.TestCase):
 
 
 class CaptureWantTest(unittest.TestCase):
-    """While a You game's Recorder runs, the capture keeps the ring's rate whatever the viewer asks (play.py)."""
+    """While a You game's Recorder runs, the capture keeps the ring's rate whatever the viewer asks (viewerops.py)."""
     class Reader:
         def __init__(self):
             self.wants = []

@@ -13,7 +13,7 @@ KIND = {'where': 'single', 'where_label': 'Single player', 'type': 1, 'kind': 'Q
         'detail': 'Free for All, Standard rules, Continents, Small', 'options': {}}
 OPTIONS = {'Teams & allies': 'Free for All', 'Map': 'Continents', 'Map size': 'Small', 'Players': '3',
            'Difficulty': 'Tough', 'Game rules': 'Standard'}
-# Players strip rows (play.players, shared_view in multiplayer) with the setup's colour and team added
+# Players strip rows (PlayerOps.players, shared_view in multiplayer) with the setup's colour and team added
 ROWS = [{'player': 1, 'leader': 0, 'name': 'Agent Smith', 'nation': 'Greeks', 'human': True, 'you': True,
          'defeated': False, 'score': 120},
         {'player': 3, 'leader': 2, 'name': 'Ramses', 'nation': 'Egyptians', 'human': False, 'you': False,
@@ -120,7 +120,7 @@ class DaemonMatchText(unittest.TestCase):
     def test_multiplayer_reads_only_the_shared_view(self):
         self.d.game = FakeGame(mp=True)
         self.d.match_text()
-        self.assertEqual(self.shared, [True])               # play.shared_view: nothing hidden is read
+        self.assertEqual(self.shared, [True])               # leaderdata.shared_view: nothing hidden is read
         self.assertEqual(self.calls, [False])               # the multiplayer debug mode: no game call (no income job)
 
     def test_you_game_names_the_person(self):

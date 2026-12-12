@@ -1,5 +1,5 @@
 // -- jobs on the main thread ---------------------------------------------------------------
-// Python's jobs (rpc job; game.py Game.job) wait in st.queue and run on the game thread from the pump
+// Python's jobs (rpc job; gamecalls.py Game.job) wait in st.queue and run on the game thread from the pump
 // (System::modal_idle and Game::loop, hooked by rpc install), for up to st.budgetMs per pass; runJob hands
 // most kinds to the part that does the work. 'wait' jobs sit in st.waits and are checked by the pump and by
 // install's 100 ms timer; 'defer' and 'defer_state' are answered by rpc job itself (deferred-calls.js).

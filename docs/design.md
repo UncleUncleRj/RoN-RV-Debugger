@@ -22,13 +22,13 @@ up with the MCP server, the skill, and the rules spread over AGENTS.md and memor
 that anyone with the game can start the program and start debugging, with the same tools and the
 same agent behaviour.
 
-**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You**
-under Who plays, the game is not headless: it opens in front, in its own window, with the person's own
-display and sound settings, and they play it with their own mouse and keyboard. The agent only reads and
-talks (`rules.YOU_ALLOWED`); the engine's Recorder (`devtools/rondbg/youplay.py`) writes everything about the match
-into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary)
-for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
-menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
+**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You** under Who
+plays, the game is not headless: it opens in front, in its own window, with the person's own display and sound
+settings, and they play it with their own mouse and keyboard. The agent only reads and talks (`rules.YOU_ALLOWED`);
+the engine's Recorder (`devtools/rondbg/youplay.py` and its `recorder*.py` parts) writes everything about the match
+into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary) for the
+agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main menu, for either
+player; for the agent the Play switch stays on LMH until a battle starts.
 
 **Every start is a debug session** (0.5.0, 2026-12-08; design `docs/debug-sessions.md`). Whoever plays,
 every start (New battle, Random Quick Match, Conquer the World, Start the Game (Main Menu), the agent's
@@ -633,7 +633,7 @@ The conversion:
     mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
     Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
-  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `hooks/orders.js`): 15
+  - **Orders** (`orders.py`, `OrderOps.op_order`, the `order` job in `hooks/orders.js`): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
     0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
     what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
@@ -662,7 +662,7 @@ The conversion:
     carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
     pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
     `Daemon._events_sync`).
-  - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
+  - **`can`** (`ButtonOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on

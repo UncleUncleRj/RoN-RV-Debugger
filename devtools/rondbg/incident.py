@@ -2,8 +2,8 @@
 
 A Book per run folder decides what is a new incident and what a repeat, keeps the session's caps, and writes each
 incident's folder `incidents\\NN-mm.ss-kind` with its `incident.txt` (written at once and rewritten as the other files
-come, so a folder whose dump never came still says what is missing). The Recorder (youplay.py) fills the folder; the
-daemon adds the dump and tells the agent (its on_severe).
+come, so a folder whose dump never came still says what is missing). The Recorder (youplay.py, recorderincidents.py)
+fills the folder; the daemon adds the dump and tells the agent (its on_severe).
 
 Identity: kind, the text with digits stripped, and the calling function (key()). A repeat counts (`seen`, `last`) and
 rewrites incident.txt; it makes no new folder. Marks are always new. Caps per session: max_incidents incidents and

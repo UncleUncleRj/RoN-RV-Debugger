@@ -10,7 +10,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import campaign  # noqa: E402
-import play  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from test_orders import FakeGame, ME, daemon, obj  # noqa: E402
 

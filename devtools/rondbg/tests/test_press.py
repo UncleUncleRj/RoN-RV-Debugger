@@ -1,4 +1,4 @@
-"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (play.py _press,
+"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (modalops.py _press,
 hooks/deferred-calls.js); any other control is clicked, which Play-by-Wire refuses during a match; Play-by-LMH
 clicks."""
 import struct
@@ -18,7 +18,7 @@ MODAL_VAR = 0x50
 
 
 class Clock:
-    """time.time and time.sleep for play.py: a sleep moves the clock, so the 3 s waits take no real time."""
+    """time.time and time.sleep for modalops.py: a sleep moves the clock, so the 3 s waits take no real time."""
     def __init__(self):
         self.t = 1000.0
 
@@ -98,7 +98,7 @@ class PressTest(unittest.TestCase):
         self.d.op_click = lambda x, y, **k: self.clicks.append((x, y)) or {'lines': ['click done at frame 9']}
         self.d._record = lambda op, args, result, t0, frame=None: self.records.append((op, args))
         names = {ROOT: 'BasePop', NEXT: 'BasePop2'}
-        self.patches = [mock.patch('play.time', types.SimpleNamespace(time=self.clock.time, sleep=self.clock.sleep)),
+        self.patches = [mock.patch('modalops.time', types.SimpleNamespace(time=self.clock.time, sleep=self.clock.sleep)),
                         mock.patch('paths.root_value', lambda ctx, name: types.SimpleNamespace(addr=MODAL_VAR)),
                         mock.patch.object(windows, 'controls', lambda g, root: recs()),
                         mock.patch.object(windows, '_class', lambda ctx, p: names.get(p, 'Window')),

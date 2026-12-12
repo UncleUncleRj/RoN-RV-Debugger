@@ -309,8 +309,8 @@ Run 2026-12-10-004 ended in a crash after the match was over: Musical Chairs too
 - No toast or pop-up when an incident is saved (decision 11): the debug status shows the last severe problem with
   **Open folder**.
 - **What the count counts:** "problems" is every problem line of the timeline (kinds `severe`, `warning`,
-  `script`, `plugin`: `youplay.TRIGGER_KINDS`, `Recorder.card()['warnings']`), severe ones included; each repeat
-  of a folded line counts once. Since 2026-12-09 the card lists the latest of those lines (`debug_status`
+  `script`, `plugin`: `recordertimeline.TRIGGER_KINDS`, `Recorder.card()['warnings']`), severe ones included;
+  each repeat of a folded line counts once. Since 2026-12-09 the card lists the latest of those lines (`debug_status`
   `recent`: at most 5, `{at, kind, text, n}`, oldest first, a repeat counted on its line), newest last, names
   the earlier ones by count ("N earlier problems are in timeline.txt"), and says when none is severe (user: "it
   shows 1 problem, but when clicked it shows no problems"). Before, the card showed only the last severe problem,

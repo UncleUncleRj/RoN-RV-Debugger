@@ -101,7 +101,7 @@ TECH_SETTING = ('the setup\'s Technology setting scales it: Cheap x2/3, Expensiv
 
 
 def price_line(price):
-    """(cost, stock) from the engine (play.py _prices) -> '  Your price now: ...; you have ...; short ...'."""
+    """(cost, stock) from the engine (infoops.py _prices) -> '  Your price now: ...; you have ...; short ...'."""
     cost, stock = price
     need = [(int(c), PRICE_RES[i]) for i, c in enumerate(cost) if c]
     line = '  Your price now (the engine: what the game charges you): %s' % cost_words(need)
@@ -314,7 +314,7 @@ class Data:
     # -- the reply ----------------------------------------------------------------------------------------------------
     def describe(self, e, damage=None, techs=None, age=None, price=None):
         """The lines `info` gives for one entry. damage: a Damage over the running game's table, or None. price:
-        (cost, stock) from the engine in a match (play.py _prices): then the first cost line is your price now and
+        (cost, stock) from the engine in a match (infoops.py _prices): then the first cost line is your price now and
         the data's cost follows as the base it grows from."""
         f = e.f
         out = []

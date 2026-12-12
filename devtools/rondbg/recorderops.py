@@ -255,7 +255,7 @@ class RecorderOps:
             _log('you: the Recorder did not finish: %s: %s' % (type(e).__name__, e))
             return None
         finally:
-            self._you_want = None           # the capture goes back to what the viewer wants (play.py)
+            self._you_want = None           # the capture goes back to what the viewer wants (viewerops.py)
             try:
                 r = self.frames(need=False)
                 if r:
@@ -317,7 +317,7 @@ class RecorderOps:
 class _YouShots:
     """The Recorder's ShotSource (youplay.py) over the capture DLL's shared memory (framebuf.FrameReader): the ring
     of small JPEGs (want / latest) and the full-size shot of the next drawn frame (png). The daemon keeps the ring's
-    rate and quality while the Recorder runs, whatever the viewer asks (PlayOps._capture_want)."""
+    rate and quality while the Recorder runs, whatever the viewer asks (ViewerOps._capture_want)."""
     def __init__(self, d):
         self.d = d
 

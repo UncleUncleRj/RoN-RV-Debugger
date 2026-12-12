@@ -1,5 +1,5 @@
 """What is on one map tile, read from the game's own grids: terrain, territory, the city, the objects there and
-whether a building could be placed (read-only; the daemon's 'tile' op, PlayOps.op_tile).
+whether a building could be placed (read-only; the daemon's 'tile' op, MapOps.op_tile).
 
 The world (GameAccess::world, a reference to World at 0x00C097E8; WorldData::log_data names the header):
 +0x00 / +0x04 blocks across and down (a block is 4 x 4 tiles), +0x18 / +0x1C tiles across and down,
