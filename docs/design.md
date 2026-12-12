@@ -591,13 +591,14 @@ The conversion:
 - **Frida's temporary files.** The engine runs with TEMP and TMP in its home folder's `tmp\` and
   clears stale folders there when it starts. Frida leaves about 15 MB per session; 4.65 GB had piled
   up on the developer's PC.
-- **Coexistence.** This protection is one-way.
+- **Coexistence.**
   - The engine refuses to start a game while another rondbg-family engine owns the settings (rondbg's
     restore marker with a live pid), or while a `riseofnations.exe` that it did not start is running.
     It says why.
-  - The unchanged rondbg cannot see the app. The RoN workspace's AGENTS.md therefore tells agents not
-    to use rondbg while RoN-RV-Debugger has a game running. The engine never writes into rondbg's
-    state folder.
+  - Standalone rondbg is this same engine (`devtools/rondbg`), so the two take one engine slot
+    (`daemon.serve`, `slot.py`): only one runs at a time, and the app takes the slot back from a
+    standalone rondbg. The engine never writes into rondbg's state folder.
+  - ctw, battle and restart still stop the running game before that refusal (issue #1).
 - **PLAY.**
   - In headless runs `GetForegroundWindow` answers with the game's own window. RON Revived's PLAY
     checks that window together with `GetAsyncKeyState`, which rondbg already answers.

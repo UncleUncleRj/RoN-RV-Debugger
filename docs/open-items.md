@@ -1,5 +1,9 @@
 # Open items
 
+Open work is tracked in GitHub Issues (https://github.com/UncleUncleRj/RoN-RV-Debugger/issues) since 2026-12-12,
+labelled by type, area (`area:host`, `area:ui`, `area:engine`, `area:agent`, `area:build`) and priority. This file
+keeps each version's record; a line filed there names its issue.
+
 Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in the first section. The final review of 0.1.0 (2026-12-01) found no Critical issues; its eight Important findings were fixed before the merge. The Minor findings it left are in the sections after that, most likely to matter first.
 
 ## A fresh player every few minutes (0.7.26, 2026-12-11)
@@ -19,7 +23,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   (~90 tokens each: harmless).
 - Open: the reply rate is now the lever: pace the turns in the engine (at most one turn every ~8 s), or make
   each turn's orders go out with `events(wait=8)` in the same turn. Owner, 2026-12-11: "keep that in open items
-  for now" (not built).
+  for now" (not built). Issue #15.
 
 ## The player's tokens: compressed, fewer replies (0.7.25, 2026-12-11)
 
@@ -34,7 +38,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
 - Measured live (run 2026-12-11-004, Opus at medium effort, against run 2026-12-11-003's Sonnet player): the
   first 85 s took 25 replies and 0.91M tokens (was 33 and 2.36M: -61%); the first reply re-read 25k (was 37k).
   The whole 7.7 min took 100 replies and 5.8M (about 0.75M per minute).
-- Open: the history is now the largest part late in a match (the context grew from 25k to 87k over 100
+- Settled by 0.7.26's fresh player at 50k: the history is now the largest part late in a match (the context grew from 25k to 87k over 100
   replies, about 620 tokens a reply); a fresh player every few minutes with a short handover (done in 0.7.26),
   or shorter tool replies, would cut it. Whether the player keeps the economy busy at 8 s is not yet judged.
 
@@ -44,8 +48,9 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   Sonnet: its first 85 s spent 2.36M of the session's 2.64M tokens (33 replies, 37k-81k context each, 96% cache
   reads; owner: "it spent 2 and a half million tokens in under 2 minutes"). Now `model: inherit`: the player runs
   on the model Settings picks.
-- Open: a player reply comes every 2.5 s or so and re-reads the whole context, so a match's count grows with its
-  length times its context; fewer, larger steps per reply or a smaller context would lower it.
+- Folded into #15 (the same lever): a player reply comes every 2.5 s or so and re-reads the whole context, so a
+  match's count grows with its length times its context; fewer, larger steps per reply or a smaller context would
+  lower it.
 
 ## Haiku is the agent's default model (0.7.23, 2026-12-11)
 
@@ -61,9 +66,9 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   transcript `timestamp`); before, a session connected from outside showed its whole life (394.5M tokens over 8
   hours, 99% cache reads). The tooltip names the start time.
 - Open: the panel says "Claude Code Not started" while it shows the use of a session outside the program (one that
-  drives the engine through `rvdbg`); the readout could say whose session it counts.
+  drives the engine through `rvdbg`); the readout could say whose session it counts. Issue #16.
 - Open: the readout counts tokens, not their price; cache reads (about 99% of a long session's count) cost far less
-  than fresh input, so a cheaper model lowers the price and the time per reply, not the count.
+  than fresh input, so a cheaper model lowers the price and the time per reply, not the count. Issue #17.
 
 ## The ally panel answered; weighing help; the session's model and tokens (0.7.21, 2026-12-11)
 
@@ -101,7 +106,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   recorder test fails on 0.7.19's code); not yet seen in a live hang.
 - **Open:** a hang whose cause is in the game's script (not the engine's Python) shows in the dump only as calls
   waiting; the app's own 30 s shutdown grace is unchanged (the engine now answers End and shutdown while the
-  game is silent, so it is not reached).
+  game is silent, so it is not reached). Issue #18.
 
 ## Random Quick Matches by Conquest only (0.7.19, 2026-12-10)
 
@@ -379,7 +384,7 @@ Known limits:
   cause not found. Level-1 reports from the game were logged as warnings.
 - Not seen live: a multiplayer match in a You run; the
   game-window rule against false freezes (added after a CtW battle logged one); the Play and Matrix Vision
-  switches disabled during a You game (UI tests only).
+  switches disabled during a You game (UI tests only). Issue #38.
 - The agent's rule for reading run folders covers the default home only, not a `--home` run.
 - At 3840x2160 a trigger writes about 11 MB (20 ring frames of ~560 KB plus the shot), so the 500 MB cap
   is reached after about 45 triggers.
@@ -485,45 +490,20 @@ Deferred minors (from the reviews):
 - UI: no test for the switch's arming running out, and the Random Quick Match check does not see the agent start (`/host/agent/start`). Below about 1090 px the toolbar's tools wrap to a second line.
 - Agent pack: `agent/CLAUDE.md` lost its short CLI-form note (size); `mcp_tools._raw()` wording and some long lines; `look`'s description could name `events` and `seen` and say Wire looks only to check.
 
-## Host (`src/`)
-- **Workspace in a chosen folder as it is.** Picking Documents, Desktop or an existing project writes the template straight into it and makes the whole folder the agent's working folder. Write into `<dir>\RoN-RV-Debugger` when the folder is not empty and has no `.rvdbg\written.json`.
-- **Logoff or shutdown with a game running** leaves the game's settings files changed until the next program start (no `WM_ENDSESSION` handling). Run the shutdown order on `WM_ENDSESSION`.
-- **Closing can take up to about 33 s with no sign**, and a relaunch meanwhile does nothing. Show that it is closing.
-- **A file a newer template no longer owns** stays in the workspace (a dropped skill stays active). Remove it when its hash still matches `written.json`, else rename it `.old`.
-- **`setup_check.py` and `claude --version` run outside the job object**: closing during the warm-up leaves Python building caches for up to 10 minutes.
-- **An unpacked runtime is trusted forever**: one damaged by antivirus is never repaired.
-- **No Content-Security-Policy** on the page (rondbg's viewer had one).
-- **`--browser` mode**: the cookie reaches every 127.0.0.1 port in the person's browser.
-- **`PUT /host/settings`** changes `gameDir` and `workspaceDir` without the checks setup runs.
-- **Settings are saved without a flush.**
+## Host, engine, UI and live checks: in GitHub Issues
 
-## Engine and agent pack (`devtools/rondbg/`, `agent/`)
-- **ctw, battle and restart stop the running game before the coexistence refusal**, so the person loses the match and nothing starts. Run the check before the stop.
-- **Coexistence is one-way**: rondbg cannot see this program. A developer who starts a rondbg game while one runs here gets the test settings saved as the "originals".
-- ~~**The `agent-event` hook exits 1 while the engine is down**, which shows as a hook error in the pane on every notification.~~ Fixed in 0.7.21: it exits 0 and prints nothing.
-- **`RVDBG_ATLAS=bundled` can never work** (no bundled index ships).
-- **`GetForegroundWindow` answers with the game's window for every caller** in a headless game, not only RON Revived.
-- **The PLAY module check is not a guarantee** with RON Revived's `[debug] remote_control=1`.
-- **`tools/payload.py` copies the working tree**, not `git ls-files`.
-- **`NOTICE.md` covers Frida only through its wheel's `COPYING`.**
-- **The README's uninstall** leaves Claude Code's own traces of the workspace (its project entry and history).
-- **A crash during the game's own shut-down leaves no thread list or dump**: by then the agent's script is gone ("script has been destroyed", WinError 299 on the process), so the incident has the exception line only (run 2026-12-09-007, the `d3d11.dll` unload the capture DLL now prevents).
-- `devtools/rondbg/README.md` still describes the `config.json` game lookup (nothing writes it; the host always passes `RON_DIR`).
+The standing lists that closed this file moved to GitHub Issues on 2026-12-12:
+- Host (`src/`): #19 to #28.
+- UI (`ui/`): #29 to #37.
+- Engine and agent pack (`devtools/rondbg/`, `agent/`): #1 to #9.
+- Not yet seen live: one checklist, #38.
+- Also filed then:
+  - the 0.9.0 refactor's follow-ups, #10 to #14;
+  - the Conquer the World player, #39;
+  - `panel` and `modal` click points, #40.
 
-## UI (`ui/`)
-- **Links in the terminal do nothing** in the window, after a dialog.
-- **Settings Save writes back stale folder values.**
-- **Minimising stops the game sound.**
-- **Under 900 px with theater remembered**, the chip and banner show over the picture while the panel is also open.
-- **`battle-options` is requested once a second** until it succeeds.
-- **Prefs are saved 300 ms after a change**: closing inside that time loses the change.
-- **Browser mode: a restarted host leaves the tab dead** (the per-start cookie changes).
-- **Running setup again can end a running game** without a word.
-- **The UI is dark-only** (rondbg followed the system light or dark).
-
-## Not yet seen live
-- The WebView2 window with a real game and the Claude Code panel (the window's start was checked with `--verify-host`; everything else ran in `--browser` mode). The panel under the game, its tabs, Ctrl+` and the Guide (2026-12-01) were checked on the built exe's page in headless Edge.
-- Ctrl+` in the WebView2 window itself: headless Edge hands it to the page, but WebView2's own accelerator-key handling was not seen.
-- The native folder dialog (Browse).
-- Claude Code being closed by the pseudoconsole after the program crashes.
-- Ending an orphaned game at engine start, after an engine crash.
+Left out as no longer pertaining:
+- **Coexistence is one-way:** standalone rondbg is this same engine now, and the two take one engine slot
+  (`daemon.serve`, `slot.py`).
+- **The WebView2 window with a real game and the Claude Code panel:** it is in daily use.
+- **The `agent-event` hook exiting 1:** fixed in 0.7.21.
