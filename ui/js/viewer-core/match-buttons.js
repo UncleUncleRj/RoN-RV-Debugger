@@ -16,7 +16,7 @@ export const armed = {end: 0, restart: 0};
 export let posting = null;
 export function setPosting(kind) { posting = kind; }
 export function disarm(k) { clearTimeout(armed[k]); armed[k] = 0; renderButtons(); }
-async function press(k) {
+export async function press(k) {
   if (!armed[k]) {
     for (const o of Object.keys(armed)) if (o !== k) disarm(o);
     armed[k] = setTimeout(() => disarm(k), ARM_MS);

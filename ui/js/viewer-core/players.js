@@ -9,7 +9,7 @@ export const RES = [['food', 'Food'], ['timber', 'Timber'], ['wealth', 'Wealth']
   ['metal', 'Metal'], ['oil', 'Oil']];
 export const LINES = [['military', 'Military'], ['civic', 'Civic'], ['commerce', 'Commerce'], ['science', 'Science']];
 export const MAX_TECH = 7;
-const tiles = [];
+export const tiles = [];
 
 // each player in their lobby slot (the setup row); one whose slot is unread takes their player number's seat or the
 // first free one

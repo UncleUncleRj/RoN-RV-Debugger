@@ -10,7 +10,7 @@ function fitTalk() {
   el.talkText.style.height = Math.min(el.talkText.scrollHeight + 2, 120) + 'px';
   el.talkSend.disabled = talkBusy || !el.talkText.value.trim() || page.engineOff();
 }
-function talkHint(text, kind) {
+export function talkHint(text, kind) {
   el.talkHint.textContent = text;
   if (kind) el.talkHint.dataset.kind = kind; else delete el.talkHint.dataset.kind;
 }

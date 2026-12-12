@@ -10,7 +10,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 from rules import CAPTIONS, PLAY_MODES  # noqa: E402
 
 APP = Path(__file__).resolve().parents[3]          # RoN-RV-Debugger (the engine's tests sit in devtools/rondbg)
-VIEW_JS = APP / 'ui' / 'js' / 'view.js'
+VIEW_JS = APP / 'ui' / 'js' / 'viewer-app' / 'switches.js'
 VIEWER_JS = Path(__file__).resolve().parents[1] / 'viewer' / 'markup.js'
 
 
@@ -24,7 +24,7 @@ class CaptionsTest(unittest.TestCase):
         self.assertEqual(js, {'%s-%s' % k: v for k, v in CAPTIONS.items()})
 
     def test_both_uis_offer_the_three_positions(self):
-        for path in (VIEW_JS.parent.parent / 'index.html', VIEWER_JS):
+        for path in (APP / 'ui' / 'index.html', VIEWER_JS):
             modes = re.findall(r'<button[^>]*\bdata-mode="(\w+)"', path.read_text(encoding='utf-8'))
             self.assertEqual([m for m in modes if m in PLAY_MODES], list(PLAY_MODES), path.name)
 
