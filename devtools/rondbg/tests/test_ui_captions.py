@@ -11,16 +11,16 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 from rules import CAPTIONS, PLAY_MODES  # noqa: E402
 
 APP = Path(__file__).resolve().parents[3]          # RoN-RV-Debugger (the engine's tests sit in devtools/rondbg)
-VIEW_JS = APP / 'ui' / 'js' / 'viewer-app' / 'switches.js'
+SWITCHES_JS = APP / 'ui' / 'js' / 'viewer-app' / 'switches.js'
 VIEWER_JS = Path(__file__).resolve().parents[1] / 'viewer' / 'markup.js'
 
 
-@unittest.skipUnless(VIEW_JS.is_file(), 'the app UI is not beside this engine (an installed engine)')
+@unittest.skipUnless(SWITCHES_JS.is_file(), 'the app UI is not beside this engine (an installed engine)')
 class CaptionsTest(unittest.TestCase):
-    def test_view_js_captions_are_the_rules(self):
-        text = VIEW_JS.read_text(encoding='utf-8')
+    def test_switches_js_captions_are_the_rules(self):
+        text = SWITCHES_JS.read_text(encoding='utf-8')
         block = re.search(r'const CAPTIONS = \{(.*?)\};', text, re.S)
-        self.assertIsNotNone(block, 'view.js has no CAPTIONS table')
+        self.assertIsNotNone(block, 'switches.js has no CAPTIONS table')
         js = dict(re.findall(r"'(\w+-\w+)': '([^']*)'", block.group(1)))
         self.assertEqual(js, {'%s-%s' % k: v for k, v in CAPTIONS.items()})
 

@@ -89,7 +89,7 @@ def game_gone(e):
     """A Frida error that only says the game process went away under the call (its script destroyed, the session
     detached): one plain line instead of a Python trace."""
     text = str(e).lower()
-    return type(e).__name__ in _GONE_CLASSES and any(w in text for w in _GONE_WORDS) or \
+    return (type(e).__name__ in _GONE_CLASSES and any(w in text for w in _GONE_WORDS)) or \
         'script has been destroyed' in text
 
 
@@ -258,7 +258,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._tl.playing = False                         # mode_of: a match plays, or the CtW map is up
         self._tl.on_map = False                          # mode_of: the Conquer the World map is up (no battle)
         # Hybrid's reason for using the mouse or keys (why=): taken off before the op runs, kept in the action log
-        hand_why = args.pop('why', None) if op.replace('-', '_') in HAND_OPS + ('modal',) else None
+        hand_why = args.pop('why', None) if op in HAND_OPS + ('modal',) else None
         trusted = args.get('_source') in ('viewer', 'host') or (args.get('_source') == 'hook' and op == 'agent_event')
         if not trusted and self.you_playing() and \
                 os.environ.get('RVDBG_YOU_DEV', '').strip() != '1':
