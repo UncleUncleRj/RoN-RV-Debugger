@@ -3,17 +3,17 @@
 import {el} from './viewer-core/state.js';
 import {h, isNum, setText} from './viewer-core/format.js';
 import {getJson, post} from './viewer-core/requests.js';
-import {B, closeDialog, ctwNation, dlgMsg, freshSetup, option, renderRules, runningNote} from
+import {battle, closeDialog, ctwNation, dlgMsg, freshSetup, option, renderRules, runningNote} from
   './viewer-core/setup-windows.js';
 import {renderTransport, setSpeedNames, speedNames} from './viewer-core/transport.js';
 import {say} from './controls.js';
 import {BATTLE_KEY, NATION_KEY, store, stored} from './storage.js';
 
 export async function battleCatalog(force) {
-  if (B.cat && !force) return B.cat;
+  if (battle.cat && !force) return battle.cat;
   const d = await getJson('api/battle-options');
   if (!d || d.error || !d.lists) throw new Error(d && d.error || 'no setup lists');
-  B.cat = d;
+  battle.cat = d;
   setSpeedNames((d.lists.gamespeeds || speedNames).slice(0, 4));
   renderTransport();
   return d;
@@ -40,7 +40,7 @@ export function savedSetup(cat) {
   return out;
 }
 function renderPlayers() {
-  const cat = B.cat, st = B.setup;
+  const cat = battle.cat, st = battle.setup;
   const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
   const rows = st.players.map((p, i) => {
     const tr = h('tr', i === 0 ? 'pl-agent' : null);
@@ -99,14 +99,14 @@ export function renderBattle() {
   renderPlayers();
   renderRules();
   dlgMsg(el.battleMsg, runningNote());
-  el.battleStart.disabled = B.busy;
+  el.battleStart.disabled = battle.busy;
 }
 
 let ctwBusy = false;
 
 export function initWindows() {
   el.plAdd.addEventListener('click', () => {
-    const cat = B.cat, st = B.setup;
+    const cat = battle.cat, st = battle.setup;
     if (!cat || st.players.length >= cat.max_players) return;
     const used = new Set(st.players.map((p) => p.who));
     st.players.push({tribe: 'Random', who: [...Array(cat.colours).keys()].find((c) => !used.has(c)),
@@ -116,7 +116,7 @@ export function initWindows() {
   el.battleReset.addEventListener('click', async () => {
     try {
       const cat = await battleCatalog(true);
-      B.setup = freshSetup(cat);
+      battle.setup = freshSetup(cat);
       renderBattle();
       dlgMsg(el.battleMsg, 'Back to the settings in autostart.ini.');
     } catch (e) {
@@ -125,12 +125,12 @@ export function initWindows() {
   });
   el.battleForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (B.busy || !B.cat) return;
-    const st = B.setup;
+    if (battle.busy || !battle.cat) return;
+    const st = battle.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
       handicap: p.handicap, name: i === 0 ? p.name : undefined})), seed: st.seed || null};
-    B.busy = true; el.battleStart.disabled = true;
+    battle.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
@@ -144,7 +144,7 @@ export function initWindows() {
     } catch (err) {
       dlgMsg(el.battleMsg, 'Not started: rondbg did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
-      B.busy = false; el.battleStart.disabled = false;
+      battle.busy = false; el.battleStart.disabled = false;
     }
   });
   el.ctwForm.addEventListener('submit', async (e) => {

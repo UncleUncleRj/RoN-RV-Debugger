@@ -17,7 +17,7 @@ import {initShortcuts} from './viewer-core/shortcuts.js';
 import {OP_NAMES, SAY_KIND} from './viewer-core/action-feed.js';
 import {initPlayers} from './viewer-core/players.js';
 import {initMatchButtons} from './viewer-core/match-buttons.js';
-import {B, initSetupWindows} from './viewer-core/setup-windows.js';
+import {battle, initSetupWindows} from './viewer-core/setup-windows.js';
 import {initTransport} from './viewer-core/transport.js';
 import {initTalk} from './viewer-core/talk.js';
 import {useHost} from './viewer-app/host.js';
@@ -83,7 +83,7 @@ export function startViewer(host) {
     afterControl: renderStatus,
     // the Team column follows Teams & allies
     ruleChanged: (key) => { if (key === 'gamestyles') renderPlayers(); },
-    beforeOpenBattle: () => { B.agent = Object.assign({}, AGENT_DEFAULT); B.recording = recordingDefault(); },
+    beforeOpenBattle: () => { battle.agent = Object.assign({}, AGENT_DEFAULT); battle.recording = recordingDefault(); },
     beforeOpenCtw,
     focusCtw: () => { if (S.who === 'you') el.ctwStart.focus(); else el.ctwNation.focus(); },
     talkText: (value) => value.replace(/\r\n?/g, '\n'),
@@ -148,11 +148,12 @@ export function startViewer(host) {
   Object.assign(OP_NAMES, {ally_request: 'Ally'});
   Object.assign(SAY_KIND, {quick: 'You started a Random Quick Match', sight: 'You switched Matrix Vision',
     revived: 'You switched RoN: Revived'});
-  Object.assign(B, {loading: false, agent: null});
+  Object.assign(battle, {loading: false, agent: null});
 
-  // each part starts in the order of its first statement in the window's old single script, so listeners on one
-  // target keep their order (full screen's document listeners before the picture's visibilitychange)
+  // The parts start in this order, which fixes the order of the listeners they add to a shared target (window,
+  // document): full screen's document listeners come before the picture's visibilitychange.
   initLayout();
+  // in the window the host turns the WebView's full-screen request into a borderless full-monitor window
   initFullscreen();
   initPicture();
   initSound();

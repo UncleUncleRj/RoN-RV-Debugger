@@ -1,9 +1,10 @@
 // RoN-RV-Debugger window: the panel under the game viewer, as VS Code's panel sits under its editor. Its
 // Claude Code tab is the person's own Claude Code, which runs on the host in a ConPTY: its terminal (xterm.js
 // over the WebSocket /host/term, contract C8), the session's state, and the buttons that start, resume, restart
-// and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups (view.js fills
-// it). The panel collapses to its tabs, resizes from its top edge, maximizes over the game column, and Ctrl+`
-// opens it on Claude Code (or collapses it from there). In setup it stands on the right, where the installer runs.
+// and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups
+// (viewer-core/output-feed.js fills it). The panel collapses to its tabs, resizes from its top edge, maximizes
+// over the game column, and Ctrl+` opens it on Claude Code (or collapses it from there). In setup it stands on
+// the right, where the installer runs.
 // The panel starts collapsed at every program start; within a run it stays as the person leaves it. A running
 // session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle), and when
 // Claude Code waits for the person it does not open by itself but raises a honey marker on its tab strip until

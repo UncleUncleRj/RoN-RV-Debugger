@@ -244,7 +244,7 @@ goes back to the old viewer's Talk to Agent and feed.
     "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **The two switches** (owner, 2026-12-02, reworked 2026-12-09; design `docs/wire-play.md`, "The two
-  switches"; `ui/js/view.js` "the two switches").
+  switches"; `ui/js/viewer-app/switches.js`).
   - Play, `Wire | Hybrid | LMH`, the app's segmented control: how the agent acts. Play-by-Wire: only
     through the engine (orders, engine button presses, the camera, pause, the chat command); during a
     match the mouse and keys are refused. Hybrid: orders first, the mouse and keys only when no order or
@@ -253,7 +253,7 @@ goes back to the old viewer's Talk to Agent and feed.
     the engine knows; off, only what the player's side could see).
   - Both are the person's alone: `POST /api/playmode {mode}` and `POST /api/knowledge {sight}`, the
     window's routes. Each change reaches the agent as a message naming the new combination.
-  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `view.js`, checked by
+  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `viewer-app/switches.js`, checked by
     `devtools/rondbg/tests/test_ui_captions.py`), for example "Gives orders only; knows only what you can see" or
     "Plays by mouse and keys; may read the whole engine", shown in every part's tooltip, in the message
     line after a change and in New battle's Agent group. No status-row chip: it cost a row (67 px at

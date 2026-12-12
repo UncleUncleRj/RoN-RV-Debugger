@@ -4,7 +4,8 @@ import {prefs} from '../api.js';
 import {el, S} from '../viewer-core/state.js';
 import {h, isNum, setText} from '../viewer-core/format.js';
 import {getJson, post} from '../viewer-core/requests.js';
-import {B, closeDialog, dlgMsg, freshSetup, option, renderRules, runningNote} from '../viewer-core/setup-windows.js';
+import {battle, closeDialog, dlgMsg, freshSetup, option, renderRules, runningNote} from
+  '../viewer-core/setup-windows.js';
 import {renderTransport, setSpeedNames, speedNames} from '../viewer-core/transport.js';
 import {host} from './host.js';
 import {caption} from './switches.js';
@@ -13,17 +14,17 @@ import {grantFront} from './you-play.js';
 import {say} from './toolbar.js';
 
 export async function battleCatalog(force) {
-  if (B.cat && !force) return B.cat;
-  B.loading = true;
+  if (battle.cat && !force) return battle.cat;
+  battle.loading = true;
   try {
     const d = await getJson('api/battle-options');
     if (!d || d.error || !d.lists) throw new Error(d && d.error || 'no setup lists');
-    B.cat = d;
+    battle.cat = d;
     setSpeedNames((d.lists.gamespeeds || speedNames).slice(0, 4));
     renderTransport();
     return d;
   } finally {
-    B.loading = false;
+    battle.loading = false;
   }
 }
 export function savedSetup(cat) {
@@ -51,8 +52,8 @@ export function savedSetup(cat) {
 // the game's setup screen does), 'fixed' = the game deals them (Barbarians), 'none' = everyone alone: no column
 const TEAM_ALL = ['Random', '1', '2', '3', '4', 'None'];
 function teamStyle() {
-  const ts = (B.cat.team_styles || {})[B.setup.options.gamestyles];
-  return B.setup.players.length < 2 || !ts ? {kind: 'none'} : ts;
+  const ts = (battle.cat.team_styles || {})[battle.setup.options.gamestyles];
+  return battle.setup.players.length < 2 || !ts ? {kind: 'none'} : ts;
 }
 function teamNote(ts) {
   const names = 'Computer players take a leader’s name in the game.';
@@ -60,10 +61,10 @@ function teamNote(ts) {
     return 'Pick a team for each player. Random lets the game deal teams out, as its own setup screen does' +
       (ts.choices.includes('None') ? '; None leaves a player on no team. ' : '. ') + names;
   }
-  if (ts.kind === 'fixed') return B.setup.options.gamestyles + ' sets the teams: ' +
+  if (ts.kind === 'fixed') return battle.setup.options.gamestyles + ' sets the teams: ' +
     (S.who === 'you' ? 'you' : 'the agent') + ' on team ' + ts.fixed.agent + ', the computers on team ' +
     ts.fixed.computers + '. ' + names;
-  return (B.setup.players.length < 2 ? '' : 'Every player plays alone in this style. ') + names;
+  return (battle.setup.players.length < 2 ? '' : 'Every player plays alone in this style. ') + names;
 }
 function teamCell(p, i, ts) {
   const td = h('td', 'pl-team');
@@ -71,7 +72,7 @@ function teamCell(p, i, ts) {
     const t = ts.fixed[i === 0 ? 'agent' : 'computers'];
     const s = h('span', 'pl-teamfix', t);
     s.dataset.team = t;
-    s.title = 'Set by ' + B.setup.options.gamestyles;
+    s.title = 'Set by ' + battle.setup.options.gamestyles;
     td.append(s);
     return td;
   }
@@ -85,7 +86,7 @@ function teamCell(p, i, ts) {
   return td;
 }
 export function renderPlayers() {
-  const cat = B.cat, st = B.setup;
+  const cat = battle.cat, st = battle.setup;
   const hcs = cat.lists['PLAYER#_HANDICAP'] || ['Standard'];
   const ts = teamStyle(), withTeam = ts.kind !== 'none';
   el.plTable.classList.toggle('has-team', withTeam);
@@ -153,7 +154,7 @@ export function renderPlayers() {
 // single-player default)
 export const AGENT_DEFAULT = {play: 'hybrid', sight: 'engine'};
 function renderAgent() {
-  const ag = B.agent;
+  const ag = battle.agent;
   for (const i of el.agentGroup.querySelectorAll('input[name="agentPlay"]')) i.checked = i.value === ag.play;
   for (const i of el.agentGroup.querySelectorAll('input[name="agentSight"]')) i.checked = i.value === ag.sight;
   setText(el.agentCombo, caption(ag.play, ag.sight) +
@@ -168,18 +169,18 @@ export function renderBattle() {
   el.agentGroup.hidden = you;
   setText(el.battleRecLegend, you ? 'You play' : 'Debug session');
   el.battleRecNote.hidden = !you;
-  for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) i.checked = (i.value === 'on') === B.recording;
+  for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) i.checked = (i.value === 'on') === battle.recording;
   for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) i.checked = i.value === S.who;
   renderPlayers();
   renderRules();
   renderAgent();
   dlgMsg(el.battleMsg, runningNote());
-  el.battleStart.disabled = B.busy;
+  el.battleStart.disabled = battle.busy;
 }
 
 export function initBattleWindow() {
   el.plAdd.addEventListener('click', () => {
-    const cat = B.cat, st = B.setup;
+    const cat = battle.cat, st = battle.setup;
     if (!cat || st.players.length >= cat.max_players) return;
     const used = new Set(st.players.map((p) => p.who));
     st.players.push({tribe: 'Random', who: [...Array(cat.colours).keys()].find((c) => !used.has(c)),
@@ -188,13 +189,13 @@ export function initBattleWindow() {
   });
   el.agentGroup.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.name === 'agentPlay') B.agent.play = t.value;
-    else if (t.name === 'agentSight') B.agent.sight = t.value;
+    if (t.name === 'agentPlay') battle.agent.play = t.value;
+    else if (t.name === 'agentSight') battle.agent.sight = t.value;
     renderAgent();
   });
   // With You: no Agent group (Play and Sight describe how the agent plays). The Recording switch is there for both
   for (const i of el.battleRecGroup.querySelectorAll('input[name="battleRec"]')) {
-    i.addEventListener('change', () => { B.recording = i.value === 'on'; });
+    i.addEventListener('change', () => { battle.recording = i.value === 'on'; });
   }
   for (const i of el.battleDlg.querySelectorAll('input[name="battleWho"]')) {
     i.addEventListener('change', () => { if (i.checked) setWho(i.value); });
@@ -202,8 +203,8 @@ export function initBattleWindow() {
   el.battleReset.addEventListener('click', async () => {
     try {
       const cat = await battleCatalog(true);
-      B.setup = freshSetup(cat);
-      B.agent = Object.assign({}, AGENT_DEFAULT);
+      battle.setup = freshSetup(cat);
+      battle.agent = Object.assign({}, AGENT_DEFAULT);
       renderBattle();
       dlgMsg(el.battleMsg, 'Back to the settings in autostart.ini.');
     } catch (e) {
@@ -212,18 +213,18 @@ export function initBattleWindow() {
   });
   el.battleForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (B.busy || !B.cat) return;
-    const st = B.setup;
+    if (battle.busy || !battle.cat) return;
+    const st = battle.setup;
     if (st.seed && !/^\d+$/.test(st.seed)) { dlgMsg(el.battleMsg, 'The map seed must be a whole number, or empty.', 'err'); return; }
     const player = S.who, you = player === 'you';
     const setup = {options: st.options, players: st.players.map((p, i) => ({tribe: p.tribe, who: p.who,
       handicap: p.handicap, team: p.team || 'Random', name: i === 0 && !you ? p.name : undefined})),
       seed: st.seed || null};
-    if (!you) setup.agent = {play: B.agent.play, sight: B.agent.sight};
-    B.busy = true; el.battleStart.disabled = true;
+    if (!you) setup.agent = {play: battle.agent.play, sight: battle.agent.sight};
+    battle.busy = true; el.battleStart.disabled = true;
     dlgMsg(el.battleMsg, 'Starting…');
     try {
-      const body = {setup, player, steam: steamOn(), recording: B.recording, game_lines: gameLinesOn()};
+      const body = {setup, player, steam: steamOn(), recording: battle.recording, game_lines: gameLinesOn()};
       if (you) await grantFront();
       const r = await post('api/battle', {headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)}, 15000);
@@ -238,7 +239,7 @@ export function initBattleWindow() {
     } catch (err) {
       dlgMsg(el.battleMsg, 'Not started: the engine did not answer (' + (err && err.message || err) + ')', 'err');
     } finally {
-      B.busy = false; el.battleStart.disabled = false;
+      battle.busy = false; el.battleStart.disabled = false;
     }
   });
 }

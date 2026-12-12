@@ -1,12 +1,14 @@
 """The loopback viewer: the live picture, the agent's actions and the game's output in a browser tab.
 
-Served by the daemon on 127.0.0.1 only (user decision 2026-11-29: this PC only). Guarded against other
-web pages in the same browser: the Host header must name this server (DNS rebinding), an Origin must be
-this server's and cross-site fetches are refused (no token: the user's choice, 2026-11-30; the address stays
-`rondbg view` puts in the URL. The page, now the RoN-RV-Debugger window's, acts only through the POST routes: a screenshot, a message for the
-agent (Talk to Agent), the End game / Restart game / Start a New Game buttons (a battle from the setup window, or a
-Conquer the World campaign) and the play controls on the picture (pause and speed, solo matches only).
-notes/headless-play.md section 4.
+Served by the daemon on 127.0.0.1 only: the viewer is for this PC. Guarded against other web pages in the
+same browser: the Host header must name this server (DNS rebinding), an Origin must be this server's and
+cross-site fetches are refused. There is no access token, so the address `rondbg view` puts in the URL is all a
+tab needs. The page acts only through the POST routes: a screenshot, a message for the agent (Talk to Agent), the
+End game / Restart game / Start a New Game buttons (a battle from the setup window, or a Conquer the World
+campaign) and the play controls on the picture (pause and speed, solo matches only).
+
+Standalone (no RVDBG_APP) it serves its own page: viewer/ (STATIC, the demo at /demo) and the viewer core it
+shares with the RoN-RV-Debugger window, ui/js/viewer-core (CORE_DIR, at /viewer-core/).
 
 App mode: the RoN-RV-Debugger host's proxy is the only client. RVDBG_HTTP_PORT names the port (0 picks a free
 one; the port file tells the host which), and every request must carry the host's secret as X-Rvdbg-Secret
@@ -30,8 +32,8 @@ import appmode  # app mode
 
 DEFAULT_PORT = 5185
 PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
-# app mode: the RoN-RV-Debugger window serves the page; the old page's addresses answer 404 with this error.
-# Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ again (2026-12-09).
+# app mode: the RoN-RV-Debugger window serves the page; the standalone page's addresses answer 404 with this
+# error. Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ (STATIC, page_file).
 OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo',
             '/markup.js', '/layout.js', '/status.js', '/events.js', '/players.js', '/controls.js', '/windows.js',
             '/messages.js', '/demo.js', '/storage.js', '/demo-fakes.js', '/demo-open.js')
@@ -117,7 +119,7 @@ WHOLE_EVENTS = ('agent', 'talk-state')      # app mode: sent as the window's con
 
 
 def guard(headers, port, secret=None):
-    """(ok, reason) for one request. headers: a dict-like with .get. No token (the user's choice, 2026-11-30):
+    """(ok, reason) for one request. headers: a dict-like with .get. There is no token:
     the Host, Origin and Sec-Fetch-Site checks keep web pages from driving the game through the browser.
 
     secret (app mode, appmode.http_secret()): the request must carry it as X-Rvdbg-Secret, and an empty one
@@ -424,8 +426,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, 'application/json; charset=utf-8', json.dumps(obj, default=str).encode())
 
     def do_GET(self):
-        # a page from before the token went (2026-11-30) asks for "stream.mjpg&r=N": the part after '&' is
-        # its cache-buster, so the tab still open from then keeps working
+        # a page from an older rondbg, which had an access token, asks for "stream.mjpg&r=N": the part after '&'
+        # is its cache-buster, so such a tab keeps working
         path = urlsplit(self.path).path.split('&', 1)[0]
         if old_page(path) and appmode.APP:      # app mode: the window serves the page
             return self._json(404, OLD_PAGE_ERROR)

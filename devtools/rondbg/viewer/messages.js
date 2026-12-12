@@ -2,8 +2,10 @@
 // read or answer that comes before its message is kept and shown once the message arrives.
 import {isNum, wall} from './viewer-core/format.js';
 
+// message number -> its state element; number -> when it was read or answered
 const saidById = new Map();
 const readIds = new Map(), answeredIds = new Map();
+// the agent has read message id (t: when, in server seconds)
 export function markRead(id, t) {
   readIds.set(id, t);
   const st = saidById.get(id);
@@ -12,8 +14,8 @@ export function markRead(id, t) {
   st.dataset.read = '1';
   if (isNum(t)) st.title = 'Read at ' + wall(t);
 }
-export // the agent replied after reading it (rondbg reminds it of a read message until it does)
-function markAnswered(id, t) {
+// the agent replied after reading it (rondbg reminds it of a read message until it does)
+export function markAnswered(id, t) {
   answeredIds.set(id, t);
   const st = saidById.get(id);
   if (!st) return;

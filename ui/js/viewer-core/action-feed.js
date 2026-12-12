@@ -36,7 +36,7 @@ export const OP_NAMES = {click: 'Click', move: 'Move', drag: 'Drag', wheel: 'Scr
   resume: 'Resumed', step: 'Ran a step'};
 const QUIET_ARGS = {look: true, screenshot: true};   // a sentence of their own: no arguments, no file names
 
-// ---- conversation: the person's messages and the agent's replies ----
+// The conversation: the person's messages and the agent's replies
 export const SAY_KIND = {end: 'You pressed End game', restart: 'You pressed Restart game',
   ctw: 'You started a new Conquer the World campaign', battle: 'You started a new battle',
   pause: 'You paused the match', resume: 'You resumed the match', speed: 'You changed the game speed',

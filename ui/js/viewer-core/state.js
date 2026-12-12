@@ -1,6 +1,7 @@
 // The viewer's shared state and constants. `el` (the page's elements by name) and `S` (the live state: the last
 // status, the game, the streams, the counters) start empty; each page's adapter fills them once at boot, and every
-// module reads and writes their properties, never the objects themselves.
+// module reads and writes their properties, never the objects themselves. `$(id)` finds an element by id; `h`, the
+// helper that makes a new element, is in format.js. These four short names are used hundreds of times.
 export const FPS = 15;               // game frames per second of game time
 export const MAX_ACTIONS = 200;
 export const MAX_LOG = 300;

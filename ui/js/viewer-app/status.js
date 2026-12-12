@@ -9,7 +9,7 @@ import {audioBlocked, renderSoundBtn, stopAudioStream, syncAudioStream} from '..
 import {placePointer} from '../viewer-core/overlay.js';
 import {renderRoster} from '../viewer-core/players.js';
 import {renderTransport, speedNames} from '../viewer-core/transport.js';
-import {B} from '../viewer-core/setup-windows.js';
+import {battle} from '../viewer-core/setup-windows.js';
 import {host} from './host.js';
 import {renderKind, renderMods} from './game-kind.js';
 import {renderDebug} from './debug-status.js';
@@ -200,6 +200,7 @@ export function onStatus(st) {
   renderStatus();
   renderPicState();
   renderRoster(g && g.playing && Array.isArray(st.players) ? st.players : null, g);
-  if (!B.cat && !B.loading) battleCatalog().catch(() => { /* the speed names stay English until it loads */ });
+  if (!battle.cat && !battle.loading)
+    battleCatalog().catch(() => { /* the speed names stay English until it loads */ });
   gotFirstStatus();
 }

@@ -14,6 +14,7 @@ export function wall(t) {
   return new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
 }
 export const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+// a new element: h('span', 'when', '00:12') is <span class="when">00:12</span>
 export function h(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;

@@ -144,7 +144,7 @@ On a timeout the client gives up ("the daemon may still be working"), but the da
 - `USER_DIR=%APPDATA%\Microsoft Games\Rise of Nations`. `os.environ['APPDATA']` gives a KeyError if it is unset. `rise2.ini` **must exist**: `_start_after_backup` reads it unconditionally, so a game never launched cannot start.
 
 **Repo-relative paths** (`HERE` = the folder holding the .py files):
-- `agent.js` (read at `game.py` import), `capture/build/rondbg_cap.dll` (its path is handed to the game; without it there are no pictures or sound and `Sound Enabled=0`), `viewer/{index.html,view.js,view.css}`;
+- `agent.js` (read at `game.py` import), `capture/build/rondbg_cap.dll` (its path is handed to the game; without it there are no pictures or sound and `Sound Enabled=0`), `viewer/` (the standalone page: `index.html`, `view.js` and its modules, `view.css`, the demo) and `../../ui/js/viewer-core/` (`CORE_DIR`, the viewer core, read only outside app mode);
 - `vendor/pdb_types.py`, else `project_root()/decomp/ron-ee-6674863f/scripts/pdb_types.py`;
 - `vendor/atlas-index.json`.
 

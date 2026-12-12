@@ -4,7 +4,7 @@ Read in `devtools/rondbg/` (nothing run): `viewer.py`, `viewer/*`, `talk.py`, `b
 
 ## 1. User-visible features by region
 
-`index.html` is an empty shell; `view.js` (one IIFE, no libraries) writes all markup and connects to `/events`.
+`index.html` is an empty shell; `view.js` (the entry ES module, no libraries) inserts all markup (`markup.js`), starts the page's modules (`viewer/*.js`) on the viewer core it shares with the app (`ui/js/viewer-core/`, served as `/viewer-core/`), and `events.js` connects to `/events`.
 
 ### Header bar (`header.bar`, wraps)
 | Control | Does | Key | Route | States |
@@ -50,7 +50,7 @@ Summary "Players" + count + Hide/Show pill (remembered). Eight tiles (players 1-
 
 | Route | Request -> response |
 |---|---|
-| GET `/`, `/index.html`, `/view.js`, `/view.css` | static (demo.html not served; `package.py` ships these 3) |
+| GET `/`, `/index.html`, `/view.js`, `/view.css`, the page's modules (`/markup.js`, `/layout.js`, `/status.js`, `/events.js`, `/players.js`, `/controls.js`, `/windows.js`, `/messages.js`, `/demo.js`, `/storage.js`), `/demo` (`demo.html`, with `/demo-fakes.js` and `/demo-open.js`), `/viewer-core/<name>.js` | static (`STATIC` and `CORE_DIR` in `viewer.py`); in app mode each answers 404 |
 | GET `/events` | SSE, below |
 | GET `/stream.mjpg` | `multipart/x-mixed-replace; boundary=frame`, parts `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: N\r\n\r\n<jpeg>\r\n`; 15 fps, quality 80; capture encodes only while `streams > 0`; follows a restarted game; ends with no game; 503 "no game running" |
 | GET `/audio.pcm` | `application/octet-stream`: 16-byte LE header `struct '<4sIHHI'` = `RPKT`, rate u32, channels u16, flags u16 (0), length u32, then s16le PCM; an empty packet (48000, 2, 0) every 0.5 s of silence breaks dead sockets; ring written only while `audio_streams > 0`; client caps packets at 1 MiB, latency 55-240 ms |
@@ -94,7 +94,7 @@ Client: ticker 500 ms, stale after 3 s, retries 2 s; POST timeouts 8-90 s (the t
 - **Theater:** one scrolling column; pane height min(width × 9/16, height); strip; feeds as two columns `"talk log" "actions log"`, height max(440px, 72dvh).
 - **Full screen:** `#screen.requestFullscreen({navigationUI:'hide'})` when user activation allows, else a fixed inset-0 fallback (`body[data-fs-fallback]`); overlays come along.
 - **Dialogs:** panel card, radius 10, deep shadow, dim backdrop; rules on paper; green Start.
-- **demo.html:** a file:// design harness (not served) faking EventSource, fetch, picture and sound (`RONDBG_STREAM_SRC`, `RONDBG_DEMO_*`), with `?theme ?state ?players ?fs ?theater ?open=menu|battle|ctw ?online ?mode ?paused ?speed`. The new UI needs the same kind of mock, plus a fake agent.
+- **demo.html:** a design harness at `/demo` (`http://127.0.0.1:5185/demo`; ES modules do not run from `file://`), whose `demo-fakes.js` fakes EventSource, fetch, picture and sound (`RONDBG_STREAM_SRC`, `RONDBG_DEMO_*`), with `?theme ?state ?players ?fs ?theater ?open=menu|battle|ctw ?online ?mode ?paused ?speed`. The new UI needs the same kind of mock, plus a fake agent.
 
 ### Browser-specific behaviour, and WebView2
 | Today | In a WebView2 window |

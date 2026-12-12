@@ -1,5 +1,6 @@
-"""The app's toolbar names what Play and Matrix Vision make together in the engine's own words: ui/js/view.js
-CAPTIONS is rules.CAPTIONS, word for word, and both UIs offer the three Play positions."""
+"""The app's toolbar names what Play and Matrix Vision make together in the engine's own words:
+ui/js/viewer-app/switches.js CAPTIONS is rules.CAPTIONS, word for word, and both UIs offer the three Play
+positions."""
 import re
 import sys
 import unittest

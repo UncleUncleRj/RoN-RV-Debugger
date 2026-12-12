@@ -28,20 +28,22 @@ export const option = (value, text, selected) => {
   return o;
 };
 
-// ---- New battle ----
+// New battle
 const showName = (v) => String(v).replace(/^#ICON\d+/, '');          // map names carry their icon code
-export const B = {cat: null, setup: null, busy: false};
+// the New battle window's state: cat the game's setup lists (battleCatalog), setup the choices being made, busy
+// while a start is posted; the app adds loading, agent and recording
+export const battle = {cat: null, setup: null, busy: false};
 export function freshSetup(cat) {
   return {options: Object.assign({}, cat.defaults), players: cat.players.map((p) => Object.assign({}, p)),
     seed: ''};
 }
 function isStandard() {
-  const rules = (B.cat.lists.gamerules || [])[0];
-  return B.setup.options.gamerules === rules;
+  const rules = (battle.cat.lists.gamerules || [])[0];
+  return battle.setup.options.gamerules === rules;
 }
 const GROUPS = [['game', 'Game'], ['rules', 'Rules'], ['victory', 'Victory'], ['uneven', 'Uneven teams']];
 export function renderRules() {
-  const cat = B.cat, st = B.setup;
+  const cat = battle.cat, st = battle.setup;
   const fixed = new Set(isStandard() ? cat.standard_fixed : []);
   let noted = false;
   const groups = GROUPS.map(([g, title]) => {
@@ -96,14 +98,14 @@ export function renderRules() {
 export async function openBattle() {
   page.beforeOpenBattle();
   openDialog(el.battleDlg);
-  if (!B.cat) {
+  if (!battle.cat) {
     el.battleDlg.dataset.loading = '1';
     dlgMsg(el.battleMsg, 'Reading the game’s setup lists…');
     el.battleStart.disabled = true;
   }
   try {
-    const cat = await battleCatalog(!B.cat);
-    if (!B.setup) B.setup = savedSetup(cat);
+    const cat = await battleCatalog(!battle.cat);
+    if (!battle.setup) battle.setup = savedSetup(cat);
     delete el.battleDlg.dataset.loading;
     renderBattle();
     const first = el.battleDlg.querySelector('.pl-input');
@@ -113,7 +115,7 @@ export async function openBattle() {
   }
 }
 
-// ---- New Conquer the World campaign ----
+// New Conquer the World campaign
 export let ctwNation, nations = null;     // the nation chosen (from the page's saved one at init), the game's list
 async function loadNations() {
   if (nations) return nations;

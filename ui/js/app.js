@@ -2,7 +2,7 @@
 // shows the setup on the first run and the game otherwise, follows the host's events (engine, setup, agent,
 // notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so (never
 // with a game the person plays themselves: You play keeps the agent's hands off).
-// The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press; Ctrl+` (the
+// The page's own shortcuts (Space, -, =, T, F, M) live in viewer-core/shortcuts.js; Ctrl+` (the
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';

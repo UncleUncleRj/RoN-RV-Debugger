@@ -4,7 +4,7 @@
 import {prefs} from '../api.js';
 import {el, S} from '../viewer-core/state.js';
 import {armed, disarm, posting, setPosting} from '../viewer-core/match-buttons.js';
-import {B, openBattle, openCtw} from '../viewer-core/setup-windows.js';
+import {battle, openBattle, openCtw} from '../viewer-core/setup-windows.js';
 import {engineJson, host} from './host.js';
 import {holdWait, renderButtons, say, setWaitHold} from './toolbar.js';
 import {grantFront} from './you-play.js';
@@ -21,7 +21,7 @@ export function setWho(v, save = true) {
   el.newMenu.dataset.who = S.who;
   for (const b of whoItems()) b.setAttribute('aria-checked', b.dataset.who === S.who ? 'true' : 'false');
   for (const i of document.querySelectorAll('input[name="battleWho"], input[name="ctwWho"]')) i.checked = i.value === S.who;
-  if (el.battleDlg.open && B.cat && B.setup) renderBattle();
+  if (el.battleDlg.open && battle.cat && battle.setup) renderBattle();
   if (el.ctwDlg.open) renderCtw();
 }
 export const recordingDefault = () => prefs.get('recordingDefault', true) !== false;

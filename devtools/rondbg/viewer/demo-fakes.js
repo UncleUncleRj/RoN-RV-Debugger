@@ -1,3 +1,5 @@
+// The demo page's fakes (demo.html loads this classic script first): the picture, fetch, the events stream and
+// the sound, set by the URL options listed in demo.html, so the standalone page runs at /demo without a game.
 (function () {
   'use strict';
   const q = new URLSearchParams(location.search);

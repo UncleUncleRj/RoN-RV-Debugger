@@ -6,42 +6,45 @@ import {post} from './viewer-core/requests.js';
 import {BUTTONS, armed, disarm, posting} from './viewer-core/match-buttons.js';
 import {openBattle, openCtw} from './viewer-core/setup-windows.js';
 
-// ---- Play: Wire | Hybrid | LMH ----
+// Play: Wire | Hybrid | LMH
 // Only the person switches it. Every start is on Hybrid; no position gives the agent more online than Hybrid, so
 // the switch changes at once. (Matrix Vision is a switch in the app's toolbar; this page has none.)
-let pmBusy = false;
-const PM_DONE = {
+// playModeBusy: a switch request is under way; PLAY_MODE_DONE: the message after a switch, per position.
+let playModeBusy = false;
+const PLAY_MODE_DONE = {
   wire: 'Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.',
   hybrid: 'Switched to Hybrid: the agent gives orders first and uses the mouse and keys only when no order can do it.',
   lmh: 'Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.',
 };
-function pmMode() { const m = (S.status || {}).play_mode; return PM_DONE[m] ? m : 'hybrid'; }
+// the position the status names; Hybrid when it names none or an unknown one
+function playMode() { const m = (S.status || {}).play_mode; return PLAY_MODE_DONE[m] ? m : 'hybrid'; }
 export function renderPlayMode() {
-  const mode = pmMode();
+  const mode = playMode();
   el.playmode.dataset.mode = mode;
   for (const b of el.playmode.querySelectorAll('button')) {
     b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
-    b.disabled = pmBusy || !S.connected;
+    b.disabled = playModeBusy || !S.connected;
   }
 }
-function pmSay(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
+// the switch's answer in the toolbar's message line
+function playModeSay(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
 async function setPlayMode(want) {
-  if (want === pmMode() || pmBusy || !PM_DONE[want]) return;
-  pmBusy = true; renderPlayMode();
+  if (want === playMode() || playModeBusy || !PLAY_MODE_DONE[want]) return;
+  playModeBusy = true; renderPlayMode();
   try {
     const r = await post('api/playmode', {headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({mode: want})}, 10000);
     let d = null;
     try { d = await r.json(); } catch (_) { d = {error: 'the server answered ' + r.status}; }
-    if (d.error) pmSay('Play mode not changed: ' + d.error, 'err');
+    if (d.error) playModeSay('Play mode not changed: ' + d.error, 'err');
     else {
       S.status = Object.assign({}, S.status, {play_mode: d.play_mode});
-      pmSay(PM_DONE[d.play_mode] || 'Play mode changed.', 'ok');
+      playModeSay(PLAY_MODE_DONE[d.play_mode] || 'Play mode changed.', 'ok');
     }
   } catch (e) {
-    pmSay('Play mode not changed: rondbg did not answer (' + (e && e.message || e) + ')', 'err');
+    playModeSay('Play mode not changed: rondbg did not answer (' + (e && e.message || e) + ')', 'err');
   } finally {
-    pmBusy = false; renderPlayMode();
+    playModeBusy = false; renderPlayMode();
   }
 }
 
@@ -70,7 +73,7 @@ export function renderButtons() {
 }
 export function say(text, kind) { el.shotmsg.dataset.kind = kind; el.shotmsg.textContent = text; }
 
-// ---- Start new game: a menu of two, each opening its setup window ----
+// Start new game: a menu of two, each opening its setup window
 const menuItems = () => [...el.newMenu.querySelectorAll('[role=menuitem]')];
 export function setNewMenu(open) {
   if (!open) {

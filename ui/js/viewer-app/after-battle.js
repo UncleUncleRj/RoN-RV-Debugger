@@ -1,4 +1,4 @@
-// The after-battle report: an automation match's end screen
+// The after-battle report: an automation match's end screen, drawn over the picture's place.
 // With -automation the game quits the moment a match is won or lost, so the picture just stops. The engine's
 // Recorder writes aftermatch.json and aftermatch.txt in the session folder and sends the report as the 'aftermatch'
 // event (devtools/rondbg/aftermatch.py, docs/aftermatch.md; /api/aftermatch on a reconnect). This sheet over the
@@ -11,7 +11,9 @@ import {api} from '../viewer-core/requests.js';
 import {SVGNS} from '../viewer-core/overlay.js';
 import {openIn} from './you-play.js';
 
-const AF = {rep: null, drawn: '', ro: null, frame: 0};
+// the sheet's state: rep the report shown (null while hidden), ro the ResizeObserver that redraws the chart,
+// frame its pending animation frame
+const report = {rep: null, drawn: '', ro: null, frame: 0};
 const AF_WORD = {victory: 'Victory', defeat: 'Defeat', ended: 'Ended', crash: 'The game crashed', over: 'Match over'};
 const AF_COUNTS = [['trained', 'Units trained'], ['built', 'Buildings finished'], ['researched', 'Research done'],
   ['killed', 'Enemy units killed'], ['destroyed', 'Enemy buildings destroyed'], ['cities_taken', 'Cities captured'],
@@ -19,7 +21,7 @@ const AF_COUNTS = [['trained', 'Units trained'], ['built', 'Buildings finished']
   ['attacks', 'Times under attack'], ['captured', 'Units captured or converted']];
 const AF_H = 232, AF_LABELS = 4;
 // the report's elements, found at init
-let afEl = null;
+let reportEl = null;
 const afBase = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const afKey = (r) => afBase(r.run) + '#' + String(isNum(r.match) ? r.match : 1);
 const afColour = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : '#a39883';
@@ -32,30 +34,32 @@ export function onAfter(r) {
   // a replayed or late report of an earlier game never covers the next one
   if (S.game && S.game.run && afBase(S.game.run) !== afBase(r.run)) return;
   if (S.game && S.game.playing && isNum(S.game.frame) && isNum(r.end) && S.game.frame + FPS < r.end) return;
-  const fresh = !AF.rep || afKey(AF.rep) !== afKey(r);
-  AF.rep = r;
+  const fresh = !report.rep || afKey(report.rep) !== afKey(r);
+  report.rep = r;
   renderAfter(r, fresh);
-  afEl.after.hidden = false;
+  reportEl.after.hidden = false;
   el.screen.dataset.after = '1';
-  if (!AF.ro && 'ResizeObserver' in window) {
-    AF.ro = new ResizeObserver(() => {
-      cancelAnimationFrame(AF.frame);
-      AF.frame = requestAnimationFrame(() => { if (AF.rep && !afEl.after.hidden) afChart(AF.rep, false); });
+  if (!report.ro && 'ResizeObserver' in window) {
+    report.ro = new ResizeObserver(() => {
+      cancelAnimationFrame(report.frame);
+      report.frame = requestAnimationFrame(() => {
+        if (report.rep && !reportEl.after.hidden) afChart(report.rep, false);
+      });
     });
-    AF.ro.observe(afEl.plot);
+    report.ro.observe(reportEl.plot);
   }
 }
 function hideAfter(closed) {
-  if (closed && AF.rep) { try { sessionStorage.setItem('rvdbg.afterClosed', afKey(AF.rep)); } catch (_) { /* kept until the next game */ } }
-  AF.rep = null;
-  afEl.after.hidden = true;
+  if (closed && report.rep) { try { sessionStorage.setItem('rvdbg.afterClosed', afKey(report.rep)); } catch (_) { /* kept until the next game */ } }
+  report.rep = null;
+  reportEl.after.hidden = true;
   delete el.screen.dataset.after;
 }
 // the next game (another session, or a new match of this one) puts the sheet away
 export function afterOnStatus(g) {
-  if (!AF.rep || !g) return;
-  if ((g.run && afBase(g.run) !== afBase(AF.rep.run)) ||
-      (g.playing && isNum(g.frame) && isNum(AF.rep.end) && g.frame + FPS < AF.rep.end)) hideAfter(false);
+  if (!report.rep || !g) return;
+  if ((g.run && afBase(g.run) !== afBase(report.rep.run)) ||
+      (g.playing && isNum(g.frame) && isNum(report.rep.end) && g.frame + FPS < report.rep.end)) hideAfter(false);
 }
 export async function afterFetch() {
   try {
@@ -66,26 +70,26 @@ export async function afterFetch() {
 
 function renderAfter(r, fresh) {
   const result = AF_WORD[r.result] ? r.result : 'over';
-  afEl.sheet.dataset.result = result;
-  setText(afEl.word, AF_WORD[result]);
-  setText(afEl.length, r.length ? r.length + ' played' : '');
-  setText(afEl.reason, String(r.reason || ''));
-  setText(afEl.setup, String(r.setup || ''));
-  afEl.setup.hidden = !r.setup;
+  reportEl.sheet.dataset.result = result;
+  setText(reportEl.word, AF_WORD[result]);
+  setText(reportEl.length, r.length ? r.length + ' played' : '');
+  setText(reportEl.reason, String(r.reason || ''));
+  setText(reportEl.setup, String(r.setup || ''));
+  reportEl.setup.hidden = !r.setup;
   const players = (Array.isArray(r.players) ? r.players : []).filter((p) => p && typeof p === 'object');
   afChart(r, fresh);
   const order = players.slice().sort((a, b) => (isNum(b.score) ? b.score : -1) - (isNum(a.score) ? a.score : -1));
-  afEl.rows.replaceChildren(...order.map((p) => afRow(p, r.player)));
+  reportEl.rows.replaceChildren(...order.map((p) => afRow(p, r.player)));
   const moments = (Array.isArray(r.moments) ? r.moments : []).filter((m) => m && m.text);
-  afEl.moments.replaceChildren(...(moments.length ? moments.map((m) => {
+  reportEl.moments.replaceChildren(...(moments.length ? moments.map((m) => {
     const li = h('li');
     li.dataset.kind = String(m.kind || '');
     li.append(h('span', 'af-at', gameTime(m.frame)), h('span', 'af-what', String(m.text)));
     return li;
   }) : [h('li', 'af-none', 'No moments were noted in this match.')]));
-  setText(afEl.sideH, r.player === 'you' ? 'Your side' : 'The agent\u2019s side');
+  setText(reportEl.sideH, r.player === 'you' ? 'Your side' : 'The agent\u2019s side');
   const c = r.counts || {};
-  afEl.counts.replaceChildren(...AF_COUNTS.map(([k, label]) => {
+  reportEl.counts.replaceChildren(...AF_COUNTS.map(([k, label]) => {
     const v = isNum(c[k]) ? c[k] : 0;
     const box = h('div', 'af-count');
     if (!v) box.dataset.zero = '1';
@@ -94,19 +98,19 @@ function renderAfter(r, fresh) {
   }));
   const pr = r.problems || {};
   const total = isNum(pr.total) ? pr.total : 0, severe = isNum(pr.severe) ? pr.severe : 0;
-  setText(afEl.problems, total
+  setText(reportEl.problems, total
     ? (total === 1 ? '1 problem' : num(total) + ' problems') + ' recorded in this session' +
       (severe ? ', ' + num(severe) + ' severe' : '') + '. Each has its own folder in the session folder.'
     : 'No problems recorded in this session.');
-  if (total) afEl.problems.dataset.some = severe ? 'severe' : '1'; else delete afEl.problems.dataset.some;
+  if (total) reportEl.problems.dataset.some = severe ? 'severe' : '1'; else delete reportEl.problems.dataset.some;
   const rules = (Array.isArray(r.rules) ? r.rules : []).filter((x) => x && x.label);
-  afEl.rules.replaceChildren(...rules.map((x) => {
+  reportEl.rules.replaceChildren(...rules.map((x) => {
     const row = h('div');
     row.append(h('dt', null, String(x.label)), h('dd', null, String(x.value == null ? '' : x.value)));
     return row;
   }));
-  setText(afEl.file, r.file ? r.file + ' in the session folder' : '');
-  afEl.open.disabled = !r.run;
+  setText(reportEl.file, r.file ? r.file + ' in the session folder' : '');
+  reportEl.open.disabled = !r.run;
 }
 
 function afRow(p, who) {
@@ -138,7 +142,8 @@ function afNice(max) {
   const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
   return {top: Math.max(step, Math.ceil(max / step) * step), step: Math.max(1, step)};
 }
-const sv = (tag, attrs) => {
+// a new SVG element with these attributes
+const svgEl = (tag, attrs) => {
   const e = document.createElementNS(SVGNS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
   return e;
@@ -147,14 +152,14 @@ const sv = (tag, attrs) => {
 // dashed lines at the Musical Chairs checks; names at the line ends for up to four players, the table below is the
 // legend; a crosshair with every score at that moment under the pointer.
 function afChart(r, fresh) {
-  const box = afEl.plot;
+  const box = reportEl.plot;
   const start = isNum(r.start) ? r.start : 0;
   const end = isNum(r.end) && r.end > start ? r.end : start + FPS;
   const series = (Array.isArray(r.players) ? r.players : []).filter((p) => p && typeof p === 'object').map((p) => ({
     p, colour: afColour(p.colour),
     pts: (Array.isArray(p.scores) ? p.scores : []).filter((q) => Array.isArray(q) && isNum(q[0]) && isNum(q[1]))
       .sort((a, b) => a[0] - b[0])})).filter((s) => s.pts.length);
-  afEl.note.hidden = true;
+  reportEl.note.hidden = true;
   if (!series.length) {
     box.replaceChildren(h('p', 'af-empty', 'No scores were read in this match.'));
     return;
@@ -166,19 +171,19 @@ function afChart(r, fresh) {
   const ny = afNice(top);
   const x = (f) => pad.l + (Math.min(Math.max(f, start), end) - start) / (end - start) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - Math.max(0, v) / ny.top) * (H - pad.t - pad.b);
-  const svg = sv('svg', {viewBox: `0 0 ${W} ${H}`, class: 'af-svg' + (fresh ? ' af-drawn' : ''), role: 'img',
+  const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, class: 'af-svg' + (fresh ? ' af-drawn' : ''), role: 'img',
     'aria-label': 'Score over time for ' + series.length + ' players. The table below lists every final score.'});
   for (let v = 0; v <= ny.top + 1e-9; v += ny.step) {
     const yy = Math.round(y(v)) + 0.5;
-    svg.append(sv('line', {x1: pad.l, x2: W - pad.r, y1: yy, y2: yy, class: v ? 'af-grid' : 'af-base'}));
-    const t = sv('text', {x: pad.l - 8, y: yy + 4, class: 'af-tick', 'text-anchor': 'end'});
+    svg.append(svgEl('line', {x1: pad.l, x2: W - pad.r, y1: yy, y2: yy, class: v ? 'af-grid' : 'af-base'}));
+    const t = svgEl('text', {x: pad.l - 8, y: yy + 4, class: 'af-tick', 'text-anchor': 'end'});
     t.textContent = num(v);
     svg.append(t);
   }
   const FPM = FPS * 60, span = end - start;
   const stepM = [0.5, 1, 2, 5, 10, 15, 20, 30, 60, 120].find((m) => span / (m * FPM) <= 6) || 240;
   for (let f = Math.ceil(start / (stepM * FPM)) * stepM * FPM; f <= end; f += stepM * FPM) {
-    const t = sv('text', {x: x(f), y: H - 9, class: 'af-tick', 'text-anchor': 'middle'});
+    const t = svgEl('text', {x: x(f), y: H - 9, class: 'af-tick', 'text-anchor': 'middle'});
     t.textContent = gameTime(f);
     svg.append(t);
   }
@@ -188,25 +193,26 @@ function afChart(r, fresh) {
     for (let f = chair; f <= end && n < 60; f += chair, n++) {
       if (f <= start) continue;
       const xx = Math.round(x(f)) + 0.5;
-      svg.append(sv('line', {x1: xx, x2: xx, y1: pad.t, y2: H - pad.b, class: 'af-chair'}));
+      svg.append(svgEl('line', {x1: xx, x2: xx, y1: pad.t, y2: H - pad.b, class: 'af-chair'}));
     }
-    afEl.note.hidden = false;
-    setText(afEl.note, 'Dashed lines: the Musical Chairs checks, every ' +
+    reportEl.note.hidden = false;
+    setText(reportEl.note, 'Dashed lines: the Musical Chairs checks, every ' +
       (r.chairs === 1 ? 'minute' : num(r.chairs) + ' minutes') + '. At each one the lowest score is out.');
   }
-  const lines = sv('g', {class: 'af-lines'});
+  const lines = svgEl('g', {class: 'af-lines'});
   for (const s of series) {
     if (s.pts.length === 1) {
-      lines.append(sv('circle', {cx: x(s.pts[0][0]), cy: y(s.pts[0][1]), r: 3, fill: s.colour}));
+      lines.append(svgEl('circle', {cx: x(s.pts[0][0]), cy: y(s.pts[0][1]), r: 3, fill: s.colour}));
     } else {
       const d = s.pts.map((q, i) => (i ? 'L' : 'M') + x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1)).join(' ');
-      lines.append(sv('path', {d, class: 'af-halo'}), sv('path', {d, class: 'af-line', stroke: s.colour, pathLength: 1}));
+      lines.append(svgEl('path', {d, class: 'af-halo'}), svgEl('path', {d, class: 'af-line', stroke: s.colour, pathLength: 1}));
     }
   }
   for (const s of series) {
     if (!isNum(s.p.out)) continue;
     const v = afScoreAt(s.pts, s.p.out);
-    lines.append(sv('circle', {cx: x(s.p.out), cy: y(v == null ? 0 : v), r: 4.5, class: 'af-out', stroke: s.colour}));
+    lines.append(svgEl('circle', {cx: x(s.p.out), cy: y(v == null ? 0 : v), r: 4.5, class: 'af-out',
+      stroke: s.colour}));
   }
   svg.append(lines);
   if (named) {
@@ -215,16 +221,17 @@ function afChart(r, fresh) {
     const over = ends[ends.length - 1].yy - (H - pad.b);
     if (over > 0) ends.forEach((e) => { e.yy -= over; });
     for (const e of ends) {
-      svg.append(sv('line', {x1: W - pad.r + 6, x2: W - pad.r + 16, y1: e.yy, y2: e.yy, stroke: e.s.colour,
+      svg.append(svgEl('line', {x1: W - pad.r + 6, x2: W - pad.r + 16, y1: e.yy, y2: e.yy, stroke: e.s.colour,
         class: 'af-key'}));
-      const t = sv('text', {x: W - pad.r + 21, y: e.yy + 4, class: 'af-end'});
+      const t = svgEl('text', {x: W - pad.r + 21, y: e.yy + 4, class: 'af-end'});
       const name = afName(e.s.p);
       t.textContent = name.length > 13 ? name.slice(0, 12) + '\u2026' : name;
       svg.append(t);
     }
   }
-  const cross = sv('line', {x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, class: 'af-cross', visibility: 'hidden'});
-  const hit = sv('rect', {x: pad.l, y: 0, width: Math.max(1, W - pad.l - pad.r), height: H, class: 'af-hit'});
+  const cross = svgEl('line', {x1: pad.l, x2: pad.l, y1: pad.t, y2: H - pad.b, class: 'af-cross',
+    visibility: 'hidden'});
+  const hit = svgEl('rect', {x: pad.l, y: 0, width: Math.max(1, W - pad.l - pad.r), height: H, class: 'af-hit'});
   svg.append(cross, hit);
   const tip = h('div', 'af-tip');
   tip.hidden = true;
@@ -258,11 +265,13 @@ function afChart(r, fresh) {
 }
 
 export function initAfterBattle() {
-  afEl = {after: $('after'), sheet: $('afSheet'), word: $('afWord'), length: $('afLength'),
+  reportEl = {after: $('after'), sheet: $('afSheet'), word: $('afWord'), length: $('afLength'),
     reason: $('afReason'), setup: $('afSetup'), plot: $('afPlot'), note: $('afNote'), rows: $('afRows'),
     moments: $('afMoments'), sideH: $('afSideH'), counts: $('afCounts'), problems: $('afProblems'),
     rules: $('afRules'), open: $('afOpen'), close: $('afClose'), file: $('afFile')};
-  afEl.close.addEventListener('click', () => hideAfter(true));
-  afEl.open.addEventListener('click', () => { if (AF.rep) openIn('run', AF.rep.run, 'session folder'); });
-  afEl.after.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); hideAfter(true); } });
+  reportEl.close.addEventListener('click', () => hideAfter(true));
+  reportEl.open.addEventListener('click', () => { if (report.rep) openIn('run', report.rep.run, 'session folder'); });
+  reportEl.after.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); hideAfter(true); }
+  });
 }

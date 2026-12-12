@@ -6,10 +6,10 @@
 //        [--update] [--compare <before dir>] [--steps <regex>]
 //
 // Targets:
-//   A  GET /demo: demo.html, whose fakes stand in for the events stream, fetch and the picture. viewer.py's CSP
-//      (script-src 'self') blocks the demo's inline scripts, so the check bypasses the CSP for every target A
-//      navigation (Page.setBypassCSP). Step A11 loads /demo with the CSP in force; it runs only once demo.html
-//      has no inline script left (until then it is skipped and says so).
+//   A  GET /demo: demo.html, whose fakes (demo-fakes.js) stand in for the events stream, fetch and the picture.
+//      The check bypasses viewer.py's CSP (script-src 'self') for every target A navigation (Page.setBypassCSP).
+//      Step A11 loads /demo with the CSP in force, to prove the demo runs under it; while demo.html has an
+//      inline script, which that CSP blocks, A11 is skipped and says so.
 //   B  GET / from viewer_backend.py: the real page over the real viewer.py and a scripted fake daemon, driven
 //      through the backend's control port (--control, default the viewer's port + 1). The CSP stays in force,
 //      and every script the page loads must answer 200 text/javascript.
@@ -62,7 +62,7 @@ const EDGE = process.env.RVDBG_EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Ap
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GOLDEN = join(HERE, 'viewer-golden.json');
 const START_MS = Date.UTC(2026, 0, 1, 12, 0, 0);      // the frozen clock; viewer_backend.py START is the same
-const ARM_MS = 4000;                                  // End game waits this long for the second click (view.js)
+const ARM_MS = 4000;                                  // End game's wait for a second click (viewer-core/state.js)
 const SHORT_TIMER_MS = 2500;                          // a step waits for pending timeouts up to this long
 const GOLDEN_PARTS = ['dom', 'feeds', 'controls', 'focus', 'listeners', 'requests'];
 const BLOCK_MIN = 12;                                 // a repeated part or subtree this long is stored once

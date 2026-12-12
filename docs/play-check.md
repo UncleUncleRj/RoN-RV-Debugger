@@ -39,8 +39,8 @@ of that match (Spanish, a Random Quick Match to 15:00) showed all seven blocks r
 8:11), never sent a Merchant to the Sulphur C3 named in every block, and never said a word about any block in the
 viewer: the block went only into its tool replies, so the person saw nothing.
 
-- **The engine posts each block to the feed** itself (a `play_check` action from source `engine`; view.js
-  `addCheck`): "Play check" with each broken rule in a short form ("Sulphur with no Merchant", "3 idle Citizens",
+- **The engine posts each block to the feed** itself (a `play_check` action from source `engine`;
+  `ui/js/viewer-app/messages.js` `addCheck`): "Play check" with each broken rule in a short form ("Sulphur with no Merchant", "3 idle Citizens",
   "Barracks #2016 stands inside Madrid's circle"), or "The checked rules hold".
 - **A block that names broken rules waits for the agent's answer**: one line, `reply(text, check=true)` (CLI
   `reply "..." --check`), shown as "Agent on the play check at 4:02". Until then each of its replies ends with
