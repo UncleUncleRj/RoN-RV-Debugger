@@ -4,15 +4,15 @@ Starts the game hidden but drawing (headless), streams its picture and stereo so
 screenshots, takes virtual mouse and keyboard input that never touches the user's own devices, reads
 state by the developers' own names from `rise.pdb` and `rise_z.map`, runs developer-console commands and
 script functions, traces, counts and watches, and puts every setting back afterwards. An MCP adapter gives
-an AI agent all of it. Design: `notes/headless-play.md` (headless, capture, input, viewer, MCP) and
-`notes/debug-interface.md` (the debugger underneath).
+an AI agent all of it. Design: `../../docs/design.md` (the app and its engine); how the engine's pieces fit:
+`../../docs/developers.md`.
 
 This folder is rondbg and RoN-RV-Debugger's engine in one (`UPSTREAM.md`). Run on its own
 (Claude Code's `rondbg` MCP server, this CLI) it keeps its state in `%LOCALAPPDATA%\rondbg\state`
 (`RVDBG_STATE` overrides) and serves its own viewer page; in the app (`RVDBG_APP=1`) the CLI is `rvdbg`,
 the state folder is the program's and the window is the viewer (`UPSTREAM.md`, App mode). Below, `<state>`
-is that state folder. What rondbg 2.5.0 did not have: Wire play and Sight (the `order`, `can`, `events`,
-`seen` and `quick_match` tools, the two switches and their limits, below; design `../docs/wire-play.md`;
+is that state folder. It also plays by Wire and Sight (the `order`, `can`, `events`,
+`seen` and `quick_match` tools, the two switches and their limits, below; design `../../docs/wire-play.md`;
 Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision switch).
 
 - Target: stock `riseofnations.exe` (EE, TimeDateStamp `0x6674863F`, SHA-256 checked), or the same exe
@@ -22,7 +22,7 @@ Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision s
 - Never writes into the game folder. Test settings go into `%APPDATA%\Microsoft Games\Rise of Nations\`,
   backed up first and restored byte for byte at `stop`, at daemon exit, or by the next `start` after a crash.
 - Here: Python 3.14 with the user-site `frida` 17.27.4, run with `python -P -E` (`-I` hides the user site).
-  For testers: the RoN-RV-Debugger installer (the old `package.py` zip is retired).
+  For testers: the RoN-RV-Debugger installer.
 
 ## Use
 
@@ -429,15 +429,13 @@ cd devtools/rondbg
 python -P -E -m unittest discover -s tests
 ```
 
-180 tests, no game needed: symbol index, pdb types, paths, settings backup and crash recovery, console and
+No game needed. They cover the symbol index, pdb types, paths, settings backup and crash recovery, console and
 input rules, daemon replies with a fake game, start flags, the d3dgl offsets and the bytes the patch
 fallback expects, the shared-memory reader against a fake writer, input encoding, the viewer's guard,
 framing and stream following, the MCP protocol and tool schemas, the inbox and the viewer's POST routes,
 key names, the interface-change report, zoom rectangles and the crop request, the play modes (LMH refusals in a
-match, any command at the menus, the switch route), online starts and the after-order wait.
-
-In this engine (`cd engine`, same command): 461 tests, adding app mode, setup-check, teams, tiles, the kind of
-game, and Wire play and Sight: `test_modes` (the switch table, every op classified), `test_orders`,
-`test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and Random Quick Match in
-`test_battle`. The Orders, Sight and Events parts of `hooks/` run in Node against fake memory (skipped
-without Node).
+match, any command at the menus, the switch route), online starts and the after-order wait; app mode,
+setup-check, teams, tiles, the kind of game, and Wire play and Sight: `test_modes` (the switch table, every op
+classified), `test_orders`, `test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and
+Random Quick Match in `test_battle`. The Orders, Sight and Events parts of `hooks/` run in Node against fake
+memory (skipped without Node).

@@ -3,9 +3,9 @@
 
 The reads are your own side only (buildings with their city, units, cities, idle Citizens) plus the rare resources
 in your territory: their block's owner is you (WData +0x0F), they are rare (not a base resource such as an oil
-patch, not Fish or Whales) and not on water, and
-with Matrix Vision off only those on explored ground (one sight job). So the check holds in every combination that
-lets the agent read; Play-by-LMH with Matrix Vision off gets the reminders alone.
+patch, not Fish or Whales) and not on water, and with Matrix Vision off only those on explored ground (one sight
+job). So the check holds in every combination that lets the agent read; Play-by-LMH with Matrix Vision off gets
+the reminders alone.
 """
 import threading
 

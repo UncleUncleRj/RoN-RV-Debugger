@@ -215,9 +215,7 @@ Restart, End, CtW, picture and sound, the Claude Code panel) are done by hand on
 
 ## The engine and rondbg
 
-The engine is rondbg. It began in `engine/` as a copy of rondbg 2.5.0 (plus numbered Talk messages and
-`reply --to`) and went its own way on 2026-12-02. On 2026-12-09 (owner) it replaced rondbg in
-`devtools/rondbg/`, so one module serves both:
+The engine is rondbg: one module in `devtools/rondbg/` serves both:
 
 - **The app** (`RVDBG_APP=1`, set by the host): everything under the host's state folder; the window
   serves the page. The payload copies `devtools\rondbg\` to `engine\` without `tests\`, `viewer\` or `dist\`.
@@ -243,9 +241,9 @@ first byte takes the probe form, `Interceptor.attach(addr, function (args) {...}
 alone (no `onLeave`, no `this.returnAddress`). `trace`, `count` and `start --trace` choose it by themselves
 for an address inside a function (`HookOps._inside_fn`, `Symbols.is_func_start`) and refuse `--ret` there;
 `tests/test_hook_forms.py` checks the fixed addresses. The one fixed hook inside a function is the record
-test at `Game::run+0x1AA`. From 0.4.0 to 0.7.8 it had the object form and overwrote the saved EDI there,
-`Game::run_solo`'s `Game *`: in every run that forced the recording, a Conquer the World campaign's second
-battle ran `Game::run` on Frida's own memory and crashed (found and fixed in 0.7.9, 2026-12-09).
+test at `Game::run+0x1AA`, and it takes the probe form: the object form would overwrite the saved EDI there,
+`Game::run_solo`'s `Game *`, and in a run that forces the recording a Conquer the World campaign's second battle
+would then run `Game::run` on Frida's own memory and crash.
 
 ## Wire play and Sight: how the pieces fit
 
@@ -303,7 +301,7 @@ lists) are edited in place, each with its reason. `test_sightlimits` fails when 
 
 ## You play: how the pieces fit
 
-Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
+Design `docs/you-play.md`.
 
 - **Start.** `start`, `battle`, `quick_match`, `ctw` and `menu` take `player` (`agent` | `you`) and
   `recording`. A You start (`game.py`) keeps the person's `rise2.ini` (display, sound), writes only
@@ -361,10 +359,10 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
 - **Commands** (`devtools/rondbg/commands.py`, names `devtools/rondbg/command_names.py`): the interface sends
   `process_camera` every frame and `process_player_speed` every 8 frames by itself; both are silent.
   `tests/fixtures/you-commands-2026-12-07.jsonl` is a real stream (`test_real_packages_decode`).
-- **Capture cost**, measured live at 3840x2160 (2026-12-07): 3 µs per copied frame on the game's thread,
+- **Capture cost**, measured live at 3840x2160: 3 µs per copied frame on the game's thread,
   31 ms per JPEG on the capture thread at the ring's 4 a second; a 4K ring frame is about 560 KB, so a
   trigger writes about 11 MB. A 4K PNG does not fit the 8 MiB slot: the capture DLL (version 4) answers
-  such a shot with `png_size` 0 and goes on (version 3 stopped all capture).
+  such a shot with `png_size` 0 and goes on capturing.
 - **Live checks** run the engine alone with the dev gate off, so the builder can drive a You game:
   `RVDBG_STATE=<scratch> RON_DIR=<game> RVDBG_YOU_DEV=1 python -P -E devtools/rondbg/rondbg.py start --autostart
   --you`. `RVDBG_YOU_DEV=1` lifts the You gate for the CLI; never set it in the app. After changing engine
@@ -373,8 +371,7 @@ Design `docs/you-play.md`, plan `docs/archive/plans/2026-12-07-you-play.md`.
 
 ## Debug sessions: how the pieces fit
 
-Design `docs/debug-sessions.md` (its "As built" section lists where the build differs), plan
-`docs/archive/plans/2026-12-08-debug-sessions.md`.
+Design `docs/debug-sessions.md` (its "As built" section lists where the build differs).
 
 - **Every start** passes `steam` (default `True`; `--no-steam` in the CLI, `steam` on the MCP start tools,
   `body.steam` from the window) and `recording`; the online start forces Steam. `early` in `hooks/rpc-exports.js` watches
@@ -401,7 +398,7 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `IncidentOps._on_severe` -> `_dump` (rpc `threads()` within 2 s, else threads read from outside) ->
   `_tell_severe` (the `severe` inbox kind in `talk.py`; not sent past the cap). Callbacks never run on
   Frida's message thread or under the Recorder's lock.
-- **The game's link** (`devtools/rondbg/rpclink.py`, 0.7.20). `Game.rpc` is `rpclink.Calls` around the
+- **The game's link** (`devtools/rondbg/rpclink.py`). `Game.rpc` is `rpclink.Calls` around the
   script's exports: every call is timed. A call still unanswered `GRACE_S` (15 s) after it was due (a job's
   deadline, else at once), while no call at all was answered for 15 s, marks the link dead
   (`Game._link_watch`, every 2 s). Then, once: `hang-<time>.txt` in the run folder (every thread's stack,
