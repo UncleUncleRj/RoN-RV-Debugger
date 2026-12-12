@@ -50,6 +50,8 @@ body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { 
 .step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 2px; }
 .step-msg { margin: 6px 0 0; font-size: 14px; color: var(--vellum-2); }
 .step-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
+.step-body > p.step-ask { margin: 10px 0 0; padding-left: 10px; border-left: 3px solid var(--honey); color: var(--vellum);
+  font-weight: 500; }
 .folder-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .folder-row input { flex: 1 1 320px; min-width: 0; }
 .progress { display: inline-flex; align-items: center; gap: 8px; color: var(--honey); font-weight: 500; }

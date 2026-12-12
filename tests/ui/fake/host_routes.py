@@ -125,6 +125,8 @@ def host_write(world, method, path, body):
     if path == '/host/setup/finish':
         if not (world.setup['game'] or {}).get('ok') or world.setup['workspace']['state'] != 'ok':
             return 409, {'error': 'the game check and the workspace must pass first'}
+        if world.setup.get('game_running') and body.get('end_game') is not True:
+            return 409, {'error': 'A game is running. End it and use the new game folder?', 'game_running': True}
         world.setup['done'] = True
         world.settings.update(setupDone=True, gameDir=world.setup['game']['game_dir'],
                               workspaceDir=world.setup['workspace']['dir'])

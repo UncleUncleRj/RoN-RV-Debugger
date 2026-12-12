@@ -142,13 +142,89 @@ public sealed class SetupServiceTests
         await rig.Service.CheckGameAsync(game);
         WorkspaceInfo ws = rig.Service.WriteWorkspace(null);
 
-        rig.Service.Finish();
+        await rig.Service.FinishAsync();
 
         AppSettings saved = AppSettings.Load(rig.Home);
         Assert.True(saved.SetupDone);
         Assert.Equal(game, saved.GameDir);
         Assert.Equal(ws.Dir, saved.WorkspaceDir);
         Assert.True(Snapshot(await rig.Service.SnapshotAsync()).GetProperty("done").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Finish_with_another_game_folder_asks_before_ending_a_running_game()
+    {
+        using var rig = new SetupRig();
+        await using EngineHost engine = EngineHost.Owned(rig.Context, null,
+            () => FakeEngine.Info(rig.Dir, new Dictionary<string, string> { ["FAKE_ENGINE_GAME"] = "1" }));
+        engine.Start();
+        await FakeEngine.WaitForAsync(() => engine.State, "running", TimeSpan.FromSeconds(20));
+        string game = rig.Game();
+        await rig.Service.CheckGameAsync(game);
+        rig.Service.WriteWorkspace(null);
+        using HostEvents.Subscription events = rig.Context.Events.Subscribe();
+
+        // No answer yet: refused, nothing saved, the engine (and its game) untouched.
+        var asked = await Assert.ThrowsAsync<SetupGameRunningException>(() => rig.Service.FinishAsync());
+        Assert.Equal(SetupGameRunningException.Question, asked.Message);
+        Assert.False(AppSettings.Load(rig.Home).SetupDone);
+        Assert.Null(rig.Context.Settings.GameDir);
+        Assert.Equal("running", engine.State.State);
+
+        // The person said to end it: saved, and the engine restarts without taking a standalone rondbg's slot.
+        await rig.Service.FinishAsync(endGame: true);
+        Assert.Equal(game, AppSettings.Load(rig.Home).GameDir);
+        await Frames.ReadUntilAsync(events.Reader,
+            e => e.GetProperty("type").GetString() == "engine" && e.GetProperty("state").GetString() == "starting",
+            TimeSpan.FromSeconds(30));
+        await FakeEngine.WaitForAsync(() => engine.State, "running", TimeSpan.FromSeconds(20));
+        Assert.Equal("0", FakeEngine.RecordedEnvironment(Path.Combine(rig.Dir.Root, "state"))
+            .GetProperty("env").GetProperty("RVDBG_TAKE_OVER").GetString());
+        await engine.StopAsync();
+    }
+
+    [Fact]
+    public async Task Finish_with_the_same_game_folder_does_not_ask()
+    {
+        using var rig = new SetupRig();
+        string game = rig.Game();
+        rig.Context.Settings.GameDir = game;
+        await using EngineHost engine = EngineHost.Owned(rig.Context, null,
+            () => FakeEngine.Info(rig.Dir, new Dictionary<string, string> { ["FAKE_ENGINE_GAME"] = "1" }));
+        engine.Start();
+        await FakeEngine.WaitForAsync(() => engine.State, "running", TimeSpan.FromSeconds(20));
+        await rig.Service.CheckGameAsync(game);
+        rig.Service.WriteWorkspace(null);
+
+        await rig.Service.FinishAsync();
+
+        Assert.True(AppSettings.Load(rig.Home).SetupDone);
+        Assert.Equal("running", engine.State.State);
+        await engine.StopAsync();
+    }
+
+    [Fact]
+    public async Task Finish_route_answers_409_game_running_then_ends_it_on_end_game()
+    {
+        using var host = new SetupHost();
+        await using EngineHost engine = EngineHost.Owned(host.Rig.Context, null,
+            () => FakeEngine.Info(host.Rig.Dir, new Dictionary<string, string> { ["FAKE_ENGINE_GAME"] = "1" }));
+        engine.Start();
+        await FakeEngine.WaitForAsync(() => engine.State, "running", TimeSpan.FromSeconds(20));
+        await host.CallAsync(HttpMethod.Post, "/host/setup/game", JsonSerializer.Serialize(new { dir = host.Rig.Game() }));
+        await host.CallAsync(HttpMethod.Post, "/host/setup/workspace", """{"dir":null}""");
+
+        (HttpStatusCode status, JsonElement body) = await host.CallAsync(HttpMethod.Post, "/host/setup/finish", "{}");
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.True(body.GetProperty("game_running").GetBoolean());
+        Assert.Equal(SetupGameRunningException.Question, body.GetProperty("error").GetString());
+        Assert.False(host.Rig.Context.Settings.SetupDone);
+
+        (status, body) = await host.CallAsync(HttpMethod.Post, "/host/setup/finish", """{"end_game":true}""");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(host.Rig.Context.Settings.SetupDone);
+        await FakeEngine.WaitForAsync(() => engine.State, "running", TimeSpan.FromSeconds(30));
+        await engine.StopAsync();
     }
 
     [Fact]

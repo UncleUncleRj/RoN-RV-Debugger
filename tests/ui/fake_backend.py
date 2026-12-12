@@ -174,6 +174,10 @@ class Handler(BaseHTTPRequestHandler):
                 if w.debug is not None and isinstance(body, dict):
                     w.debug.update(body)
                 return self._json(200, dict(w.debug or {}))
+        if path == '/__fake/setup':                    # the checks set the setup's state (game_running, ...)
+            with w.lock:
+                w.setup.update(body if isinstance(body, dict) else {})
+            return self._json(200, {'ok': True})
         if path == '/__fake/revived':                  # the checks set the switch's state (installed, reason, ...)
             with w.lock:
                 w.revived.update(body if isinstance(body, dict) else {})

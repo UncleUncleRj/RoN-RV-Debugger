@@ -88,10 +88,11 @@ internal sealed class EngineHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// Stops the engine (as on close), then starts it again with the saved settings. This is the person's Restart engine, so
-    /// the new engine may stop a standalone rondbg that holds the engine slot even while it runs a game (RVDBG_TAKE_OVER).
+    /// Stops the engine (as on close), then starts it again with the saved settings. With <paramref name="takeOver"/> (the
+    /// person's Restart engine) the new engine may stop a standalone rondbg that holds the engine slot even while it runs a
+    /// game (RVDBG_TAKE_OVER).
     /// </summary>
-    public async Task RestartAsync()
+    public async Task RestartAsync(bool takeOver = true)
     {
         if (process is null) throw new InvalidOperationException("The engine runs outside RoN-RV-Debugger.");
         await lifecycle.WaitAsync().ConfigureAwait(false);
@@ -99,7 +100,7 @@ internal sealed class EngineHost : IAsyncDisposable
         {
             HostLog.Write("Restarting the engine.");
             await process.StopAsync(StopGrace).ConfigureAwait(false);
-            StartLocked(takeOver: true);
+            StartLocked(takeOver);
         }
         finally { lifecycle.Release(); }
     }

@@ -6,6 +6,8 @@ namespace RoNRVDebugger;
 /// <summary>
 /// The setup routes: GET /host/setup, POST /host/setup/{game,warm,claude,workspace,finish}, and POST /host/pick-folder
 /// {"title","start"} → {"path"} (the window's folder dialog; 409 {"error":"no window"} without one).
+/// Finish takes {"end_game"}: without it, another game folder while the engine runs a game is 409
+/// {"error","game_running":true} and nothing is saved, so the page can ask first.
 /// </summary>
 internal static class SetupEndpoints
 {
@@ -50,9 +52,17 @@ internal static class SetupEndpoints
             return Results.Json(setup.WriteWorkspace(dir));
         }));
 
-        app.MapPost("/host/setup/finish", (HttpContext http) => HandleAsync(http, body =>
+        app.MapPost("/host/setup/finish", (HttpContext http) => HandleAsync(http, async body =>
         {
-            setup.Finish();
+            bool endGame = body.TryGetProperty("end_game", out JsonElement end) && end.ValueKind == JsonValueKind.True;
+            try
+            {
+                await setup.FinishAsync(endGame);
+            }
+            catch (SetupGameRunningException e)
+            {
+                return Results.Json(new { error = e.Message, game_running = true }, statusCode: StatusCodes.Status409Conflict);
+            }
             return Results.Json(new { ok = true });
         }));
 

@@ -25,11 +25,11 @@ export function startSetup({onFinished, onCancel}) {
   };
   // the setup screen's state: data is what the host reported (/host/setup answers and setup events, per step);
   // busy names the step at work; msg holds each step's message line; gameDir and wsDir are what the person typed
-  // in the folder boxes
+  // in the folder boxes; askEnd is the host's question when Done would end a running game (another game folder)
   const setupState = {
     data: {game: null, warm: {state: 'idle', step: null}, claude: null, workspace: {dir: null, state: 'missing'},
       done: false},
-    busy: null, rerun: false, msg: {}, installing: false, picking: false, gameDir: '', wsDir: '',
+    busy: null, rerun: false, msg: {}, installing: false, picking: false, gameDir: '', wsDir: '', askEnd: null,
   };
   let markReady;
   const ready = new Promise((ok) => { markReady = ok; });
@@ -275,9 +275,20 @@ export function startSetup({onFinished, onCancel}) {
         '(about 10 seconds).'));
     }
     const actions = h('div', 'step-actions');
-    actions.append(button('setupFinish', setupState.rerun ? 'Done' : 'Open RoN-RV-Debugger', 'btn-go', finish, !can));
-    if (!can && !setupState.busy) actions.append(info(!gameOk() ? 'The game check has to pass first.'
-      : !wsOk() ? 'The workspace has to be written first.' : ''));
+    if (setupState.askEnd) {
+      // the new game folder restarts the engine, and the engine's stop ends the game: the person decides
+      const ask = h('p', 'step-ask', setupState.askEnd + ' Ending it puts the game\u2019s settings back first.');
+      ask.setAttribute('role', 'alert');
+      body.push(ask);
+      actions.append(button('setupEndGame', 'End the game and finish', 'btn-danger', () => finish(true), !!setupState.busy),
+        button('setupKeepGame', 'Keep playing', 'btn-quiet', () => { setupState.askEnd = null; render(); },
+          !!setupState.busy));
+    } else {
+      actions.append(button('setupFinish', setupState.rerun ? 'Done' : 'Open RoN-RV-Debugger', 'btn-go', () => finish(false),
+        !can));
+      if (!can && !setupState.busy) actions.append(info(!gameOk() ? 'The game check has to pass first.'
+        : !wsOk() ? 'The workspace has to be written first.' : ''));
+    }
     body.push(actions);
     const m = msgLine('done');
     if (m) body.push(m);
@@ -298,7 +309,7 @@ export function startSetup({onFinished, onCancel}) {
     }
     el.cancel.hidden = !setupState.rerun;
     el.lede.textContent = setupState.rerun
-      ? 'Check the game and the folders again. Done saves them and starts the engine again with them.'
+      ? 'Check the game and the folders again. Done saves them and starts the engine again with them; it asks first before that ends a running game.'
       : 'Five steps before the first game. Nothing here writes into the game folder.';
   }
 
@@ -354,9 +365,14 @@ export function startSetup({onFinished, onCancel}) {
       if (dir) setupState.wsDir = '';
     });
   }
-  function finish() {
+  function finish(endGame) {
     return act('done', async () => {
-      const r = await request('POST', '/host/setup/finish', {}, 30000);
+      const r = await request('POST', '/host/setup/finish', endGame ? {end_game: true} : {}, 30000);
+      setupState.askEnd = null;
+      if (r.status === 409 && r.data && r.data.game_running) {
+        setupState.askEnd = r.data.error;               // nothing saved yet: ask, then Done again with end_game
+        return;
+      }
       if (!r.ok) throw new Error('Not finished: ' + why(r));
       setupState.data.done = true;
       onFinished();
