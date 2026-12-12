@@ -14,7 +14,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 import aftermatch  # noqa: E402
 import commands  # noqa: E402
 import youplay  # noqa: E402
-from test_youplay import Clock, FakeShots  # noqa: E402
+from _recorder_fixtures import Clock, FakeShots  # noqa: E402
 
 CHAIRS = {'victories': 'Musical Chairs', 'chairs': '2  Minutes', 'eliminations': 'Sudden Death',
           'gamespeeds': 'Normal'}

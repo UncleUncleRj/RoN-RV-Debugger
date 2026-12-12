@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import leaderdata  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon  # noqa: E402
 from game import AGENT_SRC  # noqa: E402
 
 WORD = 30 * 16              # the income word: +30 a period, in sixteenths

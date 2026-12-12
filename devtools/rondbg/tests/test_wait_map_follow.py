@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import campaign  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon, obj  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon, obj  # noqa: E402
 
 NOT_REACHED = 'Error: wait {"frame":930} not reached within 5000 ms (frame 900, playing 1, last pump 21 ms ago)'
 

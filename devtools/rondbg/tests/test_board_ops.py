@@ -13,7 +13,7 @@ import _test_state  # noqa: F401,E402
 import sight  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from rules import FILTER_BUILT, YOU_ALLOWED, mode_rule  # noqa: E402
-from test_orders import FakeGame, ME, daemon  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon  # noqa: E402
 
 FOE = 2
 HOP, TOWER = 0x100, 0x200

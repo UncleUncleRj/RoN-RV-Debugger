@@ -104,7 +104,7 @@ class SevereMarkTest(unittest.TestCase):
         import commands
         import youplay
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from test_youplay import Clock, FakeShots
+        from _recorder_fixtures import Clock, FakeShots
         args = dict(clock=Clock(), shots=FakeShots(), say=lambda t: None, decoder=commands.Decoder(), type_name=str,
                     plugin_logs={}, crash_dir=None, status_line=lambda: None, background=False, player='agent',
                     on_severe=self.d._on_severe, match_text=lambda: 'Match: Quick Battle\r\n',
