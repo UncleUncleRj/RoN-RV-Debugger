@@ -45,6 +45,11 @@ match for you.
    Code: choose **Yes, I trust this folder** instead (arrow keys, then Enter). If Claude Code is not
    signed in yet, sign in there once. That finishes the setup.
 
+Each time you open the program yourself, it first asks which model the agent uses: **Opus 5.5** (the
+default; it plays and reasons best) or **Haiku 5.5** (it saves tokens). Your pick is saved as Settings'
+Agent model; `Escape` keeps the one you had. A start with command-line options (tools and tests) is not
+asked.
+
 ## Everyday use
 
 - **Start new game** opens a menu (it closes a game that is running). **Who plays** at its top picks
@@ -125,6 +130,12 @@ match for you.
   picture's top right corner: the two newest clearly, older ones fading. Point at them to read the
   whole list. In theater, Talk to Agent is a slim bar above the picture; full screen has no input.
 - **Save screenshot** saves the current picture in `Pictures\RoN-RV-Debugger`.
+- **Update available: 1.0.1** (for example) appears in the toolbar when GitHub has a newer release than
+  the one you run; the program looks once each time it opens. Click it to open the release's page in your
+  browser and download the new exe there.
+- **Run setup again** (in Settings) checks the folders again. When you pick another game folder while a
+  game runs, Done asks first: **End the game and finish** ends it, puts its settings back and starts the
+  engine on the new folder; **Keep playing** leaves the game running and saves nothing.
 
 The picture is for watching: the agent plays with its own virtual mouse and keyboard, or by orders to
 the game, and yours never reach the game. You steer with the buttons, the play controls and your
@@ -315,7 +326,9 @@ whoever gave you the program.
 - `Pictures\RoN-RV-Debugger\`: the screenshots you save.
 - The game's settings files in `%APPDATA%\Microsoft Games\Rise of Nations\` (`rise2.ini`, `autostart.ini`
   and `rise.ini`). While a game runs, the program changes them, after saving copies. It puts the originals
-  back exactly when the game ends, or at its next start if it was closed abruptly. When you play yourself,
+  back exactly when the game ends, or at its next start if it was closed abruptly. When you log off or shut
+  down Windows with a game running, the program ends the game and puts the settings back first (Windows
+  shows "Ending the game and putting its settings back" while it does). When you play yourself,
   your own display and sound settings are used, and only two lines of `rise.ini` change (the game's logs
   on, and its replays going to the run folder); afterwards only those two go back, so options you change
   in the game yourself stay. Your player profile is never edited: for Recording, its "Record games" option
