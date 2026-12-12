@@ -1,4 +1,5 @@
-"""Shared by the You play start tests: the game's symbols and types, and a game that starts at once."""
+"""Shared by the You play start tests (test_you_game_start.py, test_you_start.py, test_recorder_wiring.py): the
+game's symbols and types, loaded once, and a game that starts at once."""
 import sys
 import tempfile
 import types
@@ -17,9 +18,9 @@ S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
 
 
-# -- the daemon's starts ------------------------------------------------------------------------------------------
 class StartGame:
-    """A game that starts at once and records what it was given."""
+    """A game that starts at once and records what it was given: what the daemon's start ops get in place of a
+    real Game."""
     def __init__(self, root, playing=False):
         self.kw = None
         self.pid = 7

@@ -11,6 +11,8 @@ from _recorder_fixtures import RecorderCase  # noqa: E402
 
 
 class RecorderFreezeTest(RecorderCase):
+    """When the Recorder calls a freeze or a crash, and the frames it keeps behind one."""
+    # -- freezes, crashes and the ring of frames behind them --------------------------------------------------------
     def test_no_freeze_while_inactive_or_paused(self):
         self.make()
         self.you('match', 0, on=True)
@@ -29,7 +31,7 @@ class RecorderFreezeTest(RecorderCase):
         self.you('pause', 1815, on=False)
         self.frames_tick(1830)
         self.assertEqual(self.shot_files(), [])
-        self.assertFalse((self.run / 'shots').exists() and any((self.run / 'shots').iterdir()))
+        self.assertFalse((self.run_dir / 'shots').exists() and any((self.run_dir / 'shots').iterdir()))
         self.assertEqual(self.kinds('error'), [])
         self.assertEqual(self.kinds('hitch'), [])
         self.assertEqual(len(self.kinds('focus')), 2)
@@ -66,7 +68,7 @@ class RecorderFreezeTest(RecorderCase):
         self.assertEqual(len(errs), 1)
         self.assertIn('freeze', errs[0])
         self.assertEqual(self.shots.png_calls, [])
-        before = self.run / 'incidents' / '01-00.04-freeze' / 'before'
+        before = self.run_dir / 'incidents' / '01-00.04-freeze' / 'before'
         self.assertTrue(before.is_dir())
         self.assertGreaterEqual(len(list(before.iterdir())), 1)
         for _ in range(10):                          # one freeze, one trigger
@@ -82,7 +84,7 @@ class RecorderFreezeTest(RecorderCase):
         self.rec.on_event({'type': 'detached', 'pid': 1, 'reason': 'process-terminated', 'crash': 'access violation',
                            't': self.clock.t})
         self.assertEqual(self.shots.png_calls, [])
-        before = self.run / 'incidents' / '01-00.02-crash' / 'before'
+        before = self.run_dir / 'incidents' / '01-00.02-crash' / 'before'
         self.assertEqual(sorted(p.name for p in before.iterdir()), ['01.jpg', '02.jpg'])
         self.assertTrue(any('crash' in ln for ln in self.kinds('severe')))
         self.assertRegex((before.parent / 'incident.txt').read_text(encoding='utf-8'),
@@ -90,8 +92,8 @@ class RecorderFreezeTest(RecorderCase):
         self.assertTrue(any('ended' in ln for ln in self.kinds('match')))
 
     def test_end_pressed_exit_is_no_crash(self):
-        # run 2026-12-10-003: End closed the game and its detached message reached the Recorder before finish():
-        # with 'stopping' (game.py's stop) the exit is the person's End, not a crash, in either order
+        # End closes the game, and its detached message can reach the Recorder before finish(): with 'stopping'
+        # (game.py's stop) the exit is the person's End, not a crash, in either order
         self.make()
         self.you('match', 0, on=True)
         self.frames_tick(15)
@@ -135,10 +137,10 @@ class RecorderFreezeTest(RecorderCase):
         self.rec.mark()
         self.rec.finish('End pressed')                       # waits for the shot worker
         self.assertIn('15-mark.png', self.shot_files())
-        self.assertTrue((self.run / 'shots' / '15-mark-before' / '01.jpg').exists())
+        self.assertTrue((self.run_dir / 'shots' / '15-mark-before' / '01.jpg').exists())
         self.assertFalse(self.rec._worker.is_alive())
 
-    # -- the freeze rule and the multiplayer debug mode (docs/debug-sessions.md) ------------------------------------
+    # -- the freeze rule (docs/debug-sessions.md) --------------------------------------------------------------------
     def idle(self, seconds):
         """Wall time passes with no new frame; the second's tick runs each second."""
         for _ in range(seconds):
@@ -189,6 +191,9 @@ class RecorderFreezeTest(RecorderCase):
 
 
 class AdapterTest(unittest.TestCase):
+    """youplay's inputs from the game: the plugin log and crash folders, the wait flag's address, and the shots over
+    the capture's frame reader. They sit with the freeze tests because the frames, the wait flag and the crash
+    folder are what the freeze and crash checks read."""
     def test_default_paths(self):
         g = Path('C:/Game')
         logs = youplay.default_plugin_logs(g)

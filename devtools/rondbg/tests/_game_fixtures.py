@@ -1,4 +1,5 @@
-"""Shared by the coexistence and PLAY tests: no Frida device, and stand-ins for the symbols and the types."""
+"""Shared by the coexistence and PLAY tests (test_coexistence.py, test_revived_play.py): no Frida device, and
+stand-ins for the symbols and the types."""
 import sys
 import types
 from pathlib import Path
@@ -17,10 +18,12 @@ def no_frida(test):
 
 
 class FakeSym:
+    """Symbols where every name is at 0x401000."""
     def addr(self, name):
         return 0x401000
 
 
 class FakeTypes:
+    """Types where every member is at offset 4."""
     def member(self, cls, name):
         return types.SimpleNamespace(offset=4)

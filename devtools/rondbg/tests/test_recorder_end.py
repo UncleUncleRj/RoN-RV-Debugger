@@ -10,18 +10,18 @@ from _recorder_fixtures import RecorderCase  # noqa: E402
 
 
 class RecorderEndTest(RecorderCase):
-    # -- the end -----------------------------------------------------------------------------------------------------
+    """The end of a recording: finish, run.json's who-plays, the summary and the match log."""
     def test_finish_without_match(self):
         self.make()
         path = self.rec.finish('game closed')
-        self.assertEqual(path, self.run / 'summary.txt')
+        self.assertEqual(path, self.run_dir / 'summary.txt')
         text = path.read_text(encoding='utf-8')
         self.assertIn('no match played', text)
         self.assertIn('Random Land Map', text)
         self.assertIn('game closed', text)
         self.assertEqual(self.said, ["The person's game ended (game closed); logs in %s; read summary.txt first; "
-                                     "review only when the person asks." % self.run])
-        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+                                     "review only when the person asks." % self.run_dir])
+        info = json.loads((self.run_dir / 'run.json').read_text(encoding='utf-8'))
         self.assertEqual((info['player'], info['recording'], info['how_ended']), ('you', True, 'game closed'))
         self.assertEqual(info['pid'], 1)
         self.assertEqual(self.rec.card()['ended'], 'game closed')
@@ -32,9 +32,9 @@ class RecorderEndTest(RecorderCase):
         self.assertEqual(self.kinds('note')[0].split(None, 3)[3], 'Debug session: the person plays')
         self.rec.finish('test over')
         self.assertTrue(self.rec.summary_path.read_text(encoding='utf-8').startswith(
-            'Debug session %s: the person played; the agent did not act.' % self.run.name))
+            'Debug session %s: the person played; the agent did not act.' % self.run_dir.name))
         self.assertEqual(self.rec.run_info()['player'], 'you')
-        (self.run / 'timeline.txt').unlink()
+        (self.run_dir / 'timeline.txt').unlink()
         self.said.clear()
         self.make(player='agent')
         self.assertEqual(self.kinds('note')[0].split(None, 3)[3], 'Debug session: the agent plays')
@@ -42,8 +42,8 @@ class RecorderEndTest(RecorderCase):
         self.assertIn('marked by the agent', '\n'.join(self.kinds('mark')))
         self.rec.finish('stopped')
         self.assertTrue(self.rec.summary_path.read_text(encoding='utf-8').startswith(
-            'Debug session %s: the agent played.' % self.run.name))
-        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+            'Debug session %s: the agent played.' % self.run_dir.name))
+        info = json.loads((self.run_dir / 'run.json').read_text(encoding='utf-8'))
         self.assertEqual(info['player'], 'agent')
         self.assertEqual(self.said, [])           # the agent is not told its own game ended as if it were the person's
         with self.assertRaises(ValueError):
@@ -96,7 +96,7 @@ class RecorderEndTest(RecorderCase):
             fh.write(b'camera line in the match\r\n')
         self.frames_tick(15)
         self.you('error', 20, level=2, text='Something broke', caller=0)
-        text = (self.run / 'incidents' / '01-00.01-error' / 'match-log.txt').read_text(encoding='utf-8')
+        text = (self.run_dir / 'incidents' / '01-00.01-error' / 'match-log.txt').read_text(encoding='utf-8')
         heads = [ln for ln in text.splitlines() if ln.startswith('== ')]
         self.assertEqual(heads, ['== Timeline ==', '== Debug output ==', '== Game log (gamelog.txt) ==',
                                  '== Plugin logs =='])
@@ -120,12 +120,12 @@ class RecorderEndTest(RecorderCase):
         self.clock.t += 5
         self.frames_tick(80)
         self.rec.mark('button', severe=True)
-        (self.run / 'incidents' / '02-00.05-mark' / 'guess.md').write_text('# What happened', encoding='utf-8')
+        (self.run_dir / 'incidents' / '02-00.05-mark' / 'guess.md').write_text('# What happened', encoding='utf-8')
         text = self.rec.finish('game closed').read_text(encoding='utf-8')
         self.assertIn('Incidents: 2', text)
         self.assertRegex(text, r'01  error +00:01  incidents\\01-00\.01-error  seen once, guess not written')
         self.assertRegex(text, r'02  mark +00:05  incidents\\02-00\.05-mark  seen once, guess written')
-        info = json.loads((self.run / 'run.json').read_text(encoding='utf-8'))
+        info = json.loads((self.run_dir / 'run.json').read_text(encoding='utf-8'))
         self.assertEqual(info['incidents'], [{'n': 1, 'kind': 'error', 'folder': 'incidents\\01-00.01-error'},
                                              {'n': 2, 'kind': 'mark', 'folder': 'incidents\\02-00.05-mark'}])
         self.assertEqual(self.rec.run_info()['incidents'], info['incidents'])

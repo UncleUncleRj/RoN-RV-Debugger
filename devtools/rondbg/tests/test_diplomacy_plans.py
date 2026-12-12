@@ -1,6 +1,8 @@
-"""Battle diplomacy's plans and reads (diplomacy.py): each verb refused in one line before anything is sent when
-the player could not do it, the read as the player's Diplomacy panel shows it, the outcome lines, the modes
-and the CLI and MCP shapes."""
+"""Battle diplomacy's plans and reads (diplomacy.py; docs/research/wire-diplomacy.md). Each verb is the game's own
+player command, refused in one line before anything is sent when the player could not do it; the leader commands
+by Wire (order signal / rename) are planned here too. The read shows what the player's Diplomacy panel shows, and
+with Matrix Vision off nothing about a pair the player is not in. Also the outcome lines, the modes, and the CLI
+and MCP shapes."""
 import struct
 import sys
 import unittest
@@ -17,6 +19,7 @@ from _diplomacy_fixtures import offer, refused, snap  # noqa: E402
 
 
 class PlanTest(unittest.TestCase):
+    """D.plan for each verb: what it sends, and the refusals before anything is sent."""
     def test_war(self):
         s = snap(stances={(0, 1): 1})
         p = D.plan('war', s, {'player': 2})
@@ -147,6 +150,7 @@ class PlanTest(unittest.TestCase):
 
 
 class ReadTest(unittest.TestCase):
+    """The read: describe, demands, the panel's lists, and the snapshot read from memory."""
     def test_describe_insight_and_engine(self):
         s = snap(n=4, stances={(0, 1): 2, (0, 2): 1, (1, 3): 2}, met=[0, 1, 2])
         offer(s, 2, 0, 2, 75)                                          # player 3 offers 75 wealth ...
@@ -229,6 +233,7 @@ class ReadTest(unittest.TestCase):
 
 
 class OutcomeTest(unittest.TestCase):
+    """The outcome and refusal lines."""
     def test_lines(self):
         before = snap(stances={(0, 1): 1})
         after = snap(stances={(0, 1): 0})
@@ -256,6 +261,7 @@ class OutcomeTest(unittest.TestCase):
 
 
 class RulesTest(unittest.TestCase):
+    """The diplomacy tool in each mode, and its CLI and MCP shapes."""
     def test_modes(self):
         # the read is a read; a verb is an order
         self.assertEqual(mode_rule('diplomacy', {}, 'wire', 'insight'), 'filtered')

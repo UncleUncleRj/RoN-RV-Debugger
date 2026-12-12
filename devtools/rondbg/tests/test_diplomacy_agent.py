@@ -1,4 +1,5 @@
-"""Battle diplomacy in the agent: the diplo and stance events, the 'diplo' job and the respond hook under node."""
+"""Battle diplomacy in the agent (docs/research/wire-diplomacy.md): the diplo and stance events, the 'diplo' job
+(the verbs and the leader commands signal and rename) and the respond hook under node."""
 import json
 import shutil
 import subprocess
@@ -20,6 +21,7 @@ ENGINE = Path(__file__).resolve().parents[1]
 
 
 class EventsTest(unittest.TestCase):
+    """The diplo and stance events as lines, and the agent's hook config for them."""
     ME = 0
 
     def raw(self, kind, who, **kw):
@@ -151,6 +153,7 @@ console.log(JSON.stringify(out));
 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploTest(unittest.TestCase):
+    """The agent's Diplomacy block (with the Orders block it uses) run under node on fake memory."""
     def test_diplo_job(self):
         src = AGENT_SRC
         orders_block = src[src.index('// ---- Orders'):src.index('// ---- end of Orders')]
@@ -204,6 +207,8 @@ class AgentDiploTest(unittest.TestCase):
         self.assertEqual(r['mpOdd']['refused'], 'size_mismatch')
         self.assertEqual(r['strayWrites'], 0)
 
+
+# -- the respond hook and the stance poll under node --------------------------------------------------------------------
 
 EVENT_HARNESS = r'''
 const IMG = 0x400000;
@@ -266,6 +271,7 @@ console.log(JSON.stringify(evEntries()));
 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentDiploEventsTest(unittest.TestCase):
+    """The agent's Sight and Events blocks under node: the respond hook's event and the stance poll."""
     def test_respond_hook_and_stance_poll(self):
         src = AGENT_SRC
         block = ''.join(src[src.index(a):src.index(b)] for a, b in (('// ---- Sight', '// ---- end of Sight'),

@@ -185,7 +185,7 @@ warns, at its start and its end, when lines wait. At the program's start the hos
 | Suite | Command | What |
 |---|---|---|
 | engine | `cd engine; python -P -E -m unittest discover -s tests` | the copied rondbg tests plus app mode, setup-check, talk and viewer changes, and Wire play: the switches (`test_modes`: three Play positions, Matrix Vision on and off), orders, sight, the limits for Matrix Vision off, events, `can`, game text and chat, buttons (`options`, `order use`), `sites`, `cities`, groups, idle and
-working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (805 tests; some run parts of `hooks/` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
+working counts, merged events, income per minute and `wait seconds`, You play, and debug sessions (incidents, dumps, the crash catch, `installed.txt`, `match.txt`, the message-log lines) (1244 tests; some run parts of `hooks/` in Node on fake memory, and are skipped when Node is not on PATH; `test_dumpwriter` and `test_crash` start a 32-bit `SysWOW64\cmd.exe` to dump) |
 | agent | `python -P -E tests\agent\test_pack.py` | the workspace template: files, sizes, tool names, no machine-specific text |
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
@@ -438,7 +438,8 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
   `<run>\incidents\<name>` inside the runs folder, no reparse point).
 - **New tests:** `test_incident`, `test_installed` (fixtures in `devtools/rondbg/tests/fixtures/installed/`, UTF-16,
   binary to git), `test_matchinfo`, `test_dumptext`, `test_dumpwriter`, `test_crash`, `test_gamelines`;
-  additions in `test_youplay`, `test_you_start`, `test_talk` (the `severe` kind, `debug_status`),
+  additions in the `test_recorder_*` files (timeline, freezes, incidents, end), `test_recorder_wiring`, `test_talk`
+  (the `severe` kind, `debug_status`),
   `test_modes` (the multiplayer gate), `test_viewer`; host `MarkKeyTests`, `HostApiTests`; `ui-check.mjs`
   (the debug status, its card, Severe mark, the Debug sessions settings); `tests/agent/test_pack.py` (the
   `guess.md` write rule, `rules/incident.md`).

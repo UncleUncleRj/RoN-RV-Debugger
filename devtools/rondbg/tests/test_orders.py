@@ -1,7 +1,8 @@
-"""The order tool (orders.py, OrderOps.op_order, the agent's 'order' job): the game's own player commands from code
-(docs/wire-play.md, "Orders"; docs/research/orders.md). Orders move only your own units and buildings, never touch
-the selection, never mark the run altered; on In sight a target you do not see is refused exactly like one that
-is not there; army is a short form of order, army with who stays a script order."""
+"""The order tool's plans (orders.py): the game's own player commands from code, planned before anything is sent
+(docs/wire-play.md, "Orders"; docs/research/orders.md). The verbs and the functions they name, the checks a click
+would make, and the outcome lines. Orders move only your own units and buildings; on In sight a target you do not
+see is refused exactly like one that is not there. The daemon op, army and the agent's 'order' job are tested in
+test_order_op.py."""
 import sys
 import unittest
 from pathlib import Path
@@ -15,12 +16,13 @@ from _order_fixtures import ME, P, S, FakeWorld, obj, world  # noqa: E402
 
 
 class VerbsTest(unittest.TestCase):
+    """The verbs and the game's functions and addresses they name, against the shipped symbols."""
     def test_verbs_cover_spec(self):
         first = {'move', 'attack', 'patrol', 'guard', 'halt', 'stance', 'gather', 'build', 'repair', 'train',
                  'research', 'unqueue', 'rally', 'garrison', 'eject'}
         self.assertEqual(set(orders.VERBS) - set(orders.MORE_VERBS), first)     # the rest: test_wire_units
         self.assertEqual(len(orders.VERBS), 15 + len(orders.MORE_VERBS))
-        # every verb names the CommandManager::issue_* function the ledger gives for it
+        # every verb names a CommandManager::issue_* function in the game's symbols
         for verb in orders.VERBS:
             va = orders.SPECS[verb]['fn']
             self.assertTrue(S.name_at(va).startswith('CommandManager::issue_'), (verb, S.name_at(va)))
@@ -42,6 +44,7 @@ class VerbsTest(unittest.TestCase):
 
 
 class PlanTest(unittest.TestCase):
+    """orders.plan(): the job layouts, and the refusals a click in the game would make."""
     def test_move_layout(self):
         jobs = orders.plan('move', ME, {'ids': '1 2', 'x': 10, 'y': 12}, world())
         self.assertEqual(len(jobs), 1)
@@ -90,7 +93,7 @@ class PlanTest(unittest.TestCase):
 
     def test_attack_checks_like_the_interface(self):
         # Console::execute_at_cursor sends an attack only on an enemy's object your player sees; the command itself
-        # checks neither (live 2026-12-02-009: an attack on player 3 was sent, and no unit kept an order)
+        # checks neither: an attack the interface would not allow is still sent, and no unit keeps an order
         w = world(seen={(2, 5)}, friends={2})
         with self.assertRaises(ValueError) as e:
             orders.plan('attack', ME, {'ids': '1', 'target': '2:5'}, w)
@@ -253,6 +256,7 @@ class PlanTest(unittest.TestCase):
 
 
 class OutcomeTest(unittest.TestCase):
+    """The refusal text and the outcome line read back after an order."""
     def test_pay_refusal_shows_cost_and_stock(self):
         res = {'cost': [135, 0, 0, 0, 0, 0], 'stock': [120, 300, 50, 0, 0, 0]}
         line = orders.refusal('pay', 'Citizen', None, res)
@@ -263,7 +267,7 @@ class OutcomeTest(unittest.TestCase):
 
     def test_outcome_reads_what_each_unit_took(self):
         # read before and after: a unit still on its old first order (same object) or still idle did not take it;
-        # a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before
+        # a build the game dropped reads "nothing", not "1 of 4 have an order now (GatherOrder 1)"
         reads = [{'id': 13, 'orders': 1, 'first': 'GatherOrder', 'ptr': 0x500,
                   'was': {'orders': 1, 'ptr': 0x500, 'first': 'GatherOrder'}}]
         reads += [{'id': i, 'orders': 0, 'first': None, 'ptr': None, 'was': {'orders': 0, 'ptr': None}}

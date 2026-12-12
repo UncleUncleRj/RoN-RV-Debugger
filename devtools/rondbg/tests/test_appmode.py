@@ -1,6 +1,6 @@
-"""App mode (appmode.py): the state folder, the version, the rvdbg names, no walks up the folder tree,
-the port file, Frida's temporary folder, and the engine's lifetime (token, no idle exit, clients that never
-start an engine, the settings a killed program left, view)."""
+"""App mode (appmode.py): the state folder, the version, the rvdbg names, no walks up the folder tree, the port
+file and Frida's temporary folder. The engine's lifetime in app mode is tested in test_engine_lifetime.py,
+coexistence with upstream rondbg in test_coexistence.py, and RON Revived's PLAY in test_revived_play.py."""
 import argparse
 import ast
 import importlib
@@ -62,6 +62,7 @@ print(json.dumps({'run': str(run), 'pdb_types': str(common.pdb_types_script()), 
 
 
 def reload_engine():
+    """Import appmode and common again, under the environment as it is now."""
     importlib.reload(appmode)
     importlib.reload(common)
 
@@ -75,6 +76,7 @@ def load_copy(path):
 
 
 def docstrings(tree):
+    """The ids of every docstring's string node in tree (the name check skips them)."""
     out = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
@@ -86,6 +88,7 @@ def docstrings(tree):
 
 
 class AppModeTest(unittest.TestCase):
+    """appmode and common, imported again under each test's own environment."""
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.base = Path(tmp.name)
@@ -238,7 +241,7 @@ class AppModeTest(unittest.TestCase):
         self.assertEqual(found, [])
 
     # -- the daemon's files ----------------------------------------------------------------------------
-    def test_port_file_c3_fields(self):
+    def test_port_file_fields(self):
         path = self.base / 'port.json'
         daemon._write_port_file(path, 50001, 5185, 'ab' * 16)
         info = json.loads(path.read_text(encoding='utf-8'))

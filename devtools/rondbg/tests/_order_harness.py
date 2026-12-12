@@ -1,18 +1,20 @@
-"""The agent's Orders block run under node: its markers and the harness that stubs the game around it."""
+"""The agent's Orders block run under node: its markers and the harness that stubs the game around it (shared by
+test_order_op.py and test_wire_units.py)."""
 from pathlib import Path
 
 
 ENGINE = Path(__file__).resolve().parents[1]
 
 
-# -- the agent's order job under node ------------------------------------------------------------------------------
-
+# The lines that open and close the Orders block in the agent's source (hooks/orders.js to hooks/buttons.js).
 BLOCK_BEGIN = '// ---- Orders'
 
 
 BLOCK_END = '// ---- end of Orders'
 
 
+# Node script: Frida's pointers and Memory over a fake memory, the game's functions as stubs, the block's code in
+# place of /*BLOCK*/, then the jobs whose results it prints as JSON.
 HARNESS = r'''
 const NULL = null;
 const IMG = 0x400000;

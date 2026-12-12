@@ -1,5 +1,7 @@
-"""The order tool from the daemon to the game (OrderOps.op_order, the agent's 'order' job under node): orders move
-only your own units, never touch the selection, never mark the run altered; army is a short form of order."""
+"""The order tool from the daemon to the game (OrderOps.op_order, the army op, the agent's 'order' job under node;
+docs/wire-play.md, "Orders"; docs/research/orders.md): orders move only your own units, never touch the selection,
+never mark the run altered; army is a short form of order, army with who stays a script order. The plans themselves
+are tested in test_orders.py."""
 import json
 import shutil
 import subprocess
@@ -23,7 +25,9 @@ from _order_harness import BLOCK_BEGIN, BLOCK_END, HARNESS  # noqa: E402
 
 
 class OpOrderTest(unittest.TestCase):
+    """op_order and op_army end to end on FakeGame."""
     def make(self, *a, **kw):
+        """daemon() with its patches stopped when the test ends."""
         d = daemon(*a, **kw)
         self.addCleanup(lambda: [p.stop() for p in d._patches])
         return d
@@ -98,13 +102,13 @@ class OpOrderTest(unittest.TestCase):
         self.assertEqual([k for k, _a in g.jobs], ['order'])
         self.assertEqual(g.jobs[0][1]['ids'], [1, 2])                # your military units by default
         self.assertEqual(g.altered, [])
-        self.assertEqual(follows, [(ME, [1, 2])])                    # the camera follows them, as rondbg's army did
+        self.assertEqual(follows, [(ME, [1, 2])])                    # the camera follows them, as rondbg's army does
         self.assertIn('camera follows them', ' '.join(rep['data']['lines']))
         d.handle({'op': 'army', 'args': {'order': 'attack-to', 'x': 10, 'y': 12, 'ids': '1'}})
         self.assertEqual(g.jobs[-1][1]['args'][5], 2)                # attack-move (ATTACK_TO)
 
     def test_explore_leaves_the_camera(self):
-        # a scout sent exploring is not followed around the map (the person's correction); --who orders still are
+        # a scout sent exploring is not followed around the map; --who orders still are
         g = FakeGame()
         d = self.make(g, sight='engine')
         rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1'}})
@@ -153,6 +157,7 @@ class OpOrderTest(unittest.TestCase):
 
 
 class InterfaceTest(unittest.TestCase):
+    """The order and army tools' MCP schema and CLI arguments."""
     def test_mcp_and_cli(self):
         t = mcp_tools.BY_NAME['order']
         self.assertEqual(t['op'], 'order')
@@ -181,6 +186,7 @@ class InterfaceTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentOrderTest(unittest.TestCase):
+    """The agent's Orders block run under node on fake memory (_order_harness.py)."""
     def test_order_job(self):
         src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
@@ -284,6 +290,8 @@ class AgentOrderTest(unittest.TestCase):
 
 
 class CapLineTest(unittest.TestCase):
+    """leaderdata.cap_line: the line the train order's reply adds at the population cap. It sits with the op tests
+    because only OrderOps.op_order's reply uses it."""
     def test_cap_line(self):
         from leaderdata import cap_line
         self.assertIsNone(cap_line(30, 35, 200))

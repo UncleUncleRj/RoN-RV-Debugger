@@ -14,13 +14,14 @@ from _recorder_fixtures import LINE, RecorderCase  # noqa: E402
 
 
 class RecorderTimelineTest(RecorderCase):
+    """What the Recorder writes to timeline.txt, and the lines it offers to the game's message log."""
     # -- the timeline ------------------------------------------------------------------------------------------------
     def test_timeline_format(self):
         self.make()
         self.you('match', 0, on=True)
         self.you('pause', 150, on=True)
         self.you('pause', 9000, on=False)
-        raw = (self.run / 'timeline.txt').read_bytes()
+        raw = (self.run_dir / 'timeline.txt').read_bytes()
         self.assertIn(b'\r\n', raw)
         rows = [LINE.match(ln) for ln in self.lines()]
         self.assertTrue(all(rows), self.lines())
@@ -44,10 +45,11 @@ class RecorderTimelineTest(RecorderCase):
 
     # -- triggers ----------------------------------------------------------------------------------------------------
     def script(self, frame, text):
-        """A script error in the debug output (the writer a script compiler function): an ordinary trigger."""
+        """A script error in the debug output (written by a script compiler function): an ordinary trigger."""
         self.rec.on_event({'type': 'log', 'frame': frame, 'src': 'G', 'text': text, 'caller': 0x401000})
 
     def make_scripts(self, **kw):
+        """A Recorder that names every caller Compiler::comp_error, so each log line is a script's."""
         return self.make(func_name=lambda va: 'Compiler::comp_error', **kw)
 
     def test_script_error_triggers(self):
@@ -60,18 +62,19 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(len(self.kinds('script')), 1)
         self.script(41, 'ERROR: Line 12: unknown name')
         self.assertEqual(self.shot_files(), ['41-script.png'])
-        before = sorted((self.run / 'shots' / '41-script-before').iterdir())
+        before = sorted((self.run_dir / 'shots' / '41-script-before').iterdir())
         self.assertEqual([p.name for p in before], ['01.jpg', '02.jpg', '03.jpg'])
         self.assertIn('shots\\41-script', self.kinds('script')[1])
         self.assertEqual(len(self.kinds('shot')), 1)
         self.assertEqual(self.incident_dirs(), [])                  # not severe
 
     # -- the stock game's own messages (vanilla.py) -------------------------------------------------------------------
+    # caller VA -> the function name the Recorder's func_name gives
     FUNCS = {0x401000: 'Compiler::comp_error', 0x402000: 'CircleRender::init', 0x403000: 'OptionInfo::init',
              0x404000: 'Filemap::open_read', 0x405000: 'SomeMod::init'}
 
     def test_vanilla_messages_left_out(self):
-        # run 2026-12-10-003's 18 problems: all the stock game's own; none is a problem any more
+        # the 18 problems one real match reported were all the stock game's own: none of them is a problem
         self.make(func_name=self.FUNCS.get)
         self.you('error', 0, level=1, text='Wrong number of selection circles', caller=0x402000)
         self.you('error', 0, level=1, text="options.xml entries don't equal NUM_OPTIONS!", caller=0x403000)
@@ -95,7 +98,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(self.shot_files(), [])
         text = self.rec.finish('End pressed').read_text(encoding='utf-8')
         self.assertIn('Known vanilla messages left out: 11', text)
-        debug = (self.run / 'debug.txt').read_text(encoding='utf-8')
+        debug = (self.run_dir / 'debug.txt').read_text(encoding='utf-8')
         self.assertIn('known vanilla: WARNING: Wrong number of selection circles [CircleRender::init]', debug)
         self.assertIn('Compiling ai\\scripts\\economic.bhs', debug)  # the raw lines stay in debug.txt
 
@@ -120,6 +123,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertNotIn('compiling', got[1])
         self.assertEqual(self.posted[0], youplay.line_text('script', 'ERROR: Line 12: unknown name'))
 
+    # -- message boxes, the repeat throttle and the shot cap --------------------------------------------------------
     def test_msgbox_logged_no_shot(self):
         self.make()
         self.you('match', 0, on=True)
@@ -162,7 +166,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(len(skipped), 2)
         self.clock.t += 40                                   # an incident past the shot cap: its folder still written
         self.you('error', 800, level=2, text='Severe past the cap', caller=0)
-        inc = self.run / 'incidents' / '01-00.53-error'
+        inc = self.run_dir / 'incidents' / '01-00.53-error'
         self.assertRegex((inc / 'incident.txt').read_text(encoding='utf-8'), r'shot\.png +skipped \(limit\)')
         self.assertTrue(self.kinds('severe')[0].endswith('-> incidents\\01-00.53-error'))
         rec.max_shots = 100
@@ -187,6 +191,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(len(self.shot_files()), 3)
         self.assertTrue(self.kinds('shot')[-1].endswith('shot skipped (limit)'))
 
+    # -- plugin logs ------------------------------------------------------------------------------------------------
     def test_plugin_log_growth_and_trigger(self):
         log = self.game / 'plugins' / 'RON Revived' / 'ron_camera.log'
         log.write_bytes(b'old line before the run\r\n')
@@ -206,10 +211,10 @@ class RecorderTimelineTest(RecorderCase):
         crash.write_text('stack', encoding='utf-8')
         self.clock.t += 5
         self.rec.finish('game closed')
-        grown = (self.run / 'plugins' / 'ron_camera.log').read_bytes()
+        grown = (self.run_dir / 'plugins' / 'ron_camera.log').read_bytes()
         self.assertEqual(grown, b'camera ready\r\n[hooks] ERROR: signature mismatch at 0x123\r\npartial')
-        self.assertEqual((self.run / 'plugins' / 'loader.log').read_bytes(), b'loader: plugin load failed\r\n')
-        self.assertTrue((self.run / 'plugins' / 'crash' / 'crash-1.txt').exists())
+        self.assertEqual((self.run_dir / 'plugins' / 'loader.log').read_bytes(), b'loader: plugin load failed\r\n')
+        self.assertTrue((self.run_dir / 'plugins' / 'crash' / 'crash-1.txt').exists())
         self.assertEqual(len(self.kinds('plugin')), 2)
 
     def test_plugin_line_gets_whole_lines(self):
@@ -236,6 +241,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(got[-1][1], "ally request: player 0's army goes (waited long enough)")
         self.assertEqual(len(got), 2)
 
+    # -- the status line --------------------------------------------------------------------------------------------
     def test_status_line_every_60s_game_time(self):
         self.status = 'food 200 (+60/min), pop 10/40, Classical Age, score 120'
         self.make()
@@ -254,9 +260,9 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(len(self.kinds('status')), 2)
 
     def test_status_line_is_read_outside_the_lock(self):
-        # run 2026-12-10-010: the tick held the Recorder's lock while the status line called the game, a game notice
-        # waited for that lock on Frida's message thread (the one that delivers the game's replies), and every call
-        # to the game hung. A notice arriving while the status line runs must get through.
+        # If the tick held the Recorder's lock while the status line called the game, a game notice would wait for
+        # that lock on Frida's message thread (the one that delivers the game's replies), and every call to the game
+        # would hang. A notice arriving while the status line runs must get through.
         import threading
         free = []
 
@@ -272,6 +278,7 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(free, [True])
         self.assertEqual(len(self.kinds('status')), 1)
 
+    # -- the multiplayer debug mode (docs/debug-sessions.md) --------------------------------------------------------
     def test_mp_logs_commands(self):
         self.make()
         self.you('match', 0, on=True)

@@ -1,5 +1,6 @@
-"""Shared by the order tests and the Wire play tests: a fake game world (objects, sight, types, the map), fake
-game and Atlas, and daemon(), a Daemon whose world reads are patched to them."""
+"""Shared by the order tests (test_orders.py, test_order_op.py) and the Wire play tests that import from it: a fake
+game world (objects, sight, types, the map), a fake game and Atlas, and daemon(), a Daemon whose world reads are
+patched to them."""
 import sys
 from collections import namedtuple
 from pathlib import Path
@@ -20,14 +21,16 @@ S = Symbols.load(MAP)
 P = PdbTypes.load(PDB)
 
 
-ME = 1
+ME = 1                  # the player the tests play
 
 
+# (name, kind) -> type index, for FakeWorld's type lookups
 TYPES = {('Citizen', 'unit'): 0x32, ('Hoplite', 'unit'): 0x40, ('Barracks', 'building'): 0x1A0,
          ('Farm', 'building'): 0x1A5, ('Bronze Working', 'tech'): 0x230}
 
 
 def obj(who, oid, kind=None, x=10, y=10, military=True, name='Hoplite'):
+    """One object as the world reads it; ids from 2000 up are buildings unless kind says otherwise."""
     kind = kind or ('building' if oid >= 2000 else 'unit')
     return {'who': who, 'id': oid, 'kind': kind, 'x': x, 'y': y, 'military': military and kind == 'unit',
             'type': name, 'type_index': {'Citizen': 0x32}.get(name, 0x60)}
@@ -78,21 +81,23 @@ class FakeWorld:
         return orders.nearest_gathering(own, x, y, lambda b: b.get('gathers', False))
 
 
+# Your objects: soldiers 1 and 2, Citizen 3, a Barracks, a Farm that takes gatherers and two Houses.
 OWN = [obj(ME, 1), obj(ME, 2), obj(ME, 3, military=False, name='Citizen'), obj(ME, 2000, name='Barracks'),
        dict(obj(ME, 2001, x=20, y=20, name='Farm'), gathers=True), obj(ME, 2002, x=19, y=21, name='House'),
        obj(ME, 2004, x=60, y=60, name='House')]
 
 
+# Player 2's: a soldier and a Barracks.
 ENEMY = [obj(2, 5, x=30, y=30), obj(2, 2003, x=40, y=40, name='Barracks')]
 
 
 def world(**kw):
+    """A FakeWorld holding OWN and ENEMY."""
     return FakeWorld(OWN + ENEMY, **kw)
 
 
-# -- the daemon op ----------------------------------------------------------------------------------------------------
-
 class FakeRpc:
+    """The game's rpc status: in a match, playing, online when mp."""
     def __init__(self, mp=False):
         self.mp = mp
 
@@ -101,6 +106,7 @@ class FakeRpc:
 
 
 class FakeGame:
+    """A running game whose 'order' job sends every id (or refuses with `refuse`) and records each job."""
     def __init__(self, mp=False, refuse=None):
         self.rpc = FakeRpc(mp)
         self.altered = []
@@ -133,6 +139,7 @@ Fn = namedtuple('Fn', 'name params')
 
 
 class FakeAtlas:
+    """The Atlas: every script function takes (player, unit, x, y); no near names."""
     def script_function(self, name):
         return Fn(name, ['player', 'unit', 'x', 'y'])
 
@@ -141,6 +148,8 @@ class FakeAtlas:
 
 
 def daemon(game, sight='insight', play='wire', w=None):
+    """A Daemon on `game` whose player, world, reads, units, Atlas and settle are fakes. The patches are started
+    here and kept in d._patches; the caller stops them."""
     d = Daemon(sym=S, types=P)
     d.game = game
     d.play_mode, d.sight = play, sight

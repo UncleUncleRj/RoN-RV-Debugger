@@ -1,7 +1,7 @@
-"""Battle diplomacy and the leader commands by Wire (diplomacy.py, DiplomacyOps.op_diplomacy and order signal / rename, the
-agent's 'diplo' job, the diplo and stance events; docs/research/wire-diplomacy.md). Each verb is the game's own player
-command, refused in one line before anything is sent when the player could not do it; the read shows what the
-player's Diplomacy panel shows, and with Matrix Vision off nothing about a pair the player is not in."""
+"""Battle diplomacy at the daemon (DiplomacyOps.op_diplomacy; docs/research/wire-diplomacy.md): a verb sent and read
+back, a refusal from the job, and RON Revived's ally requests answered (help / refuse, on the mod's panel or by
+order), with their CLI and MCP verbs. The plans and reads are tested in test_diplomacy_plans.py, the agent's side
+in test_diplomacy_agent.py."""
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +15,7 @@ from _diplomacy_fixtures import snap  # noqa: E402
 
 
 class FakeRpc:
+    """The game's rpc status: in a match, online when mp."""
     def __init__(self, mp=False):
         self.mp = mp
 
@@ -36,6 +37,7 @@ class FakeGame:
 
 
 class OpTest(unittest.TestCase):
+    """op_diplomacy on a FakeGame with the snapshots patched in, and the ally requests' help and refuse."""
     def setUp(self):
         import daemon
         import types
@@ -52,6 +54,7 @@ class OpTest(unittest.TestCase):
         self.patch.stop()
 
     def run_op(self, g, snaps, **kw):
+        """op_diplomacy on game g; each snapshot read takes the next of snaps, the last one repeats."""
         self.d._game = lambda: g
         seq = list(snaps)
         self.d._diplo_snapshot = lambda g: seq.pop(0) if len(seq) > 1 else seq[0]

@@ -1,5 +1,5 @@
-"""Shared by the diplomacy tests: a diplomacy snapshot as diplomacy.snapshot reads it, offers in it, and a
-refused plan's text."""
+"""Shared by the diplomacy tests (test_diplomacy_plans.py, test_diplomacy_agent.py, test_diplomacy.py): a diplomacy
+snapshot as diplomacy.snapshot reads it, offers in it, and the text D.plan refuses a verb with."""
 import sys
 from pathlib import Path
 
@@ -34,6 +34,7 @@ def offer(s, a, b, good, n):
 
 
 def refused(test, verb, s, **args):
+    """The one-line refusal D.plan raises for this verb on snapshot s (the test fails if it does not refuse)."""
     with test.assertRaises(ValueError) as cm:
         D.plan(verb, s, args)
     return str(cm.exception)

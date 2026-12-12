@@ -1,5 +1,7 @@
-"""You play: starting the person's own game, the Main Menu start, the forced recording's cfg, the You hooks' route
-to the Recorder, and the daemon's wiring of the Recorder (docs/you-play.md; plan Tasks 2-4, 6)."""
+"""You play, at the daemon: the start ops for the person's own game (battle, CtW, the Main Menu start, restart and
+the viewer's buttons), Steam on every start, and the agent's routes that never pass for the person's window
+(docs/you-play.md). The games here start at once (StartGame); Game.start itself is tested in
+test_you_game_start.py, and the daemon's wiring of the Recorder in test_recorder_wiring.py."""
 import contextlib
 import io
 import shutil
@@ -24,6 +26,7 @@ from _you_fixtures import P, S, StartGame  # noqa: E402
 
 
 class YouDaemonTest(unittest.TestCase):
+    """The daemon's start ops for the person and the agent, with StartGame in place of Game."""
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='you-d-')
         self.addCleanup(shutil.rmtree, self.root, True)
@@ -67,7 +70,7 @@ class YouDaemonTest(unittest.TestCase):
         self.assertEqual((d.play_mode, d.sight), ('hybrid', 'engine'))
         self.assertEqual(self.begun, ['new battle: Small map'])
         self.assertEqual(d.last_start['you_setup'], 'new battle: Small map')
-        # the agent's battle: as before
+        # the agent's battle: automation on, the agent's name, the agent plays
         with self.patched_battle():
             rep = d.handle({'op': 'battle', 'args': {'setup': {}, '_source': 'viewer'}})
         kw = self.games[-1].kw

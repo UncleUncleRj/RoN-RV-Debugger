@@ -12,6 +12,8 @@ from _recorder_fixtures import RecorderCase  # noqa: E402
 
 
 class RecorderIncidentTest(RecorderCase):
+    """Severe problems and their incident folders (docs/debug-sessions.md "Severe problems", "The incident
+    folder")."""
     def test_recent_problems_behind_the_count(self):
         # the window's debug card lists the problem lines its count counts: the latest few, a repeat counted on one
         self.make()
@@ -41,7 +43,7 @@ class RecorderIncidentTest(RecorderCase):
         self.assertEqual(self.severe, [])
         self.you('error', 41, level=2, text='Something broke', caller=0x401000)
         self.assertEqual(self.incident_dirs(), ['01-00.02-error'])
-        folder = self.run / 'incidents' / '01-00.02-error'
+        folder = self.run_dir / 'incidents' / '01-00.02-error'
         self.assertEqual(sorted(p.name for p in folder.iterdir()),
                          ['before', 'incident.txt', 'installed.txt', 'match-log.txt', 'match.txt', 'shot.png'])
         self.assertEqual(sorted(p.name for p in (folder / 'before').iterdir()), ['01.jpg', '02.jpg', '03.jpg'])
@@ -62,7 +64,7 @@ class RecorderIncidentTest(RecorderCase):
         self.you('error', 90, level=3, text='Fatal thing', caller=0x401000)
         self.assertEqual(self.incident_dirs(), ['01-00.02-error', '02-00.06-fatal'])
         self.assertIn('Level: 3 (FATAL)',
-                      (self.run / 'incidents' / '02-00.06-fatal' / 'incident.txt').read_text(encoding='utf-8'))
+                      (self.run_dir / 'incidents' / '02-00.06-fatal' / 'incident.txt').read_text(encoding='utf-8'))
         self.assertEqual(len(self.kinds('severe')), 2)
         self.assertEqual(self.kinds('error'), [])
         self.assertEqual(self.rec.card()['warnings'], 3)            # the card counts severe lines among its warnings
@@ -85,7 +87,7 @@ class RecorderIncidentTest(RecorderCase):
                                                                    ln)]
         self.assertTrue(folded, self.lines())
         self.assertIn('This problem: seen 100 times, last at 00:08',
-                      (self.run / 'incidents' / '01-00.02-error' / 'incident.txt').read_text(encoding='utf-8'))
+                      (self.run_dir / 'incidents' / '01-00.02-error' / 'incident.txt').read_text(encoding='utf-8'))
         self.rec.mark('key')                                     # an ordinary mark stays a mark, in shots\
         self.assertEqual(self.incident_dirs(), ['01-00.02-error'])
         self.assertTrue(self.shot_files()[0].endswith('-mark.png'))
@@ -109,7 +111,7 @@ class RecorderIncidentTest(RecorderCase):
         self.clock.t += 1
         self.rec.tick()
         self.assertEqual(self.incident_dirs(), ['01-00.02-revived-crash'])
-        folder = self.run / 'incidents' / '01-00.02-revived-crash'
+        folder = self.run_dir / 'incidents' / '01-00.02-revived-crash'
         self.assertEqual(sorted(p.name for p in (folder / 'revived-crash').iterdir()),
                          ['crash_20261208_101500.dmp', 'crash_20261208_101500.txt'])
         self.assertTrue((folder / 'before').is_dir())
@@ -228,7 +230,7 @@ class RecorderIncidentTest(RecorderCase):
         self.frames_tick(30)
         self.you('error', 40, level=3, text='Second trouble', caller=0)
         self.assertEqual(reads, ['match', 'installed'])         # no game read for the second
-        folder = self.run / 'incidents' / '02-00.02-fatal'
+        folder = self.run_dir / 'incidents' / '02-00.02-fatal'
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ['incident.txt'])
         text = (folder / 'incident.txt').read_text(encoding='utf-8')
         self.assertIn('this folder holds incident.txt only', text)
@@ -242,7 +244,7 @@ class RecorderIncidentTest(RecorderCase):
         # a crash before the Recorder existed (loading): the daemon opened it in the session's Book; the Recorder
         # takes that Book, names the incident in its timeline and its summary, and the later detached counts in
         import incident
-        book = incident.Book(self.run, clock=self.clock, free_bytes=lambda p: 100 * 2 ** 30, player='you')
+        book = incident.Book(self.run_dir, clock=self.clock, free_bytes=lambda p: 100 * 2 ** 30, player='you')
         early = book.open('crash', 'the game crashed: exception 0xC0000005 (access violation) in plugin.dll',
                           frame=None, game_time=None, where='plugin.dll')
         early.early = True
@@ -268,7 +270,7 @@ class RecorderIncidentTest(RecorderCase):
         self.you('match', 0, on=True)
         self.frames_tick(15)
         self.you('error', 20, level=3, text='Out of memory', caller=0)
-        folder = self.run / 'incidents' / '01-00.01-fatal'
+        folder = self.run_dir / 'incidents' / '01-00.01-fatal'
         text = (folder / 'incident.txt').read_text(encoding='utf-8')
         self.assertRegex(text, r'match\.txt +not written: RuntimeError: the game did not answer')
         self.assertRegex(text, r'installed\.txt +not written \(no reader\)')

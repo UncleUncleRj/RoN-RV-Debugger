@@ -1,5 +1,6 @@
 """You play: the daemon's wiring of the Recorder (made at the start, fed, finished), the person's events on its
-timeline, and the capture rate while it runs."""
+timeline, and the capture rate while it runs (docs/you-play.md, docs/debug-sessions.md). The Recorder here is
+FakeRecorder; the real one is tested in the test_recorder_* files."""
 import shutil
 import sys
 import tempfile
@@ -18,7 +19,6 @@ from daemon import Daemon  # noqa: E402
 from _you_fixtures import P, S, StartGame  # noqa: E402
 
 
-# -- the Recorder's wiring ----------------------------------------------------------------------------------------
 def until(cond, timeout=3.0):
     """Wait for the Recorder's feed thread (RecorderOps._you_feed_loop, recorderops.py)."""
     end = threading.Event()
@@ -33,6 +33,7 @@ def until(cond, timeout=3.0):
 
 
 class FakeRecorder:
+    """The Recorder the daemon makes, recording what it is given; `made` lists every one made."""
     made = []
 
     def __init__(self, run, **kw):
@@ -70,6 +71,8 @@ class FakeRecorder:
 
 
 def fake_modules():
+    """A patch of sys.modules: the daemon's `import youplay` gets FakeRecorder, and `import commands` a stand-in
+    decoder."""
     import youplay as real                  # the real LineGate: the daemon's message log throttle
     yp = types.ModuleType('youplay')
     yp.Recorder = FakeRecorder
@@ -83,6 +86,7 @@ def fake_modules():
 
 
 class WiringTest(unittest.TestCase):
+    """The daemon makes, feeds, marks and finishes a FakeRecorder for every start, the person's and the agent's."""
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='you-w-')
         self.addCleanup(shutil.rmtree, self.root, True)
@@ -178,7 +182,7 @@ class WiringTest(unittest.TestCase):
 
     def test_the_games_thread_never_waits_for_the_recorder(self):
         # Game calls on_you on Frida's message thread, which also delivers RPC replies: a Recorder that reads game
-        # memory there waited forever and took the engine with it (live check 2026-12-07)
+        # memory there waits forever and takes the engine with it, so the event is handed to another thread
         d = self.daemon()
         d.handle({'op': 'menu', 'args': {'player': 'you', '_source': 'viewer'}})
         rec = d.recorder

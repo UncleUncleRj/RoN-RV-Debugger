@@ -1,5 +1,7 @@
-"""You play: Game.start for the person's own game: the settings it writes and puts back, the run folder, the
-forced recording's cfg, and the You hooks' route to the Recorder."""
+"""You play, one level below the daemon: Game.start and Game.stop for the person's own game (and the agent's), on a
+temporary user folder and a fake process: the settings it writes and puts back, the run folder, the forced
+recording's cfg, and the You hooks' route to the Recorder (docs/you-play.md). The daemon's start ops, which call
+Game.start, are tested in test_you_start.py."""
 import contextlib
 import json
 import shutil
@@ -17,6 +19,7 @@ from settings import get_ini  # noqa: E402
 from _you_fixtures import P, S  # noqa: E402
 
 
+# The person's three ini files before a start: rise2.ini, rise.ini, autostart.ini.
 RISE2 = b'[RISE OF NATIONS]\r\nFullscreen=1\r\nWindowed Width=2560\r\nSound Enabled=1\r\nSkipIntroMovies=0\r\n'
 
 
@@ -28,6 +31,7 @@ AUTO = b'[CONTROL]\r\nUSEAUTOSTART=0\r\nUSESECTION=DEFAULT\r\n[DEFAULT]\r\nmapsi
 
 # -- Game.start against a temporary user folder and a fake process ------------------------------------------------
 class AgentRpc:
+    """The agent's rpc as Game.start calls it: records the early opts, the installed cfg and the jobs."""
     def __init__(self):
         self.early_opts = None
         self.cfg = None
@@ -49,6 +53,7 @@ class AgentRpc:
 
 
 class FakeDev:
+    """Frida's local device: spawn records the arguments and gives a fake pid; resume does nothing."""
     def spawn(self, exe, argv=None, cwd=None):
         self.argv = argv
         return 4321
@@ -93,6 +98,7 @@ class GameHarness:
 
 
 class YouGameStartTest(unittest.TestCase):
+    """Game.start and Game.stop on GameHarness, for the person's game and the agent's."""
     def test_you_start_writes_person_settings(self):
         h = GameHarness(self)
         g = h.game()

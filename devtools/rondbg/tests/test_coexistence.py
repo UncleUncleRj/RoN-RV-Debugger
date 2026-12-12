@@ -17,7 +17,7 @@ import winproc  # noqa: E402
 from _game_fixtures import FakeSym, FakeTypes, no_frida  # noqa: E402
 
 
-# The contracts' exact refusal texts (Task 4).
+# The contracts' exact refusal texts.
 RONDBG_OWNS = "Another rondbg engine owns the game's settings (its marker names a running game). Stop it first."
 
 
@@ -30,6 +30,7 @@ class PastGuard(Exception):
 
 
 def dead_pid():
+    """The pid of a process that has ended."""
     ended = subprocess.Popen([sys.executable, '-P', '-E', '-c', 'pass'])
     ended.wait()
     return ended.pid
@@ -81,7 +82,7 @@ class CoexistenceTest(unittest.TestCase):
         game.Backup.recover.assert_not_called()          # refused before any backup or restore
 
     def test_refuses_when_marker_in_default_user_temp(self):
-        # the engine's own TEMP points into its state folder (C2): rondbg's TEMP is then Windows' default one
+        # the engine's own TEMP points into its state folder: rondbg's TEMP is then Windows' default one
         state_tmp = Path(game.TMP) / 'tmp'
         local_marker = self.base / 'Local' / 'Temp' / 'rondbg'
         self.rondbg_marker(os.getpid(), local_marker)
