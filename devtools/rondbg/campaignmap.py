@@ -1,4 +1,11 @@
-"""The campaign map in memory: its layout (addresses, offsets, window hints) and reading it into a view."""
+"""The campaign map in memory: its layout (addresses, offsets, window hints) and reading it into a view.
+
+Part of the campaign op (campaign.py). The symbol names come from rise_z.map (each with its stock VA), the offsets
+mostly from rise.pdb's ConquestGame, ConquestWin, ConquestLeader, ConquestNode and ConquestPiece layouts.
+read_view() reads the map by pure reads into one dict, the view: the phase (phase()), your armies and cards, every
+territory, nation and attack the game offers, the prices and the window over the map with its choices. map_up()
+answers only whether the map holds the input. The tests build a fake map from these offsets.
+"""
 import struct
 
 from common import IMAGE_BASE
@@ -73,16 +80,20 @@ WINDOW_HINTS = {
 }
 
 
-# -- reading the map ----------------------------------------------------------------------------------------------------
-def _i(b, o):
+# -- reading the map ---------------------------------------------------------------------------------------------------
+def int32_at(b, o):
+    """The signed 32-bit int at offset o of bytes b."""
     return struct.unpack_from('<i', b, o)[0]
 
 
-def _u(b, o):
+def uint32_at(b, o):
+    """The unsigned 32-bit int (a pointer) at offset o of bytes b."""
     return struct.unpack_from('<I', b, o)[0]
 
 
 def card_name(type_, game_name=None):
+    """A card's name: the game's own name unless it has substitutions ($...) to fill, else its ConquestBonusCardType
+    name."""
     if game_name and '$' not in game_name:
         return game_name
     return CARD_TYPES[type_] if 0 <= type_ < len(CARD_TYPES) else 'card type %d' % type_
@@ -99,7 +110,7 @@ def map_up(g):
     if not cg:
         return False
     win, = struct.unpack('<I', g.read(cg + G_WIN, 4))
-    if not win or not _i(g.read(cg + G_COUNTRIES, 4), 0):
+    if not win or not int32_at(g.read(cg + G_COUNTRIES, 4), 0):
         return False
     modal = struct.unpack('<I', g.read(live(WINDOW_MODAL), 4))[0]
     if modal == win:
@@ -123,11 +134,11 @@ def read_view(g, neighbors='armies'):
     if not cg:
         return None
     head = g.read(cg, G_WIN + 4)
-    win = _u(head, G_WIN)
-    if not win or not _i(head, G_COUNTRIES):
+    win = uint32_at(head, G_WIN)
+    if not win or not int32_at(head, G_COUNTRIES):
         return None
     wh = g.read(win + W_CUR_COUNTRY, 0x20)
-    me = _i(head, G_PLAYER)
+    me = int32_at(head, G_PLAYER)
     try:
         rnd, age = read_number(ctx, ctw.CG + '.' + G_ROUND), read_number(ctx, ctw.CG + '.' + G_AGE)
     except Exception:
@@ -136,33 +147,34 @@ def read_view(g, neighbors='armies'):
     window = None
     if modal and modal != win:
         cls = dyn_class(ctx, modal) or 'window at 0x%X' % modal
-        window = {'class': cls, 'addr': modal, 'hint': WINDOW_HINTS.get(cls, 'modal reads it, modal --press answers it')}
+        window = {'class': cls, 'addr': modal,
+                  'hint': WINDOW_HINTS.get(cls, 'modal reads it, modal --press answers it')}
     names = ctw.nation_names()
     # leaders
-    lead_n = _i(head, G_LEADER_N)
-    lead_p = _u(head, G_LEADERS)
+    lead_n = int32_at(head, G_LEADER_N)
+    lead_p = uint32_at(head, G_LEADERS)
     leaders = []
     raw_l = g.read(lead_p, lead_n * L_BYTES) if lead_p and 0 < lead_n <= 64 else b''
     for i in range(len(raw_l) // L_BYTES):
         o = i * L_BYTES
-        tribe = _i(raw_l, o + L_TRIBE)
+        tribe = int32_at(raw_l, o + L_TRIBE)
         leaders.append({'leader': i, 'tribe': tribe,
                         'nation': names[tribe] if 0 <= tribe < len(names) else 'tribe %d' % tribe,
-                        'tribute': _i(raw_l, o + L_TRIBUTE), 'vassal_of': _i(raw_l, o + L_VASSAL),
+                        'tribute': int32_at(raw_l, o + L_TRIBUTE), 'vassal_of': int32_at(raw_l, o + L_VASSAL),
                         'valid': bool(raw_l[o + ctw.L_VALID]),
                         'stance': None})
     if 0 <= me < len(leaders):
         mine = raw_l[me * L_BYTES:(me + 1) * L_BYTES]
         for ld in leaders:
             if ld['leader'] != me and ld['leader'] < 24:
-                s = _i(mine, L_STANCES + 4 * ld['leader'])
+                s = int32_at(mine, L_STANCES + 4 * ld['leader'])
                 ld['stance'] = STANCES[s] if 0 <= s < len(STANCES) else str(s)
     # territories
-    node_n = _i(head, G_NODE_N)
-    node_p = _u(head, G_NODES)
+    node_n = int32_at(head, G_NODE_N)
+    node_p = uint32_at(head, G_NODES)
     nodes = []
-    cards_p = _u(head, G_CARD_TYPES)
-    cur_age = _i(head, G_CUR_AGE)
+    cards_p = uint32_at(head, G_CARD_TYPES)
+    cur_age = int32_at(head, G_CUR_AGE)
 
     def list_at(name, off):
         try:
@@ -207,7 +219,7 @@ def read_view(g, neighbors='armies'):
         elif t == CARD_RESOURCE:
             detail = str(arg)
         elif t == CARD_RACIAL:
-            tribes = _u(head, G_TRIBES)
+            tribes = uint32_at(head, G_TRIBES)
             try:
                 detail = string_text(ctx, tribes + arg * TRIBE_BYTES + TRIBE_NAME, 40) if tribes and 0 <= arg < 64 \
                     else None
@@ -218,7 +230,7 @@ def read_view(g, neighbors='armies'):
     raw_n = g.read(node_p, node_n * N_BYTES) if node_p and 0 < node_n <= 512 else b''
     for i in range(len(raw_n) // N_BYTES):
         o = i * N_BYTES
-        owner = _i(raw_n, o + N_OWNER)
+        owner = int32_at(raw_n, o + N_OWNER)
         over = owner
         if 0 <= owner < len(leaders) and leaders[owner]['vassal_of'] >= 0:
             over = leaders[owner]['vassal_of']
@@ -226,35 +238,35 @@ def read_view(g, neighbors='armies'):
             name = string_text(ctx, node_p + o + N_NAME, 40)
         except Exception:
             name = None
-        flags, rare, wonder = _i(raw_n, o + N_FLAGS), _i(raw_n, o + N_RARE), _i(raw_n, o + N_WONDER)
-        card = _i(raw_n, o + N_CARD_TYPE)
+        flags, rare, wonder = int32_at(raw_n, o + N_FLAGS), int32_at(raw_n, o + N_RARE), int32_at(raw_n, o + N_WONDER)
+        card = int32_at(raw_n, o + N_CARD_TYPE)
         nodes.append({'node': i, 'name': name or '#%d' % i, 'owner': owner, 'over': over,
-                      'level': _i(raw_n, o + N_LEVEL), 'wonder': wonder,
+                      'level': int32_at(raw_n, o + N_LEVEL), 'wonder': wonder,
                       'capital': bool(flags & 2), 'depot': bool(flags & 4),
-                      'target': _i(raw_n, o + N_TARGET) != 0,
+                      'target': int32_at(raw_n, o + N_TARGET) != 0,
                       'army': None,
                       'rare': rare, 'rare_name': shown(goods_p, rare) if rare >= 0 else None,
                       'rare_avail': available(rare) if rare >= 0 else True,
                       'wonder_name': shown(types_p, wonder) if wonder >= 0 else None,
                       'wonder_avail': available(wonder) if wonder >= 0 else True,
-                      'card': card_text(card, _i(raw_n, o + N_CARD_ARG)) if card >= 0 else None,
-                      'tribute': _i(raw_n, o + N_TRIBUTE), 'nukes': _i(raw_n, o + N_NUKES),
+                      'card': card_text(card, int32_at(raw_n, o + N_CARD_ARG)) if card >= 0 else None,
+                      'tribute': int32_at(raw_n, o + N_TRIBUTE), 'nukes': int32_at(raw_n, o + N_NUKES),
                       'eliminates': bool(flags & 2) and 0 <= owner < len(leaders) and owner != me
-                      and _i(raw_l, owner * L_BYTES + L_BASE_ARMIES) > 0})
+                      and int32_at(raw_l, owner * L_BYTES + L_BASE_ARMIES) > 0})
     # armies, every nation's (ConquestPieces lists per tribe index, which is the leader index)
     armies, others = [], []
     for t in range(len(leaders)):
-        n = _i(head, G_PIECE_N + t * 0x1C)
-        lp = _u(head, G_PIECE_LIST + t * 0x1C)
+        n = int32_at(head, G_PIECE_N + t * 0x1C)
+        lp = uint32_at(head, G_PIECE_LIST + t * 0x1C)
         if not lp or not 0 < n <= 64:
             continue
         for k, p in enumerate(struct.unpack('<%dI' % n, g.read(lp, 4 * n))):
             if not p:
                 continue
             raw = g.read(p, 0x24)
-            a = {'tribe': t, 'piece': k, 'node': _i(raw, P_NODE), 'moved': _i(raw, P_MOVED) != 0,
-                 'move': _i(raw, P_MOVE), 'attack': _i(raw, P_ATTACK), 'visible': _i(raw, P_VISIBLE) != 0,
-                 'dragging': _i(raw, P_DRAGGING) != 0}
+            a = {'tribe': t, 'piece': k, 'node': int32_at(raw, P_NODE), 'moved': int32_at(raw, P_MOVED) != 0,
+                 'move': int32_at(raw, P_MOVE), 'attack': int32_at(raw, P_ATTACK),
+                 'visible': int32_at(raw, P_VISIBLE) != 0, 'dragging': int32_at(raw, P_DRAGGING) != 0}
             (armies if t == me else others).append(a)
             if 0 <= a['node'] < len(nodes):
                 nodes[a['node']]['army'] = t
@@ -267,18 +279,18 @@ def read_view(g, neighbors='armies'):
             if not 0 <= i < len(nodes) or i in near:
                 continue
             o = i * N_BYTES
-            k, lp = _i(raw_n, o + N_LINK_N), _u(raw_n, o + N_LINKS)
+            k, lp = int32_at(raw_n, o + N_LINK_N), uint32_at(raw_n, o + N_LINKS)
             if lp and 0 < k <= 32:
                 raw = g.read(lp, k * LINK_BYTES)
-                near[i] = sorted({_i(raw, j * LINK_BYTES) for j in range(k)} - {i})
+                near[i] = sorted({int32_at(raw, j * LINK_BYTES) for j in range(k)} - {i})
     read_links(want)
     if neighbors != 'all':
         # the territories next to your armies too: who else stands next to a territory you could attack
         read_links({n for ns in list(near.values()) for n in ns})
     # the attacks the game offers this turn (ConquestGame::find_available_links fills cg+0x8C4: entries {to, from};
-    # read as ConquestIFace::on_button_clicked and drop_piece read them, inferred order, Live)
+    # read as ConquestIFace::on_button_clicked and drop_piece read them; the order is inferred, not confirmed by a run)
     links = []
-    ln, lp = _i(head, G_LINK_N), _u(head, G_LINK_LIST)
+    ln, lp = int32_at(head, G_LINK_N), uint32_at(head, G_LINK_LIST)
     if lp and 0 < ln <= 256:
         for e in struct.unpack('<%dI' % ln, g.read(lp, 4 * ln)):
             if e:
@@ -288,12 +300,12 @@ def read_view(g, neighbors='armies'):
     hand = []
     if 0 <= me < len(leaders):
         mine = raw_l[me * L_BYTES:(me + 1) * L_BYTES]
-        hn, hp = _i(mine, L_HAND_N), _u(mine, L_HAND)
-        bits_p = _u(mine, L_SELECTED_BITS)
+        hn, hp = int32_at(mine, L_HAND_N), uint32_at(mine, L_HAND)
+        bits_p = uint32_at(mine, L_SELECTED_BITS)
         bits = g.read(bits_p, (hn + 7) // 8) if bits_p and hn > 0 else b''
         raw = g.read(hp, hn * 0x10) if hp and 0 < hn <= 64 else b''
         for k in range(len(raw) // 0x10):
-            t = _i(raw, k * 0x10 + 4)
+            t = int32_at(raw, k * 0x10 + 4)
             game_name, strat, tact = None, None, None
             if cards_p and 0 <= t < 64:
                 d = cards_p + t * CARD_DATA_BYTES
@@ -302,7 +314,7 @@ def read_view(g, neighbors='armies'):
                 except Exception:
                     game_name = None
                 dd = g.read(d + CARD_STRATEGIC, 8)
-                strat, tact = _i(dd, 0) != 0, _i(dd, 4) != 0
+                strat, tact = int32_at(dd, 0) != 0, int32_at(dd, 4) != 0
             hand.append({'index': k, 'type': t, 'name': card_name(t, game_name), 'strategic': strat, 'tactical': tact,
                          'selected': bool(bits and bits[k >> 3] & (1 << (k & 7)))})
     # prices
@@ -310,21 +322,22 @@ def read_view(g, neighbors='armies'):
     try:
         cp = struct.unpack('<I', g.read(live(CONSTANTS_REF), 4))[0]
         c = g.read(cp + C_BUILD, 0x14)
-        bought = _i(raw_l, me * L_BYTES + L_BOUGHT) if 0 <= me < len(leaders) else 0
-        prices = {'build_base': _i(c, 0), 'build_step': _i(c, 4),
-                  'card': min(_i(c, 8) + _i(c, 0xC) * bought, _i(c, 0x10))}
+        bought = int32_at(raw_l, me * L_BYTES + L_BOUGHT) if 0 <= me < len(leaders) else 0
+        prices = {'build_base': int32_at(c, 0), 'build_step': int32_at(c, 4),
+                  'card': min(int32_at(c, 8) + int32_at(c, 0xC) * bought, int32_at(c, 0x10))}
     except Exception:
         pass
-    view = {'cg': cg, 'win': win, 'me': me, 'round': rnd, 'age': ctw.AGES[age] if age is not None and 0 <= age < 8 else age,
-            'window': window, 'picking': _i(wh, W_PICKING - W_CUR_COUNTRY),
-            'selected_card': _i(wh, W_SELECTED - W_CUR_COUNTRY),
-            'arrow': (_i(wh, 0), _i(wh, W_CUR_LINK - W_CUR_COUNTRY)),
+    view = {'cg': cg, 'win': win, 'me': me, 'round': rnd,
+            'age': ctw.AGES[age] if age is not None and 0 <= age < 8 else age,
+            'window': window, 'picking': int32_at(wh, W_PICKING - W_CUR_COUNTRY),
+            'selected_card': int32_at(wh, W_SELECTED - W_CUR_COUNTRY),
+            'arrow': (int32_at(wh, 0), int32_at(wh, W_CUR_LINK - W_CUR_COUNTRY)),
             'drag': struct.unpack('<i', g.read(win + W_DRAG, 4))[0],
-            'teleport': _i(head, G_TELEPORT) != 0, 'ret': _i(head, G_RET), 'post': _i(head, G_POST),
-            'game_end': _i(head, G_GAME_END) != 0, 'attacking_piece': _i(head, G_ATTACK_PIECE),
+            'teleport': int32_at(head, G_TELEPORT) != 0, 'ret': int32_at(head, G_RET), 'post': int32_at(head, G_POST),
+            'game_end': int32_at(head, G_GAME_END) != 0, 'attacking_piece': int32_at(head, G_ATTACK_PIECE),
             'no_negotiation': struct.unpack('<H', g.read(cg + G_NO_NEGOTIATION + 8, 2))[0] != 0,
             'leaders': leaders, 'nodes': nodes, 'armies': armies, 'others': others, 'near': near, 'links': links,
-            'hand': hand, 'prices': prices, 'choices': None, 'hide_depots': _i(head, G_HIDE_DEPOTS) != 0}
+            'hand': hand, 'prices': prices, 'choices': None, 'hide_depots': int32_at(head, G_HIDE_DEPOTS) != 0}
     view['phase'] = phase(view)
     if window:
         view['choices'] = _choices(g, ctx, view, window)
@@ -339,7 +352,7 @@ def _choices(g, ctx, view, window):
     if cls == 'ConquestPickCardWin':
         raw = g.read(w + 0x4AC, 0x30)
         for k in range(3):
-            t = _i(raw, k * 0x10 + 4)
+            t = int32_at(raw, k * 0x10 + 4)
             out.append((k, card_name(t)))
     elif cls == 'ConquestWonderWin':
         n = max(0, min(64, struct.unpack('<i', g.read(w + 0x4B4, 4))[0]))
@@ -362,17 +375,17 @@ def _choices(g, ctx, view, window):
     return out or None
 
 
-def phase(v):
+def phase(view):
     """'ended', 'window' (a window over the map holds the input), 'place' / 'remove' (the game asks for a territory),
     'busy' (the turn is being played: the other nations move), or 'turn' (yours)."""
-    if v['game_end']:
+    if view['game_end']:
         return 'ended'
-    if v['window']:
+    if view['window']:
         return 'window'
-    if v['picking'] == 1:
+    if view['picking'] == 1:
         return 'place'
-    if v['picking'] == 7:
+    if view['picking'] == 7:
         return 'remove'
-    if v['ret'] >= 0 or v['post'] != 0:
+    if view['ret'] >= 0 or view['post'] != 0:
         return 'busy'
     return 'turn'

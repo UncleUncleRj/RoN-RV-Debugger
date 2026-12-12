@@ -13,11 +13,26 @@ could not order: another player's unit, a target that is not there or (on In sig
 both), an unknown type, a blocked building site. The checks that need the game's own functions (resources, a tech
 available or already researching, a building that can queue it, a full gathering building) run in the job just
 before the command, as the interface makes them (GroupOut::issue_queue_up, GroupOut::issue_gather), and come back
-as a code that refusal() words.
+as a code that refusal() (orderwords.py) words.
 
 Players here are numbered from 1 (as units and state count them); the group's +0x4A and the targets' "whom" take
 the leader index (from 0): process_group builds the group only when it equals the sender's seat, game.info
 .player[console.play].who (PlayerOps._seat).
+
+This file holds the planning: plan() for the verbs, plan_use() for a button `options` named, plan_endless() for the
+endless queue, and their helpers. The order tool's other parts: ordertables.py (the engine facts: addresses,
+offsets, enums, each verb's command layout in SPECS, the job's arguments), orderwords.py (the refusal lines and costs
+in text), ordertargets.py (an order's ids, tiles, targets and types checked as a click checks them), orderoutcome.py
+(the reply lines after the turn) and orderworld.py (GameWorld: plan()'s questions answered from the running game).
+
+orders.py is the order tool's public module: the daemon's op mixins (orderops, buttonops, typeops, unitops,
+groupops, infoops, talkops, diplomacyops, boardops, playcheckops), buttons.py, diplomacy.py, mcp_tools.py, rondbg.py
+and the tests read the tool's names as orders.<name> or import them from orders. So orders.py imports from its parts
+both the names it uses itself and, in the block under "Names other modules and the tests read as orders.<name>",
+the ones only others read. A from-import binds the same object and none of these names is rebound or patched, so
+orders.SPECS is ordertables.SPECS. Of that block only the tests read AI_CLEAR, CONSOLE_REF, FN_MORE, GAMEC_REF,
+GARRISON_FNS, LEADERSC_REF, STATE_READS (test_wire_units), GROUP_VTABLE, REFUSED and nearest_gathering
+(test_orders); production code reads the rest.
 """
 from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLORE, BUILDMASK, BUILD_LAST, B_CITY,
                          B_MASKS, CAN_TRANSPORT, CITIZENS, EXPLORE_TO, FLEE_TO, FORM_SAME, FORM_STEPS, GARRISON,
@@ -25,8 +40,8 @@ from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLO
                          QUEUE_LAST, QUEUE_NEW, REPAIR, REPEAT_AIR, REPEAT_BUILD, ROTATE_STEP, SET_TRANSPORT, SIEGE,
                          SPECS, UNQUEUE_UNIT, USE_SPECS, U_ANGLE, U_INSIDE, U_INSIDE_WHO, U_MASKS, U_QUEUED,
                          VALIDATE_DISBAND, VALIDATE_SPELL, VERBS, VERIFY_TRADE)
-from ordertargets import (_attackable, _form, _object_target, _own_any, _own_objects, _stance, _target, _tile, _type,
-                          angle_units, project, signed32, world_xy)
+from ordertargets import (check_attackable, form_index, checked_object_target, own_any, own_objects, stance_index,
+                          checked_target, checked_tile, checked_type, angle_units, project, signed32, world_xy)
 from orderwords import HIDDEN
 from units import FIRST_BUILDING_ID
 
@@ -42,7 +57,7 @@ from orderwords import REFUSED, WHY, cost_dict, cost_text, pay_detail, queue_why
 from orderworld import GameWorld, nearest_gathering
 
 
-# -- the unit and building commands (docs/research/wire-units.md) ---------------------------------------------------
+# -- every verb: plan() and the jobs (docs/research/orders.md "Per verb") ----------------------------------------------
 def plan(verb, me, args, world):
     """-> [job], one per command package: {'verb', 'code', 'len', 'fn', 'group', 'kind', 'ids', 'args', 'checks',
     'target', 'tile', 'type', 'object', 'budget'}. me: your player (from 1). world: what the game answers (object,
@@ -56,21 +71,21 @@ def plan(verb, me, args, world):
     q = QUEUE_LAST if args.get('queue') else QUEUE_NEW
     if v in MORE_VERBS:
         return _plan_more(v, spec, me, args, world, q)
-    ids, missing = _own_objects(v, spec['acts'], me, args, world)
+    ids, missing = own_objects(v, spec['acts'], me, args, world)
     target = tile = t = obj = None
     checks = []
     notes = []
     if v == 'move':
-        tile = _tile(v, args, world)
+        tile = checked_tile(v, args, world)
         values = list(world_xy(*tile)) + [q, 0, 0, MOVE_TO, -1, -1, 0]
     elif v == 'attack':
-        target = _target(v, args, me, world, need=args.get('x') is None)
+        target = checked_target(v, args, me, world, need=args.get('x') is None)
         if target is None:
-            tile = _tile(v, args, world)
+            tile = checked_tile(v, args, world)
             spec.update(SPECS['move'])
             values = list(world_xy(*tile)) + [q, 0, 0, ATTACK_TO, -1, -1, 0]
         else:
-            _attackable(target, me, world)
+            check_attackable(target, me, world)
             if args.get('siege'):
                 spec.update(SIEGE)
                 values = [target[1], target[0] - 1, q]
@@ -80,25 +95,25 @@ def plan(verb, me, args, world):
                 # q, exclude)
                 values = [target[1], target[0] - 1, 0, q]
     elif v == 'patrol':
-        tile = _tile(v, args, world)
+        tile = checked_tile(v, args, world)
         values = list(world_xy(*tile)) + [q]
     elif v in ('guard', 'garrison', 'repair'):
-        target = _target(v, args, me, world, own=v != 'guard')
+        target = checked_target(v, args, me, world, own=v != 'guard')
         values = [target[1], target[0] - 1] + ([QUEUE_NEW, REPAIR] if v == 'repair' else [q])
     elif v == 'halt':
         values = []
     elif v == 'stance':
-        values = [_stance(args)]
+        values = [stance_index(args)]
     elif v == 'gather':
         if args.get('target') is None and args.get('x') is not None:
-            tile = _tile(v, args, world)
+            tile = checked_tile(v, args, world)
             oid = world.own_building_at(*tile)
             if oid is None:
                 raise ValueError('gather: no building of yours that takes gatherers within %d tiles of (%d, %d) '
                                  '(a farm, camp, mine, ...)' % ((GATHER_RADIUS,) + tile))
             target = (me, oid)
         else:
-            target = _target(v, args, me, world, own=True)
+            target = checked_target(v, args, me, world, own=True)
         if target[1] < FIRST_BUILDING_ID:
             raise ValueError('gather: the target must be your gathering building (a farm, camp, mine, ...)')
         values = [target[1], q]
@@ -114,8 +129,8 @@ def plan(verb, me, args, world):
             notes.append('not Citizens, left out (they cannot build): %s' % ' '.join(
                 str(i) for i in ids if i not in builders))
             ids = builders
-        t = _type(v, args, world, 'building')
-        tile = _tile(v, args, world)
+        t = checked_type(v, args, world, 'building')
+        tile = checked_tile(v, args, world)
         code, why = world.blocked(t, *tile)
         if code:
             raise ValueError('build %s at tile (%d, %d): the site is blocked: %s' % (
@@ -124,14 +139,14 @@ def plan(verb, me, args, world):
         values = [x, y, x, y, t, q]
         checks = [{'check': 'avail', 'type': t}, {'check': 'city', 'type': t}, {'check': 'pay', 'type': t}]
     elif v == 'train':
-        t = _type(v, args, world, 'unit')
+        t = checked_type(v, args, world, 'unit')
         n = int(args.get('count') or 1)
         if not 1 <= n <= 20:
             raise ValueError('train: count is 1 to 20')
         values = [t, n]
         checks = [{'check': 'pay', 'type': t}, {'check': 'can_queue', 'type': t}]
     elif v == 'research':
-        t = _type(v, args, world, 'tech')
+        t = checked_type(v, args, world, 'tech')
         values = [t, 1]
         checks = [{'check': 'researched', 'type': t}, {'check': 'avail', 'type': t},
                   {'check': 'researching', 'type': t}, {'check': 'pay', 'type': t}, {'check': 'can_queue', 'type': t}]
@@ -144,7 +159,7 @@ def plan(verb, me, args, world):
             raise ValueError('unqueue: slot is the queue position, from 0')
         values = [slot]
     elif v == 'rally':
-        tile = _tile(v, args, world)
+        tile = checked_tile(v, args, world)
         values = list(world_xy(*tile)) + [0, 1 if args.get('queue') else 0]
     elif v == 'eject':
         values = [0, -1, -1, -1]
@@ -155,7 +170,8 @@ def plan(verb, me, args, world):
 
 
 def _jobs(v, spec, ids, values, checks, target=None, tile=None, t=None, obj=None, missing=(), group=True):
-    """One job per command package (GROUP_MAX ids each)."""
+    """One job per command package (GROUP_MAX ids each). Its budget is the bytes it may add to the package: the
+    group (3 + 2 per id + 2) when it has one, and the command (its length + 2)."""
     chunks = [ids[i:i + GROUP_MAX] for i in range(0, len(ids), GROUP_MAX)] if group else [[]]
     jobs = []
     for chunk in chunks:
@@ -167,8 +183,8 @@ def _jobs(v, spec, ids, values, checks, target=None, tile=None, t=None, obj=None
     return jobs
 
 
-# -- the unit and building commands Wire lacked (docs/research/wire-units.md, "Per command" and "Selection traps") ----
-def _want(args, verb):
+# -- the verbs after eject (MORE_VERBS: docs/research/wire-units.md, "Per command" and "Selection traps") --------------
+def _wanted_state(args, verb):
     """on / off for a state verb; toggle (order use, as the click): None, decided from the state read."""
     if args.get('on') and args.get('off'):
         raise ValueError('%s: on or off, not both' % verb)
@@ -179,7 +195,7 @@ def _want(args, verb):
     return None
 
 
-def _by_state(v, ids, state, want, word):
+def _ids_to_flip(v, ids, state, want, word):
     """The ids whose state differs from want (a toggle command flips each member it gets: Group::action_unitmask,
     action_buildmask), want None = the click's toggle (on unless every one is on). -> (ids to send, want, notes)."""
     if want is None:
@@ -197,16 +213,18 @@ def _by_state(v, ids, state, want, word):
     return send, want, notes
 
 
-def _clamp(world, wx, wy):
+def _clamp_to_map(world, wx, wy):
+    """A point in world units moved onto the map."""
     w, h = world.map_tiles()
     return (min(max(int(wx), 0), w * PER_TILE - 1), min(max(int(wy), 0), h * PER_TILE - 1))
 
 
-def _tag(jobs, **kw):
+def _with_keys(jobs, **kw):
+    """The jobs, each with these keys added (read, want, label, noread, validate ...)."""
     return [dict(j, **kw) for j in jobs]
 
 
-def _pairs(first, second):
+def _interleave(first, second):
     """Two commands per group chunk, in order (flee to: move then garrison; disembark: set transport then move)."""
     out = []
     for a, b in zip(first, second):
@@ -224,7 +242,7 @@ def _plan_more(v, spec, me, args, world, q):
         return _plan_come_out(v, spec, me, args, world)
     if v == 'cancel':
         return _plan_cancel(v, spec, me, args, world)
-    ids, missing, acts = _own_any(v, acts, me, args, world)
+    ids, missing, acts = own_any(v, acts, me, args, world)
     spec['acts'] = acts
     unit = acts == 'unit'
     if v == 'disband':
@@ -234,11 +252,11 @@ def _plan_more(v, spec, me, args, world, q):
         extra = {'validate': VALIDATE_DISBAND, 'validate_args': [], 'validate_refusal': 'disband_invalid',
                  'read': 'alive' if unit else 'building_queue'}
         if unit:
-            return _tag(_jobs(v, spec, ids, [1], [], missing=missing), **extra)
+            return _with_keys(_jobs(v, spec, ids, [1], [], missing=missing), **extra)
         jobs = []
         for b in ids:
-            jobs += _tag(_jobs(v, spec, [b], [1], [], missing=missing if not jobs else ()), independent=True,
-                         **extra)
+            jobs += _with_keys(_jobs(v, spec, [b], [1], [], missing=missing if not jobs else ()), independent=True,
+                               **extra)
         return jobs
     if v in ('alarm', 'all-clear'):
         if unit:
@@ -253,8 +271,8 @@ def _plan_more(v, spec, me, args, world, q):
         return _jobs(v, spec, ids, [1, -1, -1, -1] if v == 'back-to-work' else [-1, -1, 0, 0], [], missing=missing)
     if v == 'formation':
         # Options::do_formation(form): q = Shift ? 1 : (Alt ? 0 : 2); GroupOut::issue_form(form, 0, q)
-        form = _form(args)
-        return _tag(_jobs(v, spec, ids, [form, 0, q], [], missing=missing), read='form', want=form)
+        form = form_index(args)
+        return _with_keys(_jobs(v, spec, ids, [form, 0, q], [], missing=missing), read='form', want=form)
     if v == 'rotate':
         # Options::do_rotate(angle): GroupOut::issue_form(-2, angle, Alt ? 0 : 1)
         deg = args.get('angle')
@@ -271,61 +289,64 @@ def _plan_more(v, spec, me, args, world, q):
     if v == 'attack-ground':
         # picked_spot 0x22: the spot on the map; GroupOut::issue_attack_ground refuses ground of a player you are at
         # peace with (LeaderData::is_peace, Console::tell_no_war): the job asks is_peace on the territory's owner
-        tile = _tile(v, args, world)
+        tile = checked_tile(v, args, world)
         checks = []
         owner = world.territory(*tile)
         if owner is not None and owner != me:
             checks.append({'check': 'peace', 'other': owner - 1})
         return _jobs(v, spec, ids, list(world_xy(*tile)) + [q], checks, tile=tile, missing=missing)
     if v == 'follow':
-        # picked_spot 7: the object under the cursor must be ObjectData::is_map_unit; GroupOut::issue_follow(ox, whom, q)
-        t = _object_target(v, args, me, world, kind='unit')
+        # picked_spot 7: the object under the cursor must be ObjectData::is_map_unit;
+        # GroupOut::issue_follow(ox, whom, q)
+        t = checked_object_target(v, args, me, world, kind='unit')
         return _jobs(v, spec, ids, [t[1], t[0] - 1, q], [{'check': 'map_unit', 'who': t[0] - 1, 'id': t[1]}],
                      target=t, missing=missing)
     if v == 'explore-to':
-        tile = _tile(v, args, world)        # picked_spot 0xB: issue_move_to(x, y, q, 0, 0, EXPLORE_TO, -1, -1, 0)
+        # picked_spot 0xB: issue_move_to(x, y, q, 0, 0, EXPLORE_TO, -1, -1, 0)
+        tile = checked_tile(v, args, world)
         return _jobs(v, spec, ids, list(world_xy(*tile)) + [q, 0, 0, EXPLORE_TO, -1, -1, 0], [], tile=tile,
                      missing=missing)
     if v == 'flee-to':
         # picked_spot 0xC: your building with garrison room; issue_move_to(its position, q, 0, 0, FLEE_TO, -1, -1, 0)
         # then issue_garrison(ox, whom, QUEUE_LAST)
-        t = _object_target(v, args, me, world, own=True, kind='building')
+        t = checked_object_target(v, args, me, world, own=True, kind='building')
         bx, by = world.position(me, t[1])
         move = _jobs(v, spec, ids, [bx, by, q, 0, 0, FLEE_TO, -1, -1, 0],
                      [{'check': 'garrison', 'id': t[1]}], target=t, missing=missing)
-        stay = _tag(_jobs(v, GARRISON, ids, [t[1], me - 1, QUEUE_LAST], [], target=t), noread=True)
-        return _pairs(move, stay)
+        stay = _with_keys(_jobs(v, GARRISON, ids, [t[1], me - 1, QUEUE_LAST], [], target=t), noread=True)
+        return _interleave(move, stay)
     if v in ('air-strike', 'transfer'):
         # issue_flight(group, ox, whom, OrderIndex, shift, ctrl, alt): the strike is the right-click on a target
         # (execute_at_cursor, 0x007C69C7) and needs an enemy you see; the transfer (picked_spot 0x23) an object of
         # yours that ObjectData::can_carry(DOMAIN_AIR). The keys as a plain click: 0, 0, 0 (trap 3)
         if v == 'air-strike':
-            t = _target(v, args, me, world)
-            _attackable(t, me, world)
+            t = checked_target(v, args, me, world)
+            check_attackable(t, me, world)
             return _jobs(v, spec, ids, [t[1], t[0] - 1, ATTACK, 0, 0, 0], [], target=t, missing=missing)
-        t = _object_target(v, args, me, world, own=True)
+        t = checked_object_target(v, args, me, world, own=True)
         return _jobs(v, spec, ids, [t[1], t[0] - 1, MOVE_TO, 0, 0, 0], [{'check': 'carry_air', 'who': me - 1,
                                                                          'id': t[1]}], target=t, missing=missing)
     if v == 'air-patrol':
-        tile = _tile(v, args, world)        # picked_spot 0x25: issue_launch_patrol(x, y, q, 0, 0, 0)
+        tile = checked_tile(v, args, world)        # picked_spot 0x25: issue_launch_patrol(x, y, q, 0, 0, 0)
         return _jobs(v, spec, ids, list(world_xy(*tile)) + [q, 0, 0, 0], [], tile=tile, missing=missing)
     if v in ('scramble', 'recall'):
         jobs = _jobs(v, spec, ids, [], [], missing=missing)
-        return jobs if unit else _tag(jobs, noread=True)
+        return jobs if unit else _with_keys(jobs, noread=True)
     if v == 'disembark':
         # picked_spot 0x20: GroupOut::issue_set_transport(1), then issue_move_to(x, y, q, 0, 0, MOVE_TO, -1, -1, e 1)
-        tile = _tile(v, args, world)
-        on = _tag(_jobs(v, dict(SET_TRANSPORT, acts='unit'), ids, [1], [], tile=tile, missing=missing), noread=True)
+        tile = checked_tile(v, args, world)
+        on = _with_keys(_jobs(v, dict(SET_TRANSPORT, acts='unit'), ids, [1], [], tile=tile, missing=missing),
+                        noread=True)
         move = _jobs(v, spec, ids, list(world_xy(*tile)) + [q, 0, 0, MOVE_TO, -1, -1, 1], [], tile=tile)
-        return _pairs(on, move)
+        return _interleave(on, move)
     if v == 'trade':
         # the right-click on a city or Market (execute_at_cursor 0x007CA02D..0x007CA072): the clicked object is the
         # first endpoint, Console::find_second_target another object under the same point (none: -1); the click's
-        # check Console::verify_trade first. Live: who2 when no second target is found
-        t = _object_target(v, args, me, world, kind='building')
+        # check Console::verify_trade first. who2 when no second target is found (-1 here) is not confirmed by a run
+        t = checked_object_target(v, args, me, world, kind='building')
         vals = [t[1], t[0] - 1, -1, -1]
-        return _tag(_jobs(v, spec, ids, vals + [q], [], target=t, missing=missing), validate=VERIFY_TRADE,
-                    validate_args=vals, validate_this='console', validate_refusal='trade_invalid')
+        return _with_keys(_jobs(v, spec, ids, vals + [q], [], target=t, missing=missing), validate=VERIFY_TRADE,
+                          validate_args=vals, validate_this='console', validate_refusal='trade_invalid')
     raise ValueError('order verb is one of %s' % ', '.join(VERBS))
 
 
@@ -352,7 +373,7 @@ def _plan_alarm(v, spec, me, ids, missing, world):
             send.append(b)
     if not send:
         raise ValueError('%s: %s' % (v, '; '.join(notes) or 'nothing to change'))
-    jobs = _tag(_jobs(v, spec, send, [], [], missing=missing), read='alarm', want=want)
+    jobs = _with_keys(_jobs(v, spec, send, [], [], missing=missing), read='alarm', want=want)
     jobs[0]['notes'] = notes
     return jobs
 
@@ -371,7 +392,7 @@ def _plan_about(v, spec, me, ids, missing, world, q):
     pos = world.position(me, lead)
     if angle is None or pos is None:
         raise ValueError(HIDDEN % ('%d:%d' % (me, lead)))
-    x, y = _clamp(world, *project(pos[0], pos[1], angle, ABOUT_DIST if v == 'about-face' else ADVANCE_DIST))
+    x, y = _clamp_to_map(world, *project(pos[0], pos[1], angle, ABOUT_DIST if v == 'about-face' else ADVANCE_DIST))
     jobs = _jobs(v, spec, keep, [x, y, q, 1, signed32(angle), ATTACK_TO, -1, -1, 0], [],
                  tile=(x // PER_TILE, y // PER_TILE), missing=missing)
     left = [i for i in ids if i not in keep]
@@ -385,25 +406,25 @@ def _plan_mask(v, spec, me, ids, missing, args, world, unit):
     issue_unitmask(0x200000), an Airbase issue_buildmask(0x80)) and transport (Options::do_transport:
     issue_set_transport(on), which sets rather than flips). The masks flip each member they reach
     (Group::action_unitmask, action_buildmask), so only the members whose bit differs are sent."""
-    want = _want(args, v)
+    want = _wanted_state(args, v)
     if v == 'transport':
         if not unit:
             raise ValueError('transport: name units')
         if want is None:
             state = {i: world.field(me, i, U_MASKS, '<I') for i in ids}
             want = not all(s is not None and s & CAN_TRANSPORT for s in state.values())
-        return _tag(_jobs(v, spec, ids, [1 if want else 0], [], missing=missing), read='transport', want=want)
+        return _with_keys(_jobs(v, spec, ids, [1 if want else 0], [], missing=missing), read='transport', want=want)
     if v == 'auto-explore' or unit:
         bit = AUTO_EXPLORE if v == 'auto-explore' else REPEAT_AIR
         state = {i: None if (m := world.field(me, i, U_MASKS, '<I')) is None else bool(m & bit) for i in ids}
-        send, want, notes = _by_state(v, ids, state, want, v.replace('-', ' '))
-        jobs = _tag(_jobs(v, spec, send, [bit, 1], [], missing=missing),
-                    read='auto_explore' if bit == AUTO_EXPLORE else 'repeat_air', want=want)
+        send, want, notes = _ids_to_flip(v, ids, state, want, v.replace('-', ' '))
+        jobs = _with_keys(_jobs(v, spec, send, [bit, 1], [], missing=missing),
+                          read='auto_explore' if bit == AUTO_EXPLORE else 'repeat_air', want=want)
     else:
         state = {i: None if (m := world.field(me, i, B_MASKS, '<H')) is None else bool(m & REPEAT_BUILD) for i in ids}
-        send, want, notes = _by_state(v, ids, state, want, 'repeat')
-        jobs = _tag(_jobs(v, dict(BUILDMASK, acts='building'), send, [REPEAT_BUILD, 0], [], missing=missing),
-                    read='repeat_base', want=want)
+        send, want, notes = _ids_to_flip(v, ids, state, want, 'repeat')
+        jobs = _with_keys(_jobs(v, dict(BUILDMASK, acts='building'), send, [REPEAT_BUILD, 0], [], missing=missing),
+                          read='repeat_base', want=want)
     jobs[0]['notes'] = notes
     return jobs
 
@@ -414,23 +435,23 @@ def _plan_cancel(v, spec, me, args, world):
     (CommandManager::issue_unqueue(UnitOut const *, int), no group), any other unit stops casting
     (GroupOut::issue_stop_spell). The no-group command is checked by its receiver only for alive + uid, not the
     sender (selection trap 7): only your own units are named here."""
-    ids, missing, acts = _own_any(v, 'any', me, args, world)
+    ids, missing, acts = own_any(v, 'any', me, args, world)
     if acts == 'building':
         jobs = []
         for b in ids:
-            jobs += _tag(plan('unqueue', me, dict(args, ids=str(b)), world), label='cancel', independent=True)
+            jobs += _with_keys(plan('unqueue', me, dict(args, ids=str(b)), world), label='cancel', independent=True)
         if missing:
             jobs[0]['missing'] = list(missing)
         return jobs
     queued = {i: world.field(me, i, U_QUEUED, '<h') for i in ids}
     jobs = []
     for i in [i for i in ids if queued.get(i)]:
-        jobs += _tag(_jobs(v, dict(UNQUEUE_UNIT, acts='unit'), [], [0], [], obj=i, group=False), read='unit_queue',
-                     label='cancel (unqueue)', independent=True)
+        jobs += _with_keys(_jobs(v, dict(UNQUEUE_UNIT, acts='unit'), [], [0], [], obj=i, group=False),
+                           read='unit_queue', label='cancel (unqueue)', independent=True)
     rest = [i for i in ids if not queued.get(i)]
     if rest:
-        jobs += _tag(_jobs(v, spec, rest, [], []), read='casting', want=False, label='cancel (stop casting)',
-                     independent=True)
+        jobs += _with_keys(_jobs(v, spec, rest, [], []), read='casting', want=False, label='cancel (stop casting)',
+                           independent=True)
     jobs[0]['missing'] = list(missing)
     return jobs
 
@@ -439,7 +460,7 @@ def _plan_come_out(v, spec, me, args, world):
     """170 EJECT: one unit out of its building (exec entry 48: ObjectData::get_inside, the outermost container; a
     building -> UnitOut::issue_come_out, the 0x31 command with no group; a ship -> everyone out). The receiver checks
     only alive + uid (selection trap 7), so only your own units, each inside a building of yours."""
-    ids, missing = _own_objects(v, 'unit', me, args, world)
+    ids, missing = own_objects(v, 'unit', me, args, world)
     jobs, notes = [], []
     for i in ids:
         c = world.field(me, i, U_INSIDE, '<h')
@@ -455,7 +476,7 @@ def _plan_come_out(v, spec, me, args, world):
         if cid < FIRST_BUILDING_ID:
             notes.append('#%d is aboard ship %d: order disembark %d X Y lands it' % (i, cid, cid))
             continue
-        jobs += _tag(_jobs(v, spec, [], [], [], obj=i, group=False), read='inside', independent=True)
+        jobs += _with_keys(_jobs(v, spec, [], [], [], obj=i, group=False), read='inside', independent=True)
     if not jobs:
         raise ValueError('come-out: %s' % '; '.join(notes))
     jobs[0]['notes'] = notes
@@ -463,6 +484,7 @@ def _plan_come_out(v, spec, me, args, world):
     return jobs
 
 
+# -- buttons and the endless queue -------------------------------------------------------------------------------------
 def plan_use(entry, me, args, world):
     """A button `options` named (buttons.name_entries) -> [job], as Options::exec would send it (docs/research/
     buttons.md, the table). Refused in one line before anything is sent: a button with an order verb of its own, a
@@ -501,15 +523,15 @@ def plan_use(entry, me, args, world):
         n = int(args.get('count') or 1) if code == 47 else 1
         return [dict(j, label=entry.get('label')) for j in plan(verb, me, dict(args, type_index=t, count=n), world)]
     if code == buttons.SPELL:
-        ids, missing = _own_objects('use', 'unit', me, args, world)
+        ids, missing = own_objects('use', 'unit', me, args, world)
         flags = entry.get('target') or 0
-        target = _target('use', args, me, world, need=False)
+        target = checked_target('use', args, me, world, need=False)
         tile = None
         if target is not None:
             o = world.object(*target)
             values = [t, target[1], target[0] - 1] + list(world_xy(o.get('x', 0), o.get('y', 0)))
         elif args.get('x') is not None or args.get('y') is not None:
-            tile = _tile('use', args, world)
+            tile = checked_tile('use', args, world)
             values = [t, -1, -1] + list(world_xy(*tile))
         elif flags:
             raise ValueError('%s %s: give --target ID (or PLAYER:ID) or a tile x y' % (
@@ -522,7 +544,7 @@ def plan_use(entry, me, args, world):
         verb = 'buy' if code in buttons.BUY_CODES else 'sell'
         return _jobs(verb, USE_SPECS[verb], [], [t, MARKET_FLAGS[code]], [], t=t, group=False)
     if code in buttons.CITY_GATHER:
-        ids, missing = _own_objects('use', 'building', me, args, world)
+        ids, missing = own_objects('use', 'building', me, args, world)
         return _jobs('city_gather', USE_SPECS['city_gather'], ids, [buttons.CITY_GATHER[code]], [], missing=missing)
     raise ValueError('%s: not by wire yet' % name)
 
@@ -530,5 +552,5 @@ def plan_use(entry, me, args, world):
 def plan_endless(me, args, world, on):
     """The endless queue toggle (CommandManager::issue_buildmask(group, INFINITE, 0)) for your buildings. The command
     toggles (Group::action_buildmask), so the caller sends it only to the buildings whose state differs from `on`."""
-    ids, missing = _own_objects('use', 'building', me, args, world)
+    ids, missing = own_objects('use', 'building', me, args, world)
     return _jobs('endless', USE_SPECS['endless'], ids, [INFINITE_MASK, 0], [], missing=missing)

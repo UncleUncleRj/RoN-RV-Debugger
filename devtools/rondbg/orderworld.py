@@ -1,4 +1,10 @@
-"""GameWorld: plan()'s questions answered from the running game by pure reads."""
+"""GameWorld: plan()'s questions answered from the running game by pure reads.
+
+Part of the order tool (orders.py). plan() asks a world object what the game holds (an object and its owner, what
+your player sees, type names, the map's size, a blocked site, a field of a unit or building); GameWorld answers
+from the running game through the daemon (OrderOps._order_world in orderops.py builds one per order), and the tests
+pass a fake with the same methods. Nothing here writes to the game.
+"""
 from ordertables import (B_CITY, CITIES_ARR, CITY_ALARM, CITY_FLAGS, GATHER_RADIUS, LEADERS_VA, LEADER_BYTES, POS_XOR,
                          STATE_READS)
 
@@ -15,12 +21,14 @@ def nearest_gathering(buildings, x, y, takes):
 
 
 class GameWorld:
-    """plan()'s questions answered from the running game through the daemon's op mixins (pure reads, and the sight and tile jobs)."""
+    """plan()'s questions answered from the running game through the daemon's op mixins (pure reads, and the sight
+    and tile jobs). The players' objects are read once per GameWorld (one order)."""
     def __init__(self, ops, g, me, insight):
         self.ops, self.g, self.me, self.insight = ops, g, int(me), bool(insight)
         self._objs = {}
 
-    def _of(self, who):
+    def _objects_of(self, who):
+        """Player who's (from 1) units and buildings by id, read once ({} for a player outside 1..8)."""
         if who not in self._objs:
             if not 1 <= who <= 8:
                 self._objs[who] = {}
@@ -31,9 +39,11 @@ class GameWorld:
         return self._objs[who]
 
     def object(self, who, oid):
-        return self._of(int(who)).get(int(oid))
+        """Player who's object oid ({'id', 'kind', 'who', ...} as units and buildings list it), or None."""
+        return self._objects_of(int(who)).get(int(oid))
 
     def sees(self, who, oid):
+        """Does your player see player who's object oid (sight.sees)?"""
         import sight
         return sight.sees(self.g, self.me, (who, oid))
 
@@ -44,6 +54,7 @@ class GameWorld:
         return self.ops.type_name(self.g, index)
 
     def map_tiles(self):
+        """The map's size in tiles (x, y); RuntimeError when no match is loaded."""
         import tiles
         w = tiles.world_info(tiles.Reader(self.g.read, self.g.base))
         if not w['wdata'] or w['tiles_x'] <= 0:
@@ -68,9 +79,11 @@ class GameWorld:
         return mine == 0 or theirs == 0
 
     def blocked(self, index, x, y):
+        """(code, BlockIndex name) for your building of type index at tile (x, y): the placement ghost's own check
+        (MapOps._placement); code 0 = it can stand there."""
         return self.ops._placement(self.g, index, x, y, self.me)
 
-    def _ptr(self, who, oid):
+    def _object_address(self, who, oid):
         """Player who's (from 1) live object oid: its address, or None (not in use, or another owner's slot)."""
         import struct
         from common import to_live
@@ -89,7 +102,7 @@ class GameWorld:
     def field(self, who, oid, off, fmt):
         """One field of a live object (a pure read), or None."""
         import struct
-        p = self._ptr(who, oid)
+        p = self._object_address(who, oid)
         if p is None:
             return None
         try:
@@ -149,5 +162,5 @@ class GameWorld:
                 return bool(p) and struct.unpack('<b', self.g.read(p + 0x80, 1))[0] > 0
             except Exception:
                 return False
-        own = [o for o in self._of(self.me).values() if o['kind'] == 'building']
+        own = [o for o in self._objects_of(self.me).values() if o['kind'] == 'building']
         return nearest_gathering(own, x, y, takes)

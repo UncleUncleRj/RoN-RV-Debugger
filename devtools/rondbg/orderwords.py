@@ -1,4 +1,10 @@
-"""The order tool's words: refusal lines, why a building cannot queue, costs and the stock in text."""
+"""The order tool's words: refusal lines, why a building cannot queue, costs and the stock in text.
+
+Part of the order tool (orders.py). The 'order' job answers with a refusal code when a check the game makes just
+before the command says no; refusal() turns that code into the one line the reply gives, with the cost against your
+stock for 'pay' and each building's own reason for a refused train or research. queue_why() and the cost helpers
+give the same words to `options` and `can` (buttons.py, buttonops.py) and to the diplomacy refusals (diplomacy.py).
+"""
 from ordertables import RES_LETTERS, RES_NAMES, RETRY_S
 
 # the one line for a target that is not there, or (In sight) not seen: the same words, so a refusal never tells
@@ -74,6 +80,7 @@ def cost_dict(cost):
 
 
 def cost_text(cost):
+    """{'food': 50, 'timber': 20} -> '50f 20t'; 'free' when empty, 'cost not read' for None."""
     if cost is None:
         return 'cost not read'
     if not cost:

@@ -1,6 +1,13 @@
-"""After the turn: the line saying what was sent, and what the engine did, from reads before and after."""
+"""After the turn: the line saying what was sent, and what the engine did, from reads before and after.
+
+Part of the order tool (orders.py). The daemon's order op (orderops.py) sends each job, then gives sent_line() for
+what went out and, once the turn has run, outcome_line() (units' orders or buildings' queues read before and after)
+or state_outcome() (the field a job's 'read' names, such as a mask bit or a formation). stock_change() words a
+Market trade from the treasury read before and after.
+"""
 from ordertables import FORMS, RES_NAMES, SPECS
 
+# a state read's name in the outcome line
 STATE_WORDS = {'auto_explore': 'auto-explore', 'repeat_air': 'repeat', 'repeat_base': 'repeat',
                'transport': 'can board ships (UNIT_CAN_TRANSPORT)', 'casting': 'casting (UNIT_CASTING; Live: the bit)'}
 

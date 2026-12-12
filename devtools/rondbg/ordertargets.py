@@ -1,4 +1,11 @@
-"""An order's arguments checked as a player's click would: ids, tiles, targets, types, stances, formations, angles."""
+"""An order's arguments checked as a player's click would: ids, tiles, targets, types, stances, formations, angles.
+
+Part of the order tool (orders.py plans with these). Each check either returns the value the command takes (a
+(player, id) pair, a tile, a type index, a stance or formation index, an angle in the game's units) or raises
+ValueError with the one-line refusal a player would meet. A target that is not there and one your player does not
+see (with Matrix Vision off) get the same words (orderwords.HIDDEN), so a refusal never tells whether a hidden
+object exists.
+"""
 import re
 
 from ordertables import COMBAT_STANCES, FORMS, FORM_STEPS, PER_TILE, STANCE_STEPS, WORKER_STANCES
@@ -6,7 +13,7 @@ from orderwords import HIDDEN
 from units import FIRST_BUILDING_ID
 
 
-def _ref(text, me):
+def _parse_ref(text, me):
     """'12' -> (me, 12); '2:12' -> (2, 12)."""
     s = str(text).strip()
     m = re.fullmatch(r'(?:(\d+)\s*:\s*)?(\d+)', s)
@@ -20,7 +27,7 @@ def refs(ids, me):
     if ids is None:
         return []
     items = ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split()
-    return list(dict.fromkeys(_ref(i, me) for i in items))
+    return list(dict.fromkeys(_parse_ref(i, me) for i in items))
 
 
 def world_xy(x, y):
@@ -28,7 +35,8 @@ def world_xy(x, y):
     return int(x) * PER_TILE + PER_TILE // 2, int(y) * PER_TILE + PER_TILE // 2
 
 
-def _tile(verb, args, world, need=True):
+def checked_tile(verb, args, world, need=True):
+    """The tile (x, y) from args, on the map. need False: None when neither x nor y is given."""
     x, y = args.get('x'), args.get('y')
     if x is None and y is None and not need:
         return None
@@ -40,7 +48,7 @@ def _tile(verb, args, world, need=True):
     return int(x), int(y)
 
 
-def _target(verb, args, me, world, own=False, need=True):
+def checked_target(verb, args, me, world, own=False, need=True):
     """The target (player, id) after the checks a player's click makes: there, and seen on In sight. own: only your
     own objects (refused before any lookup, so nothing about another player is asked)."""
     t = args.get('target')
@@ -48,7 +56,7 @@ def _target(verb, args, me, world, own=False, need=True):
         if need:
             raise ValueError('%s needs a target: an id (yours) or PLAYER:ID' % verb)
         return None
-    who, oid = _ref(t, me)
+    who, oid = _parse_ref(t, me)
     if own and who != me:
         raise ValueError('%s: the target must be your own (%s is player %d\'s)' % (verb, t, who))
     o = world.object(who, oid)
@@ -57,7 +65,7 @@ def _target(verb, args, me, world, own=False, need=True):
     return who, oid
 
 
-def _attackable(target, me, world):
+def check_attackable(target, me, world):
     """What the interface checks before it sends an attack (Console::execute_at_cursor, 0x007C9D0A..): the target's
     player is an enemy (LeaderData::is_enemy: either side's diplos stance is war) and your player sees the target
     (its is_seen, vtable +0x48); otherwise the click becomes a move. The command itself checks neither: an attack
@@ -75,7 +83,9 @@ def _attackable(target, me, world):
                          'see (attack-move to its tile instead)' % target)
 
 
-def _type(verb, args, world, kind):
+def checked_type(verb, args, world, kind):
+    """The type index from args: a button's own type_index as it is, else the type name looked up for kind ('unit',
+    'building' or 'tech')."""
     if args.get('type_index') is not None:          # a button's own type (order use): no name round trip
         return int(args['type_index'])
     name = args.get('type')
@@ -84,7 +94,9 @@ def _type(verb, args, world, kind):
     return world.type_index(name, kind)
 
 
-def _stance(args):
+def stance_index(args):
+    """The stance from args (stance or type) -> its index: CombatStanceIndex for military units, WorkerStanceIndex
+    for Citizens, -1 / -2 for next / previous, or a number as it is."""
     s = args.get('stance') if args.get('stance') is not None else args.get('type')
     if s is None:
         raise ValueError('stance needs a stance: %s; %s; or next, previous' % (', '.join(COMBAT_STANCES),
@@ -102,7 +114,7 @@ def _stance(args):
         s, ', '.join(COMBAT_STANCES), ', '.join(WORKER_STANCES)))
 
 
-def _own_objects(verb, acts, me, args, world):
+def own_objects(verb, acts, me, args, world):
     """The ids the order acts on, each checked: yours, and units or buildings as the verb takes. -> (ids, missing):
     an id of yours that is not there (dead since the last read) is left out, as a selection loses a dead unit, and
     named in the sent line; the order is refused only when none is left."""
@@ -134,6 +146,7 @@ def _own_objects(verb, acts, me, args, world):
 
 
 def signed32(x):
+    """x as a signed 32-bit int (the command's int)."""
     return ((int(x) + 2 ** 31) % 2 ** 32) - 2 ** 31
 
 
@@ -145,13 +158,15 @@ def angle_units(deg):
 
 def project(x, y, angle, dist):
     """project(Coord, Coord, ulong, int, Coord *, Coord *) 0x0092CF40: x + dist * sin(angle), y - dist * cos(angle)
-    (sin_table on the angle, then on the angle + 0x40000000). Live: sin_table's rounding is not modelled."""
+    (sin_table on the angle, then on the angle + 0x40000000). sin_table's rounding is not modelled; no run has
+    measured the difference."""
     import math
     a = (int(angle) % 2 ** 32) / 2 ** 32 * 2 * math.pi
     return int(x + round(dist * math.sin(a))), int(y - round(dist * math.cos(a)))
 
 
-def _form(args):
+def form_index(args):
+    """The formation from args (type or form) -> FormIndex 0..4, -1 / -3 for next / previous, or a number -3..4."""
     s = args.get('type') if args.get('type') is not None else args.get('form')
     if s is None:
         raise ValueError('formation needs --type: %s; or next, previous' % ', '.join(FORMS))
@@ -165,19 +180,20 @@ def _form(args):
     raise ValueError('no formation %r: %s; or next, previous' % (s, ', '.join(FORMS)))
 
 
-def _own_any(v, acts, me, args, world):
-    """_own_objects for a verb that takes units or buildings ('any'): all of one kind. -> (ids, missing, acts)."""
+def own_any(v, acts, me, args, world):
+    """own_objects for a verb that takes units or buildings ('any'): all of one kind. -> (ids, missing, acts)."""
     if acts == 'any':
         kinds = {'building' if oid >= FIRST_BUILDING_ID else 'unit' for _w, oid in refs(args.get('ids'), me)}
         if len(kinds) > 1:
             raise ValueError('%s: name units or buildings, not both (they are separate commands)' % v)
         acts = kinds.pop() if kinds else 'unit'
-    ids, missing = _own_objects(v, acts, me, args, world)
+    ids, missing = own_objects(v, acts, me, args, world)
     return ids, missing, acts
 
 
-def _object_target(v, args, me, world, own=False, kind=None):
-    t = _target(v, args, me, world, own=own)
+def checked_object_target(v, args, me, world, own=False, kind=None):
+    """checked_target, and of the kind the verb needs ('unit' or 'building'; None: either)."""
+    t = checked_target(v, args, me, world, own=own)
     if kind is not None and (t[1] >= FIRST_BUILDING_ID) != (kind == 'building'):
         raise ValueError('%s: the target must be a %s (%d:%d is a %s)' % (
             v, kind, t[0], t[1], 'building' if t[1] >= FIRST_BUILDING_ID else 'unit'))
