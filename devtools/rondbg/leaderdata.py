@@ -7,9 +7,9 @@ minute, the setup row of a leader and the multiplayer view of the player rows. T
 typeops, unitops, sessioninfoops, waitops) and sight.py use them; the tests check them without a game.
 """
 import struct
+from addrs import CONSTANTS_REF, GAMEC_REF, LEADER_BLOCK, LEADER_BYTES, LEADERS_VA
 
 # Engine Atlas facts used here (players.html "The leader record" and "The encoded block", hotkeys.html)
-LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
 TREASURY_KEY, RATE_KEY, AGE_KEY = 0x8221, 0x872, 0x62766
 RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
 AGES = ('Ancient', 'Classical', 'Medieval', 'Gunpowder', 'Enlightenment', 'Industrial', 'Modern', 'Information')
@@ -91,7 +91,6 @@ def score_text(p):
 # income per minute (docs/research/buttons.md, "Income per minute": Options::describe's resource tooltip)
 INCOME_OFF, INCOME_KEY = 0x94, 0x90236          # LeaderData::income_get: the stock block +0x94 + 4r, xor 0x90236
 GATHER_RATE_OFF = 0x27C                          # Constants +0x27C GATHER_RATE (frames): the gather period
-CONSTANTS_REF, GAMEC_REF = 0x00C061E4, 0x00C061E8   # GameAccessConst::constantsc, gamec (pointers)
 GAME_SPEED_OFF = 0x2F                            # Game +0x2F: the game speed byte the tooltip reads for knowledge
 GATHER_HANDICAP, TURBO_RESOURCES = 0x006D66A0, 0x0043ECB0   # LeaderData::get_gather_handicap, Game::is_turbo_resources
 

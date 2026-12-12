@@ -22,6 +22,7 @@ import frida
 import gamefind
 import rpclink
 import winproc
+from addrs import COMMAND_PROCESS, CONSOLE_REF
 from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
                     D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
                     exe_variant, runs_root, sha256_file)
@@ -68,9 +69,7 @@ YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0
                                  # recording check; LoadGame::load_game's own test runs inside the same window
 YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
 YOU_RECORD_BIT = 0x1000000       # the profile option "Record games"
-YOU_PROCESS = 0x0094A700         # CommandPackage::process(Command *) -> the command's length; package +4 play
 YOU_REPORT = 0x00A2E550          # Error::report(int, String const &msg, int, String const &, uchar *, int level)
-YOU_CONSOLE_REF = 0x00C06210     # MiscAccess::console (a pointer); Console +0x2A0 play: the local seat
 YOU_CONSOLE_PLAY = 0x2A0
 YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
 YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
@@ -230,8 +229,8 @@ class Game(GameMessages, GameCalls):
                 'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
                 'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
-                'process': YOU_PROCESS, 'report': YOU_REPORT,
-                'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
+                'process': COMMAND_PROCESS, 'report': YOU_REPORT,
+                'consoleRef': CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
                 'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
                 'waitFlag': YOU_WAIT_FLAG}
 

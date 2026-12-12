@@ -49,7 +49,7 @@ from units import FIRST_BUILDING_ID
 from orderoutcome import NOT_READ_BACK, outcome_line, sent_line, state_outcome, stock_change
 from ordertables import (ACTIVE_FNS, AI_CLEAR, BUILD_FIRST, CAPTAIN_FNS, CHECK_ACCEPT, COMMAND_MANAGER, CONSOLE_REF,
                          COST_FNS, FN, FN_MORE, FORMS, GAMEC_REF, GARRISON_FNS, GROUP_VTABLE, JOB, JOB_MS, LEADERSC_REF,
-                         LEADERS_VA, LEADER_BYTES, OBJECTS_VA, PACKAGE_MAX, PACKAGE_SIZE, PAY_FNS, QUEUE_FAIL,
+                         LEADERS_VA, LEADER_BYTES, LEADER_OBJECTS_VA, PACKAGE_MAX, PACKAGE_SIZE, PAY_FNS, QUEUE_FAIL,
                          RES_LETTERS, RES_NAMES, RETRY_S, SELF_FNS, STATE_READS, STOCK_KEY, STOCK_OFF, TYPES_REF,
                          UNIT_FIRST, UNIT_LAST, UNIT_MARK_VA, VERBS_ALL, job_args)
 from ordertargets import refs

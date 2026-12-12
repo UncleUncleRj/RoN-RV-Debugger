@@ -14,6 +14,7 @@ inbox as kind 'chat' (talk.py), which wakes the agent like the person's messages
 import threading
 import time
 
+from addrs import CONSOLE_REF, LEADER_BYTES, LEADERS_VA
 from talk import game_time
 
 # Map names of the hooked functions and the ones the hooks or the chat job call (resolved by Symbols at start-up).
@@ -37,8 +38,7 @@ MSGWIN_TELL = 0x604             # MessageWin::tell: every add does nothing while
 CHATCMD_BITS = 0x1              # ChatCommand::bits: the recipients' leader bits, -1 = everyone
 GAME_PLAYER_BYTES = 0x8C        # GameInfo::player records (the setup's rows), from game + 0x44
 GAME_PLAYER_WHO = 0x77          # game + row * 0x8C + 0x77: Player::who (+0x33), the row's leader index
-LEADERS_VA, LEADER_BYTES = 0x00E3A390, 0x6EEC
-CONSOLE_REF, CONSOLE_WHO = 0x00C06210, 0x298     # MiscAccess::console (a pointer); Console::who, the leader index
+CONSOLE_WHO = 0x298                              # Console::who, the leader index
 
 # LeaderOut::issue_chat's mode (the chat box's): 1 everyone, 2 allies, 3 enemies (the line's first character
 # '*'/'!', ';', ':' picks the same; 5 observers)

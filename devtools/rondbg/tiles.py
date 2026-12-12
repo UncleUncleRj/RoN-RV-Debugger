@@ -23,16 +23,14 @@ tile has MASK_CITY and its owner is the player, an ally or nobody (WorldData::is
 """
 import struct
 
+from addrs import CITIES_VA, CONSOLE_REF, LEADER_BYTES, LEADERS_VA, OBJECTS_VA
 from dwords import i32 as _i32, u32 as _u32
 from units import FIRST_BUILDING_ID, OBJECTS_REF, POS_XOR
 
 WORLD_REF = 0x00C06188         # GameAccess::world (a reference)
-OBJECTS_VA = 0x00C0AB70        # objects: ObjectsData +0x1FC find_dist, +0x200 find_who (scratch the finds write)
 GOODS_VA = 0x00C0A0E0          # goods: the array at +0x10, objects +0x154 (good_mark) of them
-CITIES_VA = 0x00C09960         # cities
-LEADERS_VA, LEADER_BYTES, LEAD_CITY_MARK = 0x00E3A390, 0x6EEC, 0x408
+LEAD_CITY_MARK = 0x408
 BUILDTYPES_REF = 0x00C0AAA0    # buildtypes + 0x10: BuildTypeData* by type index
-CONSOLE_REF = 0x00C06210       # MiscAccess::console; Console +0x320 / +0x324 cursor_x / cursor_y (tiles)
 TERRAIN_REF = 0x00C06218       # MiscAccess::terrain
 CURSOR_OFF = 0x320
 FN = {'find_cam_vec': 0x007C63A0, 'convert': 0x00874840, 'get_radius': 0x00738410, 'blocked_site': 0x00636A50}

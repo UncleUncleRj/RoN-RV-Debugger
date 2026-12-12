@@ -34,6 +34,7 @@ Players here are numbered from 1, as units and state count them; the records are
 """
 import struct
 
+from addrs import CITIES_VA, CONSTANTS_REF, GAMEC_REF  # cities as process_rename_city reads them
 from dwords import i32 as _s32, u32 as _u32
 from orders import (B_CITY, CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX,
                     PACKAGE_SIZE, RES_LETTERS, RES_NAMES, STOCK_KEY, STOCK_OFF, TYPES_REF, world_xy)
@@ -59,21 +60,19 @@ CHAT_STATES = {1: 'your chat and signals do not reach them',
 KNOWLEDGE = 3                                                      # the window never lists knowledge for tribute
 
 # -- the game -----------------------------------------------------------------------------------------------------------
-GAMEC_REF = 0x00C061E8              # GameAccessConst::gamec (a pointer)
 G_FLAGS = 0x820                     # byte: 0x04 multiplayer, 0x10 a replay plays, 0x40 the match is decided
 G_SCENARIO = (0x821, 0x10, 0x822, 0x02)  # either bit: a scenario or campaign (do_declare_war reads war_blocked then)
 G_FRAME = 0x550
 G_PLAYERS, PLAYER_BYTES = 0x74, 0x8C    # Player::flags (word) of setup slot i: game + 0x74 + i * 0x8C
 P_VALID, P_WON, P_OUT = 0x1, 0x100, 0xD0     # PLAYER_VALID, WON; DROPPED | RESIGNED | DEFEATED
 DECIDED = 0x40
-CONSTANTS_REF, ALLY_TO_WAR_DELAY = 0x00C061E4, 0xCF8   # GameAccessConst::constantsc; frames after a broken alliance
+ALLY_TO_WAR_DELAY = 0xCF8           # Constants: frames after a broken alliance
 WAR_BLOCKED = 0x00CC22A0            # ScenarioData::war_blocked[local * 8 + whom] (bytes)
 DOW_TYPE = {0: 0x29C, 1: 0x2A4}     # the craft types "Declare War" / "Cancel Alliance" (+ whom): afford_dow's prices
 FN = {'teams_locked': 0x00594880,   # Game::teams_locked (thiscall on the game): team style not 0, 8 or 11
       'is_neutral': 0x006EBAE0,     # LeaderData::is_neutral (thiscall on a leader): Team Diplomacy, no team
       'afford_dow': 0x006D5CE0,     # LeaderData::afford_dow(whom, cancel_alliance, int *short): 1 = can pay
       'war_allowed': 0x00594670}    # Game::war_allowed (thiscall on the game): the no-war-until age has passed
-CITIES_VA = 0x00C09960              # cities: + 0x10 + 0x1C * who -> CityData * by city index (process_rename_city)
 CITY_NAME = 0x90                    # CityData::name (String)
 OBJ_BUILDING = 0x20                 # object +8 flags: a building (process_rename_city renames only then)
 

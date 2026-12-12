@@ -21,10 +21,10 @@ Window (rise.pdb): +0x08 flags (bit 0 shown), +0x80 children_order (PtrArray: co
 import struct
 import time
 
+from addrs import CONSOLE_REF  # the panel's parent (qol.c qol_create_buttons)
 from common import to_live
 from dwords import u32 as _u32
 
-CONSOLE_REF = 0x00C06210        # MiscAccess::console (a pointer): the panel's parent (qol.c qol_create_buttons)
 W_FLAGS, W_CHILDREN, W_RECT, W_NONCLIENT, W_SCREEN = 0x08, 0x80, 0x126, 0x12E, 0x13E
 HEAD = 0x150                    # bytes read from a window's start: every field above
 SHOWN = 0x1                     # flags bit 0

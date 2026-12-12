@@ -46,6 +46,7 @@ passes, each line In sight would not show marked [engine].
 Entries: [kind, frame, who, id, x, y, type, a, b, seen, me]; who and me are leader indexes (player - 1); x, y
 tiles (-1: none); seen bit 0 the subject, bit 1 the other object (the attacker); a, b per kind (KIND_FIELDS).
 """
+from addrs import LEADER_BLOCK, LEADER_BYTES, LEADERS_VA
 from sight import ENGINE
 from talk import game_time
 from units import FIRST_BUILDING_ID, OBJECTS_REF
@@ -77,7 +78,6 @@ LOW, REARM = 100, 150                 # resources low: below LOW, armed again at
 FNS = {'take_damage': 0x00652020, 'die': 0x00647080, 'train': 0x0062F9B0, 'activate': 0x00623E20,
        'gain_tech': 0x006DCB60, 'capture_city': 0x00733380, 'unit_swap': 0x006118D0, 'build_swap': 0x00628210,
        'respond': 0x006D03C0}
-LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
 ALLY_MASK = 0x6929                    # LeaderData::ally_mask: whose sight this player shares
 TREASURY_KEY, CAP_OFF, CAP_KEY = 0x8221, 0x4C, 0x8932      # leader block: treasury, "at the cap" (Atlas players)
 CITIZEN_FIRST, CITIZEN_LAST = 0x32, 0x33   # the Citizen line (Scholars, 0x34 and 0x35, never go idle)
