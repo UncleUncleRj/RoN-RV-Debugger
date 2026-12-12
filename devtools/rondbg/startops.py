@@ -377,9 +377,11 @@ class StartOps:
 
     def _stop_before_start(self):
         """A new start closes the running game first; the session's summary says a new game replaced it (Restart:
-        op_restart's restart_how)."""
+        op_restart's restart_how). The coexistence check runs first: when it refuses, the running game goes on."""
         if not (self.game and self.game.needs_stop()):
             return []
+        from game import coexistence_guard            # game imports frida: loaded when a game runs
+        coexistence_guard(own=self.game.pid)
         self._tl.you_how = getattr(self._tl, 'restart_how', None) or (
             'Start new game pressed' if self.source == 'viewer' else 'a new game was started')
         try:

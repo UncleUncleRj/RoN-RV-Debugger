@@ -135,18 +135,20 @@ def game_pids():
     return [p.pid for p in frida.get_local_device().enumerate_processes() if p.name.lower() == 'riseofnations.exe']
 
 
-def coexistence_guard(foreign=True):
+def coexistence_guard(foreign=True, own=None):
     """One-way coexistence (upstream rondbg cannot see this engine): refuse while rondbg's restore marker names a
     running game, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
-    riseofnations.exe runs that this engine did not start. Runs before any backup or restore. (A game an earlier
-    engine of this program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
+    riseofnations.exe runs that this engine did not start. own: the pid of the game this engine runs now (an
+    attached one is not in _SPAWNED), which a new start is about to replace. Runs before any backup or restore, and
+    before a new start stops the running game (startops._stop_before_start). (A game an earlier engine of this
+    program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
     if rondbg_owner(winproc.game_running, exclude=TMP):     # its marker names its game: a reused pid is no game
         raise RuntimeError(RONDBG_OWNS)
     if foreign:
         running = game_pids()
         _SPAWNED.intersection_update(running)
         for pid in running:
-            if pid not in _SPAWNED:
+            if pid not in _SPAWNED and pid != own:
                 raise RuntimeError(FOREIGN_GAME % pid)
 
 
