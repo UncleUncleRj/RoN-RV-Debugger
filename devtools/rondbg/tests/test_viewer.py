@@ -352,7 +352,7 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(code, 403)                 # the core has the page's guard
 
     def test_old_page_addresses(self):
-        # a tab from before the token went asks for stream.mjpg&r=N: served as the stream, not a 404
+        # an older page still asks for stream.mjpg&r=N: served as the stream, not a 404
         code, _ = self.get('/stream.mjpg&r=3')
         self.assertEqual(code, 503)                     # no game, same as /stream.mjpg
         self.assertIn('page', self.v.snapshot())         # the page reloads itself when this changes
