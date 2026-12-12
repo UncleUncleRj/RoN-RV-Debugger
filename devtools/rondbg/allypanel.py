@@ -22,6 +22,7 @@ import struct
 import time
 
 from common import to_live
+from dwords import u32 as _u32
 
 CONSOLE_REF = 0x00C06210        # MiscAccess::console (a pointer): the panel's parent (qol.c qol_create_buttons)
 W_FLAGS, W_CHILDREN, W_RECT, W_NONCLIENT, W_SCREEN = 0x08, 0x80, 0x126, 0x12E, 0x13E
@@ -38,11 +39,6 @@ ACCEPT_L = DECLINE_L - 12 - BTN_W
 GUARD_S = 0.4                   # allyreq_panel_click: GetTickCount() - g_shown_at < 400 is not an answer
 CLOSE_WAIT_S = 2.0              # how long a press waits for the panel to hide
 BUTTONS = ('accept', 'decline')
-
-
-def _u32(b, o=0):
-    """The unsigned dword at offset o of bytes b."""
-    return struct.unpack_from('<I', b, o)[0]
 
 
 def _rect(head, off):

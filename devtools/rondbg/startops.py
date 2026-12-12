@@ -4,7 +4,7 @@ import threading
 import time
 
 import winproc
-from battle import TEAM_KEY, agent_options, agent_text, team_pins
+from battle import AGENT_NAME, TEAM_KEY, agent_options, agent_text, team_pins
 from common import MARKER
 from daemonutil import _lifecycle
 from rules import trace_spec
@@ -17,7 +17,6 @@ AUTOSTART_KEYS = ('gamestyles', 'mapstyles', 'mapsizes', 'numberofplayers', 'max
                   'endingtechs', 'eliminations', 'victories', 'wonderwins', 'scores', 'popwins', 'timelimits',
                   'chairs', 'econwins')
 STORED_PLUS = {'endingtechs': 1}             # "the last age, stored plus one" (Atlas devtools.html)
-AGENT_NAME = 'Agent Smith'                   # player 1's name in a match the agent starts
 PLAYER_BYTES, PLAYER_TRIBE = 0x8C, 0x32      # GameInfo::player[] records (rise.pdb Player)
 PLAYER_TEAM = 0x34                            # Player::team: 0-3 teams 1-4, 8 none (rise.pdb TeamIndex)
 

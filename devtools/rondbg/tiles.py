@@ -23,10 +23,10 @@ tile has MASK_CITY and its owner is the player, an ally or nobody (WorldData::is
 """
 import struct
 
-from units import FIRST_BUILDING_ID
+from dwords import i32 as _i32, u32 as _u32
+from units import FIRST_BUILDING_ID, OBJECTS_REF, POS_XOR
 
 WORLD_REF = 0x00C06188         # GameAccess::world (a reference)
-OBJECTS_REF = 0x00C0618C       # GameAccess::objects (a reference)
 OBJECTS_VA = 0x00C0AB70        # objects: ObjectsData +0x1FC find_dist, +0x200 find_who (scratch the finds write)
 GOODS_VA = 0x00C0A0E0          # goods: the array at +0x10, objects +0x154 (good_mark) of them
 CITIES_VA = 0x00C09960         # cities
@@ -38,7 +38,6 @@ CURSOR_OFF = 0x320
 FN = {'find_cam_vec': 0x007C63A0, 'convert': 0x00874840, 'get_radius': 0x00738410, 'blocked_site': 0x00636A50}
 BUILD_FIRST, BUILD_LAST = 0x19E, 0x21E   # TypeData::is_build_type
 
-POS_XOR = 0x63637
 PER_TILE = 192
 W_XS, W_YS, W_TXS, W_TYS, W_WDATA, W_TMASK = 0x00, 0x04, 0x18, 0x1C, 0x134, 0x138
 WD = 0x1C
@@ -74,14 +73,6 @@ def _u16(b, o=0):
 
 def _i16(b, o=0):
     return struct.unpack_from('<h', b, o)[0]
-
-
-def _u32(b, o=0):
-    return struct.unpack_from('<I', b, o)[0]
-
-
-def _i32(b, o=0):
-    return struct.unpack_from('<i', b, o)[0]
 
 
 def _s8(v):
@@ -308,7 +299,7 @@ def read_tile(r, tx, ty, type_name, text, cities=None):
     if not (0 <= tx < w['tiles_x'] and 0 <= ty < w['tiles_y']):
         raise ValueError('tile (%d, %d) is off the map (%d x %d tiles)' % (tx, ty, w['tiles_x'], w['tiles_y']))
     blk = block_record(r, w, tx >> 2, ty >> 2)
-    mask = _u16(r.read(w['tmask'] + (ty * w['tiles_x'] + tx) * 2, 2))
+    mask = tile_mask(r, w, tx, ty)
     land_kind = land_class(blk['flags'], blk['land'], mask)
     water = mask & 0x30 == 0x20
     objs = objects_at(r, w, tx, ty, type_name)

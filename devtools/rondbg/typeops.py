@@ -9,13 +9,13 @@ import re
 import struct
 
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
+from units import OBJECTS_REF
 
 # Engine Atlas facts for type names (nations.html#names-icons):
 # one PtrArray per family, each indexed by the global type index (length +0x4, pointer list +0x10):
 # unittypes, buildtypes, techtypes, goodtypes, spelltypes, itemtypes, govtypes, bonustypes
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
 TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
-OBJECTS_REF = 0x00C0618C                                        # GameAccess::objects (a reference)
 
 
 class TypeOps:

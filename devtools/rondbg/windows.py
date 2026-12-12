@@ -10,16 +10,13 @@ string, its text. The modal window is the global Window::modal.
 """
 import struct
 
+from dwords import u32 as _u32
+
 W_FLAGS, W_ID, W_NAME, W_PARENT, W_CHILDREN, W_CAPTION = 0x08, 0x0C, 0x10, 0x74, 0x80, 0xB8
 W_RECT, W_SCREEN = 0x126, 0x13E
 B_TEXT = 0x2C4
 VISIBLE, DISABLED = 0x1, 0x8
 MAX_DEPTH, MAX_CONTROLS = 6, 120
-
-
-def _u32(b, o=0):
-    """The unsigned dword at offset o of bytes b."""
-    return struct.unpack_from('<I', b, o)[0]
 
 
 def _text(ctx, addr):

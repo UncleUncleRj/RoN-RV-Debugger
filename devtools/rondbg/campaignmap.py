@@ -9,6 +9,7 @@ answers only whether the map holds the input. The tests build a fake map from th
 import struct
 
 from common import IMAGE_BASE
+from ctw import STANCES
 
 # GameAccess::conquest_game (a reference: the global holds the ConquestGame pointer), GameAccess::constants, the global
 # Types list (its type pointers at +0x14) and the windows' globals, by the map's names
@@ -48,7 +49,6 @@ N_RARE, N_TRIBUTE, N_NUKES, N_CARD_TYPE, N_CARD_ARG = 0x20, 0x2C, 0x38, 0x5C, 0x
 G_CUR_AGE, G_HIDE_DEPOTS, G_TRIBES, TRIBE_BYTES, TRIBE_NAME = 0x2C, 0x11C, 0x770, 0x5F0, 0x18
 L_BASE_ARMIES, TYPE_AGE_TECH, AGE_TECH_BASE = 0x33C, 0x30, 0x220
 CARD_PRODUCTION, CARD_RACIAL, CARD_RESOURCE = 4, 0, 14  # get_name 0x00788D20 adds a good, a nation, a number
-STANCES = ('war', 'peace', 'ally', 'vassal')
 
 # ConquestBonusCardType (rise.pdb), for a card whose game name needs substitutions
 CARD_TYPES = ('Racial Power', 'Build Wonder', 'Sabotage', 'Tech', 'Production', 'Troops', 'Subvert',

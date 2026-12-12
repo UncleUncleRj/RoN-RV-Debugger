@@ -9,23 +9,17 @@ type's data (index at +0x4), +0x20 maximum hit points, +0x24 damage taken. Scrip
 """
 import struct
 
+from dwords import i32 as _i32, u32 as _u32
+
 OBJECTS_REF = 0x00C0618C            # GameAccess::objects (a reference)
 FIRST_BUILDING_ID = 2000
-POS_XOR = 0x63637
+POS_XOR = 0x63637                   # object +0x10 / +0x14: the position in world units, xor this
 WORLD_PER_TILE = 192
 O_FLAGS, O_OWNER, O_X, O_Y, O_TYPE, O_HP, O_DAMAGE = 0x08, 0x09, 0x10, 0x14, 0x18, 0x20, 0x24
 O_QUEUED = 0x82                     # BuildData::queued: the length of a building's queue
 O_CITY = 0x72                       # BuildData::city: the index of the city the building belongs to (rise.pdb)
 ORDERS = {'move': 'unit_move_order', 'attack-to': 'unit_attack_to_order', 'patrol': 'unit_patrol_order',
           'explore': 'unit_explore_order'}
-
-
-def _u32(b, o=0):
-    return struct.unpack_from('<I', b, o)[0]
-
-
-def _i32(b, o=0):
-    return struct.unpack_from('<i', b, o)[0]
 
 
 def player_units(g, who, type_name, military_mask=None, mil_first=50):

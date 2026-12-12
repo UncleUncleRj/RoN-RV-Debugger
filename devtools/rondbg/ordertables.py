@@ -6,7 +6,7 @@ layout (SPECS, USE_SPECS: the issue_* function, its command byte and length) was
 (docs/research/orders.md "Per verb", docs/research/wire-units.md "Per command", docs/research/buttons.md).
 job_args() packs a job with the addresses the agent's 'order' job (hooks/orders.js) calls and reads.
 """
-from units import ACTIVE_FN, FIRST_BUILDING_ID
+from units import ACTIVE_FN, FIRST_BUILDING_ID, POS_XOR
 
 # -- engine addresses (stock VAs; rise_z.map names) --------------------------------------------------------------------
 COMMAND_MANAGER = 0x00E8FF60        # command_manager: the issue_* functions' this (they ignore it)
@@ -153,10 +153,9 @@ U_INSIDE, U_INSIDE_WHO = 0x82, 0xB4     # UnitData::inside_up (the container's i
 U_QUEUED = 0xA0                     # UnitData::num_queued (a carrier's aircraft queue: Unit::action_unqueue)
 U_FORM = 0xAA                       # UnitData::form (FormIndex)
 B_MASKS = 0x60                      # WallData::build_masks
-B_CITY = 0x72                       # BuildData::city
+B_CITY = 0x72                       # BuildData::city: the building's city index (short; Options::exec's rename case reads it)
 CITIES_ARR = 0x00C09970             # cities + 0x10: [+ 0x1C * leader] -> CityData * by city index (Group::action_alarm)
 CITY_FLAGS, CITY_ALARM = 0x04, 0x40     # CityData::city_flags: bit 0 alive, 0x40 the alarm is raised
-POS_XOR = 0x63637                   # object +0x10 / +0x14: the position in world units, xor this
 AUTO_EXPLORE, REPEAT_AIR, CAN_TRANSPORT, CASTING = 0x100, 0x200000, 0x800000, 0x20000     # UnitMask (rise.pdb)
 REPEAT_BUILD = 0x80                 # WallData::build_masks: an Airbase's repeat (Options::set_air_repeat)
 EXPLORE_TO, FLEE_TO, ATTACK = 3, 4, 10      # OrderIndex

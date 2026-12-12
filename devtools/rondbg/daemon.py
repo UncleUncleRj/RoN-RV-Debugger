@@ -451,8 +451,7 @@ def _single_instance():
     return h
 
 
-def _slot_log(line):      # app mode: the host logs the engine's stderr
-    print(line, file=sys.stderr, flush=True)
+_slot_log = _log           # app mode: the host logs the engine's stderr
 
 
 def _write_port_file(path, port, http_port, token):     # app mode

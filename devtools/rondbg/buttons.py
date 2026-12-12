@@ -241,10 +241,7 @@ def line(e):
         if ok:
             return '%s: yes, %s' % (name, cost)
         return '%s: no, %s%s' % (name, why, ' (%s)' % cost if why == WHY['pay'] else '')
-    if code in SELL_CODES and ok:
-        res = RES_NAMES[e['type']] if 0 <= e.get('type', -1) < len(RES_NAMES) else 'resource'
-        return '%s: yes, 100 %s for %s wealth' % (name, res, e.get('price', '?'))
-    if code in BUY_CODES and ok:
+    if (code in SELL_CODES or code in BUY_CODES) and ok:
         res = RES_NAMES[e['type']] if 0 <= e.get('type', -1) < len(RES_NAMES) else 'resource'
         return '%s: yes, 100 %s for %s wealth' % (name, res, e.get('price', '?'))
     if e.get('page'):

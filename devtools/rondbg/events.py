@@ -48,6 +48,7 @@ tiles (-1: none); seen bit 0 the subject, bit 1 the other object (the attacker);
 """
 from sight import ENGINE
 from talk import game_time
+from units import FIRST_BUILDING_ID, OBJECTS_REF
 
 KIND = {'attacked': 1, 'trained': 2, 'finished': 3, 'tech': 4, 'died': 5, 'swapped': 6, 'city': 7, 'idle': 8,
         'spotted': 9, 'cap': 10, 'low': 11, 'diplo': 12, 'stance': 13}
@@ -60,7 +61,6 @@ KIND_FIELDS = {'attacked': ('by_who', 'by_id'), 'trained': (None, 'building'), '
 RES = ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')
 AGES = ('Ancient', 'Classical', 'Medieval', 'Gunpowder', 'Enlightenment', 'Industrial', 'Modern', 'Information')
 AGE_FIRST, AGE_LAST = 544, 550        # CLASSICAL_AGE .. INFORMATION_AGE (rise.pdb TypeIndex)
-FIRST_BUILDING_ID = 2000
 
 RING = 512                            # entries the agent keeps between two reads
 HIT_FRAMES = 75                       # under attack: one entry per victim per 5 s of game time
@@ -77,7 +77,6 @@ LOW, REARM = 100, 150                 # resources low: below LOW, armed again at
 FNS = {'take_damage': 0x00652020, 'die': 0x00647080, 'train': 0x0062F9B0, 'activate': 0x00623E20,
        'gain_tech': 0x006DCB60, 'capture_city': 0x00733380, 'unit_swap': 0x006118D0, 'build_swap': 0x00628210,
        'respond': 0x006D03C0}
-OBJECTS_REF = 0x00C0618C              # GameAccess::objects (units.py)
 LEADERS_VA, LEADER_BYTES, LEADER_BLOCK = 0x00E3A390, 0x6EEC, 0x6EB8
 ALLY_MASK = 0x6929                    # LeaderData::ally_mask: whose sight this player shares
 TREASURY_KEY, CAP_OFF, CAP_KEY = 0x8221, 0x4C, 0x8932      # leader block: treasury, "at the cap" (Atlas players)

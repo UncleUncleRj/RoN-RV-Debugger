@@ -34,7 +34,8 @@ Players here are numbered from 1, as units and state count them; the records are
 """
 import struct
 
-from orders import (CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX, PACKAGE_SIZE,
+from dwords import i32 as _s32, u32 as _u32
+from orders import (B_CITY, CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX, PACKAGE_SIZE,
                     RES_LETTERS, RES_NAMES, STOCK_KEY, STOCK_OFF, TYPES_REF, world_xy)
 
 JOB = 'diplo'
@@ -74,7 +75,6 @@ FN = {'teams_locked': 0x00594880,   # Game::teams_locked (thiscall on the game):
       'war_allowed': 0x00594670}    # Game::war_allowed (thiscall on the game): the no-war-until age has passed
 CITIES_VA = 0x00C09960              # cities: + 0x10 + 0x1C * who -> CityData * by city index (process_rename_city)
 CITY_NAME = 0x90                    # CityData::name (String)
-B_CITY = 0x72                       # a building's city index (short; Options::exec's rename case reads it)
 OBJ_BUILDING = 0x20                 # object +8 flags: a building (process_rename_city renames only then)
 
 # -- the commands (stock VAs; each checked against its disassembly: the command byte, add_command's length, ret) ------
@@ -120,16 +120,6 @@ REFUSED = {
 def _ints(b, off, n):
     """n signed dwords from offset off of bytes b, as a list."""
     return list(struct.unpack_from('<%di' % n, b, off))
-
-
-def _u32(b, off=0):
-    """The unsigned dword at offset off of bytes b."""
-    return struct.unpack_from('<I', b, off)[0]
-
-
-def _s32(b, off=0):
-    """The signed dword at offset off of bytes b."""
-    return struct.unpack_from('<i', b, off)[0]
 
 
 def _dip(b, j):
