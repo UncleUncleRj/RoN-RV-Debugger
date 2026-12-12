@@ -697,6 +697,10 @@ build.ps1            one command: capture DLL, payload, publish
   `%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\`, and removes older builds except the previous one.
 - **Version.** It is set in one place, the host project's `Version`, and the engine's VERSION follows
   it. The window and `status` show it.
+- **Code layout (0.9.0; owner: "this is a huge revision, it will be 0.9.0").** The code is arranged by job
+  with the same features: one C# type per file, the engine's daemon split into op mixins and its Frida
+  script into `hooks/*.js`, both viewers on one core (`ui/js/viewer-core/`), the stylesheets and UI checks
+  split by job, one copy of each helper, and comments that say what and why. `docs/developers.md` maps it.
 - **Notices.** `NOTICE.md` lists the third-party licenses, and the exe carries them (About).
 
 ## 11. Testing
