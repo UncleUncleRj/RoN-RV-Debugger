@@ -22,7 +22,7 @@ up with the MCP server, the skill, and the rules spread over AGENTS.md and memor
 that anyone with the game can start the program and start debugging, with the same tools and the
 same agent behaviour.
 
-**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You** under Who
+**The exception: You play** (design `docs/you-play.md`). When the person picks **You** under Who
 plays, the game is not headless: it opens in front, in its own window, with the person's own display and sound
 settings, and they play it with their own mouse and keyboard. The agent only reads and talks (`rules.YOU_ALLOWED`);
 the engine's Recorder (`devtools/rondbg/youplay.py` and its `recorder*.py` parts) writes everything about the match
@@ -370,7 +370,7 @@ goes back to the old viewer's Talk to Agent and feed.
   plays, the picture pane shows the You card (Recording, counts of timeline lines, errors and
   screenshots, the last trigger, Bring game to front, Mark now); the Play and Matrix Vision switches are disabled
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
-  host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
+  host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKeyService.cs`) and sends `mark`
   to the engine as the person's own action.
 - **Three Play positions and Matrix Vision** (0.7.0, `docs/pure-wire.md`). Play is Wire | Hybrid | LMH and
   Sight is the on/off switch Matrix Vision (the toolbar above). Wire presses a window's buttons through the
@@ -661,7 +661,7 @@ The conversion:
     resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
     carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
     pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
-    `Daemon._events_sync`).
+    `EventOps._events_sync`).
   - **`can`** (`ButtonOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a

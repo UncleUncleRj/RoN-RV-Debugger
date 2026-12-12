@@ -35,8 +35,8 @@ Players here are numbered from 1, as units and state count them; the records are
 import struct
 
 from dwords import i32 as _s32, u32 as _u32
-from orders import (B_CITY, CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX, PACKAGE_SIZE,
-                    RES_LETTERS, RES_NAMES, STOCK_KEY, STOCK_OFF, TYPES_REF, world_xy)
+from orders import (B_CITY, CHECK_ACCEPT, COMMAND_MANAGER, COST_FNS, LEADER_BYTES, LEADERS_VA, PACKAGE_MAX,
+                    PACKAGE_SIZE, RES_LETTERS, RES_NAMES, STOCK_KEY, STOCK_OFF, TYPES_REF, world_xy)
 
 JOB = 'diplo'
 JOB_MS = 5000
@@ -97,7 +97,8 @@ STRING_SYMBOLS = ('string_wctor', 'string_default', 'string_dup')   # gametext.S
 
 VERBS = ('show', 'war', 'cancel-alliance', 'propose', 'accept', 'reject', 'withdraw', 'help', 'refuse')
 ACTIONS = VERBS[1:-2]
-ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, diplomacyops.py _ally_answer)
+ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does
+                            # (allyask.py, diplomacyops.py _ally_answer)
 ORDER_VERBS = ('signal', 'rename')  # the leader commands that act on the map or a building: order verbs
 
 REFUSED = {

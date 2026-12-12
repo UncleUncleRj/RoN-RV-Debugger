@@ -44,7 +44,7 @@ JOB = 'order'                       # the agent's job that sends one command (ho
 JOB_MS = 5000                       # its deadline in ms
 RETRY_S = 3.0                       # a package with no room is retried on the next passes for this long
 
-# -- command limits, OrderIndex, type ranges ---------------------------------------------------------------------------
+# -- command limits, OrderIndex, type ranges, stances ------------------------------------------------------------------
 GROUP_MAX = 64                      # ids per command: an order takes at most 3+128+2 + 0x19+2 bytes of the 0x200, so
                                     # the person's own clicks in the same turn still fit (128 ids: two commands)
 QUEUE_LAST, QUEUE_NEW = 1, 2        # QueuePos: a plain click replaces the orders (2), shift adds at the end (1)
@@ -146,14 +146,15 @@ FN_MORE = {'is_peace': 0x006E1200,  # LeaderData::is_peace(other) (ECX = your le
 GARRISON_FNS = (0x0063ED40,)        # WallData::get_garrison_limit: vtable +0x178 of every building class
                                     # (picked_spot 0xC)
 
-# -- object fields and enums (rise.pdb) --------------------------------------------------------------------------------
+# -- object and city fields, enums, the Citizen types and the click steps (rise.pdb and the game's code) ---------------
 U_ANGLE = 0x50                      # UnitData::angle (ulong; a full turn = 2**32)
 U_MASKS = 0x68                      # UnitData::unit_masks
 U_INSIDE, U_INSIDE_WHO = 0x82, 0xB4     # UnitData::inside_up (the container's id, -1 none) and the container's leader
 U_QUEUED = 0xA0                     # UnitData::num_queued (a carrier's aircraft queue: Unit::action_unqueue)
 U_FORM = 0xAA                       # UnitData::form (FormIndex)
 B_MASKS = 0x60                      # WallData::build_masks
-B_CITY = 0x72                       # BuildData::city: the building's city index (short; Options::exec's rename case reads it)
+B_CITY = 0x72                       # BuildData::city: the building's city index (short; Options::exec's rename case
+                                    # reads it)
 CITIES_ARR = 0x00C09970             # cities + 0x10: [+ 0x1C * leader] -> CityData * by city index (Group::action_alarm)
 CITY_FLAGS, CITY_ALARM = 0x04, 0x40     # CityData::city_flags: bit 0 alive, 0x40 the alarm is raised
 AUTO_EXPLORE, REPEAT_AIR, CAN_TRANSPORT, CASTING = 0x100, 0x200000, 0x800000, 0x20000     # UnitMask (rise.pdb)

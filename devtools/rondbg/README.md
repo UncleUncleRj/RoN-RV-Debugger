@@ -7,13 +7,13 @@ script functions, traces, counts and watches, and puts every setting back afterw
 an AI agent all of it. Design: `notes/headless-play.md` (headless, capture, input, viewer, MCP) and
 `notes/debug-interface.md` (the debugger underneath).
 
-This folder is rondbg and RoN-RV-Debugger's engine in one (since 2026-12-09, `UPSTREAM.md`). Run on its own
+This folder is rondbg and RoN-RV-Debugger's engine in one (`UPSTREAM.md`). Run on its own
 (Claude Code's `rondbg` MCP server, this CLI) it keeps its state in `%LOCALAPPDATA%\rondbg\state`
 (`RVDBG_STATE` overrides) and serves its own viewer page; in the app (`RVDBG_APP=1`) the CLI is `rvdbg`,
 the state folder is the program's and the window is the viewer (`UPSTREAM.md`, App mode). Below, `<state>`
 is that state folder. What rondbg 2.5.0 did not have: Wire play and Sight (the `order`, `can`, `events`,
 `seen` and `quick_match` tools, the two switches and their limits, below; design `../docs/wire-play.md`;
-since 2026-12-09 Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision switch).
+Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision switch).
 
 - Target: stock `riseofnations.exe` (EE, TimeDateStamp `0x6674863F`, SHA-256 checked), or the same exe
   with the 4 GB (LAA) flag, whatever its header checksum; anything else is refused. `status`, `run.json`
@@ -137,7 +137,7 @@ the command name, `--max` and `--json` before it.
   the objects it keeps (the device, its context and the swap chain: `d3d11.dll`, `dxgi.dll`; `dsound.dll` and
   `AudioSes.dll` for the audio hooks) until the process ends: at shut-down the game unloads `d3dgl.dll`, and
   with it `d3d11.dll`, while the graphics driver's threads still run (`bighuge_close`; the same with or without
-  this DLL). A thread that ran on in `d3d11.dll` crashed the game on its way out before 2026-12-09.
+  this DLL). Without the pins, a thread that ran on in `d3d11.dll` crashed the game on its way out.
 - Input is posted window messages to the game window plus the faked key and cursor queries; each action
   waits a game pass or two between its parts and reports the frame, and whether a modal window was open
   before (the game may have taken the input) or after it. The pointer starts at the window's centre: at
@@ -414,10 +414,9 @@ its own map (`sbl\d3dgl.map`) as offsets from its load address.
 - The game folder: `RON_DIR`, else `%LOCALAPPDATA%\rondbg\config.json` `{"game": ...}`, else the default
   Steam path, else any Steam library with app 287450.
 
-## Tester package (retired)
+## Testers
 
-rondbg 2.x shipped as one zip made by `package.py`. Since 2026-12-09 testers get the
-RoN-RV-Debugger installer instead; the script stays in git history. `ronkeys.md` (every hotkey, grouped by
+Testers get the RoN-RV-Debugger installer; rondbg has no package of its own. `ronkeys.md` (every hotkey, grouped by
 what must be selected) is rebuilt with a game running: `python -P -E devtools/rondbg/make_ronkeys.py`.
 
 ## Tests
@@ -432,10 +431,7 @@ input rules, daemon replies with a fake game, start flags, the d3dgl offsets and
 fallback expects, the shared-memory reader against a fake writer, input encoding, the viewer's guard,
 framing and stream following, the MCP protocol and tool schemas, the inbox and the viewer's POST routes,
 key names, the interface-change report, zoom rectangles and the crop request, the play modes (LMH refusals in a
-match, any command at the menus, the switch route), online starts and the after-order wait. The live behaviour was checked in runs
-2026-11-29-072 to -080 and the talk, restart, panel and zoom work in -083 to -099 (ledger
-`decomp/ron-ee-6674863f/notes/2026-11-29-headless-play.txt`); online mode and the play modes in -045 to -048
-(2026-11-30).
+match, any command at the menus, the switch route), online starts and the after-order wait.
 
 In this engine (`cd engine`, same command): 461 tests, adding app mode, setup-check, teams, tiles, the kind of
 game, and Wire play and Sight: `test_modes` (the switch table, every op classified), `test_orders`,

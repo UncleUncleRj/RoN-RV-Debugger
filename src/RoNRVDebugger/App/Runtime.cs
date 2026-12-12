@@ -26,7 +26,7 @@ internal static partial class Runtime
             return Unpack(options.Home, payload);
         }
 
-        string engine = Path.Combine(options.Dev, "devtools", "rondbg");    // the engine is rondbg's source
+        string engine = Path.Combine(options.Dev, "devtools", "rondbg");    // the engine runs from rondbg's source folder
         string ui = Path.Combine(options.Dev, "ui");
         string agent = Path.Combine(options.Dev, "agent");
         string[] missing = [.. new[] { engine, ui, agent }.Where(folder => !Directory.Exists(folder))];

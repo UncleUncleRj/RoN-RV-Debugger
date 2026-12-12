@@ -230,7 +230,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             g = Game(self.sym, self.types)
         g.hub = self.hub
         g.on_gametext = self._on_gametext
-        g.on_you = lambda ev, g=g: self._on_you(g, ev)      # You play: the game's messages for the Recorder
+        g.on_you = lambda ev, g=g: self._on_you(g, ev)      # the game's messages for the Recorder (every start)
         g.on_end = lambda why, g=g: self._you_game_ended(g, why)
         g.on_crash = lambda ev, g=g: self._on_crash_filter(ev, g)   # a crash before the game dies: dumped
         g.on_link = lambda rep, g=g: self._on_link(g, rep)          # the game stopped answering, or answers again

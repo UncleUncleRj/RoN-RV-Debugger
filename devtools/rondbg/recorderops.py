@@ -307,7 +307,7 @@ class RecorderOps:
 
     @staticmethod
     def _you_default_setup(autostart, overrides):
-        """The Recorder's setup line for a You start that named none (start --you)."""
+        """The Recorder's setup line for a start that named none (every start, whoever plays)."""
         if not autostart:
             return 'the game at its main menu'
         shown = ', '.join('%s=%s' % kv for kv in sorted((overrides or {}).items()))

@@ -215,8 +215,9 @@ class Recorder(RecorderInput, RecorderIncidents, RecorderShots, RecorderTimeline
 
     # -- start ----------------------------------------------------------------------------------------------------
     def start(self, setup_text: str):
-        """Open timeline.txt and debug.txt, note where each plugin log, the crash folder and gamelog.txt stand, ask
-        the capture for the ring's frames, and start the screenshot worker and the ring sampler. Once."""
+        """Open timeline.txt and debug.txt, note where each plugin log, the crash folder and gamelog.txt stand, write
+        the first two note lines (who plays, and the setup when there is one), ask the capture for the ring's
+        frames, and start the screenshot worker and the ring sampler. Once."""
         with self.lock:
             if self.started:
                 return

@@ -22,7 +22,7 @@ import re
 KNOWN = (
     ('warning', r"Wrong number of selection circles", r"CircleRender::init",
      "CircleRender::init (0x008C48A0) wants 10 selection circles and the stock data has another count; in every "
-     "session since 2026-12-08, RON Revived loaded or not"),
+     "debug session, RON Revived loaded or not"),
     ('warning', r"options\.xml entries don't equal NUM_OPTIONS!", r"OptionInfo::init",
      "OptionInfo::init (0x0072C530) wants 331 (0x14B) entries; the stock Data\\options.xml has 330 OPTIONs (RON "
      "Revived's copy too)"),

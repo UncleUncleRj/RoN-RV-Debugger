@@ -83,7 +83,7 @@ class InboxTest(unittest.TestCase):
 
 
 class SevereMarkTest(unittest.TestCase):
-    """The severe mark (op mark with severe) and the agent's message about a severe problem (Daemon._tell_severe),
+    """The severe mark (op mark with severe) and the agent's message about a severe problem (IncidentOps._tell_severe),
     through a real Recorder of the session."""
 
     def setUp(self):

@@ -15,7 +15,7 @@ python -P -E devtools/unit-stress/test_stress.py                    (tests, no g
 ```
 
 Each `run` prints one JSON line and leaves `stress.json` in its rondbg run folder
-(`decomp/ron-ee-6674863f/runs/<run>/`). The `band` is the pass mark of `notes/unit-ceiling.md`.
+(`decomp/ron-ee-6674863f/runs/<run>/`). The `band` is the pass mark (good, acceptable or rethink; `stress.py`'s docstring gives the numbers).
 The `check-*` commands and `checks_big.py` need the plugin in the stand-in folder; each prints PASS/FAIL
 lines and exits with the number of failures. `checks_big.py`'s parts are listed in its docstring
 (`shortlist`, `starttown`, `layouts`, `roundtrip`, `cross`, `size`, `broken`, `editor`, `fullroom`,
@@ -25,12 +25,12 @@ What the runs taught:
 
 - Script functions number players from 1: `who` 1 is the object table's player 0.
 - Units made on a player's starting spot cost that player a building or its city (`Leader::lost_a_city`,
-  then `Leader::defeat` under the Capital rule; run 2026-11-28-005), and autostart then quits the
+  then `Leader::defeat` under the Capital rule), and autostart then quits the
   program. The driver spawns 30% of the way to the map's centre and plays Conquest rules.
 - Left open for minutes, a computer player's spawned army can conquer the idle human, which also ends
   the match; measure in the first minutes. On the smaller maps this happened within a minute for 2 and
-  4 players (runs 2026-11-28-010..015, -020, -021), so every run plays the Huge map.
-- `--front` takes focus: send the user a notification first.
+  4 players, so every run plays the Huge map.
+- `--front` takes focus: tell the person at the PC first.
 - A `start` right after `shutdown` can reach the old daemon on its way out ("run the command again"):
   `launch()` shuts down, starts and reads the status, and tries again only in that case, never when the
   game died while starting.

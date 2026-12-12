@@ -254,8 +254,8 @@ def part_cross():
     check('a stock save made', make_save(stock_save, 0, 0) == [0, 2000, 3000])
     check('a big save made', make_save(big_save, 1, 0) == [0, 31000, 32000])
     before, after, census, steps = load_into(stock_save, 1, 0)
-    check('a stock save loaded into a big match: stock layout', before == [0, 31000, 32000] and after == [0, 2000, 3000],
-          (before, after))
+    check('a stock save loaded into a big match: stock layout',
+          before == [0, 31000, 32000] and after == [0, 2000, 3000], (before, after))
     check('  and the game runs on', bool(steps and steps > 50), steps)
     before, after, census, steps = load_into(big_save, 0, 0)
     check('a big save loaded into a stock match: big layout', before == [0, 2000, 3000] and after == [0, 31000, 32000],
@@ -340,8 +340,8 @@ def sync_run(force):
     sets += ['--set', 'SEED=12345']
     run = stress.launch(sets)['run']
     try:
-        r = stress.rondbg('--max', '400', 'trace', 'CheckSums::check_all', '--n', '300', '--for', '20', '--ret', '--no-args',
-                     timeout=200)
+        r = stress.rondbg('--max', '400', 'trace', 'CheckSums::check_all', '--n', '300', '--for', '20', '--ret',
+                          '--no-args', timeout=200)
     finally:
         stop()
     sums = {}
@@ -354,9 +354,9 @@ def sync_run(force):
 
 def part_sync():
     """Same seed: two stock matches and two big ones. The game's checksum agrees frame by frame within
-    each pair, so the bigger list is as deterministic as the game. Between a stock and a big match it is
-    the same too: the checksum does not see object numbers, so machines that disagree on the layout drift
-    apart only once a command names an object; printed, not checked."""
+    each pair, so the bigger list is as deterministic as the game. A stock and a big match can agree too,
+    because the checksum does not see object numbers: machines that disagree on the layout drift apart only
+    once a command names an object. That comparison is printed, not checked."""
     print('sync', flush=True)
     (ra, a), (rb, b), (rc, c), (rd, d) = sync_run(0), sync_run(0), sync_run(1), sync_run(1)
 
@@ -375,8 +375,9 @@ def part_sync():
     debug_keys()
 
 
-PARTS = {'shortlist': part_shortlist, 'starttown': part_starttown, 'layouts': part_layouts, 'roundtrip': part_roundtrip, 'cross': part_cross, 'size': part_size,
-         'broken': part_broken, 'editor': part_editor, 'fullroom': part_fullroom, 'sync': part_sync}
+PARTS = {'shortlist': part_shortlist, 'starttown': part_starttown, 'layouts': part_layouts,
+         'roundtrip': part_roundtrip, 'cross': part_cross, 'size': part_size, 'broken': part_broken,
+         'editor': part_editor, 'fullroom': part_fullroom, 'sync': part_sync}
 
 
 def main():

@@ -171,7 +171,8 @@ class PayloadTests(unittest.TestCase):
     def test_zip_is_deterministic(self):
         zip1, zip2 = self.base / 'z1' / 'payload.zip', self.base / 'z2' / 'payload.zip'
         p1, out1 = self.built('--zip', zip1, out=self.base / 'out1')
-        os.utime(self.root / 'devtools' / 'rondbg' / 'daemon.py', (1_000_000_000, 1_000_000_000))  # touched between runs
+        # touched between runs
+        os.utime(self.root / 'devtools' / 'rondbg' / 'daemon.py', (1_000_000_000, 1_000_000_000))
         p2, _ = self.built('--zip', zip2, out=self.base / 'out2')
         self.assertEqual(zip1.read_bytes(), zip2.read_bytes())
         build1, build2 = (zip1.parent / 'payload.build').read_bytes(), (zip2.parent / 'payload.build').read_bytes()

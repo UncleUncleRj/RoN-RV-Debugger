@@ -1,8 +1,8 @@
 """LookOps: the agent's pictures of the game: `frame`, `look` with its zoom, `screenshot` and `clean_shots`.
 
-A look takes only a picture the capture DLL encoded after it asked, and says so when the picture is old. `look` is
-one throwaway file for the agent to see; `screenshot` keeps a lossless PNG in the run folder (or, for the person,
-in their own folder); `clean_shots` deletes a run's saved ones.
+A look waits for a picture the capture DLL encoded after it asked; when none comes in time it returns the last one,
+marked OLD PICTURE. `look` is one throwaway file for the agent to see; `screenshot` keeps a lossless PNG in the run
+folder (or, for the person, in their own folder); `clean_shots` deletes a run's saved ones.
 """
 import base64
 import json
@@ -39,8 +39,8 @@ class LookOps:
         self._need_capture(r)
         before = self._draw_counts(g)
         # Only a picture encoded after this request counts: without a viewer stream the capture DLL encodes
-        # nothing, and the slot still holds the picture of the last look, however old (it comes back at once,
-        # hundreds of frames behind the game).
+        # nothing, and the slot still holds the picture of the last look, however old (it can come back at once,
+        # far behind the game).
         seq0 = r.get('seq')
         # a You game's ring keeps its own rate; an agent game's look sets its own for the moment, as without a ring
         own = self.streams == 0 and not (getattr(self, '_you_want', None) and getattr(self, 'player', 'agent') == 'you')
