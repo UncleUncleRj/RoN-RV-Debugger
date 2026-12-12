@@ -30,6 +30,9 @@ export const SPEC = {
   // an automation match ended and the game quit: the after-battle report holds the picture's place
   'after-battle': {visible: [...MAIN, '#after', '#afPlot'], hidden: ['#setup', '#engine-banner', '#transport'],
     layout: 'main', settle: "!document.querySelector('#after').hidden"},
+  // opened by hand: the model question over the game screen, and a newer release in the header
+  'opened-by-hand': {visible: [...MAIN, '#modelDlg', '#updateBtn'], hidden: ['#setup', '#engine-banner'], layout: 'main',
+    settle: "document.querySelector('#modelDlg').open"},
 };
 
 // where the regions sit: the panel under the game viewer and left of the agent's side, or right of the setup

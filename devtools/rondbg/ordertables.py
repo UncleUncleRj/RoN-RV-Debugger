@@ -6,6 +6,7 @@ layout (SPECS, USE_SPECS: the issue_* function, its command byte and length) was
 (docs/research/orders.md "Per verb", docs/research/wire-units.md "Per command", docs/research/buttons.md).
 job_args() packs a job with the addresses the agent's 'order' job (hooks/orders.js) calls and reads.
 """
+from addrs import CONSOLE_REF, GAMEC_REF, LEADER_BYTES, LEADER_OBJECTS_VA, LEADERS_VA  # gamec +0x20 = GameInfo::flags (Game +0xC info, +0x14)
 from units import ACTIVE_FN, FIRST_BUILDING_ID, POS_XOR
 
 # -- engine addresses (stock VAs; rise_z.map names) --------------------------------------------------------------------
@@ -15,10 +16,8 @@ PACKAGE_MAX = 0x200                 # CommandPackage::data: add_group / add_comm
 CHECK_ACCEPT = 0x00940A70           # CommandManager::check_accept_issue
 GROUP_VTABLE = 0x00B47C34           # Group::`vftable' (not read by add_group; makes the buffer a well-formed Group)
 GROUP_BYTES = 0x9D4                 # sizeof(Group)
-OBJECTS_VA = 0x00C0AB84             # objects+0x14: [+ 0x1C * leader] -> the leader's object pointers by id
 UNIT_MARK_VA = 0x00C0ACCC           # objects+0x15C: ObjectsData::unit_mark[leader]; add_group reports ids past it
 TYPES_REF = 0x00E85DDC              # types+0x14: Type * list by type index
-LEADERS_VA, LEADER_BYTES = 0x00E3A390, 0x6EEC
 FN = {'researching': 0x006DB510,    # LeaderData::researching(TypeIndex, int, int, int): (t, -1, 0, 0) as the interface
                                    # (only the queues: a tech already researched is not 'researching')
       'has_tech': 0x006E0C80,      # LeaderData::has_tech(TypeIndex): for a tech, bit t of the leader's +0x6C18 set;
@@ -131,9 +130,6 @@ MARKET_FLAGS = {57: 0, 58: 1, 59: 2, 60: 0, 61: 1, 62: 2}   # Options::exec's pu
 VALIDATE_DISBAND = 0x0070A4A0       # GroupOut::validate_disband (ECX = group, no args), 1 = refused:
                                     # Options::do_disband
 VERIFY_TRADE = 0x007C4FA0           # Console::verify_trade(ox1, who1, ox2, who2) (ECX = console), != 0 = refused
-CONSOLE_REF = 0x00C06210            # MiscAccess::console
-GAMEC_REF = 0x00C061E8              # GameAccessConst::gamec -> the Game; +0x20 = GameInfo::flags (Game +0xC info,
-                                    # +0x14)
 LEADERSC_REF = 0x00C061E0           # GameAccessConst::leadersc -> leaders; +0 LeaderData::leader_flags
 # selection trap 1: Options::exec (0x00718919..0x0071895C) and Console::execute_at_cursor (+0xF5) first send
 # issue_unitmask(UNIT_AI_CONTROL, 1) on a unit selection when GameInfo::flags & 0x10 and the owner's leader_flags & 8
@@ -182,7 +178,7 @@ def job_args(job, leader, mp=False):
     """The agent's 'order' job arguments: the job and the addresses it needs. leader: your leader index (from 0);
     mp: a multiplayer game (each add to the package is followed by 0..2 padding bytes)."""
     a = {k: job[k] for k in ('kind', 'group', 'ids', 'args', 'len', 'budget', 'checks', 'code')}
-    a.update(who=int(leader), mp=bool(mp), fn_va=job['fn'], object=job['object'], objects_va=OBJECTS_VA,
+    a.update(who=int(leader), mp=bool(mp), fn_va=job['fn'], object=job['object'], objects_va=LEADER_OBJECTS_VA,
              unit_mark_va=UNIT_MARK_VA, building_first=FIRST_BUILDING_ID, leaders_va=LEADERS_VA,
              leader_bytes=LEADER_BYTES, types_ref=TYPES_REF, size_va=PACKAGE_SIZE, package_max=PACKAGE_MAX,
              command_manager=COMMAND_MANAGER, check_accept=CHECK_ACCEPT, group_vtable=GROUP_VTABLE,

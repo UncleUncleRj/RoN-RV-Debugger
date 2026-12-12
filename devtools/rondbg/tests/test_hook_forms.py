@@ -24,7 +24,7 @@ class HookFormsTest(unittest.TestCase):
     def test_fixed_hooks_on_function_starts(self):
         # every fixed address the hooks/ parts hook with the {onEnter, onLeave} form is a function's first byte
         fixed = dict(events.FNS)
-        fixed.update(process=game.YOU_PROCESS, report=game.YOU_REPORT, profileSave=game.YOU_PROFILE_SAVE)
+        fixed.update(process=game.COMMAND_PROCESS, report=game.YOU_REPORT, profileSave=game.YOU_PROFILE_SAVE)
         inside = {k: S.name_at(va) for k, va in fixed.items() if not S.is_func_start(va)}
         self.assertEqual(inside, {})
 

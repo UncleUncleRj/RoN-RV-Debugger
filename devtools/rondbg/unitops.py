@@ -113,7 +113,7 @@ class UnitOps:
         if not buildings:
             return
         try:
-            res = g.job('working', {'who': me - 1, 'ids': [b['id'] for b in buildings], 'objects_va': orders.OBJECTS_VA,
+            res = g.job('working', {'who': me - 1, 'ids': [b['id'] for b in buildings], 'objects_va': orders.LEADER_OBJECTS_VA,
                                     'self_fns': list(orders.SELF_FNS),
                                     'fn': {'num_gatherers': orders.FN['num_gatherers']}}, 10000)
         except Exception:

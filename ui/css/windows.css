@@ -162,3 +162,19 @@
 .markkey-in { width: 15em; font-family: var(--mono); font-size: 13.5px; cursor: pointer; caret-color: transparent; }
 .markkey-in[data-capturing] { color: var(--verdigris); border-color: var(--verdigris); }
 .markkey-in[data-bad] { border-color: var(--madder); }
+
+/* The model question at a start by hand: two picks, the default first. */
+.modeldlg .model-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.model-pick {
+  display: grid; align-content: start; gap: 3px; padding: 12px 14px 13px; text-align: left; cursor: pointer;
+  color: var(--vellum); background: var(--walnut); border: 1px solid var(--rule-hi); border-radius: 7px; font: inherit;
+}
+.model-pick:hover { background: var(--leather-2); border-color: var(--vellum-3); }
+.model-pick:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+.model-pick[data-current] { border-color: var(--verdigris); box-shadow: inset 0 0 0 1px var(--verdigris); }
+.model-name { font: 500 20px/1.2 var(--display); }
+.model-tag { font-size: 13px; font-weight: 700; color: var(--verdigris); }
+.model-what { font-size: 14px; color: var(--vellum-2); }
+.modeldlg .dlg-msg { grid-column: 1 / -1; margin: 0; }
+.modeldlg .dlg-msg:empty { display: none; }
+@media (max-width: 520px) { .modeldlg .model-picks { grid-template-columns: 1fr; } }

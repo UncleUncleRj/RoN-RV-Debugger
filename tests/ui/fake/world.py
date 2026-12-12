@@ -66,6 +66,8 @@ class World:
         self.trust_pending = False   # the trust question is on the screen
         self.after = None            # the last after-battle report (GET /api/aftermatch; aftermatch.py's shape)
         self.agent_usage = None      # the agent session's model and tokens (agentuse.Meter.summary())
+        self.ask_model = False       # opened by hand: the model question (POST /host/model-asked clears it)
+        self.update = None           # a newer release: {'version', 'url'}
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
         self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
@@ -148,6 +150,11 @@ class World:
         # the game screen for the first time after setup: the Guide shows by itself
         self._scene_playing()
         self.prefs = {'guideSeen': False}
+
+    def _scene_opened_by_hand(self):
+        # the program opened by hand, with a newer release on GitHub: the model question, then Update available
+        self.ask_model = True
+        self.update = {'version': '1.0.1', 'url': 'https://github.com/UncleUncleRj/RoN-RV-Debugger/releases/tag/v1.0.1'}
 
     def _scene_you_playing(self):
         # the person plays a battle in the game's own window; the debugger records it

@@ -57,7 +57,7 @@ from fake.host_routes import host_write  # noqa: E402
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value
 
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
-             'theater', 'first-agent', 'first-guide', 'you-playing', 'after-battle')
+             'theater', 'first-agent', 'first-guide', 'you-playing', 'after-battle', 'opened-by-hand')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'")
@@ -174,6 +174,10 @@ class Handler(BaseHTTPRequestHandler):
                 if w.debug is not None and isinstance(body, dict):
                     w.debug.update(body)
                 return self._json(200, dict(w.debug or {}))
+        if path == '/__fake/setup':                    # the checks set the setup's state (game_running, ...)
+            with w.lock:
+                w.setup.update(body if isinstance(body, dict) else {})
+            return self._json(200, {'ok': True})
         if path == '/__fake/revived':                  # the checks set the switch's state (installed, reason, ...)
             with w.lock:
                 w.revived.update(body if isinstance(body, dict) else {})
@@ -226,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {'version': '0.1.0', 'build': 'fake', 'mode': w.mode, 'markKey': MARK_KEY,
                                         'severeKey': SEVERE_KEY,
                                         'engine': dict(w.engine), 'setupDone': w.settings['setupDone'],
+                                        'askModel': w.ask_model, 'update': w.update,
                                         'agent': dict(w.agent)})
         if path == '/host/settings':
             with w.lock:

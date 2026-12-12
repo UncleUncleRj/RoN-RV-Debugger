@@ -48,7 +48,7 @@ class ButtonOps:
         args = {'who': me - 1, 'groups': groups, 'mode': mode, 'mode_data': mode_data,
                 'console_ref': buttons.CONSOLE_REF, 'sel_ref': buttons.SELECT_LIST_REF, 'sel_bytes': buttons.SELECT_BYTES,
                 'options_ref': buttons.OPTIONS_REF, 'make_fn': buttons.SELECT_MAKE_OPTIONS,
-                'objects_va': orders.OBJECTS_VA, 'unit_mark_va': orders.UNIT_MARK_VA,
+                'objects_va': orders.LEADER_OBJECTS_VA, 'unit_mark_va': orders.UNIT_MARK_VA,
                 'building_first': orders.FIRST_BUILDING_ID, 'captain_fns': list(orders.CAPTAIN_FNS),
                 'leaders_va': orders.LEADERS_VA, 'leader_bytes': orders.LEADER_BYTES, 'types_ref': orders.TYPES_REF,
                 'queue_fail_va': orders.QUEUE_FAIL, 'pay_fns': list(orders.PAY_FNS), 'self_fns': list(orders.SELF_FNS),

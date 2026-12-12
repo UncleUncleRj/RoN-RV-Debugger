@@ -23,6 +23,7 @@ internal sealed class TestHost : IDisposable
         Context = new HostContext(Home, AppSettings.Load(Home), new HostEvents(), runtime)
         {
             OpenFolder = folder => { lock (Opened) Opened.Add(folder); },
+            OpenUrl = url => { lock (Opened) Opened.Add(url); },
             ShotsDir = Dir.PathOf("shots")
         };
         try { Server = ports is null ? HostServer.Start(options, Context) : HostServer.Start(options, Context, ports); }

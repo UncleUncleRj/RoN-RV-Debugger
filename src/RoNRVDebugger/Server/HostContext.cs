@@ -63,6 +63,18 @@ internal sealed class HostContext
     /// <summary>The window's hotkeys (RegisterHotKey on its thread); set by the window while it is open. Null: no window (--browser).</summary>
     public IHotKeys? HotKeys { get; set; }
 
+    /// <summary>
+    /// True until the person answers the model question (GET /host/info askModel, POST /host/model-asked): set when the
+    /// program was opened by hand (no command line), never for the runs that tools and tests start with arguments.
+    /// </summary>
+    public bool AskModel { get; set; }
+
+    /// <summary>A newer release found at start (<see cref="UpdateCheck"/>); null: none, or not looked for.</summary>
+    public UpdateInfo? Update { get; set; }
+
+    /// <summary>Opens a web page in the person's browser (the update link).</summary>
+    public Action<string> OpenUrl { get; init; } = OpenInBrowser;
+
     /// <summary>The mark key (POST /host/markkey, the window's WM_HOTKEY).</summary>
     public MarkKeyService MarkKey { get; }
 
@@ -81,5 +93,10 @@ internal sealed class HostContext
     private static void ShowInExplorer(string folder)
     {
         using var _ = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true, Verb = "open" });
+    }
+
+    private static void OpenInBrowser(string url)
+    {
+        using var _ = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 }

@@ -7,9 +7,12 @@ namespace RoNRVDebugger;
 /// 3. stop the engine (its shutdown ends the game and puts the person's settings back);
 /// 4. the program exits.
 /// Step 1 is <see cref="Confirm"/>, on the caller's thread (it owns the question box); steps 2 and 3 are
-/// <see cref="StopAsync"/>, which runs once however often it is called.
+/// <see cref="StopAsync"/>, which runs once however often it is called. When Windows ends the session (logoff, shutdown,
+/// an update's restart) nobody is asked: <see cref="EndSessionAsync"/> stops the engine first, quickly
+/// (<paramref name="stopEngineQuick"/>), so the settings are back before Windows ends the process, then the terminal.
 /// </summary>
-internal sealed class ShutdownOrder(Func<Task<bool>> gameRunning, Func<string, bool> ask, Func<Task> stopTerminal, Func<Task> stopEngine)
+internal sealed class ShutdownOrder(Func<Task<bool>> gameRunning, Func<string, bool> ask, Func<Task> stopTerminal, Func<Task> stopEngine,
+    Func<Task>? stopEngineQuick = null)
 {
     public const string Question = "A game is running. End it and close RoN-RV-Debugger?";
 
@@ -42,12 +45,30 @@ internal sealed class ShutdownOrder(Func<Task<bool>> gameRunning, Func<string, b
         lock (gate) return stopping ??= Task.Run(StopOnceAsync); // off the caller's thread and lock
     }
 
+    /// <summary>
+    /// The session ends: the engine (its quick stop), then the terminal; once, and the stop already under way when one is.
+    /// </summary>
+    public Task EndSessionAsync()
+    {
+        lock (gate) return stopping ??= Task.Run(EndSessionOnceAsync);
+    }
+
     /// <summary>All the steps: false when the person cancelled.</summary>
     public async Task<bool> RunAsync()
     {
         if (!Confirm()) return false;
         await StopAsync().ConfigureAwait(false);
         return true;
+    }
+
+    private async Task EndSessionOnceAsync()
+    {
+        HostLog.Write("The session ends: running the shutdown order (engine first).");
+        try { await (stopEngineQuick ?? stopEngine)().ConfigureAwait(false); }
+        catch (Exception e) { HostLog.Write($"Stopping the engine failed: {e.Message}"); }
+        try { await stopTerminal().ConfigureAwait(false); }
+        catch (Exception e) { HostLog.Write($"Stopping the terminal session failed: {e.Message}"); }
+        HostLog.Write("The session ends: the shutdown order ran.");
     }
 
     private async Task StopOnceAsync()

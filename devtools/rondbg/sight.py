@@ -20,12 +20,12 @@ numbered from 1 as state and units count them; the job takes leader indexes from
 """
 import re
 
+from addrs import LEADER_OBJECTS_VA
 from units import FIRST_BUILDING_ID
 
 ENGINE = '[engine] '            # a line of engine knowledge: what In sight would hide
 JOB = 'sees'
 JOB_MS = 5000
-OBJECTS_VA = 0x00C0AB84         # [0x00C0AB84 + 0x1C * leader] -> the leader's object pointers by id
 WORLDC_REF = 0x00C061D0         # GameAccessConst::worldc: the World (this of WorldData::was_seen / is_seen)
 WAS_SEEN = 0x006B53F0           # WorldData::was_seen: explored
 TILE_SEEN = 0x006B55C0          # WorldData::is_seen: in sight now
@@ -80,7 +80,7 @@ def check_all(g, me, objects=(), tiles=(), bounds=None, timing=None):
         return seen, explored, in_sight, 'no player of yours to see for'
     allowed = allowed_functions(getattr(g, 'sym', None))
     args = {'me': me - 1, 'objects': [[w - 1, o] for w, o in ask], 'tiles': [list(t) for t in tiles_in],
-            'objects_va': OBJECTS_VA, 'building_first': FIRST_BUILDING_ID, 'worldc_ref': WORLDC_REF,
+            'objects_va': LEADER_OBJECTS_VA, 'building_first': FIRST_BUILDING_ID, 'worldc_ref': WORLDC_REF,
             'was_seen': WAS_SEEN, 'tile_seen': TILE_SEEN, 'seen_fns': allowed['seen'], 'now_fns': allowed['now'],
             'tiles_x': bounds[0] if bounds else 0, 'tiles_y': bounds[1] if bounds else 0}
     try:

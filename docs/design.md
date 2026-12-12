@@ -204,6 +204,17 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
     host dies its pseudoconsole closes with it, which closes the console programs attached to it.
   - On close it offers to end a running game, sends `shutdown` to the engine (which stops the game and
     restores the settings), ends the Claude Code session, and exits.
+  - A logoff, shutdown or update restart (1.0.0, issue #20): on `WM_QUERYENDSESSION` with a game running the
+    window registers the shutdown-block reason "Ending the game and putting its settings back" (it never
+    refuses the end); on `WM_ENDSESSION` it runs the shutdown order before it returns, engine first, with
+    `shutdown {"quick": true}`: the engine end-tasks its game at once (no recording close, no 8 s wait for
+    the window) and restores the settings, then the terminal stops (`SessionEnd`,
+    `ShutdownOrder.EndSessionAsync`, `EngineHost.SessionEndGrace` 15 s).
+- **Updates.** In the window (not `--browser` or `--verify-host`) the host reads GitHub's latest release of
+  the repo once at start (`UpdateCheck`; drafts and pre-releases are never "latest"). A tag newer than the
+  program, compared number by number (`v1.0.10` > `1.0.9`), shows "Update available: <version>" in the
+  toolbar; it opens the release page in the browser, and only a page under the repo's `releases/` (1.0.0,
+  issue #51).
   - A crash leaves the restore marker, and the next start restores the settings. That logic already
     exists; it moves out of `%TEMP%`.
 - **One copy at a time.** A named mutex; a second launch brings the first window forward.
@@ -419,7 +430,11 @@ touches the game folder.
 4. **The workspace.** This is the agent's folder, by default `Documents\RoN-RV-Debugger`. It is
    written from the template and updated with new versions, without overwriting what the person or
    the agent added (lines added to `ronplay.md`, reports).
-5. **Done.** The main window opens. The first agent start shows Claude Code's own trust prompt and
+5. **Done.** Run again from Settings, Done saves the folders and starts the engine again when the game
+   folder changed. With a game running it asks first ("A game is running. End it and use the new game
+   folder?": End the game and finish | Keep playing): `/host/setup/finish` answers 409 `game_running` with
+   nothing saved until `{"end_game": true}`, and that restart is not the person's Restart engine, so it
+   never takes a standalone rondbg's slot (1.0.0, issue #36). The main window opens. The first agent start shows Claude Code's own trust prompt and
    login in the panel, which completes the one-time setup. The trust prompt's highlighted answer is
    "No, exit" (the workspace pre-approves tool permissions), so the panel and the README tell the
    person to choose "Yes, I trust this folder" (seen live 2026-12-01).
@@ -497,6 +512,10 @@ Documents\RoN-RV-Debugger\
     `--model` (the person's own Claude Code default). The saved setting is never changed. The `ron-player` helper, which
     plays the matches, runs on the same model (`model: inherit`, 0.7.24; it was pinned to Sonnet, so on 0.7.23
     a Haiku session still played on Sonnet); `ron-eyes` stays on Haiku.
+  - Opened by hand (no command line), the game screen first asks which model the agent uses: Opus 5.5 (the
+    default) or Haiku 5.5 (saves tokens); the pick saves agentModel, Escape keeps it, and the question comes
+    once per start (`HostContext.AskModel`, `/host/info` askModel, `POST /host/model-asked`; 1.0.0, issue
+    #48, user: automation games should not bother with it, so any start with arguments is never asked).
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).
     The workspace CLAUDE.md states that it takes precedence for this work.
 - **How it plays** (2026-12-02, reworked 2026-12-09, `docs/wire-play.md`). On Play-by-Wire the agent plays
@@ -598,7 +617,10 @@ The conversion:
   - Standalone rondbg is this same engine (`devtools/rondbg`), so the two take one engine slot
     (`daemon.serve`, `slot.py`): only one runs at a time, and the app takes the slot back from a
     standalone rondbg. The engine never writes into rondbg's state folder.
-  - ctw, battle and restart still stop the running game before that refusal (issue #1).
+  - A new start that replaces a running game (Restart, New Battle, Quick Match, Conquer the World, Main
+    Menu) runs the check before it stops that game (`startops._stop_before_start`), with the running game's
+    own pid excepted (an attached game is not in `_SPAWNED`): a refusal leaves the match running (1.0.0,
+    issue #1).
 - **PLAY.**
   - In headless runs `GetForegroundWindow` answers with the game's own window. RON Revived's PLAY
     checks that window together with `GetAsyncKeyState`, which rondbg already answers.

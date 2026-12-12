@@ -377,9 +377,11 @@ class StartOps:
 
     def _stop_before_start(self):
         """A new start closes the running game first; the session's summary says a new game replaced it (Restart:
-        op_restart's restart_how)."""
+        op_restart's restart_how). The coexistence check runs first: when it refuses, the running game goes on."""
         if not (self.game and self.game.needs_stop()):
             return []
+        from game import coexistence_guard            # game imports frida: loaded when a game runs
+        coexistence_guard(own=self.game.pid)
         self._tl.you_how = getattr(self._tl, 'restart_how', None) or (
             'Start new game pressed' if self.source == 'viewer' else 'a new game was started')
         try:
@@ -405,13 +407,15 @@ class StartOps:
         return {'restored': done, 'lines': lines}
 
     @_lifecycle
-    def op_shutdown(self):
-        """Stop the game this daemon runs, then end the daemon (the reply goes out first)."""
+    def op_shutdown(self, quick=False):
+        """Stop the game this daemon runs, then end the daemon (the reply goes out first). quick: Windows is ending the
+        session and allows only seconds, so a started game is end-tasked at once (no recording close, no 8 s wait for
+        its window) and its settings put back."""
         self.exiting = True
         out = {'lines': ['daemon exiting']}
         try:
             if self.game and self.game.needs_stop():
-                r = self.game.stop('daemon shutdown')
+                r = self.game.stop('session end' if quick else 'daemon shutdown', quick=bool(quick))
                 out['lines'].insert(0, 'stopped the game; run %s' % r.get('run'))
         finally:
             self._you_end(self._you_how('daemon shutdown'))      # the session's summary even if the stop failed

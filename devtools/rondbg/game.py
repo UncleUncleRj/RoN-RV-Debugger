@@ -22,6 +22,7 @@ import frida
 import gamefind
 import rpclink
 import winproc
+from addrs import COMMAND_PROCESS, CONSOLE_REF
 from common import (AGENT_SYMBOLS, AUTOMATION_FLAG_VA, BACKUP_DIR, CONSOLE_LIST_FIELDS, D3DGL_IMAGE, D3DGL_MAP,
                     D3DGL_ORIGINAL, D3DGL_SYMBOLS, EXE, GAME, HERE, MARKER, MP_FLAG, STOCK_SHA256, TMP, USER_DIR,
                     exe_variant, runs_root, sha256_file)
@@ -68,9 +69,7 @@ YOU_RECORD_TEST = 0x0058473A     # Game::run+0x1AA: test dword ptr [0xECD064], 0
                                  # recording check; LoadGame::load_game's own test runs inside the same window
 YOU_PREFS = 0x00ECD064           # player_profile+0x34: PlayerProfile::prefs (PlayerPrefs::prefs, int)
 YOU_RECORD_BIT = 0x1000000       # the profile option "Record games"
-YOU_PROCESS = 0x0094A700         # CommandPackage::process(Command *) -> the command's length; package +4 play
 YOU_REPORT = 0x00A2E550          # Error::report(int, String const &msg, int, String const &, uchar *, int level)
-YOU_CONSOLE_REF = 0x00C06210     # MiscAccess::console (a pointer); Console +0x2A0 play: the local seat
 YOU_CONSOLE_PLAY = 0x2A0
 YOU_RECORD_GAME = 0x00E8F7A8     # record_game (RecordGame), rise_z.map ?record_game@@3URecordGame@@A
 YOU_RECORD_CLOSE = 0x00953990    # RecordGame::close(void): finalize (gzip) and close the recording, as Game::run does
@@ -135,18 +134,20 @@ def game_pids():
     return [p.pid for p in frida.get_local_device().enumerate_processes() if p.name.lower() == 'riseofnations.exe']
 
 
-def coexistence_guard(foreign=True):
+def coexistence_guard(foreign=True, own=None):
     """One-way coexistence (upstream rondbg cannot see this engine): refuse while rondbg's restore marker names a
     running game, since that engine owns the game's settings, and, unless `foreign` is False (attach), while a
-    riseofnations.exe runs that this engine did not start. Runs before any backup or restore. (A game an earlier
-    engine of this program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
+    riseofnations.exe runs that this engine did not start. own: the pid of the game this engine runs now (an
+    attached one is not in _SPAWNED), which a new start is about to replace. Runs before any backup or restore, and
+    before a new start stops the running game (startops._stop_before_start). (A game an earlier engine of this
+    program left is ended when the engine starts: daemon.Daemon._recover_settings.)"""
     if rondbg_owner(winproc.game_running, exclude=TMP):     # its marker names its game: a reused pid is no game
         raise RuntimeError(RONDBG_OWNS)
     if foreign:
         running = game_pids()
         _SPAWNED.intersection_update(running)
         for pid in running:
-            if pid not in _SPAWNED:
+            if pid not in _SPAWNED and pid != own:
                 raise RuntimeError(FOREIGN_GAME % pid)
 
 
@@ -228,8 +229,8 @@ class Game(GameMessages, GameCalls):
                 'headless': bool((getattr(self, 'headless', None) or {}).get('on')),
                 'recordForce': bool(getattr(self, 'recording', False)), 'recordTest': YOU_RECORD_TEST,
                 'prefs': YOU_PREFS, 'recordBit': YOU_RECORD_BIT, 'profileSave': YOU_PROFILE_SAVE,
-                'process': YOU_PROCESS, 'report': YOU_REPORT,
-                'consoleRef': YOU_CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
+                'process': COMMAND_PROCESS, 'report': YOU_REPORT,
+                'consoleRef': CONSOLE_REF, 'consolePlay': YOU_CONSOLE_PLAY, 'objectsRef': OBJECTS_REF,
                 'gapMs': YOU_GAP_MS, 'recordGame': YOU_RECORD_GAME, 'recordClose': YOU_RECORD_CLOSE,
                 'waitFlag': YOU_WAIT_FLAG}
 
@@ -528,17 +529,19 @@ class Game(GameMessages, GameCalls):
         self.info['recording_closed'] = r
         return r
 
-    def stop(self, why='stop'):
+    def stop(self, why='stop', quick=False):
         """End the game: a started game is closed (its recording first), end-tasked when it does not close within 8 s
-        or the link to it is dead; an attached game is detached from. Then finalize."""
+        or the link to it is dead; an attached game is detached from. Then finalize. quick (the session ends): a started
+        game is end-tasked at once, without its recording close."""
         # set before the window's close: the game's exit (the detached message, on Frida's thread) can reach the
         # Recorder before finalize does, and must not read as a crash (else End makes a crash incident)
         self._stopping = why
-        self._you_close_recording()
+        if not quick:
+            self._you_close_recording()
         with self.lock:
             pid = self.pid
             if pid and winproc.alive(pid):
-                if self.owned and self.link_dead():
+                if self.owned and (quick or self.link_dead()):
                     # no working connection to the game: end-task it at once instead of asking it to close;
                     # finalize restores
                     winproc.kill(pid)

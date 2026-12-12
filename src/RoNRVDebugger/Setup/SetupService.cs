@@ -18,6 +18,8 @@ internal sealed class SetupService
 
     /// <summary>How long GET /host/setup waits for the first Claude Code detection; a later answer comes as an event.</summary>
     private static readonly TimeSpan DetectWait = TimeSpan.FromSeconds(8);
+    /// <summary>How long Finish waits for the engine to say whether a game runs.</summary>
+    private static readonly TimeSpan GameCheckTimeout = TimeSpan.FromSeconds(3);
 
     private static readonly TimeSpan InstallerPoll = TimeSpan.FromMilliseconds(250);
 
@@ -169,10 +171,12 @@ internal sealed class SetupService
 
     /// <summary>
     /// Saves the game folder and the workspace, marks setup done and starts the engine (again, when it runs with another
-    /// game folder). SetupConflictException before the game check passed and the workspace is written; IOException or
+    /// game folder). SetupConflictException before the game check passed and the workspace is written;
+    /// SetupGameRunningException, with nothing saved, when another game folder would restart an engine that runs a game
+    /// and <paramref name="endGame"/> is false (the person has not said to end it); IOException or
     /// UnauthorizedAccessException when the settings cannot be saved.
     /// </summary>
-    public void Finish()
+    public async Task FinishAsync(bool endGame = false)
     {
         string? gameDir;
         lock (gate) gameDir = game is { } report && IsOk(report) ? GameDir(report) : null;
@@ -182,6 +186,15 @@ internal sealed class SetupService
 
         AppSettings settings = ctx.Settings;
         bool otherGame = !string.Equals(settings.GameDir, gameDir, StringComparison.OrdinalIgnoreCase);
+        if (otherGame && ctx.Engine is { IsExternal: false } running && running.State.State == "running")
+        {
+            if (!endGame && await running.GameRunningAsync(GameCheckTimeout).ConfigureAwait(false))
+            {
+                HostLog.Write("Setup done held: a game runs and the new game folder restarts the engine; asking first.");
+                throw new SetupGameRunningException();
+            }
+            if (endGame) HostLog.Write("Setup done: the person chose to end the running game for the new game folder.");
+        }
         settings.GameDir = gameDir;
         settings.WorkspaceDir = workspace.Dir;
         settings.SetupDone = true;
@@ -198,7 +211,8 @@ internal sealed class SetupService
         {
             try
             {
-                if (otherGame && engine.State.State is "running" or "starting") await engine.RestartAsync().ConfigureAwait(false);
+                // Not the person's Restart engine: the new engine does not take the slot from a standalone rondbg's game.
+                if (otherGame && engine.State.State is "running" or "starting") await engine.RestartAsync(takeOver: false).ConfigureAwait(false);
                 else engine.Start();
             }
             catch (Exception e)

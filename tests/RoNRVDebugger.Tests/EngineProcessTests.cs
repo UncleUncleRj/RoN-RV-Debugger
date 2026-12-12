@@ -258,6 +258,52 @@ public sealed class EngineProcessTests
         Assert.Equal(["engine shutdown"], calls);
     }
 
+    [Fact]
+    public async Task Session_end_stops_the_engine_quickly_before_the_terminal_and_once()
+    {
+        var calls = new List<string>();
+        var order = new ShutdownOrder(
+            gameRunning: () => Task.FromResult(true),
+            ask: _ => throw new InvalidOperationException("nobody is asked when the session ends"),
+            stopTerminal: () => { calls.Add("terminal stop"); return Task.CompletedTask; },
+            stopEngine: () => { calls.Add("engine shutdown"); return Task.CompletedTask; },
+            stopEngineQuick: () => { calls.Add("engine quick shutdown"); return Task.CompletedTask; });
+        var session = new SessionEnd(() => Task.FromResult(true), order.EndSessionAsync);
+
+        Assert.True(session.Query());
+        session.End();
+
+        Assert.Equal(["engine quick shutdown", "terminal stop"], calls);
+        await order.StopAsync(); // the program's own end afterwards: nothing runs twice
+        Assert.Equal(2, calls.Count);
+    }
+
+    [Fact]
+    public void Session_end_query_says_no_game_when_the_engine_does_not_answer()
+    {
+        var never = new TaskCompletionSource<bool>();
+        var session = new SessionEnd(() => never.Task, () => Task.CompletedTask);
+        var clock = Stopwatch.StartNew();
+        Assert.False(session.Query());
+        Assert.True(clock.Elapsed < SessionEnd.QueryWait + TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task Stop_for_session_end_sends_a_quick_shutdown()
+    {
+        using var dir = new TempDir();
+        HostContext ctx = FakeEngine.Context(dir);
+        await using EngineHost host = EngineHost.Owned(ctx, job: null, () => FakeEngine.Info(dir));
+        host.Start();
+        await FakeEngine.WaitForAsync(() => host.State, "running", StartWithin);
+
+        await host.StopForSessionEndAsync();
+
+        Assert.Equal("stopped", host.State.State);
+        JsonElement args = TestJson.Parse(File.ReadAllText(Path.Combine(dir.Root, "state", "fake_shutdown.json")));
+        Assert.True(args.GetProperty("quick").GetBoolean());
+    }
+
     private static bool HasExited(int pid)
     {
         try

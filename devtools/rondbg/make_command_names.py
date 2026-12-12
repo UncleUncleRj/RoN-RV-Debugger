@@ -20,10 +20,11 @@ import pefile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from addrs import COMMAND_PROCESS  # noqa: E402
 from symbols import undecorate  # noqa: E402  (dbghelp NAME_ONLY: Class::method)
 
 TIMESTAMP = 0x6674863F           # the PE TimeDateStamp of the EE build these addresses belong to
-PROCESS = 0x0094A700             # CommandPackage::process
+PROCESS = COMMAND_PROCESS
 DISPATCH = 0x0094A726            # cmp eax, 0x51 / ja default / jmp [eax*4 + table]
 TABLE = 0x0094B5F4               # the jump table: one case address per command code
 COUNT = 0x52                     # entries in the table: codes 0..0x51

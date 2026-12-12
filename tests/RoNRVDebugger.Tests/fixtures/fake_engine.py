@@ -9,7 +9,8 @@ Knobs for the tests, also from the environment:
   FAKE_ENGINE_IGNORE_SHUTDOWN=1  answer shutdown but keep running
   FAKE_ENGINE_GAME=1             status reports a running game
   FAKE_ENGINE_PART_MS=200        time between MJPEG parts
-It also writes <RVDBG_STATE>/fake_env.json: the app-mode variables it got and its Python flags.
+It also writes <RVDBG_STATE>/fake_env.json: the app-mode variables it got and its Python flags, and
+<RVDBG_STATE>/fake_shutdown.json: the arguments of the last shutdown.
 """
 import json
 import os
@@ -76,6 +77,8 @@ class Tcp(socketserver.StreamRequestHandler):
             return {'id': rid, 'ok': True,
                     'data': {'game': game, 'source': args.get('_source'), 'lines': ['fake status']}}
         if op == 'shutdown':
+            with open(os.path.join(STATE, 'fake_shutdown.json'), 'w', encoding='utf-8') as f:
+                json.dump({k: v for k, v in args.items() if not k.startswith('_')}, f)
             if not IGNORE_SHUTDOWN:
                 threading.Thread(target=exit_soon, daemon=True).start()
             return {'id': rid, 'ok': True, 'data': {'lines': ['daemon exiting']}}

@@ -410,6 +410,11 @@ internal sealed class DesktopWindow : IHotKeys
     /// </summary>
     public Func<nint, bool>? ConfirmClose { get; init; }
 
+    /// <summary>A logoff or shutdown: the question (a game runs?) and the end (the shutdown order).</summary>
+    public SessionEnd? SessionEnd { get; init; }
+
+    private bool sessionBlocked; // a shutdown-block reason is registered for this window
+
     /// <summary>Closing by the person: ask (<see cref="ConfirmClose"/>), remember the place, then go.</summary>
     private void RequestClose()
     {
@@ -525,6 +530,15 @@ internal sealed class DesktopWindow : IHotKeys
             case WmClose:
                 RequestClose();
                 return 0;
+            case WmQueryEndSession:
+                // Never refused; with a game running Windows shows why the program holds the session's end.
+                if (SessionEnd?.Query() == true) sessionBlocked = ShutdownBlockReasonCreate(window, SessionEnd.Reason);
+                return 1;
+            case WmEndSession:
+                if (wParam != 0) SessionEnd?.End(); // the process ends when this returns
+                if (sessionBlocked) ShutdownBlockReasonDestroy(window);
+                sessionBlocked = false;
+                return 0;
             case WmSetFocus:
                 controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
                 return 0;
@@ -568,7 +582,7 @@ internal sealed class DesktopWindow : IHotKeys
     }
 
     private const uint WmDestroy = 0x0002, WmMove = 0x0003, WmSize = 0x0005, WmSetFocus = 0x0007, WmClose = 0x0010,
-        WmGetMinMaxInfo = 0x0024, WmHotKey = 0x0312, WmMoving = 0x0216, WmDpiChanged = 0x02E0;
+        WmQueryEndSession = 0x0011, WmEndSession = 0x0016, WmGetMinMaxInfo = 0x0024, WmHotKey = 0x0312, WmMoving = 0x0216, WmDpiChanged = 0x02E0;
     private const uint WsOverlappedWindow = 0x00CF0000;
     private const int GwlStyle = -16, SizeMinimized = 1;
     private const int SwShowNormal = 1, SwShowMinimized = 2, SwShowMaximized = 3, SwShowNoActivate = 4, SwRestore = 9, SwShowDefault = 10;
@@ -673,6 +687,8 @@ internal sealed class DesktopWindow : IHotKeys
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint window, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool ShutdownBlockReasonCreate(nint window, string reason);
+    [DllImport("user32.dll")] private static extern bool ShutdownBlockReasonDestroy(nint window);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(int color);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandleW(string? name);

@@ -36,7 +36,7 @@ def dead_pid():
     return ended.pid
 
 
-class CoexistenceTest(unittest.TestCase):
+class CoexistenceBase(unittest.TestCase):
     """One-way coexistence: no start while upstream rondbg's restore marker names a live process, or while a
     riseofnations.exe this engine did not start runs; attach skips the second check. The user's own
     %TEMP%\\rondbg and the registry are never read: TEMP, TMP and LOCALAPPDATA point into a temporary folder."""
@@ -71,6 +71,10 @@ class CoexistenceTest(unittest.TestCase):
         p = mock.patch.object(winproc, 'game_running', lambda q: q == pid and winproc.alive(q))
         p.start()
         self.addCleanup(p.stop)
+
+
+class CoexistenceTest(CoexistenceBase):
+    """Game.start and attach."""
 
     def test_refuses_when_rondbg_marker_live(self):
         self.rondbg_marker(os.getpid())
@@ -142,6 +146,53 @@ class CoexistenceTest(unittest.TestCase):
         rep = d.handle({'op': 'start', 'args': {'autostart': True}})
         self.assertFalse(rep['ok'])
         self.assertIn(FOREIGN_GAME % 4242, rep['error'])
+
+
+class StopBeforeStartTest(CoexistenceBase):
+    """Restart, New Battle, Quick Match, Conquer the World and Main Menu stop the running game through
+    _stop_before_start: the coexistence check runs before that stop, so a refusal leaves the match running."""
+
+    def daemon_with_game(self, pid, owned):
+        d = daemon.Daemon(sym=FakeSym(), types=FakeTypes(), game_factory=lambda dd: self.new_game())
+        g = mock.Mock(pid=pid, owned=owned)
+        g.needs_stop.return_value = True
+        d.game = g
+        d.op_stop = mock.Mock(return_value={'lines': ['stopped']})
+        return d
+
+    def test_foreign_game_refuses_before_the_stop(self):
+        self.games = [100, 4242]                         # the engine's own game and a stranger's
+        d = self.daemon_with_game(100, owned=True)
+        with mock.patch.object(game, '_SPAWNED', {100}):
+            with self.assertRaises(RuntimeError) as cm:
+                d._stop_before_start()
+        self.assertEqual(str(cm.exception), FOREIGN_GAME % 4242)
+        d.op_stop.assert_not_called()
+
+    def test_rondbg_marker_refuses_before_the_stop(self):
+        self.rondbg_marker(os.getpid())
+        self.as_game(os.getpid())
+        d = self.daemon_with_game(100, owned=True)
+        with self.assertRaises(RuntimeError) as cm:
+            d._stop_before_start()
+        self.assertEqual(str(cm.exception), RONDBG_OWNS)
+        d.op_stop.assert_not_called()
+
+    def test_attached_game_can_be_replaced(self):
+        self.games = [4242]                              # attached: running, but not in _SPAWNED
+        d = self.daemon_with_game(4242, owned=False)
+        self.assertEqual(d._stop_before_start(), ['stopped'])
+        d.op_stop.assert_called_once()
+
+    def test_restart_reports_the_refusal_and_keeps_the_game(self):
+        self.games = [100, 4242]
+        d = self.daemon_with_game(100, owned=True)
+        d.last_start = {'autostart': False}
+        with mock.patch.object(game, '_SPAWNED', {100}):
+            rep = d.handle({'op': 'restart', 'args': {}})
+        self.assertFalse(rep['ok'])
+        self.assertIn(FOREIGN_GAME % 4242, rep['error'])
+        d.op_stop.assert_not_called()
 
 
 if __name__ == '__main__':

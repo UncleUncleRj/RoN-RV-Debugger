@@ -310,3 +310,8 @@
 .link[data-kind="live"]::before { background: var(--verdigris); box-shadow: 0 0 0 3px var(--verdigris-soft); }
 .link[data-kind="down"] { color: var(--madder); font-weight: 700; }
 .link[data-kind="down"]::before { background: var(--madder); }
+
+/* A newer release on GitHub: opens its page in the browser. */
+.btn-update { color: var(--verdigris); border-color: var(--verdigris); background: var(--verdigris-soft); font-weight: 700; }
+.btn-update:hover:not(:disabled) { color: var(--verdigris-hi); border-color: var(--verdigris-hi); }
+.btn-update .ico { width: 15px; height: 15px; }

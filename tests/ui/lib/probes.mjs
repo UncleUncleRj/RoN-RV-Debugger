@@ -44,6 +44,9 @@ export const termSize = `(() => { const t = document.querySelector('#term'), s =
   if (!t || !s) return 'no terminal';
   const a = t.getBoundingClientRect(), b = s.getBoundingClientRect();
   return 'a ' + Math.round(b.width) + ' px screen in a ' + Math.round(a.width) + ' px pane'; })()`;
+// the fake world's setup state, changed for a check (POST /__fake/setup)
+export const fakeSetup = (o) => "fetch('/__fake/setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
+  'body: ' + JSON.stringify(JSON.stringify(o)) + '}).then((r) => r.json())';
 // the fake world's RoN: Revived switch state, changed for a check (POST /__fake/revived)
 export const fakeRevived = (o) => "fetch('/__fake/revived', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
   'body: ' + JSON.stringify(JSON.stringify(o)) + '}).then((r) => r.json())';

@@ -9,13 +9,13 @@ cost, an ability's casters and target kind, a Market button's price).
 This module names the entries (the name `order use` takes), matches a typed name to one, and words each entry in
 one line. Names are made only from what the engine gave: the code's OptionIndex name and the type's game name.
 """
+from addrs import CONSOLE_REF
 from orders import RES_NAMES, UNIT_FIRST, UNIT_LAST, cost_dict, cost_text, queue_why, WHY
 
 # -- engine addresses (stock VAs; docs/research/buttons.md) ----------------------------------------------------------
 OPTIONS_REF = 0x00C06204            # MiscAccess::options: a pointer to the Options (0xE8 bytes; list ArrayBase +0x10, room 100)
 OPTIONS_BYTES = 0xE8
 OPTION_BYTES, OPTION_ROOM = 0x14, 100
-CONSOLE_REF = 0x00C06210            # MiscAccess::console; Console +0x2A0 play (the selection slot)
 SELECT_LIST_REF = 0x00E8D444        # select_groups.select_list.list: SelectGroup[] (0x9F0 each), [play] the local one
 SELECT_BYTES = 0x9F0
 SELECT_MAKE_OPTIONS = 0x00716320    # SelectGroup::make_options (ECX = group): the panel's fill, members' vtable +0x54

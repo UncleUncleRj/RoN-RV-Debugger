@@ -128,9 +128,10 @@ internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
     /// <summary>
     /// Stops the engine: sends shutdown (which ends a game and puts the person's settings back) as soon as it has a port
     /// file, waits for the process to exit until <paramref name="grace"/> has passed since the call, then kills it and what
-    /// it started. Returns once the process is gone; nothing to do when no engine runs.
+    /// it started. Returns once the process is gone; nothing to do when no engine runs. <paramref name="quick"/> (the
+    /// session ends): the engine end-tasks its game at once and puts the settings back (shutdown {"quick":true}).
     /// </summary>
-    public async Task StopAsync(TimeSpan grace)
+    public async Task StopAsync(TimeSpan grace, bool quick = false)
     {
         Run? run;
         lock (gate)
@@ -150,8 +151,9 @@ internal sealed class EngineProcess(JobObject? job) : IAsyncDisposable
                 sent = true;
                 try
                 {
-                    await new EngineClient(() => port).RequestAsync("shutdown", new { }, Left()).ConfigureAwait(false);
-                    HostLog.Write($"Engine (pid {run.Pid}): shutdown sent.");
+                    object args = quick ? new { quick = true } : new { };
+                    await new EngineClient(() => port).RequestAsync("shutdown", args, Left()).ConfigureAwait(false);
+                    HostLog.Write($"Engine (pid {run.Pid}): {(quick ? "quick " : "")}shutdown sent.");
                 }
                 catch (EngineException e)
                 {

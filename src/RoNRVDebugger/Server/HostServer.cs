@@ -164,7 +164,9 @@ internal sealed partial class HostServer : IAsyncDisposable
             setupDone = ctx.Settings.SetupDone,
             agent = ctx.AgentStatus(),
             markKey = MarkKey.Default,
-            severeKey = MarkKey.SevereDefault
+            severeKey = MarkKey.SevereDefault,
+            askModel = ctx.AskModel,
+            update = ctx.Update is { } update ? new { version = update.Version, url = update.Url } : null
         }));
         app.MapGet("/host/settings", () => Results.Json(ctx.Settings.PublicView()));
         app.MapPut("/host/settings", (HttpContext http) => ChangeSettingsAsync(http, ctx, settings =>
@@ -184,6 +186,12 @@ internal sealed partial class HostServer : IAsyncDisposable
             ? Results.Json(new { ok = true })
             : Results.Json(new { ok = false, error = "Windows did not let this program pass on the foreground." }));
         app.MapPost("/host/markkey", (HttpContext http) => MarkKeyAsync(http, ctx));
+        // The model question was answered (the page saved agentModel through PUT /host/settings) or closed: not asked again.
+        app.MapPost("/host/model-asked", () =>
+        {
+            ctx.AskModel = false;
+            return Results.Json(new { ok = true });
+        });
 
         app.MapEngineProxy(ctx);
         app.MapAgentEndpoints(ctx, terminal);
@@ -322,6 +330,11 @@ internal sealed partial class HostServer : IAsyncDisposable
             await OpenRunAsync(http, ctx, body, incident: what == "incident");
             return;
         }
+        if (what == "update")
+        {
+            await OpenUpdateAsync(http, ctx);
+            return;
+        }
         string? workspace = ctx.Settings.WorkspaceDir;
         // Our own folders are made on demand; the workspace and the notices come from setup and the runtime.
         (string? Folder, bool Create)? target = what switch
@@ -335,7 +348,7 @@ internal sealed partial class HostServer : IAsyncDisposable
         };
         if (target is null)
         {
-            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { error = "what must be workspace, reports, logs, shots, notices or run." });
+            await WriteJsonAsync(http, StatusCodes.Status400BadRequest, new { error = "what must be workspace, reports, logs, shots, notices, run or update." });
             return;
         }
         (string? folder, bool create) = target.Value;
@@ -352,6 +365,27 @@ internal sealed partial class HostServer : IAsyncDisposable
             await WriteJsonAsync(http, StatusCodes.Status500InternalServerError, new { error = $"Explorer did not open {folder}: {e.Message}" });
             return;
         }
+        http.Response.StatusCode = StatusCodes.Status204NoContent;
+    }
+
+    /// <summary>
+    /// POST /host/open {"what":"update"}: the new release's page in the browser; 404 when no newer release was found. Only
+    /// an address under <see cref="UpdateCheck.ReleasesUrl"/> is opened.
+    /// </summary>
+    private static async Task OpenUpdateAsync(HttpContext http, HostContext ctx)
+    {
+        if (ctx.Update is not { } update || !update.Url.StartsWith(UpdateCheck.ReleasesUrl, StringComparison.Ordinal))
+        {
+            await WriteJsonAsync(http, StatusCodes.Status404NotFound, new { error = "No newer version was found." });
+            return;
+        }
+        try { ctx.OpenUrl(update.Url); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            await WriteJsonAsync(http, StatusCodes.Status500InternalServerError, new { error = $"The browser did not open: {e.Message}" });
+            return;
+        }
+        HostLog.Write($"Opened the release page {update.Url}.");
         http.Response.StatusCode = StatusCodes.Status204NoContent;
     }
 
