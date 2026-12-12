@@ -1,0 +1,147 @@
+/* ---- the panel under the game viewer, as VS Code's panel sits under its editor: Claude Code, Game output ---- */
+/* Both tabs are consoles under glass, like the picture's well. The open tab runs into the panel's body; a
+   collapsed panel is its tab strip alone, which still shows the agent's lamp and state. */
+.agent-pane {
+  grid-column: 1; grid-row: 2; position: relative;
+  height: var(--panel-h, 36vh); min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--term-bg);
+  border-top: 1px solid var(--rule);
+}
+.agent-pane[data-collapsed] { height: auto; }
+.agent-pane[data-collapsed] .pane-body, .agent-pane[data-collapsed] .output { display: none; }
+.agent-pane[data-tab="output"] .pane-trust, .agent-pane[data-tab="output"] .pane-msg { display: none; }
+/* the top edge: drag it, or focus it and use the arrow keys */
+.sash { position: absolute; left: 0; right: 0; top: -5px; height: 9px; z-index: 4; cursor: row-resize; touch-action: none; }
+.sash::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: transparent;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+.sash:hover::before, .sash:focus-visible::before, .sash[data-drag]::before {
+  background: var(--verdigris); box-shadow: 0 0 0 1px var(--verdigris);
+}
+.sash:focus-visible { outline: none; }
+.agent-pane[data-collapsed] .sash { display: none; }
+.pane-head {
+  flex: none; display: flex; align-items: stretch; gap: 12px;
+  height: 40px; padding: 0 6px 0 0;
+  background: var(--leather);
+  border-bottom: 1px solid var(--rule);
+}
+.agent-pane[data-collapsed] .pane-head { border-bottom: 0; }
+.pane-tabs { flex: none; display: flex; min-width: 0; }
+.pane-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  margin: 0; padding: 0 16px; border: 0; border-right: 1px solid var(--rule-2);
+  font: inherit; color: var(--vellum-2); background: transparent; cursor: pointer; white-space: nowrap;
+}
+.pane-tab:hover { color: var(--vellum); background: var(--leather-2); }
+.pane-tab:focus-visible { outline: 2px solid var(--verdigris); outline-offset: -2px; }
+.pane-tab[aria-selected="true"] { color: var(--vellum); background: var(--term-bg); }
+.pane-tab[aria-selected="true"]::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--vellum-3);
+}
+#tabClaude[aria-selected="true"]::before { background: var(--verdigris); }
+.pane-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--term-bg);
+}
+.agent-pane[data-collapsed] .pane-tab[aria-selected="true"] { background: transparent; }
+.agent-pane[data-collapsed] .pane-tab::before, .agent-pane[data-collapsed] .pane-tab::after { display: none; }
+.pane-title { font: 700 15px/1 var(--ui); white-space: nowrap; }
+.pane-state { font-size: 14px; color: var(--vellum-2); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+.agent-pane[data-attention] .pane-state { color: var(--honey); font-weight: 700; }
+/* the marker: Claude Code waits for the person while the panel is collapsed. The tab takes a honey edge and
+   wash, and the open arrow turns honey; nothing opens by itself. */
+.agent-pane[data-collapsed][data-flag] .pane-head { box-shadow: inset 0 2px 0 var(--honey); }
+.agent-pane[data-collapsed][data-flag] #tabClaude { background: var(--honey-soft); color: var(--vellum); }
+.agent-pane[data-collapsed][data-flag] #tabClaude::before {
+  content: ""; display: block; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--honey);
+}
+.agent-pane[data-collapsed][data-flag] .pane-toggle { color: var(--honey); border-color: rgb(227 179 90 / 0.45); }
+.pane-tab .popcount { margin-left: 0; }
+.pane-about {
+  flex: 1 1 auto; min-width: 0; margin: 0; align-self: center;
+  font-size: 13.5px; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* the agent session's model and tokens (agentuse.py), read from its transcript every second */
+.pane-usage {
+  flex: none; align-self: center; display: inline-flex; align-items: baseline; gap: 8px;
+  padding-left: 12px; border-left: 1px solid var(--rule-2);
+  font-size: 13.5px; color: var(--vellum-2); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default;
+}
+.pane-usage[hidden], .pu-model[hidden] { display: none; }
+.pu-model { font-weight: 700; color: var(--vellum); }
+.pane-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.pane-icon {
+  flex: none; align-self: center; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
+  color: var(--vellum-2); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+}
+.pane-icon:hover { background: var(--leather-2); color: var(--vellum); }
+.pane-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; transition: rotate 0.15s ease; }
+.agent-pane[data-collapsed] .pane-toggle svg { rotate: 180deg; }
+#paneMax[aria-pressed="true"] .max-up, #paneMax:not([aria-pressed="true"]) .max-down { display: none; }
+.pane-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--term-bg); }
+/* a new session's first question: what to choose when Claude Code asks to trust the folder */
+.pane-trust {
+  flex: none; margin: 0; padding: 7px 14px 7px 11px;
+  font-size: 14px; line-height: 1.4; color: var(--vellum-2);
+  background: var(--term-bg); border-bottom: 1px solid var(--rule-2); border-left: 3px solid var(--rule-hi);
+}
+.pane-trust b { color: var(--vellum); font-weight: 700; }
+.pane-trust[data-kind="ask"] { color: var(--vellum); background: var(--honey-soft); border-left-color: var(--honey); }
+.pane-trust[data-kind="ask"] b { color: var(--honey); }
+.pane-trust:not([data-kind="ask"]) .pt-ask, .pane-trust[data-kind="ask"] .pt-if { display: none; }
+.term { position: absolute; inset: 8px 4px 4px 12px; }
+.term[data-blank] { visibility: hidden; }
+.pane-empty {
+  position: absolute; inset: 0; overflow-y: auto;
+  display: grid; align-content: center; gap: 4px;
+  padding: 24px 28px;
+}
+.pe-title { margin: 0; font: 500 22px/1.25 var(--display); }
+.pe-text { margin: 4px 0 10px; max-width: 52ch; color: var(--vellum-2); }
+.pe-actions { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pane-msg { flex: none; margin: 0; padding: 6px 14px; font-size: 14px; color: var(--vellum-2); background: var(--term-bg);
+  border-top: 1px solid var(--rule-2); }
+.pane-msg:empty { display: none; }
+.pane-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
+.pane-msg[data-kind="ok"] { color: var(--verdigris); }
+
+/* the agent's state lamp: working in the accent, waiting for you in honey (the one thing that moves) */
+.lamp { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--vellum-4); }
+.lamp[data-kind="work"] { background: var(--verdigris); box-shadow: 0 0 0 3px var(--verdigris-soft); }
+.lamp[data-kind="idle"] { background: var(--vellum-2); }
+.lamp[data-kind="wait"] { background: var(--honey); box-shadow: 0 0 0 3px var(--honey-soft); animation: lamp-wait 1.4s ease-in-out infinite; }
+@keyframes lamp-wait { 50% { box-shadow: 0 0 0 6px rgb(227 179 90 / 0); } }
+
+/* xterm inside the pane */
+.term .xterm { height: 100%; }
+.term .xterm-viewport { background-color: var(--term-bg) !important; }
+
+.talk { flex: none; padding: 10px 14px 10px; border-bottom: 1px solid var(--rule); }
+.talk-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-bottom: 6px; }
+.talk-label { flex: none; display: block; font: 700 15px/1.3 var(--ui); }
+/* what a region is for, next to its name */
+.head-about {
+  min-width: 0; font: 400 13.5px/1.3 var(--ui); color: var(--vellum-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.talk-row { display: flex; gap: 8px; align-items: flex-end; }
+.talk textarea {
+  flex: 1 1 auto; min-width: 0; min-height: 36px; max-height: 120px; resize: none;
+  padding: 7px 10px;
+  font: 15px/1.4 var(--ui); color: var(--vellum);
+  background: var(--well); border: 1px solid var(--rule); border-radius: 5px;
+}
+.talk textarea::placeholder { color: var(--vellum-3); }
+.talk textarea:focus { outline: 2px solid var(--verdigris); outline-offset: -1px; border-color: transparent; }
+.talk .btn { height: 36px; }
+.talk-hint { margin: 6px 0 0; font-size: 13px; color: var(--vellum-3); }
+.talk-hint[data-kind="err"] { color: var(--madder); font-weight: 700; }
+.side > .feed { flex: 1 1 auto; min-height: 140px; }
+
+/* ---- the panel maximized: it takes the whole game column ---------------------------------------------------- */
+.desk[data-panel-max]:not([data-theater]) .game { display: none; }
+.desk[data-panel-max]:not([data-theater]) .agent-pane { grid-row: 1 / 3; height: auto; border-top: 0; }
+.desk[data-panel-max] .sash { display: none; }

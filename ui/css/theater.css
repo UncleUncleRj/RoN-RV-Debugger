@@ -1,0 +1,93 @@
+/* ---- theater mode -------------------------------------------------------------------------------------- */
+/* Talk to Agent is a slim bar above the picture, on the right; the picture spans the window under it, capped
+   at the height left (--theater-h); the players and the panel follow below. The agent's actions lie on the
+   picture (view.js moves the feed there), and the agent's pane shows as a chip on it. */
+.desk[data-theater] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(300px, 58dvh);
+  grid-template-areas: "talk" "pic" "players" "panel";
+  overflow-y: auto; overscroll-behavior: contain; align-content: start;
+}
+.desk[data-theater] .game, .desk[data-theater] .side { display: contents; }
+.desk[data-theater] .splitter, .desk[data-theater] .sash, .desk[data-theater] #paneMax { display: none; }
+.desk[data-theater] .picture { grid-area: pic; height: var(--theater-h, 56.25vw); }
+.desk[data-theater] .players { grid-area: players; }
+.desk[data-theater] .agent-pane { grid-area: panel; height: auto; min-height: 0; }
+.desk[data-theater] .agent-pane[data-collapsed] { align-self: start; }
+@media (min-width: 901px) {
+  /* one row: the last word on what was sent (right-aligned, so it reads into the input), the name, the input */
+  .desk[data-theater] .talk {
+    grid-area: talk;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(280px, 540px);
+    align-items: center; column-gap: 12px;
+    padding: 6px 12px; border-bottom: 1px solid var(--rule);
+  }
+  .desk[data-theater] .talk-head { display: contents; }
+  .desk[data-theater] .talk-head .head-about { display: none; }
+  .desk[data-theater] .talk-label { grid-column: 2; grid-row: 1; font-size: 14px; color: var(--vellum-2); }
+  .desk[data-theater] .talk-row { grid-column: 3; grid-row: 1; }
+  .desk[data-theater] .talk-hint {
+    grid-column: 1; grid-row: 1; margin: 0; text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .desk[data-theater] .talk textarea { min-height: 32px; max-height: 66px; padding: 5px 10px; }
+  .desk[data-theater] .talk .btn { height: 32px; }
+}
+
+/* ---- the agent's actions on the picture: theater mode and full screen ------------------------------------- */
+/* Resting, the list lies straight on the game, its ink lifted by a shadow: the two newest entries at full
+   strength, each older one fainter, gone by the seventh. Hovered or focused it gathers onto glass, every entry
+   at full strength, its name shows, and it scrolls through the whole history. */
+.feed[data-overlay] {
+  position: absolute; top: 12px; right: 12px; z-index: 7;
+  width: clamp(250px, 30%, 380px); max-height: min(46%, 340px);
+  border: 1px solid transparent; border-radius: 8px;
+  user-select: text; -webkit-user-select: text;     /* the stage under it takes no selection */
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.feed[data-overlay]:has(.acts:empty) { display: none; }
+.feed[data-overlay] .feed-head { display: none; padding: 7px 12px 5px; font-size: 14px; }
+.feed[data-overlay] .feed-head .head-about { display: none; }
+.feed[data-overlay] .empty { display: none; }
+.feed[data-overlay] .acts { overflow: hidden; padding: 0 0 4px; scrollbar-gutter: stable; }
+.feed[data-overlay] .acts:focus-visible { outline: none; }
+.feed[data-overlay] .act {
+  grid-template-columns: 40px minmax(0, 1fr) auto; gap: 1px 8px;
+  padding: 4px 10px 4px 0; border-top: 0;
+  font-size: 14px; line-height: 1.35;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.95), 0 0 9px rgb(0 0 0 / 0.75);
+  transition: opacity 0.25s ease;
+}
+.feed[data-overlay] .when { font-size: 12.5px; color: var(--vellum-2); }
+.feed[data-overlay] .args { color: var(--vellum); }
+.feed[data-overlay] .res { font-size: 13px; }
+.feed[data-overlay] .said-text { font-size: 14px; }
+.feed[data-overlay] .src, .feed[data-overlay] .ms { display: none; }
+.feed[data-overlay] .act.said { box-shadow: inset 2px 0 0 var(--vellum-3); background: none; }
+.feed[data-overlay] .act.said.from-agent { box-shadow: inset 2px 0 0 var(--verdigris); }
+.feed[data-overlay] .act.said.button-msg { box-shadow: inset 2px 0 0 var(--honey); }
+.feed[data-overlay] .act.err, .feed[data-overlay] .act.warn { background: none; }
+.feed[data-overlay] .act:nth-child(3) { opacity: 0.6; }
+.feed[data-overlay] .act:nth-child(4) { opacity: 0.36; }
+.feed[data-overlay] .act:nth-child(5) { opacity: 0.2; }
+.feed[data-overlay] .act:nth-child(6) { opacity: 0.1; }
+.feed[data-overlay] .act:nth-child(n+7) { opacity: 0; }
+.feed[data-overlay]:is(:hover, :focus-within) {
+  max-height: calc(100% - 80px);
+  background: rgb(16 13 10 / 0.86); border-color: var(--glass-line);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(6px);
+}
+.feed[data-overlay]:is(:hover, :focus-within) .feed-head { display: flex; }
+.feed[data-overlay]:is(:hover, :focus-within) .acts { overflow-y: auto; }
+.feed[data-overlay]:is(:hover, :focus-within) .act { opacity: 1; text-shadow: none; border-top: 1px solid var(--rule-2); }
+.feed[data-overlay]:is(:hover, :focus-within) .act.err { background: linear-gradient(90deg, var(--madder-soft), transparent 70%); }
+.feed[data-overlay]:is(:hover, :focus-within) .act.warn:not(.err) { background: linear-gradient(90deg, var(--honey-soft), transparent 70%); }
+/* the corner it takes: the viewer's name goes, the frozen note moves to the bottom left, the agent's banner keeps
+   left of the list */
+.picture:has(.feed[data-overlay]) .pic-name { display: none; }
+.picture:has(.feed[data-overlay]) .frozen { top: auto; right: auto; bottom: 12px; left: 12px; }
+.picture:has(.feed[data-overlay]) .agent-banner {
+  left: 12px; translate: none; max-width: calc(100% - clamp(250px, 30%, 380px) - 48px);
+}

@@ -1,0 +1,103 @@
+/* ---- controls on the picture: theater and full screen in the corner, play and speed at the centre ---- */
+.corner { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; gap: 6px;
+  transition: opacity 0.2s ease; }
+.pic-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(220 229 232 / 0.28);
+  border-radius: 5px;
+  background: rgb(9 16 21 / 0.76);
+  color: #e6edef;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.pic-btn[hidden] { display: none; }
+.pic-btn:hover, .pic-btn:focus-visible { background: #1e5bb8; border-color: rgb(255 255 255 / 0.75); color: #fff; }
+.pic-btn:focus-visible { outline: 2px solid var(--halo); outline-offset: 2px; border-radius: 5px; }
+.pic-btn:active { transform: scale(0.95); }
+.pic-ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round; }
+.screen:not([data-fullscreen]) .fs-exit { display: none; }
+.screen[data-fullscreen] .fs-expand { display: none; }
+#theater[aria-pressed="true"] .th-wide, #theater:not([aria-pressed="true"]) .th-narrow { display: none; }
+
+/* The transport: slower, play / pause, faster, and the game speed as four rising notches (the speed
+   steps Very Slow to Fast), drawn like the tech pips under the picture. */
+.transport {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 6;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid rgb(220 229 232 / 0.22);
+  background: rgb(9 16 21 / 0.82);
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.45);
+  color: #e6edef;
+  transition: opacity 0.2s ease;
+}
+.transport[hidden] { display: none; }
+.tp-btn {
+  display: grid; place-items: center;
+  padding: 0; border: 0; border-radius: 50%;
+  color: inherit; background: transparent; cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+.tp-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tp-step { width: 34px; height: 34px; }
+.tp-step svg { width: 18px; height: 18px; }
+.tp-play { width: 44px; height: 44px; margin: 0 2px; background: #e6edef; color: #0e171d; }
+.tp-play svg { width: 20px; height: 20px; stroke-width: 2.8; }
+.tp-play .ico-play { fill: currentColor; stroke-width: 1.4; }
+.tp-play[data-state="running"] .ico-play, .tp-play[data-state="paused"] .ico-pause { display: none; }
+.transport[data-paused="1"] .tp-play { background: #f0c060; }
+.tp-step:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
+.tp-play:hover:not(:disabled) { background: #fff; }
+.transport[data-paused="1"] .tp-play:hover:not(:disabled) { background: #f6d58c; }
+.tp-btn:active:not(:disabled) { transform: scale(0.94); }
+.tp-btn:focus-visible { outline: 2px solid var(--halo); outline-offset: 2px; border-radius: 50%; }
+.tp-btn:disabled { cursor: default; }
+.tp-step:disabled { opacity: 0.32; }
+.tp-play:disabled { background: rgb(230 237 239 / 0.3); color: rgb(14 23 29 / 0.7); }
+.tp-gauge {
+  display: grid; gap: 4px; align-content: center;
+  margin-left: 8px; padding-left: 12px; min-width: 96px;
+  border-left: 1px solid rgb(220 229 232 / 0.22);
+}
+.tp-notches { display: flex; align-items: flex-end; gap: 3px; height: 12px; }
+.tp-notches i { width: 13px; border-radius: 1.5px; box-shadow: inset 0 0 0 1px rgb(220 229 232 / 0.42); }
+.tp-notches i:nth-child(1) { height: 5px; }
+.tp-notches i:nth-child(2) { height: 7.5px; }
+.tp-notches i:nth-child(3) { height: 10px; }
+.tp-notches i:nth-child(4) { height: 12px; }
+.tp-notches i.on { background: #7fb0ff; box-shadow: none; }
+.transport[data-paused="1"] .tp-notches i.on { background: #f0c060; }
+.tp-name { font: 600 13px/1.15 var(--ui); white-space: nowrap; }
+.transport[data-lock="mp"] .tp-name, .transport[data-lock="menu"] .tp-name { color: #9fb0b7; font-weight: 500; }
+.screen:fullscreen,
+.screen:-webkit-full-screen,
+body[data-fs-fallback="1"] .screen {
+  width: 100vw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  background: #050a0d;
+}
+body[data-fs-fallback="1"] { overflow: hidden; }
+body[data-fs-fallback="1"] .screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+/* resting: the controls step back so the picture shows; any movement over the picture brings them back */
+.screen[data-idle] .transport:not(:hover):not(:focus-within) { opacity: 0.42; }
+.screen[data-idle] .corner:not(:hover):not(:focus-within) { opacity: 0.34; }
+.screen[data-fullscreen] .pic-btn { width: 32px; height: 32px; }
+.screen[data-fullscreen][data-idle] .transport:not(:hover):not(:focus-within) { opacity: 0.2; }

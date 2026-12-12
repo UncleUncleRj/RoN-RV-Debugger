@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -310,6 +311,25 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/javascript'))
                     self.assertTrue(r.read())
 
+    def test_view_css_parts(self):
+        # view.css only @imports its parts, in VIEW_CSS's order; standalone serves each part as CSS, and app mode
+        # answers each with the old page's 404
+        hub = (viewer.PAGE_DIR / 'view.css').read_text(encoding='utf-8')
+        self.assertEqual(tuple(re.findall(r'@import url\("([^"]+)"\);', hub)), viewer.VIEW_CSS)
+        for name in viewer.VIEW_CSS:
+            path = '/' + name
+            with self.subTest(path=path):
+                req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path))
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/css'))
+                    self.assertTrue(r.read())
+                with mock.patch.object(appmode, 'APP', True):
+                    with self.assertRaises(urllib.error.HTTPError) as cm:
+                        urllib.request.urlopen(req, timeout=5).close()
+                    with cm.exception as e:
+                        self.assertEqual((e.code, e.headers.get_content_type()), (404, 'application/json'))
+                        self.assertEqual(json.loads(e.read()), {'error': 'the RoN-RV-Debugger window serves the page'})
+
     def test_core_modules_and_their_refusals(self):
         # the standalone page imports the viewer core as /viewer-core/<name>.js: plain names of files in CORE_DIR
         with tempfile.TemporaryDirectory() as tmp:
@@ -468,7 +488,7 @@ class ServerTest(unittest.TestCase):
 class PageVersionTest(unittest.TestCase):
     def test_page_version_app_mode_lists_the_old_three(self):
         # app mode (the engine in the payload): only index.html, view.js and view.css, so nothing outside the
-        # engine's folder is read; standalone: also the page's 12 modules and every core module
+        # engine's folder is read; standalone: also the page's 12 modules, every core module and view.css's parts
         with tempfile.TemporaryDirectory() as tmp:
             core = Path(tmp).resolve()
             for name in ('a.js', 'b.js'):
@@ -478,7 +498,7 @@ class PageVersionTest(unittest.TestCase):
                     self.assertEqual(len(viewer.page_version().split('/')), 3)
                 with mock.patch.object(appmode, 'APP', False):
                     before = viewer.page_version()
-                    self.assertEqual(len(before.split('/')), 3 + 12 + 2)
+                    self.assertEqual(len(before.split('/')), 3 + 12 + 2 + len(viewer.VIEW_CSS))
                     (core / 'b.js').write_text('export const b = 1;\n', encoding='utf-8')
                     self.assertNotEqual(viewer.page_version(), before)     # a core change reloads the tab
 

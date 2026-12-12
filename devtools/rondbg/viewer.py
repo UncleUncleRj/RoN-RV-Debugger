@@ -32,11 +32,16 @@ import appmode  # app mode
 
 DEFAULT_PORT = 5185
 PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
+# view.css @imports these parts, in this order; each is served like the rest of the page
+VIEW_CSS = ('css/base.css', 'css/status-bar.css', 'css/layout.css', 'css/picture-controls.css',
+            'css/overlay.css', 'css/feeds.css', 'css/talk.css', 'css/players.css', 'css/narrow.css',
+            'css/windows.css', 'css/reduced-motion.css')
 # app mode: the RoN-RV-Debugger window serves the page; the standalone page's addresses answer 404 with this
 # error. Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ (STATIC, page_file).
 OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo',
             '/markup.js', '/layout.js', '/status.js', '/events.js', '/players.js', '/controls.js', '/windows.js',
-            '/messages.js', '/demo.js', '/storage.js', '/demo-fakes.js', '/demo-open.js')
+            '/messages.js', '/demo.js', '/storage.js', '/demo-fakes.js', '/demo-open.js',
+            *('/' + name for name in VIEW_CSS))
 OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
           '/view.js': ('view.js', 'text/javascript; charset=utf-8'), '/view.css': ('view.css', 'text/css; charset=utf-8'),
@@ -53,7 +58,8 @@ STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('inde
           '/demo.js': ('demo.js', 'text/javascript; charset=utf-8'),
           '/storage.js': ('storage.js', 'text/javascript; charset=utf-8'),
           '/demo-fakes.js': ('demo-fakes.js', 'text/javascript; charset=utf-8'),
-          '/demo-open.js': ('demo-open.js', 'text/javascript; charset=utf-8')}
+          '/demo-open.js': ('demo-open.js', 'text/javascript; charset=utf-8'),
+          **{'/' + name: (name, 'text/css; charset=utf-8') for name in VIEW_CSS}}
 # The viewer core both viewer pages load (ES modules): <repo>/ui/js/viewer-core, which the standalone page imports
 # as /viewer-core/<name>.js. Only a path: nothing here reads it in app mode, where the engine sits in the payload and
 # this path points above it.
@@ -101,6 +107,7 @@ def page_version():
         files += [PAGE_DIR / name for name in sorted({name for name, _ in STATIC.values()
                                                       if name.endswith('.js') and name != 'view.js'})]
         files += sorted(CORE_DIR.glob('*.js'))
+        files += [PAGE_DIR / name for name in VIEW_CSS]
     parts = []
     for path in files:
         try:

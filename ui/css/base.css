@@ -1,0 +1,58 @@
+/* ---- base ------------------------------------------------------------------------------------------ */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--walnut);
+  color: var(--vellum);
+  font: 15px/1.45 var(--ui);
+  font-variant-numeric: lining-nums tabular-nums;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  scrollbar-color: var(--rule-hi) transparent;
+}
+:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; border-radius: 3px; }
+::selection { background: var(--verdigris-soft); }
+.noscript { padding: 24px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+code, .path { font-family: var(--mono); }
+.path {
+  font-size: 12.5px; line-height: 1.5; color: var(--vellum);
+  background: var(--well); padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere;
+}
+
+/* ---- buttons ----------------------------------------------------------------------------------------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 32px; padding: 0 13px;
+  font: 500 14.5px/1 var(--ui);
+  color: var(--vellum);
+  background: var(--leather);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { background: var(--leather-2); border-color: var(--rule-hi); }
+.btn:disabled { color: var(--vellum-4); background: transparent; border-color: var(--rule-2); cursor: default; }
+.btn[aria-busy="true"] { cursor: progress; }
+.btn-quiet { background: transparent; }
+.btn-go { background: var(--verdigris); border-color: var(--verdigris); color: var(--on-accent); font-weight: 700; }
+.btn-go:hover:not(:disabled) { background: var(--verdigris-hi); border-color: var(--verdigris-hi); }
+.btn-go:disabled { background: transparent; }
+.btn-danger { background: transparent; color: var(--madder); border-color: rgb(226 117 113 / 0.55); }
+.btn-danger:hover:not(:disabled) { background: var(--madder-soft); border-color: var(--madder); }
+.btn-danger[data-armed] { background: var(--madder); color: #24100f; border-color: var(--madder); font-weight: 700; }
+.btn-quiet[data-armed] { background: var(--vellum); color: var(--walnut); border-color: var(--vellum); font-weight: 700; }
+.btn-severe::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--madder); }
+.btn-severe:hover:not(:disabled) { border-color: rgb(226 117 113 / 0.6); }
+.btn-small { height: 27px; padding: 0 10px; font-size: 13.5px; }
+.btn-link { background: transparent; border-color: transparent; color: var(--vellum-2); padding: 0 6px; }
+.btn-link:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--vellum);
+  text-decoration: underline; }
+.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round; }
+.ico .knob { fill: var(--leather); }
+.btn-quiet .ico .knob { fill: var(--walnut); }

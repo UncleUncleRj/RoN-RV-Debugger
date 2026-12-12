@@ -1,0 +1,312 @@
+/* ---- the header: the clock, the match, the play mode, the tools; the status line under them ------------ */
+.bar {
+  flex: none; position: relative; z-index: 25;      /* its menus and the plugin list hang over the picture */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 20px;
+  padding: 8px 14px 8px 18px;
+  background: var(--walnut);
+  border-bottom: 1px solid var(--rule);
+}
+.clock { display: grid; line-height: 1; min-width: 92px; }
+.clock-time {
+  font: 500 33px/0.95 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0.01em;
+}
+.clock-frame { margin-top: 5px; font-size: 12.5px; color: var(--vellum-3); }
+.bar-rows { display: grid; gap: 7px; min-width: 0; }
+.bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; }
+.match { display: flex; align-items: center; gap: 8px; }
+.tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.bar-status { gap: 4px 14px; min-height: 24px; }
+.shotmsg { grid-column: 1 / -1; margin-top: 7px; font-size: 14px; color: var(--vellum-2); overflow-wrap: anywhere; }
+.shotmsg:empty { display: none; }
+.shotmsg[data-kind="ok"] { color: var(--verdigris); }
+.shotmsg[data-kind="err"] { color: var(--madder); font-weight: 500; }
+.shotmsg code { font-size: 12.5px; color: var(--vellum); background: var(--well); padding: 1px 5px; border-radius: 3px; }
+@media (max-width: 1380px) {
+  .tools .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tools .btn-icon, .tools .btn-sound { padding: 0 9px; }
+}
+
+/* Start new game: the header's main action, in the accent; its menu hangs below it */
+.newgame { position: relative; display: inline-flex; flex: none; }
+.btn-new { background: transparent; color: var(--verdigris); border-color: rgb(111 179 165 / 0.6); }
+.btn-new:hover:not(:disabled) { background: var(--verdigris-soft); border-color: var(--verdigris); }
+#newBtn { padding-right: 9px; }
+#newBtn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.15s ease; }
+#newBtn[aria-expanded="true"] { background: var(--verdigris-soft); border-color: var(--verdigris); }
+#newBtn[aria-expanded="true"] svg { rotate: 180deg; }
+.newgame-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+  width: 320px; padding: 5px;
+  background: var(--leather); border: 1px solid var(--rule-hi); border-radius: 7px;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
+  transition: opacity 0.14s ease, translate 0.14s ease;
+}
+@starting-style { .newgame-menu { opacity: 0; translate: 0 -4px; } }
+.ng-item {
+  display: grid; gap: 2px; width: 100%; padding: 8px 10px 9px; text-align: left;
+  font: inherit; color: var(--vellum); background: transparent;
+  border: 0; border-left: 3px solid transparent; border-radius: 4px; cursor: pointer;
+}
+.ng-item + .ng-item { margin-top: 2px; }
+.ng-item:hover, .ng-item:focus-visible { background: var(--verdigris-soft); border-left-color: var(--verdigris); outline: none; }
+.ng-title { font: 700 15px/1.3 var(--ui); }
+.ng-sub { font-size: 13.5px; line-height: 1.35; color: var(--vellum-2); }
+/* Who plays heads the menu: every start under it follows it, and each start's sub line says what that means */
+.ng-who {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0 0 5px; padding: 4px 6px 9px 13px; border-bottom: 1px solid var(--rule);
+}
+.ng-who-l { font: 500 14px/1 var(--ui); color: var(--vellum-2); }
+.newgame-menu[data-who="agent"] .ng-sub[data-for="you"],
+.newgame-menu[data-who="you"] .ng-sub[data-for="agent"] { display: none; }
+.newgame-menu[data-who="you"] .ng-item:hover, .newgame-menu[data-who="you"] .ng-item:focus-visible {
+  background: var(--leather-2); border-left-color: var(--vellum); }
+
+/* Play: Wire | Hybrid | LMH, the app's segmented control (as Who plays), a little lower to sit in the toolbar's
+   line. Three ways to act, none better than the others, so the chosen one only takes the raised fill */
+.playmode { display: inline-flex; align-items: center; gap: 6px; height: 28px; }
+.pm-name { font: 400 13px/1 var(--ui); color: var(--vellum-3); }
+.seg-play .seg-btn { padding: 0 11px; line-height: 22px; }
+.seg-play .seg-btn[aria-pressed="true"] { font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.playmode button:disabled { cursor: default; opacity: 0.5; }
+/* Play locked on LMH at the menus of a Main Menu start: a padlock in front, the switch stays where it is */
+.pm-lock { display: none; width: 14px; height: 14px; flex: none; fill: none; stroke: var(--vellum-3);
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.playmode[data-locked] .pm-lock { display: block; }
+/* Matrix Vision: its name, then an on/off switch, set apart from Play by a rule. On is the app's on (the
+   accent, knob right, as the Revived switch); online, on gives the agent what the other players cannot see, so
+   it turns honey there and takes a second click (armed: a honey ring) */
+.sightmode { gap: 8px; padding-left: 14px; border-left: 1px solid var(--rule); }
+.pm-label {
+  font: 500 14px/1 var(--ui); color: var(--vellum-2); background: none; border: 0;
+  padding: 5px 0; border-radius: 4px; cursor: pointer; white-space: nowrap;
+}
+.pm-label:hover { color: var(--vellum); }
+.pm-switch {
+  position: relative; flex: none; width: 34px; height: 18px; padding: 0; border: 0; border-radius: 9px;
+  background: var(--rule-hi); cursor: pointer;
+}
+.pm-knob {
+  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--vellum); transition: transform 0.15s ease;
+}
+.sightmode[data-sight="engine"] .pm-switch { background: var(--verdigris); }
+.sightmode[data-sight="engine"] .pm-knob { transform: translateX(16px); background: var(--on-accent); }
+.sightmode[data-warn] .pm-switch { background: var(--honey); }
+.sightmode[data-warn] .pm-label { color: var(--honey); }
+.sightmode[data-armed] .pm-switch { outline: 2px solid var(--honey); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .pm-knob { transition: none; } }
+/* with the tool labels gone, Play's lead word goes too and the gaps close a little, so the controls keep one
+   line down to ~1100 px with a game running */
+@media (max-width: 1380px) {
+  .bar-controls { column-gap: 14px; }
+  .sightmode { padding-left: 11px; }
+  .playmode .pm-name { display: none; }
+}
+
+
+/* the sound button: Mute / Unmute / Enable sound, with a three-bar meter while it plays */
+.btn-sound { background: transparent; padding: 0 11px; }
+.btn-sound[data-audio="muted"] { color: var(--vellum-2); }
+.btn-sound[data-audio="live"] { color: var(--verdigris); border-color: rgb(111 179 165 / 0.6); }
+.btn-sound[data-audio="live"]:hover:not(:disabled) { background: var(--verdigris-soft); border-color: var(--verdigris); }
+.btn-sound[data-audio="blocked"] { color: var(--honey); border-color: var(--honey); background: var(--honey-soft); }
+.snd-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65;
+  stroke-linecap: round; stroke-linejoin: round; }
+.snd-ico .snd-cone { fill: currentColor; stroke-width: 1.2; }
+.btn-sound[data-audio="muted"] .snd-wave { display: none; }
+.btn-sound:not([data-audio="muted"]) .snd-slash { display: none; }
+.btn-sound[data-audio="blocked"] .snd-wave { opacity: 0.45; }
+.snd-meter { display: none; align-items: flex-end; gap: 1.5px; height: 12px; width: 10px; flex: none; }
+.btn-sound[data-audio="live"] .snd-meter { display: inline-flex; }
+.snd-meter i {
+  width: 2px; height: calc(25% + var(--lvl, 0) * 75%); min-height: 3px; border-radius: 1px;
+  background: currentColor; opacity: 0.85; transition: height 0.08s linear;
+}
+
+/* the status line: what the game is doing, the exe, the technical facts, the link to the engine */
+.state, .exe {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 10px; border-radius: 12px;
+  font-size: 14px; font-weight: 500; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.state[data-kind="idle"] { color: var(--vellum-2); border-color: var(--rule); }
+.state[data-kind="menu"] { color: var(--vellum); background: var(--leather-2); }
+.state[data-kind="playing"] { color: var(--verdigris); background: var(--verdigris-soft); }
+.state[data-kind="playing"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.state[data-kind="paused"] { color: var(--honey); background: var(--honey-soft); border-color: rgb(227 179 90 / 0.6); }
+.state[data-kind="paused"]::before {
+  content: ""; width: 8px; height: 9px; border-left: 3px solid currentColor; border-right: 3px solid currentColor;
+}
+.state[data-kind="down"] { color: var(--madder); border-color: rgb(226 117 113 / 0.6); }
+.exe { font-weight: 400; color: var(--vellum-2); border-color: var(--rule); padding-right: 3px; }
+.exe[data-kind="unknown"] { padding-right: 10px; }
+.exe-mem { height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px;
+  font-size: 12.5px; font-weight: 700; }
+.exe[data-kind="big"] .exe-mem { background: var(--verdigris-soft); color: var(--verdigris); }
+.exe[data-kind="small"] { border-color: rgb(227 179 90 / 0.6); }
+.exe[data-kind="small"] .exe-mem { background: var(--honey-soft); color: var(--honey); }
+/* what kind of game: where it is played (a chip) and which match, with a battle's style, rules and map */
+.kind {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 34ch;
+  height: 24px; padding: 0 10px 0 3px; border-radius: 12px; border: 1px solid var(--rule);
+  font-size: 14px; white-space: nowrap;
+}
+.kind[hidden] { display: none; }
+.kind-where { flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 9px;
+  font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.kind-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--vellum-2); }
+.kind-what:empty { display: none; }
+.kind[data-where="online"], .kind[data-where="lan"] { border-color: rgb(111 179 165 / 0.6); }
+.kind[data-where="online"] .kind-where, .kind[data-where="lan"] .kind-where { color: var(--on-accent); background: var(--verdigris); }
+/* which game: Vanilla, RoN: Revived, or a Modded Game whose plugins a click lists */
+.mods { position: relative; display: inline-flex; }
+.mod {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 500 14px/1 var(--ui); color: var(--vellum-2); background: transparent; white-space: nowrap;
+}
+.mod[hidden] { display: none; }
+.mod-chev { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round;
+  stroke-linejoin: round; transition: rotate 0.15s ease; }
+.mod[data-kind="vanilla"] { cursor: default; }
+.mod[data-kind="vanilla"] .mod-chev { display: none; }
+.mod[data-kind="revived"] { color: var(--verdigris); border-color: rgb(111 179 165 / 0.6); cursor: pointer; }
+.mod[data-kind="modded"] { color: var(--vellum); border-color: var(--rule-hi); background: var(--leather-2); cursor: pointer; font-weight: 700; }
+.mod:not([data-kind="vanilla"]):hover { border-color: var(--verdigris); }
+.mod:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+.mod[aria-expanded="true"] .mod-chev { rotate: 180deg; }
+/* RoN: Revived at the next start (the person's alone): the switch is the plugins pill's tail, behind a divider in
+   the pill's own line, so what the game runs and what the next start loads read as one object. With no game (no
+   pill) the tail stands alone with the pill's own words, the installed version included ("RoN: Revived 2026.12.08"),
+   so the object reads the same with and without a game. Joined to the pill the name steps back (the pill names the
+   game; the tooltip and the switch's label name the setting), which keeps the status row's width as it was, and
+   returns as the short "Revived" in honey, with a honey ring on the switch, while the next start differs from the
+   running game (the tooltip says so in words). The knob right and verdigris mean on. */
+.rvseg {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 24px; padding: 0 4px 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 500 14px/1 var(--ui); color: var(--vellum-3); white-space: nowrap;
+}
+.rvseg[hidden] { display: none; }
+.rv-name { cursor: pointer; }
+.rvseg .pm-switch { width: 30px; height: 16px; border-radius: 8px; }
+.rvseg .pm-knob { width: 12px; height: 12px; }
+.rvseg .pm-switch:focus-visible { border-radius: 8px; outline-offset: 2px; }
+.rvseg .pm-switch:disabled { cursor: default; opacity: 0.5; }
+.rvseg:has(.pm-switch:disabled) .rv-name { cursor: default; opacity: 0.6; }
+.rvseg[data-on="1"] .rv-name { color: var(--verdigris); }
+.rvseg[data-on="1"] .pm-switch { background: var(--verdigris); }
+.rvseg[data-on="1"] .pm-knob { transform: translateX(14px); background: var(--on-accent); }
+.rvseg[data-pending] { border-color: rgb(227 179 90 / 0.6); background: var(--honey-soft); }
+.rvseg[data-pending] .rv-name { color: var(--honey); }
+.rvseg[data-pending] .pm-switch { box-shadow: 0 0 0 2px var(--honey); }
+/* joined: the pill's right end and the tail's left end go square, and the tail's border is the divider */
+.mods:has(> .rvseg:not([hidden])) > .mod { border-radius: 12px 0 0 12px; }
+.mods:has(> .mod:not([hidden])) > .rvseg { margin-left: -1px; padding-left: 8px; border-radius: 0 12px 12px 0; }
+.mods > .mod:hover, .mods > .mod:focus-visible { position: relative; z-index: 1; }
+.mods:has(> .mod[data-kind="revived"]:not([hidden])) > .rvseg:not([data-pending]) { border-color: rgb(111 179 165 / 0.6); }
+.mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) .rv-name { display: none; }
+.mods:has(> .mod:not([hidden])) > .rvseg :is(.rv-full, .rv-ver) { display: none; }
+.mods:has(> .mod:not([hidden])) > .rvseg:not([data-pending]) { padding-left: 6px; }
+/* the tail's width comes out of the kind of game's pill, whose text is cut with an ellipsis anyway (its tooltip has
+   it whole), so the facts beside the row keep their lines */
+.bar-status:has(.rvseg:not([hidden])) .kind { max-width: 29ch; }
+.mod-count { height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px;
+  font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--rule); }
+.modpop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+  width: 360px; max-width: calc(100vw - 24px); padding: 12px 14px 10px;
+  background: var(--leather); border: 1px solid var(--rule-hi); border-radius: 7px;
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
+  transition: opacity 0.14s ease, translate 0.14s ease;
+}
+@starting-style { .modpop { opacity: 0; translate: 0 -4px; } }
+.modpop-title { margin: 0; font: 700 15px/1.3 var(--ui); color: var(--vellum); }
+.modpop-sub { margin: 2px 0 8px; font-size: 13.5px; color: var(--vellum-3); }
+.modpop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow-y: auto; }
+.modpop-list li { padding: 7px 0 7px 10px; border-left: 3px solid var(--rule-hi); }
+.modpop-list li + li { border-top: 1px solid var(--rule-2); }
+.mp-head { display: flex; align-items: baseline; gap: 8px; }
+.mp-name { font-weight: 700; color: var(--vellum); overflow-wrap: anywhere; }
+.mp-ver { font-size: 13px; color: var(--verdigris); white-space: nowrap; }
+.mp-by, .mp-file { margin: 1px 0 0; font-size: 13px; color: var(--vellum-3); overflow-wrap: anywhere; }
+.mp-desc { margin: 3px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--vellum-2); }
+/* the debug session: one pill like the plugins' (the counts; the mode chip only in multiplayer, as the kind of
+   game already says Single player), opening a card with the
+   last severe problem and the session's folders. A severe problem not yet looked at fills its count in madder: the
+   window's only sign that an incident was saved (no toast). Multiplayer debug inverts the chip and shows the Play
+   switch's lock: the debugger only reads the game there. */
+.dbg { position: relative; display: inline-flex; }
+.dbg[hidden] { display: none; }
+.dbg-sum {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 24px; padding: 0 9px 0 10px; border-radius: 12px; border: 1px solid var(--rule);
+  font: 400 14px/1 var(--ui); color: var(--vellum-3); background: transparent; white-space: nowrap; cursor: pointer;
+}
+.dbg-sum:hover { border-color: var(--verdigris); }
+.dbg-sum:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+.dbg-sum[aria-expanded="true"] .mod-chev { rotate: 180deg; }
+.dbg-mode { flex: none; height: 18px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px;
+  border-radius: 9px; font-size: 12.5px; font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.dbg[data-mode="single"] .dbg-mode { display: none; }   /* the kind of game says Single player */
+.dbg[data-mode="multiplayer"] .dbg-sum { padding-left: 3px; }
+.dbg-lock { display: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.dbg[data-mode="multiplayer"] .dbg-sum { border-color: var(--rule-hi); }
+.dbg[data-mode="multiplayer"] .dbg-mode { color: var(--walnut); background: var(--vellum-2); }
+.dbg[data-mode="multiplayer"] .dbg-lock { display: block; }
+.dbg-n { font-variant-numeric: lining-nums tabular-nums; }
+.dbg-n b { font-weight: 700; color: var(--vellum-2); }
+.dbg-n-severe[data-some], .dbg-n-severe[data-some] b { color: var(--madder); }
+.dbg-n-severe[data-new] { height: 18px; display: inline-flex; align-items: center; gap: 3px; padding: 0 7px;
+  margin: 0 -3px; border-radius: 9px; background: var(--madder); }
+.dbg-n-severe[data-new], .dbg-n-severe[data-new] b { color: #24100f; }
+.dbgpop { width: 380px; left: auto; right: 0; }   /* the pill sits at the row's right: open leftwards */
+.dbgpop[data-side="right"] { left: 0; right: auto; }   /* wrapped to the row's start: open rightwards */
+/* the problem lines behind the count, newest last: game time, then what kind and its text; a honey rule for a
+   problem, madder for a severe one, as the severe count and the last severe problem below wear */
+.dbg-recent { margin: 0 0 10px; }
+.dbg-recent[hidden] { display: none; }
+.dbg-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.dbg-list li {
+  display: grid; grid-template-columns: 3.2em minmax(0, 1fr); column-gap: 8px; align-items: baseline;
+  padding: 5px 0 5px 10px; border-left: 3px solid rgb(227 179 90 / 0.55);
+}
+.dbg-list li + li { border-top: 1px solid var(--rule-2); }
+.dbg-list li[data-kind="severe"] { border-left-color: var(--madder); }
+.dbg-at { font-size: 13px; color: var(--vellum-3); font-variant-numeric: lining-nums tabular-nums; }
+.dbg-line { font-size: 13.5px; line-height: 1.4; color: var(--vellum-2); overflow-wrap: anywhere; }
+.dbg-kind { font-weight: 700; color: var(--vellum); }
+.dbg-list li[data-kind="severe"] .dbg-kind { color: var(--madder); }
+.dbg-rep { margin-left: 4px; font-size: 12.5px; font-weight: 700; color: var(--vellum-3); white-space: nowrap; }
+.dbg-more { margin: 6px 0 0; font-size: 13px; color: var(--vellum-3); }
+.dbg-more[hidden] { display: none; }
+.dbg-last { margin: 0 0 10px; padding: 8px 0 8px 10px; border-left: 3px solid var(--madder); }
+.dbg-last[hidden] { display: none; }
+.dbg-last-l { margin: 0; font-size: 13px; color: var(--vellum-3); }
+.dbg-last-text { margin: 2px 0 8px; font-size: 14px; line-height: 1.4; color: var(--vellum); overflow-wrap: anywhere; }
+.dbgpop-none { margin: 0 0 10px; font-size: 13.5px; color: var(--vellum-3); }
+.dbgpop-none[hidden] { display: none; }
+.dbgpop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding-top: 10px; border-top: 1px solid var(--rule-2); }
+.dbgpop-acts .btn[hidden] { display: none; }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; flex: 1 1 320px; min-width: 0; }
+.fact { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; }
+.fact dt { font-size: 13px; color: var(--vellum-3); white-space: nowrap; }
+.fact dd { margin: 0; font-size: 13.5px; color: var(--vellum-2); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 30ch; }
+.fact[data-kind="warn"] dd { color: var(--honey); font-weight: 700; }
+.fact[data-kind="err"] dd { color: var(--madder); font-weight: 700; }
+.link { margin-left: auto; font-size: 13.5px; color: var(--vellum-3); display: inline-flex; align-items: center;
+  gap: 6px; white-space: nowrap; }
+.link::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--vellum-4); }
+.link[data-kind="live"]::before { background: var(--verdigris); box-shadow: 0 0 0 3px var(--verdigris-soft); }
+.link[data-kind="down"] { color: var(--madder); font-weight: 700; }
+.link[data-kind="down"]::before { background: var(--madder); }

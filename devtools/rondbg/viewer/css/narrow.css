@@ -1,0 +1,43 @@
+/* ---- narrow screens: feeds under the picture ---------------------------------------------- */
+@media (max-width: 900px) {
+  body { display: block; height: auto; }
+  .layout, .layout[data-theater] { display: block; overflow: visible; }
+  .screen, .layout[data-theater] .screen { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  #theater { display: none; }
+  .roster { overflow: visible; }
+  .roster-head { position: static; padding-left: 12px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); overflow: visible; padding: 0 12px 12px; }
+  .tile[data-empty] .tile-body { display: none; }
+  .feeds, .layout[data-theater] .feeds { display: flex; height: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .layout[data-theater] .feed-log { border-left: 0; border-top: 1px solid var(--line); }
+  .acts { max-height: 55vh; }
+  .logs { max-height: 50vh; }
+  .feed-log[open], .feed-actions { flex: none; }
+  .clock-time { font-size: 24px; }
+  .tools { margin-left: 0; }
+  .transport { bottom: 8px; padding: 3px 10px 3px 4px; }
+  .tp-step { width: 30px; height: 30px; }
+  .tp-play { width: 36px; height: 36px; }
+  .tp-gauge { min-width: 0; margin-left: 4px; padding-left: 8px; }
+  .caption { bottom: 58px; }
+}
+@media (max-width: 520px) {
+  .bar { padding: 10px 12px; gap: 8px 14px; }
+  .facts { flex-basis: 100%; gap: 4px 14px; }
+  .fact dd { max-width: 40vw; }
+  .tools { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .tool-sep { display: none; }
+  .newgame-menu { left: 0; right: auto; width: min(310px, calc(100vw - 24px)); }
+  .talk { padding-left: 12px; padding-right: 12px; }
+  .feed-head { padding-left: 12px; padding-right: 12px; }
+  .act, .log, .popup { padding-right: 12px; }
+  .pointer-tag { display: none; }
+  .caption { font-size: 14px; bottom: 50px; }
+  .corner { right: 6px; bottom: 6px; }
+  .transport { bottom: 6px; translate: -62% 0; }
+  .tp-step { width: 26px; height: 26px; }
+  .tp-play { width: 30px; height: 30px; }
+  .tp-play svg { width: 16px; height: 16px; }
+  .tp-name { font-size: 11.5px; }
+  .tp-notches i { width: 9px; }
+}

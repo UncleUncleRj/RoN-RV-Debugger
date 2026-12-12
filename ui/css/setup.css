@@ -1,0 +1,57 @@
+/* ---- setup: the first run, and again from Settings ------------------------------------------------------ */
+/* the panel stands on the right, Claude Code alone, where Anthropic's installer runs in step 3 */
+body[data-screen="setup"] .bar, body[data-screen="setup"] .engine-banner, body[data-screen="setup"] .game,
+body[data-screen="setup"] .side, body[data-screen="setup"] .splitter { display: none; }
+body[data-screen="setup"] .desk { grid-template-columns: minmax(0, 1fr) 0 clamp(420px, 40vw, 640px); }
+body[data-screen="setup"] .agent-pane {
+  grid-column: 3; grid-row: 1 / 3; height: auto; border-top: 0; border-left: 1px solid var(--rule);
+}
+body[data-screen="setup"] .sash, body[data-screen="setup"] #tabOutput, body[data-screen="setup"] #paneMax,
+body[data-screen="setup"] .pane-toggle, body[data-screen="setup"] .pane-about { display: none; }
+.setup { grid-column: 1; grid-row: 1 / 3; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.setup-inner { max-width: 800px; padding: 34px 40px 48px 44px; }
+.setup-intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 16px; }
+.setup-title { grid-column: 1; margin: 0; font: 500 32px/1.15 var(--display); letter-spacing: -0.005em; }
+.setup-lede { grid-column: 1; margin: 8px 0 0; max-width: 62ch; font-size: 16px; color: var(--vellum-2); }
+#setupCancel { grid-column: 2; grid-row: 1; }
+.steps { list-style: none; margin: 28px 0 0; padding: 0; }
+.step { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 18px; padding-bottom: 24px; }
+.step::before { content: ""; position: absolute; left: 16.5px; top: 38px; bottom: 4px; width: 1px; background: var(--rule); }
+.step:last-child::before { display: none; }
+.step-mark {
+  width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center;
+  font: 500 17px/1 var(--display);
+  color: var(--vellum-3); background: var(--walnut);
+  border: 1px solid var(--rule-hi);
+}
+.step[data-state="todo"] .step-mark { color: var(--verdigris); border-color: var(--verdigris); }
+.step[data-state="running"] .step-mark { color: var(--honey); border: 2px dashed var(--honey); animation: step-turn 3s linear infinite; }
+.step[data-state="problem"] .step-mark { color: var(--madder); border-color: var(--madder); }
+.step[data-state="done"] .step-mark { font-size: 0; color: var(--on-accent); background: var(--verdigris); border-color: var(--verdigris); }
+.step[data-state="done"] .step-mark::after {
+  content: ""; width: 7px; height: 13px; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+@keyframes step-turn { to { rotate: 360deg; } }
+.step-title { margin: 5px 0 6px; font: 500 21px/1.25 var(--display); }
+.step[data-state="waiting"] .step-title { color: var(--vellum-2); }
+.step-body > p { margin: 0 0 8px; max-width: 66ch; }
+.step-note { color: var(--vellum-2); font-size: 14.5px; }
+.step-facts { display: grid; grid-template-columns: 10em minmax(0, 1fr); gap: 4px 14px; margin: 10px 0 12px; }
+.step-facts dt { color: var(--vellum-3); }
+.step-facts dd { margin: 0; min-width: 0; }
+.mark-ok { color: var(--verdigris); font-weight: 700; }
+.mark-bad { color: var(--madder); font-weight: 700; }
+.mark-info { color: var(--vellum-2); }
+.problems { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 4px; }
+.problem { position: relative; padding-left: 16px; color: var(--madder); }
+.problem::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 1px; background: currentColor; }
+.step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 2px; }
+.step-msg { margin: 6px 0 0; font-size: 14px; color: var(--vellum-2); }
+.step-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
+.folder-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.folder-row input { flex: 1 1 320px; min-width: 0; }
+.progress { display: inline-flex; align-items: center; gap: 8px; color: var(--honey); font-weight: 500; }
+.progress::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor;
+  border-right-color: transparent; animation: step-turn 0.9s linear infinite; }
