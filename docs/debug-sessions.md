@@ -377,7 +377,7 @@ Run 2026-12-10-004 ended in a crash after the match was over: Musical Chairs too
 
 ## As built (2026-12-08)
 
-Where the build differs from the design above, or adds to it. Live checks: `docs/open-items.md`.
+Where the build differs from the design above, or adds to it. Live checks: the repo's GitHub Issues (label `needs-live-test`).
 
 - **The dump writer is the engine's own 64-bit Python** (`devtools/rondbg/dumpwriter.py`, dbghelp's
   `MiniDumpWriteDump`, type `0x1160`). The 64-bit dbghelp misreads the game's 32-bit `EXCEPTION_POINTERS`
