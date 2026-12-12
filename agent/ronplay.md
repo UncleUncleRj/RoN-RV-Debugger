@@ -191,3 +191,4 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - pop cap is the setup's (50 here, `state` says AT THE CAP): free slots by disbanding Citizens only where food/timber are in surplus, spend them on Scholars (knowledge is the age bottleneck)
 - Merchants can claim rare resources OUTSIDE the city radius too (user): send them to every rare resource, Salt and Relics included
 - Market is cheap: `order use <Market> "buy food"` costs ~50 wealth per 100 food after selling timber/metal; use it when food blocks cities, Citizens or techs
+- you do not need to manually set up trade routes: the game starts them itself after you build a Caravan (user)
