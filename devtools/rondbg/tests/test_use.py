@@ -11,7 +11,7 @@ import _test_state  # noqa: F401,E402
 import buttons  # noqa: E402
 import orders  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import ME, FakeGame, daemon, obj, world  # noqa: E402
+from _order_fixtures import ME, FakeGame, daemon, obj, world  # noqa: E402
 
 
 def E(code, t=-1, disabled=0, **kw):

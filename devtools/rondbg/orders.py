@@ -32,7 +32,7 @@ both the names it uses itself and, in the block under "Names other modules and t
 the ones only others read. A from-import binds the same object and none of these names is rebound or patched, so
 orders.SPECS is ordertables.SPECS. Of that block only the tests read AI_CLEAR, CONSOLE_REF, FN_MORE, GAMEC_REF,
 GARRISON_FNS, LEADERSC_REF, STATE_READS (test_wire_units), GROUP_VTABLE, REFUSED and nearest_gathering
-(test_orders); production code reads the rest.
+(test_orders, test_order_op, _order_fixtures); production code reads the rest.
 """
 from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLORE, BUILDMASK, BUILD_LAST, B_CITY,
                          B_MASKS, CAN_TRANSPORT, CITIZENS, EXPLORE_TO, FLEE_TO, FORM_SAME, FORM_STEPS, GARRISON,

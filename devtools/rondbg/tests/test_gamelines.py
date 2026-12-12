@@ -1,5 +1,5 @@
 """Errors on screen (docs/debug-sessions.md): the lines for the game's message log, throttled and folded
-(youplay.LineGate), cut to one short line, and the daemon's _post_line that hands them to rpc dbgline."""
+(gamelines.LineGate), cut to one short line, and the daemon's _post_line that hands them to rpc dbgline."""
 import json
 import shutil
 import subprocess

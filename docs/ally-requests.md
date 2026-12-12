@@ -87,8 +87,8 @@ in one line, and the action feed shows it with the answer.
 
 - Unit tests: `tests/test_allyask.py` (every log line, numbering, the book's timing, the facts in the message, which
   request the panel shows, the log confirmation), `tests/test_allypanel.py` (finding, reading and pressing the
-  panel in a fake game's memory), `test_youplay` (`plugin_line`), `test_diplomacy` (help and refuse: the reason, the
-  panel press, a press the mod did not take, the fallback by order).
+  panel in a fake game's memory), `test_recorder_timeline` (`plugin_line`), `test_diplomacy` (help and refuse: the
+  reason, the panel press, a press the mod did not take, the fallback by order).
 - Found live (0.7.21, run 2026-12-11-001): the panel among the Console's children, hidden, 460x178; no request came
   before the match ended, so it was never shown.
 - The press checked against the mod's source (`src/allyreq.c`, `qol.c`, `ron_camera.c`): the panel sits at

@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import buttons  # noqa: E402
 import orders  # noqa: E402
-from test_orders import ENGINE, ENEMY, HARNESS, ME, OWN, S, FakeGame, FakeWorld, daemon, obj  # noqa: E402
+from _order_fixtures import ENEMY, ME, OWN, S, FakeGame, FakeWorld, daemon, obj  # noqa: E402
+from _order_harness import ENGINE, HARNESS  # noqa: E402
 from game import AGENT_SRC  # noqa: E402
 
 AIRBASE, CARRIER = 2010, 7

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import board  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon  # noqa: E402
 
 INF, CAV = 0x100, 0x104                 # type pointers of the fake units
 CATS = {INF: 0, CAV: 1}
