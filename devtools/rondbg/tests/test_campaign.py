@@ -195,7 +195,7 @@ class PlanTest(unittest.TestCase):
         self.refused('pick', '4', view=v, part='0..1')
         # seen live: the window can open with no wonder available (the game greys its OK)
         self.refused('pick', '0', view=make_view(window=win, choices=None), part='no wonder to choose')
-        cards ={'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
+        cards = {'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
         v = make_view(window=cards, choices=[(1, 'Field Medicine (available)')])
         p = plan('pick', '1', None, v)
         self.assertEqual((p['args'], p['pause']), ({'choice': 1}, True))      # a hand index, not a list position
@@ -550,7 +550,8 @@ class OpTest(unittest.TestCase):
 
 class CliTest(unittest.TestCase):
     def test_map_max_keeps_the_line_cap(self):
-        # live 2026-12-09: campaign's own --max shadowed the global one, so a plain `campaign` printed nothing
+        # campaign's own --max goes to map_max: under the global --max's name it would shadow that one, and a plain
+        # `campaign` would print nothing
         from rondbg import build_parser, to_request
         ns = build_parser().parse_args(['campaign'])
         self.assertEqual(ns.max, 20)

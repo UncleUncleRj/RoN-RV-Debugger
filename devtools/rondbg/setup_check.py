@@ -88,7 +88,7 @@ def _text(r):
 
 def main(argv=None):
     """The command line -> exit code (see the module docstring)."""
-    ap =argparse.ArgumentParser(prog='setup_check.py', description='Check the game folder, or warm the caches.')
+    ap = argparse.ArgumentParser(prog='setup_check.py', description='Check the game folder, or warm the caches.')
     ap.add_argument('--game', metavar='DIR', help='the game folder (else RON_DIR, else Steam)')
     ap.add_argument('--json', action='store_true', help='print the report as one JSON object')
     ap.add_argument('--warm', action='store_true', help='build the symbol and PDB caches')

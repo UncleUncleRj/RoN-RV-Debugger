@@ -185,8 +185,9 @@ def string_text(ctx, addr, limit=200):
 
 
 def c_string(ctx, addr, wide=False, limit=120):
-    """A zero-terminated string at addr (UTF-16 when wide, else latin-1), read in 32-byte steps, at most limit
-    characters."""
+    """A zero-terminated string at addr (UTF-16 when wide, else latin-1), read in 32-byte steps up to limit
+    characters. Without a terminator it keeps every whole step it read, so it can return up to the next multiple of
+    32 bytes past limit characters."""
     out = b''
     step = 2 if wide else 1
     for i in range(0, limit * step, 32):

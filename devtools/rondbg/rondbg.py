@@ -134,7 +134,8 @@ def _steam_flags(a):
     """--no-steam (and the hidden --steam), for the commands that start a game."""
     a.add_argument('--no-steam', action='store_true', help='keep Steam out (SteamAPI_Init returns 0; no mod loads); '
                    'by default every start lets it run, and an online start always does')
-    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)     # Steam is on by default; commands that pass it still work
+    # Steam is on by default; commands that pass --steam still work
+    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)
 
 
 def _steam_args(ns):
@@ -152,7 +153,7 @@ WHY_HELP = 'Hybrid, during a match: which order could not do it (the Agent actio
 
 def build_parser():
     """The rvdbg command line: one subcommand per daemon op."""
-    p =argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
+    p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
     p.add_argument('--max', type=int, default=20, help='lines to print (default 20)')
     sub = p.add_subparsers(dest='cmd', required=True)

@@ -1,7 +1,7 @@
 """Frida's two hook forms (docs/developers.md "Hooks inside a function"): the {onEnter, onLeave} form overwrites [esp]
 with its on-leave trampoline, so it goes only on a function's first byte; anywhere else the probe form (a plain
 function). The record hook at Game::run+0x1AA had the {onEnter} form and overwrote Game::run_solo's Game *: a
-Conquer the World campaign crashed at its second battle (2026-12-09)."""
+Conquer the World campaign crashed at its second battle."""
 import re
 import sys
 import types

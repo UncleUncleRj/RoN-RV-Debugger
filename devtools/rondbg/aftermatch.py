@@ -377,7 +377,7 @@ def _why_out(me, at, rows, col, rules, victory, said, you='you'):
     if chairs:
         period = chairs * 60
         secs = at / FPS
-        chair = round(secs / period)                # the chair time nearest the defeat
+        chair = round(secs / period)                # the chair round nearest the defeat
         if chair >= 1 and abs(secs - chair * period) <= CHAIR_SLACK_S:
             before = at - 2 * FPS
             live = [r for r in rows if r.get('out') is None or r['out'] >= at]

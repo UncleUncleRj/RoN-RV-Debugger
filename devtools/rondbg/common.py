@@ -50,8 +50,8 @@ WORKSPACE_RUNS = ('decomp', 'ron-ee-6674863f', 'runs')
 
 def runs_root(here=HERE):
     """Run folders. App mode, or a state folder given in RVDBG_STATE: <state>\\runs. Standalone rondbg with its
-    default state: RVDBG_RUNS, else the runs folder of the RoN
-    workspace rondbg sits in (the first parent holding decomp\\ron-ee-6674863f), else <state>\\runs."""
+    default state: RVDBG_RUNS, else the runs folder of the RoN workspace rondbg sits in (the first parent holding
+    decomp\\ron-ee-6674863f), else <state>\\runs."""
     if not appmode.APP and not os.environ.get('RVDBG_STATE'):
         if os.environ.get('RVDBG_RUNS'):
             return Path(os.environ['RVDBG_RUNS'])

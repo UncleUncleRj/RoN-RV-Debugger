@@ -32,7 +32,8 @@ def parse_size(text):
 
 
 def _eol(text):
-    """The text's line ending: CRLF unless it has bare LF lines (a file without lines gets CRLF)."""
+    """The text's line ending: CRLF whenever any CRLF is present (even beside bare LF lines) or there is no line
+    break at all; LF only when every line break is a bare LF."""
     return '\r\n' if '\r\n' in text or '\n' not in text else '\n'
 
 

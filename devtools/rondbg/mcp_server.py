@@ -84,14 +84,14 @@ def _text(rep):
 
 def _image(rep):
     """A frame reply's JPEG as an MCP image item, or None when it has none."""
-    data =(rep.get('data') or {}) if rep.get('ok') else {}
+    data = (rep.get('data') or {}) if rep.get('ok') else {}
     b64 = data.get('jpeg_b64')
     return {'type': 'image', 'mimeType': 'image/jpeg', 'data': b64} if b64 else None
 
 
 def _caption(rep):
     """The text beside a frame: its warning, its game frame and size, then the person's messages."""
-    data =rep.get('data') or {}
+    data = rep.get('data') or {}
     text = 'game frame %s, %sx%s' % (data.get('game_frame', '?'), data.get('width', '?'), data.get('height', '?'))
     if data.get('warning'):
         text = data['warning'] + '\n' + text
@@ -112,7 +112,7 @@ _TYPES = {
 
 def _check_value(name, v, spec):
     """None, or why v does not fit its property's schema (type, enum, array items)."""
-    t =spec.get('type')
+    t = spec.get('type')
     if t and not _TYPES[t](v):
         return '%s must be %s %s' % (name, 'an' if t[0] in 'aeiou' else 'a', t)
     if 'enum' in spec and v not in spec['enum']:
@@ -160,7 +160,7 @@ def call_tool(name, args):
     """One tools/call -> its result: content items and isError. screenshot adds the frame as a picture; look
     with a zoom, width or quality sends the picture file the daemon's look op wrote; the other tools on the frame
     op (look, frame) send the frame with a caption."""
-    tool =mcp_tools.BY_NAME.get(name)
+    tool = mcp_tools.BY_NAME.get(name)
     if tool is None:
         raise KeyError(name)
     err = check_args(tool, args)

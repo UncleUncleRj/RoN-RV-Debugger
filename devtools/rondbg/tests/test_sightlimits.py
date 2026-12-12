@@ -1,6 +1,6 @@
 """The raw tools on In sight (sightlimits.py, docs/wire-play.md "The raw tools on In sight"): what goes into eval, get,
 watch, set, call, console, trace, results and log and what comes out stays within what the player could see; anything
-not classified is refused or hidden; on Engine every tool works as before."""
+not classified is refused or hidden; on Engine every tool works without these limits."""
 import json
 import struct
 import sys

@@ -664,7 +664,7 @@ BY_NAME = {t['name']: t for t in TOOLS}
 
 def timeout_for(tool, args):
     """Seconds to wait for the daemon's reply to this call (the default when the entry's value is unusable)."""
-    t =tool.get('timeout', DEFAULT_TIMEOUT)
+    t = tool.get('timeout', DEFAULT_TIMEOUT)
     try:
         return float(t(args)) if callable(t) else float(t)
     except (TypeError, ValueError):

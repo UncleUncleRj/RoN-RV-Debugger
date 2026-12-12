@@ -620,14 +620,14 @@ tool wrote with LF before you commit.
   cost rules there were checked against what the game charged in matches: Written Word's 12t/5g cost 80t/33g at
   Cheap and Fast, 120t/50g at Normal and 180t/75g at Very Expensive technology costs.
 - **A Random Quick Match is won by elimination only, at Normal speed** (`devtools/rondbg/battle.py`,
-  `quick_match`, `QUICK_VICTORY`, `QUICK_SPEED`). The person wants quick matches decided by elimination, at Normal
-  speed. Under the other victories, quick matches were decided or upset by such goals: Musical Chairs at 2:00, an
+  `quick_match`, `QUICK_VICTORY`, `QUICK_SPEED`). Quick matches are decided by elimination only, at Normal speed.
+  Under the other victories, quick matches were decided or upset by such goals: Musical Chairs at 2:00, an
   instant territory win at 2:59. The victory and the speed are still drawn from the random sequence and then
   dropped, and the `QUICK_SHORT_TIMES` shortest time limits are still left out though they decide nothing under
   Conquest, so each roll number keeps giving the same setup as before the victory was fixed.
-- **The board's make-up words are the person's** (`devtools/rondbg/board.py`, `CAT_WORDS`, `MIXED`,
+- **The board's make-up words are its own** (`devtools/rondbg/board.py`, `CAT_WORDS`, `MIXED`,
   `EXPEDITION`). The game's own control-group names give the rule; the words (`infantry`, `mixed-navy`,
-  `mixed-army`, `mixed-expedition`, ...) were chosen by the person, not taken from the game.
+  `mixed-army`, `mixed-expedition`, ...) are the board's own, not the game's names.
 - **The board scans every 3 s of wall time** (`devtools/rondbg/boardops.py`, `BOARD_SCAN_S`). The pace was chosen
   when the board was designed (docs/board.md, "1. The board (engine)"), not measured; orders and `board` calls scan
   at once besides.
@@ -660,5 +660,6 @@ tool wrote with LF before you commit.
   asked for a check "every 2 minutes or so", the first at 1:00 game time.
 - **C5 flags Caravans over the maximum too** (`devtools/rondbg/playcheck.py`, `_caravans`). The person saw 3
   Caravans out with a HUD maximum of 1 in a match, so a count over the maximum is a broken rule, as one under it
-  is. Armed Caravans, Armed Merchants and the Fur Trapper count because a Dutch match read "Caravans 0 of a maximum
-  4" with four Armed Caravans out (`CARAVAN`, `MERCHANT`).
+  is. Armed Caravans count as Caravans for C5 (`CARAVAN`) because a Dutch match read "Caravans 0 of a maximum 4"
+  with four Armed Caravans out; Armed Merchants and the Fur Trapper (a nation's Merchant) count as Merchants for C3
+  (`MERCHANT`).
