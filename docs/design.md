@@ -751,7 +751,7 @@ build.ps1            one command: capture DLL, payload, publish
     played by 1,884 orders through `units`, `can`, `events` and `state`, with no `look`, `click` or
     `eval`, and the run not marked altered; the army fought. The match did not end: its Custom rules had
     no time-limit victory and the scripted decision loop stayed in the Ancient Age, so it was not played
-    to a win (what was not reached yet is in `docs/open-items.md`).
+    to a win (what was not reached yet is in the repo's GitHub Issues).
 
 ## 12. Risks
 

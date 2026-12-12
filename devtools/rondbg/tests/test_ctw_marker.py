@@ -1,5 +1,5 @@
 """ctw.clear_start_marker: the plugin loader's safe-start marker after a Conquer the World start, which never draws
-the main menu (docs/open-items.md)."""
+the main menu."""
 import shutil
 import sys
 import tempfile
