@@ -1,4 +1,4 @@
-/* ---- overlay ------------------------------------------------------------------------------- */
+/* The overlay on the picture: the agent's pointer, clicks, wheel, trails, marks and captions. */
 .trails, .fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .pointer {
   position: absolute;

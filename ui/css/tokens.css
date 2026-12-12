@@ -1,4 +1,4 @@
-/* ---- tokens ---------------------------------------------------------------------------------------- */
+/* The window's design tokens on :root: palette, Library and mark colours, the terminal's colours, fonts. */
 :root {
   --walnut: #2a241e;          /* the desk: page background */
   --leather: #342d26;         /* raised chrome: pane heads, menus, dialogs, buttons */

@@ -1,3 +1,4 @@
+/* On the picture: the frozen tag, the agent's chip and banner, the corner and transport controls, its marks. */
 .frozen {
   position: absolute; top: 12px; right: 12px; z-index: 6; margin: 0;
   padding: 4px 10px; border-radius: 13px;

@@ -1,3 +1,5 @@
+"""The picture: a generated test card, encoded as a DC-only baseline JPEG, and one-colour PNGs that stand in
+for the engine's flags."""
 import base64
 import struct
 import threading

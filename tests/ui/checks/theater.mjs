@@ -1,3 +1,5 @@
+// The behaviour checks of scenario theater (?scenario=theater of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {expect, termFits, termSize} from '../lib/probes.mjs';
 
@@ -14,7 +16,7 @@ export default [
       await p.hover('#feed');
       await p.waitFor(`${op(2)} === 1 && ${op(3)} === 1 && ${glass} && ` +
         "getComputedStyle(document.querySelector('#acts')).overflowY === 'auto'", 'every entry on glass, scrolling');
-      expect(await p.vis('#actHead') === 'visible', 'the list names itself on hover');
+      expect(await p.visibility('#actHead') === 'visible', 'the list names itself on hover');
       await p.shot(join(out, 'theater-1600-overlay-hover.png'));
       await p.hover({x: 4, y: 4});
       await p.waitFor(`${op(2)} < 0.9`, 'the list at rest again');
@@ -59,7 +61,7 @@ export default [
       await p.shot(join(out, 'theater-1600-waiting.png'));
       await p.click('#agentBannerOpen');
       await p.waitFor("!document.querySelector('#desk').dataset.theater", 'theater mode left');
-      expect(await p.vis('#agent-pane') === 'visible', 'the panel is shown');
+      expect(await p.visibility('#agent-pane') === 'visible', 'the panel is shown');
       // the terminal was made while the pane was hidden: it must fit the pane once it shows
       try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {
         throw new Error('the terminal does not fit its pane (' + await p.eval(termSize) + ')');

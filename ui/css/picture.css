@@ -1,3 +1,4 @@
+/* The game column: the engine-stopped banner, the desk's grid (game, splitter, side) and the picture's well. */
 /* ---- the engine stopped ------------------------------------------------------------------------------ */
 .engine-banner {
   flex: none; display: flex; align-items: center; gap: 10px;
@@ -12,10 +13,10 @@
 /* ---- the desk: the game viewer and the panel under it on the left, the agent's side on the right ------- */
 /* The desk fills the window: agent.js shares the room in one pass, so the 16:9 picture meets its column on every
    side. --panel-h is the open panel's chosen height, grown by any height the picture cannot use; --side-w is the
-   width the picture cannot use (never under SIDE_MIN or the person's splitter floor). view.js then sets --pic-h
-   from the height the game column has left after the players. Theater mode: the
-   picture spans the window, capped at its height (--theater-h); the players, Talk to Agent, the agent's
-   actions and the panel follow below, and the agent shows as a chip on the picture. */
+   width the picture cannot use (never under SIDE_MIN or the person's splitter floor). viewer-app/layout.js then
+   sets --pic-h from the height the game column has left after the players. Theater mode: the picture spans the
+   window, capped at its height (--theater-h); the players, Talk to Agent, the agent's actions and the panel
+   follow below, and the agent shows as a chip on the picture. */
 .desk {
   flex: 1 1 auto;
   min-height: 0;
@@ -47,8 +48,8 @@
   overflow: hidden;
 }
 /* the well behind the picture shows where the box is not 16:9 (theater, full screen, a narrow game column): the
-   picture's own colours thrown softly into it (view.js samples the stream into a 32 x 18 canvas), under a chart's
-   graticule etched in the glass, darkening towards the edges */
+   picture's own colours thrown softly into it (viewer-app/layout.js samples the stream into a 32 x 18 canvas),
+   under a chart's graticule etched in the glass, darkening towards the edges */
 .well { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .ambient {
   position: absolute; inset: -6%; width: 112%; height: 112%;

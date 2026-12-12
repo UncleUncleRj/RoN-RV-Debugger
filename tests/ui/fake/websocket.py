@@ -1,3 +1,4 @@
+"""A minimal WebSocket server side (RFC 6455, text frames only) for the fake terminal /host/term."""
 import struct
 import threading
 

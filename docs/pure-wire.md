@@ -219,5 +219,5 @@ Engine: `rules.py` (switch names, `MODE_TABLE`, `by_hand`, `CAPTIONS`, `COMBINAT
 `diplomacy.py`, `campaign.py`, `events.py`, and `agent.js`'s Diplomacy and Campaign sections. Tests:
 `test_modes.py`, `test_press.py`, `test_ui_captions.py`, `test_wire_units.py`, `test_diplomacy.py`,
 `test_campaign.py`.
-App: `ui/index.html`, `ui/styles.css`, `ui/js/view.js` with `ui/js/viewer-app/` and the viewer core
-`ui/js/viewer-core/`, `ui/js/guide.js`; checks in `tests/ui/`.
+App: `ui/index.html`, `ui/css/header.css` (the switches' rules; `ui/styles.css` imports it), `ui/js/view.js`
+with `ui/js/viewer-app/` and the viewer core `ui/js/viewer-core/`, `ui/js/guide.js`; checks in `tests/ui/`.

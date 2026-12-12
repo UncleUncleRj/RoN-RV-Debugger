@@ -10,11 +10,12 @@
   Standalone mock of the viewer: fakes the events stream, the screenshot call and the picture, so the
   page can be checked without the game. viewer.py serves it at /demo (http://127.0.0.1:5185/demo); the page is
   ES modules, so it does not run from file://. The fakes are in demo-fakes.js. Options: ?theme=light|dark,
-  ?state=live|nogame|waiting|small (small = an exe without the 4 GB flag), ?still=1 (no new actions after the first burst), ?players=0..8
-  (the roster under the picture, default 3), ?fs=1 (picture pane expanded to full screen), ?theater=1 (theater
-  mode), ?open=menu|battle|ctw (the Start new game menu or one of its setup windows open), ?online=1 (an online
-  game: Hybrid, no Restart or Start new game, play controls off), ?mode=wire|hybrid|lmh (the Play switch's
-  starting position), ?paused=1 (the match paused), ?speed=0..3 (the game speed, default 2).
+  ?state=live|nogame|waiting|small (small = an exe without the 4 GB flag), ?still=1 (no new actions after the
+  first burst), ?players=0..8 (the roster under the picture, default 3), ?fs=1 (picture pane expanded to full
+  screen), ?theater=1 (theater mode), ?open=menu|battle|ctw (the Start new game menu or one of its setup
+  windows open), ?online=1 (an online game: Hybrid, no Restart or Start new game, play controls off),
+  ?mode=wire|hybrid|lmh (the Play switch's starting position), ?paused=1 (the match paused), ?speed=0..3 (the
+  game speed, default 2).
 -->
 <script src="demo-fakes.js"></script>
 </head>

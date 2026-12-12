@@ -1,3 +1,5 @@
+"""Canned game data in the engine's shapes: nations, the battle options and their lists, players, the
+after-battle report."""
 from fake.machine import RUNS
 
 FPS = 15

@@ -1,7 +1,7 @@
-/* ---- theater mode -------------------------------------------------------------------------------------- */
+/* Theater mode: the picture spans the window; the agent's actions and its state lie on the picture. */
 /* Talk to Agent is a slim bar above the picture, on the right; the picture spans the window under it, capped
    at the height left (--theater-h); the players and the panel follow below. The agent's actions lie on the
-   picture (view.js moves the feed there), and the agent's pane shows as a chip on it. */
+   picture (viewer-app/layout.js moves the feed there), and the agent's pane shows as a chip on it. */
 .desk[data-theater] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -163,6 +163,16 @@ dotnet run --project src\RoNRVDebugger -- --dev <repo> [--browser] [--home <dir>
 For UI work without a game, `python -P -E tests\ui\fake_backend.py --port 5290` serves the host API and
 the engine routes with canned data.
 
+The UI's test parts and stylesheets are split by job. `tests\ui\fake_backend.py` is the fake backend's entry
+(the HTTP handler and `main`); its canned parts are in `tests\ui\fake\` (the fake PC, the picture, game data,
+a page's world, the WebSocket, the engine's and the host's routes). `tests\ui\ui-check.mjs` is the UI check's
+runner; each scenario's behaviour checks are in `tests\ui\checks\<scenario>.mjs`, and `tests\ui\lib\` holds
+the Edge driver (`edge.mjs`), the screens' expected regions (`screens.mjs`) and the shared probes (`probes.mjs`).
+The two stylesheets are hubs of `@import` lines: `ui\styles.css` over `ui\css\*.css` and the standalone
+viewer's `devtools\rondbg\viewer\view.css` over `viewer\css\*.css`. The order of the imports is the cascade
+order, so `overrides.css` (the app) and `reduced-motion.css` (the viewer) stay last; `ui\fonts.css` sits in
+`ui\`, not `ui\css\`, so that its `url("fonts/...")` resolves to `ui\fonts\`.
+
 ## The person's lessons
 
 What the person teaches the agent in a match (Talk box messages starting `learn`, `correction`, `remember` or
@@ -469,3 +479,15 @@ the payload. When a part's version changes, check whether its licence file chang
 
 All text files are CRLF (`.gitattributes`: `* text=auto eol=crlf`). Convert files that an editor or a
 tool wrote with LF before you commit.
+
+## Why the code is like this
+
+Background that is longer than a comment, one subsection per area, each fact with the file and name it
+explains.
+
+### UI
+
+- `severeKeyFor` (`ui/js/settings.js`): the page's copy of the host's `MarkKey.SevereFallback` rule. Settings
+  saved before the severe mark key existed can hold Ctrl+Shift+F10, the severe key's default, as the mark key.
+  That mark key stays, and the severe mark key's default moves to Ctrl+Shift+F11; a stored severe key is never
+  moved. `tests/ui/checks/you-playing.mjs` checks the three cases.

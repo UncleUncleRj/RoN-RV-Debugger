@@ -9,6 +9,9 @@
 //   node tests\ui\ui-check.mjs http://127.0.0.1:5290 tests\ui\out [scenario ...]
 //
 // Edge runs as the window's WebView2 does: sound plays without a click (--autoplay-policy), muted here.
+//
+// This file is the runner. Each scenario's expected regions are in lib/screens.mjs, its behaviour checks in
+// checks/<scenario>.mjs, the shared probes in lib/probes.mjs, and Edge and its CDP driver in lib/edge.mjs.
 import {mkdirSync, rmSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -48,7 +51,7 @@ async function main() {
   mkdirSync(out, {recursive: true});
   const scenarios = only.length ? only : Object.keys(SPEC);
   for (const s of scenarios) if (!SPEC[s]) { console.log('unknown scenario ' + s); process.exit(2); }
-  const {cdp, proc, udd} = await launch();
+  const {cdp, proc, profileDir} = await launch();
   const failures = [];
   let passed = 0, total = 0;
   try {
@@ -75,13 +78,13 @@ async function main() {
         try { await page.waitFor(termFits, 'the terminal to fit its pane', 4000); } catch {
           problems.push('the terminal does not fit its pane (' + await page.eval(termSize) + ')');
         }
-        for (const sel of REGIONS) if ((await page.vis(sel)) === 'missing') problems.push(sel + ' is missing');
+        for (const sel of REGIONS) if ((await page.visibility(sel)) === 'missing') problems.push(sel + ' is missing');
         for (const sel of SPEC[scenario].visible) {
-          const v = await page.vis(sel);
+          const v = await page.visibility(sel);
           if (v !== 'visible') problems.push(sel + ' should be visible (' + v + ')');
         }
         for (const sel of SPEC[scenario].hidden) {
-          const v = await page.vis(sel);
+          const v = await page.visibility(sel);
           if (v === 'visible') problems.push(sel + ' should be hidden');
         }
         if (SPEC[scenario].layout) {
@@ -116,7 +119,7 @@ async function main() {
     await sleep(600);
     try { proc.kill(); } catch { /* gone */ }
     for (let i = 0; i < 10; i++) {
-      try { rmSync(udd, {recursive: true, force: true}); break; } catch { await sleep(300); }
+      try { rmSync(profileDir, {recursive: true, force: true}); break; } catch { await sleep(300); }
     }
   }
   console.log('\n' + passed + '/' + total + ' passing' + (failures.length ? ', ' + failures.length + ' failing:' : ''));

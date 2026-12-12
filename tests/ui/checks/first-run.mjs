@@ -1,3 +1,5 @@
+// The behaviour checks of scenario first-run (?scenario=first-run of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {expect} from '../lib/probes.mjs';
 
@@ -8,8 +10,8 @@ export default [
       expect((await p.text('#stepGame')).includes('Rise of Nations'), 'step 1 names the game folder');
     }],
     ['the agent pane waits for the setup and offers no Start', async (p) => {
-      expect(await p.vis('#paneSetup') === 'visible', 'the setup note is shown in the pane');
-      expect(await p.vis('#agentStart') !== 'visible', 'Start agent is not offered during the setup');
+      expect(await p.visibility('#paneSetup') === 'visible', 'the setup note is shown in the pane');
+      expect(await p.visibility('#agentStart') !== 'visible', 'Start agent is not offered during the setup');
     }],
     ['Finish waits for the workspace', async (p) => {
       expect(await p.eval("document.querySelector('#setupFinish').disabled"), 'Open is disabled before the workspace');
@@ -36,7 +38,7 @@ export default [
       expect((await p.text('#agentState')) === 'Not started', 'the collapsed panel says Not started');
       await p.click('#tabClaude');
       await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed", 'the tab opens the panel');
-      expect(await p.vis('#agentStart') === 'visible', 'the pane offers Start after the setup');
+      expect(await p.visibility('#agentStart') === 'visible', 'the pane offers Start after the setup');
       await p.shot(join(out, 'first-run-1600-finished.png'));
     }],
 ];

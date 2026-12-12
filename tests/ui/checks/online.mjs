@@ -1,3 +1,5 @@
+// The behaviour checks of scenario online (?scenario=online of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {expect, visible} from '../lib/probes.mjs';
@@ -11,7 +13,7 @@ export default [
         b = document.querySelector('#revived').getBoundingClientRect();
         return Math.abs(a.top - b.top) < 1 && Math.abs(a.right - 1 - b.left) < 1.5; })()`);
       expect(tail, 'the switch joined to the right end of the RoN: Revived pill');
-      expect(await p.vis('#revived .rv-name') === 'hidden', 'the pill names it already: no second name');
+      expect(await p.visibility('#revived .rv-name') === 'hidden', 'the pill names it already: no second name');
       expect((await p.eval("document.querySelector('#rvSwitch').getAttribute('aria-label')")).startsWith('RoN: Revived'),
         'the switch keeps its accessible name');
       await p.shot(join(out, 'online-1600-revived-pill.png'));
@@ -31,17 +33,18 @@ export default [
       await p.waitFor("!document.querySelector('#dbg').hidden", 'the debug status shows');
       expect((await p.eval("document.querySelector('#dbg').dataset.mode")) === 'multiplayer', 'the multiplayer mode');
       expect((await p.text('#dbgModeText')) === 'Multiplayer debug', 'the badge names it');
-      expect(await p.vis('#dbgMode .dbg-lock') === 'visible', 'the lock: the debugger only reads');
+      expect(await p.visibility('#dbgMode .dbg-lock') === 'visible', 'the lock: the debugger only reads');
       expect((await p.text('#dbgBtn')).replace(/\s+/g, ' ').includes('0 problems 0 severe'), 'no problems yet');
       await p.click('#dbgBtn');
       await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card');
-      expect(await p.vis('#dbgLast') === 'hidden' && await p.vis('#dbgNone') === 'visible', 'no severe problem yet');
-      expect((await p.text('#dbgNone')) === 'No problem so far.' && await p.vis('#dbgRecent') === 'hidden',
+      expect(await p.visibility('#dbgLast') === 'hidden' && await p.visibility('#dbgNone') === 'visible',
+        'no severe problem yet');
+      expect((await p.text('#dbgNone')) === 'No problem so far.' && await p.visibility('#dbgRecent') === 'hidden',
         'no problem: nothing listed');
       expect((await p.text('#dbgPopSub')).includes('only reads the game'), 'the card says why');
       await sleep(250);   // past the card's opening fade
       await p.shot(join(out, 'online-1600-debug.png'));
-      // "1 problem 0 severe" (the person's report, 2026-12-09): the card shows that problem, and that it is not severe
+      // "1 problem 0 severe": the card shows that problem, and that it is not severe
       const fakeDebug = (o) => "fetch('/__fake/debug', {method: 'POST', headers: {'Content-Type': 'application/json'}, " +
         'body: ' + JSON.stringify(JSON.stringify(o)) + '}).then((r) => r.json())';
       await p.eval(fakeDebug({problems: 1, recent: [{at: '02:14', kind: 'plugin', n: 1,
@@ -51,22 +54,22 @@ export default [
       expect((await p.text('#dbgRecentL')) === 'The problem', 'its heading');
       expect((await p.text('#dbgList')).includes('hotkey F9 is taken'), 'its text');
       expect((await p.text('#dbgNone')) === 'It is not severe.', 'and that it is not severe');
-      expect(await p.vis('#dbgMore') === 'hidden', 'nothing more to name');
+      expect(await p.visibility('#dbgMore') === 'hidden', 'nothing more to name');
       await p.shot(join(out, 'online-1600-debug-one-problem.png'));
       // an engine that sends only the count: the card names the count and where it is recorded
       await p.eval(fakeDebug({problems: 2, recent: null}));
       await p.waitFor("document.querySelector('#dbgProblems').textContent === '2'", 'two problems counted');
       expect((await p.text('#dbgMore')) === '2 problems are recorded in timeline.txt in the session folder.',
         'the count and where (got "' + await p.text('#dbgMore') + '")');
-      expect(await p.vis('#dbgList') === 'hidden', 'no empty list');
+      expect(await p.visibility('#dbgList') === 'hidden', 'no empty list');
       await p.eval(fakeDebug({problems: 0, recent: []}));
       await p.waitFor("document.querySelector('#dbgProblems').textContent === '0'", 'back to none');
       await p.key('Escape');
     }],
     ['online limits: no Restart, no Start new game, Hybrid on', async (p) => {
-      expect(await p.vis('#restart') === 'hidden', 'Restart game is hidden');
-      expect(await p.vis('#newGame') === 'hidden', 'Start new game is hidden');
-      expect(await p.vis('#kind') === 'visible' &&
+      expect(await p.visibility('#restart') === 'hidden', 'Restart game is hidden');
+      expect(await p.visibility('#newGame') === 'hidden', 'Start new game is hidden');
+      expect(await p.visibility('#kind') === 'visible' &&
         (await p.eval("document.querySelector('#kind').dataset.where")) === 'online', 'the kind says online');
       expect((await p.text('#kindWhere')) === 'Online multiplayer', 'the kind names online multiplayer');
       expect((await p.text('#modName')).startsWith('RoN: Revived'), 'RON Revived alone reads RoN: Revived');

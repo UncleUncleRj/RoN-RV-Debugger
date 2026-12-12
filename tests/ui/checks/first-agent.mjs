@@ -1,3 +1,5 @@
+// The behaviour checks of scenario first-agent (?scenario=first-agent of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {expect, termFits, termSize, termText, visible} from '../lib/probes.mjs';
 
@@ -34,7 +36,7 @@ export default [
       await p.eval("document.querySelector('#term textarea').focus(), true");
       await p.key('Enter');
       await p.waitFor("document.querySelector('#agentMsg').textContent.includes('answered No')", 'the hint after No');
-      expect(await p.vis('#agentTrust') === 'hidden', 'the trust line is gone once the session ended');
+      expect(await p.visibility('#agentTrust') === 'hidden', 'the trust line is gone once the session ended');
     }],
     ['Start again and 1 trusts the folder', async (p) => {
       await p.click('#headStart');

@@ -1,4 +1,4 @@
-/* ---- the header: the clock, the match, the play mode, the tools; the status line under them ------------ */
+/* The header: the clock, the match, the play mode, the tools; the status line under them. */
 .bar {
   flex: none; position: relative; z-index: 25;      /* its menus and the plugin list hang over the picture */
   display: grid;

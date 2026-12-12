@@ -1,3 +1,4 @@
+/* Reduced motion: no transitions; marks fade in place. Stays last in view.css: it overrides every earlier part. */
 @media (prefers-reduced-motion: reduce) {
   .pointer, .caption, .pic-btn, .corner, .transport, .tp-btn, summary.feed-head::before, .roster-toggle::after { transition: none; }
   .pic-btn:active, .tp-btn:active:not(:disabled) { transform: none; }

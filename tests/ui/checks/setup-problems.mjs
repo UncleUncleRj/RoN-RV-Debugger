@@ -1,3 +1,5 @@
+// The behaviour checks of scenario setup-problems (?scenario=setup-problems of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {expect, termText} from '../lib/probes.mjs';
 

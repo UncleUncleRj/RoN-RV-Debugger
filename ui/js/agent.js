@@ -1,16 +1,16 @@
 // RoN-RV-Debugger window: the panel under the game viewer, as VS Code's panel sits under its editor. Its
 // Claude Code tab is the person's own Claude Code, which runs on the host in a ConPTY: its terminal (xterm.js
-// over the WebSocket /host/term, contract C8), the session's state, and the buttons that start, resume, restart
-// and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups
+// over the host's terminal WebSocket /host/term), the session's state, and the buttons that start, resume,
+// restart and stop it, or install Claude Code. Its Game output tab is the game's debug output and pop-ups
 // (viewer-core/output-feed.js fills it). The panel collapses to its tabs, resizes from its top edge, maximizes
 // over the game column, and Ctrl+` opens it on Claude Code (or collapses it from there). In setup it stands on
 // the right, where the installer runs.
 // The panel starts collapsed at every program start; within a run it stays as the person leaves it. A running
-// session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle), and when
-// Claude Code waits for the person it does not open by itself but raises a honey marker on its tab strip until
-// the wait ends or the person opens it. The session's Notification hook
-// reports those waits to the engine, which sends them on as agent events (C4). In theater mode and full screen a
-// chip on the picture shows the state, and a wait brings up a banner that opens it.
+// session is never fully hidden: the collapsed panel keeps the state (working, waiting for you, idle). When
+// Claude Code waits for the person (its Notification hook tells the engine, which sends the wait on as an agent
+// event), the panel does not open by itself: a honey marker on its tab strip stays until the wait ends or the
+// person opens it. In theater mode and full screen a chip on the picture shows the state, and a wait brings up a
+// banner that opens it.
 import {prefs, request, why} from './api.js';
 
 // the Notification kinds that wait for the person, and how the pane names them
@@ -56,7 +56,9 @@ export function startAgent({initial, viewer, onClaude}) {
     usage: $('agentUsage'), usageModel: $('agentModel'), usageTokens: $('agentTokens'),
     splitter: $('splitter'), desk: $('desk'), players: $('players'), game: $('game'), side: $('side'),
   };
-  const A = {
+  // the pane's state: s is the host's session record (state, pid, exitCode, kind, claude), wait the person's open
+  // wait, armed the running timer of each two-click button after its first click (0: not armed)
+  const paneState = {
     s: normal(initial), wait: null, lastOut: 0, output: false, needInstall: false, busy: false, inSetup: false,
     ws: null, wsTimer: 0, armed: {restart: 0, stop: 0},
     // a new session: began (ms), fresh (the trust hint shows), trustAsk (the question is on the screen)
@@ -142,10 +144,10 @@ export function startAgent({initial, viewer, onClaude}) {
     term.onData((data) => {
       send({type: 'input', data});
       let changed = false;
-      if (A.wait) { A.wait = null; changed = true; }  // the person answered in the pane
+      if (paneState.wait) { paneState.wait = null; changed = true; }  // the person answered in the pane
       // any key ends the new-session hint; Enter answers the trust question (a scan finds it again if it stays)
-      if (A.fresh) { A.fresh = false; changed = true; }
-      if (A.trustAsk && /[\r12]/.test(data)) { A.trustAsk = false; changed = true; }
+      if (paneState.fresh) { paneState.fresh = false; changed = true; }
+      if (paneState.trustAsk && /[\r12]/.test(data)) { paneState.trustAsk = false; changed = true; }
       if (changed) render();
     });
     term.onResize(({cols, rows}) => send({type: 'resize', cols, rows}));
@@ -156,7 +158,7 @@ export function startAgent({initial, viewer, onClaude}) {
   const TRUST_RE = /trust this folder|trust the files in this folder|one you trust/i;
   let scanQueued = 0;
   function queueTrustScan() {
-    if (scanQueued || !term || Date.now() > A.scanUntil) return;
+    if (scanQueued || !term || Date.now() > paneState.scanUntil) return;
     scanQueued = setTimeout(() => {
       scanQueued = 0;
       if (!term) return;
@@ -166,24 +168,24 @@ export function startAgent({initial, viewer, onClaude}) {
         const line = buf.getLine(y);
         if (line) text += line.translateToString(true) + '\n';
       }
-      const ask = TRUST_RE.test(text) && (A.s.state === 'running' || A.s.state === 'starting');
-      if (ask === A.trustAsk) return;
-      A.trustAsk = ask;
+      const ask = TRUST_RE.test(text) && (paneState.s.state === 'running' || paneState.s.state === 'starting');
+      if (ask === paneState.trustAsk) return;
+      paneState.trustAsk = ask;
       render();
     }, 150);
   }
 
-  // ---- the WebSocket (C8): hello, the scrollback as output, live output, exit; input and resize go back -------
+  // ---- the terminal WebSocket: hello, the scrollback as output, live output, exit; input and resize go back ---
   function connect() {
-    clearTimeout(A.wsTimer);
+    clearTimeout(paneState.wsTimer);
     let ws;
     try {
       ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/host/term');
     } catch (_) {
-      A.wsTimer = setTimeout(connect, 2000);
+      paneState.wsTimer = setTimeout(connect, 2000);
       return;
     }
-    A.ws = ws;
+    paneState.ws = ws;
     ws.onopen = () => { if (term) send({type: 'resize', cols: term.cols, rows: term.rows}); };
     ws.onmessage = (e) => {
       let m = null;
@@ -191,44 +193,46 @@ export function startAgent({initial, viewer, onClaude}) {
       if (m && typeof m === 'object') onTermMessage(m);
     };
     ws.onclose = () => {
-      if (A.ws === ws) A.ws = null;
-      A.wsTimer = setTimeout(connect, 2000);
+      if (paneState.ws === ws) paneState.ws = null;
+      paneState.wsTimer = setTimeout(connect, 2000);
     };
   }
   function send(m) {
-    if (A.ws && A.ws.readyState === WebSocket.OPEN) A.ws.send(JSON.stringify(m));
+    if (paneState.ws && paneState.ws.readyState === WebSocket.OPEN) paneState.ws.send(JSON.stringify(m));
   }
   function onTermMessage(m) {
     if (m.type === 'hello') {
       if (term) term.reset();
-      A.output = false;
+      paneState.output = false;
       if (m.state) setState(m.state);
       gotHello();
     } else if (m.type === 'output') {
       if (typeof m.data !== 'string' || !m.data) return;
       if (term) term.write(m.data, queueTrustScan);
-      A.output = true;
-      A.lastOut = Date.now();
+      paneState.output = true;
+      paneState.lastOut = Date.now();
       // Claude Code at its prompt printing again means it took the next turn by itself (a Talk message)
-      if (A.wait && A.wait.kind === 'idle_prompt' && Date.now() - A.wait.at > 1500) A.wait = null;
+      if (paneState.wait && paneState.wait.kind === 'idle_prompt' &&
+          Date.now() - paneState.wait.at > 1500) paneState.wait = null;
       render();
     } else if (m.type === 'exit') {
-      const who = A.s.kind === 'installer' ? 'The installer' : 'Claude Code';
+      const who = paneState.s.kind === 'installer' ? 'The installer' : 'Claude Code';
       if (term) term.write('\r\n\x1b[2m[' + who + ' ended with code ' + m.code + ']\x1b[0m\r\n');
-      setState(Object.assign({}, A.s, {state: 'exited', exitCode: m.code, pid: null}));
+      setState(Object.assign({}, paneState.s, {state: 'exited', exitCode: m.code, pid: null}));
     }
   }
 
   // ---- state ---------------------------------------------------------------------------------------------
   const isActive = (s) => s.state === 'running' || s.state === 'starting';
   function setState(s) {
-    const prev = A.s;
-    A.s = normal(s);
-    if (A.s.state !== 'running') A.wait = null;
-    if (A.s.claude) A.needInstall = false;
-    const installerEnded = prev.kind === 'installer' && isActive(prev) && A.s.state === 'exited';
-    if (isActive(A.s) && A.s.kind !== 'installer' && (!isActive(prev) || prev.kind === 'installer')) sessionBegan();
-    if (!isActive(A.s) && isActive(prev) && prev.kind !== 'installer') sessionEnded();
+    const prev = paneState.s;
+    paneState.s = normal(s);
+    if (paneState.s.state !== 'running') paneState.wait = null;
+    if (paneState.s.claude) paneState.needInstall = false;
+    const installerEnded = prev.kind === 'installer' && isActive(prev) && paneState.s.state === 'exited';
+    if (isActive(paneState.s) && paneState.s.kind !== 'installer' &&
+        (!isActive(prev) || prev.kind === 'installer')) sessionBegan();
+    if (!isActive(paneState.s) && isActive(prev) && prev.kind !== 'installer') sessionEnded();
     render();
     if (installerEnded) afterInstall();
   }
@@ -236,54 +240,58 @@ export function startAgent({initial, viewer, onClaude}) {
   // and whose marker starts on "No, exit". The pane says what to choose, and in theater mode and full screen the
   // banner shows over the picture, until the person types, a hook event arrives, or 20 s pass without the question.
   function sessionBegan() {
-    const born = Date.parse(A.s.startedAt || '');
+    const born = Date.parse(paneState.s.startedAt || '');
     const age = Number.isFinite(born) ? Date.now() - born : 0;
     if (age > FRESH_MS) return;                       // a session that ran before this page loaded
-    A.began = Date.now() - Math.max(0, age);
-    A.userStop = false;
-    A.fresh = true;
-    A.sawEvent = false;
-    A.trustAsk = false;
-    A.scanUntil = A.began + SCAN_MS;
-    clearTimeout(A.freshTimer);
+    paneState.began = Date.now() - Math.max(0, age);
+    paneState.userStop = false;
+    paneState.fresh = true;
+    paneState.sawEvent = false;
+    paneState.trustAsk = false;
+    paneState.scanUntil = paneState.began + SCAN_MS;
+    clearTimeout(paneState.freshTimer);
     const settle = () => {
-      if (!A.fresh) return;
-      if (A.trustAsk) { A.freshTimer = setTimeout(settle, 1000); return; }
-      A.fresh = false;
+      if (!paneState.fresh) return;
+      if (paneState.trustAsk) { paneState.freshTimer = setTimeout(settle, 1000); return; }
+      paneState.fresh = false;
       render();
     };
-    A.freshTimer = setTimeout(settle, FRESH_MS - Math.max(0, age));
+    paneState.freshTimer = setTimeout(settle, FRESH_MS - Math.max(0, age));
     queueTrustScan();
   }
   function sessionEnded() {
-    const quick = A.began && !A.sawEvent && Date.now() - A.began < QUICK_END_MS;
-    clearTimeout(A.freshTimer);
-    A.fresh = false;
-    A.trustAsk = false;
-    A.began = 0;
-    if (quick && !A.userStop) {
+    const quick = paneState.began && !paneState.sawEvent && Date.now() - paneState.began < QUICK_END_MS;
+    clearTimeout(paneState.freshTimer);
+    paneState.fresh = false;
+    paneState.trustAsk = false;
+    paneState.began = 0;
+    if (quick && !paneState.userStop) {
       setMsg('Claude Code ended right after it started. If you answered No to the trust question, press Start ' +
         'and ' + TRUST_CHOICE + '.', 'err');
     }
   }
   function describe() {
-    const s = A.s.state;
+    const s = paneState.s.state;
     const active = s === 'running' || s === 'starting';
-    if (active && A.s.kind === 'installer') return {lamp: 'work', text: 'Installing Claude Code'};
-    if (active && A.trustAsk) return {lamp: 'wait', text: 'Asks whether you trust this folder'};
+    if (active && paneState.s.kind === 'installer') return {lamp: 'work', text: 'Installing Claude Code'};
+    if (active && paneState.trustAsk) return {lamp: 'wait', text: 'Asks whether you trust this folder'};
     if (s === 'starting') return {lamp: 'work', text: 'Starting'};
     if (s === 'running') {
-      if (A.wait) return {lamp: 'wait', text: WAITS[A.wait.kind] || 'Waiting for you', title: A.wait.message};
-      if (A.fresh) return {lamp: 'work', text: 'Starting'};
-      if (Date.now() - A.lastOut < WORK_MS) return {lamp: 'work', text: 'Working'};
+      if (paneState.wait) {
+        return {lamp: 'wait', text: WAITS[paneState.wait.kind] || 'Waiting for you', title: paneState.wait.message};
+      }
+      if (paneState.fresh) return {lamp: 'work', text: 'Starting'};
+      if (Date.now() - paneState.lastOut < WORK_MS) return {lamp: 'work', text: 'Working'};
       return {lamp: 'idle', text: 'Idle'};
     }
-    if (A.needInstall) return {lamp: 'off', text: 'Not installed'};
-    if (s === 'exited') return {lamp: 'off', text: A.s.exitCode != null ? 'Ended, code ' + A.s.exitCode : 'Ended'};
+    if (paneState.needInstall) return {lamp: 'off', text: 'Not installed'};
+    if (s === 'exited') {
+      return {lamp: 'off', text: paneState.s.exitCode != null ? 'Ended, code ' + paneState.s.exitCode : 'Ended'};
+    }
     return {lamp: 'off', text: 'Not started'};
   }
   function render() {
-    const s = A.s.state;
+    const s = paneState.s.state;
     const active = s === 'running' || s === 'starting';
     const info = describe();
     el.lamp.dataset.kind = info.lamp;
@@ -298,23 +306,25 @@ export function startAgent({initial, viewer, onClaude}) {
       ? (flag ? 'Claude Code needs you: open the panel (Ctrl+`)' : 'Open the panel (Ctrl+`)')
       : 'Collapse the panel (Ctrl+`)';
     // during the setup the agent cannot start yet (no workspace, no engine): the pane waits for the installer
-    const showSetup = A.inSetup && !active && !A.output;
-    const showInstall = !showSetup && A.needInstall && !active;
-    const showEmpty = !showSetup && !showInstall && s === 'none' && !A.output;
+    const showSetup = paneState.inSetup && !active && !paneState.output;
+    const showInstall = !showSetup && paneState.needInstall && !active;
+    const showEmpty = !showSetup && !showInstall && s === 'none' && !paneState.output;
     el.setupNote.hidden = !showSetup;
     el.install.hidden = !showInstall;
     el.empty.hidden = !showEmpty;
     if (showSetup || showInstall || showEmpty) el.term.dataset.blank = '1'; else delete el.term.dataset.blank;
-    const newSession = active && A.s.kind !== 'installer' && (A.fresh || A.trustAsk);
+    const newSession = active && paneState.s.kind !== 'installer' && (paneState.fresh || paneState.trustAsk);
     el.trust.hidden = !newSession;
-    if (A.trustAsk) el.trust.dataset.kind = 'ask'; else delete el.trust.dataset.kind;
-    el.headStart.hidden = el.headResume.hidden = !(s === 'exited' && !showInstall && !A.inSetup);
-    el.restart.hidden = !(active && A.s.kind !== 'installer');
+    if (paneState.trustAsk) el.trust.dataset.kind = 'ask'; else delete el.trust.dataset.kind;
+    el.headStart.hidden = el.headResume.hidden = !(s === 'exited' && !showInstall && !paneState.inSetup);
+    el.restart.hidden = !(active && paneState.s.kind !== 'installer');
     el.stop.hidden = !active;
-    for (const b of [el.start, el.resume, el.headStart, el.headResume, el.installBtn, el.detect]) b.disabled = A.busy;
-    el.restart.disabled = el.stop.disabled = A.busy || s === 'starting';
+    for (const b of [el.start, el.resume, el.headStart, el.headResume, el.installBtn, el.detect]) {
+      b.disabled = paneState.busy;
+    }
+    el.restart.disabled = el.stop.disabled = paneState.busy || s === 'starting';
     for (const k of ['restart', 'stop']) {
-      const b = el[k], on = !!A.armed[k];
+      const b = el[k], on = !!paneState.armed[k];
       b.textContent = on ? 'Click again' : (k === 'restart' ? 'Restart' : 'Stop');
       if (on) b.dataset.armed = '1'; else delete b.dataset.armed;
     }
@@ -329,13 +339,13 @@ export function startAgent({initial, viewer, onClaude}) {
     el.chipText.textContent = 'Claude Code: ' + info.text.charAt(0).toLowerCase() + info.text.slice(1);
     el.chip.dataset.kind = info.lamp;
     // a wait from a hook, the trust question on the screen, or a session that has just started
-    const active = A.s.state === 'running' || A.s.state === 'starting';
-    const starting = active && A.s.kind !== 'installer' && A.fresh;
+    const active = paneState.s.state === 'running' || paneState.s.state === 'starting';
+    const starting = active && paneState.s.kind !== 'installer' && paneState.fresh;
     let title = '', msg = '';
-    if (A.wait) {
+    if (paneState.wait) {
       title = 'Claude Code is waiting for you.';
-      msg = A.wait.message || WAITS[A.wait.kind] || '';
-    } else if (active && A.trustAsk) {
+      msg = paneState.wait.message || WAITS[paneState.wait.kind] || '';
+    } else if (active && paneState.trustAsk) {
       title = 'Claude Code asks whether you trust this folder.';
       msg = TRUST_CHOICE.charAt(0).toUpperCase() + TRUST_CHOICE.slice(1) + ': its marker starts on “No, exit”.';
     } else if (starting) {
@@ -346,7 +356,7 @@ export function startAgent({initial, viewer, onClaude}) {
     el.bannerTitle.textContent = title;
     el.bannerMsg.textContent = msg;
   }
-  setInterval(() => { if (A.s.state === 'running' && !A.wait) render(); }, 1000);   // Working turns Idle
+  setInterval(() => { if (paneState.s.state === 'running' && !paneState.wait) render(); }, 1000);   // Working turns Idle
 
   // ---- the panel: collapse, tabs, maximize, Ctrl+` --------------------------------------------------------------
   // collapsed at every start; the person's choice holds for the rest of the run (not saved: the next start is
@@ -428,7 +438,7 @@ export function startAgent({initial, viewer, onClaude}) {
     e.stopPropagation();
     if (document.querySelector('dialog[open]')) return;
     const inPanel = el.pane.contains(document.activeElement);
-    if (!A.inSetup && inPanel && !el.pane.dataset.collapsed && el.pane.dataset.tab === 'claude' &&
+    if (!paneState.inSetup && inPanel && !el.pane.dataset.collapsed && el.pane.dataset.tab === 'claude' &&
         !viewer.isImmersive()) {
       setCollapsed(true);
       document.activeElement.blur();
@@ -440,19 +450,20 @@ export function startAgent({initial, viewer, onClaude}) {
   }, true);
   el.chip.addEventListener('click', openPane);
   el.bannerOpen.addEventListener('click', openPane);
-  // a wait for the person (C4 agent event): the marker on the collapsed panel, or the banner over the picture
+  // a wait for the person (an agent event from the engine): the marker on the collapsed panel, or the banner over
+  // the picture
   function onAgentEvent(ev) {
     if (!ev) return;
     if (typeof ev.t === 'number' && Date.now() / 1000 - ev.t > FRESH_S) return;
     // a hook fired, so the workspace is trusted: the new-session hint has done its job
-    if (A.began && typeof ev.t === 'number' && ev.t * 1000 >= A.began) {
-      A.sawEvent = true;
-      A.fresh = false;
-      A.trustAsk = false;
-      clearTimeout(A.freshTimer);
+    if (paneState.began && typeof ev.t === 'number' && ev.t * 1000 >= paneState.began) {
+      paneState.sawEvent = true;
+      paneState.fresh = false;
+      paneState.trustAsk = false;
+      clearTimeout(paneState.freshTimer);
     }
     if (!WAITS[ev.kind]) { render(); return; }
-    A.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
+    paneState.wait = {kind: ev.kind, message: String(ev.message || ''), at: Date.now()};
     render();
   }
 
@@ -497,19 +508,19 @@ export function startAgent({initial, viewer, onClaude}) {
   // side then takes the width the picture cannot use: a wide window widens it, a tall one narrows it (down to a
   // quarter of the window, at least SIDE_MIN) so the picture grows. A width the person set with the splitter is a floor: the side never goes
   // narrower, and grows past it rather than leave bars. Height still left over goes to the open panel; with the
-  // panel collapsed, the Players strip takes it (styles.css). Both kept in the prefs: panelHeight, sideFloor.
+  // panel collapsed, the Players strip takes it (css/players.css). Both kept in the prefs: panelHeight, sideFloor.
   // A wide window (the side would keep WIDE_SIDE beside a picture as tall as the column) moves the Players strip
   // under Agent actions, so the picture takes the column's whole height; Talk to Agent stays where it is.
   const PANE_AR = 16 / 9;
   const NARROW = window.matchMedia('(max-width: 900px)');
   // the desk's own layout: not setup, the maximized panel, theater, full screen or the one-column page
-  const deskFits = () => !A.inSetup && !el.desk.dataset.panelMax && !viewer.isImmersive() && !NARROW.matches;
+  const deskFits = () => !paneState.inSetup && !el.desk.dataset.panelMax && !viewer.isImmersive() && !NARROW.matches;
   const defaultHeight = () => Math.round(Math.max(PANEL_MIN, el.desk.clientHeight * 0.4));
   const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - viewer.rosterHeight());
   const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
   let height = Number(prefs.get('panelHeight', 0)) || 0;   // 0: a share of the window
   let floor = Number(prefs.get('sideFloor', 0)) || 0;      // 0: the side fits the picture alone
-  const D = {panel: 0, side: 0};                            // what the last pass showed
+  const lastDesk = {panel: 0, side: 0};                     // the panel height and side width the last pass set
   function layoutDesk() {
     const open = !el.pane.dataset.collapsed;
     const chosen = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
@@ -532,7 +543,7 @@ export function startAgent({initial, viewer, onClaude}) {
     const side = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), Math.max(least, deskW - split - picW))));
     let panel = chosen;
     if (open && deskFits()) panel = Math.max(chosen, Math.floor(deskH - roster - (deskW - split - side) / PANE_AR));
-    D.panel = panel; D.side = side;
+    lastDesk.panel = panel; lastDesk.side = side;
     el.desk.style.setProperty('--panel-h', panel + 'px');
     el.desk.style.setProperty('--side-w', side + 'px');
     el.sash.setAttribute('aria-valuemin', String(PANEL_MIN));
@@ -583,7 +594,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.sash.addEventListener('dblclick', () => applyHeight(0, true));
   el.sash.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 96 : 32;
-    const now = D.panel || defaultHeight();
+    const now = lastDesk.panel || defaultHeight();
     let h = null;
     if (e.key === 'ArrowUp') h = now + step;            // the panel grows upwards
     else if (e.key === 'ArrowDown') h = now - step;
@@ -618,7 +629,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.splitter.addEventListener('dblclick', () => applyWidth(0, true));
   el.splitter.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 96 : 24;
-    const now = D.side || SIDE_MIN;
+    const now = lastDesk.side || SIDE_MIN;
     let w = null;
     if (e.key === 'ArrowLeft') w = now + step;          // the side grows to the left
     else if (e.key === 'ArrowRight') w = Math.max(SIDE_MIN, now - step);
@@ -637,72 +648,72 @@ export function startAgent({initial, viewer, onClaude}) {
 
   // ---- start, resume, restart, stop, install ---------------------------------------------------------------
   async function start(resume, quiet) {
-    if (A.busy) return;
-    A.busy = true;
+    if (paneState.busy) return;
+    paneState.busy = true;
     setMsg('');
     render();
     try {
       const r = await request('POST', '/host/agent/start', {resume: !!resume}, 20000);
       if (r.status === 404 && r.data && r.data.install) {
-        A.needInstall = true;
+        paneState.needInstall = true;
         setMsg('Claude Code is not installed on this PC. Install it here, or set its path in Settings.', 'err');
       } else if (!r.ok) {
         setMsg('Not started: ' + why(r), 'err');
       } else {
-        A.needInstall = false;
+        paneState.needInstall = false;
         if (r.data && r.data.state) setState(r.data);
         if (!quiet) reveal();
       }
     } catch (e) {
       setMsg('Not started: ' + e.message, 'err');
     } finally {
-      A.busy = false;
+      paneState.busy = false;
       render();
     }
   }
   async function stop() {
-    A.userStop = true;
+    paneState.userStop = true;
     const r = await request('POST', '/host/agent/stop', {}, 20000);
     if (!r.ok) throw new Error(why(r));
     if (r.data && r.data.state) setState(r.data);
   }
   function arm(k, then) {
-    if (!A.armed[k]) {
-      for (const o of Object.keys(A.armed)) { clearTimeout(A.armed[o]); A.armed[o] = 0; }
-      A.armed[k] = setTimeout(() => { A.armed[k] = 0; render(); }, ARM_MS);
+    if (!paneState.armed[k]) {
+      for (const o of Object.keys(paneState.armed)) { clearTimeout(paneState.armed[o]); paneState.armed[o] = 0; }
+      paneState.armed[k] = setTimeout(() => { paneState.armed[k] = 0; render(); }, ARM_MS);
       render();
       return;
     }
-    clearTimeout(A.armed[k]); A.armed[k] = 0;
+    clearTimeout(paneState.armed[k]); paneState.armed[k] = 0;
     then();
   }
   el.restart.addEventListener('click', () => arm('restart', async () => {
-    A.busy = true; render();
+    paneState.busy = true; render();
     try {
       await stop();
-      for (let i = 0; i < 20 && (A.s.state === 'running' || A.s.state === 'starting'); i++) {
+      for (let i = 0; i < 20 && (paneState.s.state === 'running' || paneState.s.state === 'starting'); i++) {
         await new Promise((ok) => setTimeout(ok, 250));
       }
     } catch (e) {
       setMsg('Not restarted: ' + e.message, 'err');
-      A.busy = false; render();
+      paneState.busy = false; render();
       return;
     }
-    A.busy = false;
+    paneState.busy = false;
     await start(false);
   }));
   el.stop.addEventListener('click', () => arm('stop', async () => {
-    A.busy = true; render();
+    paneState.busy = true; render();
     try { await stop(); setMsg(''); } catch (e) { setMsg('Not stopped: ' + e.message, 'err'); }
-    finally { A.busy = false; render(); }
+    finally { paneState.busy = false; render(); }
   }));
   el.start.addEventListener('click', () => start(false));
   el.headStart.addEventListener('click', () => start(false));
   el.resume.addEventListener('click', () => start(true));
   el.headResume.addEventListener('click', () => start(true));
   async function install() {
-    if (A.busy) return;
-    A.busy = true; render();
+    if (paneState.busy) return;
+    paneState.busy = true; render();
     setMsg('Running Anthropic’s installer here…');
     try {
       const r = await request('POST', '/host/setup/claude', {action: 'install'}, 20000);
@@ -711,7 +722,7 @@ export function startAgent({initial, viewer, onClaude}) {
     } catch (e) {
       setMsg('The installer did not start: ' + e.message, 'err');
     } finally {
-      A.busy = false; render();
+      paneState.busy = false; render();
     }
   }
   async function detect(quiet) {
@@ -719,8 +730,8 @@ export function startAgent({initial, viewer, onClaude}) {
       const r = await request('POST', '/host/setup/claude', {action: 'detect'}, 20000);
       const info = r.ok ? r.data : null;
       if (info && info.path) {
-        A.needInstall = false;
-        A.s.claude = {path: info.path, version: info.version};
+        paneState.needInstall = false;
+        paneState.s.claude = {path: info.path, version: info.version};
         setMsg('Claude Code ' + (info.version || '') + ' is installed. Start the agent when you are ready.', 'ok');
       } else if (!quiet) {
         setMsg('Claude Code is still not found.', 'err');
@@ -732,8 +743,8 @@ export function startAgent({initial, viewer, onClaude}) {
     render();
   }
   function afterInstall() {
-    if (A.s.exitCode === 0) detect(false);
-    else setMsg('The installer ended with code ' + A.s.exitCode + '. Its output is above.', 'err');
+    if (paneState.s.exitCode === 0) detect(false);
+    else setMsg('The installer ended with code ' + paneState.s.exitCode + '. Its output is above.', 'err');
   }
   el.installBtn.addEventListener('click', install);
   el.detect.addEventListener('click', () => detect(false));
@@ -750,12 +761,12 @@ export function startAgent({initial, viewer, onClaude}) {
     onAgentEvent,
     setUsage,
     onLayout: () => { renderImmersive(); queueDesk(); queueFit(); },
-    state: () => A.s,
+    state: () => paneState.s,
     install,
     // app.js: the setup screen is shown (on) or the game is (off)
     // (in setup the panel stands on the right with Claude Code alone; back on the game it is as the person left it)
     setSetup: (on) => {
-      A.inSetup = !!on;
+      paneState.inSetup = !!on;
       if (on) { setMax(false); setTab('claude', false); setCollapsed(false, false); }
       else { setTab(prefs.get('panelTab', 'claude'), false); setCollapsed(keepCollapsed, false); }
       queueDesk();
@@ -763,7 +774,8 @@ export function startAgent({initial, viewer, onClaude}) {
     },
     // a new game from the window starts the agent too when it isn't running (the setting is checked by app.js)
     startWithGame: () => {
-      if ((A.s.state === 'none' || A.s.state === 'exited') && !A.needInstall && !A.busy) start(false, true);
+      if ((paneState.s.state === 'none' || paneState.s.state === 'exited') &&
+          !paneState.needInstall && !paneState.busy) start(false, true);
     },
   };
 }

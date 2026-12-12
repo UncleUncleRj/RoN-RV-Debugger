@@ -1,5 +1,5 @@
-/* ---- layout -------------------------------------------------------------------------------- */
-/* The picture pane stays 16:9. Its column is as wide as the window's height allows (view.js sets --pic-w
+/* The layout: the 16:9 picture pane, the feeds beside it, theater mode. */
+/* The picture pane stays 16:9. Its column is as wide as the window's height allows (viewer/layout.js sets --pic-w
    from the height left after the player bar), and the feeds take the rest of the width. Theater mode:
    the pane spans the page, capped at the window's height (--theater-h); players and feeds follow below. */
 .layout {

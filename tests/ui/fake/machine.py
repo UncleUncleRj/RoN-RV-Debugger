@@ -1,3 +1,5 @@
+"""The fake PC the host sees: its folders, Claude Code, the mark keys, the setup's game check (the three
+answers of /host/setup/game) and the text the fake terminal shows."""
 USER = 'C:\\Users\\tester'
 GAME_DIR = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Rise of Nations'
 WORKSPACE = USER + '\\Documents\\RoN-RV-Debugger'
@@ -11,7 +13,9 @@ MARK_KEY = 'Ctrl+Shift+F9'
 SEVERE_KEY = 'Ctrl+Shift+F10'
 
 
-def c5_ok():
+def game_check_ok():
+    """The game check with everything in place: the stock exe with the 4 GB flag, the symbols, rise2.ini,
+    RON Revived and the loader."""
     return {'ok': True, 'game_dir': GAME_DIR, 'found_by': 'steam-default',
             'exe': {'present': True, 'variant': 'stock+4gb', 'sha256': '7c1e' + '0' * 56 + '9f2a'},
             'sbl': {'rise_z.map': True, 'rise.pdb': True, 'd3dgl.map': True},
@@ -20,7 +24,8 @@ def c5_ok():
             'loader': {'version': '1.1.0'}, 'problems': []}
 
 
-def c5_problems():
+def game_check_problems():
+    """The game check of the setup-problems scenario: an unsupported exe, no rise.pdb, no rise2.ini."""
     return {'ok': False, 'game_dir': 'D:\\Games\\Rise of Nations', 'found_by': 'steam-library',
             'exe': {'present': True, 'variant': 'unsupported', 'sha256': 'ab12' + '0' * 56 + 'cd34'},
             'sbl': {'rise_z.map': True, 'rise.pdb': False, 'd3dgl.map': True},
@@ -33,7 +38,8 @@ def c5_problems():
                 {'code': 'no-rise2-ini', 'text': 'rise2.ini is missing: start the game once, then check again.'}]}
 
 
-def c5_none(d):
+def game_check_missing(d):
+    """The game check of folder d, which holds no Rise of Nations."""
     return {'ok': False, 'game_dir': d, 'found_by': 'argument', 'exe': {'present': False, 'variant': None,
                                                                          'sha256': None},
             'sbl': {'rise_z.map': False, 'rise.pdb': False, 'd3dgl.map': False}, 'user_dir': None,

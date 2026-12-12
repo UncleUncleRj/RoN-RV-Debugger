@@ -1,4 +1,4 @@
-/* ---- base ------------------------------------------------------------------------------------------ */
+/* The page's base rules (box model, body, focus, selection) and the buttons and icons every part uses. */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }

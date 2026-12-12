@@ -1,5 +1,6 @@
 /* rondbg viewer. Survey-map palette: cool paper, slate ink; the agent is blue, right clicks and
-   errors red, paused / modal / pop-ups amber. The picture sits in a dark matte in both themes. */
+   errors red, paused / modal / pop-ups amber. The picture sits in a dark matte in both themes.
+   The order of the imports is the cascade order: later parts win. */
 
 @import url("css/base.css");
 @import url("css/status-bar.css");

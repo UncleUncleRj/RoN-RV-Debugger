@@ -9,7 +9,7 @@ import {isFullscreen} from '../viewer-core/fullscreen.js';
 import {host} from './host.js';
 
 const PIC_MIN = 220;          // the picture keeps at least this height when the width allows
-// the well: the picture's colours, sampled small, light the bars beside it (styles.css blurs them); its canvas
+// the well: the picture's colours, sampled small, light the bars beside it (css/picture.css blurs them); its canvas
 // context is taken at init
 let ambientCtx = null;
 export function rosterNeed() {
@@ -65,7 +65,7 @@ export function toggleTheater() {
 // The agent's actions on the picture, in theater mode and full screen
 // The feed itself moves onto the game picture's top-right corner (so its message states keep updating), and back to
 // the side when both end. Resting, it shows the two newest entries and fades the older ones; hovered or focused
-// it lies on glass and scrolls through the whole list (styles.css). A one-column window keeps theater's page as
+// it lies on glass and scrolls through the whole list (css/theater.css). A one-column window keeps theater's page as
 // it is, so there it moves only for full screen.
 export function placeFeed() {
   const over = isFullscreen() || (theaterOn && !NARROW.matches);

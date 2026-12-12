@@ -1,3 +1,5 @@
+// Headless Edge over raw CDP for the UI check: launch() starts Edge with its own profile folder, Cdp is the
+// DevTools WebSocket, Page one tab with the helpers the checks call (eval, click, type, text, visibility, shot...).
 import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -145,7 +147,8 @@ export class Page {
     throw new Error('timed out waiting for the request ' + what);
   }
   async text(sel) { return this.eval(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`); }
-  async vis(sel) {
+  // 'visible', 'hidden' (not rendered, or under 1 px) or 'missing' for the element sel
+  async visibility(sel) {
     return this.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)});
       if (!e) return 'missing';
       const r = e.getBoundingClientRect();
@@ -159,12 +162,13 @@ export class Page {
 }
 
 export async function launch() {
-  const udd = mkdtempSync(join(tmpdir(), 'rvdbg-ui-check-'));
-  const proc = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + udd, '--no-first-run',
-    '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking',
-    '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1600,900', 'about:blank'],
+  const profileDir = mkdtempSync(join(tmpdir(), 'rvdbg-ui-check-'));
+  const proc = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + profileDir,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
+    '--disable-background-networking', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
+    '--window-size=1600,900', 'about:blank'],
   {stdio: 'ignore'});
-  const portFile = join(udd, 'DevToolsActivePort');
+  const portFile = join(profileDir, 'DevToolsActivePort');
   const end = Date.now() + 20000;
   while (!existsSync(portFile) || readFileSync(portFile, 'utf8').split('\n').length < 2) {
     if (Date.now() > end) throw new Error('Edge did not open its DevTools port');
@@ -173,5 +177,5 @@ export async function launch() {
   const [port, path] = readFileSync(portFile, 'utf8').split('\n').map((s) => s.trim());
   const cdp = new Cdp('ws://127.0.0.1:' + port + path);
   await cdp.open();
-  return {cdp, proc, udd};
+  return {cdp, proc, profileDir};
 }

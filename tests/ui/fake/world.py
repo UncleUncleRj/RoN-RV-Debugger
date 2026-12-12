@@ -1,10 +1,12 @@
+"""One page's world: the canned host and engine state of a scenario, the events it pushes to the page, and
+the worlds by cookie (WORLDS)."""
 import json
 import secrets
 import threading
 import time
 
-from fake.machine import (CLAUDE, GAME_DIR, GOODBYE, RUNS, USER, WORKSPACE, banner, c5_ok,
-                          c5_problems, trust_question)
+from fake.machine import (CLAUDE, GAME_DIR, GOODBYE, RUNS, USER, WORKSPACE, banner, game_check_ok,
+                          game_check_problems, trust_question)
 from fake.game_data import FPS, after_report, full_player
 
 STOP = threading.Event()
@@ -37,7 +39,7 @@ class World:
         self.engine = {'state': 'running', 'error': None}
         self.claude = dict(CLAUDE)
         self.agent = self._agent_state('none')
-        self.setup = {'game': c5_ok(), 'warm': {'state': 'done', 'step': None}, 'claude': dict(CLAUDE),
+        self.setup = {'game': game_check_ok(), 'warm': {'state': 'done', 'step': None}, 'claude': dict(CLAUDE),
                       'workspace': {'dir': WORKSPACE, 'state': 'ok'}, 'done': True}
         self.game = None
         self.players = None
@@ -82,7 +84,7 @@ class World:
         self.engine = {'state': 'stopped', 'error': None}
         self.claude = None
         self.agent = self._agent_state('none')
-        self.setup = {'game': c5_problems(), 'warm': {'state': 'idle', 'step': None}, 'claude': None,
+        self.setup = {'game': game_check_problems(), 'warm': {'state': 'idle', 'step': None}, 'claude': None,
                       'workspace': {'dir': WORKSPACE, 'state': 'missing'}, 'done': False}
 
     def _scene_playing(self):

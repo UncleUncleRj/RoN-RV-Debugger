@@ -1,3 +1,5 @@
+// The behaviour checks of scenario ready (?scenario=ready of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {checkGuide, expect, fakeRevived, termFits, termSize, termText, visible} from '../lib/probes.mjs';
@@ -7,7 +9,7 @@ export default [
       await p.waitFor(visible('#revived'), 'the RoN: Revived switch shown');
       expect(await p.eval("document.querySelector('#mods').contains(document.querySelector('#revived'))"),
         'the switch lives with the plugins pill, in the status row');
-      expect(await p.vis('#revived .rv-name') === 'visible', 'no game, no pill: the switch names itself');
+      expect(await p.visibility('#revived .rv-name') === 'visible', 'no game, no pill: the switch names itself');
       const alone = await p.eval("document.querySelector('#revived .rv-name').innerText");
       expect(alone === 'RoN: Revived 2026.12.08', 'alone it reads like the pill, the installed version included (got "' +
         alone + '")');
@@ -41,7 +43,7 @@ export default [
       await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed", 'the panel open again');
     }],
     ['the pane offers Start', async (p) => {
-      expect(await p.vis('#agentStart') === 'visible', 'Start agent is shown');
+      expect(await p.visibility('#agentStart') === 'visible', 'Start agent is shown');
     }],
     ['Settings opens with the host settings', async (p, out) => {
       await p.click('#settingsBtn');
@@ -52,11 +54,11 @@ export default [
       await p.waitFor("!document.querySelector('#settingsDlg').open", 'the settings window closed');
     }],
     ['the switches: Play Wire | Hybrid | LMH on Hybrid, Matrix Vision on, and the pair named', async (p, out) => {
-      expect(await p.vis('#sightmode') === 'visible', 'the Matrix Vision switch is in the toolbar');
+      expect(await p.visibility('#sightmode') === 'visible', 'the Matrix Vision switch is in the toolbar');
       expect((await p.text('#sightmode')).includes('Matrix Vision'), 'the switch names Matrix Vision');
       expect(await p.eval("document.querySelector('#smSwitch').getAttribute('aria-checked')") === 'true',
         'Matrix Vision is on (knob right) in a single-player window');
-      // Play: three positions in the user's order, Hybrid pressed
+      // Play: three positions in the order Wire | Hybrid | LMH, Hybrid pressed
       const order = await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].map((b) => b.dataset.mode).join()");
       expect(order === 'wire,hybrid,lmh', 'Play reads Wire | Hybrid | LMH (got ' + order + ')');
       expect(await p.eval("document.querySelector('#playmode .seg-btn[data-mode=\"hybrid\"]')" +
@@ -113,9 +115,10 @@ export default [
       await p.click('#newMenu [data-who="you"]');
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.whoPlays === 'you',
         'PUT /host/prefs whoPlays you');
-      expect(await p.vis('#newMenu') === 'visible', 'the menu stays open after Who plays');
-      expect(await p.vis('#newMenu [data-new="ctw"] .ng-sub[data-for="you"]') === 'visible' &&
-        await p.vis('#newMenu [data-new="ctw"] .ng-sub[data-for="agent"]') === 'hidden', 'each start says what You means');
+      expect(await p.visibility('#newMenu') === 'visible', 'the menu stays open after Who plays');
+      expect(await p.visibility('#newMenu [data-new="ctw"] .ng-sub[data-for="you"]') === 'visible' &&
+        await p.visibility('#newMenu [data-new="ctw"] .ng-sub[data-for="agent"]') === 'hidden',
+        'each start says what You means');
       await sleep(250);
       await p.shot(join(out, 'ready-1600-newmenu-you.png'));
       // the arrows: Left and Right switch Who plays where it has the focus
@@ -155,8 +158,8 @@ export default [
         'the New battle window');
       expect(await p.eval("document.querySelector('input[name=\"battleWho\"][value=\"you\"]').checked"),
         'the window shows Who plays: You');
-      expect(await p.vis('#agentGroup') === 'hidden', 'no Agent group with You');
-      expect(await p.vis('#battleRecGroup') === 'visible', 'the Recording switch with You');
+      expect(await p.visibility('#agentGroup') === 'hidden', 'no Agent group with You');
+      expect(await p.visibility('#battleRecGroup') === 'visible', 'the Recording switch with You');
       expect(await p.eval("document.querySelector('input[name=\"battleRec\"][value=\"on\"]').checked"), 'Recording On by default');
       expect(await p.eval("!document.querySelector('#plRows tr:first-child .pl-input')"), 'no name box: the profile names you');
       expect((await p.text('#plRows tr:first-child .pl-tag')) === 'You', 'player 1 is tagged You');
@@ -189,7 +192,7 @@ export default [
       await sleep(600);
       expect(!(await p.calls()).slice(before).some((c) => c.path === '/host/agent/start'), 'no agent started for You');
       expect((await p.text('#youRecText')) === 'Not recording', 'the card says Recording is off');
-      expect(await p.vis('#transport') === 'hidden', 'no play controls on the card');
+      expect(await p.visibility('#transport') === 'hidden', 'no play controls on the card');
       expect(await p.eval("[...document.querySelectorAll('#playmode .seg-btn')].every((x) => x.disabled) && " +
         "document.querySelector('#smSwitch').disabled"), 'Play and Matrix Vision rest while you play');
       // back to Agent for the checks after this one
@@ -204,7 +207,7 @@ export default [
       await p.waitFor("document.querySelector('#battleDlg').open && document.querySelectorAll('#plRows tr').length >= 2",
         'the New battle window with its players');
       // the Agent group: Play and Matrix Vision, Hybrid and on preselected
-      expect(await p.vis('#agentGroup') === 'visible', 'the Agent group in the New battle window');
+      expect(await p.visibility('#agentGroup') === 'visible', 'the Agent group in the New battle window');
       expect(await p.eval("document.querySelector('input[name=\"agentPlay\"][value=\"hybrid\"]').checked && " +
         "document.querySelector('input[name=\"agentSight\"][value=\"engine\"]').checked"),
         'Hybrid and Matrix Vision on preselected');
@@ -290,7 +293,8 @@ export default [
       await p.click('#newMenu [data-new="ctw"]');
       await p.waitFor("document.querySelector('#ctwDlg').open && document.querySelectorAll('#ctwNation option').length > 3",
         'the CtW window');
-      expect(await p.vis('#ctwNationRow') === 'visible' && await p.vis('#ctwYou') === 'hidden', 'Agent: the nation');
+      expect(await p.visibility('#ctwNationRow') === 'visible' && await p.visibility('#ctwYou') === 'hidden',
+        'Agent: the nation');
       await p.click('input[name="ctwWho"][value="you"]');
       await p.waitFor("!document.querySelector('#ctwNationRow').checkVisibility() && " +
         "document.querySelector('#ctwYou').checkVisibility()", 'You: no nation, the campaign screen note');
@@ -362,7 +366,7 @@ export default [
       const before = await sent();
       await p.chord('`', 2);
       await p.waitFor("!!document.querySelector('#agent-pane').dataset.collapsed", 'the panel collapsed');
-      expect(await p.vis('#agentState') === 'visible', 'the collapsed panel still shows the state');
+      expect(await p.visibility('#agentState') === 'visible', 'the collapsed panel still shows the state');
       await p.chord('`', 2);
       await p.waitFor("!document.querySelector('#agent-pane').dataset.collapsed && " +
         "document.querySelector('#term').contains(document.activeElement)", 'the panel open, Claude Code focused');
@@ -372,8 +376,8 @@ export default [
     ['the Game output tab shows the game\'s messages, and the tab is kept', async (p) => {
       await p.click('#tabOutput');
       await p.waitFor("document.querySelector('#agent-pane').dataset.tab === 'output'", 'the Game output tab');
-      expect(await p.vis('#output') === 'visible', 'the game output is shown');
-      expect(await p.vis('#term') !== 'visible', 'the terminal is hidden behind its tab');
+      expect(await p.visibility('#output') === 'visible', 'the game output is shown');
+      expect(await p.visibility('#term') !== 'visible', 'the terminal is hidden behind its tab');
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body && c.body.panelTab === 'output',
         'PUT /host/prefs panelTab output');
       await p.click('#tabClaude');
@@ -385,7 +389,7 @@ export default [
     ['maximize gives the panel the game column, and restores it', async (p, out) => {
       await p.click('#paneMax');
       await p.waitFor("document.querySelector('#desk').dataset.panelMax === '1'", 'the panel maximized');
-      expect(await p.vis('#picture') !== 'visible', 'the picture is hidden while the panel is maximized');
+      expect(await p.visibility('#picture') !== 'visible', 'the picture is hidden while the panel is maximized');
       expect(await p.eval("Math.abs(document.querySelector('#agent-pane').getBoundingClientRect().top - " +
         "document.querySelector('#desk').getBoundingClientRect().top) < 2"), 'the panel reaches the top');
       try { await p.waitFor(termFits, 'the terminal to fit', 4000); } catch {

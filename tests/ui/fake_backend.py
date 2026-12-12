@@ -1,8 +1,8 @@
 """Fake RoN-RV-Debugger host and engine, for building and checking the window's UI without the game.
 
-It stands in for the C# host (contract C7: the /host/* routes and their guard; C8: the /host/term WebSocket)
+It stands in for the C# host (the /host/* routes and their guard, and the terminal WebSocket /host/term)
 and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and /events, in the shapes
-rondbg's viewer serves them, plus the C4 talk-state and agent events).
+rondbg's viewer serves them, plus the talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
 first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent,
@@ -16,6 +16,16 @@ later requests, so pages loaded one after another never share state.
 Standard library only. The picture is a generated test card (a DC-only baseline JPEG: every 8x8 block is
 one flat colour, so no DCT is needed), the sound is silence, and the terminal shows a fake Claude Code
 banner and echoes what is typed. GET /__fake/calls lists the POST and PUT requests the page has sent.
+
+This file is the entry: the HTTP handler (static files, the guard, the event streams, the picture and sound
+streams, the terminal) and main. The canned parts are in the fake/ package beside it:
+    fake/machine.py        the fake PC: folders, Claude Code, mark keys, the setup's game check, the terminal's text
+    fake/picture.py        the test card JPEG and the one-colour flag stand-ins
+    fake/game_data.py      canned game data: nations, battle options, players, the after-battle report
+    fake/world.py          one page's world: each scenario's canned state, its events and the worlds by cookie
+    fake/websocket.py      a minimal WebSocket (RFC 6455, text frames) for the terminal
+    fake/engine_routes.py  the engine's POST routes (/api/*)
+    fake/host_routes.py    the host's PUT and POST routes (/host/*)
 """
 import argparse
 import base64
@@ -44,7 +54,7 @@ from fake.websocket import WebSocket  # noqa: E402
 from fake.engine_routes import engine_post  # noqa: E402
 from fake.host_routes import host_write  # noqa: E402
 
-TOKEN = secrets.token_hex(16)            # the host's per-start cookie value (C7)
+TOKEN = secrets.token_hex(16)            # the host's per-start cookie value
 
 SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
              'theater', 'first-agent', 'first-guide', 'you-playing', 'after-battle')
@@ -99,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def _guard(self, path, method):
-        """The host's guard (C7): loopback Host, the per-start cookie except on the index, same-origin writes."""
+        """The host's guard on its routes: loopback Host, the per-start cookie except on the index, same-origin writes."""
         host = self.headers.get('Host') or ''
         port = self.server.server_address[1]
         if host not in ('127.0.0.1:%d' % port, 'localhost:%d' % port):

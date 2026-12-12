@@ -1,4 +1,4 @@
-/* ---- the Guide: a legend laid over the window, as on a map ------------------------------------------------- */
+/* The Guide: a legend laid over the window, as on a map. */
 /* Ink-dashed survey frames on every region, paper tags with the region's name (in the display face) and what
    it is for, and the key in the corner. guide.js places the tags so none covers another or the key. */
 .guide { position: fixed; inset: 0; z-index: 90; background: rgb(22 18 14 / 0.64); animation: guide-in 0.16s ease-out; }

@@ -100,8 +100,9 @@ DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 41
 def page_version():
     """Changes when the page's files change: an open tab reloads itself when it sees a new one.
 
-    Outside app mode it also covers the standalone page's modules (sorted by name) and the core's (sorted); in app
-    mode only the first three, so its value there stays the same and nothing outside the engine's folder is read."""
+    Outside app mode it also covers the standalone page's modules (sorted by name), the core's (sorted) and
+    view.css's parts (VIEW_CSS, in import order); in app mode only the first three, so its value there stays the
+    same and nothing outside the engine's folder is read."""
     files = [PAGE_DIR / name for name in ('index.html', 'view.js', 'view.css')]
     if not appmode.APP:
         files += [PAGE_DIR / name for name in sorted({name for name, _ in STATIC.values()

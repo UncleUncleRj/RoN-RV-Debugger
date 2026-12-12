@@ -1,3 +1,5 @@
+// The behaviour checks of scenario playing (?scenario=playing of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {expect, said, visible} from '../lib/probes.mjs';
@@ -8,7 +10,7 @@ export default [
       const sum = async () => (await p.text('#dbgBtn')).replace(/\s+/g, ' ').trim();
       expect(await sum() === 'Debug session: 12 problems 1 severe', 'the counts (got "' + await sum() + '")');
       expect((await p.eval("document.querySelector('#dbg').dataset.mode")) === 'single', 'single player mode');
-      expect(await p.vis('#dbgMode') === 'hidden', 'no mode chip in single player (the kind of game says it)');
+      expect(await p.visibility('#dbgMode') === 'hidden', 'no mode chip in single player (the kind of game says it)');
       expect(!!(await p.eval("document.querySelector('#dbgSevereBox').dataset.new")), 'a severe problem not looked at stands out');
       const oneRow = await p.eval(`(() => { const a = document.querySelector('#state').getBoundingClientRect(),
         b = document.querySelector('#dbg').getBoundingClientRect(); return Math.abs(a.top - b.top) < 2; })()`);
@@ -18,7 +20,7 @@ export default [
       expect(!(await p.eval("document.querySelector('#dbgSevereBox').dataset.new")), 'looked at: no longer new');
       expect((await p.text('#dbgLastText')) === '11:02 error: Pathing: no route for unit 412', 'the last severe problem');
       // the problems the count counts: the latest five lines, newest last, the rest named by count
-      expect(await p.vis('#dbgRecent') === 'visible', 'the problem lines listed');
+      expect(await p.visibility('#dbgRecent') === 'visible', 'the problem lines listed');
       expect(await p.eval("document.querySelectorAll('#dbgList li').length") === 5, 'five lines');
       const lastLine = (await p.text('#dbgList li:last-child .dbg-line')).replace(/\s+/g, ' ').trim();
       expect((await p.text('#dbgList li:last-child .dbg-at')) === '11:30' &&
@@ -26,10 +28,10 @@ export default [
       expect((await p.text('#dbgList li:nth-child(2) .dbg-rep')) === '×3', 'a repeat counted on its line');
       expect((await p.text('#dbgMore')) === '5 earlier problems are in timeline.txt in the session folder.',
         'the rest by count (got "' + await p.text('#dbgMore') + '")');
-      expect(await p.vis('#dbgNone') === 'hidden', 'a severe problem: no "none severe" line');
+      expect(await p.visibility('#dbgNone') === 'hidden', 'a severe problem: no "none severe" line');
       await sleep(250);   // past the card's opening fade
       await p.shot(join(out, 'playing-1600-debug-problems.png'));
-      expect(await p.vis('#dbgMark') === 'visible', 'Severe mark in the agent\'s game');
+      expect(await p.visibility('#dbgMark') === 'visible', 'Severe mark in the agent\'s game');
       await sleep(250);   // past the card's opening fade
       await p.shot(join(out, 'playing-1600-debug.png'));
       await p.click('#dbgLastOpen');
@@ -43,7 +45,8 @@ export default [
       await p.waitFor("document.querySelector('#dbgSevere').textContent === '2'", 'the severe mark counted');
       await p.waitFor("document.querySelector('#dbgLastText').textContent.includes('severe mark')", 'the mark is last');
       expect((await p.text('#shotmsg')).includes('saved in incidents'), 'the status line names its folder');
-      expect(!(await p.eval("!!document.querySelector('.toast')")) && await p.vis('#agentBanner') === 'hidden', 'no toast');
+      expect(!(await p.eval("!!document.querySelector('.toast')")) && await p.visibility('#agentBanner') === 'hidden',
+        'no toast');
       await p.key('Escape');
       await p.waitFor("document.querySelector('#dbgPop').hidden", 'Escape closes the card');
       await p.size(900, 900);
@@ -185,7 +188,7 @@ export default [
       await p.waitFor("document.querySelector('#rvDlg').open", 'the popup open');
       expect((await p.text('#rvTitle')) === 'Disable RoN: Revived', 'its title');
       expect((await p.text('#rvSub')) === 'The game must be restarted for changes to be applied.', 'its sentence');
-      expect(await p.vis('#rvByeRow') !== 'visible', 'no goodbye in a single-player game');
+      expect(await p.visibility('#rvByeRow') !== 'visible', 'no goodbye in a single-player game');
       const order = await p.eval("[...document.querySelectorAll('#rvDlg .dlg-foot button')]" +
         ".map((b) => b.textContent.trim()).join('|')");
       expect(order === 'Apply & Restart|Apply & Wait|Cancel', 'the buttons in order (got ' + order + ')');
@@ -209,7 +212,7 @@ export default [
       expect(c.body.on === false && c.body.action === 'write', 'Apply & Wait writes (got ' + JSON.stringify(c.body) + ')');
       await p.waitFor("!document.querySelector('#rvDlg').open", 'the popup closes');
       await p.waitFor("document.querySelector('#revived').dataset.pending === '1'", 'the next-start ring shown');
-      expect(await p.vis('#revived .rv-name') === 'visible', 'the name shows beside the Modded Game pill');
+      expect(await p.visibility('#revived .rv-name') === 'visible', 'the name shows beside the Modded Game pill');
       expect((await p.eval("document.querySelector('#revived .rv-name').innerText")) === 'Revived',
         'joined, the name is the short "Revived": the pill beside it names the game');
       expect((await p.eval("document.querySelector('#revived').title")).includes('keeps that until it restarts'),

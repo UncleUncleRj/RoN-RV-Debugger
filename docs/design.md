@@ -723,10 +723,10 @@ build.ps1            one command: capture DLL, payload, publish
   - additions to `test_battle.py` (Agent options; 1,000 Random Quick Match rolls each checked),
     `test_daemon.py` (start defaults, the multiplayer move to Matrix Vision off, the switch messages),
     `test_viewer.py` (`/api/knowledge`, `/api/quick`) and `test_gamekind.py`.
-- **UI, the switches:** `tests/ui/ui-check.mjs` checks both switches (order, tooltips, the online
-  arming of Matrix Vision), the New battle Agent group reaching `/api/battle`, and Random Quick
-  Match posting `/api/quick`; `devtools/rondbg/tests/test_ui_captions.py` checks the window's captions against
-  `rules.CAPTIONS`.
+- **UI, the switches:** `tests/ui/checks/ready.mjs` checks both switches (order, tooltips), the New battle
+  Agent group reaching `/api/battle`, and Random Quick Match posting `/api/quick`; `tests/ui/checks/online.mjs`
+  checks the online arming of Matrix Vision; `devtools/rondbg/tests/test_ui_captions.py` checks the window's
+  captions against `rules.CAPTIONS`.
 - **Host.**
   - Unit tests for finding things, writing and updating the workspace, and settings.
   - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it

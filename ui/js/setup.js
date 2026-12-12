@@ -1,7 +1,7 @@
-// RoN-RV-Debugger window: the setup screens (design section 7), shown on the first run and again from Settings.
+// RoN-RV-Debugger window: the setup screens (docs/design.md section 7), shown on the first run and again from Settings.
 // They run before the engine, in five steps: the game, the warm-up, Claude Code, the workspace, done. Each step
 // shows what it found and what it will change; nothing touches the game folder. The host does the work
-// (contract C7: /host/setup and its actions; progress comes as setup events), and the Claude Code installer
+// (/host/setup and its actions; progress comes as setup events), and the Claude Code installer
 // runs in the agent pane beside the steps.
 import {request, why} from './api.js';
 
@@ -23,7 +23,10 @@ export function startSetup({onFinished, onCancel}) {
     claude: $('stepClaude'), claudeBody: $('stepClaudeBody'), ws: $('stepWorkspace'), wsBody: $('stepWorkspaceBody'),
     done: $('stepDone'), doneBody: $('stepDoneBody'),
   };
-  const S = {
+  // the setup screen's state: data is what the host reported (/host/setup answers and setup events, per step);
+  // busy names the step at work; msg holds each step's message line; gameDir and wsDir are what the person typed
+  // in the folder boxes
+  const setupState = {
     data: {game: null, warm: {state: 'idle', step: null}, claude: null, workspace: {dir: null, state: 'missing'},
       done: false},
     busy: null, rerun: false, msg: {}, installing: false, picking: false, gameDir: '', wsDir: '',
@@ -31,6 +34,7 @@ export function startSetup({onFinished, onCancel}) {
   let markReady;
   const ready = new Promise((ok) => { markReady = ok; });
 
+  // a new element: h(tag, class or null, text or nothing)
   function h(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -60,7 +64,7 @@ export function startSetup({onFinished, onCancel}) {
   const info = (text) => h('span', 'mark-info', text);
   const path = (p) => h('code', 'path', p || '–');
   function msgLine(key) {
-    const m = S.msg[key];
+    const m = setupState.msg[key];
     if (!m) return null;
     const p = h('p', 'step-msg', m.text);
     if (m.kind) p.dataset.kind = m.kind;
@@ -75,44 +79,47 @@ export function startSetup({onFinished, onCancel}) {
     inp.placeholder = placeholder;
     inp.value = value;
     inp.setAttribute('aria-label', placeholder);
-    inp.addEventListener('input', () => { if (inputId === 'setupGameDir') S.gameDir = inp.value; else S.wsDir = inp.value; });
+    inp.addEventListener('input', () => {
+      if (inputId === 'setupGameDir') setupState.gameDir = inp.value; else setupState.wsDir = inp.value;
+    });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onUse(); } });
     row.append(inp);
     // The Windows folder window exists only in the program's own window, not in a browser (--browser).
     if (browse && document.documentElement.dataset.mode !== 'browser') {
-      row.append(button(browse.id, 'Browse…', 'btn-quiet btn-small', () => pickFolder(browse), disabled || S.picking));
+      row.append(button(browse.id, 'Browse…', 'btn-quiet btn-small', () => pickFolder(browse),
+        disabled || setupState.picking));
     }
     row.append(button(null, label, 'btn-quiet btn-small', onUse, disabled));
     return row;
   }
   // Opens the folder window (POST /host/pick-folder) at the typed folder or the current one; the choice fills the field.
   async function pickFolder({key, title, current}) {
-    S.picking = true;
-    S.msg[key] = null;
+    setupState.picking = true;
+    setupState.msg[key] = null;
     render();
     try {
       const r = await request('POST', '/host/pick-folder', {title, start: current() || null}, 30 * 60000);
       if (!r.ok) throw new Error(why(r));
       const picked = r.data && r.data.path;
       if (picked) {
-        if (key === 'game') S.gameDir = picked; else S.wsDir = picked;
+        if (key === 'game') setupState.gameDir = picked; else setupState.wsDir = picked;
       }
     } catch (e) {
-      S.msg[key] = {text: 'The folder window did not open: ' + e.message, kind: 'err'};
+      setupState.msg[key] = {text: 'The folder window did not open: ' + e.message, kind: 'err'};
     } finally {
-      S.picking = false;
+      setupState.picking = false;
       render();
     }
   }
 
   // ---- the steps -------------------------------------------------------------------------------------------
-  const gameOk = () => !!(S.data.game && S.data.game.ok);
-  const wsOk = () => !!(S.data.workspace && S.data.workspace.state === 'ok');
+  const gameOk = () => !!(setupState.data.game && setupState.data.game.ok);
+  const wsOk = () => !!(setupState.data.workspace && setupState.data.workspace.state === 'ok');
 
   function renderGame() {
-    const g = S.data.game, body = [];
+    const g = setupState.data.game, body = [];
     let state;
-    if (S.busy === 'game' || (!g && !S.msg.game)) {
+    if (setupState.busy === 'game' || (!g && !setupState.msg.game)) {
       state = 'running';
       body.push(h('p', null, 'Looking for Rise of Nations: Extended Edition and checking it…'));
     } else if (!g) {
@@ -153,24 +160,26 @@ export function startSetup({onFinished, onCancel}) {
         'never writes into the game folder.'));
     }
     const actions = h('div', 'step-actions');
-    actions.append(button('setupRecheck', 'Check again', 'btn-quiet btn-small', () => checkGame(null), S.busy === 'game'));
+    actions.append(button('setupRecheck', 'Check again', 'btn-quiet btn-small', () => checkGame(null),
+      setupState.busy === 'game'));
     body.push(actions);
-    body.push(folderRow('setupGameDir', S.gameDir, 'Another game folder, for example D:\\Games\\Rise of Nations',
-      'Check this folder', () => { if (S.gameDir.trim()) checkGame(S.gameDir.trim()); }, S.busy === 'game',
+    body.push(folderRow('setupGameDir', setupState.gameDir, 'Another game folder, for example D:\\Games\\Rise of Nations',
+      'Check this folder', () => { if (setupState.gameDir.trim()) checkGame(setupState.gameDir.trim()); },
+      setupState.busy === 'game',
       {id: 'setupGameBrowse', key: 'game', title: 'Choose the Rise of Nations folder',
-        current: () => S.gameDir.trim() || (g && g.game_dir) || ''}));
+        current: () => setupState.gameDir.trim() || (g && g.game_dir) || ''}));
     const m = msgLine('game');
     if (m) body.push(m);
     return {state, body};
   }
 
   function renderWarm() {
-    const w = S.data.warm || {state: 'idle'}, body = [];
+    const w = setupState.data.warm || {state: 'idle'}, body = [];
     let state;
     body.push(h('p', null, 'Reads the game\u2019s symbols once and keeps them, so every game starts quickly. ' +
       'About 10 seconds; it writes only into RoN-RV-Debugger\u2019s own folder.'));
     const actions = h('div', 'step-actions');
-    if (w.state === 'running' || S.busy === 'warm') {
+    if (w.state === 'running' || setupState.busy === 'warm') {
       state = 'running';
       actions.append(h('span', 'progress', 'Building ' + (WARM_STEPS[w.step] || 'the caches') + '…'));
     } else if (w.state === 'done') {
@@ -192,10 +201,10 @@ export function startSetup({onFinished, onCancel}) {
   }
 
   function renderClaude() {
-    const c = S.data.claude, body = [];
+    const c = setupState.data.claude, body = [];
     let state;
     const actions = h('div', 'step-actions');
-    if (S.installing) {
+    if (setupState.installing) {
       state = 'running';
       body.push(h('p', null, 'Anthropic\u2019s installer is running in the panel on the right.'));
       actions.append(h('span', 'progress', 'Installing Claude Code…'));
@@ -203,13 +212,14 @@ export function startSetup({onFinished, onCancel}) {
       state = 'done';
       body.push(facts([['Found', [ok('Claude Code ' + (c.version || '')), info(c.foundBy && CLAUDE_FOUND_BY[c.foundBy]
         ? '  ' + CLAUDE_FOUND_BY[c.foundBy] : '')]], ['Path', path(c.path)]]));
-      actions.append(button('setupDetect', 'Look again', 'btn-quiet btn-small', detect, S.busy === 'claude'));
+      actions.append(button('setupDetect', 'Look again', 'btn-quiet btn-small', detect, setupState.busy === 'claude'));
     } else {
       state = 'todo';
       body.push(h('p', null, 'Claude Code isn\u2019t on this PC. Install runs Anthropic\u2019s official installer ' +
         '(irm https://claude.ai/install.ps1 | iex) in the panel on the right, then looks again.'));
-      actions.append(button('setupInstall', 'Install Claude Code', 'btn-go btn-small', install, S.busy === 'claude'));
-      actions.append(button('setupDetect', 'Look again', 'btn-quiet btn-small', detect, S.busy === 'claude'));
+      actions.append(button('setupInstall', 'Install Claude Code', 'btn-go btn-small', install,
+        setupState.busy === 'claude'));
+      actions.append(button('setupDetect', 'Look again', 'btn-quiet btn-small', detect, setupState.busy === 'claude'));
     }
     body.push(actions);
     body.push(h('p', 'step-note', 'You sign in to Claude Code in that panel the first time the agent starts, with your ' +
@@ -221,13 +231,13 @@ export function startSetup({onFinished, onCancel}) {
   }
 
   function renderWorkspace() {
-    const w = S.data.workspace || {state: 'missing'}, body = [];
+    const w = setupState.data.workspace || {state: 'missing'}, body = [];
     let state;
     body.push(h('p', null, 'The agent\u2019s own folder: its instructions, play notes and skills, and the bug ' +
       'reports it writes. Updates never overwrite what you or the agent added there.'));
     const rows = [['Folder', path(w.dir)]];
     const actions = h('div', 'step-actions');
-    if (S.busy === 'workspace') {
+    if (setupState.busy === 'workspace') {
       state = 'running';
       actions.append(h('span', 'progress', 'Writing the workspace…'));
     } else if (w.state === 'ok') {
@@ -244,10 +254,10 @@ export function startSetup({onFinished, onCancel}) {
     }
     body.push(facts(rows));
     if (actions.childElementCount) body.push(actions);
-    body.push(folderRow('setupWsDir', S.wsDir, 'Another folder for the workspace', 'Use this folder',
-      () => { if (S.wsDir.trim()) writeWorkspace(S.wsDir.trim()); }, S.busy === 'workspace',
+    body.push(folderRow('setupWsDir', setupState.wsDir, 'Another folder for the workspace', 'Use this folder',
+      () => { if (setupState.wsDir.trim()) writeWorkspace(setupState.wsDir.trim()); }, setupState.busy === 'workspace',
       {id: 'setupWsBrowse', key: 'workspace', title: 'Choose a folder for the agent’s workspace',
-        current: () => S.wsDir.trim() || w.dir || ''}));
+        current: () => setupState.wsDir.trim() || w.dir || ''}));
     const m = msgLine('workspace');
     if (m) body.push(m);
     return {state, body};
@@ -255,18 +265,18 @@ export function startSetup({onFinished, onCancel}) {
 
   function renderDone() {
     const body = [];
-    const can = gameOk() && wsOk() && !S.busy && !S.installing;
+    const can = gameOk() && wsOk() && !setupState.busy && !setupState.installing;
     body.push(h('p', null, 'The window opens with the game viewer, Claude Code in the panel under it, and Talk to Agent beside it; ' +
       'its Guide shows what each part is for. The first time you ' +
       'start the agent, Claude Code asks whether you trust the workspace folder: choose \u201c1. Yes, I trust this ' +
       'folder\u201d, because its marker starts on \u201cNo, exit\u201d. Then sign in if it asks.'));
-    if (can && (S.data.warm || {}).state !== 'done') {
+    if (can && (setupState.data.warm || {}).state !== 'done') {
       body.push(h('p', 'step-note', 'The caches are not built yet: the first game start builds them instead ' +
         '(about 10 seconds).'));
     }
     const actions = h('div', 'step-actions');
-    actions.append(button('setupFinish', S.rerun ? 'Done' : 'Open RoN-RV-Debugger', 'btn-go', finish, !can));
-    if (!can && !S.busy) actions.append(info(!gameOk() ? 'The game check has to pass first.'
+    actions.append(button('setupFinish', setupState.rerun ? 'Done' : 'Open RoN-RV-Debugger', 'btn-go', finish, !can));
+    if (!can && !setupState.busy) actions.append(info(!gameOk() ? 'The game check has to pass first.'
       : !wsOk() ? 'The workspace has to be written first.' : ''));
     body.push(actions);
     const m = msgLine('done');
@@ -286,23 +296,23 @@ export function startSetup({onFinished, onCancel}) {
       const again = document.getElementById(keep);
       if (again && again !== document.activeElement && !again.disabled) again.focus();
     }
-    el.cancel.hidden = !S.rerun;
-    el.lede.textContent = S.rerun
+    el.cancel.hidden = !setupState.rerun;
+    el.lede.textContent = setupState.rerun
       ? 'Check the game and the folders again. Done saves them and starts the engine again with them.'
       : 'Five steps before the first game. Nothing here writes into the game folder.';
   }
 
   // ---- actions ---------------------------------------------------------------------------------------------
   async function act(key, fn) {
-    S.busy = key;
-    S.msg[key] = null;
+    setupState.busy = key;
+    setupState.msg[key] = null;
     render();
     try {
       await fn();
     } catch (e) {
-      S.msg[key] = {text: (e && e.message) || String(e), kind: 'err'};
+      setupState.msg[key] = {text: (e && e.message) || String(e), kind: 'err'};
     } finally {
-      if (S.busy === key) S.busy = null;
+      if (setupState.busy === key) setupState.busy = null;
       render();
     }
   }
@@ -310,45 +320,45 @@ export function startSetup({onFinished, onCancel}) {
     return act('game', async () => {
       const r = await request('POST', '/host/setup/game', {dir}, 60000);
       if (!r.ok || !r.data) throw new Error('The check did not run: ' + why(r));
-      S.data.game = r.data;
-      if (dir) S.gameDir = '';
+      setupState.data.game = r.data;
+      if (dir) setupState.gameDir = '';
     });
   }
   function warm() {
     return act('warm', async () => {
       const r = await request('POST', '/host/setup/warm', {}, 20000);
       if (!r.ok) throw new Error('Not started: ' + why(r));
-      S.data.warm = {state: 'running', step: null};
+      setupState.data.warm = {state: 'running', step: null};
     });
   }
   function install() {
     return act('claude', async () => {
       const r = await request('POST', '/host/setup/claude', {action: 'install'}, 20000);
       if (!r.ok) throw new Error('The installer did not start: ' + why(r));
-      S.installing = true;
+      setupState.installing = true;
     });
   }
   function detect() {
     return act('claude', async () => {
       const r = await request('POST', '/host/setup/claude', {action: 'detect'}, 30000);
       if (!r.ok) throw new Error('Not checked: ' + why(r));
-      S.data.claude = r.data && r.data.path ? r.data : null;
-      if (!S.data.claude) S.msg.claude = {text: 'Claude Code is still not found.', kind: 'err'};
+      setupState.data.claude = r.data && r.data.path ? r.data : null;
+      if (!setupState.data.claude) setupState.msg.claude = {text: 'Claude Code is still not found.', kind: 'err'};
     });
   }
   function writeWorkspace(dir) {
     return act('workspace', async () => {
       const r = await request('POST', '/host/setup/workspace', {dir}, 60000);
       if (!r.ok || !r.data) throw new Error('Not written: ' + why(r));
-      S.data.workspace = r.data;
-      if (dir) S.wsDir = '';
+      setupState.data.workspace = r.data;
+      if (dir) setupState.wsDir = '';
     });
   }
   function finish() {
     return act('done', async () => {
       const r = await request('POST', '/host/setup/finish', {}, 30000);
       if (!r.ok) throw new Error('Not finished: ' + why(r));
-      S.data.done = true;
+      setupState.data.done = true;
       onFinished();
     });
   }
@@ -357,19 +367,19 @@ export function startSetup({onFinished, onCancel}) {
   async function load() {
     try {
       const r = await request('GET', '/host/setup', undefined, 15000);
-      if (r.ok && r.data) Object.assign(S.data, r.data);
-      else S.msg.game = {text: 'The setup state did not load: ' + why(r), kind: 'err'};
+      if (r.ok && r.data) Object.assign(setupState.data, r.data);
+      else setupState.msg.game = {text: 'The setup state did not load: ' + why(r), kind: 'err'};
     } catch (e) {
-      S.msg.game = {text: 'The setup state did not load: ' + e.message, kind: 'err'};
+      setupState.msg.game = {text: 'The setup state did not load: ' + e.message, kind: 'err'};
     }
     render();
-    if (!S.data.game) await checkGame(null);     // the first look runs by itself
+    if (!setupState.data.game) await checkGame(null);     // the first look runs by itself
   }
 
   return {
     ready,
     async show(rerun) {
-      S.rerun = !!rerun;
+      setupState.rerun = !!rerun;
       el.setup.hidden = false;
       render();
       await load();
@@ -378,22 +388,22 @@ export function startSetup({onFinished, onCancel}) {
     hide() { el.setup.hidden = true; },
     // host events {"type":"setup", ...}: the keys they carry replace the step's state
     onEvent(evt) {
-      for (const k of ['game', 'warm', 'claude', 'workspace', 'done']) if (k in evt) S.data[k] = evt[k];
-      if ('claude' in evt && evt.claude && evt.claude.path) S.installing = false;
+      for (const k of ['game', 'warm', 'claude', 'workspace', 'done']) if (k in evt) setupState.data[k] = evt[k];
+      if ('claude' in evt && evt.claude && evt.claude.path) setupState.installing = false;
       if (!el.setup.hidden) render();
     },
     // the agent pane's session: the installer ends there
     onAgentState(s) {
       if (!s || s.kind !== 'installer') return;
       const active = s.state === 'starting' || s.state === 'running';
-      if (S.installing !== active) {
-        S.installing = active;
+      if (setupState.installing !== active) {
+        setupState.installing = active;
         if (!el.setup.hidden) render();
       }
     },
     onClaude(c) {
-      S.data.claude = c && c.path ? c : S.data.claude;
-      S.installing = false;
+      setupState.data.claude = c && c.path ? c : setupState.data.claude;
+      setupState.installing = false;
       if (!el.setup.hidden) render();
     },
   };

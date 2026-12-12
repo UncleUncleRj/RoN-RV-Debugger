@@ -67,7 +67,7 @@ const SHORT_TIMER_MS = 2500;                          // a step waits for pendin
 const GOLDEN_PARTS = ['dom', 'feeds', 'controls', 'focus', 'listeners', 'requests'];
 const BLOCK_MIN = 12;                                 // a repeated part or subtree this long is stored once
 
-// ---- CDP (the same driver as ui-check.mjs, which runs main() on import and so cannot be imported) ---------
+// ---- CDP (a driver like the UI check's lib/edge.mjs, kept apart for this check's own Edge flags and Page) ----
 class Cdp {
   constructor(url) { this.url = url; this.seq = 0; this.waiting = new Map(); this.listeners = new Set(); }
   async open() {

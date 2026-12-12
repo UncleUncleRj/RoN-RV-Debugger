@@ -1,4 +1,4 @@
-/* ---- the players under the picture -------------------------------------------------------- */
+/* The players under the picture. */
 .roster {
   grid-area: roster;
   min-height: 0;

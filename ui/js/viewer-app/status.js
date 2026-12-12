@@ -200,7 +200,8 @@ export function onStatus(st) {
   renderStatus();
   renderPicState();
   renderRoster(g && g.playing && Array.isArray(st.players) ? st.players : null, g);
-  if (!battle.cat && !battle.loading)
+  if (!battle.cat && !battle.loading) {
     battleCatalog().catch(() => { /* the speed names stay English until it loads */ });
+  }
   gotFirstStatus();
 }

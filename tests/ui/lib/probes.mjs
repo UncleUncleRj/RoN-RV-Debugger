@@ -1,3 +1,6 @@
+// Probes and helpers the checks share: page-side expressions (the Guide's layout, the terminal's text and fit,
+// an element's visibility) and expect(), which fails a check with its message.
+
 // the Guide's frames: one per region shown, each frame and its tag inside the window, no two tags overlapping
 export const GUIDE_REGIONS = ['toolbar', 'viewer', 'players', 'panel', 'talk', 'actions'];
 export const guideLayout = `(() => {

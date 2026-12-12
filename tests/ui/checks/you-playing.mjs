@@ -1,3 +1,5 @@
+// The behaviour checks of scenario you-playing (?scenario=you-playing of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {expect} from '../lib/probes.mjs';
@@ -26,7 +28,8 @@ export default [
       expect(c.body.key === 'Ctrl+Shift+F9' && c.body.severeKey === 'Ctrl+Shift+F10' && c.body.sound === true,
         'the default chords with their sound (got ' + JSON.stringify(c.body) + ')');
       expect((await p.text('#youSevereKeyName')) === 'Ctrl+Shift+F10', 'the card names the severe mark key');
-      // a 0.4.0 person whose mark key is Ctrl+Shift+F10 keeps it; the severe key's default moves to Ctrl+Shift+F11
+      // a stored mark key on Ctrl+Shift+F10 (the severe key's default) keeps it; the severe key's default moves to
+      // Ctrl+Shift+F11
       const got = await p.eval("import('/js/settings.js').then((m) => [m.severeKeyFor('Ctrl+Shift+F10', ''), " +
         "m.severeKeyFor('Ctrl+Shift+F9', ''), m.severeKeyFor('Ctrl+Shift+F10', 'Ctrl+Alt+F7')].join('|'))");
       expect(got === 'Ctrl+Shift+F11|Ctrl+Shift+F10|Ctrl+Alt+F7', 'the severe default beside an old mark key (got ' +
@@ -35,7 +38,7 @@ export default [
     ['Severe mark on the You card, not in the debug status', async (p) => {
       await p.click('#dbgBtn');
       await p.waitFor("!document.querySelector('#dbgPop').hidden", 'the debug card');
-      expect(await p.vis('#dbgMark') === 'hidden', 'the debug card has no Severe mark in your game');
+      expect(await p.visibility('#dbgMark') === 'hidden', 'the debug card has no Severe mark in your game');
       await p.key('Escape');
       await p.click('#youSevere');
       await p.waitCall((c) => c.path === '/api/mark' && c.body && c.body.severe === true, 'POST /api/mark severe');
@@ -118,7 +121,8 @@ export default [
       await p.waitFor("document.querySelector('#youCard').dataset.state === 'ended'", 'the card shows the end', 8000);
       expect((await p.text('#youSub')).includes('End pressed'), 'how it ended');
       expect((await p.text('#youRecText')) === 'Recorded', 'Recorded');
-      expect(await p.vis('#youEndActs') === 'visible' && await p.vis('#youPlayActs') === 'hidden', 'the end buttons');
+      expect(await p.visibility('#youEndActs') === 'visible' && await p.visibility('#youPlayActs') === 'hidden',
+        'the end buttons');
       await p.waitCall((c) => c.path === '/host/markkey' && c.body && c.body.on === false, 'POST /host/markkey off');
       await p.shot(join(out, 'you-playing-1600-ended.png'));
       const before = (await p.calls()).length;

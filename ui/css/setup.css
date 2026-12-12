@@ -1,4 +1,4 @@
-/* ---- setup: the first run, and again from Settings ------------------------------------------------------ */
+/* The setup screen: the first run, and again from Settings. */
 /* the panel stands on the right, Claude Code alone, where Anthropic's installer runs in step 3 */
 body[data-screen="setup"] .bar, body[data-screen="setup"] .engine-banner, body[data-screen="setup"] .game,
 body[data-screen="setup"] .side, body[data-screen="setup"] .splitter { display: none; }

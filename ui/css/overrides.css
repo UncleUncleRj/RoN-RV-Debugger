@@ -1,3 +1,4 @@
+/* Overrides for narrow windows and reduced motion. Stays last in styles.css: it overrides every earlier part. */
 /* ---- narrow windows: one column, the page scrolls ------------------------------------------------------- */
 @media (max-width: 900px) {
   body { display: block; height: auto; overflow: visible; }
@@ -50,6 +51,7 @@
   .rule-row, .set-row, .step-facts { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
 }
 
+/* ---- reduced motion: no transitions or animations beyond a fade ------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .pointer, .caption, .pic-btn, .corner, .transport, .tp-btn, summary.feed-head::before, .roster-toggle::after,
   .newgame-menu, #newBtn svg, .pm-knob, .pane-icon svg, .splitter::before, .sash::before { transition: none; }

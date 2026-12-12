@@ -1,4 +1,4 @@
-/* ---- the players: the muster roll under the picture, one column per seat --------------------------------- */
+/* The players: the muster roll under the picture, one column per seat. */
 /* it grows into the height the picture cannot use (a tall window with the panel collapsed), never shrinks */
 .players { flex: 1 0 auto; border-top: 1px solid var(--rule); }
 /* a wide window: the strip sits under Agent actions (agent.js moves it), its seats still scrolling sideways */

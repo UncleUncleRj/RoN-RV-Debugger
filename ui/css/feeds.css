@@ -1,4 +1,4 @@
-/* ---- feeds: the game's output (the panel's second tab) and the agent's actions on the right --------------- */
+/* The feeds: the game's output (the panel's second tab) and the agent's actions on the right. */
 .output { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; }
 .feed { display: flex; flex-direction: column; min-height: 0; }
 .feed-head {

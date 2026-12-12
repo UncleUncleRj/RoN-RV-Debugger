@@ -1,4 +1,4 @@
-/* ---- narrow screens: feeds under the picture ---------------------------------------------- */
+/* Narrow screens: the feeds go under the picture. Stays late in view.css: it overrides earlier parts. */
 @media (max-width: 900px) {
   body { display: block; height: auto; }
   .layout, .layout[data-theater] { display: block; overflow: visible; }

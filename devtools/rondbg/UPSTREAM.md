@@ -111,8 +111,8 @@ since the engine went its own way it also describes this engine's own tools (Wir
 ## Changes from upstream
 
 - `viewer.py`: in app mode the standalone page's addresses (`/`, `/index.html`, `/view.js`, `/view.css`, `/demo`,
-  the page's modules such as `/markup.js` and `/demo-fakes.js` (`OLD_PAGE`), and `/viewer-core/<name>.js`) answer
-  404 with `{"error": "the RoN-RV-Debugger window serves the page"}`.
+  the page's modules such as `/markup.js` and `/demo-fakes.js`, the stylesheet parts `/css/<part>.css` (`OLD_PAGE`),
+  and `/viewer-core/<name>.js`) answer 404 with `{"error": "the RoN-RV-Debugger window serves the page"}`.
 - `tests/test_viewer.py`: the tests that read the page's files are gone (`PageUrlTest`, and the page half
   of `test_page_and_refusals`, which is now `test_refusals`). `test_old_page_routes_answer_404` checks
   the 404.

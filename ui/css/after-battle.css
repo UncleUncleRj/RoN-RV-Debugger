@@ -1,4 +1,4 @@
-/* The after-battle report: an automation match's end screen (view.js "the after-battle report"). The game quits at
+/* The after-battle report: an automation match's end screen (viewer-app/after-battle.js builds it). The game quits at
    the end, so the sheet takes the picture's place: a report page on glass, the outcome's colour along its top edge
    and on the seal by the headline (verdigris won, madder lost, honey ended), the score chart as the one picture,
    then the table, the moments and our side's counts. Scrolls inside the picture; Close or Esc puts it away. */

@@ -1,4 +1,4 @@
-/* ---- status bar ---------------------------------------------------------------------------- */
+/* The status bar over the picture: the clock, the state, Play, the match controls and the tools. */
 .bar {
   display: flex;
   flex-wrap: wrap;

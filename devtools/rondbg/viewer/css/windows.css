@@ -1,4 +1,4 @@
-/* ---- the setup windows: New battle and New Conquer the World campaign ---------------------- */
+/* The setup windows: New battle and New Conquer the World campaign. */
 .setup {
   width: min(1080px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

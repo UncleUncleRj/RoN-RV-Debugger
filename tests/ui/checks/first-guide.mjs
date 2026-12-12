@@ -1,3 +1,5 @@
+// The behaviour checks of scenario first-guide (?scenario=first-guide of the fake backend), run once at 1600 px.
+// Each check is [name, async (p, out) => ...]: p is the page (lib/edge.mjs Page), out the folder for pictures.
 import {checkGuide, expect} from '../lib/probes.mjs';
 
 export default [

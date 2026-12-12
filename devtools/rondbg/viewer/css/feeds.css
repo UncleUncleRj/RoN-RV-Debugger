@@ -1,4 +1,4 @@
-/* ---- feeds --------------------------------------------------------------------------------- */
+/* The feeds beside the picture: each feed's head and its entries (the agent's actions and their results). */
 .feeds {
   display: flex;
   flex-direction: column;

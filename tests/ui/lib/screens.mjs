@@ -1,3 +1,5 @@
+// What each scenario's screen must show: the regions every screen is checked for (REGIONS), the ones that must
+// show or hide per scenario (SPEC), and where the regions sit (LAYOUT).
 export const REGIONS = ['#picture', '#players', '#talk', '#feed', '#agent-pane', '#setup', '#engine-banner'];
 export const MAIN = ['#picture', '#players', '#talk', '#feed', '#agent-pane', '#tabClaude', '#tabOutput', '#paneMax'];
 // the setup screen: the panel stands on the right with Claude Code alone (no tabs to switch, no sash, no maximize)

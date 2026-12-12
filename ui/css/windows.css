@@ -1,4 +1,4 @@
-/* ---- the windows over the page: New battle, New Conquer the World campaign, Settings ------------------- */
+/* The windows over the page: New battle, New Conquer the World campaign, Settings, RoN: Revived. */
 .dlg {
   width: min(1080px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -127,7 +127,7 @@
 .dlg-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
 .dlg-msg[data-kind="ok"] { color: var(--verdigris); }
 /* Enable / Disable RoN: Revived while a game runs: the sentence under the title, the goodbye only in a multiplayer
-   game; the buttons in the person's order (Apply & Restart, Apply & Wait, Cancel), a message above them */
+   game; the buttons in this order: Apply & Restart, Apply & Wait, Cancel; a message above them */
 .rvdlg .dlg-body { padding: 14px 22px 16px; }
 .rvdlg .dlg-body[hidden] { display: none; }
 .rvdlg .dlg-body[hidden] + .dlg-foot { border-top: 0; }

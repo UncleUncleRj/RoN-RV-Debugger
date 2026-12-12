@@ -1,3 +1,4 @@
+/* The viewer's palette (light, dark by the system or by choice) and its base rules. */
 :root {
   --paper: #eef1ec;
   --panel: #f8faf6;

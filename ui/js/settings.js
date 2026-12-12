@@ -1,5 +1,5 @@
-// RoN-RV-Debugger window: Settings. The host's settings (contract C6, through GET/PUT /host/settings, without
-// "window" and "prefs") and the window's own choices (sound and theater mode, Who plays, the Recording default,
+// RoN-RV-Debugger window: Settings. The host's settings (through GET/PUT /host/settings, without "window" and
+// "prefs") and the window's own choices (sound and theater mode, Who plays, the Recording default,
 // the debug sessions' Start with Steam and Show errors in the game, the mark key, the severe mark key and their
 // sound, kept in the prefs), plus the folders the host opens in Explorer and a way back into the setup.
 import {prefs, request, why, openFolder} from './api.js';
@@ -9,8 +9,8 @@ const MODELS = ['default', 'sonnet', 'opus', 'haiku'];
 const MARK_DEFAULT = 'Ctrl+Shift+F9';
 const SEVERE_DEFAULT = 'Ctrl+Shift+F10';
 const SEVERE_FALLBACK = 'Ctrl+Shift+F11';
-// the severe mark key: the one stored, else the default; a mark key on the default (a 0.4.0 person's own pick,
-// Ctrl+Shift+F10) keeps it, and the severe key's default moves to the next free chord (MarkKey.SevereFallback)
+// the severe mark key: the one stored, else the default; a stored mark key on the severe key's default
+// (Ctrl+Shift+F10) keeps it, and the severe key's default moves to the next free chord (MarkKey.SevereFallback)
 export function severeKeyFor(mark, stored, byDefault) {
   if (stored) return String(stored);
   const d = String(byDefault || SEVERE_DEFAULT);
@@ -55,7 +55,9 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
   const severeDefault = () => severeKeyFor(markBox.value(), '', (info() || {}).severeKey);
 
   // a key box (the mark key, the severe mark key): a click (or focus) listens for the next chord; Escape leaves it
-  // as it was. other(): the other box's chord, which this one may not take.
+  // as it was. input: the text box that shows the chord; reset: its Default button; hint: the line under it, which
+  // shows a problem in place of its own text; name: 'mark key' or 'severe mark key', for the messages;
+  // byDefault(): the default chord; other(): the other box's chord, which this one may not take.
   function keyBox(input, reset, hint, name, byDefault, other) {
     const hintText = hint.textContent;
     let before = '';

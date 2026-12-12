@@ -1,4 +1,4 @@
-/* ---- the panel under the game viewer, as VS Code's panel sits under its editor: Claude Code, Game output ---- */
+/* The panel under the game viewer, as VS Code's panel sits under its editor: Claude Code, Game output. */
 /* Both tabs are consoles under glass, like the picture's well. The open tab runs into the panel's body; a
    collapsed panel is its tab strip alone, which still shows the agent's lamp and state. */
 .agent-pane {
