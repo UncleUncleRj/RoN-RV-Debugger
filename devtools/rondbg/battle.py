@@ -125,6 +125,7 @@ NOT_OFFERED = {'gamestyles': ('Saved Game',), 'gamerules': ('Scenario',), 'victo
 
 
 def _split(v):
+    """'a, b,c' -> ['a', 'b', 'c'] (an ini list); '' or None -> []."""
     return [x.strip() for x in v.split(',')] if v else []
 
 
@@ -239,6 +240,7 @@ def _canon(v, names):
 
 
 def _unique_colours(players):
+    """Give each player whose colour an earlier player has the lowest free colour."""
     used = set()
     for p in players:
         if p['who'] in used:
@@ -247,6 +249,7 @@ def _unique_colours(players):
 
 
 def _name(v):
+    """The agent's player name, checked for the settings file (spaces folded; empty: AGENT_NAME)."""
     s = ' '.join(str(v or '').split())
     if not s:
         return AGENT_NAME
@@ -261,11 +264,11 @@ def _name(v):
     return s
 
 
-def _teams(players, ts):
+def _teams(players, style):
     """Each player's team ('Random', '1'..'4' or 'None') for a style where players pick one; a player without
     one gets Random, as the setup screen deals. Refuses a value the style does not offer, and a setup with
     every team chosen (none Random) that leaves only one side: that match would have no enemy."""
-    choices = ts['choices']
+    choices = style['choices']
     out = []
     for n, p in enumerate(players):
         v = p.get('team') if isinstance(p, dict) else None
@@ -339,8 +342,8 @@ def overrides(setup, cat):
     handicaps = lists.get('PLAYER#_HANDICAP') or ['Standard']
     sets = ['%s=%s' % (k, chosen[k]) for k in RULE_KEYS if k in chosen]
     sets.append('numberofplayers=%d' % (len(players) - 1))
-    ts = team_style(lists, chosen.get('gamestyles'))
-    teams = _teams(players, ts) if ts['kind'] == 'pick' and len(players) > 1 else None
+    style = team_style(lists, chosen.get('gamestyles'))
+    teams = _teams(players, style) if style['kind'] == 'pick' and len(players) > 1 else None
     seen = set()
     people = []
     for n, p in enumerate(players):
@@ -358,20 +361,20 @@ def overrides(setup, cat):
         if who in seen:
             raise ValueError('player %d has the same colour as another player' % (n + 1))
         seen.add(who)
-        hc = _canon(p.get('handicap') or handicaps[0], handicaps)
-        if hc is None:
+        handicap = _canon(p.get('handicap') or handicaps[0], handicaps)
+        if handicap is None:
             raise ValueError('player %d: no handicap called %r' % (n + 1, p.get('handicap')))
         name = _name(p.get('name')) if n == 0 else None
         sets += ['PLAYER%d_IS_HUMAN=%d' % (n, 1 if n == 0 else 0), 'PLAYER%d_TRIBE=%s' % (n, tribe),
-                 'PLAYER%d_WHO=%d' % (n, who), 'PLAYER%d_HANDICAP=%s' % (n, hc)]
+                 'PLAYER%d_WHO=%d' % (n, who), 'PLAYER%d_HANDICAP=%s' % (n, handicap)]
         if name:
             sets.append('PLAYER%d_NAME=%s' % (n, name))
         side = ''
         if teams:
             sets.append('PLAYER%d_TEAM=%s' % (n, teams[n]))
             side = ', ' + {RANDOM_TEAM: 'random team', NO_TEAM: 'no team'}.get(teams[n], 'team ' + teams[n])
-        elif ts['kind'] == 'fixed' and len(players) > 1:
-            side = ', team ' + ts['fixed']['agent' if n == 0 else 'computers']
+        elif style['kind'] == 'fixed' and len(players) > 1:
+            side = ', team ' + style['fixed']['agent' if n == 0 else 'computers']
         people.append('%s (%s%s)' % (name or 'computer %d' % (n + 1), tribe, side))
     seed = setup.get('seed')
     if seed in (None, ''):
@@ -384,27 +387,27 @@ def overrides(setup, cat):
         if not 0 <= seed <= SEED_MAX:
             raise ValueError('the map seed must be 0 to %d' % SEED_MAX)
     sets.append('SEED=%d' % seed)
-    std = chosen.get('gamerules') == (lists.get('gamerules') or [None])[0]
+    standard = chosen.get('gamerules') == (lists.get('gamerules') or [None])[0]
     text = '%s; %s, %s, %s, %s rules, %s, %s speed, map seed %d; the agent on %s' % (
         ' vs '.join(people) if len(people) > 1 else people[0] + ' alone, no opponent',
         chosen.get('gamestyles'), re.sub(r'^#ICON\d+', '', chosen.get('mapstyles') or ''), chosen.get('mapsizes'),
         chosen.get('gamerules'), chosen.get('difficulties'), chosen.get('gamespeeds'), seed, agent_text(agent))
-    return sets, {'text': text, 'solo': len(players) == 1, 'seed': seed, 'standard': std, 'teams': teams,
+    return sets, {'text': text, 'solo': len(players) == 1, 'seed': seed, 'standard': standard, 'teams': teams,
                   'agent': agent}
 
 
 # -- Random Quick Match: a whole setup rolled from the game's own lists ------------------------------------
-# The victory is always Conquest (QUICK_VICTORY, user 2026-12-10: "victory by elimination only"): the match ends
-# only when one alliance is left. GameDaemon::process_victory checks wonders and territory only under victories
-# 0, 1, 6 and 7, the score under 3, the time limit under 4, Musical Chairs under 5 and income under 8, and
-# Leader::gain_tech the tech race under 9, so none of those goals ends a Conquest match: no Musical Chairs at
-# 2:00, no instant territory win at 2:59 (app runs 2026-12-10-004 and -008). The goal lists are still rolled and
-# written, and decide nothing.
+# The victory is always Conquest (QUICK_VICTORY): the match ends only when one alliance is left.
+# GameDaemon::process_victory checks wonders and territory only under victories 0, 1, 6 and 7, the score under 3,
+# the time limit under 4, Musical Chairs under 5 and income under 8, and Leader::gain_tech the tech race under 9, so
+# none of those goals ends a Conquest match: no Musical Chairs at 2:00, no instant territory win at 2:59. The goal
+# lists are still rolled and written, and decide nothing.
 # Left out of a roll, as making the match pointless or one that cannot end: battle.NOT_OFFERED, an ending age at or
-# below the starting age, the QUICK_SHORT_TIMES shortest time limits (from before Conquest; kept so a roll stays
-# the same), a map size too small for the players, and any match where nobody may fight to the end, which under
-# Conquest would never end: the Non Violent peace rule, a "Peace until X Age" with X at or after the ending age,
-# the Peaceful Tech Race game rules, and No Rush when the match ends by the Gunpowder Age.
+# below the starting age, the QUICK_SHORT_TIMES shortest time limits (they decide nothing under Conquest; still left
+# out, so each roll number keeps giving the same setup), a map size too small for the players, and any match where
+# nobody may fight to the end, which under Conquest would never end: the Non Violent peace rule, a "Peace until X
+# Age" with X at or after the ending age, the Peaceful Tech Race game rules, and No Rush when the match ends by the
+# Gunpowder Age.
 # The game's code reads the game rules, peace rules and victory by their place in the list (Game::is_no_rush:
 # game+0x32 not 0; the rules byte game+0x2A; the victory byte game+0x38), so these are places, not names, and hold
 # in every language.
@@ -415,7 +418,7 @@ RULES_PEACEFUL = 6                  # gamerules: "Peaceful Tech Race" (help.xml:
 NO_RUSH_UNTIL = 3                   # the Gunpowder Age
 PEACE_UNTIL = range(1, 8)           # rushrules 1-7: "Peace until Classical Age" (1) .. "Information Age" (7)
 NON_VIOLENT = 8                     # rushrules: "Non Violent"
-QUICK_SPEED = 2                     # gamespeeds: "Normal" (Very Slow, Slow, Normal, Fast; user 2026-12-10)
+QUICK_SPEED = 2                     # gamespeeds: "Normal" (Very Slow, Slow, Normal, Fast)
 INFO_AGE = 7                        # startingtechs: Ancient 0 .. Information 7, All Technologies 8, Random Age! 9
 _SIZE_MARK = re.compile(r'\((\d+(?:\s*/\s*\d+)*)\D*\)')     # "Small (2/3-player)", "Huge (7/8-player)"
 
@@ -494,10 +497,10 @@ def quick_match(cat, rng):
         elif key == 'timelimits':
             opts[key] = rng.choice(names[QUICK_SHORT_TIMES:] or names[-1:])
         elif key == 'gamespeeds':
-            rng.choice(names)                  # still rolled, so a seed rolls every other rule as before
+            rng.choice(names)                  # rolled and dropped: the rules after it keep their draws from the seed
             opts[key] = names[QUICK_SPEED] if len(names) > QUICK_SPEED else names[-1]
         elif key == 'victories':
-            rng.choice(names)                  # still rolled, so a seed rolls every other rule as before
+            rng.choice(names)                  # rolled and dropped: the rules after it keep their draws from the seed
             opts[key] = names[QUICK_VICTORY] if len(names) > QUICK_VICTORY else names[0]
         else:
             opts[key] = rng.choice(names)

@@ -31,24 +31,26 @@ _STRING = re.compile(r'<STRING>(.*?)</STRING>', re.S | re.I)
 
 
 def _field(body, tag):
+    """The stripped text of a record's first <tag>, or ''."""
     m = re.search(r'<%s>(.*?)</%s>' % (tag, tag), body, re.S | re.I)
     return m.group(1).strip() if m else ''
 
 
 def key(name):
+    """A name as lookups compare it: spaces folded, lower case."""
     return ' '.join(str(name).split()).lower()
 
 
 class Techs:
     """lines: [[base names, level 1 first]]; alt: {base key: [8 shown names]}."""
     def __init__(self, lines=(), alt=None):
-        self.lines = [list(c) for c in lines]
+        self.lines = [list(chain) for chain in lines]
         self.alt = dict(alt or {})
-        self._at = {}
-        for c in self.lines:
-            for i, n in enumerate(c):
-                self._at[key(n)] = (c, i)
-        self._base = {}
+        self._at = {}                               # name key -> (its chain, its place in the chain from 0)
+        for chain in self.lines:
+            for i, n in enumerate(chain):
+                self._at[key(n)] = (chain, i)
+        self._base = {}                             # shown name key -> {base keys whose name it is in some age}
         for base, names in self.alt.items():
             for n in names:
                 self._base.setdefault(key(n), set()).add(base)
@@ -103,24 +105,24 @@ class Techs:
 
 def parse(techrules_text, altnames_text):
     """The two files' text -> Techs."""
-    lib = {}
+    library = {}                                    # name key -> (name, its PREQ0's key)
     for m in _TECH.finditer(techrules_text or ''):
         body = m.group(1)
         if _field(body, 'WHERE').lower() == 'library' and _field(body, 'NAME'):
-            lib[key(_field(body, 'NAME'))] = (_field(body, 'NAME'), key(_field(body, 'PREQ0')))
-    kids = {}
-    for k, (_n, p) in lib.items():
-        if p in lib:
-            kids.setdefault(p, []).append(k)
+            library[key(_field(body, 'NAME'))] = (_field(body, 'NAME'), key(_field(body, 'PREQ0')))
+    children = {}                                   # name key -> [keys of the Library techs that need it]
+    for k, (_n, p) in library.items():
+        if p in library:
+            children.setdefault(p, []).append(k)
     lines = []
-    for k, (n, p) in lib.items():
-        if p in lib:
+    for k, (n, p) in library.items():
+        if p in library:
             continue
         chain, cur, seen = [n], k, {k}
-        while len(kids.get(cur, ())) == 1 and kids[cur][0] not in seen:   # a fork or a loop ends the line
-            cur = kids[cur][0]
+        while len(children.get(cur, ())) == 1 and children[cur][0] not in seen:   # a fork or a loop ends the line
+            cur = children[cur][0]
             seen.add(cur)
-            chain.append(lib[cur][0])
+            chain.append(library[cur][0])
         lines.append(chain)
     alt = {}
     for m in _EPOCH.finditer(altnames_text or ''):
@@ -131,6 +133,7 @@ def parse(techrules_text, altnames_text):
 
 
 def _read(rel, roots):
+    """(the file found for rel, its text); '' when it is missing, unreadable or over XML_MAX."""
     p = flags._find(rel, roots)
     if not p:
         return None, ''

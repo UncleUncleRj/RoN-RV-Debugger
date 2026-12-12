@@ -174,7 +174,8 @@ class AgentHookTest(unittest.TestCase):
 BLOCK_BEGIN = '// ---- Battle teams'
 BLOCK_END = '// ---- end of Battle teams'
 
-# the section with the agent's globals stubbed: a Game as a byte array, Interceptor.attach recording the callbacks
+# the Battle teams block of hooks/battle-teams.js with the agent's globals stubbed: a Game as a byte array,
+# Interceptor.attach recording the callbacks
 HARNESS = r'''
 const keep = [];
 const logs = [];

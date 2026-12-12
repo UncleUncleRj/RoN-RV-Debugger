@@ -59,7 +59,7 @@ class TechlinesTest(unittest.TestCase):
         self.assertEqual(self.t.bases('thermodynamics'), {'written word'})
 
     def test_next_level(self):
-        # run 2026-12-10-002: The Art of War came with an Industrial start; the next level is Mercenaries
+        # an Industrial start comes with The Art of War; the next level is Mercenaries
         self.assertEqual(self.t.next_text('The Art of War', 5, 1),
                          ' (you have Military 1; next: Military Academies (Military 2, Mercenaries))')
         self.assertEqual(self.t.next_text('The Art of War', 0, 2),

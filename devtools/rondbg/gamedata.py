@@ -1,21 +1,21 @@
 r"""What a unit, building, Wonder or technology is and does, from the game's own data files (the `info` tool).
 
-The agent asked what the Colosseum does and guessed (run 2026-12-10-003). The answers are in the data the game
+So that the agent need not guess what a Wonder such as the Colosseum does, the answers come from the data the game
 loads, read here from the files that win (the loaded plugins' folders, lowest in the load order first, else the game
 folder, as flags.py finds setupwin.xml): Data\unitrules.xml (units, type 0x32 + i), Data\buildingrules.xml (buildings
 and Wonders, type 0x19E + i), Data\techrules.xml (technologies, type 0x220 + i), Data\help.xml (the text the game's
 tooltip shows) and Data\rules.xml (the constants in that text). Standard library only; nothing here touches the game.
 
 What the data says, as the game uses it (RoN Engine Atlas, "XML files & the type index", "Costs and price
-increases"; checked against prices the game charged in run 2026-12-10-003):
+increases"; checked against prices the game charges in a match):
 - COST is in tens (a Citizen's 2f is 20 food, a Woodcutter's Camp's 5f 50 food), letters f food, t timber, g wealth,
   k knowledge, m metal, o oil. A unit's SUPPORT (raw, not tens) is added for each one already owned (Citizen 20 + 17
   owned = 37); a building's SUPPORTVALUE0/1 likewise per building of that type (Woodcutter's Camp 50 + 20). Forts,
   military buildings, cities and Wonders rise on their own curves, and nations and techs discount: the price to pay now
   is the game's, which options and can show. Technology costs are in tens too (rules.xml TECH_COST_FACTOR 10), then
   the setup's Technology setting scales them (TypeData::get_cost reads GameInfo::tech_cost): Cheap x2/3, Normal x1,
-  Expensive x5/4, Very Expensive x3/2, an age or a knowledge price x3/2 and x2 instead. Written Word's 12t/5g was
-  charged 80t/33g (Cheap and Fast), 120t/50g (Normal) and 180t/75g (Very Expensive) in runs 2026-12-10-003..006.
+  Expensive x5/4, Very Expensive x3/2, an age or a knowledge price x3/2 and x2 instead. The game charges Written
+  Word's 12t/5g as 80t/33g (Cheap and Fast), 120t/50g (Normal) and 180t/75g (Very Expensive).
 - TRIBE_MASK has one digit per nation, the last digit for the first nation of rules.xml's <TRIBES> (the Samurai's
   one 1 is the Japanese); GRAFT names the unit a nation's unique unit replaces; FROM and JUMP are the unit line's
   previous and next level.
@@ -57,6 +57,7 @@ _PLACE = re.compile(r'\$(NUMBER|STRING)(\d)')
 
 
 def key(name):
+    """A name as lookups compare it: spaces folded, lower case."""
     return ' '.join(str(name or '').split()).lower()
 
 
@@ -88,6 +89,7 @@ def cost_parts(text, scale=1):
 
 
 def cost_words(parts):
+    """[(50, 'food'), (30, 'metal')] -> '50 food 30 metal'; no parts -> 'free'."""
     return ' '.join('%d %s' % (n, r) for n, r in parts) if parts else 'free'
 
 
@@ -126,6 +128,7 @@ def help_text(raw):
 
 
 def _number_text(v):
+    """A help number as the text shows it: whole floats without '.0', '?' when unknown."""
     if v is None:
         return '?'
     if isinstance(v, float) and v.is_integer():
@@ -152,6 +155,7 @@ class Entry:
 
 
 def _int(v, default=0):
+    """The first number in a field's text as an int ('35rng' -> 35), else default."""
     m = _NUM.search(str(v or ''))
     try:
         return int(float(m.group(0))) if m else default
@@ -170,18 +174,19 @@ class Data:
                 self.entries.append(Entry(kind, first + i, fields(m.group(1))))
         self.by_type = {e.type: e for e in self.entries}
         self.help = {}                              # (SECTION, ENTRY name) -> [raw STRING]
-        htext = texts.get(HELP) or ''
+        help_xml = texts.get(HELP) or ''
         for sec in ('UNITS', 'BUILDINGS', 'LIBRARY'):
-            m = re.search(r'<%s>(.*)</%s>' % (sec, sec), htext, re.S)
+            m = re.search(r'<%s>(.*)</%s>' % (sec, sec), help_xml, re.S)
             if m:
                 for e in _ENTRY.finditer(m.group(1)):
                     self.help[(sec, e.group(1).upper())] = _STRING.findall(e.group(2))
-        rtext = _COMMENT.sub('', texts.get(RULES) or '')
-        self.rules = {}
-        for m in _RULE.finditer(rtext):
+        rules_xml = _COMMENT.sub('', texts.get(RULES) or '')
+        self.rules = {}                             # rules.xml: TAG -> {attribute: value}, the first of each tag
+        for m in _RULE.finditer(rules_xml):
             self.rules.setdefault(m.group(1).upper(), {a: b or c for a, b, c in _ATTR.findall(m.group(2))})
-        tm = re.search(r'<TRIBES>(.*?)</TRIBES>', rtext, re.S)
-        self.tribes = [' '.join(k.split()) for k in re.findall(r'<KEY>(.*?)</KEY>', tm.group(1), re.S)] if tm else []
+        tribes_block = re.search(r'<TRIBES>(.*?)</TRIBES>', rules_xml, re.S)
+        self.tribes = [' '.join(k.split())
+                       for k in re.findall(r'<KEY>(.*?)</KEY>', tribes_block.group(1), re.S)] if tribes_block else []
 
     # -- lookup -------------------------------------------------------------------------------------------------------
     def find(self, name, techs=None):
@@ -203,6 +208,7 @@ class Data:
         return []
 
     def _one_per_name(self, entries):
+        """The entries with one per (kind, name), in order; of a unit name with a nation's copy, the generic one."""
         out, seen = [], {}
         for e in entries:
             n = (e.kind, key(e.name))
@@ -217,6 +223,7 @@ class Data:
 
     @staticmethod
     def _generic(e):
+        """True for a generic record: GRAFT none (a nation's unique unit names in GRAFT the unit it replaces)."""
         return key(e.f.get('GRAFT', 'none')) in ('none', '')
 
     def wonders(self):
@@ -310,31 +317,31 @@ class Data:
         (cost, stock) from the engine in a match (play.py _prices): then the first cost line is your price now and
         the data's cost follows as the base it grows from."""
         f = e.f
-        L = []
+        out = []
         needs = [p for p in (f.get('PREQ0'), f.get('PREQ1'), f.get('PREQ2')) if p and key(p) not in ('none', '')]
         if e.kind == 'unit':
             where = f.get('WHERE') or '?'
-            L.append('%s: unit, %s%s; trained at %s%s.' % (
+            out.append('%s: unit, %s%s; trained at %s%s.' % (
                 e.name, f.get('CAT') or '?', ', %s' % f['DOMAIN'] if f.get('DOMAIN') not in (None, '', 'Land') else '',
                 where, '; needs %s' % ', '.join(needs) if needs else ''))
             support = cost_parts(re.sub(r'(?i)support', '', f.get('SUPPORT', '')))
             if price:
-                L.append(price_line(price))
-            L.append('  %s %s%s%s.' % (
+                out.append(price_line(price))
+            out.append('  %s %s%s%s.' % (
                 'Base cost in the data' if price else 'Cost', cost_words(cost_parts(f.get('COST'), 10)),
                 ', +%s for each one you have' % ' +'.join('%d %s' % p for p in support) if support else '',
                 '' if price else ' (%s)' % NO_PRICE))
             rng = f.get('RANGE', '0-0rng').replace('rng', '')
-            L.append('  Hits %s, attack %s, armor %s, range %s, speed %s, line of sight %s, population %s.' % (
+            out.append('  Hits %s, attack %s, armor %s, range %s, speed %s, line of sight %s, population %s.' % (
                 f.get('HITS', '?'), f.get('ATTACK', '?'), f.get('ARMOR', '?'),
                 'melee' if rng in ('0-0', '0') else rng + ' tiles', f.get('MOVES', '?'), f.get('LOS', '?'),
                 f.get('POP', '?')))
             line = self.unit_line(e)
             if len(line) > 1:
-                L.append('  Line: %s.' % ' > '.join('[%s]' % n if key(n) == key(e.name) else n for n in line))
+                out.append('  Line: %s.' % ' > '.join('[%s]' % n if key(n) == key(e.name) else n for n in line))
         elif e.kind == 'building':
             wonder = e.is_wonder()
-            L.append('%s: %s%s%s.' % (
+            out.append('%s: %s%s%s.' % (
                 e.name, 'Wonder (%d wonder point%s)' % (_int(f.get('WONDER_VAL')),
                                                        '' if _int(f.get('WONDER_VAL')) == 1 else 's')
                 if wonder else 'building',
@@ -343,8 +350,8 @@ class Data:
             ramp = [(_int(f.get('SUPPORTVALUE%d' % i)), f.get('SUPPORT%d' % i)) for i in (0, 1)]
             ramp = [(v, r) for v, r in ramp if v and r and key(r) != 'none']
             if price:
-                L.append(price_line(price))
-            L.append('  %s %s%s%s.' % (
+                out.append(price_line(price))
+            out.append('  %s %s%s%s.' % (
                 'Base cost in the data' if price else 'Cost', cost_words(cost_parts(f.get('COST'), 10)),
                 ', +%s for each one you have' % ' +'.join('%d %s' % p for p in ramp) if ramp and not wonder else
                 ', more for each Wonder you have' if wonder else '', '' if price else ' (%s)' % NO_PRICE))
@@ -354,31 +361,32 @@ class Data:
             if _int(f.get('GARRISON_MAX')):
                 stats.append('garrison %s' % f['GARRISON_MAX'])
             stats.append('line of sight %s' % f.get('LOS', '?'))
-            L.append('  %s.' % ', '.join(stats).capitalize())
+            out.append('  %s.' % ', '.join(stats).capitalize())
         else:
             shown = techs.label(e.name, age) if techs is not None else e.name
-            L.append('%s: technology at the %s%s.' % (shown, f.get('WHERE') or '?',
-                                                       '; needs %s' % ', '.join(needs) if needs else ''))
+            out.append('%s: technology at the %s%s.' % (shown, f.get('WHERE') or '?',
+                                                         '; needs %s' % ', '.join(needs) if needs else ''))
             if price:
-                L.append(price_line(price))
-            L.append('  %s %s (the data\'s %s in tens; %s%s).' % (
+                out.append(price_line(price))
+            out.append('  %s %s (the data\'s %s in tens; %s%s).' % (
                 'Base cost at Normal technology costs' if price else 'Cost at Normal technology costs',
                 cost_words(cost_parts(f.get('COST'), 10)), f.get('COST') or '?', TECH_SETTING,
                 '' if price else '; %s' % NO_PRICE))
         nations = self.nations(e)
         if nations:
             graft = f.get('GRAFT')
-            L.append('  %s%s.' % (nations, ' (replaces %s)' % graft if graft and key(graft) != 'none' else ''))
+            out.append('  %s%s.' % (nations, ' (replaces %s)' % graft if graft and key(graft) != 'none' else ''))
         for label, lines in self.help_lines(e, techs):
             head = '  The game says%s:' % (' (%s)' % label if label else '')
-            L.append(head)
-            L += ['    - %s' % ln for ln in lines]
+            out.append(head)
+            out += ['    - %s' % ln for ln in lines]
         if e.kind == 'unit':
             if damage is not None:
-                L += damage.lines(e, self)
+                out += damage.lines(e, self)
             else:
-                L.append('  (what it is strong or weak against: start a game; the counters come from the game itself)')
-        return L
+                out.append(
+                    '  (what it is strong or weak against: start a game; the counters come from the game itself)')
+        return out
 
     def unit_line(self, e):
         """The unit's line as names: FROM back to the first level, JUMP on to the last."""
@@ -421,18 +429,20 @@ class Data:
 
     def wonder_lines(self):
         """`info wonders`: every Wonder, its age, points, cost and the game's text, one block each."""
-        L = []
+        out = []
         for e in self.wonders():
             needs = [p for p in (e.f.get('PREQ0'), e.f.get('PREQ1')) if p and key(p) not in ('none', '')]
             texts = self.help_lines(e)
             body = [ln for ln in (texts[0][1] if texts else []) if not ln.lower().startswith('wonder of the world')]
             pts = _int(e.f.get('WONDER_VAL'))
-            L.append('%s (%s, %d point%s, %s): %s' % (e.name, ', '.join(needs) or 'any age', pts, '' if pts == 1 else 's',
-                                                     cost_words(cost_parts(e.f.get('COST'), 10)), ' '.join(body)))
-        return L
+            out.append('%s (%s, %d point%s, %s): %s' % (e.name, ', '.join(needs) or 'any age', pts,
+                                                       '' if pts == 1 else 's',
+                                                       cost_words(cost_parts(e.f.get('COST'), 10)), ' '.join(body)))
+        return out
 
 
 def fill(line, numbers, strings):
+    """line with each $NUMBERn / $STRINGn replaced by its value ('?' when unknown)."""
     def one(m):
         n = int(m.group(2))
         v = numbers.get(n) if m.group(1) == 'NUMBER' else strings.get(n)
@@ -468,6 +478,7 @@ class Damage:
         self.v = struct.unpack('<%dh' % (side * side), raw[:side * side * 2])
 
     def get(self, a, t):
+        """The percent attacker type a deals to target type t; 100 for a type outside the table."""
         if not (0 <= a < self.side and 0 <= t < self.side):
             return 100
         return self.v[a * self.side + t]
@@ -493,31 +504,33 @@ class Damage:
 
 def _groups(units, buildings, high_first):
     """[(name, percent)] -> 'x2 Archers, Slingers; x1.5 ...' (unit names capped), buildings folded when many."""
-    by = {}
+    units_by_percent = {}
     for n, v in units:
-        by.setdefault(v, []).append(n)
+        units_by_percent.setdefault(v, []).append(n)
     parts = []
-    for v in sorted(by, reverse=high_first):
-        names = by[v]
+    for v in sorted(units_by_percent, reverse=high_first):
+        names = units_by_percent[v]
         shown = ', '.join(names[:COUNTER_NAMES]) + (' and %d more' % (len(names) - COUNTER_NAMES)
                                                     if len(names) > COUNTER_NAMES else '')
         parts.append('x%s %s' % (_mult(v), shown))
-    bb = {}
+    buildings_by_percent = {}
     for n, v in buildings:
-        bb.setdefault(v, []).append(n)
-    for v in sorted(bb, reverse=high_first):
-        names = bb[v]
+        buildings_by_percent.setdefault(v, []).append(n)
+    for v in sorted(buildings_by_percent, reverse=high_first):
+        names = buildings_by_percent[v]
         parts.append('x%s %s' % (_mult(v), 'buildings (%d kinds)' % len(names) if len(names) > 6 else ', '.join(names)))
     return '; '.join(parts)
 
 
 def _mult(pct):
+    """A percent as a multiplier: 150 -> '1.5', 200 -> '2', 25 -> '0.25'."""
     s = '%.2f' % (pct / 100.0)
     return s.rstrip('0').rstrip('.')
 
 
 # -- files ----------------------------------------------------------------------------------------------------------
 def _read(rel, roots):
+    """(the file found for rel, its text); '' when it is missing, unreadable or over XML_MAX."""
     p = flags._find(rel, roots)
     if not p:
         return None, ''

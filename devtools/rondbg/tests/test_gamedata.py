@@ -137,7 +137,7 @@ class GameDataTest(unittest.TestCase):
         self.assertIn('start a game', text)                                         # no damage table without a game
 
     def test_your_price_now_comes_first_in_a_match(self):
-        # user, 2026-12-10: "make sure it knows what the real costs of something is from the engine"
+        # in a match the agent learns the real price from the engine, before the data's base cost
         phalanx = self.d.find('phalanx')[0]
         no_game = '\n'.join(self.d.describe(phalanx))
         self.assertIn('Cost 50 food 30 metal, +1 food +1 metal for each one you have (in a match info gives your '

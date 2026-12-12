@@ -72,6 +72,8 @@ def built(g, p):
 
 
 def _objects(g, who, end_off, first, type_name, military_mask=None, mil_first=50):
+    """Player who's live objects with ids first .. [objects + end_off + 4 who] - 1 (end_off 0x15C units, 0x184
+    buildings). military_mask: by type index - mil_first, True for a military type."""
     live = lambda v: v - 0x400000 + g.base          # noqa: E731
     objs = _u32(g.read(live(OBJECTS_REF), 4))
     n = _i32(g.read(objs + end_off + 4 * who, 4)) - first

@@ -145,7 +145,7 @@ class ControlTest(unittest.TestCase):
 
     def test_pause_is_told_and_exempt_from_lmh(self):
         d = self.daemon()
-        d.play_mode = 'lmh'                              # limits the agent, not the user's own buttons
+        d.play_mode = 'lmh'                              # limits the agent, not the person's own buttons
         calls = []
 
         def op_pause():
@@ -171,7 +171,7 @@ class ControlTest(unittest.TestCase):
         d.op_key = op_key
         self.assertEqual(d.viewer_control('faster')['speed'], 3)
         self.assertEqual(got, [{'command': 'FASTER'}])
-        # the agent is told, with the user's rule: keep the speed they set
+        # the agent is told, with the person's rule: keep the speed they set
         msgs = d.handle({'op': 'inbox'})['data']['lines']
         self.assertEqual(len(msgs), 1)
         self.assertTrue(msgs[0].startswith('THE USER CHANGED THE GAME SPEED'), msgs)
@@ -318,9 +318,9 @@ class QuickMatchTest(unittest.TestCase):
             for k, bad in battle.NOT_OFFERED.items():
                 self.assertNotIn(opts.get(k), bad)
             self.assertNotIn(opts['timelimits'], lists['timelimits'][:2])
-            self.assertEqual(opts['gamespeeds'], 'Normal')                 # always Normal speed (user 2026-12-10)
+            self.assertEqual(opts['gamespeeds'], 'Normal')                 # always Normal speed
             self.assertEqual(lists['victories'].index(opts['victories']), battle.QUICK_VICTORY)
-            self.assertEqual(opts['victories'], 'Conquest')      # elimination only (user 2026-12-10)
+            self.assertEqual(opts['victories'], 'Conquest')      # elimination only
             size = lists['mapsizes'].index(opts['mapsizes'])
             sizes.add(size)
             limit = battle.size_limits(lists['mapsizes'])[size]

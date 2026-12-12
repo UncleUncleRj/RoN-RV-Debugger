@@ -490,8 +490,8 @@ class SwitchTest(unittest.TestCase):
 BLOCK_BEGIN = '// ---- Sight'
 BLOCK_END = '// ---- end of Sight'
 
-# the sight section with the agent's globals stubbed: objects and their vtables as JS objects, NativeFunction
-# calling a JS function per address
+# the Sight block of hooks/sight.js with the agent's globals stubbed: objects and their vtables as JS objects,
+# NativeFunction calling a JS function per address
 HARNESS = r'''
 const NULL = null;
 let BASE = 0;

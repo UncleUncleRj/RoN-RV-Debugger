@@ -28,10 +28,12 @@ Frame = namedtuple('Frame', 'seq width height game_frame time_ms kind data')
 
 
 def map_name(pid):
+    """The shared memory's name for the game process pid."""
     return 'Local\\rondbg-frame-%d' % pid
 
 
 def error_text(code, hr):
+    """The header's error code and HRESULT (for code 2 the DXGI format) as text; None for no error."""
     if not code:
         return None
     what = ERRORS.get(code, 'error %d' % code)
@@ -41,6 +43,7 @@ def error_text(code, hr):
 
 
 class _Shared:
+    """The mapped frame memory: header fields by name, and the slots."""
     def __init__(self, name):
         self.name = name
         self.mm = mmap.mmap(-1, MAP_BYTES, tagname=name)
@@ -56,6 +59,7 @@ class _Shared:
         return dict(zip(HEADER_FIELDS, vals))
 
     def slot(self, i, n):
+        """The first n bytes of slot i (0 and 1 JPEG, 2 PNG)."""
         start = HEADER_BYTES + i * SLOT_BYTES
         return bytes(self.mm[start:start + n])
 
@@ -67,32 +71,38 @@ class _Shared:
 
 
 class FrameReader(_Shared):
+    """The daemon's side: frames and screenshots from the capture DLL."""
     def __init__(self, pid=None, name=None):
         super().__init__(name or map_name(pid))
 
     def ready(self):
+        """The DLL has set the header up."""
         return self.get('magic') == MAGIC
 
     def error(self):
+        """The DLL's error as text, or None."""
         h = self.header()
         return error_text(h['error'], h['error_hr'])
 
     def want(self, on, rate=15, quality=80):
+        """Ask for JPEG frames (on) at rate a second (1-60) and JPEG quality (1-100), or stop them."""
         self.put('rate', max(1, min(60, int(rate))))
         self.put('quality', max(1, min(100, int(quality))))
         self.put('wanted', 1 if on else 0)
 
     def _read_jpeg(self):
-        s1 = self.get('seq')
-        if s1 & 1 or not s1:
+        """The current JPEG frame, or None while the writer is mid-update or moved on during the copy."""
+        seq_before = self.get('seq')
+        if seq_before & 1 or not seq_before:
             return None
         h = self.header()
         if not h['size'] or h['size'] > SLOT_BYTES:
             return None
         data = self.slot(h['slot'], h['size'])
-        if self.get('seq') != s1:
+        if self.get('seq') != seq_before:
             return None
-        return Frame(s1, h['width'], h['height'], h['game_frame'], h['time_lo'] | h['time_hi'] << 32, 'jpeg', data)
+        return Frame(seq_before, h['width'], h['height'], h['game_frame'], h['time_lo'] | h['time_hi'] << 32, 'jpeg',
+                     data)
 
     def latest(self, timeout_s=1.0, after=None):
         """The newest JPEG frame (one newer than seq `after` if given), or None by the deadline."""
@@ -198,6 +208,7 @@ def audio_error_text(state, hr):
 
 
 class _AudioShared:
+    """The mapped audio memory: header fields by name, then the ring of stereo s16le frames."""
     def __init__(self, name):
         self.name = name
         self.mm = mmap.mmap(-1, AUDIO_MAP_BYTES, tagname=name)
@@ -220,38 +231,41 @@ class _AudioShared:
 
 
 class AudioReader(_AudioShared):
+    """The daemon's side: the game's sound from the capture DLL's ring."""
     def __init__(self, pid=None, name=None):
         super().__init__(name or audio_map_name(pid))
 
     def ready(self):
+        """The DLL has set the header up."""
         return self.get('magic') == AUDIO_MAGIC
 
     def want(self, on):
+        """Ask the DLL to copy the game's sound into the ring, or stop."""
         self.put('wanted', 1 if on else 0)
 
     def write_state(self):
         """(write_pos, sample_rate, channels) read consistently under `seq`, or None if mid-write."""
         for _ in range(4):
-            s1 = self.get('seq')
-            if s1 & 1:
+            seq_before = self.get('seq')
+            if seq_before & 1:
                 continue
             h = self.header()
-            if self.get('seq') == s1:
+            if self.get('seq') == seq_before:
                 return h['write_lo'] | (h['write_hi'] << 32), h['sample_rate'], h['channels'] or 2
         return None
 
     def read_since(self, pos, max_frames=8192):
         """Stereo s16le frames written since `pos`, or None when nothing new is ready."""
-        st = self.write_state()
-        if not st:
+        state = self.write_state()
+        if not state:
             return None
-        wpos, rate, ch = st
-        if not rate or wpos <= pos:
+        write_pos, rate, channels = state
+        if not rate or write_pos <= pos:
             return None
         max_lag = min(AUDIO_RING_FRAMES // 2, max(2048, rate // 4))
-        if pos < 0 or wpos - pos > max_lag:
-            pos = max(0, wpos - max(480, rate // 25))       # stay near live (~40 ms), never stale
-        avail = min(wpos - pos, max_frames)
+        if pos < 0 or write_pos - pos > max_lag:
+            pos = max(0, write_pos - max(480, rate // 25))  # stay near live (~40 ms), never stale
+        avail = min(write_pos - pos, max_frames)
         if avail <= 0:
             return None
         idx = pos & (AUDIO_RING_FRAMES - 1)
@@ -261,27 +275,27 @@ class AudioReader(_AudioShared):
         rest = avail - first
         if rest:
             data += bytes(self.mm[AUDIO_HEADER_BYTES:AUDIO_HEADER_BYTES + rest * AUDIO_FRAME_BYTES])
-        st2 = self.write_state()
-        if st2 and st2[0] - pos > AUDIO_RING_FRAMES:        # writer lapped us mid-copy
+        state_after = self.write_state()
+        if state_after and state_after[0] - pos > AUDIO_RING_FRAMES:    # the writer lapped the copy: stale
             return None
-        return AudioChunk(pos + avail, rate, ch, data)
+        return AudioChunk(pos + avail, rate, channels, data)
 
     def next_chunk(self, after=None, timeout_s=0.5):
         """Wait up to timeout_s for the next chunk of stereo PCM after frame position `after`."""
         if after is None:
-            st = self.write_state()
-            if st and st[1]:
-                after = max(0, st[0] - max(480, st[1] // 50))
+            state = self.write_state()
+            if state and state[1]:
+                after = max(0, state[0] - max(480, state[1] // 50))
             else:
                 after = 0
         end = time.time() + timeout_s
         while True:
-            st = self.write_state()
-            min_batch = max(240, (st[1] // 100) if st and st[1] else 480)
-            if st and st[0] - after >= min_batch:
-                c = self.read_since(after)
-                if c:
-                    return c
+            state = self.write_state()
+            min_batch = max(240, (state[1] // 100) if state and state[1] else 480)
+            if state and state[0] - after >= min_batch:
+                chunk = self.read_since(after)
+                if chunk:
+                    return chunk
             if time.time() >= end:
                 return self.read_since(after)
             time.sleep(0.015)
@@ -305,6 +319,7 @@ class AudioWriter(_AudioShared):
         self.put('seq', self.get('seq') + 1)
 
     def write_pcm(self, pcm, sample_rate=None):
+        """Append stereo s16le frames to the ring (wrapping at its end) and publish the new write position."""
         if len(pcm) % AUDIO_FRAME_BYTES:
             raise ValueError('stereo s16le data must be a multiple of 4 bytes')
         frames = len(pcm) // AUDIO_FRAME_BYTES

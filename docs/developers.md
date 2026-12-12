@@ -540,3 +540,22 @@ tool wrote with LF before you commit.
 - **The setup report is read by the host** (`devtools/rondbg/setup_check.py`, `gamefind.check_game`). The host's
   setup (`src/RoNRVDebugger/Setup/SetupService.cs`) runs `setup_check.py` and reads its JSON report and the
   `--warm` step lines, so their keys and codes stay as they are.
+
+#### Engine files: game data and the board
+
+- **The `info` tool reads the game's own data** (`devtools/rondbg/gamedata.py`). The agent once guessed what the
+  Colosseum does; the data files hold the answer, so `info` gives the game's own text, numbers and costs. The tech
+  cost rules there were checked against what the game charged in matches: Written Word's 12t/5g cost 80t/33g at
+  Cheap and Fast, 120t/50g at Normal and 180t/75g at Very Expensive technology costs.
+- **A Random Quick Match is won by elimination only, at Normal speed** (`devtools/rondbg/battle.py`,
+  `quick_match`, `QUICK_VICTORY`, `QUICK_SPEED`). The person wants quick matches decided by elimination, at Normal
+  speed. Under the other victories, quick matches were decided or upset by such goals: Musical Chairs at 2:00, an
+  instant territory win at 2:59. The victory and the speed are still drawn from the random sequence and then
+  dropped, and the `QUICK_SHORT_TIMES` shortest time limits are still left out though they decide nothing under
+  Conquest, so each roll number keeps giving the same setup as before the victory was fixed.
+- **The board's make-up words are the person's** (`devtools/rondbg/board.py`, `CAT_WORDS`, `MIXED`,
+  `EXPEDITION`). The game's own control-group names give the rule; the words (`infantry`, `mixed-navy`,
+  `mixed-army`, `mixed-expedition`, ...) were chosen by the person, not taken from the game.
+- **The board scans every 3 s of wall time** (`devtools/rondbg/boardops.py`, `BOARD_SCAN_S`). The pace was chosen
+  when the board was designed (docs/board.md, "1. The board (engine)"), not measured; orders and `board` calls scan
+  at once besides.

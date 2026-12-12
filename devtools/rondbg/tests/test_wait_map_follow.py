@@ -1,4 +1,4 @@
-"""Run 2026-12-09-011 (Conquer the World, Hybrid, Matrix Vision on): wait --seconds ran on with no end under a game
+"""Faults a Conquer the World game showed (Hybrid, Matrix Vision on): wait --seconds ran on with no end under a game
 window, wait --playing sat out 120 s on the campaign map, status and state called the map "menu/setup" and "a modal
 window is open", and the camera stood still all battle (orders never started the follow)."""
 import sys
@@ -159,7 +159,7 @@ class MapWordsTest(unittest.TestCase):
         self.assertFalse([l for l in lines if l.startswith('starting:')], lines)   # it is there, not starting
 
     def test_starting_while_the_ctw_start_still_runs(self):
-        # _ctw_agent's op_start sets its own last_start (no ctw key); status said nothing in run 2026-12-09-011
+        # _ctw_agent's op_start sets its own last_start (no ctw key); status must still name the starting campaign
         lines = self.status_lines(False, {'autostart': False}, starting='Americans')
         self.assertIn('starting: a Conquer the World campaign as Americans', lines[1])
         self.assertIn('menu/setup', lines[0])

@@ -1,7 +1,7 @@
-"""The unit and building commands Wire lacked (docs/research/wire-units.md): disband, cancel (166 QUEUE), alarm and
+"""Wire's commands for units and buildings (docs/research/wire-units.md): disband, cancel (166 QUEUE), alarm and
 all clear, back to work, formation, rotate, about face, advance, auto-explore and repeat, attack ground, follow,
 explore to, flee to, the aircraft commands, transport and disembark, trade, come out, clear rally. Each plans the
-bytes the click sends, with the click's own checks and the selection traps handled; the agent job's new paths run
+bytes the click sends, with the click's own checks and the selection traps handled; the agent job's paths run
 under node with fakes."""
 import json
 import shutil
@@ -23,7 +23,7 @@ AIRBASE, CARRIER = 2010, 7
 
 
 class UnitWorld(FakeWorld):
-    """FakeWorld plus the pure reads the new verbs ask: fields by (player, id, offset), positions, city alarms,
+    """FakeWorld plus the pure reads these verbs ask: fields by (player, id, offset), positions, city alarms,
     territory owners."""
     def __init__(self, *a, fields=None, cities=None, territory=None, **kw):
         super().__init__(*a, **kw)
@@ -400,7 +400,7 @@ class InterfaceTest(unittest.TestCase):
         self.assertEqual(args, {'verb': 'auto-explore', 'ids': '1', 'off': True})
 
 
-# -- the agent's order job: the new paths under node -----------------------------------------------------------------
+# -- the agent's order job: these commands' paths under node ---------------------------------------------------------
 
 SETUP = r'''
 fns[0x941AD0] = (cm, g, all) => { calls.push(['disband', g.add(0xC).readS32(), all]); grow(3 + 2 * g.add(0xC).readS32() + 5); };

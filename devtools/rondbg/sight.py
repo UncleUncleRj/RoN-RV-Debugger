@@ -54,6 +54,7 @@ def allowed_functions(sym):
 
 
 def _key(who, oid):
+    """An object's (player, id) as ints, the key of the seen answers."""
     return (int(who), int(oid))
 
 
@@ -77,10 +78,10 @@ def check_all(g, me, objects=(), tiles=(), bounds=None, timing=None):
         return seen, explored, in_sight, None
     if not 1 <= me <= 8:
         return seen, explored, in_sight, 'no player of yours to see for'
-    fns = allowed_functions(getattr(g, 'sym', None))
+    allowed = allowed_functions(getattr(g, 'sym', None))
     args = {'me': me - 1, 'objects': [[w - 1, o] for w, o in ask], 'tiles': [list(t) for t in tiles_in],
             'objects_va': OBJECTS_VA, 'building_first': FIRST_BUILDING_ID, 'worldc_ref': WORLDC_REF,
-            'was_seen': WAS_SEEN, 'tile_seen': TILE_SEEN, 'seen_fns': fns['seen'], 'now_fns': fns['now'],
+            'was_seen': WAS_SEEN, 'tile_seen': TILE_SEEN, 'seen_fns': allowed['seen'], 'now_fns': allowed['now'],
             'tiles_x': bounds[0] if bounds else 0, 'tiles_y': bounds[1] if bounds else 0}
     try:
         res = g.job(JOB, args, JOB_MS)
