@@ -81,7 +81,7 @@ def page_file(path):
         return PAGE_DIR / name, ctype
     if path.startswith(CORE_PREFIX):
         name = path[len(CORE_PREFIX):]
-        if CORE_NAME.match(name):
+        if CORE_NAME.fullmatch(name):
             file = CORE_DIR / name
             if file.resolve().parent == CORE_DIR.resolve() and file.is_file():
                 return file, 'text/javascript; charset=utf-8'
