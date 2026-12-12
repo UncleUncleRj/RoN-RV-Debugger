@@ -16,10 +16,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import common  # noqa: E402
 import ctw  # noqa: E402
+import controlops  # noqa: E402
 import daemon as daemon_mod  # noqa: E402
+import eventops  # noqa: E402
 import game  # noqa: E402
+import recorderops  # noqa: E402
+import startops  # noqa: E402
 from common import MAP, PDB  # noqa: E402
-from daemon import Daemon, you_start_text  # noqa: E402
+from controlops import you_start_text  # noqa: E402
+from daemon import Daemon  # noqa: E402
 from pdbtypes import PdbTypes  # noqa: E402
 from rules import PLAY_LOCK_REASON  # noqa: E402
 from settings import get_ini  # noqa: E402
@@ -437,7 +442,7 @@ class YouDaemonTest(unittest.TestCase):
             rep = d.handle({'op': 'battle', 'args': {'setup': {}, '_source': 'viewer'}})
         kw = self.games[-1].kw
         self.assertIn('-automation', kw['switches'])
-        self.assertEqual(kw['overrides']['PLAYER0_NAME'], daemon_mod.AGENT_NAME)
+        self.assertEqual(kw['overrides']['PLAYER0_NAME'], startops.AGENT_NAME)
         self.assertEqual(d.player, 'agent')
 
     def test_ctw_you_waits_for_setup_screen_without_clicks(self):
@@ -615,7 +620,7 @@ class YouDaemonTest(unittest.TestCase):
         self.assertIn("the game's own recording is off", msgs[-1]['text'])
         with self.assertRaises(ValueError):
             d.viewer_button('menu', player='robot')
-        self.assertEqual(daemon_mod.BUTTON_NAMES['menu'], 'Start the Game (Main Menu)')
+        self.assertEqual(controlops.BUTTON_NAMES['menu'], 'Start the Game (Main Menu)')
 
     # -- Steam on for every start (docs/debug-sessions.md "Steam") -----------------------------------------------
     def every_start(self, d, **extra):
@@ -769,7 +774,7 @@ class WiringTest(unittest.TestCase):
         p = fake_modules()
         p.start()
         self.addCleanup(p.stop)
-        q = mock.patch.object(daemon_mod, 'YOU_TICK_S', 0.02)
+        q = mock.patch.object(recorderops, 'YOU_TICK_S', 0.02)
         q.start()
         self.addCleanup(q.stop)
 
@@ -1062,7 +1067,7 @@ class YouEventsTest(unittest.TestCase):
         self.assertEqual(self.rec.events, [])
 
     def test_kept_entries_are_capped(self):
-        with mock.patch.object(daemon_mod, 'YOU_EVENTS_KEEP', 1):
+        with mock.patch.object(eventops, 'YOU_EVENTS_KEEP', 1):
             self.d._you_events(self.rec)
         got = self.d._events_take(self.g)
         self.assertEqual(got['dropped'], 1)
@@ -1092,7 +1097,7 @@ class CaptureWantTest(unittest.TestCase):
         self.assertEqual(d.player, 'agent')
         r = self.Reader()
         d.frames = lambda need=True: r
-        shots = daemon_mod._YouShots(d)
+        shots = recorderops._YouShots(d)
         shots.want(True, 4, 60)
         self.assertEqual(r.wants[-1], (True, 4, 60))
         d.stream_open()
@@ -1107,7 +1112,7 @@ class CaptureWantTest(unittest.TestCase):
         d.player = 'you'
         r = self.Reader()
         d.frames = lambda need=True: r
-        shots = daemon_mod._YouShots(d)
+        shots = recorderops._YouShots(d)
         shots.want(True, 4, 60)
         self.assertEqual(r.wants[-1], (True, 4, 60))
         d.stream_open()

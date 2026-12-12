@@ -18,6 +18,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 import daemon as daemon_mod  # noqa: E402
 import game  # noqa: E402
 import incident  # noqa: E402
+import incidentops  # noqa: E402
 import test_dumpwriter  # noqa: E402  its 32-bit child process (Child)
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
@@ -57,7 +58,7 @@ class CrashReplyTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='crash-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.book = incident.Book(self.tmp / 'run', clock=time.time, free_bytes=lambda p: 1 << 40, player='agent')
-        q = mock.patch.object(daemon_mod, '_log', lambda line: None)     # daemon.log lines: not the test's output
+        q = mock.patch.object(incidentops, '_log', lambda line: None)     # daemon.log lines: not the test's output
         q.start()
         self.addCleanup(q.stop)
         self.d = Daemon(sym=S, types=P)
@@ -73,7 +74,7 @@ class CrashReplyTest(unittest.TestCase):
         self.d.recorder = types.SimpleNamespace(crash_filter=crash_filter)
 
     def test_crash_reply_always_sent(self):
-        self.assertEqual(daemon_mod.CRASH_REPLY_S, 10.0)
+        self.assertEqual(incidentops.CRASH_REPLY_S, 10.0)
 
         # the dump fails: the faulting thread is released at once, incident.txt still written
         def broken(inc, crash=None):
@@ -99,7 +100,7 @@ class CrashReplyTest(unittest.TestCase):
             with inc.book.lock:
                 inc.files['dump.txt'] = inc.files['game.dmp'] = 'written'
         self.d._dump = hangs
-        with mock.patch.object(daemon_mod, 'CRASH_REPLY_S', 0.5):
+        with mock.patch.object(incidentops, 'CRASH_REPLY_S', 0.5):
             t0 = time.monotonic()
             self.d._on_crash_filter(crash_event(2, 0xC0000094), self.g)
             self.assertLess(time.monotonic() - t0, 0.5)
@@ -163,7 +164,7 @@ class CrashReplyTest(unittest.TestCase):
         gate = threading.Event()
         self.addCleanup(gate.set)
         self.d._dump = lambda inc, crash=None: gate.wait(20)
-        with mock.patch.object(daemon_mod, 'CRASH_REPLY_S', 0.5):
+        with mock.patch.object(incidentops, 'CRASH_REPLY_S', 0.5):
             self.d._on_crash_filter(crash_event(1, 0xC0000005), self.g)
             self.d._on_crash_filter(crash_event(2, 0xC0000094), self.g)
             posts = self.g.wait_posts(2, 10)
@@ -249,7 +250,7 @@ class DumpFilesTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='dumpfiles-Usuário-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for name, value in (('_log', lambda line: None), ('DUMP_RPC_S', 0.3)):
-            q = mock.patch.object(daemon_mod, name, value)
+            q = mock.patch.object(incidentops, name, value)
             q.start()
             self.addCleanup(q.stop)
         self.child = test_dumpwriter.Child(self)

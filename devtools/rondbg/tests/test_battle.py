@@ -94,7 +94,7 @@ class OverridesTest(unittest.TestCase):
 
     def test_standard_fixed_matches_the_engine_loop(self):
         # Game::init_rules_and_teams resets option bytes 9..26 but 15 (cannon times) under Standard rules
-        from daemon import AUTOSTART_KEYS
+        from startops import AUTOSTART_KEYS
         want = {k for i, k in enumerate(AUTOSTART_KEYS) if 9 <= i < len(AUTOSTART_KEYS) and i != 15}
         self.assertEqual(set(battle.STANDARD_FIXED), want)
 
