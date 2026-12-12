@@ -89,6 +89,30 @@ name and joins only the game you name.
 **Running setup again** (in Settings) with a different game folder while a game runs? Done asks first:
 **End the game and finish**, or **Keep playing** (nothing changes).
 
+## What you can tell the agent
+
+Type in **Talk to Agent** in plain words, like you'd talk to a friend playing beside you. The agent reads
+your message with its next move and answers in **Agent actions**. Some ideas:
+
+| To... | Try saying |
+|---|---|
+| **Move the view** | "Move the camera to your army", "Follow your army", "Show me the enemy's capital" |
+| **Pause or go on** | "Pause the game", "Resume" |
+| **Build up** | "Train 5 more Citizens", "Put your idle Citizens to work", "Build a Granary by your farms" |
+| **Research** | "Research the next Military upgrade", "Go to the next age" |
+| **Fight** | "Attack the blue player's nearest city", "Pull your army back to defend the capital" |
+| **Make deals** | "Offer an alliance to green", "Send your ally 200 food", "Declare war on red" |
+| **Ask questions** | "What's my food income?", "What does the Colosseum do?", "Why did that attack fail?" |
+| **Play online** | "Join Alex's game online" (Steam must be running) |
+| **Find bugs** | "Write a bug report about what just happened", "Review my last match" |
+| **Teach it** | "Remember: build Towers before attacking", "From now on, scout with cavalry first" |
+
+A message that starts with **learn**, **remember**, **correction** or **from now on** is a lesson: the
+agent writes it down and keeps it for every match after this one.
+
+What the agent may do depends on the two switches below: it can't look through the fog with Matrix Vision
+off, and online it can't move your camera.
+
 ## How the agent plays: two switches
 
 Only you can flip these switches; the agent can't.
