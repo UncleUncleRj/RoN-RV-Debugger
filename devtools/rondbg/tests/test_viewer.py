@@ -296,6 +296,20 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual((e.code, e.headers.get_content_type()), (404, 'application/json'))
                     self.assertEqual(json.loads(e.read()), {'error': 'the RoN-RV-Debugger window serves the page'})
 
+    def test_standalone_serves_its_modules(self):
+        # the page's own modules beside view.js and every module of the viewer core, each as JavaScript
+        paths = [p for p, (name, _) in viewer.STATIC.items() if name.endswith('.js') and name != 'view.js']
+        self.assertEqual(len(paths), 12)
+        core = sorted(viewer.CORE_DIR.glob('*.js'))
+        self.assertTrue(core, 'no viewer core beside this engine')
+        paths += ['/viewer-core/' + f.name for f in core]
+        for path in paths:
+            with self.subTest(path=path):
+                req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path))
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/javascript'))
+                    self.assertTrue(r.read())
+
     def test_core_modules_and_their_refusals(self):
         # the standalone page imports the viewer core as /viewer-core/<name>.js: plain names of files in CORE_DIR
         with tempfile.TemporaryDirectory() as tmp:

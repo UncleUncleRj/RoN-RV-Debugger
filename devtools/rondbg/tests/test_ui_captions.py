@@ -11,7 +11,7 @@ from rules import CAPTIONS, PLAY_MODES  # noqa: E402
 
 APP = Path(__file__).resolve().parents[3]          # RoN-RV-Debugger (the engine's tests sit in devtools/rondbg)
 VIEW_JS = APP / 'ui' / 'js' / 'view.js'
-VIEWER_JS = Path(__file__).resolve().parents[1] / 'viewer' / 'view.js'
+VIEWER_JS = Path(__file__).resolve().parents[1] / 'viewer' / 'markup.js'
 
 
 @unittest.skipUnless(VIEW_JS.is_file(), 'the app UI is not beside this engine (an installed engine)')
