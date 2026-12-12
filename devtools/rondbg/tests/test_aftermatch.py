@@ -27,7 +27,7 @@ def row(n, name, score, you=False, team=1, defeated=False, nation='Indians'):
 
 
 def run_004(col):
-    """Run 2026-12-10-004 in small: three players, Musical Chairs every 2 minutes, ours lowest; the game said
+    """A real match in small: three players, Musical Chairs every 2 minutes, ours lowest; the game said
     "Agent Smith defeated." at 2:00 and quit before the Players strip read the defeated flag."""
     col.reset(0)
     for f in range(0, 1800, 45):

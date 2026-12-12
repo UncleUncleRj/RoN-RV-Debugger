@@ -6,10 +6,10 @@ compiler and runtime. A known message is no problem: it goes to debug.txt only (
 timeline, the problem count, the window's debug card or the game's message log, and the summary counts them in one
 line. ERROR and FATAL reports (level 2 and 3) are never left out.
 
-Every entry names its evidence: each was seen in debug sessions with RON Revived not loaded as well as loaded
-(2026-12-08 to 2026-12-10; the stock data files in the game folder are Steam's, dated 2026-11-26), and the cause is
-in the stock exe or the stock data. Add an entry only with such evidence; a message a mod or plugin causes is a real
-problem, even when it looks like one of these.
+Every entry names its evidence: each was seen in debug sessions with RON Revived not loaded as well as loaded, with
+the stock data files Steam installs in the game folder, and the cause is in the stock exe or the stock data. Add an
+entry only with such evidence; a message a mod or plugin causes is a real problem, even when it looks like one of
+these.
 
 The compiler's progress lines (CHATTER) are not messages at all: "Compiling <file>...", "N Script(s) Compiled
 Successfully", "[Skipping, Already Compiled]". They stay in debug.txt; the file being compiled is kept so that a
@@ -45,6 +45,7 @@ KNOWN = (
 CHATTER = re.compile(r'^(?:=+\s*Compiling\s+(?P<file>.+?)\.\.\.|\d+ Script\(s\) Compiled Successfully'
                      r'|\[Skipping, Already Compiled\])$')
 
+# KNOWN with its patterns compiled: each must match the whole message (or function name)
 _KNOWN = tuple((kind, re.compile(msg + r'$'), re.compile(where + r'$') if where else None, why)
                for kind, msg, where, why in KNOWN)
 

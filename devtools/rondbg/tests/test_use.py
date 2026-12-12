@@ -206,7 +206,7 @@ class OpUseTest(unittest.TestCase):
         self.assertEqual(self.orders_sent(g)[0]['args'], [0x40, 0])
 
     def test_endless_on_names_the_units_bought_before(self):
-        # the person's lesson (2026-12-10): bought units stay queued behind an endless queue and train after it stops
+        # the person's lesson: bought units stay queued behind an endless queue and train after it stops
         g = UseGame({2000: ([], False)})
         g.reply_queued = 4
         d = self.make(g)

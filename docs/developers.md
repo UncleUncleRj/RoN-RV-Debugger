@@ -574,3 +574,19 @@ tool wrote with LF before you commit.
 - **Bought units behind an endless queue** (`devtools/rondbg/buttons.py`, `endless_extra_line`). The person found
   in a match that units bought into a queue before its endless queue turns on are still trained after it stops,
   so a stop to growth comes that many units late; the line says so and how to cancel them.
+
+#### Engine files: debug sessions and reports
+
+- **The exception goes to dbghelp as a 64-bit copy** (`devtools/rondbg/dumpwriter.py`, `write`,
+  `_exception_copy`). A probe showed that MiniDumpWriteDump with ClientPointers=TRUE and the game's own 32-bit
+  EXCEPTION_POINTERS fails with ERROR_NOACCESS: the 64-bit dbghelp reads client pointers in its own layout. So the
+  engine reads the 32-bit record and context itself and passes a 64-bit copy (ClientPointers=FALSE).
+- **The known vanilla messages were seen with and without the mod** (`devtools/rondbg/vanilla.py`, `KNOWN`). Each
+  entry was seen in the debug sessions of 2026-12-08 to 2026-12-10, with RON Revived loaded and not loaded; the
+  stock data files in the game folder were Steam's, dated 2026-11-26.
+- **The play check's timing is the person's** (`devtools/rondbg/playcheck.py`, `CHECK_S`, `FIRST_S`). The person
+  asked for a check "every 2 minutes or so", the first at 1:00 game time.
+- **C5 flags Caravans over the maximum too** (`devtools/rondbg/playcheck.py`, `_caravans`). The person saw 3
+  Caravans out with a HUD maximum of 1 in a match, so a count over the maximum is a broken rule, as one under it
+  is. Armed Caravans, Armed Merchants and the Fur Trapper count because a Dutch match read "Caravans 0 of a maximum
+  4" with four Armed Caravans out (`CARAVAN`, `MERCHANT`).

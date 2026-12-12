@@ -8,7 +8,7 @@ Sources, all read only:
   modules, mods.describe) and why not (the loader's log, <game>\\plugins\\loader.log).
 - The game's own mod list: ModManager (TheModManager, 0x00ED6760; Atlas mods.html), read by rpc modlist with
   the offsets modlist_layout takes from rise.pdb. ModManager::buildModPackages lists mods only with Steam's user
-  interface up and the user logged on (Atlas mods.html#finding-mods): with Steam off or signed out the list is
+  interface up and a Steam user logged on (Atlas mods.html#finding-mods): with Steam off or signed out the list is
   empty, and the text says why.
 - <game>\\mods\\mod-status.txt (ModManager::writeModStatus): UTF-16 with a byte-order mark, a header line, then
   one row per known mod: id, the quoted name, priority, enabled (Yes/No), local (Yes/No), the two halves of the
@@ -39,7 +39,7 @@ _NODE = 'std::_List_node<ModPackage *,void *>'
 _ROW = re.compile(r'^\s*(-?\d+)\s+"([^"]*)"\s+(.*)$')
 _LOADER = re.compile(r'\[loader\] RoN Plugin Loader (\S+)')
 _FAILED = re.compile(r'\[loader\] plugin (.+?) failed: (.+)$')
-# the loader's lines that load no plugin at all (RoN-Plugin-Loader src/loader/loader.c)
+# the loader's lines that load no plugin at all (the plugin loader's loader.c)
 _NONE = re.compile(r'\[loader\] ((?:the last start did not reach the menu|unknown game build|old RON Revived '
                    r'winmm\.dll found)[^\r\n]*)$')
 
@@ -49,17 +49,17 @@ def modlist_layout(types):
     std::list: _Myhead, the sentinel node, and _Mysize), the node's _Next and _Myval, and ModPackage's m_modTitle,
     m_modInstallDirectory, m_workshopID, m_storagePoint, m_priority and m_enabled; SkyString's m_Data and
     m_Length; StoragePoint::Location MYMODS (a local mod, mods\\<folder>)."""
-    m = lambda c, n: types.member(c, n).offset     # noqa: E731
-    val = m(_LIST, '_Mypair') + m(_PAIR, '_Myval2')
+    offset = lambda c, n: types.member(c, n).offset     # noqa: E731
+    val = offset(_LIST, '_Mypair') + offset(_PAIR, '_Myval2')
     local = {n: v for v, n in types.enum_values('StoragePoint::Location').items()}.get('MYMODS')
     if local is None:
         raise KeyError('StoragePoint::Location has no MYMODS')
-    return {'mods': m('ModManager', 'm_mods') + val, 'head': m(_VAL, '_Myhead'), 'size': m(_VAL, '_Mysize'),
-            'next': m(_NODE, '_Next'), 'val': m(_NODE, '_Myval'),
-            'title': m('ModPackage', 'm_modTitle'), 'dir': m('ModPackage', 'm_modInstallDirectory'),
-            'workshop': m('ModPackage', 'm_workshopID'), 'storage': m('ModPackage', 'm_storagePoint'),
-            'priority': m('ModPackage', 'm_priority'), 'enabled': m('ModPackage', 'm_enabled'),
-            'strData': m('SkyString', 'm_Data'), 'strLen': m('SkyString', 'm_Length'), 'localPoint': local}
+    return {'mods': offset('ModManager', 'm_mods') + val, 'head': offset(_VAL, '_Myhead'),
+            'size': offset(_VAL, '_Mysize'), 'next': offset(_NODE, '_Next'), 'val': offset(_NODE, '_Myval'),
+            'title': offset('ModPackage', 'm_modTitle'), 'dir': offset('ModPackage', 'm_modInstallDirectory'),
+            'workshop': offset('ModPackage', 'm_workshopID'), 'storage': offset('ModPackage', 'm_storagePoint'),
+            'priority': offset('ModPackage', 'm_priority'), 'enabled': offset('ModPackage', 'm_enabled'),
+            'strData': offset('SkyString', 'm_Data'), 'strLen': offset('SkyString', 'm_Length'), 'localPoint': local}
 
 
 def _text_file(path):
@@ -71,11 +71,13 @@ def _text_file(path):
 
 
 def _yes(v):
+    """'Yes' -> True, 'No' -> False, anything else None."""
     v = v.strip().lower()
     return True if v == 'yes' else False if v == 'no' else None
 
 
 def _int(v):
+    """int(v), or None when v is not a number."""
     try:
         return int(v)
     except (TypeError, ValueError):
@@ -170,30 +172,30 @@ def plugins(game_dir, paths, log_text=None):
     last). paths: the game process's module paths, None when no game runs (loaded is then None). why: the reason
     a plugin did not load, when known (load-order.txt, a missing .ini, the loader's log)."""
     game = Path(game_dir)
-    pdir = game / 'plugins'
-    order = _load_order(pdir)
+    plugins_dir = game / 'plugins'
+    order = _load_order(plugins_dir)
     loaded = None
-    extra = []
+    extra = []                          # loaded plugins whose DLL is not in the plugins folder (the winmm.dll build)
     if paths is not None:
-        desc = mods.describe(game, paths)
-        loaded = {p['file'].lower() for p in desc['plugins']}
+        described = mods.describe(game, paths)
+        loaded = {p['file'].lower() for p in described['plugins']}
         try:
-            on_disk = {p.name.lower() for p in pdir.glob('*.dll')}
+            on_disk = {p.name.lower() for p in plugins_dir.glob('*.dll')}
         except OSError:
             on_disk = set()
-        extra = [p for p in desc['plugins'] if p['file'].lower() not in on_disk]
+        extra = [p for p in described['plugins'] if p['file'].lower() not in on_disk]
     log = _last_start(log_text)
     failed = {m.group(1).strip().lower(): m.group(2).strip() for m in map(_FAILED.search, log.splitlines()) if m}
     none = next((m.group(1).strip() for m in map(_NONE.search, log.splitlines()) if m), None)
     out = []
     try:
-        dlls = sorted(p for p in pdir.iterdir() if p.is_file() and p.suffix.lower() == '.dll')
+        dlls = sorted(p for p in plugins_dir.iterdir() if p.is_file() and p.suffix.lower() == '.dll')
     except OSError:
         dlls = []
     for dll in dlls:
         stem = dll.stem
-        has_ini = (pdir / (stem + '.ini')).is_file()
-        meta = mods.plugin_meta(pdir, stem)
+        has_ini = (plugins_dir / (stem + '.ini')).is_file()
+        meta = mods.plugin_meta(plugins_dir, stem)
         place, on = order.get(stem.lower(), (None, True))
         is_loaded = None if loaded is None else dll.name.lower() in loaded
         why = None
@@ -211,21 +213,21 @@ def plugins(game_dir, paths, log_text=None):
     for p in extra:
         out.append({'file': p['file'], 'name': p['name'], 'version': p['version'], 'author': p['author'],
                     'order': None, 'loaded': True, 'why': None})
-    big = 1 << 30
+    big = 1 << 30                       # unlisted plugins sort last
     return sorted(out, key=lambda p: (p['order'] if p['order'] is not None else big,))
 
 
 def versions(game_dir, debugger, log_text=None):
     """{'debugger', 'loader' (the loader log's 'RoN Plugin Loader x.y.z' line of the last start),
     'revived' (RON Revived's .ini Version)}; None for what is not there."""
-    m = None
-    for m in _LOADER.finditer(log_text or ''):
+    last = None                         # the last start's version line
+    for last in _LOADER.finditer(log_text or ''):
         pass
     revived = None
     ini = Path(game_dir) / 'plugins' / (gamefind.REVIVED + '.ini')
     if ini.is_file():
         revived = mods.plugin_meta(ini.parent, ini.stem)['version']
-    return {'debugger': debugger, 'loader': m.group(1) if m else None, 'revived': revived}
+    return {'debugger': debugger, 'loader': last.group(1) if last else None, 'revived': revived}
 
 
 def _stamp(high, low):
@@ -240,6 +242,7 @@ def _stamp(high, low):
 
 
 def _onoff(v):
+    """A mod's enabled flag in words ('enabled ?' when not known)."""
     return 'enabled' if v else 'disabled' if v is not None else 'enabled ?'
 
 

@@ -14,28 +14,30 @@ from Daemon.match_text.
 """
 import battle
 
+# autostart.ini key -> the label match.txt gives it (battle.py's labels, plus two of its own)
 LABELS = dict({k: label for k, label, _g in battle.RULES}, numberofplayers='Players', maxobservers='Observers')
-COUNTED_FROM_0 = frozenset(('numberofplayers',))
+COUNTED_FROM_0 = frozenset(('numberofplayers',))    # options whose byte is a count from 0, not a list index
 NO_TEAM = 8                                 # rise.pdb TeamIndex NO_TEAM
-FAILED = 'match details not read: '
+FAILED = 'match details not read: '         # match.txt's whole text when the game cannot be read, before why
 
 
 def setup_options(opts, keys, lists, stored_plus=None):
     """The setup's option bytes -> {label: name in the game's language}, in key order. opts: GameInfo::data;
-    keys: autostart.ini's keys in byte order; lists: {key: [names]} (gamekind.option_lists)."""
+    keys: autostart.ini's keys in byte order; lists: {key: [names]} (gamekind.option_lists); stored_plus: {key: what
+    the stored byte adds to the list index} (the ending age is stored plus one)."""
     out = {}
     plus = stored_plus or {}
     for i, key in enumerate(keys):
         if i >= len(opts):
             break
         label = LABELS.get(key, key)
-        n = opts[i]
+        value = opts[i]
         if key in COUNTED_FROM_0:
-            out[label] = str(n + 1)
+            out[label] = str(value + 1)
             continue
         names = lists.get(key) or []
-        at = n - plus.get(key, 0)
-        out[label] = names[at] if 0 <= at < len(names) and names[at] else 'not known (%d)' % n
+        at = value - plus.get(key, 0)
+        out[label] = names[at] if 0 <= at < len(names) and names[at] else 'not known (%d)' % value
     return out
 
 
@@ -54,10 +56,11 @@ def player_rows(rows, teams, player='agent', difficulty=None):
     'alive', 'score'} by player number. teams: {leader: Player::team byte}."""
     out = []
     for r in sorted(rows or (), key=lambda r: r.get('player') or 0):
-        t = (teams or {}).get(r.get('leader'))
+        team = (teams or {}).get(r.get('leader'))
         out.append({'player': r.get('player'), 'name': r.get('name'), 'nation': r.get('nation'),
                     'colour': (r['leader'] + 1) if isinstance(r.get('leader'), int) else None,
-                    'team': None if t is None else ('none' if t == NO_TEAM else t + 1 if 0 <= t < 4 else t),
+                    'team': None if team is None else ('none' if team == NO_TEAM else team + 1 if 0 <= team < 4
+                                                       else team),
                     'controller': controller(r, player, difficulty), 'alive': not r.get('defeated'),
                     'score': r.get('score')})
     return out

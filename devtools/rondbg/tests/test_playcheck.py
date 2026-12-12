@@ -127,7 +127,7 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(under[0]['short'], 'Caravans 1 of a maximum 3')
         self.assertIn('train 2 more at Market #2040', under[0]['text'])
         self.assertIn('never past 3', under[0]['text'])
-        over = playcheck.checks(world(caravan_max=1, units=caravans, **two))      # the user's correction, 2026-12-10
+        over = playcheck.checks(world(caravan_max=1, units=caravans, **two))      # as the person saw in a match
         self.assertEqual(over[0]['short'], '3 Caravans, over the maximum of 1')
         self.assertIn('train no more', over[0]['text'])
         self.assertEqual(playcheck.checks(world(caravan_max=1, units=caravans[:1], **two)), [])     # at the maximum
@@ -137,7 +137,7 @@ class ChecksTest(unittest.TestCase):
         self.assertIn('train ONE', playcheck.checks(world(caravan_max=None, **two))[0]['text'])  # unread limit
 
     def test_armed_caravans_and_merchants_count(self):
-        # run 2026-12-10-007 (Dutch): "Caravans 0 of a maximum 4" with four Armed Caravans out
+        # a Dutch match read "Caravans 0 of a maximum 4" with four Armed Caravans out
         market = bld(2040, 0x1B4, 'Market', 45, 45)
         armed = [unit(40 + i, 0x3C, 'Armed Caravan', 80, 50) for i in range(4)]
         self.assertEqual(playcheck.checks(world(caravan_max=4, units=armed, cities=[DELHI, AGRA],
