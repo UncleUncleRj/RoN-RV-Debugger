@@ -14,13 +14,13 @@ centre, since units made on the spot itself cost the player a building), lets th
 the map's centre (group_attack_to_order), then measures for --seconds: simulation steps a second
 (`count Game::do_frame`) and the process's memory. With --front it also counts pictures a second
 (`count Scene::render`) while the window is in front: the game draws nothing behind other windows, so
---front takes focus (tell the user first). It prints one JSON line and writes stress.json into the
+--front takes focus (tell the person at the PC first). It prints one JSON line and writes stress.json into the
 rondbg run folder. Elimination and victory are set to Conquest: under the Capital rule an army spawned
 beside an enemy capital takes it, the match is decided, and autostart then quits the program.
 
 Script functions count players from 1 (`who` 1 is the object table's player 0).
 
-The band is the agreed pass mark (notes/unit-ceiling.md): good = full speed (at least 14.5 steps a
+The band is the pass mark: good = full speed (at least 14.5 steps a
 second) with at least 30 pictures a second; acceptable = at least half speed (7.5 steps) with at least
 10 pictures; anything slower, or a crash, is rethink. Without --front the picture rate is unknown and
 only the speed counts.
@@ -124,7 +124,7 @@ def get_int(path):
     return value_of(out[0]) if out else None
 
 
-def ev(expr):
+def console_eval(expr):
     """A script expression through the developer console's eval; the first line it prints."""
     out = lines(rondbg('console', 'eval ' + expr, '--allow-sim'))
     return out[0].strip() if out else ''
@@ -244,29 +244,31 @@ def run(players, per_player, unit='Pikemen', fight=False, seconds=30, settle=20,
     pid, run_name = st['pid'], st['run']
     result = {'players': players, 'per_player': per_player, 'unit': unit, 'fight': fight, 'run': run_name}
     try:
-        size = int(ev('get_map_size()'))
+        size = int(console_eval('get_map_size()'))
         centre = size // 2
         t0 = time.time()
         for who in range(1, players + 1):
-            sx, sy = int(ev('get_starting_loc_x(%d)' % who)), int(ev('get_starting_loc_y(%d)' % who))
+            sx = int(console_eval('get_starting_loc_x(%d)' % who))
+            sy = int(console_eval('get_starting_loc_y(%d)' % who))
             if sx < 0 or sy < 0:
                 sx = sy = centre
             # not on the starting spot itself: units made there cost the player a building or its city
-            # (Leader::lost_a_city, then defeat; run 2026-11-28-005), 30% of the way to the centre did not
+            # (Leader::lost_a_city, then defeat); 30% of the way to the centre does not
             sx, sy = sx + (centre - sx) * 3 // 10, sy + (centre - sy) * 3 // 10
             while True:
                 mark = get_int('objects.unit_mark[%d]' % (who - 1))
                 left = (per_player - mark) // soldiers
                 if left <= 0:
                     break
-                ev('create_unit_in_group(%d, %d, %d, "%s", %d)' % (who, sx, sy, unit, min(left, 150 // soldiers)))
+                console_eval('create_unit_in_group(%d, %d, %d, "%s", %d)'
+                             % (who, sx, sy, unit, min(left, 150 // soldiers)))
                 if get_int('objects.unit_mark[%d]' % (who - 1)) == mark:
                     result['spawn_stopped'] = {'player': who - 1, 'mark': mark}
                     break
         result['spawn_s'] = round(time.time() - t0, 1)
         if fight:
             for who in range(1, players + 1):
-                ev('group_attack_to_order(%d, %d, %d)' % (who, centre, centre))
+                console_eval('group_attack_to_order(%d, %d, %d)' % (who, centre, centre))
         time.sleep(settle)
         c = rondbg('count', 'Game::do_frame', '--for', seconds, timeout=seconds + 180)
         result['steps_per_s'] = round(c['counts']['Game::do_frame'] / seconds, 2)
@@ -364,7 +366,7 @@ def launch(sets, tries=3):
             marker.unlink()  # a start that never drew the menu leaves it, and the next start loads no plugins
         rondbg('shutdown')
         try:
-            # --no-draw: headless as before (nothing drawn), so speeds stay comparable with the S16 numbers
+            # --no-draw: headless (nothing drawn), so every run measures its speed the same way
             rondbg('start', '--autostart', '--switch=-automation', '--unpause', '--no-draw', *sets)
             st = rondbg('status').get('game')
             if not st or not st.get('pid'):
@@ -383,10 +385,10 @@ def start_match(players, **opts):
     for k, v in setup_overrides(players, **opts).items():
         sets += ['--set', '%s=%s' % (k, v)]
     st = launch(sets)
-    centre = int(ev('get_map_size()')) // 2
+    centre = int(console_eval('get_map_size()')) // 2
     spots = {}
     for who in range(1, players + 1):
-        sx, sy = int(ev('get_starting_loc_x(%d)' % who)), int(ev('get_starting_loc_y(%d)' % who))
+        sx, sy = int(console_eval('get_starting_loc_x(%d)' % who)), int(console_eval('get_starting_loc_y(%d)' % who))
         if sx < 0 or sy < 0:
             sx = sy = centre
         spots[who] = (sx + (centre - sx) * 3 // 10, sy + (centre - sy) * 3 // 10)
@@ -416,7 +418,7 @@ def call(fn, *args):
 
 
 def check_room(seconds=30):
-    """Full-list safety (plan Task 5) on the human player (player 0) of a 2-player match: its list is
+    """Full-list safety on the human player (player 0) of a 2-player match: its list is
     filled with one-number units to 2000 - k and its population cap raised, so that only the list can say
     no; then a 3-soldier squad is made whole or not at all, check_population and Build::finished say no
     when it does not fit, a queued job waits, a swap onto the full player is refused with the unit kept,
@@ -444,23 +446,24 @@ def check_room(seconds=30):
     try:
         # a Pikemen squad for its type, a barracks, an enemy Pikemen squad to swap (3 numbers)
         m0 = mark()
-        ev('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
+        console_eval('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
         pike = read(read(obj_ptr(0, m0) + 0x18) + 0x4)
-        ev('create_building(1, %d, %d, "Barracks")' % (sx + 8, sy + 8))
+        console_eval('create_building(1, %d, %d, "Barracks")' % (sx + 8, sy + 8))
         barracks = obj_ptr(0, get_int('objects.build_mark[0]') - 1)
         em = get_int('objects.unit_mark[1]')
-        ev('create_unit_in_group(2, %d, %d, "Pikemen", 1)' % spots[2])
+        console_eval('create_unit_in_group(2, %d, %d, "Pikemen", 1)' % spots[2])
         enemy = obj_ptr(1, em)
         print('pikemen type %d, barracks 0x%X, enemy captain 0x%X, unit end %d' % (pike, barracks, enemy, end),
               flush=True)
         while mark() < end - 5:
-            ev('create_unit_in_group(1, %d, %d, "Knight", %d)' % (sx, sy, min(150, end - 5 - mark())))
+            console_eval('create_unit_in_group(1, %d, %d, "Knight", %d)' % (sx, sy, min(150, end - 5 - mark())))
         # a job queued while there is room; the list then fills before it is trained
         lift_pop_cap()
         rq = call(QUEUE_UP, barracks, pike, 0)
         queued0 = read(barracks + 0x88)
-        print('queue_up returned %s, queued %s, barracks flags 0x%X' % (rq, queued0, read(barracks + 8, 'uchar')), flush=True)
-        ev('create_unit_in_group(1, %d, %d, "Knight", 3)' % (sx, sy))
+        print('queue_up returned %s, queued %s, barracks flags 0x%X' % (rq, queued0, read(barracks + 8, 'uchar')),
+              flush=True)
+        console_eval('create_unit_in_group(1, %d, %d, "Knight", 3)' % (sx, sy))
         rows = census(pid, 1)
         check('job queued, then the list filled to end - 2', queued0 >= 1 and mark() == end - 2 and
               rows[0]['room'] == 2, 'queued %s, %s' % (queued0, json.dumps(rows[0])))
@@ -468,7 +471,7 @@ def check_room(seconds=30):
         def full_list_checks(k):
             lift_pop_cap()
             before = mark()
-            ev('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
+            console_eval('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
             check('k=%d: no partial squad' % k, mark() == before, 'mark %d -> %d' % (before, mark()))
             lift_pop_cap()
             r = call(CHECK_POPULATION, leader0, pike)
@@ -490,7 +493,7 @@ def check_room(seconds=30):
         queued = read(barracks + 0x88)
         check('k=2: the queued job waits, nothing made', queued >= 1 and mark() == end - 2,
               'queued %s, mark %d' % (queued, mark()))
-        ev('create_unit_in_group(1, %d, %d, "Knight", 1)' % (sx, sy))
+        console_eval('create_unit_in_group(1, %d, %d, "Knight", 1)' % (sx, sy))
         full_list_checks(1)
         # three slots freed below the mark: three Knights handed to player 1 (a swap closes the old unit at
         # once, with the normal 30-frame hold; a killed unit's slot stays held while its corpse lasts)
@@ -509,7 +512,7 @@ def check_room(seconds=30):
         print('after the hand-over', json.dumps(census(pid, 1)[0]), flush=True)
         lift_pop_cap()
         before = census(pid, 1)[0]['in_use']
-        ev('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
+        console_eval('create_unit_in_group(1, %d, %d, "Pikemen", 1)' % (sx, sy))
         after = census(pid, 1)[0]['in_use']
         check('k=3: a whole squad', after - before == 3, 'in use %d -> %d' % (before, after))
         c = rondbg('count', 'Game::do_frame', '--for', seconds, timeout=seconds + 180)
@@ -528,7 +531,7 @@ ISSUE_UNQUEUE = '?issue_unqueue@UnitOut@@QBEXXZ'
 
 
 def check_uid():
-    """The serial-number compare (plan Task 6): the human player's object counter is set just below
+    """The serial-number compare: the human player's object counter is set just below
     0x8000, Knights are made across it, and an unqueue command is issued for one on each side
     (UnitOut::issue_unqueue, which goes through the command queue to CommandPackage::process_unqueue);
     a background trace of Unit::action_unqueue shows which of them the command reached. Prints PASS/FAIL
@@ -546,7 +549,7 @@ def check_uid():
     try:
         rondbg('set', 'objects.obj_ctr[0]', '0x7FF0', '--allow-write')
         m0 = get_int('objects.unit_mark[0]')
-        ev('create_unit_in_group(1, %d, %d, "Knight", 20)' % (sx, sy))
+        console_eval('create_unit_in_group(1, %d, %d, "Knight", 20)' % (sx, sy))
         knights = [obj_ptr(0, i) for i in range(m0, get_int('objects.unit_mark[0]'))]
         uids = {k: read(k + 0x30, 'ushort') & 0xFFFF for k in knights}
         high = [k for k in knights if uids[k] >= 0x8000]
@@ -606,7 +609,7 @@ def set_plugin_ini(section, key, value):
 
 
 def check_big(size=2100):
-    """The bigger unit list (plan Task 8), forced on with N = `size` through the plugin's [debug] keys:
+    """The bigger unit list, forced on with N = `size` through the plugin's [debug] keys:
     the range tables, num_objects and the code's unit range end follow N, buildings get numbers from N,
     and a player takes units past 2000. Prints PASS/FAIL lines; returns the number of failures."""
     fails = []
@@ -635,7 +638,7 @@ def check_big(size=2100):
             m = get_int('objects.unit_mark[0]')
             if m >= 2050:
                 break
-            ev('create_unit_in_group(1, %d, %d, "Knight", %d)' % (sx, sy, min(150, 2050 - m)))
+            console_eval('create_unit_in_group(1, %d, %d, "Knight", %d)' % (sx, sy, min(150, 2050 - m)))
             if get_int('objects.unit_mark[0]') == m:
                 break
         row = census(pid, 1)[0]

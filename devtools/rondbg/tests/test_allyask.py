@@ -1,4 +1,4 @@
-"""allyask.py: RON Revived's ally requests read from its log (the lines are run 2026-12-10-001's, where the Turks,
+"""allyask.py: RON Revived's ally requests read from its log (the lines are a real match's, where the Turks,
 the mod's player 0 = the debugger's player 1, asked the agent, the mod's player 2 = player 3)."""
 import shutil
 import sys

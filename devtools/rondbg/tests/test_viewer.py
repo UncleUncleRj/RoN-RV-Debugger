@@ -1,8 +1,10 @@
 import http.client
 import json
 import os
+import re
 import socket
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -286,7 +288,7 @@ class ServerTest(unittest.TestCase):
 
     def test_old_page_routes_answer_404(self):
         # app mode: the RoN-RV-Debugger window serves the page, so the old page's addresses answer a 404
-        for path in ('/', '/index.html', '/view.js', '/view.css', '/demo'):
+        for path in ('/', '/index.html', '/view.js', '/view.css', '/demo', '/markup.js', '/viewer-core/state.js'):
             with self.subTest(path=path), mock.patch.object(appmode, 'APP', True):
                 req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path))
                 with self.assertRaises(urllib.error.HTTPError) as cm:
@@ -295,8 +297,62 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual((e.code, e.headers.get_content_type()), (404, 'application/json'))
                     self.assertEqual(json.loads(e.read()), {'error': 'the RoN-RV-Debugger window serves the page'})
 
+    def test_standalone_serves_its_modules(self):
+        # the page's own modules beside view.js and every module of the viewer core, each as JavaScript
+        paths = [p for p, (name, _) in viewer.STATIC.items() if name.endswith('.js') and name != 'view.js']
+        self.assertEqual(len(paths), 12)
+        core = sorted(viewer.CORE_DIR.glob('*.js'))
+        self.assertTrue(core, 'no viewer core beside this engine')
+        paths += ['/viewer-core/' + f.name for f in core]
+        for path in paths:
+            with self.subTest(path=path):
+                req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path))
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/javascript'))
+                    self.assertTrue(r.read())
+
+    def test_view_css_parts(self):
+        # view.css only @imports its parts, in VIEW_CSS's order; standalone serves each part as CSS, and app mode
+        # answers each with the old page's 404
+        hub = (viewer.PAGE_DIR / 'view.css').read_text(encoding='utf-8')
+        self.assertEqual(tuple(re.findall(r'@import url\("([^"]+)"\);', hub)), viewer.VIEW_CSS)
+        for name in viewer.VIEW_CSS:
+            path = '/' + name
+            with self.subTest(path=path):
+                req = urllib.request.Request('http://127.0.0.1:%d%s' % (self.v.port, path))
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/css'))
+                    self.assertTrue(r.read())
+                with mock.patch.object(appmode, 'APP', True):
+                    with self.assertRaises(urllib.error.HTTPError) as cm:
+                        urllib.request.urlopen(req, timeout=5).close()
+                    with cm.exception as e:
+                        self.assertEqual((e.code, e.headers.get_content_type()), (404, 'application/json'))
+                        self.assertEqual(json.loads(e.read()), {'error': 'the RoN-RV-Debugger window serves the page'})
+
+    def test_core_modules_and_their_refusals(self):
+        # the standalone page imports the viewer core as /viewer-core/<name>.js: plain names of files in CORE_DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            core = Path(tmp).resolve()
+            (core / 'x.js').write_bytes(b'export const x = 1;\n')
+            (core / 'x.py').write_text('x = 1\n', encoding='utf-8')
+            (core / 'sub').mkdir()
+            (core / 'sub' / 'x.js').write_text('export const x = 2;\n', encoding='utf-8')
+            with mock.patch.object(viewer, 'CORE_DIR', core):
+                req = urllib.request.Request('http://127.0.0.1:%d/viewer-core/x.js' % self.v.port)
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    self.assertEqual((r.status, r.headers.get_content_type()), (200, 'text/javascript'))
+                    self.assertEqual(r.read(), b'export const x = 1;\n')
+                for path in ('/viewer-core/missing.js', '/viewer-core/x.py', '/viewer-core/..%2Fviewer.py',
+                             '/viewer-core/sub/x.js'):
+                    with self.subTest(path=path):
+                        code, body = self.get(path)
+                        self.assertEqual((code, body), (404, b'not found\n'))
+                code, _ = self.get('/viewer-core/x.js', {'Sec-Fetch-Site': 'cross-site'})
+                self.assertEqual(code, 403)                 # the core has the page's guard
+
     def test_old_page_addresses(self):
-        # a tab from before the token went asks for stream.mjpg&r=N: served as the stream, not a 404
+        # an older page still asks for stream.mjpg&r=N: served as the stream, not a 404
         code, _ = self.get('/stream.mjpg&r=3')
         self.assertEqual(code, 503)                     # no game, same as /stream.mjpg
         self.assertIn('page', self.v.snapshot())         # the page reloads itself when this changes
@@ -427,6 +483,24 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn('error', body)
         self.assertEqual(self.v.daemon.sight, 'insight')
+
+
+class PageVersionTest(unittest.TestCase):
+    def test_page_version_app_mode_lists_the_old_three(self):
+        # app mode (the engine in the payload): only index.html, view.js and view.css, so nothing outside the
+        # engine's folder is read; standalone: also the page's 12 modules, every core module and view.css's parts
+        with tempfile.TemporaryDirectory() as tmp:
+            core = Path(tmp).resolve()
+            for name in ('a.js', 'b.js'):
+                (core / name).write_text('export {};\n', encoding='utf-8')
+            with mock.patch.object(viewer, 'CORE_DIR', core):
+                with mock.patch.object(appmode, 'APP', True):
+                    self.assertEqual(len(viewer.page_version().split('/')), 3)
+                with mock.patch.object(appmode, 'APP', False):
+                    before = viewer.page_version()
+                    self.assertEqual(len(before.split('/')), 3 + 12 + 2 + len(viewer.VIEW_CSS))
+                    (core / 'b.js').write_text('export const b = 1;\n', encoding='utf-8')
+                    self.assertNotEqual(viewer.page_version(), before)     # a core change reloads the tab
 
 
 class AppModeHttpTest(unittest.TestCase):

@@ -145,7 +145,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, p.stdout)
         self.assertRegex(lines[0], r'\b%d files\b' % len(files_under(out)))
         self.assertRegex(lines[0], r'\d+\.\d MB')
-        self.assertEqual(p.stderr.splitlines(), [l for l in p.stderr.splitlines() if l.startswith('warning:')])
+        self.assertEqual(p.stderr.splitlines(), [line for line in p.stderr.splitlines() if line.startswith('warning:')])
 
     def test_wheel_installs_its_modules_and_ships_its_licence(self):
         write(self.root / 'notices' / 'frida-LICENSE.txt', 'an older copy\n')
@@ -171,7 +171,8 @@ class PayloadTests(unittest.TestCase):
     def test_zip_is_deterministic(self):
         zip1, zip2 = self.base / 'z1' / 'payload.zip', self.base / 'z2' / 'payload.zip'
         p1, out1 = self.built('--zip', zip1, out=self.base / 'out1')
-        os.utime(self.root / 'devtools' / 'rondbg' / 'daemon.py', (1_000_000_000, 1_000_000_000))  # touched between runs
+        # touched between runs
+        os.utime(self.root / 'devtools' / 'rondbg' / 'daemon.py', (1_000_000_000, 1_000_000_000))
         p2, _ = self.built('--zip', zip2, out=self.base / 'out2')
         self.assertEqual(zip1.read_bytes(), zip2.read_bytes())
         build1, build2 = (zip1.parent / 'payload.build').read_bytes(), (zip2.parent / 'payload.build').read_bytes()

@@ -47,14 +47,18 @@ _TEXT_BASIC = {
 
 
 def basic(kind, size, name):
+    """A TypeInfo with no target, class or bits."""
     return TypeInfo(kind, size, name, None, 0, None, None)
 
 
 def ptr_to(t, kind='ptr'):
+    """A 4-byte pointer (or, kind 'ref', reference) to t."""
     return TypeInfo(kind, 4, t.name + ('&' if kind == 'ref' else '*'), t, 0, None, None)
 
 
 class PdbTypes:
+    """rise.pdb's types (T: pdb_types.Types), decoded into TypeInfo and ClassLayout on demand."""
+
     def __init__(self, T):
         self.T = T
         self._cache = {}
@@ -80,6 +84,7 @@ class PdbTypes:
 
     # -- type records -------------------------------------------------------------------------
     def type_info(self, ti, depth=0):
+        """The TypeInfo of a type index, decoded once."""
         if ti in self._cache:
             return self._cache[ti]
         t = self._decode(ti, depth)
@@ -87,42 +92,44 @@ class PdbTypes:
         return t
 
     def _decode(self, ti, depth):
+        """A type index -> TypeInfo, by its CodeView leaf kind."""
         T = self.T
         if ti < T.tmin:
-            mode = (ti >> 8) & 7
+            mode = (ti >> 8) & 7            # a basic type: bits 8-10 non-zero make it a pointer to it
             kind, size = _BASIC.get(ti & 0xFF, ('unknown', 0))
-            b = basic(kind, size, T.tname(ti & 0xFF)[0])
-            return ptr_to(b) if mode else b
+            base_type = basic(kind, size, T.tname(ti & 0xFF)[0])
+            return ptr_to(base_type) if mode else base_type
         if depth > 12:
             return basic('unknown', 0, 'deep')
         leaf, r = T.rec(ti)
-        if leaf in (0x1504, 0x1505, 0x1506):
+        if leaf in (0x1504, 0x1505, 0x1506):        # LF_CLASS, LF_STRUCTURE, LF_UNION
             name = T.tname(ti)[0]
             size = T.full[name][1] if name in T.full else 0
             return TypeInfo('class', size, name, None, 0, name, None)
-        if leaf == 0x1507:
+        if leaf == 0x1507:                          # LF_ENUM
             _cnt, _prop, utype, _fl = struct.unpack('<HHII', r[:12])
-            u = self.type_info(utype, depth + 1)
+            underlying = self.type_info(utype, depth + 1)
             name = T.tname(ti)[0].replace('enum ', '')
-            return TypeInfo('enum', u.size or 4, name, u, 0, name, None)
-        if leaf == 0x1002:
+            return TypeInfo('enum', underlying.size or 4, name, underlying, 0, name, None)
+        if leaf == 0x1002:                          # LF_POINTER; mode 1 and 4 are the two reference kinds
             target, attr = struct.unpack('<II', r[:8])
             mode = (attr >> 5) & 7
-            tt = self.type_info(target, depth + 1)
-            return ptr_to(tt, 'ref' if mode in (1, 4) else 'ptr')
-        if leaf == 0x1001:
+            target_type = self.type_info(target, depth + 1)
+            return ptr_to(target_type, 'ref' if mode in (1, 4) else 'ptr')
+        if leaf == 0x1001:                          # LF_MODIFIER (const, volatile): the type it modifies
             return self.type_info(struct.unpack('<I', r[:4])[0], depth + 1)
-        if leaf == 0x1503:
-            el, _idx = struct.unpack('<II', r[:8])
+        if leaf == 0x1503:                          # LF_ARRAY: element type, index type, size in bytes
+            element_ti, _idx = struct.unpack('<II', r[:8])
             size, _ = pdb_types.num(r, 8)
-            et = self.type_info(el, depth + 1)
-            count = size // et.size if et.size else 0
-            return TypeInfo('array', size, '%s[%d]' % (et.name, count), et, count, None, None)
-        if leaf == 0x1205:
+            element = self.type_info(element_ti, depth + 1)
+            count = size // element.size if element.size else 0
+            return TypeInfo('array', size, '%s[%d]' % (element.name, count), element, count, None, None)
+        if leaf == 0x1205:                          # LF_BITFIELD: base type, bit count, first bit
             typ, length, pos = struct.unpack('<IBB', r[:6])
-            u = self.type_info(typ, depth + 1)
-            return TypeInfo('bitfield', u.size, '%s:%d' % (u.name, length), u, 0, None, (pos, length))
-        if leaf in (0x1008, 0x1009):
+            underlying = self.type_info(typ, depth + 1)
+            return TypeInfo('bitfield', underlying.size, '%s:%d' % (underlying.name, length), underlying, 0, None,
+                            (pos, length))
+        if leaf in (0x1008, 0x1009):                # LF_PROCEDURE, LF_MFUNCTION
             return basic('func', 0, 'function')
         return basic('unknown', 0, 'leaf_%x' % leaf)
 
@@ -133,23 +140,26 @@ class PdbTypes:
         return {v: n for v, n in self.T.enum_values(fl)} if fl else {}
 
     def has(self, name):
+        """True when the pdb has a complete layout of this class."""
         return name in self.T.full
 
     def cls(self, name):
+        """The ClassLayout of a class: its own members and its bases as (offset, name)."""
         if name not in self.T.full:
             raise KeyError('no complete type %s%s' % (name, self._close(name, list(self.T.full))))
         fl, size, _cnt = self.T.full[name]
-        mem, bases = self.T.members(fl)
-        members = [Member(n, off, self.type_info(ti)) for off, n, ti in mem]
-        bl = [(off, self.T.tname(ti)[1] or self.T.tname(ti)[0]) for off, ti in bases]
-        return ClassLayout(name, size, members, bl)
+        raw_members, bases = self.T.members(fl)
+        members = [Member(n, off, self.type_info(ti)) for off, n, ti in raw_members]
+        base_list = [(off, self.T.tname(ti)[1] or self.T.tname(ti)[0]) for off, ti in bases]
+        return ClassLayout(name, size, members, base_list)
 
     def member(self, cls_name, name, depth=0):
-        lay = self.cls(cls_name)
-        for m in lay.members:
+        """A member by name, its own or a base class's (offset from the start of cls_name)."""
+        layout = self.cls(cls_name)
+        for m in layout.members:
             if m.name == name:
                 return m
-        for off, bname in lay.bases:
+        for off, bname in layout.bases:
             if bname in self.T.full and depth < 8:
                 try:
                     m = self.member(bname, name, depth + 1)
@@ -163,29 +173,32 @@ class PdbTypes:
 
     def flat_members(self, cls_name, base_off=0, depth=0, owner=None):
         """[(offset, name, TypeInfo, owner base class or None)] including base-class members, by offset."""
-        lay = self.cls(cls_name)
+        layout = self.cls(cls_name)
         out = []
-        for off, bname in lay.bases:
+        for off, bname in layout.bases:
             if bname in self.T.full and depth < 8:
                 out += self.flat_members(bname, base_off + off, depth + 1, bname)
-        out += [(base_off + m.offset, m.name, m.t, owner) for m in lay.members]
+        out += [(base_off + m.offset, m.name, m.t, owner) for m in layout.members]
         return sorted(out, key=lambda x: x[0])
 
     def all_member_names(self, cls_name, depth=0):
-        lay = self.cls(cls_name)
-        out = [m.name for m in lay.members]
-        for _off, bname in lay.bases:
+        """Every member name of the class and its bases (for 'did you mean')."""
+        layout = self.cls(cls_name)
+        out = [m.name for m in layout.members]
+        for _off, bname in layout.bases:
             if bname in self.T.full and depth < 8:
                 out += self.all_member_names(bname, depth + 1)
         return out
 
     def find(self, rx, limit=40):
+        """Classes whose name matches the regex -> ([(name, size)] of the first limit, how many in all)."""
         r = re.compile(rx)
         hits = sorted(n for n in self.T.full if r.search(n))
         return [(n, self.T.full[n][1]) for n in hits[:limit]], len(hits)
 
     @staticmethod
     def _close(name, pool):
+        """'; did you mean: ...' with up to five close names from pool, or ''."""
         close = difflib.get_close_matches(name, pool, n=5, cutoff=0.6)
         return ('; did you mean: ' + ', '.join(close)) if close else ''
 

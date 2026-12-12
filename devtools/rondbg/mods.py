@@ -1,6 +1,6 @@
 """Which game the person is watching: Vanilla Rise of Nations, RoN: Revived, or a Modded Game.
 
-The answer comes from the DLLs the game process has loaded (agent.js modpaths), not from the files on disk: a
+The answer comes from the DLLs the game process has loaded (rpc modpaths), not from the files on disk: a
 plugin the loader skipped (safe start, a winmm.dll in the game folder, a failed load) does not count. A plugin
 is a DLL straight in <game>\\plugins\\; its name, version, author and description come from the .ini of the
 same name ([Plugin] section, the plugin loader's format). The older RON Revived build is a winmm.dll proxy in
@@ -20,10 +20,12 @@ TEXT_MAX = 300                       # an .ini value longer than this is cut (th
 
 
 def _norm(p):
+    """A path in one form for comparing (case and separators as Windows compares them)."""
     return os.path.normcase(os.path.normpath(str(p)))
 
 
 def _clip(v):
+    """An .ini value stripped and cut to TEXT_MAX characters; None for none or an empty one."""
     if v is None:
         return None
     v = str(v).strip()
@@ -34,7 +36,7 @@ def plugin_meta(plugins_dir, stem):
     """<plugins>\\<stem>.ini -> {'name', 'version', 'author', 'description'} (None for what it lacks)."""
     ini = gamefind._ini(Path(plugins_dir) / (stem + '.ini')) or {}
 
-    def key(k):
+    def key(k):                     # a key of the [Plugin] section, else of the file's top
         return ini.get(('plugin', k), ini.get(('', k)))
     return {'name': _clip(key('name')) or stem, 'version': _clip(key('version')),
             'author': _clip(key('author')), 'description': _clip(key('description'))}
@@ -71,6 +73,7 @@ def describe(game_dir, paths):
 
 
 def _version(path):
+    """The DLL's file version, or None when it has none or cannot be read."""
     try:
         return gamefind.file_version(path)
     except OSError:

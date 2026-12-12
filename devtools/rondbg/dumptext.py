@@ -4,7 +4,7 @@ Namer names an address the way WinDbg does: `module!Function+0xN` for the game (
 (their maps in <game>\\sbl\\, rebased by the loaded base), `module+0xOFFSET` for every other module; owner() says
 whose code it is (a plugin is a module under <game>\\plugins\\). find_objects() names the game objects the threads'
 registers and stack slots point at (the first dword is a known vtable); compose() writes the text, a severe
-Error::report's own stack (taken by agent.js at the report) first.
+Error::report's own stack (taken by hooks/you-play.js at the report) first.
 """
 import bisect
 import ctypes
@@ -29,16 +29,22 @@ CODES = {0xC0000005: 'access violation', 0xC0000094: 'integer divide by zero', 0
 
 
 def _int(v):
+    """An int from an int, a decimal string or a '0x' hex string."""
     if isinstance(v, str):
         return int(v, 16) if v.lower().startswith('0x') else int(v)
     return int(v)
 
 
 def code_text(code):
+    """An exception code with its name: '0xC0000005 (access violation)'."""
     return '0x%08X (%s)' % (code, CODES.get(code, 'unknown code'))
 
 
 class Namer:
+    """Names addresses in the game process. symbols: the game's map (rise_z.map); maps: {module file name: map} for
+    the companion DLLs; modules: the loaded modules [{name, base, size, path}] (a row that does not parse is left
+    out)."""
+
     def __init__(self, symbols, maps: dict, modules: list[dict]):
         self.sym = symbols
         self.maps = {k.lower(): v for k, v in (maps or {}).items()}
@@ -60,6 +66,7 @@ class Namer:
         self._system = root.lower().rstrip('\\') + '\\'
 
     def module_at(self, va):
+        """The loaded module that holds va, or None."""
         i = bisect.bisect_right(self._bases, va) - 1
         if i >= 0:
             m = self.modules[i]
@@ -68,11 +75,14 @@ class Namer:
         return None
 
     def _map_of(self, m):
+        """The symbol map of module m: the game's for the exe, a companion DLL's, or None."""
         if m is self.exe:
             return self.sym
         return self.maps.get(m['name'].lower())
 
     def owner(self, va) -> str:
+        """Whose code va is: 'game', 'companion' (a DLL with a map), 'plugin' (under <game>\\plugins\\), 'system'
+        (under the Windows folder) or '?'."""
         m = self.module_at(va)
         if m is None:
             return '?'
@@ -88,6 +98,8 @@ class Namer:
         return '?'
 
     def name(self, va) -> str:
+        """va as WinDbg names it: module!Function+0xN within FUNC_SPAN of a map symbol, else module+0xOFFSET, or the
+        bare address outside every module."""
         m = self.module_at(va)
         if m is None:
             return '0x%08X' % va
@@ -118,20 +130,21 @@ def find_objects(threads: list, read, namer: Namer) -> tuple[list[str], list[tup
     points at a dword that is a known vtable. Returns the lines (`thread 1234 ECX 0x0A1B2C30 -> Unit`) and the
     (address, OBJECT_BYTES) regions for game.dmp. read(addr, n) gives bytes or None."""
     lines, regions, seen = [], [], set()
-    for t in threads:
+    for thread in threads:
         if len(regions) >= OBJECTS_MAX:
             break
-        cands = [(r.upper(), _int(v)) for r, v in (t.get('regs') or {}).items() if r not in ('eip', 'esp')]
-        sp = t.get('sp')
+        candidates = [(r.upper(), _int(v)) for r, v in (thread.get('regs') or {}).items() if r not in ('eip', 'esp')]
+        sp = thread.get('sp')
         if sp is not None:
             raw = read(_int(sp), STACK_SLOTS * 4)
             if raw:
-                cands += [('[esp+0x%X]' % (4 * i), v) for i, v in enumerate(struct.unpack('<%dI' % STACK_SLOTS, raw))]
-        n = 0
-        for where, v in cands:
-            if n >= OBJECTS_PER_THREAD or len(regions) >= OBJECTS_MAX:
+                candidates += [('[esp+0x%X]' % (4 * i), v)
+                               for i, v in enumerate(struct.unpack('<%dI' % STACK_SLOTS, raw))]
+        found = 0                       # objects named for this thread
+        for where, v in candidates:
+            if found >= OBJECTS_PER_THREAD or len(regions) >= OBJECTS_MAX:
                 break
-            if v < 0x10000 or v & 3:
+            if v < 0x10000 or v & 3:    # no object there: in the first 64 KB, or not dword-aligned
                 continue
             raw = read(v, 4)
             if not raw:
@@ -139,8 +152,8 @@ def find_objects(threads: list, read, namer: Namer) -> tuple[list[str], list[tup
             cls = namer.vtable_class(struct.unpack('<I', raw)[0])
             if not cls:
                 continue
-            lines.append('thread %s %s 0x%08X -> %s' % (t.get('id'), where, v, cls))
-            n += 1
+            lines.append('thread %s %s 0x%08X -> %s' % (thread.get('id'), where, v, cls))
+            found += 1
             if v not in seen:
                 seen.add(v)
                 regions.append((v, OBJECT_BYTES))
@@ -202,14 +215,15 @@ def file_facts(path) -> tuple[str | None, int | None]:
     except (OSError, struct.error):
         pass
     try:
-        n = _ver.GetFileVersionInfoSizeW(str(path), None)
-        if n:
-            buf = ctypes.create_string_buffer(n)
-            p, ln = ctypes.c_void_p(), wt.UINT()
-            if _ver.GetFileVersionInfoW(str(path), 0, n, buf) and \
-                    _ver.VerQueryValueW(buf, '\\', ctypes.byref(p), ctypes.byref(ln)) and ln.value >= 52:
-                ms, ls = struct.unpack_from('<II', ctypes.string_at(p.value, 52), 8)
-                version = '%d.%d.%d.%d' % (ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF)
+        size = _ver.GetFileVersionInfoSizeW(str(path), None)
+        if size:
+            buf = ctypes.create_string_buffer(size)
+            info, info_len = ctypes.c_void_p(), wt.UINT()
+            # the root block is VS_FIXEDFILEINFO (52 bytes): dwFileVersionMS and dwFileVersionLS at +8
+            if _ver.GetFileVersionInfoW(str(path), 0, size, buf) and \
+                    _ver.VerQueryValueW(buf, '\\', ctypes.byref(info), ctypes.byref(info_len)) and info_len.value >= 52:
+                high, low = struct.unpack_from('<II', ctypes.string_at(info.value, 52), 8)
+                version = '%d.%d.%d.%d' % (high >> 16, high & 0xFFFF, low >> 16, low & 0xFFFF)
     except OSError:
         pass
     _facts[path] = (version, stamp)
@@ -218,6 +232,7 @@ def file_facts(path) -> tuple[str | None, int | None]:
 
 # -- the text ---------------------------------------------------------------------------------------------------------
 def _regs_lines(regs):
+    """The registers in REG_ORDER, six to a line ('eax=0040ABCD ...'); [] without any."""
     have = [(r, _int(regs[r])) for r in REG_ORDER if r in regs]
     if not have:
         return []
@@ -226,16 +241,17 @@ def _regs_lines(regs):
 
 
 def _order(threads, exception):
+    """The threads in dump.txt's order: the faulting thread, the game thread, then the rest by id."""
     fault = exception.get('thread_id') if exception else None
 
-    def k(t):
+    def sort_key(t):
         return (0 if fault is not None and t.get('id') == fault else 1 if t.get('main') else 2, t.get('id') or 0)
-    return sorted(threads, key=k)
+    return sorted(threads, key=sort_key)
 
 
 def _report_lines(report, namer):
-    """The section of a severe Error::report: the reporting thread as agent.js read it at the report (its registers,
-    frames and the objects its registers point at), before the box was answered and the thread moved on."""
+    """The section of a severe Error::report: the reporting thread as hooks/you-play.js read it at the report (its
+    registers, frames and the objects its registers point at), before the box was answered and the thread moved on."""
     level = {2: 'ERROR', 3: 'FATAL'}.get(report.get('level'), 'level %s' % report.get('level'))
     L = ['%s report on thread %s: %s' % (level, report.get('thread_id', 'not known'), report.get('text') or ''),
          '(taken when the game raised it; the Threads below are from the dump, a moment later)']
@@ -252,6 +268,10 @@ def _report_lines(report, namer):
 
 def compose(*, exception: dict | None, threads: list, modules: list, namer: Namer, state_lines: list[str],
             objects: list[str], note: str | None, report: dict | None = None) -> str:
+    """dump.txt's text (CRLF): how to open game.dmp, then the report's stack (a severe Error::report), the
+    exception, every thread's registers and named frames, the plugin frames, the objects (find_objects' lines), the
+    game state, and the modules with their file versions. exception: {code, address, params, thread_id, record,
+    context} or None (not a crash); note: why something is missing, or None."""
     game_dir = namer.game_dir or '<game>'
     L = ['dump.txt: the debugger\'s view of the game at this incident (read this before game.dmp).',
          '',
@@ -299,14 +319,14 @@ def compose(*, exception: dict | None, threads: list, modules: list, namer: Name
         frames = [_int(f) for f in (t.get('frames') or [])]
         if not frames:
             L.append('  (no frames)')
-        mine = []
+        in_plugins = []                 # this thread's frames in a plugin: '#NN module'
         for i, va in enumerate(frames):
             L.append('  #%02d 0x%08X %s' % (i, va, namer.frame(va)))
             if namer.owner(va) == 'plugin':
                 m = namer.module_at(va)
-                mine.append('#%02d %s' % (i, m['name'] if m else '?'))
-        if mine:
-            plugin_rows.append('thread %s%s: %s' % (tid, what, ', '.join(mine)))
+                in_plugins.append('#%02d %s' % (i, m['name'] if m else '?'))
+        if in_plugins:
+            plugin_rows.append('thread %s%s: %s' % (tid, what, ', '.join(in_plugins)))
 
     L += ['', '== Plugin frames ==']
     L += plugin_rows or ['none: no thread has a frame in a plugin (a module under %s\\plugins\\)' % game_dir]

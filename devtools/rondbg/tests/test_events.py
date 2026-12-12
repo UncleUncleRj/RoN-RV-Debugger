@@ -16,6 +16,7 @@ import events  # noqa: E402
 import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 import sight  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 E = events.entry
@@ -176,7 +177,7 @@ class QuietTest(unittest.TestCase):
         self.assertEqual(len(events.format(hits, ME, 'insight', W, raw_lines=True)), 6)
 
     def test_friendly_fire_is_not_an_attack(self):
-        # run 2026-12-10-001: a Keep's arrows that missed an enemy Scout landed on the Farms beside it
+        # from a real match: a Keep's arrows that missed an enemy Scout landed on the Farms beside it
         hits = [E('attacked', 300, 0, 2005, 30, 21, type=0x1A5, a=0, b=2010, seen=3),
                 E('attacked', 310, 0, 2004, 31, 21, type=0x1A5, a=0, b=2008, seen=3),
                 E('attacked', 312, 1, 2006, 50, 50, type=0x1A5, a=1, b=2009, seen=3)]
@@ -287,7 +288,7 @@ class OpTest(DaemonCase):
         d = self.make(rpc)
         d.handle({'op': 'status'})
 
-        def drain():                                        # the user switches while the agent is being asked
+        def drain():                                        # the person switches while the agent is being asked
             d.set_sight('insight')
             return {'events': [UNSEEN_DEATH, SEEN_DEATH], 'dropped': 3, 'on': True}
         rpc.events_drain = drain
@@ -415,7 +416,7 @@ class OpTest(DaemonCase):
 
 BLOCKS = (('// ---- Sight', '// ---- end of Sight'), ('// ---- Events', '// ---- end of Events'))
 
-# the Sight and Events sections with the agent's globals stubbed: memory as a map, Interceptor.attach keeping the
+# hooks/sight.js and hooks/events.js with the agent's globals stubbed: memory as a map, Interceptor.attach keeping the
 # callbacks for the test to call, NativeFunction calling a JS function per address
 HARNESS = r'''
 const IMG = 0x400000;
@@ -572,7 +573,7 @@ console.log(JSON.stringify(out));
 class AgentEventsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         block = ''.join(src[src.index(a):src.index(b)] for a, b in BLOCKS)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'events_harness.js'

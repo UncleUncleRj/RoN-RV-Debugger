@@ -1,4 +1,4 @@
-"""Setup check and cache warm-up, before the daemon runs (contract C5).
+"""Setup check and cache warm-up, before the daemon runs.
 
   python -P -E setup_check.py [--game DIR] [--json] [--warm]
 
@@ -41,6 +41,7 @@ def _warm_types(game):
 
 
 def _line(obj):
+    """One JSON line on stdout, flushed at once (the host reads the steps as they come)."""
     print(json.dumps(obj), flush=True)
 
 
@@ -86,6 +87,7 @@ def _text(r):
 
 
 def main(argv=None):
+    """The command line -> exit code (see the module docstring)."""
     ap = argparse.ArgumentParser(prog='setup_check.py', description='Check the game folder, or warm the caches.')
     ap.add_argument('--game', metavar='DIR', help='the game folder (else RON_DIR, else Steam)')
     ap.add_argument('--json', action='store_true', help='print the report as one JSON object')

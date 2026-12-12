@@ -4,29 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace RoNRVDebugger;
 
-/// <summary>Where the program's parts are: the Python that runs the engine, and the engine, page, agent template and notices folders.</summary>
-/// <param name="Build">"dev" for a source folder; otherwise the payload's build id.</param>
-internal sealed record RuntimePaths(string Python, string Engine, string Ui, string Agent, string Notices, string Build);
-
-/// <summary>The runtime zip the exe carries (tools/payload.py's payload.zip) and its build id (payload.build).</summary>
-/// <param name="Build">12 lowercase hex characters: the start of the zip's SHA-256.</param>
-/// <param name="Open">Opens the zip for reading.</param>
-internal sealed record Payload(string Build, Func<Stream> Open)
-{
-    /// <summary>The names of the two resources build.ps1's publish embeds (RoNRVDebugger.csproj, PayloadZip).</summary>
-    public const string ZipResource = "payload.zip", BuildResource = "payload.build";
-
-    /// <summary>The payload embedded in this exe, or null in a build without one (dotnet build, tests).</summary>
-    public static Payload? Embedded()
-    {
-        var assembly = typeof(Payload).Assembly;
-        using Stream? build = assembly.GetManifestResourceStream(BuildResource);
-        if (build is null || assembly.GetManifestResourceInfo(ZipResource) is null) return null;
-        using var reader = new StreamReader(build);
-        return new Payload(reader.ReadToEnd().Trim(), () => assembly.GetManifestResourceStream(ZipResource)!);
-    }
-}
-
 /// <summary>Finds the runtime: a source folder with --dev, otherwise the payload this exe carries, unpacked into the home.</summary>
 internal static partial class Runtime
 {
@@ -39,28 +16,28 @@ internal static partial class Runtime
     /// Resolves the runtime folders. <paramref name="path"/> stands in for %PATH% and <paramref name="payload"/> for the
     /// embedded payload (tests).
     /// </summary>
-    public static RuntimePaths Resolve(Options o, string? path = null, Payload? payload = null)
+    public static RuntimePaths Resolve(Options options, string? path = null, Payload? payload = null)
     {
-        if (o.Dev is null)
+        if (options.Dev is null)
         {
             payload ??= Payload.Embedded() ?? throw new InvalidOperationException(
                 "This build of RoN-RV-Debugger carries no runtime (build.ps1 makes the exe that does). Start it with " +
                 "--dev REPO, where REPO is the source folder that holds devtools\\rondbg, ui and agent.");
-            return Unpack(o.Home, payload);
+            return Unpack(options.Home, payload);
         }
 
-        string engine = Path.Combine(o.Dev, "devtools", "rondbg");    // the engine's source is rondbg (2026-12-09)
-        string ui = Path.Combine(o.Dev, "ui");
-        string agent = Path.Combine(o.Dev, "agent");
+        string engine = Path.Combine(options.Dev, "devtools", "rondbg");    // the engine runs from rondbg's source folder
+        string ui = Path.Combine(options.Dev, "ui");
+        string agent = Path.Combine(options.Dev, "agent");
         string[] missing = [.. new[] { engine, ui, agent }.Where(folder => !Directory.Exists(folder))];
         if (missing.Length > 0)
-            throw new ArgumentException($"--dev {o.Dev} lacks {string.Join(" and ", missing)}.");
+            throw new ArgumentException($"--dev {options.Dev} lacks {string.Join(" and ", missing)}.");
 
         string python = FindPython(path ?? Environment.GetEnvironmentVariable("PATH") ?? "")
             ?? throw new InvalidOperationException(
                 "--dev runs the engine with python.exe from PATH (Python 3.14 with Frida), and none was found. " +
                 "The Microsoft Store's python.exe alias does not count.");
-        return new RuntimePaths(python, engine, ui, agent, Path.Combine(o.Dev, "notices"), DevBuild);
+        return new RuntimePaths(python, engine, ui, agent, Path.Combine(options.Dev, "notices"), DevBuild);
     }
 
     /// <summary>

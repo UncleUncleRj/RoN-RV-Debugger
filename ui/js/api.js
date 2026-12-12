@@ -1,5 +1,5 @@
 // RoN-RV-Debugger window: requests to the host. The page has one origin, the host's loopback server: its own
-// routes are /host/* (contract C7) and it proxies the engine's routes (/api/*, /stream.mjpg, /audio.pcm,
+// routes are /host/* and it proxies the engine's routes (/api/*, /stream.mjpg, /audio.pcm,
 // /events) with their rondbg paths and shapes. The browser sends the host's cookie with every request.
 
 // One JSON request with a time limit. Resolves to {status, ok, data} (data: the parsed JSON, or null); throws
@@ -37,7 +37,7 @@ export function why(r) {
   return 'the program answered ' + (r ? r.status : 'nothing');
 }
 
-// The window's own preferences (C6 "prefs", at most 64 KB), kept by the host instead of localStorage: the
+// The window's own preferences (GET/PUT /host/prefs, at most 64 KB), kept by the host instead of localStorage: the
 // page's origin can change from one start to the next. Changes are saved a moment later, in one PUT.
 export const prefs = {
   data: {},
@@ -68,7 +68,7 @@ export const prefs = {
   },
 };
 
-// The host's own events (C7 /host/events): data-only messages {"type": "engine" | "setup" | "agent" |
+// The host's own events (/host/events): data-only messages {"type": "engine" | "setup" | "agent" |
 // "notice", ...}. Reconnects every 2 s after an error, as the viewer's stream does.
 export function hostEvents(onEvent) {
   let es = null;
@@ -98,7 +98,7 @@ export function hostEvents(onEvent) {
   connect();
 }
 
-// Ask the host to open one of its folders in Explorer (C7 /host/open).
+// Ask the host to open one of its folders in Explorer (POST /host/open).
 export async function openFolder(what) {
   const r = await request('POST', '/host/open', {what}, 8000);
   if (!r.ok) throw new Error(why(r));

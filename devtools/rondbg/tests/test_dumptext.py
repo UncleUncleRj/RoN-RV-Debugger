@@ -122,8 +122,8 @@ class NamerTest(unittest.TestCase):
         self.assertEqual(frames, [at(0x401234), ret_call, ret_reg])
 
     def test_report_stack_section_first(self):
-        # a severe Error::report: the reporting thread's stack as agent.js took it at the report, before the box
-        # was answered and the thread moved on; the threads below are from the dump, later
+        # a severe Error::report: the reporting thread's stack as hooks/you-play.js took it at the report, before the
+        # box was answered and the thread moved on; the threads below are from the dump, later
         report = {'thread_id': 77, 'level': 2, 'text': 'Unit lost its path',
                   'frames': [at(0x401200), at(0x401234), 0x06001234],
                   'regs': {'eax': 1, 'ecx': 0x0A1B2C30, 'esp': 0x0019F000, 'eip': at(0x401200)},

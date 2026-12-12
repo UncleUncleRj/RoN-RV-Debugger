@@ -38,6 +38,7 @@ def _read_port_file():
 
 
 def _connect(timeout=2.0, info=None):
+    """A socket to the daemon the port file names, or None when there is none or it does not answer."""
     info = info or _read_port_file()
     if not info:
         return None
@@ -48,6 +49,7 @@ def _connect(timeout=2.0, info=None):
 
 
 def _daemon_pid():
+    """The daemon's pid from the port file, or None."""
     try:
         return int(json.loads(PORT_FILE.read_text(encoding='utf-8'))['pid'])
     except (OSError, ValueError, KeyError, TypeError):
@@ -55,6 +57,7 @@ def _daemon_pid():
 
 
 def ensure_daemon(wait_s=60):
+    """A socket to the daemon, starting one (detached, its output in <state>\\daemon.log) when none answers."""
     s = _connect()
     if s:
         return s
@@ -72,6 +75,7 @@ def ensure_daemon(wait_s=60):
 
 
 def request(op, args, timeout=60):
+    """Send one op with its args to the daemon (one JSON line each way) -> the reply as a dict."""
     if appmode.APP:     # app mode: the program owns the engine; a client never starts one
         info = _read_port_file()
         s = _connect(info=info) if info else None
@@ -104,7 +108,7 @@ def request(op, args, timeout=60):
 
 
 def format_reply(rep, max_lines=20):
-    """The reply's lines, then what the user wrote in the viewer meanwhile (never cut by --max)."""
+    """The reply's lines, then what the person wrote in the viewer meanwhile (never cut by --max)."""
     msgs = list(rep.get('messages') or [])
     if not rep.get('ok'):
         err = rep.get('error', '?')
@@ -119,6 +123,7 @@ def format_reply(rep, max_lines=20):
 
 
 def _you_flags(a, extra=''):
+    """--you and --no-recording, for the commands that start a game."""
     a.add_argument('--you', action='store_true', help="the person plays it themselves in the game's own window "
                    '(You play): the agent only reads and talks, the debugger records' + extra)
     a.add_argument('--no-recording', action='store_true', help='with --you: no game recording of it (the logs '
@@ -126,9 +131,11 @@ def _you_flags(a, extra=''):
 
 
 def _steam_flags(a):
+    """--no-steam (and the hidden --steam), for the commands that start a game."""
     a.add_argument('--no-steam', action='store_true', help='keep Steam out (SteamAPI_Init returns 0; no mod loads); '
                    'by default every start lets it run, and an online start always does')
-    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)     # the default now; old commands work
+    # Steam is on by default; commands that pass --steam still work
+    a.add_argument('--steam', action='store_true', help=argparse.SUPPRESS)
 
 
 def _steam_args(ns):
@@ -145,6 +152,7 @@ WHY_HELP = 'Hybrid, during a match: which order could not do it (the Agent actio
 
 
 def build_parser():
+    """The rvdbg command line: one subcommand per daemon op."""
     p = argparse.ArgumentParser(prog='rvdbg', description='Rise of Nations runtime debug interface')  # app mode
     p.add_argument('--json', action='store_true', help='print the raw reply')
     p.add_argument('--max', type=int, default=20, help='lines to print (default 20)')
@@ -490,6 +498,7 @@ def _ids(words):
 
 
 def to_request(ns):
+    """Parsed command line -> (op, args, timeout in seconds) for request()."""
     c = ns.cmd
     timeout = 60
     if c == 'start':
@@ -684,7 +693,7 @@ def to_request(ns):
         return 'input_test', {}, 30
     if c == 'view':
         return 'view', {'open': not ns.no_open}, 30
-    if c == 'agent-event':      # app mode: a hook, not the agent (it takes none of the user's messages)
+    if c == 'agent-event':      # app mode: a hook, not the agent (it takes none of the person's messages)
         raw = sys.stdin.buffer.read() if ns.stdin else None
         kind, message = hook_event(raw) if ns.stdin else (ns.kind, ns.message)
         if not kind:
@@ -722,6 +731,7 @@ def utf8_stdio(newline=None):
 
 
 def main(argv=None):
+    """Run one command: parse it, send it to the daemon, print the reply -> exit code (0 ok, 1 error)."""
     utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
     op, args, timeout = to_request(ns)

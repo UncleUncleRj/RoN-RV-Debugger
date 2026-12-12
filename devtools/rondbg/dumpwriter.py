@@ -1,4 +1,4 @@
-"""The small minidump of a debug session's incident (docs/debug-sessions.md "The memory dump"; decision 10).
+"""The small minidump of a debug session's incident (docs/debug-sessions.md "The memory dump").
 
 write() runs dbghelp's MiniDumpWriteDump from the engine (64-bit) on the game (32-bit, under WOW64): threads and their
 stacks, the memory they point at, the modules (unloaded ones too), the thread and process data, plus the extra
@@ -6,8 +6,8 @@ regions the caller names (the objects dump.txt reads) through the callback's Mem
 x64 dump of a WOW64 process: WinDbg shows the game's own (x86) view after `.effmach x86`.
 
 At a crash the faulting thread's EXCEPTION_POINTERS are the game's (32-bit). The 64-bit dbghelp reads client
-pointers in its own (64-bit) layout, so ClientPointers=TRUE with the game's own structures fails (ERROR_NOACCESS,
-probed 2026-12-08); write() reads the 32-bit record and context itself and hands dbghelp a 64-bit copy
+pointers in its own (64-bit) layout, so ClientPointers=TRUE with the game's own structures fails
+(ERROR_NOACCESS); write() reads the 32-bit record and context itself and hands dbghelp a 64-bit copy
 (ClientPointers=FALSE): the exception stream has the code, the address and the registers (an AMD64 CONTEXT with the
 x86 values, cs 0x23). The x86 EXCEPTION_POINTERS, EXCEPTION_RECORD and CONTEXT and the faulting stack are added as
 memory regions, so `.effmach x86` then `.cxr <ContextRecord>` gives the faulting thread's x86 stack.
@@ -94,9 +94,10 @@ class MODULEENTRY32W(ctypes.Structure):
 
 
 def _fn(dll, name, restype, argtypes):
-    f = getattr(dll, name)
-    f.restype, f.argtypes = restype, argtypes
-    return f
+    """The DLL's function `name` with its result and argument types set."""
+    func = getattr(dll, name)
+    func.restype, func.argtypes = restype, argtypes
+    return func
 
 
 _OpenProcess = _fn(_k32, 'OpenProcess', wt.HANDLE, [wt.DWORD, wt.BOOL, wt.DWORD])
@@ -128,10 +129,11 @@ def _error(code=None):
 
 
 def _open_process(pid, access=PROCESS_QUERY_INFORMATION | PROCESS_VM_READ):
-    h = _OpenProcess(access, False, int(pid))
-    if not h:
+    """A handle to process pid with the given access; OSError when it cannot be opened."""
+    handle = _OpenProcess(access, False, int(pid))
+    if not handle:
         raise _error()
-    return h
+    return handle
 
 
 class EXCEPTION_RECORD64(ctypes.Structure):     # EXCEPTION_RECORD in the writer's (64-bit) layout
@@ -170,25 +172,25 @@ def exception32(read, ptrs: int) -> dict:
             'regs': regs, 'eflags': struct.unpack_from('<I', ctx, 0xC0)[0]}
 
 
-def _exception_copy(hp, ptrs):
+def _exception_copy(process, ptrs):
     """The 64-bit copy of the game's exception for MiniDumpWriteDump (kept alive by the caller), and the regions of
     the game's own x86 structures and faulting stack."""
-    e = exception32(lambda a, n: read(0, a, n, handle=hp), ptrs)
-    rec = EXCEPTION_RECORD64(e['code'], e['flags'], None, e['address'] or None, len(e['params']))
-    for i, v in enumerate(e['params']):
+    exc = exception32(lambda a, n: read(0, a, n, handle=process), ptrs)
+    rec = EXCEPTION_RECORD64(exc['code'], exc['flags'], None, exc['address'] or None, len(exc['params']))
+    for i, v in enumerate(exc['params']):
         rec.ExceptionInformation[i] = v
     ctx = ctypes.create_string_buffer(AMD64_CONTEXT_SIZE)
     struct.pack_into('<I', ctx, _AMD64['flags'], 0x00100003)        # CONTEXT_AMD64 | CONTROL | INTEGER
     struct.pack_into('<HH', ctx, _AMD64['cs'], 0x23, 0)               # the WOW64 32-bit code segment
     struct.pack_into('<H', ctx, _AMD64['ss'], 0x2B)
-    struct.pack_into('<I', ctx, _AMD64['eflags'], e['eflags'])
-    for r, v in e['regs'].items():
+    struct.pack_into('<I', ctx, _AMD64['eflags'], exc['eflags'])
+    for r, v in exc['regs'].items():
         struct.pack_into('<Q', ctx, _AMD64[r], v)
-    ep = EXCEPTION_POINTERS64(ctypes.addressof(rec), ctypes.addressof(ctx))
-    esp = e['regs']['esp'] & ~0xFFF
-    regions = [(ptrs, 8), (e['record'], EXCEPTION_RECORD32_SIZE), (e['context'], _CTX_SIZE)]
+    pointers = EXCEPTION_POINTERS64(ctypes.addressof(rec), ctypes.addressof(ctx))
+    esp = exc['regs']['esp'] & ~0xFFF
+    regions = [(ptrs, 8), (exc['record'], EXCEPTION_RECORD32_SIZE), (exc['context'], _CTX_SIZE)]
     regions += [(esp + off, 0x1000) for off in range(0, STACK_KEEP, 0x1000)]
-    return (ep, rec, ctx), regions
+    return (pointers, rec, ctx), regions
 
 
 def write(pid: int, path: Path, *, crash: dict | None = None, extra=(), notes: list | None = None) -> int:
@@ -199,33 +201,34 @@ def write(pid: int, path: Path, *, crash: dict | None = None, extra=(), notes: l
     path = Path(path)
     part = path.with_name(path.name + '.part')
     regions = [(int(a), int(n)) for a, n in extra if int(n) > 0]
-    hp = _open_process(pid)
-    hf = None
+    process = _open_process(pid)
+    dump_file = None
     try:
-        hf = _CreateFileW(str(part), GENERIC_WRITE, 0, None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, None)
-        if hf == INVALID_HANDLE or not hf:
-            hf = None
+        dump_file = _CreateFileW(str(part), GENERIC_WRITE, 0, None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, None)
+        if dump_file == INVALID_HANDLE or not dump_file:
+            dump_file = None
             raise _error()
-        exc, keep = None, None
+        exception_info, keep = None, None
         if crash:
             try:
-                keep, more = _exception_copy(hp, int(crash['exception_ptrs']))
-                exc = MINIDUMP_EXCEPTION_INFORMATION(int(crash['thread_id']), ctypes.addressof(keep[0]), False)
+                keep, more = _exception_copy(process, int(crash['exception_ptrs']))
+                exception_info = MINIDUMP_EXCEPTION_INFORMATION(int(crash['thread_id']), ctypes.addressof(keep[0]),
+                                                                False)
                 regions += more
             except OSError as e:
                 if notes is not None:
                     notes.append('no exception record in the dump (%s)' % e)
-        left = list(regions)
+        pending = list(regions)             # the regions MemoryCallback has still to hand dbghelp, one per call
 
         def callback(_param, inp, out):
             try:
                 kind = ctypes.cast(inp, ctypes.POINTER(_CallbackInputHead)).contents.CallbackType
                 if kind == MEMORY_CALLBACK:
-                    if not left:
+                    if not pending:
                         return False
-                    base, size = left.pop(0)
-                    o = ctypes.cast(out, ctypes.POINTER(_MemoryOutput)).contents
-                    o.MemoryBase, o.MemorySize = base, size
+                    base, size = pending.pop(0)
+                    output = ctypes.cast(out, ctypes.POINTER(_MemoryOutput)).contents
+                    output.MemoryBase, output.MemorySize = base, size
                     return True
                 if kind == READ_MEMORY_FAILURE_CALLBACK:
                     ctypes.cast(out, ctypes.POINTER(ctypes.c_long)).contents.value = 0     # S_OK: go on
@@ -234,31 +237,32 @@ def write(pid: int, path: Path, *, crash: dict | None = None, extra=(), notes: l
             except Exception:           # never let an exception cross dbghelp
                 return False
 
-        cb = _CALLBACK(callback)
-        info = MINIDUMP_CALLBACK_INFORMATION(cb, None)
+        callback_ptr = _CALLBACK(callback)
+        info = MINIDUMP_CALLBACK_INFORMATION(callback_ptr, None)
         with _lock:
-            ok = _MiniDumpWriteDump(hp, int(pid), hf, DUMP_TYPE, ctypes.byref(exc) if exc else None, None,
+            ok = _MiniDumpWriteDump(process, int(pid), dump_file, DUMP_TYPE,
+                                    ctypes.byref(exception_info) if exception_info else None, None,
                                     ctypes.byref(info))
             err = ctypes.get_last_error()
         if not ok:
             raise _error(err)
-        _CloseHandle(hf)
-        hf = None
+        _CloseHandle(dump_file)
+        dump_file = None
         os.replace(part, path)
         return path.stat().st_size
     except BaseException:
-        if hf is not None:
-            _CloseHandle(hf)
-            hf = None
+        if dump_file is not None:
+            _CloseHandle(dump_file)
+            dump_file = None
         try:
             part.unlink()
         except OSError:
             pass
         raise
     finally:
-        if hf is not None:
-            _CloseHandle(hf)
-        _CloseHandle(hp)
+        if dump_file is not None:
+            _CloseHandle(dump_file)
+        _CloseHandle(process)
 
 
 def read(pid: int, addr: int, n: int, handle=None) -> bytes | None:
@@ -282,6 +286,7 @@ class Reader:
         self.h = _open_process(pid, PROCESS_VM_READ)
 
     def __call__(self, addr, n):
+        """n bytes at addr, or None (also for no address, a null one or one past 32 bits)."""
         if addr is None or addr <= 0 or addr >= 1 << 32:
             return None
         return read(self.pid, addr, n, handle=self.h)
@@ -299,18 +304,19 @@ class Reader:
 
 
 def _thread_ids(pid):
+    """The ids of process pid's threads, from a Toolhelp snapshot of every thread in the system."""
     snap = _Snapshot(TH32CS_SNAPTHREAD, 0)
     if snap == INVALID_HANDLE:
         raise _error()
     out = []
     try:
-        te = THREADENTRY32()
-        te.dwSize = ctypes.sizeof(te)
-        ok = _Thread32First(snap, ctypes.byref(te))
+        entry = THREADENTRY32()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = _Thread32First(snap, ctypes.byref(entry))
         while ok:
-            if te.th32OwnerProcessID == int(pid):
-                out.append(te.th32ThreadID)
-            ok = _Thread32Next(snap, ctypes.byref(te))
+            if entry.th32OwnerProcessID == int(pid):
+                out.append(entry.th32ThreadID)
+            ok = _Thread32Next(snap, ctypes.byref(entry))
     finally:
         _CloseHandle(snap)
     return out
@@ -321,24 +327,24 @@ def native_threads(pid: int) -> list[dict]:
     registers by Wow64GetThreadContext (suspended for the read), its frames only eip."""
     out = []
     for tid in _thread_ids(pid):
-        h = _OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, False, tid)
-        if not h:
+        thread = _OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, False, tid)
+        if not thread:
             continue
         try:
             ctx = ctypes.create_string_buffer(_CTX_SIZE)
             ctypes.c_uint32.from_buffer(ctx, 0).value = WOW64_CONTEXT_CONTROL_INTEGER
-            suspended = _SuspendThread(h) != 0xFFFFFFFF
+            suspended = _SuspendThread(thread) != 0xFFFFFFFF
             try:
-                ok = _Wow64GetThreadContext(h, ctx)
+                ok = _Wow64GetThreadContext(thread, ctx)
             finally:
                 if suspended:
-                    _ResumeThread(h)
+                    _ResumeThread(thread)
             if not ok:
                 continue
             regs = {r: ctypes.c_uint32.from_buffer(ctx, off).value for r, off in _CTX_OFF.items()}
             out.append({'id': tid, 'pc': regs['eip'], 'sp': regs['esp'], 'regs': regs, 'frames': [regs['eip']]})
         finally:
-            _CloseHandle(h)
+            _CloseHandle(thread)
     return out
 
 
@@ -355,16 +361,16 @@ def native_modules(pid: int) -> list[dict]:
         raise _error(err)
     out = []
     try:
-        me = MODULEENTRY32W()
-        me.dwSize = ctypes.sizeof(me)
-        ok = _Module32FirstW(snap, ctypes.byref(me))
+        entry = MODULEENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = _Module32FirstW(snap, ctypes.byref(entry))
         while ok:
-            base = me.modBaseAddr or 0
+            base = entry.modBaseAddr or 0
             # the WOW64 process's own (32-bit) modules, once (the exe is in the 64-bit list too); not the 64-bit ntdll
             # and wow64 DLLs
             if base < 1 << 32 and all(m['base'] != base for m in out):
-                out.append({'name': me.szModule, 'base': base, 'size': me.modBaseSize, 'path': me.szExePath})
-            ok = _Module32NextW(snap, ctypes.byref(me))
+                out.append({'name': entry.szModule, 'base': base, 'size': entry.modBaseSize, 'path': entry.szExePath})
+            ok = _Module32NextW(snap, ctypes.byref(entry))
     finally:
         _CloseHandle(snap)
     return out

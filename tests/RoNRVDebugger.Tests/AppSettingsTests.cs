@@ -15,7 +15,7 @@ public sealed class AppSettingsTests : IDisposable
         string home = dir.PathOf("home");
         AppSettings settings = AppSettings.Load(home);
 
-        // A missing file gives the C6 defaults.
+        // A missing file gives the defaults.
         Assert.Equal(1, settings.Schema);
         Assert.Null(settings.GameDir);
         Assert.Null(settings.WorkspaceDir);
@@ -29,7 +29,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(JsonValueKind.Object, settings.Prefs.ValueKind);
         Assert.Empty(settings.Prefs.EnumerateObject());
 
-        // Saved defaults have exactly the C6 shape.
+        // Saved defaults have exactly the settings file's shape.
         settings.Save();
         string file = Path.Combine(home, "settings.json");
         var saved = JsonNode.Parse(File.ReadAllText(file))!.AsObject();

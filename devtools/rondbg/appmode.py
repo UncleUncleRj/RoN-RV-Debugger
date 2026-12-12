@@ -10,7 +10,7 @@ one state folder, and the call sites that differ from upstream carry the comment
                      %LOCALAPPDATA%\\rondbg\\state, apart from the app's
   RVDBG_VERSION      the program's version; else version.txt beside this file (the build writes it),
                      else 0.0.0-dev
-  RVDBG_USER_SHOTS   the user's own screenshots; else <Pictures>\\RoN-RV-Debugger
+  RVDBG_USER_SHOTS   the person's own screenshots; else <Pictures>\\RoN-RV-Debugger
   RVDBG_HTTP_PORT    the HTTP server's port (0 picks a free one); else the viewer's own default
   RVDBG_HTTP_SECRET  app mode: the secret every HTTP request must carry as X-Rvdbg-Secret
   RVDBG_PROGRAM_STARTED  when the program started (Unix seconds), so a restarted engine keeps it: the agent
@@ -38,6 +38,7 @@ def standalone_state():
 
 
 def _state_folder():
+    """RVDBG_STATE; required in app mode, else standalone rondbg's default."""
     if os.environ.get('RVDBG_STATE'):
         return Path(os.environ['RVDBG_STATE'])
     if APP:
@@ -55,6 +56,7 @@ def state_path(*parts):
 
 
 def _version():
+    """RVDBG_VERSION, else version.txt beside this file, else 0.0.0-dev."""
     v = os.environ.get('RVDBG_VERSION', '').strip()
     if v:
         return v
@@ -102,7 +104,7 @@ def _pictures():
 
 
 def user_shots():
-    """Where the user's own screenshots go, read now: RVDBG_USER_SHOTS, else <Pictures>\\RoN-RV-Debugger."""
+    """Where the person's own screenshots go, read now: RVDBG_USER_SHOTS, else <Pictures>\\RoN-RV-Debugger."""
     if os.environ.get('RVDBG_USER_SHOTS'):
         return Path(os.environ['RVDBG_USER_SHOTS'])
     return _pictures() / PRODUCT
@@ -138,6 +140,7 @@ TMP_MAX_AGE_S = 3600
 
 
 def _stderr(line):
+    """use_state_tmp's default log: one line to stderr."""
     print(line, file=sys.stderr, flush=True)
 
 

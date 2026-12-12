@@ -1,4 +1,4 @@
-"""Run 2026-12-09-011 (Conquer the World, Hybrid, Matrix Vision on): wait --seconds ran on with no end under a game
+"""Faults a Conquer the World game showed (Hybrid, Matrix Vision on): wait --seconds ran on with no end under a game
 window, wait --playing sat out 120 s on the campaign map, status and state called the map "menu/setup" and "a modal
 window is open", and the camera stood still all battle (orders never started the follow)."""
 import sys
@@ -10,9 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import campaign  # noqa: E402
-import play  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon, obj  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon, obj  # noqa: E402
 
 NOT_REACHED = 'Error: wait {"frame":930} not reached within 5000 ms (frame 900, playing 1, last pump 21 ms ago)'
 
@@ -159,7 +158,7 @@ class MapWordsTest(unittest.TestCase):
         self.assertFalse([l for l in lines if l.startswith('starting:')], lines)   # it is there, not starting
 
     def test_starting_while_the_ctw_start_still_runs(self):
-        # _ctw_agent's op_start sets its own last_start (no ctw key); status said nothing in run 2026-12-09-011
+        # _ctw_agent's op_start sets its own last_start (no ctw key); status must still name the starting campaign
         lines = self.status_lines(False, {'autostart': False}, starting='Americans')
         self.assertIn('starting: a Conquer the World campaign as Americans', lines[1])
         self.assertIn('menu/setup', lines[0])

@@ -2,7 +2,7 @@
 // shows the setup on the first run and the game otherwise, follows the host's events (engine, setup, agent,
 // notice), shows the engine-failed banner, and starts the agent with a new game when Settings says so (never
 // with a game the person plays themselves: You play keeps the agent's hands off).
-// The page's own shortcuts (Space, -, =, T, F, M) live in view.js with the controls they press; Ctrl+` (the
+// The page's own shortcuts (Space, -, =, T, F, M) live in viewer-core/shortcuts.js; Ctrl+` (the
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';
@@ -12,10 +12,12 @@ import {startSettings} from './settings.js';
 import {startGuide} from './guide.js';
 
 const $ = (id) => document.getElementById(id);
-const meta = document.querySelector('meta[name="rvdbg-mode"]');
-document.documentElement.dataset.mode = (meta && meta.content) || 'window';
+// the page's mode from its <meta name="rvdbg-mode">; /host/info's mode replaces it once it answers
+const modeMeta = document.querySelector('meta[name="rvdbg-mode"]');
+document.documentElement.dataset.mode = (modeMeta && modeMeta.content) || 'window';
 
-function within(promise, ms) {
+// waits for the promise, but settles after ms at the latest, so a slow part cannot hold the window back
+function waitAtMost(promise, ms) {
   return Promise.race([promise, new Promise((ok) => setTimeout(ok, ms))]);
 }
 
@@ -142,14 +144,14 @@ async function main() {
   });
 
   applyEngine(info.engine);
-  const gates = [within(agent.helloSeen, 3000)];
-  if (!info.setupDone) gates.push(within(showSetup(false), 8000));
+  const gates = [waitAtMost(agent.helloSeen, 3000)];
+  if (!info.setupDone) gates.push(waitAtMost(showSetup(false), 8000));
   else {
     showMain();
-    if (info.engine && info.engine.state === 'running') gates.push(within(viewer.firstStatus, 4000));
+    if (info.engine && info.engine.state === 'running') gates.push(waitAtMost(viewer.firstStatus, 4000));
   }
   await Promise.all(gates);
-  await within(document.fonts.ready, 3000);
+  await waitAtMost(document.fonts.ready, 3000);
   requestAnimationFrame(() => { document.body.dataset.ready = '1'; });
   guideOnce();
 }

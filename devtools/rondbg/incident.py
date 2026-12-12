@@ -2,8 +2,8 @@
 
 A Book per run folder decides what is a new incident and what a repeat, keeps the session's caps, and writes each
 incident's folder `incidents\\NN-mm.ss-kind` with its `incident.txt` (written at once and rewritten as the other files
-come, so a folder whose dump never came still says what is missing). The Recorder (youplay.py) fills the folder; the
-daemon adds the dump and tells the agent (its on_severe).
+come, so a folder whose dump never came still says what is missing). The Recorder (youplay.py, recorderincidents.py)
+fills the folder; the daemon adds the dump and tells the agent (its on_severe).
 
 Identity: kind, the text with digits stripped, and the calling function (key()). A repeat counts (`seen`, `last`) and
 rewrites incident.txt; it makes no new folder. Marks are always new. Caps per session: max_incidents incidents and
@@ -38,6 +38,7 @@ def key(kind: str, text: str, where: str | None) -> str:
 
 
 def _mmss(frame):
+    """Game time mm:ss of a frame (15 frames a game second), or None without one."""
     if frame is None:
         return None
     s = max(0, int(frame)) // 15
@@ -45,6 +46,8 @@ def _mmss(frame):
 
 
 class Incident:
+    """One incident: its identity, its folder under the run folder and the state of each of its files."""
+
     def __init__(self, book, n, kind, text, where, frame, game_time, mode, key_, wall):
         self._book = book
         self.n, self.kind, self.text, self.where = n, kind, text, where
@@ -55,10 +58,10 @@ class Incident:
         self.folder = 'incidents\\' + name                  # relative to the run folder, as the timeline names it
         self.path = Path(book.run) / 'incidents' / name
         self.files = {f: NOT_YET for f in FILES}            # file -> state
-        # a severe Error::report's own stack, taken by agent.js at the report (before its box is answered and the
-        # thread moves on): {thread_id, level, text, frames, regs}; the dump's first section (dumptext.compose)
+        # a severe Error::report's own stack, taken by hooks/you-play.js at the report (before its box is answered and
+        # the thread moves on): {thread_id, level, text, frames, regs}; the dump's first section (dumptext.compose)
         self.report_stack = None
-        # why the agent is not asked for a guess ('limit': past the session's cap, Daemon._tell_severe), or None
+        # why the agent is not asked for a guess ('limit': past the session's cap, IncidentOps._tell_severe), or None
         self.guess_note = None
         self.guess_seen = False             # guess.md was there when incident.txt was last written
         # why this folder holds incident.txt only ('limit' or 'less than 2 GB free': Book.open past a cap), or None
@@ -72,9 +75,11 @@ class Incident:
         return self._book
 
     def guess_written(self) -> bool:
+        """Whether the agent's guess.md is in the folder."""
         return (self.path / 'guess.md').exists()
 
     def text_lines(self):
+        """incident.txt's lines."""
         level = LEVELS.get(self.kind)
         L = ['Incident %02d: %s' % (self.n, self.kind), '',
              'Kind: %s' % self.kind,
@@ -98,13 +103,15 @@ class Incident:
         return L
 
     def _cap_text(self):
+        """Why the folder is capped, in words."""
         if self.capped == 'limit':
-            b = self._book
+            book = self._book
             return "past the session's limit (%d incidents or %d MB of dumps)" % (
-                b.max_incidents, b.max_dump_bytes // 2 ** 20)
+                book.max_incidents, book.max_dump_bytes // 2 ** 20)
         return "%s on the run folder's drive" % self.capped
 
     def _guess_state(self):
+        """The Guess line's state (and guess_seen updated)."""
         self.guess_seen = self.guess_written()
         if self.guess_seen:
             return 'written (guess.md)'
@@ -123,6 +130,8 @@ class Incident:
 
 
 class Book:
+    """One run folder's incidents: new or repeat, the session's caps, and the lock every folder write takes."""
+
     def __init__(self, run: Path, *, clock: Callable[[], float], free_bytes: Callable[[Path], int],
                  max_incidents=MAX_INCIDENTS, max_dump_bytes=MAX_DUMP_BYTES, min_free=MIN_FREE,
                  player: str | None = None):
@@ -140,29 +149,29 @@ class Book:
         up and its incident.txt is rewritten). Past a cap (may_dump) the new incident is capped: incident.txt only."""
         if kind not in KINDS:
             raise ValueError('not an incident kind: %r' % (kind,))
-        gt = game_time if game_time is not None else _mmss(frame)
-        k = key(kind, text, where)
+        when = game_time if game_time is not None else _mmss(frame)
+        problem_key = key(kind, text, where)
         with self.lock:
-            old = self._by_key.get(k) if kind != 'mark' else None
+            old = self._by_key.get(problem_key) if kind != 'mark' else None
             if old is not None:
                 old.seen += 1
-                old.last = gt
+                old.last = when
                 try:
                     old.write_incident_txt()
                 except OSError:
                     pass
                 return None
             wall = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.clock()))
-            inc = Incident(self, len(self.incidents) + 1, kind, text, where, frame, gt, mode, k, wall)
-            self.incidents.append(inc)
+            incident = Incident(self, len(self.incidents) + 1, kind, text, where, frame, when, mode, problem_key, wall)
+            self.incidents.append(incident)
             if kind != 'mark':
-                self._by_key[k] = inc
-            why = self.may_dump(inc)
+                self._by_key[problem_key] = incident
+            why = self.may_dump(incident)
             if why:
-                inc.capped = why
-                inc.files = {f: 'skipped (%s)' % why for f in FILES}
-            inc.write_incident_txt()
-            return inc
+                incident.capped = why
+                incident.files = {f: 'skipped (%s)' % why for f in FILES}
+            incident.write_incident_txt()
+            return incident
 
     def find(self, kind, text, where=None) -> Incident | None:
         """The incident a repeat counted into (None for marks, which never repeat)."""
@@ -183,5 +192,6 @@ class Book:
         return None
 
     def add_dump_bytes(self, n):
+        """Count a dump's n bytes against max_dump_bytes."""
         with self.lock:
             self.dump_bytes += max(0, int(n))

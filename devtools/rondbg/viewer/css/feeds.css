@@ -1,0 +1,91 @@
+/* The feeds beside the picture: each feed's head and its entries (the agent's actions and their results). */
+.feeds {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+.feed { display: flex; flex-direction: column; min-height: 0; }
+.feed-actions { flex: 3 1 0; }
+.feed-log { flex: 0 0 auto; border-top: 1px solid var(--line); }
+.feed-log[open] { flex: 2 1 0; }
+.feed-head {
+  margin: 0;
+  padding: 10px 16px 8px;
+  font: 600 14.5px/1.3 var(--ui-display);
+  display: flex; align-items: baseline; gap: 8px;
+}
+.count { font: 500 12.5px var(--ui); color: var(--ink-3); }
+.popcount {
+  margin-left: auto;
+  font: 600 12px var(--ui);
+  color: var(--amber);
+  background: var(--amber-soft);
+  padding: 1px 8px; border-radius: 9px;
+}
+summary.feed-head { cursor: pointer; list-style: none; }
+summary.feed-head::-webkit-details-marker { display: none; }
+summary.feed-head::before {
+  content: "";
+  width: 7px; height: 7px; flex: none;
+  border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s;
+  align-self: center;
+}
+.feed-log:not([open]) summary.feed-head::before { transform: rotate(-45deg); }
+.empty { margin: 2px 16px 14px; color: var(--ink-3); font-size: 13px; }
+.empty[hidden] { display: none; }
+
+.acts, .logs {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 8px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  overscroll-behavior: contain;
+}
+.acts:empty, .logs:empty { display: none; }
+
+/* the time gutter: game clock of each entry, a column down the left */
+.act, .log, .popup {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 6px 16px 6px 0;
+  border-top: 1px solid var(--line-2);
+}
+.when {
+  text-align: right;
+  font-size: 12px;
+  color: var(--ink-3);
+  padding-top: 1px;
+}
+.act-body { display: grid; gap: 2px; min-width: 0; }
+.act-line { overflow-wrap: anywhere; }
+.op { font-weight: 650; color: var(--agent); }
+.op.right { color: var(--right); }
+.act[data-op="screenshot"] .op, .act[data-op="console"] .op { color: var(--ink); }
+.args { color: var(--ink-2); }
+.act-res { display: grid; gap: 2px; }
+.res { font-size: 12.5px; overflow-wrap: anywhere; }
+.res-err { color: var(--right); font-weight: 600; }
+.res-warn { color: var(--amber); font-weight: 600; }
+.res-path { font: 12px var(--mono); color: var(--ink-2); }
+.res-note { color: var(--ink-2); }
+.act.err { background: linear-gradient(90deg, var(--right-soft), transparent 70%); }
+.act.warn:not(.err) { background: linear-gradient(90deg, var(--amber-soft), transparent 70%); }
+.act-meta { display: grid; justify-items: end; align-content: start; gap: 1px; }
+.src {
+  font: 600 11px/1.5 var(--ui);
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.src-mcp { color: var(--agent); border-color: currentColor; }
+.ms { font-size: 11.5px; color: var(--ink-3); }
+.act:first-child { animation: arrive 0.6s ease-out; }
+@keyframes arrive { from { background-color: var(--agent-soft); } to { background-color: transparent; } }

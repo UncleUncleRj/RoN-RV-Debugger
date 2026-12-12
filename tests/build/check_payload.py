@@ -13,6 +13,7 @@ Defaults: build\\payload and build\\payload.zip under the repository. It checks:
 Prints one line per check and the problems (at most 20); exit 0 = all good, 1 = problems.
 """
 import argparse
+import ast
 import hashlib
 import importlib.util
 import subprocess
@@ -29,6 +30,8 @@ def load_payload_script():
     spec.loader.exec_module(module)
     return module
 
+
+# Files the exe's runtime needs, as paths inside the payload.
 NEEDED = [
     'python/python.exe',
     'python/python314._pth',
@@ -36,7 +39,8 @@ NEEDED = [
     'engine/daemon.py',
     'engine/mcp_server.py',
     'engine/setup_check.py',
-    'engine/agent.js',
+    'engine/game.py',
+    'engine/hooks/state.js',
     'engine/capture/build/rondbg_cap.dll',
     'engine/version.txt',
     'ui/index.html',
@@ -64,11 +68,31 @@ def files_of(folder):
     return {p.relative_to(folder).as_posix(): p for p in folder.rglob('*') if p.is_file()}
 
 
+def agent_parts(payload):
+    """The part names the payload's own engine/game.py joins into its Frida script (its AGENT_PARTS tuple), read
+    with ast so that nothing of the engine is imported; None when game.py or the tuple is not there."""
+    game = payload / 'engine' / 'game.py'
+    if not game.is_file():
+        return None
+    for node in ast.parse(game.read_text(encoding='utf-8')).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'AGENT_PARTS' for t in node.targets):
+            return list(ast.literal_eval(node.value))
+    return None
+
+
 def check_layout(payload, version, problems):
     files = files_of(payload)
     for name in NEEDED:
         if name not in files:
             problems.append('missing: %s' % name)
+    hook_parts = agent_parts(payload)
+    if hook_parts is None:
+        if (payload / 'engine' / 'game.py').is_file():
+            problems.append('engine/game.py: no AGENT_PARTS tuple')
+    else:
+        for name in hook_parts:
+            if 'engine/hooks/' + name + '.js' not in files:
+                problems.append('missing: engine/hooks/' + name + '.js')
     for name in files:
         parts = name.split('/')
         if name.startswith('engine/tests/') or '__pycache__' in parts or name.endswith('.pyc'):

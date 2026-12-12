@@ -130,7 +130,7 @@ paths (`devtools/rondbg/game.py` `start`):
 - Brought to the front once its window exists, with focus (the host grants foreground rights, e.g.
   `AllowSetForegroundWindow`, since the person just clicked in the app).
 - **Off for You** (check what the `loud` path already turns off; anything still on must go): the hooks that
-  keep the person's devices away from the game ("hands off the user's devices", `devtools/rondbg/agent.js`), and the
+  keep the person's devices away from the game ("hands off the person's devices", `devtools/rondbg/hooks/headless.js`), and the
   message-box replacement (`MessageBoxTimeoutW` / `MessageBoxIndirect*`). Message boxes show normally and are
   logged (caption, text, time).
 - **Kept:** RON Revived's PLAY button is still pressed by the engine (an autostart waits for it otherwise);
@@ -143,7 +143,7 @@ paths (`devtools/rondbg/game.py` `start`):
 
 **Conquer the World as You: reaching the campaign screen.** Today's `op_ctw` cannot be reused: it clicks
 fixed points of a 1920x1080 window with virtual input, and virtual input needs a hidden window
-(`devtools/rondbg/play.py`: "virtual input needs a headless run"), while a You game has the person's own display
+(`devtools/rondbg/inputops.py`: "virtual input needs a headless run"), while a You game has the person's own display
 settings (perhaps fullscreen, another size) and real input. One step is needed, the main menu's Conquer the
 World button, done in a way that:
 - works at any window size and in fullscreen (no fixed points: either call what the button calls, on the
@@ -327,7 +327,7 @@ Who plays (remembered), Recording default (On), the mark key, the mark sound.
   else not touched at all; in `rise.ini` only `AllowLogs` and `RecordGameDirectory` (their old values, or
   removed if they were not there). Options the person changes in their own game, which the game writes into
   these files, stay. (Review 2026-12-07: a whole-file restore undid them.)
-- The forced "Record games" bit never reaches the profile file: `agent.js` takes it out around every
+- The forced "Record games" bit never reaches the profile file: `hooks/you-play.js` takes it out around every
   `PlayerProfile::save` (31 callers: setup screens, options pages, saves) while it is forced, and puts it
   back after.
 - The game draws only while its window is active: when the person switches away, no frames and no

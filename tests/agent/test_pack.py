@@ -1,4 +1,4 @@
-"""Checks of the agent's workspace template in agent/ (contract C9).
+"""Checks of the agent's workspace template in agent/.
 
 Run from the repository root: python -P -E tests\\agent\\test_pack.py
 """
@@ -158,8 +158,8 @@ class PackTest(unittest.TestCase):
         self.assertEqual(m['version'], '0.5.0')
         self.assertEqual(m['rendered'], RENDERED)
         self.assertEqual(len(m['owned']), len(set(m['owned'])), 'an owned path is listed twice')
-        self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths C9 does not name')
-        self.assertEqual(sorted(set(OWNED) - set(m['owned'])), [], 'C9 owned paths missing from the manifest')
+        self.assertEqual(sorted(set(m['owned']) - set(OWNED)), [], 'owned paths OWNED does not name')
+        self.assertEqual(sorted(set(OWNED) - set(m['owned'])), [], 'OWNED paths missing from the manifest')
         self.assertEqual(sorted(m['seeded']), sorted(SEEDED))
         self.assertEqual(sorted(m['merged']), sorted(MERGED))
         for path in m['owned'] + m['seeded'] + m['merged']:
@@ -227,9 +227,7 @@ class PackTest(unittest.TestCase):
         self.assertGreaterEqual(len(names), 30, 'the table under ## Tools lists too few tools')
         self.assertEqual([n for n in names if not re.fullmatch(r'[a-z_]+', n)], [])
 
-    @unittest.skipUnless(ENGINE_TOOLS.is_file(),
-                         'devtools/rondbg/mcp_tools.py is not in this checkout: the engine lane adds it, and this '
-                         'check runs once the lanes are merged')
+    @unittest.skipUnless(ENGINE_TOOLS.is_file(), 'devtools/rondbg/mcp_tools.py is not in this checkout')
     def test_tool_names_exist(self):
         names = load_tool_names(ENGINE_TOOLS)
         self.assertTrue(names, 'no tool entries found in the TOOLS list of devtools/rondbg/mcp_tools.py')
@@ -240,7 +238,7 @@ class PackTest(unittest.TestCase):
         for name in ('{{PYTHON}}', '{{ENGINE}}', '{{STATE}}'):
             self.assertIn(name, cmd)
         self.assertIn('"{{PYTHON}}" -P -E "{{ENGINE}}\\rondbg.py" %*', cmd)
-        # C9: inside double quotes in a .cmd file.
+        # Every placeholder sits inside double quotes in a .cmd file.
         for line in cmd.splitlines():
             for m in re.finditer(r'\{\{\w+\}\}', line):
                 self.assertEqual(line[:m.start()].count('"') % 2, 1, 'placeholder outside quotes: ' + line)
@@ -333,7 +331,7 @@ class PackTest(unittest.TestCase):
 
     def test_first_prompts_fit_one_argument(self):
         """The host passes the prompt as one command-line argument, through cmd.exe /d /s /c for an npm
-        shim (C10): one line, with nothing that cmd.exe or the argument quoting would act on."""
+        shim: one line, with nothing that cmd.exe or the argument quoting would act on."""
         for name in ('kickstart.txt', 'resume.txt'):
             text = (TEMPLATES / name).read_bytes().decode('utf-8')
             self.assertEqual(re.findall(r'[\r\n"%!^&|<>]', text), [], name)

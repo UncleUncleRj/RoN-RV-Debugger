@@ -1,5 +1,5 @@
 """The command line and the MCP server read and write UTF-8 whatever the console or pipe: Python writes a pipe
-in the ANSI code page (cp1252 here), which lost every non-ASCII letter of the person's Talk text in
+in the ANSI code page (cp1252 here), which would lose every non-ASCII letter of the person's Talk text in
 `rvdbg.cmd inbox --wait` (and inbox marks the messages read). Each test runs the real entry point as a
 child process with pipes, against a stand-in engine on a local TCP port named by a temporary port file."""
 import json

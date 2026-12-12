@@ -1,4 +1,4 @@
-"""A crash caught before the game dies (docs/debug-sessions.md "The memory dump"): agent.js waits in
+"""A crash caught before the game dies (docs/debug-sessions.md "The memory dump"): hooks/probes.js waits in
 UnhandledExceptionFilter for crash-dumped; the engine dumps on a thread of its own and always answers, within
 CRASH_REPLY_S whatever happened. Fakes only: the game is never started."""
 import json
@@ -18,6 +18,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 import daemon as daemon_mod  # noqa: E402
 import game  # noqa: E402
 import incident  # noqa: E402
+import incidentops  # noqa: E402
 import test_dumpwriter  # noqa: E402  its 32-bit child process (Child)
 from common import MAP, PDB  # noqa: E402
 from daemon import Daemon  # noqa: E402
@@ -57,7 +58,7 @@ class CrashReplyTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='crash-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.book = incident.Book(self.tmp / 'run', clock=time.time, free_bytes=lambda p: 1 << 40, player='agent')
-        q = mock.patch.object(daemon_mod, '_log', lambda line: None)     # daemon.log lines: not the test's output
+        q = mock.patch.object(incidentops, '_log', lambda line: None)     # daemon.log lines: not the test's output
         q.start()
         self.addCleanup(q.stop)
         self.d = Daemon(sym=S, types=P)
@@ -73,7 +74,7 @@ class CrashReplyTest(unittest.TestCase):
         self.d.recorder = types.SimpleNamespace(crash_filter=crash_filter)
 
     def test_crash_reply_always_sent(self):
-        self.assertEqual(daemon_mod.CRASH_REPLY_S, 10.0)
+        self.assertEqual(incidentops.CRASH_REPLY_S, 10.0)
 
         # the dump fails: the faulting thread is released at once, incident.txt still written
         def broken(inc, crash=None):
@@ -99,7 +100,7 @@ class CrashReplyTest(unittest.TestCase):
             with inc.book.lock:
                 inc.files['dump.txt'] = inc.files['game.dmp'] = 'written'
         self.d._dump = hangs
-        with mock.patch.object(daemon_mod, 'CRASH_REPLY_S', 0.5):
+        with mock.patch.object(incidentops, 'CRASH_REPLY_S', 0.5):
             t0 = time.monotonic()
             self.d._on_crash_filter(crash_event(2, 0xC0000094), self.g)
             self.assertLess(time.monotonic() - t0, 0.5)
@@ -158,12 +159,12 @@ class CrashReplyTest(unittest.TestCase):
         self.assertEqual((len(dumped), inc.seen), (1, 2))
 
     def test_two_crashes_at_once_each_get_their_own_reply(self):
-        # two threads in the filter at once: each reply has its own type (agent.js waits on 'crash-dumped-<id>'),
+        # two threads in the filter at once: each reply has its own type (hooks/probes.js waits on 'crash-dumped-<id>'),
         # so neither takes the other's and both are released, the late one by the timer
         gate = threading.Event()
         self.addCleanup(gate.set)
         self.d._dump = lambda inc, crash=None: gate.wait(20)
-        with mock.patch.object(daemon_mod, 'CRASH_REPLY_S', 0.5):
+        with mock.patch.object(incidentops, 'CRASH_REPLY_S', 0.5):
             self.d._on_crash_filter(crash_event(1, 0xC0000005), self.g)
             self.d._on_crash_filter(crash_event(2, 0xC0000094), self.g)
             posts = self.g.wait_posts(2, 10)
@@ -175,10 +176,10 @@ class CrashReplyTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
     def test_agent_waits_for_its_own_reply(self):
-        # agent.js crashCatch under node with Frida's recv modelled: a message goes to a waiting recv of its type
+        # hooks/probes.js crashCatch under node with Frida's recv modelled: a message goes to a waiting recv of its type
         # only. Both replies are there before the first thread waits, the second thread's first (the race a shared
         # type lost: thread 1 took reply 2, and thread 2 waited forever)
-        src = (Path(daemon_mod.__file__).parent / 'agent.js').read_text(encoding='utf-8')
+        src = game.AGENT_SRC
         begin, end = src.index('const cr = {on: false'), src.index('function mainThread()')
         replies = json.dumps([game.crash_reply(2), game.crash_reply(1)])
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,7 +250,7 @@ class DumpFilesTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='dumpfiles-Usuário-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for name, value in (('_log', lambda line: None), ('DUMP_RPC_S', 0.3)):
-            q = mock.patch.object(daemon_mod, name, value)
+            q = mock.patch.object(incidentops, name, value)
             q.start()
             self.addCleanup(q.stop)
         self.child = test_dumpwriter.Child(self)
@@ -281,7 +282,7 @@ class DumpFilesTest(unittest.TestCase):
         self.assertRegex(txt, r'game\.dmp +written, small minidump, \d+\.\d MB')
 
     def test_report_stack_in_dump_txt(self):
-        # a severe Error::report: its stack from the report (agent.js) is dump.txt's first section
+        # a severe Error::report: its stack from the report (hooks/you-play.js) is dump.txt's first section
         inc = self.book.open('error', 'Unit lost its path', frame=30, game_time=None)
         inc.report_stack = {'thread_id': 4242, 'level': 2, 'text': 'Unit lost its path',
                             'frames': [0x00A2E550, 0x0057F1A3], 'regs': {'ecx': 0x10, 'eip': 0x00A2E550}}

@@ -22,13 +22,13 @@ up with the MCP server, the skill, and the rules spread over AGENTS.md and memor
 that anyone with the game can start the program and start debugging, with the same tools and the
 same agent behaviour.
 
-**The exception: You play** (0.4.0, 2026-12-07; design `docs/you-play.md`). When the person picks **You**
-under Who plays, the game is not headless: it opens in front, in its own window, with the person's own
-display and sound settings, and they play it with their own mouse and keyboard. The agent only reads and
-talks (`rules.YOU_ALLOWED`); the engine's Recorder (`devtools/rondbg/youplay.py`) writes everything about the match
-into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary)
-for the agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main
-menu, for either player; for the agent the Play switch stays on LMH until a battle starts.
+**The exception: You play** (design `docs/you-play.md`). When the person picks **You** under Who
+plays, the game is not headless: it opens in front, in its own window, with the person's own display and sound
+settings, and they play it with their own mouse and keyboard. The agent only reads and talks (`rules.YOU_ALLOWED`);
+the engine's Recorder (`devtools/rondbg/youplay.py` and its `recorder*.py` parts) writes everything about the match
+into the run folder (timeline, screenshots with the frames before them, the game's own replay, a summary) for the
+agent to review when the person asks. **Start the Game (Main Menu)** opens the game at its main menu, for either
+player; for the agent the Play switch stays on LMH until a battle starts.
 
 **Every start is a debug session** (0.5.0, 2026-12-08; design `docs/debug-sessions.md`). Whoever plays,
 every start (New battle, Random Quick Match, Conquer the World, Start the Game (Main Menu), the agent's
@@ -105,7 +105,7 @@ Anti-goals, which would make it a failure even if it works:
   matches start on Hybrid with Matrix Vision off (§6, `docs/wire-play.md`).
 - **The engine.**
   - Python 3.14 and Frida 17.27.4, its only third-party package (`_frida.pyd` alone is 169 MB).
-  - A 32-bit capture DLL built with zig cc, and `agent.js` injected into the game.
+  - A 32-bit capture DLL built with zig cc, and the Frida script (`hooks/*.js`) injected into the game.
   - It needs real files on disk, so a PyInstaller one-file build is out.
 - **WebView2 cannot carry endless streams** through `WebResourceRequested`. The MJPEG picture, the PCM
   sound and the SSE events must come over real HTTP from a loopback server.
@@ -244,7 +244,7 @@ goes back to the old viewer's Talk to Agent and feed.
     "New battle");
   - Save screenshot, which now saves to `Pictures\RoN-RV-Debugger`.
 - **The two switches** (owner, 2026-12-02, reworked 2026-12-09; design `docs/wire-play.md`, "The two
-  switches"; `ui/js/view.js` "the two switches").
+  switches"; `ui/js/viewer-app/switches.js`).
   - Play, `Wire | Hybrid | LMH`, the app's segmented control: how the agent acts. Play-by-Wire: only
     through the engine (orders, engine button presses, the camera, pause, the chat command); during a
     match the mouse and keys are refused. Hybrid: orders first, the mouse and keys only when no order or
@@ -253,7 +253,7 @@ goes back to the old viewer's Talk to Agent and feed.
     the engine knows; off, only what the player's side could see).
   - Both are the person's alone: `POST /api/playmode {mode}` and `POST /api/knowledge {sight}`, the
     window's routes. Each change reaches the agent as a message naming the new combination.
-  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `view.js`, checked by
+  - Each combination has a short caption (`rules.CAPTIONS`, word for word in `viewer-app/switches.js`, checked by
     `devtools/rondbg/tests/test_ui_captions.py`), for example "Gives orders only; knows only what you can see" or
     "Plays by mouse and keys; may read the whole engine", shown in every part's tooltip, in the message
     line after a change and in New battle's Agent group. No status-row chip: it cost a row (67 px at
@@ -370,7 +370,7 @@ goes back to the old viewer's Talk to Agent and feed.
   plays, the picture pane shows the You card (Recording, counts of timeline lines, errors and
   screenshots, the last trigger, Bring game to front, Mark now); the Play and Matrix Vision switches are disabled
   for that game. When it ends, the card shows how, with Open run folder and Review with the agent. The
-  host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKey.cs`) and sends `mark`
+  host registers the mark key with `RegisterHotKey` (`src/RoNRVDebugger/App/MarkKeyService.cs`) and sends `mark`
   to the engine as the person's own action.
 - **Three Play positions and Matrix Vision** (0.7.0, `docs/pure-wire.md`). Play is Wire | Hybrid | LMH and
   Sight is the on/off switch Matrix Vision (the toolbar above). Wire presses a window's buttons through the
@@ -633,7 +633,7 @@ The conversion:
     mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
     Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
-  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `agent.js`'s Orders section): 15
+  - **Orders** (`orders.py`, `OrderOps.op_order`, the `order` job in `hooks/orders.js`): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
     0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
     what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
@@ -655,14 +655,14 @@ The conversion:
     `docs/research/script-functions-sight.tsv`), `get`/`dump`/`watch`/`set` paths against own-side
     allowlists, `call` (only `Leader::can_pay`), `console` (an allowlist), `trace`/`results` (calls on
     unseen objects only counted), `log` (only named writers shown).
-  - **Events** (`events.py`, the Events section of `agent.js`): hooks on `Object::take_damage`,
+  - **Events** (`events.py`, `hooks/events.js`): hooks on `Object::take_damage`,
     `Object::die`, `Build::train`, `Build::activate`, `Leader::gain_tech`, `Cities::capture_city`,
     `Unit::swap_team` and `Build::swap_team`, and a poll from the pump (spotted, citizen idle,
     resources low or at the cap), into a ring of 512 entries that `events [--wait S]` drains. Each entry
     carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
     pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
-    `Daemon._events_sync`).
-  - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
+    `EventOps._events_sync`).
+  - **`can`** (`ButtonOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
@@ -697,6 +697,10 @@ build.ps1            one command: capture DLL, payload, publish
   `%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\`, and removes older builds except the previous one.
 - **Version.** It is set in one place, the host project's `Version`, and the engine's VERSION follows
   it. The window and `status` show it.
+- **Code layout (0.9.0; owner: "this is a huge revision, it will be 0.9.0").** The code is arranged by job
+  with the same features: one C# type per file, the engine's daemon split into op mixins and its Frida
+  script into `hooks/*.js`, both viewers on one core (`ui/js/viewer-core/`), the stylesheets and UI checks
+  split by job, one copy of each helper, and comments that say what and why. `docs/developers.md` maps it.
 - **Notices.** `NOTICE.md` lists the third-party licenses, and the exe carries them (About).
 
 ## 11. Testing
@@ -712,7 +716,7 @@ build.ps1            one command: capture DLL, payload, publish
     every daemon op is classified;
   - `test_orders.py`: each verb's byte layout against the map's `issue_*` addresses, the refusals
     (hidden and missing targets read the same), splitting, the online wait, `army` on orders and its
-    script form, and a Node harness that runs the real Orders section of `agent.js` on fake memory;
+    script form, and a Node harness that runs the real Orders code (`hooks/orders.js`, `hooks/buttons.js`) on fake memory;
   - `test_sight.py`: the filtered reads with Matrix Vision off and on, the tile allowlist, and the `sees` job
     in the Node harness;
   - `test_sightlimits.py`: the limits of each raw tool, the masking of pointers, and that the
@@ -723,10 +727,10 @@ build.ps1            one command: capture DLL, payload, publish
   - additions to `test_battle.py` (Agent options; 1,000 Random Quick Match rolls each checked),
     `test_daemon.py` (start defaults, the multiplayer move to Matrix Vision off, the switch messages),
     `test_viewer.py` (`/api/knowledge`, `/api/quick`) and `test_gamekind.py`.
-- **UI, the switches:** `tests/ui/ui-check.mjs` checks both switches (order, tooltips, the online
-  arming of Matrix Vision), the New battle Agent group reaching `/api/battle`, and Random Quick
-  Match posting `/api/quick`; `devtools/rondbg/tests/test_ui_captions.py` checks the window's captions against
-  `rules.CAPTIONS`.
+- **UI, the switches:** `tests/ui/checks/ready.mjs` checks both switches (order, tooltips), the New battle
+  Agent group reaching `/api/battle`, and Random Quick Match posting `/api/quick`; `tests/ui/checks/online.mjs`
+  checks the online arming of Matrix Vision; `devtools/rondbg/tests/test_ui_captions.py` checks the window's
+  captions against `rules.CAPTIONS`.
 - **Host.**
   - Unit tests for finding things, writing and updating the workspace, and settings.
   - `--verify-host`: opens the window, checks that the page reaches the host, and exits 0 or 1 (it

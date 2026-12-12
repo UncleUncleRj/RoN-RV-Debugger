@@ -122,7 +122,7 @@ class OnlineInputTest(unittest.TestCase):
     def test_order_wait_stalled(self):
         from unittest import mock
         d, g = self.make(advance=0)
-        with mock.patch('play.ORDER_WAIT_S', 0.2):
+        with mock.patch('inputops.ORDER_WAIT_S', 0.2):
             rep = d.handle({'op': 'key', 'args': {'key': 'a'}})
         t = self.text(rep)
         self.assertIn('did not move', t)
@@ -737,7 +737,7 @@ class LongOpSwitchTest(unittest.TestCase):
 class PlayOpsTest(unittest.TestCase):
     def test_type_name_cache_keeps_shown_and_internal(self):
         import struct
-        from play import TYPE_NAME, TYPE_SHOWN
+        from typeops import TYPE_NAME, TYPE_SHOWN
         idx, t = 0x40, 0x5000
 
         class G:

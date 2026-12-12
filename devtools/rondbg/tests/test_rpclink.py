@@ -1,6 +1,6 @@
-"""The game's link (rpclink.py) and the message queue (game.py): run 2026-12-10-010 hung every call to the game while
-the game ran on, because a game notice's handler waited on Frida's message thread for a lock that the Recorder's tick
-held across a call to the game. No game here: fake clocks, fake exports and a Game without its agent script."""
+"""The game's link (rpclink.py) and the message queue (gamemessages.py): a game notice's handler that waits on
+Frida's message thread for a lock the Recorder's tick holds across a call to the game hangs every call to the game
+while the game runs on. No game here: fake clocks, fake exports and a Game without its agent script."""
 import sys
 import threading
 import time

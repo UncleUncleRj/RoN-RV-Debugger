@@ -12,7 +12,7 @@ import re
 import shutil
 from pathlib import Path
 
-QUIET_RISE2 = {'Fullscreen': '0', 'Windowed Width': '1920', 'Windowed Height': '1080',     # 1080p (user, 2026-11-29)
+QUIET_RISE2 = {'Fullscreen': '0', 'Windowed Width': '1920', 'Windowed Height': '1080',     # 1080p
                'Sound Enabled': '0', 'SkipIntroMovies': '1'}
 RISE2_SECTION = 'RISE OF NATIONS'
 RECORD_DIR_KEY = 'RecordGameDirectory'    # rise.ini: the folder the game records into (You play: the run's)
@@ -32,10 +32,13 @@ def parse_size(text):
 
 
 def _eol(text):
+    """The text's line ending: CRLF whenever any CRLF is present (even beside bare LF lines) or there is no line
+    break at all; LF only when every line break is a bare LF."""
     return '\r\n' if '\r\n' in text or '\n' not in text else '\n'
 
 
 def get_ini(data, section, key):
+    """The value of key in [section] of an ini's bytes (names compare without case), or None."""
     text = data.decode('latin-1')
     cur = None
     for line in re.split(r'\r?\n', text):
@@ -125,6 +128,7 @@ class Backup:
         self.run = None
 
     def set_pid(self, pid):
+        """Write the game's pid into this run's marker (refused when the marker is another run's)."""
         info = json.loads(self.marker.read_text(encoding='utf-8'))
         if info.get('run') != self.run:
             raise RuntimeError('the restore marker belongs to another run (%s)' % info.get('run'))
@@ -135,6 +139,7 @@ class Backup:
 
     @staticmethod
     def marker_info(marker):
+        """A marker's contents, or None when it is missing or unreadable."""
         try:
             return json.loads(Path(marker).read_text(encoding='utf-8'))
         except (OSError, ValueError):
@@ -157,11 +162,11 @@ class Backup:
             else:
                 entries[n] = None           # did not exist: restore removes it
         keyed = {}
-        for n, (section, names_) in (keys or {}).items():
+        for n, (section, key_names) in (keys or {}).items():
             src = self.folder / n
             data = src.read_bytes() if src.exists() else b''
             keyed[n] = {'section': section, 'existed': src.exists(),
-                        'keys': {k: get_ini(data, section, k) for k in names_}}
+                        'keys': {k: get_ini(data, section, k) for k in key_names}}
         self.marker.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.marker.with_suffix('.part')
         tmp.write_text(json.dumps({'folder': str(self.folder), 'files': entries, 'keys': keyed, 'run': run,
@@ -191,14 +196,14 @@ class Backup:
                                'stop it first ("restore --kill" ends it, then restores)' % (info.get('run'), pid))
         folder = Path(info['folder'])
         done = []
-        for n, b in info['files'].items():
+        for n, backup in info['files'].items():
             dst = folder / n
-            if b is None:
+            if backup is None:
                 if dst.exists():
                     dst.unlink()
                 done.append(n + ' (removed)')
             else:
-                shutil.copy2(b, dst)
+                shutil.copy2(backup, dst)
                 done.append(n)
         for n, spec in (info.get('keys') or {}).items():
             dst = folder / n
@@ -217,6 +222,7 @@ class Backup:
         return done
 
     def write(self, name, data):
+        """Write a file of the backed-up folder."""
         (self.folder / name).write_bytes(data)
 
 
@@ -245,12 +251,12 @@ def user_temp_dirs(exclude=None):
     """The folders whose rondbg\\ subfolder upstream rondbg may use for its state (%TEMP%\\rondbg of the shell
     that started it): this process's TEMP and TMP unless they lie in `exclude` (the engine's state folder, where
     the host points them), HKCU\\Environment's TEMP and TMP, and %LOCALAPPDATA%\\Temp, Windows' default."""
-    cands = [os.environ.get('TEMP'), os.environ.get('TMP')] + _registry_temp_dirs()
+    candidates = [os.environ.get('TEMP'), os.environ.get('TMP')] + _registry_temp_dirs()
     if os.environ.get('LOCALAPPDATA'):
-        cands.append(os.path.join(os.environ['LOCALAPPDATA'], 'Temp'))
+        candidates.append(os.path.join(os.environ['LOCALAPPDATA'], 'Temp'))
     skip = os.path.normcase(os.path.abspath(exclude)) if exclude else None
     out, seen = [], set()
-    for c in cands:
+    for c in candidates:
         if not c:
             continue
         key = os.path.normcase(os.path.abspath(c))
@@ -295,6 +301,8 @@ def listing(folder, hash_limit=1 << 20):
 
 
 def diff(before, after):
+    """Two listing() results -> (added, changed, removed) paths, sorted. A file changed when its size or hash
+    differs, or, for a file too big to hash, its mtime."""
     added = sorted(set(after) - set(before))
     removed = sorted(set(before) - set(after))
     changed = sorted(k for k in set(before) & set(after)
@@ -304,6 +312,7 @@ def diff(before, after):
 
 
 def new_run_dir(root, today=None):
+    """Make the next run folder under root, <yyyy-mm-dd>-<nnn> (one past today's highest number) -> its path."""
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     day = (today or datetime.date.today()).isoformat()

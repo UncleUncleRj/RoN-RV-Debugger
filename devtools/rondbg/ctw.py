@@ -1,11 +1,11 @@
 """Conquer the World: start a new campaign, and read the campaign's state.
 
 A new campaign: the game starts with the menu loop's next game set to Conquer the World, so it opens on the
-campaign setup screen; the nation list and the nation's introduction are answered in the game (agent.js
-nextGame, ctwskip); two clicks remain, on the setup screen, made with the same virtual input as play and
+campaign setup screen; the nation list and the nation's introduction are answered in the game (rpc early's
+nextGame, rpc ctwskip); two clicks remain, on the setup screen, made with the same virtual input as play and
 checked against the game's modal window (Window::modal and the class of its vtable) and the setup window's
 fields. Click points are client pixels of the 1920x1080 window rondbg makes by default (another --size moves
-them). notes/headless-play.md "Conquer the World".
+them).
 """
 import struct
 import time
@@ -13,7 +13,7 @@ from pathlib import Path
 
 CTW_SIZE = '1920x1080'
 GAME_TYPE_CTW = 9                   # GameIndex: Main::run_game_loop case 9 -> Game::run_solo(0,1,0)
-MENU_SETTLE_S = 1.5                 # the main menu ignored a click made as it opened (observed)
+MENU_SETTLE_S = 1.5                 # the main menu ignores a click made as it opens (observed)
 SCREEN_SETTLE_S = 0.5               # the setup screen; a missed click is repeated (op_ctw)
 # The game's own windows, by the class of the modal window's vtable:
 #   (TopMenu, the main menu, only when the next-game start fails) -> ConquestSetupWin (the campaign list)
@@ -119,6 +119,7 @@ def wait_modal(g, names, timeout, alive=None):
 
 
 def read_i32(g, addr):
+    """The signed dword at a live address of the game."""
     return struct.unpack('<i', g.read(addr, 4))[0]
 
 
@@ -138,14 +139,14 @@ def summary(g):
     num = lambda f: read_number(ctx, CG + '.' + f)      # noqa: E731
     me = num('player_tribe')
     age = num('cur_age')
-    lead_n = num('conquest_leaders.length')
-    lead_list = struct.unpack('<I', g.read(evaluate(ctx, CG + '.conquest_leaders.list').addr, 4))[0]
-    node_n = num('conquest_nodes.length')
+    leader_count = num('conquest_leaders.length')
+    leader_list = struct.unpack('<I', g.read(evaluate(ctx, CG + '.conquest_leaders.list').addr, 4))[0]
+    node_count = num('conquest_nodes.length')
     node_list = struct.unpack('<I', g.read(evaluate(ctx, CG + '.conquest_nodes.list').addr, 4))[0]
     nodes = []
-    if node_list and 0 < node_n <= 512:
-        raw = g.read(node_list, node_n * NODE_BYTES)
-        for i in range(node_n):
+    if node_list and 0 < node_count <= 512:
+        raw = g.read(node_list, node_count * NODE_BYTES)
+        for i in range(node_count):
             o = i * NODE_BYTES
             owner, level = struct.unpack_from('<ii', raw, o + N_OWNER)
             try:
@@ -156,9 +157,9 @@ def summary(g):
     leaders = []
     stances_me = None
     names = nation_names()
-    if lead_list and 0 < lead_n <= 64:
-        raw = g.read(lead_list, lead_n * LEADER_BYTES)
-        for i in range(lead_n):
+    if leader_list and 0 < leader_count <= 64:
+        raw = g.read(leader_list, leader_count * LEADER_BYTES)
+        for i in range(leader_count):
             o = i * LEADER_BYTES
             tribe, held = struct.unpack_from('<ii', raw, o + L_TRIBE)[0], struct.unpack_from('<i', raw, o + L_NODES)[0]
             tribute, strength = struct.unpack_from('<i', raw, o + L_TRIBUTE)[0], struct.unpack_from('<i', raw, o + L_STRENGTH)[0]
@@ -200,6 +201,7 @@ def shared_summary(s):
 
 
 def summary_lines(s):
+    """summary() as the lines the agent reads: the campaign, you, the nations that matter, the rest counted."""
     if not s:
         return []
     me = s['you'] or {}

@@ -18,6 +18,7 @@ import mcp_tools  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
 from rules import FILTER_BUILT, mode_rule  # noqa: E402
 from test_can import Case, FakeGame, ME, NAMES  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 
@@ -263,7 +264,7 @@ class OptionsOpTest(Case):
         self.assertEqual(to_request(ns)[:2], ('options', {'ids': '2001', 'page': 'build'}))
 
 
-# -- the agent's options job under node (agent.js, section Orders) ---------------------------------------------------
+# -- the agent's options job under node (hooks/orders.js and buttons.js, the Orders block) ---------------------------
 
 BLOCK_BEGIN = '// ---- Orders'
 BLOCK_END = '// ---- end of Orders'
@@ -367,7 +368,7 @@ console.log(JSON.stringify({r1: r1, r2: r2, seen1: seen1, seen2: seen2, calls: c
 class AgentOptionsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'options_harness.js'

@@ -30,21 +30,21 @@ from pathlib import Path
 
 # Python's Windows embeddable package (amd64). The SHA-256 is the value python.org publishes: the
 # release_file API (https://www.python.org/api/v2/downloads/release_file/?release=1126, entry "Windows
-# embeddable package (64-bit)", field sha256_sum), checked on 2026-12-01 against a download of the file.
+# embeddable package (64-bit)", field sha256_sum); a download of the file has the same SHA-256.
 PYTHON_VERSION = '3.14.8'
 PYTHON_ZIP = 'python-%s-embed-amd64.zip' % PYTHON_VERSION
 PYTHON_URL = 'https://www.python.org/ftp/python/%s/%s' % (PYTHON_VERSION, PYTHON_ZIP)
 PYTHON_ZIP_SHA256 = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310'
 
 # frida's wheel for 64-bit Windows (abi3, so it fits Python 3.14). The SHA-256 is the value PyPI publishes
-# (https://pypi.org/pypi/frida/17.27.4/json, digests.sha256 of this file), checked on 2026-12-01 against a
-# download. Its only requirement, typing_extensions, applies below Python 3.11, so no other package ships.
+# (https://pypi.org/pypi/frida/17.27.4/json, digests.sha256 of this file); a download of the file has the
+# same SHA-256. Its only requirement, typing_extensions, applies below Python 3.11, so no other package ships.
 FRIDA_VERSION = '17.27.4'
 FRIDA_WHEEL = 'frida-%s-cp37-abi3-win_amd64.whl' % FRIDA_VERSION
 FRIDA_WHEEL_SHA256 = '9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69'
 
 CSPROJ = Path('src') / 'RoNRVDebugger' / 'RoNRVDebugger.csproj'
-ENGINE_SOURCE = Path('devtools') / 'rondbg'     # the engine's source is rondbg (2026-12-09); the payload keeps engine\
+ENGINE_SOURCE = Path('devtools') / 'rondbg'     # the engine is rondbg; in the payload its folder is engine\
 CAPTURE_DLL = ENGINE_SOURCE / 'capture' / 'build' / 'rondbg_cap.dll'
 SOURCES = {'engine': ENGINE_SOURCE, 'ui': Path('ui'), 'agent': Path('agent'), 'notices': Path('notices')}  # payload: source
 PAYLOAD = ('python',) + tuple(SOURCES)
@@ -64,6 +64,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def log(line):
+    """Progress goes to stderr: stdout holds only the summary line."""
     print(line, file=sys.stderr)
 
 

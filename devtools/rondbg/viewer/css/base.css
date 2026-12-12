@@ -1,0 +1,91 @@
+/* The viewer's palette (light, dark by the system or by choice) and its base rules. */
+:root {
+  --paper: #eef1ec;
+  --panel: #f8faf6;
+  --ink: #17252e;
+  --ink-2: #4a5a62;
+  --ink-3: #6d7b80;
+  --line: #cbd3ca;
+  --line-2: #dfe5dd;
+  --agent: #1e5bb8;
+  --agent-soft: #dbe6f6;
+  --right: #b8322a;
+  --right-soft: #f6dfdc;
+  --amber: #8f5d00;
+  --amber-soft: #f7ebcf;
+  --good: #2c6b3f;
+  --good-soft: #dcebdf;
+  --matte: #0e171d;
+  --matte-ink: #b7c4c9;
+  --fx-agent: #3b7ff0;
+  --fx-right: #ff5a4e;
+  --halo: #ffffff;
+  --pip-yellow: #d9a400;
+  --focus: #1e5bb8;
+
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --ui-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, "SF Mono", Menlo, monospace;
+
+  --ar: 1280 / 720;
+  --feed-min: 340px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131e25;
+    --panel: #18252e;
+    --ink: #dce5e8;
+    --ink-2: #a6b4ba;
+    --ink-3: #7f8e95;
+    --line: #2c3c46;
+    --line-2: #22313a;
+    --agent: #7fb0ff;
+    --agent-soft: #1d3150;
+    --right: #ff8a7f;
+    --right-soft: #42221f;
+    --amber: #f0c060;
+    --amber-soft: #3b2f15;
+    --good: #84c99a;
+    --good-soft: #1d3527;
+    --matte: #091015;
+    --focus: #7fb0ff;
+    --pip-yellow: #f2c94c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --pip-yellow: #f2c94c;
+  --paper: #131e25;
+  --panel: #18252e;
+  --ink: #dce5e8;
+  --ink-2: #a6b4ba;
+  --ink-3: #7f8e95;
+  --line: #2c3c46;
+  --line-2: #22313a;
+  --agent: #7fb0ff;
+  --agent-soft: #1d3150;
+  --right: #ff8a7f;
+  --right-soft: #42221f;
+  --amber: #f0c060;
+  --amber-soft: #3b2f15;
+  --good: #84c99a;
+  --good-soft: #1d3527;
+  --matte: #091015;
+  --focus: #7fb0ff;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.45 var(--ui);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.noscript { padding: 24px; }

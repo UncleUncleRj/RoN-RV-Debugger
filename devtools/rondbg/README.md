@@ -4,16 +4,16 @@ Starts the game hidden but drawing (headless), streams its picture and stereo so
 screenshots, takes virtual mouse and keyboard input that never touches the user's own devices, reads
 state by the developers' own names from `rise.pdb` and `rise_z.map`, runs developer-console commands and
 script functions, traces, counts and watches, and puts every setting back afterwards. An MCP adapter gives
-an AI agent all of it. Design: `notes/headless-play.md` (headless, capture, input, viewer, MCP) and
-`notes/debug-interface.md` (the debugger underneath).
+an AI agent all of it. Design: `../../docs/design.md` (the app and its engine); how the engine's pieces fit:
+`../../docs/developers.md`.
 
-This folder is rondbg and RoN-RV-Debugger's engine in one (since 2026-12-09, `UPSTREAM.md`). Run on its own
+This folder is rondbg and RoN-RV-Debugger's engine in one (`UPSTREAM.md`). Run on its own
 (Claude Code's `rondbg` MCP server, this CLI) it keeps its state in `%LOCALAPPDATA%\rondbg\state`
 (`RVDBG_STATE` overrides) and serves its own viewer page; in the app (`RVDBG_APP=1`) the CLI is `rvdbg`,
 the state folder is the program's and the window is the viewer (`UPSTREAM.md`, App mode). Below, `<state>`
-is that state folder. What rondbg 2.5.0 did not have: Wire play and Sight (the `order`, `can`, `events`,
-`seen` and `quick_match` tools, the two switches and their limits, below; design `../docs/wire-play.md`;
-since 2026-12-09 Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision switch).
+is that state folder. It also plays by Wire and Sight (the `order`, `can`, `events`,
+`seen` and `quick_match` tools, the two switches and their limits, below; design `../../docs/wire-play.md`;
+Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision switch).
 
 - Target: stock `riseofnations.exe` (EE, TimeDateStamp `0x6674863F`, SHA-256 checked), or the same exe
   with the 4 GB (LAA) flag, whatever its header checksum; anything else is refused. `status`, `run.json`
@@ -22,7 +22,7 @@ since 2026-12-09 Play has three positions, Wire, Hybrid and LMH, and Sight is th
 - Never writes into the game folder. Test settings go into `%APPDATA%\Microsoft Games\Rise of Nations\`,
   backed up first and restored byte for byte at `stop`, at daemon exit, or by the next `start` after a crash.
 - Here: Python 3.14 with the user-site `frida` 17.27.4, run with `python -P -E` (`-I` hides the user site).
-  For testers: the RoN-RV-Debugger installer (the old `package.py` zip is retired).
+  For testers: the RoN-RV-Debugger installer.
 
 ## Use
 
@@ -37,7 +37,7 @@ python -P -E devtools/rondbg/rondbg.py stop
 
 The first command starts a background daemon (port in `<state>\port.json`, log in `<state>\daemon.log`,
 viewer address in `<state>\viewer.json`). It exits after an hour without requests, stopping a game it
-started. `shutdown` ends it at once and returns once the process is gone. After editing `agent.js` or the
+started. `shutdown` ends it at once and returns once the process is gone. After editing a file in `hooks/` or the
 Python files, or changing `RON_DIR`, `shutdown` so the next command loads the new code and folder.
 
 Every command prints at most `--max` lines (default 20); `--json` prints the raw reply. Options go after
@@ -52,11 +52,11 @@ the command name, `--max` and `--json` before it.
 | `look [--zoom PART] [--width W] [--quality Q]` | A picture of any part at any width (`minimap` is found where the game has it, also at the top right where RON Revived's folded interface puts it): `PART` is `minimap`, `commands`, `selection`, `resources`, `top`, `play` (the map above the bottom panel) or `x,y,w,h`; `W` resizes it (area average in the capture DLL; tokens follow pixels); the reply gives the arithmetic back to game pixels |
 | `units [--who P] [--enemies]` | A player's units as text, grouped by type: tile positions, ids, how many are hurt (the object table, Atlas objects.html); `--enemies` adds every other player. With Matrix Vision off another player's units only when your player sees them now (`sight.py`, the game's own `is_seen` virtual); with it on all of them, the seen ones as the shroud shows them and the rest under a line marked `[engine] ` |
 | `seen [--who P]` | The other players' units and buildings as text, with ids and tiles: with Matrix Vision off only what your player sees now (units in sight, buildings in sight now, allies' when their sight is shared; one `sees` job on the game thread); on, all of them, the lines your player would not see marked `[engine] ` |
-| `events [--wait S]` | What happened in the match, one line each (frame, kind, ids, tile), oldest first, each handed out once (`events.py`, the agent's Events section): engine hooks for under attack (`Object::take_damage`, one entry per victim per 5 s), unit trained, building finished, research done (called from the research-finished path; since 0.7.11 named as the game shows it in that player's age, with its Library line and level: `Thermodynamics (Science 1, Written Word)`) or techs granted (start, bonus and age techs: one line per player and frame), age reached, unit or building lost, converted or captured, city captured or lost (script damage, `damage_object`, goes through `take_damage`, so it should make under attack events; one live test saw none, unexplained), and the agent's poll once a game second for spotted (another player's object coming into your sight, once per object per 60 s; players whose sight you share left out; the first sweep after the hooks attach or a new match only learns what is in sight), citizen idle (your Citizens on the map with no order, the game's own `find_idle_citizen` test; Scholars never go idle, and before 0.7.11 were wrongly counted) and resources low or at the cap. A ring of 512 entries between reads (an overflow is reported; with Matrix Vision off without a number). With Matrix Vision off only your events and what your player saw of others at that moment; on, every player's, each line the shroud would hide marked `[engine] `. The hooks are off on Play-by-LMH with Matrix Vision off; `status` lists them and any that could not attach. `--wait` blocks for the first event that may be shown, like `inbox --wait` |
+| `events [--wait S]` | What happened in the match, one line each (frame, kind, ids, tile), oldest first, each handed out once (`events.py`, `hooks/events.js`): engine hooks for under attack (`Object::take_damage`, one entry per victim per 5 s), unit trained, building finished, research done (called from the research-finished path; since 0.7.11 named as the game shows it in that player's age, with its Library line and level: `Thermodynamics (Science 1, Written Word)`) or techs granted (start, bonus and age techs: one line per player and frame), age reached, unit or building lost, converted or captured, city captured or lost (script damage, `damage_object`, goes through `take_damage`, so it should make under attack events; one live test saw none, unexplained), and the agent's poll once a game second for spotted (another player's object coming into your sight, once per object per 60 s; players whose sight you share left out; the first sweep after the hooks attach or a new match only learns what is in sight), citizen idle (your Citizens on the map with no order, the game's own `find_idle_citizen` test; Scholars never go idle, and before 0.7.11 were wrongly counted) and resources low or at the cap. A ring of 512 entries between reads (an overflow is reported; with Matrix Vision off without a number). With Matrix Vision off only your events and what your player saw of others at that moment; on, every player's, each line the shroud would hide marked `[engine] `. The hooks are off on Play-by-LMH with Matrix Vision off; `status` lists them and any that could not attach. `--wait` blocks for the first event that may be shown, like `inbox --wait` |
 | `tile [X Y] [--px PX --py PY] [--build NAME] [--who P]` | One map tile as text, read-only: land class and water, the territory owner and the runner-up claim, the city it belongs to and whether it is inside a city radius, the objects whose footprint covers it (units, buildings, goods) with type and owner, free or not; `--build` adds whether that building could be placed there for player P and the game's reason (`BlockIndex`); default position the virtual cursor (below, Tile query). With Matrix Vision off: an unexplored tile says only `unexplored`; others' objects only in sight now, no runner-up claim, a city (and the city-radius mark) only when its centre is explored, marks of what changes (roads, trees, goodies, resources, docks) only while the tile is in sight now, building marks only under a shown building, nothing unnamed (an allowlist, `tiles.insight_view`), `--build` for your own player only; with it on the whole tile, the lines the shroud would hide marked `[engine] ` |
-| `order VERB [X Y] [--ids ...] [--target [P:]ID] [--type NAME] [--count N] [--stance S] [--slot N] [--queue] [--siege]` | Play-by-Wire and Hybrid: your units or buildings by the game's own player commands (`CommandManager::issue_*`, `orders.py`, the `order` job in `agent.js`), the same in single player and online, the run not altered, the selection and camera untouched. Verbs: `move`, `attack` (a target, or attack-move to a tile), `patrol`, `guard`, `halt`, `stance`, `gather`, `build`, `repair`, `train`, `research`, `unqueue`, `rally`, `garrison`, `eject`; since 2026-12-09 also `follow`, `explore-to`, `attack-ground`, `air-patrol`, `flee-to`, `formation --type T`, `rotate --angle DEG`, `about-face`, `advance`, `auto-explore`/`transport`/`repeat` with `--on`/`--off`, `come-out`, `disembark`, `trade`, `air-strike`, `transfer`, `disband`, `cancel [--slot N]` (code 166: unqueue, or stop casting), `alarm`, `scramble`, `recall`, `all-clear`, `back-to-work`, `clear-rally`, and the leader's `signal X Y` and `rename --ids B --name TEXT` (`docs/pure-wire.md` "New Wire commands"). Ids as `units` prints them (several words or commas; `x y` before `--ids`, or after `--`). Refused in one line before anything is sent: not yours, a target your player does not see (with Matrix Vision off the same words as a missing one), a player not at war (attack), an unknown or unfitting type, a blocked site (`tile --build`'s verdict), a city at the city limit (`LeaderData::at_city_limit`, as the interface checks), too few resources (with the cost and your stock: costs rise with how many you own), a tech not available, a tech already researched (since 0.7.11: the reply names the line's next level), a build order for units that are not Citizens (the game would only move them; others with Citizens are left out and named), a full building or queue. Techs go by the name the game shows in your age as well (`Thermodynamics` = Written Word in the Industrial Age; `techlines.py`, from `Data\techrules.xml` and `alternatenames.xml`). An id of yours that is gone (dead since the last read) is left out and named; refused only when none is left. The reply: what was sent (frame, command, ids; soldiers of a squad go as its captain, and the line says how many units in how many squads), then after the turn what the engine did: for units, read before and after, how many took the order (a new first order, or a longer list) and what the rest still do, so an order the game dropped reads `nothing` even when the units are busy; for buildings the queue before and after (stance, rally and eject are not read back). 64 ids per command; more are split. Online it waits for the turn as input does |
+| `order VERB [X Y] [--ids ...] [--target [P:]ID] [--type NAME] [--count N] [--stance S] [--slot N] [--queue] [--siege]` | Play-by-Wire and Hybrid: your units or buildings by the game's own player commands (`CommandManager::issue_*`, `orders.py`, the `order` job in `hooks/orders.js`), the same in single player and online, the run not altered, the selection and camera untouched. Verbs: `move`, `attack` (a target, or attack-move to a tile), `patrol`, `guard`, `halt`, `stance`, `gather`, `build`, `repair`, `train`, `research`, `unqueue`, `rally`, `garrison`, `eject`; since 2026-12-09 also `follow`, `explore-to`, `attack-ground`, `air-patrol`, `flee-to`, `formation --type T`, `rotate --angle DEG`, `about-face`, `advance`, `auto-explore`/`transport`/`repeat` with `--on`/`--off`, `come-out`, `disembark`, `trade`, `air-strike`, `transfer`, `disband`, `cancel [--slot N]` (code 166: unqueue, or stop casting), `alarm`, `scramble`, `recall`, `all-clear`, `back-to-work`, `clear-rally`, and the leader's `signal X Y` and `rename --ids B --name TEXT` (`docs/pure-wire.md` "New Wire commands"). Ids as `units` prints them (several words or commas; `x y` before `--ids`, or after `--`). Refused in one line before anything is sent: not yours, a target your player does not see (with Matrix Vision off the same words as a missing one), a player not at war (attack), an unknown or unfitting type, a blocked site (`tile --build`'s verdict), a city at the city limit (`LeaderData::at_city_limit`, as the interface checks), too few resources (with the cost and your stock: costs rise with how many you own), a tech not available, a tech already researched (since 0.7.11: the reply names the line's next level), a build order for units that are not Citizens (the game would only move them; others with Citizens are left out and named), a full building or queue. Techs go by the name the game shows in your age as well (`Thermodynamics` = Written Word in the Industrial Age; `techlines.py`, from `Data\techrules.xml` and `alternatenames.xml`). An id of yours that is gone (dead since the last read) is left out and named; refused only when none is left. The reply: what was sent (frame, command, ids; soldiers of a squad go as its captain, and the line says how many units in how many squads), then after the turn what the engine did: for units, read before and after, how many took the order (a new first order, or a longer list) and what the rest still do, so an order the game dropped reads `nothing` even when the units are busy; for buildings the queue before and after (stance, rally and eject are not read back). 64 ids per command; more are split. Online it waits for the turn as input does |
 | `diplomacy [show\|war\|cancel-alliance\|propose\|accept\|reject\|withdraw\|help\|refuse] [P] [--peace\|--alliance] [--give R=N ...] [--ask R=N ...] [--attack Q ...] [--why TEXT]` | Battle diplomacy by the game's own commands (`diplomacy.py`). `show` (the default) is what your Diplomacy panel shows: each listed player's stance with you (or not met), your chat setting toward them, and the deals on the table with what to answer; with Matrix Vision on also the other pairs' stances, marked `[engine]`. `war` and `cancel-alliance` send the declare command (never the confirm window); `propose` sends the terms and Propose in one turn (a gift alone runs at once); `accept`, `reject`, `withdraw` answer a deal; `help` and `refuse` answer player P's oldest open RON Revived ally request with `--why`, the reason (required): the engine presses Accept or Decline on the mod's panel (`allypanel.py`; by order when there is no panel), `docs/ally-requests.md`; `show` lists the open ones. The read runs as a read; every verb runs on Wire and Hybrid and is refused on LMH |
-| `campaign [VERB ...]` | The Conquer the World map by the engine (`campaign.py`, deferred calls in `agent.js`): `show` (phase, armies, territories, hand, the window the game waits on), `map [--max N]`, `wait [--timeout S]`; `move ARMY TERRITORY`, `stay ARMY`, `end` (then `modal --press Yes`), `fight`; `place`, `remove`, `build`, `buy`, `click TERRITORY`; `vassal`, `peace`, `ally`, `war`, `negotiate NATION`; `card CARD TERRITORY`, `buy-card`, `pick N`; `cancel`. With Matrix Vision off only what your side sees. On the map Play-by-Wire refuses the mouse and keys; refused on LMH |
+| `campaign [VERB ...]` | The Conquer the World map by the engine (`campaign.py`, deferred calls in `hooks/campaign.js` and `hooks/deferred-calls.js`): `show` (phase, armies, territories, hand, the window the game waits on), `map [--max N]`, `wait [--timeout S]`; `move ARMY TERRITORY`, `stay ARMY`, `end` (then `modal --press Yes`), `fight`; `place`, `remove`, `build`, `buy`, `click TERRITORY`; `vassal`, `peace`, `ally`, `war`, `negotiate NATION`; `card CARD TERRITORY`, `buy-card`, `pick N`; `cancel`. With Matrix Vision off only what your side sees. On the map Play-by-Wire refuses the mouse and keys; refused on LMH |
 | `can --ids B [B...]` | Your buildings: what each can queue now (unit types and techs), with cost and yes, or why not (not available yet, already researched, being researched, too few resources, queue full, not here now). Names as `order --type` takes them back. Own side only, so it runs with Matrix Vision off; another player's id or a unit id is refused as missing |
 | `army ORDER X Y [--ids ...] [--who P]` | A short form of `order` for your military: `move`, `attack-to` or `patrol` to tile (X, Y) for every military unit of yours (or the ids), as player commands (Play-by-Wire and Hybrid, the run not altered; in single player the camera follows them). `--who P` (another seat's units; your own seat is the same as no `--who`) and `explore` have no player command: they go through the game's script functions (`unit_*_order`), single player only, and mark the run altered (`--who` starts the camera follow, `explore` does not); with Matrix Vision off your own units only, on LMH refused |
 | `modal [--press N\|NAME\|TEXT] [--all]` | The window that holds the input now (Window::modal) in text: its class and caption, and its buttons with text and click points (rect_nonclient for a top-level window, else rect_client, added up the parent chain); `--press` presses one by number, name or text and reports the next window: on Wire and Hybrid a button, check box or drop button by the engine (its `on_left_click`, no mouse); any other control (a list box, a spot) is clicked, which Play-by-Wire refuses during a match and Hybrid marks by hand (`--why`); on LMH a click |
@@ -66,7 +66,7 @@ the command name, `--max` and `--json` before it.
 | MCP `quick_match [seed]` (no CLI command) | Close any game and start a Random Quick Match: 2 to 8 players (you and 1 to 7 computer players on random nations), fixed teams (2 to 4, never every player alone), a random map and size that fits the players, every rule random except `battle.NOT_OFFERED`, the game speed (always Normal), the victory (always Conquest: the match ends only when one alliance is left), the shortest time limits, an ending age at or below the start and rules that forbid fighting the whole match (`battle.quick_match`). The roll is the seed (given, or new); the reply and the status row's kind of game name the roll, and `restart` replays it. Starts on Hybrid with Matrix Vision on. The window's Start new game menu calls it (`POST /api/quick`); refused online |
 | `pause`, `resume`, `step [N]` | Stop game time while reading and deciding (clicks, keys, selection, menus and camera still work; orders wait); let it run; run N frames (default 15, one second) and pause again |
 | `inbox [--wait S] [--peek]`, `reply "TEXT" [--to N] [--check]` | What the user wrote in the viewer (below); answer them in the viewer's feed (`--check`: the last `PLAY CHECK` block) |
-| `notices [--max N]` | The game's latest lines for the player again (`gametext.py`, the agent's Game text section): every line the message window shows (the log, `MessageWin::add_message`; the red scroll, `add_feedback`; `add_instructions`; `add_scen_message`), the centre notices (`IFaceMainBase::do_notice`) and the setup room's own lines, the same kind and text within 30 s folded with a count. New ones come first in every agent reply as `GAME NOTICE: ...` (handed out once); they never wake `inbox --wait`. Hooked under every switch position (the player's screen shows them); lines the agent's own jobs cause on the pump thread are not seen |
+| `notices [--max N]` | The game's latest lines for the player again (`gametext.py`, `hooks/game-text.js`): every line the message window shows (the log, `MessageWin::add_message`; the red scroll, `add_feedback`; `add_instructions`; `add_scen_message`), the centre notices (`IFaceMainBase::do_notice`) and the setup room's own lines, the same kind and text within 30 s folded with a count. New ones come first in every agent reply as `GAME NOTICE: ...` (handed out once); they never wake `inbox --wait`. Hooked under every switch position (the player's screen shows them); lines the agent's own jobs cause on the pump thread are not seen |
 | `chat "TEXT" [--to all\|allies\|enemies]` | Say a line in the game's chat (at most 128 characters; a first `*!;:@/` gets a space before it). In a match on Play-by-Wire and Hybrid: `LeaderOut::issue_chat` on your leader, as the chat box's Enter (the game's flood check; sent when the command package grew); on Play-by-LMH: the `CHAT_ALL` / `CHAT_ALLIES` / `CHAT_ENEMIES` hotkey, `type`, Enter; in the setup room: `type` and Enter in both modes. Other players' lines reach the agent as inbox messages `CHAT FROM <name> (to everyone \| to you \| to N players \| setup room): ...` (match: `Leader::receive_chat` for your leader, not your own lines; setup room: `SetupWin::add_chat` with a sender, your own echo dropped for 15 s); they wake `inbox --wait` and need no `reply` |
 | `view [--no-open]` | The live viewer: open it as a Brave tab (default browser without Brave) |
 | `look [--zoom minimap\|commands\|selection\|resources\|top\|X,Y,W,H]` | See the game now: one throwaway JPEG (`%TEMP%\rondbg\look.jpg`, overwritten each time), made after the call; it says OLD PICTURE when only an older one could be had. `--zoom`: that part at full resolution as `look-zoom.png` (small things such as the minimap's explored patch vanish when a whole picture is shown scaled down) |
@@ -137,7 +137,7 @@ the command name, `--max` and `--json` before it.
   the objects it keeps (the device, its context and the swap chain: `d3d11.dll`, `dxgi.dll`; `dsound.dll` and
   `AudioSes.dll` for the audio hooks) until the process ends: at shut-down the game unloads `d3dgl.dll`, and
   with it `d3d11.dll`, while the graphics driver's threads still run (`bighuge_close`; the same with or without
-  this DLL). A thread that ran on in `d3d11.dll` crashed the game on its way out before 2026-12-09.
+  this DLL). Without the pins, a thread that ran on in `d3d11.dll` crashed the game on its way out.
 - Input is posted window messages to the game window plus the faked key and cursor queries; each action
   waits a game pass or two between its parts and reports the frame, and whether a modal window was open
   before (the game may have taken the input) or after it. The pointer starts at the window's centre: at
@@ -150,7 +150,10 @@ the command name, `--max` and `--json` before it.
   nothing, and the slot used to hand back the previous look's picture (frame 5894 at frame 6151, in 0 ms).
   When none comes, or the picture is more than 15 frames behind, the reply starts with OLD PICTURE and says
   whether the game drew meanwhile (capture problem) or not (the hidden window stopped drawing).
-- The viewer (`viewer.py`, page in `viewer/`) listens on `127.0.0.1:5185` (or the next free port). Every API
+- The viewer (`viewer.py`, page in `viewer/` on the viewer core `ui/js/viewer-core/`, which the
+  RoN-RV-Debugger window shares) listens on `127.0.0.1:5185` (or the next free port). Its design demo, with a
+  fake game and the options listed in `viewer/demo.html`, is at `http://127.0.0.1:5185/demo` (`rondbg view`'s
+  address plus `/demo`); the page is ES modules, so `demo.html` does not run from `file://`. Every API
   route answers this machine only: the `Host` must be this server, an `Origin` this server's, and
   cross-site fetches are refused (no token, so the address never changes and an open tab reconnects to a new
   daemon by itself). It shows the MJPEG stream, live Web Audio sound (`/audio.pcm`,
@@ -210,7 +213,7 @@ Teams let each player pick 1-4 or Random (the game deals Random out by the style
 screen does), the last three also None (no team; neutral in Team Diplomacy); Barbarians at the Gates! shows
 the teams the game sets (the agent 1, the computers 2); the other styles have no column. A setup with every
 team picked and only one side is refused. The picks travel as `PLAYERn_TEAM=1-4|Random|None` (also usable
-with `start --autostart --set`): the daemon keeps them out of `autostart.ini` and agent.js writes them into
+with `start --autostart --set`): the daemon keeps them out of `autostart.ini` and `hooks/battle-teams.js` writes them into
 the game's player slots on entry to `Game::init_rules_and_teams` (`Player::team`, game+0x78+n*0x8C), before
 `Game::init_teams` reads them; `log --grep teams` shows the result and `num_teams`/`num_sides`. Restart pins
 each team as the match dealt it, so a Random team stays the same.
@@ -332,7 +335,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
 
 ### Tile query
 
-`tile` (MCP `tile`; `PlayOps.op_tile`, `tiles.py`, the `tile` job at the end of `agent.js`) answers for one tile:
+`tile` (MCP `tile`; `MapOps.op_tile` in `mapops.py`, `tiles.py`, the `tile` job in `hooks/tiles.js`) answers for one tile:
 
 - **Where**: `X Y` in tiles (as `units`, `army` and `camera` count them); `--px/--py` in game client pixels,
   turned into a world point by the game's own picking (`Console::find_cam_vec` 0x007C63A0, then
@@ -403,9 +406,9 @@ end-tasks the game: `rpclink.py`).
 
 `rondbg.py` (CLI) and `mcp_server.py` send JSON lines to `daemon.py` on 127.0.0.1. The daemon owns the
 Frida session (`game.py`), resolves names (`symbols.py`, `pdbtypes.py`), formats values (`paths.py`), keeps
-the rules (`rules.py`, `settings.py`), and runs the play operations (`play.py`: frames, input, viewer, Atlas,
-state, watch; `vinput.py` encodes input; `actions.py` logs actions and feeds the viewer; `atlas.py` indexes
-the Engine Atlas). `agent.js` runs in the game and knows addresses only; `d3dgl.dll` addresses come from
+the rules (`rules.py`, `settings.py`), and runs the play operations (the `*ops.py` mixins of `Daemon`: frames,
+input, viewer, Atlas, state, watch; `vinput.py` encodes input; `actions.py` logs actions and feeds the viewer; `atlas.py` indexes
+the Engine Atlas). The Frida script (the parts in `hooks/`, joined by `game.py`) runs in the game and knows addresses only; `d3dgl.dll` addresses come from
 its own map (`sbl\d3dgl.map`) as offsets from its load address.
 
 - Main-thread work runs from hooks on `System::modal_idle` (menus) and `Game::loop` (a match).
@@ -414,10 +417,9 @@ its own map (`sbl\d3dgl.map`) as offsets from its load address.
 - The game folder: `RON_DIR`, else `%LOCALAPPDATA%\rondbg\config.json` `{"game": ...}`, else the default
   Steam path, else any Steam library with app 287450.
 
-## Tester package (retired)
+## Testers
 
-rondbg 2.x shipped as one zip made by `package.py`. Since 2026-12-09 testers get the
-RoN-RV-Debugger installer instead; the script stays in git history. `ronkeys.md` (every hotkey, grouped by
+Testers get the RoN-RV-Debugger installer; rondbg has no package of its own. `ronkeys.md` (every hotkey, grouped by
 what must be selected) is rebuilt with a game running: `python -P -E devtools/rondbg/make_ronkeys.py`.
 
 ## Tests
@@ -427,18 +429,13 @@ cd devtools/rondbg
 python -P -E -m unittest discover -s tests
 ```
 
-180 tests, no game needed: symbol index, pdb types, paths, settings backup and crash recovery, console and
+No game needed. They cover the symbol index, pdb types, paths, settings backup and crash recovery, console and
 input rules, daemon replies with a fake game, start flags, the d3dgl offsets and the bytes the patch
 fallback expects, the shared-memory reader against a fake writer, input encoding, the viewer's guard,
 framing and stream following, the MCP protocol and tool schemas, the inbox and the viewer's POST routes,
 key names, the interface-change report, zoom rectangles and the crop request, the play modes (LMH refusals in a
-match, any command at the menus, the switch route), online starts and the after-order wait. The live behaviour was checked in runs
-2026-11-29-072 to -080 and the talk, restart, panel and zoom work in -083 to -099 (ledger
-`decomp/ron-ee-6674863f/notes/2026-11-29-headless-play.txt`); online mode and the play modes in -045 to -048
-(2026-11-30).
-
-In this engine (`cd engine`, same command): 461 tests, adding app mode, setup-check, teams, tiles, the kind of
-game, and Wire play and Sight: `test_modes` (the switch table, every op classified), `test_orders`,
-`test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and Random Quick Match in
-`test_battle`. The Orders, Sight and Events sections of `agent.js` run in Node against fake memory (skipped
-without Node).
+match, any command at the menus, the switch route), online starts and the after-order wait; app mode,
+setup-check, teams, tiles, the kind of game, and Wire play and Sight: `test_modes` (the switch table, every op
+classified), `test_orders`, `test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and
+Random Quick Match in `test_battle`. The Orders, Sight and Events parts of `hooks/` run in Node against fake
+memory (skipped without Node).

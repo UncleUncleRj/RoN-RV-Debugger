@@ -1,0 +1,164 @@
+/* The windows over the page: New battle, New Conquer the World campaign, Settings, RoN: Revived. */
+.dlg {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--vellum);
+  background: var(--leather);
+  border: 1px solid var(--rule-hi);
+  border-radius: 9px;
+  box-shadow: 0 28px 72px rgb(0 0 0 / 0.6);
+}
+.dlg-small { width: min(470px, calc(100vw - 32px)); }
+.dlg-medium { width: min(660px, calc(100vw - 32px)); }
+.dlg::backdrop { background: rgb(10 8 6 / 0.62); }
+.dlg-form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+.dlg-head { padding: 16px 22px 12px; border-bottom: 1px solid var(--rule); }
+.dlg-title { margin: 0; font: 500 24px/1.2 var(--display); }
+.dlg-sub { margin: 4px 0 0; max-width: 72ch; font-size: 14.5px; color: var(--vellum-2); }
+.dlg-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr);
+}
+.dlg-small .dlg-body { display: block; padding: 16px 22px 18px; }
+.dlg[data-loading] .dlg-body { opacity: 0.45; pointer-events: none; }
+.dlg-players { padding: 14px 22px 18px; }
+.dlg-rules { padding: 4px 22px 16px; background: var(--walnut); border-left: 1px solid var(--rule); }
+.dlg-h { margin: 0 0 8px; font: 700 15px/1.3 var(--ui); color: var(--vellum); display: flex; gap: 8px; align-items: baseline; }
+.dlg-note { margin: 12px 0 0; font-size: 13.5px; color: var(--vellum-3); max-width: 60ch; }
+
+.pl-table { width: 100%; border-collapse: collapse; margin: 0 0 12px; }
+.pl-table thead th { padding: 0 6px 5px; text-align: left; font: 400 13px var(--ui); color: var(--vellum-3); }
+.pl-table td, .pl-table tbody th { padding: 5px 6px; border-top: 1px solid var(--rule-2); vertical-align: middle; }
+.pl-n { width: 1.6em; text-align: right; font: 500 17px/1 var(--display); color: var(--vellum-3); }
+.pl-agent .pl-n { color: var(--verdigris); }
+.pl-you .pl-n { color: var(--vellum); }
+.pl-name { white-space: nowrap; }
+.pl-tag { margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 12.5px; font-weight: 700; line-height: 16px;
+  color: var(--verdigris); background: var(--verdigris-soft); }
+.pl-cpu { color: var(--vellum-2); }
+.pl-tag-you { color: var(--walnut); background: var(--vellum); }
+.pl-input, .pl-sel, .rule-v {
+  height: 30px; max-width: 100%; padding: 0 8px;
+  font: 14.5px var(--ui); color: var(--vellum);
+  background: var(--well); border: 1px solid var(--rule); border-radius: 5px;
+}
+.pl-input { width: 11em; }
+.pl-sel { width: 100%; min-width: 6.5em; }
+.pl-colour { min-width: 0; width: 4.2em; }
+.pl-input:focus-visible, .pl-sel:focus-visible, .rule-v:focus-visible { outline-offset: 0; }
+.pl-del { width: 30px; }
+.pl-x {
+  width: 28px; height: 28px; padding: 0; display: grid; place-items: center;
+  color: var(--vellum-3); background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+}
+.pl-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pl-x:hover { color: var(--madder); background: var(--madder-soft); }
+/* Team: a stripe in the team's hue down the select's left edge, so team-mates read as a group down the table;
+   Random a faint one (the game deals it), None none */
+.pl-table { --team-1: var(--term-blue); --team-2: var(--madder); --team-3: var(--term-green); --team-4: var(--honey); }
+/* the column takes room from the name and from the rules beside the table */
+.dlg-body:has(.pl-table.has-team) { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+.pl-table.has-team td, .pl-table.has-team tbody th, .pl-table.has-team thead th { padding-left: 4px; padding-right: 4px; }
+.pl-table.has-team .pl-input { width: 7.5em; }
+.pl-teamsel { min-width: 0; width: 6.2em; padding-left: 11px; }
+.pl-teamsel, .pl-teamfix { --t: transparent; box-shadow: inset 4px 0 0 var(--t); }
+.pl-teamsel[data-team="Random"] { --t: var(--rule-hi); }
+.pl-table [data-team="1"] { --t: var(--team-1); }
+.pl-table [data-team="2"] { --t: var(--team-2); }
+.pl-table [data-team="3"] { --t: var(--team-3); }
+.pl-table [data-team="4"] { --t: var(--team-4); }
+.pl-teamfix { display: inline-block; padding: 0 0 0 11px; line-height: 30px; font-size: 14.5px; color: var(--vellum-2);
+  border-radius: 5px 0 0 5px; }
+.rule-group { min-width: 0; margin: 0; padding: 12px 0 8px; border: 0; border-bottom: 1px solid var(--rule); }
+.rule-group:last-child { border-bottom: 0; }
+.rule-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
+.rule-row {
+  clear: both;
+  display: grid; grid-template-columns: minmax(120px, 10.5em) minmax(0, 1fr);
+  align-items: center; gap: 10px; padding: 3px 0;
+}
+.rule-l { font-size: 14.5px; color: var(--vellum-2); }
+.rule-v { width: 100%; }
+.rule-seed::placeholder, .rule-v::placeholder { color: var(--vellum-4); }
+.rule-row.fixed { min-height: 30px; }
+.rule-row.fixed .rule-l { color: var(--vellum-3); }
+.rule-fixed { padding-left: 9px; font-size: 14px; color: var(--vellum-3); }
+.rule-note { clear: both; margin: 0 0 6px; padding: 6px 9px; font-size: 13.5px; color: var(--honey);
+  background: var(--honey-soft); border-radius: 5px; }
+/* New battle: the Agent group under the players (the agent is player 1); two choices each, as segments, the
+   accent on the side that plays as a person would, as in the toolbar */
+.agent-group { min-width: 0; margin: 16px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--rule); }
+.agent-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
+.agent-group .dlg-note { clear: both; margin-top: 8px; }
+.seg { justify-self: start; display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--well); border: 1px solid var(--rule); border-radius: 6px; }
+.seg-opt { position: relative; display: block; }
+.seg-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg-opt span { display: block; padding: 0 13px; line-height: 24px; font-size: 14px; color: var(--vellum-3);
+  border-radius: 4px; white-space: nowrap; }
+.seg-opt:hover span { color: var(--vellum); }
+.seg-opt input:checked + span { font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.seg-opt input:focus-visible + span { outline: 2px solid var(--verdigris); outline-offset: 1px; }
+/* Who plays: Agent | You. The accent marks the agent, as everywhere; You is the person's own ink */
+.seg-btn { display: block; padding: 0 13px; line-height: 24px; font: 400 14px var(--ui); color: var(--vellum-3);
+  background: transparent; border: 0; border-radius: 4px; white-space: nowrap; cursor: pointer; }
+.seg-btn:hover { color: var(--vellum); }
+.seg-btn:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 1px; }
+.seg-btn[aria-checked="true"] { font-weight: 700; color: var(--vellum); background: var(--leather-2); }
+.seg-who .seg-btn[data-who="agent"][aria-checked="true"], .seg-who .seg-opt input[value="agent"]:checked + span {
+  color: var(--verdigris); background: var(--verdigris-soft); }
+.seg-who .seg-btn[data-who="you"][aria-checked="true"], .seg-who .seg-opt input[value="you"]:checked + span {
+  color: var(--walnut); background: var(--vellum); }
+/* the start windows carry Who plays in their head, beside the title */
+.dlg-head-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; align-items: start; }
+.dlg-head-who .dlg-sub { grid-column: 1; }
+.dlg-head-who .who { grid-column: 2; grid-row: 1 / span 2; align-self: center; display: flex; align-items: center; gap: 9px; }
+.who-l { font-size: 14px; color: var(--vellum-2); white-space: nowrap; }
+.dlg-small .dlg-head-who { grid-template-columns: minmax(0, 1fr); }
+.dlg-small .dlg-head-who .who { grid-column: 1; grid-row: auto; margin-top: 10px; }
+#ctwYou .dlg-note { margin-top: 10px; }
+@media (max-width: 720px) {
+  .dlg-head-who { grid-template-columns: minmax(0, 1fr); }
+  .dlg-head-who .who { grid-column: 1; grid-row: auto; margin-top: 10px; }
+}
+.dlg-foot { display: flex; align-items: center; gap: 10px; padding: 12px 22px; border-top: 1px solid var(--rule); }
+.dlg-msg { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; color: var(--vellum-2); }
+.dlg-msg[data-kind="err"] { color: var(--madder); font-weight: 500; }
+.dlg-msg[data-kind="ok"] { color: var(--verdigris); }
+/* Enable / Disable RoN: Revived while a game runs: the sentence under the title, the goodbye only in a multiplayer
+   game; the buttons in this order: Apply & Restart, Apply & Wait, Cancel; a message above them */
+.rvdlg .dlg-body { padding: 14px 22px 16px; }
+.rvdlg .dlg-body[hidden] { display: none; }
+.rvdlg .dlg-body[hidden] + .dlg-foot { border-top: 0; }
+.rv-bye-l { display: block; margin: 0 0 6px; font: 700 14px/1.3 var(--ui); color: var(--vellum); }
+.rv-bye {
+  display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 220px; resize: vertical;
+  padding: 8px 10px; font: 15px/1.45 var(--ui); color: var(--vellum);
+  background: var(--well); border: 1px solid var(--rule); border-radius: 5px;
+}
+.rv-bye:focus { outline: 2px solid var(--verdigris); outline-offset: -1px; border-color: transparent; }
+.rvdlg .dlg-foot { flex-wrap: wrap; justify-content: flex-end; }
+.rvdlg .dlg-msg { flex: 1 0 100%; }
+.rvdlg .dlg-msg:empty { display: none; }
+
+/* Settings */
+.set-body { display: block; padding: 2px 22px 10px; }
+.set-group { min-width: 0; margin: 0; padding: 14px 0 12px; border: 0; border-bottom: 1px solid var(--rule-2); }
+.set-group:last-child { border-bottom: 0; }
+.set-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 6px; }
+.set-row { clear: both; display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; }
+.set-row code.path { justify-self: start; }
+.set-l { color: var(--vellum-2); }
+.set-check { clear: both; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start;
+  padding: 6px 0; cursor: pointer; }
+.set-check input { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--verdigris); }
+.set-hint { display: block; clear: both; margin: 2px 0 0; font-size: 13.5px; color: var(--vellum-3); }
+.set-lede { margin: 0 0 6px; }
+.set-act { margin: 6px 0 4px; }
+.set-buttons { clear: both; margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.set-row .seg { justify-self: start; }
+.markkey { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.markkey-in { width: 15em; font-family: var(--mono); font-size: 13.5px; cursor: pointer; caret-color: transparent; }
+.markkey-in[data-capturing] { color: var(--verdigris); border-color: var(--verdigris); }
+.markkey-in[data-bad] { border-color: var(--madder); }

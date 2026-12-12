@@ -1,5 +1,5 @@
 """What is on one map tile, read from the game's own grids: terrain, territory, the city, the objects there and
-whether a building could be placed (read-only; the daemon's 'tile' op, PlayOps.op_tile).
+whether a building could be placed (read-only; the daemon's 'tile' op, MapOps.op_tile).
 
 The world (GameAccess::world, a reference to World at 0x00C097E8; WorldData::log_data names the header):
 +0x00 / +0x04 blocks across and down (a block is 4 x 4 tiles), +0x18 / +0x1C tiles across and down,
@@ -23,10 +23,10 @@ tile has MASK_CITY and its owner is the player, an ally or nobody (WorldData::is
 """
 import struct
 
-from units import FIRST_BUILDING_ID
+from dwords import i32 as _i32, u32 as _u32
+from units import FIRST_BUILDING_ID, OBJECTS_REF, POS_XOR
 
 WORLD_REF = 0x00C06188         # GameAccess::world (a reference)
-OBJECTS_REF = 0x00C0618C       # GameAccess::objects (a reference)
 OBJECTS_VA = 0x00C0AB70        # objects: ObjectsData +0x1FC find_dist, +0x200 find_who (scratch the finds write)
 GOODS_VA = 0x00C0A0E0          # goods: the array at +0x10, objects +0x154 (good_mark) of them
 CITIES_VA = 0x00C09960         # cities
@@ -38,7 +38,6 @@ CURSOR_OFF = 0x320
 FN = {'find_cam_vec': 0x007C63A0, 'convert': 0x00874840, 'get_radius': 0x00738410, 'blocked_site': 0x00636A50}
 BUILD_FIRST, BUILD_LAST = 0x19E, 0x21E   # TypeData::is_build_type
 
-POS_XOR = 0x63637
 PER_TILE = 192
 W_XS, W_YS, W_TXS, W_TYS, W_WDATA, W_TMASK = 0x00, 0x04, 0x18, 0x1C, 0x134, 0x138
 WD = 0x1C
@@ -76,19 +75,12 @@ def _i16(b, o=0):
     return struct.unpack_from('<h', b, o)[0]
 
 
-def _u32(b, o=0):
-    return struct.unpack_from('<I', b, o)[0]
-
-
-def _i32(b, o=0):
-    return struct.unpack_from('<i', b, o)[0]
-
-
 def _s8(v):
     return v - 256 if v >= 128 else v
 
 
 def blocked_name(code):
+    """A placement verdict (BlockIndex) by its enum name."""
     return BLOCKED[code] if 0 <= code < len(BLOCKED) else 'BlockIndex %d' % code
 
 
@@ -120,6 +112,7 @@ def land_class(flags, land, mask):
 
 
 def tile_of(world_units):
+    """A plain world position (not XORed) -> its tile."""
     return world_units // PER_TILE
 
 
@@ -130,13 +123,17 @@ class Reader:
         self.base = base
 
     def live(self, v):
+        """A stock VA at the live base."""
         return v - 0x400000 + self.base
 
     def ptr(self, v):
+        """The u32 stored at stock VA v (a GameAccess reference's target)."""
         return _u32(self.read(self.live(v), 4))
 
 
 def world_info(r):
+    """The world's header: its address, blocks and tiles across and down, and the block records' and tile masks'
+    addresses."""
     w = r.ptr(WORLD_REF)
     head = r.read(w, 0x13C)
     return {'addr': w, 'xs': _i32(head, W_XS), 'ys': _i32(head, W_YS), 'tiles_x': _i32(head, W_TXS),
@@ -144,6 +141,7 @@ def world_info(r):
 
 
 def block_record(r, w, bx, by):
+    """Block (bx, by)'s WData record as a dict (fields in the module docstring; +0x14 was_seen)."""
     b = r.read(w['wdata'] + (by * w['xs'] + bx) * WD, WD)
     return {'flags': _u16(b, 0), 'land': _s8(b[2]), 'region': _i16(b, 4), 'down': _i16(b, 8),
             'down_who': _i16(b, 0xA), 'goods': b[0xD], 'who': _s8(b[0xF]), 'who2': _s8(b[0x10]),
@@ -151,6 +149,7 @@ def block_record(r, w, bx, by):
 
 
 def _object(r, who, oid, objects):
+    """Player who's object pointer for id oid (None when the slot is empty)."""
     arr = _u32(r.read(objects + 0x14 + 0x1C * who, 4))
     if not arr:
         return None
@@ -170,6 +169,8 @@ def _footprint(r, ptype, x, y, building):
 
 
 def _describe(r, p, who, oid, kind, type_name):
+    """The object at p as a dict (kind, owner, id, type, position in tiles, footprint, and 'next': the block list's
+    next (id, player)), or None when its slot is not in use."""
     b = r.read(p, 0x30)
     if not b[O_FLAGS] & 1:
         return None
@@ -283,6 +284,7 @@ def city_for(cities, who, tx, ty):
 
 
 def nearest_city(cities, tx, ty):
+    """The city of any player nearest to the tile by vector_dist, with its 'dist'; None without cities."""
     best = None
     for c in cities:
         d = vector_dist(c['tx'] - tx, c['ty'] - ty)
@@ -297,23 +299,24 @@ def read_tile(r, tx, ty, type_name, text, cities=None):
     if not (0 <= tx < w['tiles_x'] and 0 <= ty < w['tiles_y']):
         raise ValueError('tile (%d, %d) is off the map (%d x %d tiles)' % (tx, ty, w['tiles_x'], w['tiles_y']))
     blk = block_record(r, w, tx >> 2, ty >> 2)
-    mask = _u16(r.read(w['tmask'] + (ty * w['tiles_x'] + tx) * 2, 2))
-    lc = land_class(blk['flags'], blk['land'], mask)
+    mask = tile_mask(r, w, tx, ty)
+    land_kind = land_class(blk['flags'], blk['land'], mask)
     water = mask & 0x30 == 0x20
     objs = objects_at(r, w, tx, ty, type_name)
-    cl = cities_info(r, cities, text)
+    city_list = cities_info(r, cities, text)
     owner = blk['who']
-    terrain = {'land_index': lc, 'land': LANDS[lc] if 0 <= lc < len(LANDS) else 'land %d' % lc,
+    terrain = {'land_index': land_kind,
+               'land': LANDS[land_kind] if 0 <= land_kind < len(LANDS) else 'land %d' % land_kind,
                'water': water, 'block_land': blk['land'], 'mask': mask, 'block_flags': blk['flags'],
                'tile_marks': [n for n in (MASK_LOW[mask & 3], MASK_SURFACE[mask & 0x30]) if n]
                + [n for bit, n in MASK_BITS if mask & bit],
                'block_marks': [n for bit, n in FLAGS if blk['flags'] & bit], 'region': blk['region']}
-    city = city_for(cl, owner, tx, ty) if owner >= 0 and mask & 0x100 else None
+    city = city_for(city_list, owner, tx, ty) if owner >= 0 and mask & 0x100 else None
     occupied = bool(objs) or (mask & 3) == 3 or (mask & 0xC0) != 0
     return {'tile': [tx, ty], 'block': [tx >> 2, ty >> 2], 'map_tiles': [w['tiles_x'], w['tiles_y']],
             'terrain': terrain,
             'territory': {'owner': owner, 'runner_up': blk['who2']},
-            'city': city, 'in_city_radius': bool(mask & 0x100), 'nearest_city': nearest_city(cl, tx, ty),
+            'city': city, 'in_city_radius': bool(mask & 0x100), 'nearest_city': nearest_city(city_list, tx, ty),
             'objects': objs, 'occupied': occupied,
             'blocked_terrain': (mask & 3) in (1, 2) or (mask & 0x30) == 0x30 or bool(mask & 0x4000)}
 
@@ -389,6 +392,8 @@ def player_text(who, names):
 
 
 def lines_for(info, names=None, placement=None, source=None):
+    """read_tile's info (or insight_view's) as the tile op's text lines; names: {player from 1: name};
+    placement: the placement verdict {'type', 'who', 'code'}; source: words added to the head line."""
     t = info['terrain']
     out = []
     head = 'tile (%d, %d)' % tuple(info['tile'])

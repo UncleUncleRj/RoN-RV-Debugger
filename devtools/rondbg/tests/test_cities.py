@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
 import cityplan  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1]
 NAMES = {0x19E: 'Small City', 0x1A0: 'Barracks', 0x1A1: 'Farm', 0x1A2: "Woodcutter's Camp", 0x1A6: 'Granary',
@@ -157,7 +158,7 @@ console.log(JSON.stringify({out: out, calls: calls}));
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentFirstSiteTest(unittest.TestCase):
     def test_first_free_tile_per_type(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index('// == tile query'), src.index('// ---- Sight')
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'first_harness.js'

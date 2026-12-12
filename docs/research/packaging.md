@@ -11,7 +11,7 @@ Sources: `package.py`, `package/README.txt`, `common.py`, `paths.py`, `settings.
 | Frida payload | extracted each session | ~15 MB | `%TEMP%\frida-<hex>\frida-helper-x86.exe` (6.66 MB), `-x86_64.exe` (8.68 MB) and an empty `-arm64.exe`. Unsigned. The x86 helper injects into the 32-bit game. |
 | `rondbg_cap.dll` | `capture/build.ps1`: `python -m ziglang cc -target x86-windows-gnu -shared -O2 -msse2 -mstackrealign -s ... -ld3d11 -ldxgi -lwindowscodecs -lole32 -luuid` (ziglang 0.17.1). Output is git-ignored. | 95,232 B | x86, unsigned. Imports only `kernel32`, `ole32` and UCRT `api-ms-win-crt-{heap,runtime,stdio}`. It reaches D3D11, WIC and WASAPI through COM and the game's swap chain. Exports `cap_init`, `cap_init_ex(pid, mute_host, audio_hooks)`, `cap_header`, `cap_audio_header`, `cap_on_flip`, `cap_error`. |
 | Tool | 24 `.py` (`TOOL_FILES`) + `agent.js` (42.6 KB, read when `game.py` is imported) | ~0.4 MB | Uses only the standard library besides frida. ctypes calls `dbghelp` (`UnDecorateSymbolName`), `kernel32`, `user32`, `shell32`, `ole32`; the agent calls `dwmapi`, `bcrypt`. |
-| Viewer | `viewer/index.html`, `view.js`, `view.css` | 136 KB | An open tab reloads itself when these files change. |
+| Viewer | `viewer/index.html`, `view.js` and the page's modules (`viewer/*.js`), `view.css`, and the viewer core `ui/js/viewer-core/` | ~173 KB (page with the demo 119 KB, core 54 KB) | An open tab reloads itself when these files change. |
 | `vendor/` | `pdb_types.py` (13 KB), `atlas-index.json` (1.65 MB, built by `build_index()` from the local Atlas checkout) | | The index is used only offline. |
 | Agent docs | `ronplay.md` 18.6 KB (agents add to it), `ronkeys.md` 23.4 KB (from `make_ronkeys.py`, which needs a running game and `pefile`) | | |
 

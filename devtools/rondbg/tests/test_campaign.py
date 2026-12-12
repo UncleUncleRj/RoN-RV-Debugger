@@ -1,4 +1,4 @@
-"""campaign: Play-by-Wire on the Conquer the World map (campaign.py, agent.js Campaign): planning a verb into the click
+"""campaign: Play-by-Wire on the Conquer the World map (campaign.py, hooks/campaign.js): planning a verb into the click
 it stands for, the refusals a player would meet first, the map in text, and the op's round trip with fakes."""
 import struct
 import sys
@@ -193,9 +193,9 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan('pick', 'pyr', None, v)['args'], {'choice': 1})
         self.assertEqual(plan('pick', '0', None, v)['label'], 'choose Colossus')
         self.refused('pick', '4', view=v, part='0..1')
-        # live 2026-12-09: the window can open with no wonder available (the game greys its OK)
+        # seen live: the window can open with no wonder available (the game greys its OK)
         self.refused('pick', '0', view=make_view(window=win, choices=None), part='no wonder to choose')
-        cards ={'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
+        cards = {'class': 'ConquestCardWin', 'addr': 1, 'hint': ''}
         v = make_view(window=cards, choices=[(1, 'Field Medicine (available)')])
         p = plan('pick', '1', None, v)
         self.assertEqual((p['args'], p['pause']), ({'choice': 1}, True))      # a hand index, not a list position
@@ -550,7 +550,8 @@ class OpTest(unittest.TestCase):
 
 class CliTest(unittest.TestCase):
     def test_map_max_keeps_the_line_cap(self):
-        # live 2026-12-09: campaign's own --max shadowed the global one, so a plain `campaign` printed nothing
+        # campaign's own --max goes to map_max: under the global --max's name it would shadow that one, and a plain
+        # `campaign` would print nothing
         from rondbg import build_parser, to_request
         ns = build_parser().parse_args(['campaign'])
         self.assertEqual(ns.max, 20)

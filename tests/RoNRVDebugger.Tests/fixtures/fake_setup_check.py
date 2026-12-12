@@ -1,4 +1,4 @@
-"""A stand-in for the engine's setup_check.py (contract C5), for the host's setup tests.
+"""A stand-in for the engine's setup_check.py, for the host's setup tests.
 
   python -P -E setup_check.py [--game DIR] [--json] [--warm]
 
@@ -7,8 +7,9 @@ The tests copy it into a temporary engine folder as setup_check.py. It never loo
 - The game folder is --game, else "default_game" of fake_setup.json beside this file, else RON_DIR
   (the config before RON_DIR, unlike the real one, so that a RON_DIR on the test PC changes nothing).
   A folder that does not exist gives the problem no-game; otherwise <game>\\fake_problems.txt, when
-  present, lists further problem codes, one per line. The report is canned C5 JSON (exit 0 ok, 1 not).
-- --warm prints the C5 warm lines for the steps symbols and types, then {"done": true}. fake_setup.json
+  present, lists further problem codes, one per line. The report is canned JSON in the real report's shape
+  (exit 0 ok, 1 not).
+- --warm prints warm lines in the real format for the steps symbols and types, then {"done": true}. fake_setup.json
   "warm_fail" names a step that fails, "warm_step_ms" the time each step takes (default 50).
 - Every call is appended to <RVDBG_STATE>\\fake_setup_calls.jsonl: its arguments, Python flags,
   the app-mode variables and the working folder.

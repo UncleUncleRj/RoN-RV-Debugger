@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The setup routes (C7): GET /host/setup, POST /host/setup/{game,warm,claude,workspace,finish}, and POST /host/pick-folder
+/// The setup routes: GET /host/setup, POST /host/setup/{game,warm,claude,workspace,finish}, and POST /host/pick-folder
 /// {"title","start"} → {"path"} (the window's folder dialog; 409 {"error":"no window"} without one).
 /// </summary>
 internal static class SetupEndpoints

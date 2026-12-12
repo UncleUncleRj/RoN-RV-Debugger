@@ -1,0 +1,107 @@
+/* The players: the muster roll under the picture, one column per seat. */
+/* it grows into the height the picture cannot use (a tall window with the panel collapsed), never shrinks */
+.players { flex: 1 0 auto; border-top: 1px solid var(--rule); }
+/* a wide window: the strip sits under Agent actions (agent.js moves it), its seats still scrolling sideways */
+.side > .players { flex: none; }
+.players-head {
+  display: flex; align-items: center; gap: 8px;
+  height: 30px; padding: 0 12px 0 16px;
+  font: 700 15px/1 var(--ui);
+  cursor: pointer; list-style: none;
+}
+.players-head::-webkit-details-marker { display: none; }
+.count { font: 400 13.5px var(--ui); color: var(--vellum-3); }
+.roster-toggle {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 22px; padding: 0 9px;
+  font: 400 13px/1 var(--ui); color: var(--vellum-2);
+  border: 1px solid var(--rule); border-radius: 11px;
+}
+.roster-toggle::after {
+  content: ""; width: 6px; height: 6px;
+  border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor;
+  transform: translateY(-1px) rotate(45deg); transition: transform 0.15s;
+}
+.players:not([open]) .roster-toggle::after { transform: translateY(2px) rotate(-135deg); }
+.players-head:hover .roster-toggle { background: var(--leather); color: var(--vellum); }
+.players[open] .rt-show, .players:not([open]) .rt-hide { display: none; }
+
+/* eight seats of one width, taken or not: equal columns that scroll sideways when the window is too narrow */
+.tiles {
+  list-style: none; margin: 0; padding: 0 12px 10px 16px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(196px, 1fr);
+  overflow-x: auto; scrollbar-width: thin;
+}
+.tile {
+  position: relative;
+  min-width: 0;
+  padding: 6px 12px 4px;
+  border-left: 1px solid var(--rule-2);
+  border-top: 2px solid transparent;
+}
+/* the player's colour: a pennant hanging from the seat's top edge, outlined so white and yellow keep their shape */
+.tile-banner {
+  position: absolute; top: -2px; right: 12px;
+  width: 10px; height: 20px;
+  fill: currentColor; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; stroke-linejoin: round;
+  pointer-events: none;
+}
+.tile[data-defeated] .tile-banner { opacity: 0.7; }
+.tile:first-child { border-left: 0; padding-left: 0; }
+.tile[data-you] { border-top-color: var(--verdigris); }
+.tile[data-defeated] { opacity: 0.55; border-top-color: var(--madder); }
+.tile[data-empty] { border-left-style: dashed; border-top-color: transparent; opacity: 1; }
+.tile[data-empty] .tile-body, .tile[data-empty] .tile-tag { display: none; }
+.tile[data-empty] .tile-name { font-weight: 400; color: var(--vellum-4); }
+.tile-head { display: flex; align-items: center; gap: 6px; min-height: 22px; padding-right: 16px; }
+.tile[data-empty] .tile-head { padding-right: 0; }
+/* the nation's flag, as the game's setup screen draws it (only where a mod brings flag art) */
+.tile-flag { flex: none; width: 22px; height: 22px; object-fit: contain; }
+.tile-flag[hidden] { display: none; }
+.tile-seat { flex: none; font: 500 13px/1 var(--display); color: var(--vellum-3); }
+.tile[data-you] .tile-seat { color: var(--verdigris); }
+.tile[data-empty] .tile-seat { color: var(--vellum-4); }
+.tile-name {
+  flex: 1 1 auto; min-width: 0;
+  font: 700 15px/1.25 var(--ui);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tile-tag { flex: none; font-size: 12.5px; font-weight: 700; padding: 0 6px; border-radius: 8px; line-height: 16px;
+  color: var(--madder); background: var(--madder-soft); }
+.tile-whorow { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.tile-who { min-width: 0; color: var(--vellum-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-team { flex: none; color: var(--vellum-2); white-space: nowrap; }
+.tile-line { margin: 1px 0 3px; display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.tile-age { font-weight: 700; color: var(--vellum-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-score { color: var(--vellum-2); white-space: nowrap; }
+.tile-private { margin: 4px 0 0; font-size: 13px; color: var(--vellum-3); }
+.tile[data-shared] .tile-res, .tile[data-shared] .tile-foot { display: none; }
+.tile-res {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 10px; row-gap: 3px;
+  font-size: 13px; line-height: 16px;
+}
+.res-cell { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; min-width: 0; }
+.tile-res dt { flex: 0 0 100%; font-size: 12px; color: var(--vellum-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-res dd { margin: 0; white-space: nowrap; }
+.res-v { font-weight: 700; }
+.res-r { color: var(--verdigris); font-size: 12px; }
+.res-r[data-neg] { color: var(--madder); }
+.tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px;
+  padding-top: 4px; border-top: 1px solid var(--rule-2); }
+.tile-counts { margin: 0; display: flex; gap: 10px; font-size: 13px; color: var(--vellum-2); }
+.cnt { white-space: nowrap; }
+/* the Library: four lines of seven pips, in the game's colours */
+.tile-techs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tech { display: flex; align-items: center; gap: 4px; --pip: var(--vellum-2); }
+.tech[data-line="military"] { --pip: var(--lib-military); }
+.tech[data-line="civic"] { --pip: var(--lib-civic); }
+.tech[data-line="commerce"] { --pip: var(--lib-commerce); }
+.tech[data-line="science"] { --pip: var(--lib-science); }
+.pips { display: inline-flex; gap: 2px; }
+.pips i { width: 7px; height: 4px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--rule); }
+.pips i.on { background: var(--pip); box-shadow: none; }

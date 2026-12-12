@@ -16,11 +16,12 @@ from gametext import CHAT_MAX
 
 GOODBYE = ('RoN: Revived Debugger - Sorry! I had to force exit the game. This could be to change a setting, to fix '
            'a bug, or some other reason. A human likely chose to do this. Take care!')
-HEADER = '# Load order: top loads first; the lowest plugin wins. A leading - turns a plugin off.'   # the loader's
+# the header line the loader itself writes at the top of load-order.txt
+HEADER = '# Load order: top loads first; the lowest plugin wins. A leading - turns a plugin off.'
 ORDER = 'load-order.txt'
 NO_LOADER = 'The plugin loader (shfolder.dll) is not installed'
 WINMM = 'The older RON Revived build (winmm.dll) has no on/off switch'
-_BOM = '﻿'
+_BOM = '﻿'                         # the byte-order mark, as the decoded text holds it
 
 
 def plugin_id(game_dir):
@@ -40,6 +41,8 @@ def plugin_id(game_dir):
 
 
 def _key(line):
+    """The plugin a load-order.txt line lists (lower case, without its leading -); None for a blank or comment
+    line."""
     s = line.strip()
     if not s or s.startswith('#'):
         return None
@@ -51,8 +54,8 @@ def edit_order(text, plugin, on):
     (its own spelling kept; a later duplicate is left, as the loader ignores it); not listed and off: -<plugin> is
     added at the bottom (on needs nothing: the loader appends a found plugin turned on). The text's own line ending
     is kept (CRLF when it has none)."""
-    m = re.search(r'\r\n|\n', text)
-    nl = m.group(0) if m else '\r\n'
+    match = re.search(r'\r\n|\n', text)
+    newline = match.group(0) if match else '\r\n'
     lines = text.splitlines(keepends=True)
     want = plugin.strip().lower()
     for i, line in enumerate(lines):
@@ -67,8 +70,8 @@ def edit_order(text, plugin, on):
     if on:
         return text
     if text and not text.endswith(('\n', '\r')):
-        text += nl
-    return text + '-' + plugin + nl
+        text += newline
+    return text + '-' + plugin + newline
 
 
 def state(game_dir):
@@ -102,37 +105,39 @@ def set_on(game_dir, on):
     switch does not work here. Written through a temporary file swapped in; nothing is written when the file
     already says so."""
     on = bool(on)
-    st = state(game_dir)
-    if not st['available']:
-        raise RuntimeError(st['reason'] or 'RON Revived is not installed as a plugin')
+    switch = state(game_dir)
+    if not switch['available']:
+        raise RuntimeError(switch['reason'] or 'RON Revived is not installed as a plugin')
     path = Path(game_dir) / 'plugins' / ORDER
     try:
         old = path.read_bytes().decode('utf-8', errors='replace')
     except FileNotFoundError:
         old = None
-    new = edit_order(old if old is not None else HEADER + '\r\n', st['plugin'], on)
+    new = edit_order(old if old is not None else HEADER + '\r\n', switch['plugin'], on)
     if old is None and not on:
         pass                                # a new file: the loader's header and the line
     elif old is None or new == old:
-        return {'plugin': st['plugin'], 'on': on, 'changed': False}
+        return {'plugin': switch['plugin'], 'on': on, 'changed': False}
     tmp = path.with_name(ORDER + '.tmp')
     tmp.write_bytes(new.encode('utf-8'))
     os.replace(tmp, path)
-    return {'plugin': st['plugin'], 'on': on, 'changed': True}
+    return {'plugin': switch['plugin'], 'on': on, 'changed': True}
 
 
 def _pack(pieces, limit, sep=' '):
-    out, cur = [], ''
+    """The pieces joined by sep into as few lines of at most limit characters as their order allows (a piece
+    longer than limit is a line of its own)."""
+    out, line = [], ''
     for p in pieces:
-        if not cur:
-            cur = p
-        elif len(cur) + len(sep) + len(p) <= limit:
-            cur += sep + p
+        if not line:
+            line = p
+        elif len(line) + len(sep) + len(p) <= limit:
+            line += sep + p
         else:
-            out.append(cur)
-            cur = p
-    if cur:
-        out.append(cur)
+            out.append(line)
+            line = p
+    if line:
+        out.append(line)
     return out
 
 

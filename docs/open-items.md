@@ -53,8 +53,7 @@ Wire play and Sight (0.2.0, 2026-12-02, `docs/wire-play.md`) left the items in t
   latest Haiku: 5.5) instead of no `--model` (the person's own Claude Code default, Opus here); owner: "let's
   try Haiku 5.5 for this next build", "instead of changing my default, can't you just set the program to
   Haiku?". No settings file changes; Settings names it "Default (Haiku)"; Sonnet and Opus stay choices.
-- Open: whether Haiku plays well enough (the play check's rules, the ally requests' weighing, CtW turns) is
-  not yet seen; Sonnet is the step up if it does not.
+- Done: Haiku plays well enough (owner, 2026-12-12: "Haiku plays fine").
 
 ## The agent's tokens counted from the program's start (0.7.22, 2026-12-11)
 
@@ -378,7 +377,7 @@ Known limits:
 - **Error reports at level 2 or 3** were not seen in a real game. A forced level-2 `Error::report` through
   `call` closed the fullscreen game about half a second after its box appeared, with no crash report;
   cause not found. Level-1 reports from the game were logged as warnings.
-- Not seen live: Start the Game (Main Menu) for either player; a multiplayer match in a You run; the
+- Not seen live: a multiplayer match in a You run; the
   game-window rule against false freezes (added after a CtW battle logged one); the Play and Matrix Vision
   switches disabled during a You game (UI tests only).
 - The agent's rule for reading run folders covers the default home only, not a `--home` run.
@@ -505,7 +504,6 @@ Deferred minors (from the reviews):
 - **`RVDBG_ATLAS=bundled` can never work** (no bundled index ships).
 - **`GetForegroundWindow` answers with the game's window for every caller** in a headless game, not only RON Revived.
 - **The PLAY module check is not a guarantee** with RON Revived's `[debug] remote_control=1`.
-- **The old `winmm.dll` RON Revived shows "Version ?"** in the window.
 - **`tools/payload.py` copies the working tree**, not `git ls-files`.
 - **`NOTICE.md` covers Frida only through its wheel's `COPYING`.**
 - **The README's uninstall** leaves Claude Code's own traces of the workspace (its project entry and history).
@@ -529,4 +527,3 @@ Deferred minors (from the reviews):
 - The native folder dialog (Browse).
 - Claude Code being closed by the pseudoconsole after the program crashes.
 - Ending an orphaned game at engine start, after an engine crash.
-- RON Revived's PLAY for the old `winmm.dll` build.

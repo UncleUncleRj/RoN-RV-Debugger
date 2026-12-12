@@ -7,7 +7,8 @@ the player's memory of what it saw, the forces, the map in text, the digest rule
 # The unit category (TypeData::cat, type +0x14; CAT in unitrules.xml) -> the word of a group's make-up name. The
 # game names its own control groups the same way (HotKeyGroupOut::update_name 0x007152F0; Atlas hotkeys.html,
 # "Group names and upkeep"): 0 Infantry, 1 Cavalry, 2 Armor, 3 Artillery, 4 and 5 Support, 6 and 7 Fleet, 8 Air
-# Force; "Army" and "Expeditionary Force" for mixed groups. The words are the person's (2026-12-09).
+# Force; "Army" and "Expeditionary Force" for mixed groups. The board's own words below differ from the game's names
+# (Fleet is 'mixed-navy', Army 'mixed-army', Expeditionary Force 'mixed-expedition').
 CAT_WORDS = {0: 'infantry', 1: 'cavalry', 2: 'armor', 3: 'artillery', 4: 'support', 5: 'support',
              6: 'mixed-navy', 7: 'mixed-navy', 8: 'air'}
 SHIPS = (6, 7)
@@ -57,7 +58,8 @@ def reach(info):
     return float(info['range']) + ((info.get('xs') or 0) + (info.get('ys') or 0)) / 4.0
 
 
-def _k(x):
+def _obj_key(x):
+    """An object's (player, id)."""
     return (x['who'], x['id'])
 
 
@@ -76,11 +78,11 @@ class Memory:
         the game now, with its tile in sight, died before the player's eyes: it is dropped. One that walked out of
         sight, or vanished where the player does not see, stays UNIT_MEMORY_S."""
         before, self.now = self.now, set()
-        alive = {_k(x) for x in others}
+        alive = {_obj_key(x) for x in others}
         for x in others:
-            if seen.get(_k(x)):
-                self.objs[_k(x)] = dict(x, seen=False, last_seen=t)
-                self.now.add(_k(x))
+            if seen.get(_obj_key(x)):
+                self.objs[_obj_key(x)] = dict(x, seen=False, last_seen=t)
+                self.now.add(_obj_key(x))
         for k, x in list(self.objs.items()):
             if seen.get(k):
                 continue
@@ -108,9 +110,9 @@ def make_snapshot(me, t, frame, bounds, own, others, seen, memory, enemies, citi
     -> {'me', 't', 'frame', 'bounds', 'enemies', 'engine': every object (the unseen 'seen': False), 'insight': yours,
     those seen now and the remembered}."""
     def mark(x, seen_now):
-        return dict(x, seen=seen_now, last_seen=x.get('last_seen'), city=bool(x.get('city')) or _k(x) in cities)
+        return dict(x, seen=seen_now, last_seen=x.get('last_seen'), city=bool(x.get('city')) or _obj_key(x) in cities)
     mine = [mark(x, True) for x in own]
-    theirs = [mark(x, bool(seen.get(_k(x)))) for x in others]
+    theirs = [mark(x, bool(seen.get(_obj_key(x)))) for x in others]
     remembered = [mark(x, False) for x in memory.known(t)]
     return {'me': me, 't': t, 'frame': frame, 'bounds': bounds, 'enemies': set(enemies),
             'engine': mine + theirs, 'insight': mine + [x for x in theirs if x['seen']] + remembered}
@@ -124,6 +126,7 @@ def view(snap, sight):
 
 # -- forces ------------------------------------------------------------------------------------------------------------
 def centre(units):
+    """The mean (x, y) of the units."""
     return (sum(u['x'] for u in units) / len(units), sum(u['y'] for u in units) / len(units))
 
 
@@ -180,6 +183,7 @@ MOVED_TILES = 5
 
 
 def gametime(secs):
+    """Game seconds as m:ss."""
     secs = max(0, int(secs))
     return '%d:%02d' % (secs // 60, secs % 60)
 
@@ -189,23 +193,26 @@ def _dist(a, b):
 
 
 def _types(units):
-    by = {}
+    """'3 Hoplites, 1 Archers': the units counted by type, the most first."""
+    counts = {}
     for u in units:
-        by[u.get('type') or '?'] = by.get(u.get('type') or '?', 0) + 1
-    return ', '.join('%d %s' % (c, t) for t, c in sorted(by.items(), key=lambda kv: (-kv[1], kv[0])))
+        counts[u.get('type') or '?'] = counts.get(u.get('type') or '?', 0) + 1
+    return ', '.join('%d %s' % (c, t) for t, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
-def _fname(f):
+def _force_name(f):
+    """A force as the board names it: @NAME for a named group, else its name ('other units')."""
     return '@' + f['name'] if f.get('group') else f['name']
 
 
-def _tkey(f):
+def _topic_key(f):
     """A force's own digest key: its group name, or for an unnamed cluster its smallest unit id (every cluster is
     named 'other units', so two of them would take turns on one topic)."""
-    return _fname(f) if f.get('group') else '%s #%d' % (f['name'], min(u['id'] for u in f['units']))
+    return _force_name(f) if f.get('group') else '%s #%d' % (f['name'], min(u['id'] for u in f['units']))
 
 
 def order_text(o):
+    """A group's last order as text: its verb, ' to (x,y)' when it has a place, ' on <target>' when it has one."""
     where = ' to (%s,%s)' % (o['x'], o['y']) if o.get('x') is not None and o.get('y') is not None else ''
     return '%s%s%s' % (o['verb'], where, ' on %s' % o['target'] if o.get('target') else '')
 
@@ -221,6 +228,7 @@ def _mark(x):
 
 
 def _known(x, t):
+    """', hp 40/100' when hurt and ', last seen m:ss' when remembered; '' otherwise (t: unused)."""
     out = ''
     if x.get('hp') is not None and x.get('max_hp') and x['hp'] < x['max_hp']:
         out += ', hp %d/%d' % (x['hp'], x['max_hp'])
@@ -230,10 +238,11 @@ def _known(x, t):
 
 
 def _nearest(pos, fs):
+    """', N tiles from <force>' for the force nearest to pos; '' without forces."""
     if not fs:
         return ''
     f = min(fs, key=lambda f: _dist(pos, f['centre']))
-    return ', %d tiles from %s' % (round(_dist(pos, f['centre'])), _fname(f))
+    return ', %d tiles from %s' % (round(_dist(pos, f['centre'])), _force_name(f))
 
 
 def grid_box(bounds, around=None, radius=12):
@@ -345,7 +354,7 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
                                                        _nearest(p, forces), seen))
     for n, f in enumerate(named, 1):
         key.append('%s %s: %d (%s) around (%d,%d)%s%s' % (
-            n if n <= 9 else '+', _fname(f), len(f['units']), _types(f['units']), round(f['centre'][0]),
+            n if n <= 9 else '+', _force_name(f), len(f['units']), _types(f['units']), round(f['centre'][0]),
             round(f['centre'][1]), '' if around is None or inside(f['centre']) else ' (off the map shown)',
             ', last order ' + order_text(f['order']) if f.get('order') else ''))
     for f in forces:
@@ -357,7 +366,7 @@ def render(objs, me, enemies, forces, bounds, around=None, radius=12, explored=N
         key = key[:MAX_KEY - 1] + ['... %d more (board around=x,y shows a part)' % more]
     state = {'t': t, 'enemy': {(x['who'], x['id']): (x['kind'], x['type'], x.get('city'), (x.get('reach') or 0) > 0)
                                for x in objs if x['who'] in enemies and x['kind'] == 'building'},
-             'own': {}, 'forces': {_fname(f): f['centre'] for f in named}}
+             'own': {}, 'forces': {_force_name(f): f['centre'] for f in named}}
     for x in objs:
         if x['who'] == me and x['kind'] == 'unit':
             state['own'][x.get('type') or '?'] = state['own'].get(x.get('type') or '?', 0) + 1
@@ -403,6 +412,7 @@ def band(d):
 
 
 def _plural(n, word):
+    """'1 city', '2 cities', '3 towers'."""
     if n == 1:
         return '%d %s' % (n, word)
     return '%d %s' % (n, word[:-1] + 'ies' if word.endswith('y') and word[-2:-1] not in 'aeiou' else word + 's')
@@ -419,11 +429,15 @@ class Digest:
         self.since = {}             # your soldier id -> game time it was first seen in no group
 
     def _due(self, topic, key, t):
+        """A topic's line may go out: never sent, its key changed, or REPEAT_S passed since."""
         last = self.sent.get(topic)
         return last is None or last[0] != key or t - last[1] >= REPEAT_S
 
     def lines(self, objs, me, enemies, forces, t, first=False):
-        cands = []                  # (line, commit)
+        """The digest's BOARD: lines for one reply, at most MAX_DIGEST, by the four rules in order. A line that goes
+        out is committed (its key and time kept); one held back by the cap is not, so it can come next time.
+        first: the first digest of a match with Matrix Vision on, which sums up the known defences in one line."""
+        candidates = []             # (line, commit)
 
         def say(topic, key, line, extra=None):
             if self._due(topic, key, t):
@@ -431,7 +445,7 @@ class Digest:
                     self.sent[topic] = (key, t)
                     if extra:
                         extra()
-                cands.append((line, commit))
+                candidates.append((line, commit))
         defs = defences(objs, enemies)
         # 1. In reach: the defence each force is deepest in (or within REACH_MARGIN of)
         for f in forces:
@@ -444,13 +458,13 @@ class Digest:
                 gap, d = best
                 inside = gap <= 0
                 where = 'is inside the reach of' if inside else 'is %d tiles from the reach of' % max(1, round(gap))
-                say(('reach', _tkey(f)), (d['who'], d['id'], round(len(f['units']) / 5.0), inside,
+                say(('reach', _topic_key(f)), (d['who'], d['id'], round(len(f['units']) / 5.0), inside,
                                            band(_dist(f['centre'], (d['x'], d['y'])))),
                     'BOARD: %s (%d units around (%d,%d)) %s %s %d:%d (%d,%d), reach %d' % (
-                        _fname(f), len(f['units']), round(f['centre'][0]), round(f['centre'][1]), where, d['type'],
+                        _force_name(f), len(f['units']), round(f['centre'][0]), round(f['centre'][1]), where, d['type'],
                         d['who'], d['id'], d['x'], d['y'], int(d['reach'])))
         # 2. Closing in: an enemy group of soldiers within NEAR_TILES of a force or your city, nearer than before
-        targets = [(_fname(f), _tkey(f), f['centre']) for f in forces] + \
+        targets = [(_force_name(f), _topic_key(f), f['centre']) for f in forces] + \
             [('your %s %d' % (x['type'], x['id']),) * 2 + ((x['x'], x['y']),) for x in objs
              if x['who'] == me and x['kind'] == 'building' and x.get('city')]
         foes = clusters([x for x in objs if x['who'] in enemies and x['kind'] == 'unit' and x.get('military')], 6.0)
@@ -512,7 +526,7 @@ class Digest:
                         len(old), parts, ' '.join(str(u['id']) for u in old[:24]),
                         makeup_word([u.get('cat', -1) for u in old])))
         out = []
-        for line, commit in cands[:MAX_DIGEST]:
+        for line, commit in candidates[:MAX_DIGEST]:
             commit()
             out.append(line)
         return out

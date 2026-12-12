@@ -1,4 +1,4 @@
-r"""The bigger unit list's checks (plan Task 9), on a stand-in folder with the plugin (RON_DIR).
+r"""The bigger unit list's checks, on a stand-in folder with the plugin (RON_DIR).
 
     python -P -E devtools/unit-stress/checks_big.py [part ...]
 
@@ -20,9 +20,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import stress as s  # noqa: E402
+import stress  # noqa: E402
 
-RUNS = s.RUNS
+RUNS = stress.RUNS
 FAILS = []
 
 
@@ -37,13 +37,13 @@ def mirror():
 
 
 def layout():
-    return [s.read_va(s.OBJ_BASE_VA + 4 * k) for k in range(3)]
+    return [stress.read_va(stress.OBJ_BASE_VA + 4 * k) for k in range(3)]
 
 
 def debug_keys(force=0, size=0, broken=0):
-    s.set_plugin_ini('debug', 'big_unit_list_force', force)
-    s.set_plugin_ini('debug', 'big_unit_list_size', size)
-    s.set_plugin_ini('debug', 'big_unit_list_broken', broken)
+    stress.set_plugin_ini('debug', 'big_unit_list_force', force)
+    stress.set_plugin_ini('debug', 'big_unit_list_size', size)
+    stress.set_plugin_ini('debug', 'big_unit_list_broken', broken)
 
 
 def fill(player_who, n):
@@ -51,20 +51,20 @@ def fill(player_who, n):
     p = player_who - 1
     sx, sy = SPOTS[player_who]
     while True:
-        m = s.get_int('objects.unit_mark[%d]' % p)
+        m = stress.get_int('objects.unit_mark[%d]' % p)
         if m >= n:
             return m
-        s.ev('create_unit_in_group(%d, %d, %d, "Knight", %d)' % (player_who, sx, sy, min(150, n - m)))
-        if s.get_int('objects.unit_mark[%d]' % p) == m:
+        stress.console_eval('create_unit_in_group(%d, %d, %d, "Knight", %d)' % (player_who, sx, sy, min(150, n - m)))
+        if stress.get_int('objects.unit_mark[%d]' % p) == m:
             return m
 
 
 def roundtrip(wait=9):
     """One or more save-and-load round trips through autosaveload.svx (or a load only, read-only)."""
-    s.rondbg('set', 'game.auto_save_load', '60', '--allow-write')
+    stress.rondbg('set', 'game.auto_save_load', '60', '--allow-write')
     time.sleep(wait)
     try:
-        s.rondbg('set', 'game.auto_save_load', '0', '--allow-write')
+        stress.rondbg('set', 'game.auto_save_load', '0', '--allow-write')
     except RuntimeError:
         pass  # the game may have closed: a refused save ends it
     time.sleep(2)
@@ -73,13 +73,13 @@ def roundtrip(wait=9):
 def start(force=0, size=0, broken=0):
     global PID, RUN, SPOTS
     debug_keys(force, size, broken)
-    PID, RUN, centre, SPOTS = s.start_match(2)
+    PID, RUN, centre, SPOTS = stress.start_match(2)
     print('  run', RUN, flush=True)
 
 
 def stop():
     try:
-        s.rondbg('stop', timeout=120)
+        stress.rondbg('stop', timeout=120)
     except RuntimeError:
         pass
 
@@ -120,8 +120,8 @@ def load_into(stash, force, size, broken=0):
         roundtrip()
         try:
             after = layout()
-            census = s.census(PID, 1)[0]
-            steps = s.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
+            census = stress.census(PID, 1)[0]
+            steps = stress.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
         except Exception as e:
             after, census, steps = None, None, None
             print('  game gone:', str(e)[-160:], flush=True)
@@ -157,25 +157,25 @@ def part_shortlist():
     print('shortlist', flush=True)
     start(force=1)
     try:
-        arr = s.live_of(s.lines(s.rondbg('get', 'objects.lists[2]'))[0])
-        before = s.read(arr + 0x10)
-        s.call(INCREASE_SIZE, arr, 3000)
+        arr = stress.live_of(stress.lines(stress.rondbg('get', 'objects.lists[2]'))[0])
+        before = stress.read(arr + 0x10)
+        stress.call(INCREASE_SIZE, arr, 3000)
         make_stale(PID, arr, 3000)
-        size, length = s.read(arr + 0x8), s.read(arr + 0x4)
+        size, length = stress.read(arr + 0x8), stress.read(arr + 0x4)
         check('list 2 left as an earlier match leaves it: 3000 empty entries', before == 0 and size == 3000
               and length == 3000, (hex(before or 0), size, length))
         fill(1, 2100)
         roundtrip()
         try:
-            steps = s.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
+            steps = stress.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
             now = layout()
             ok, detail = steps > 50 and now == [0, 31000, 32000], (steps, now)
         except Exception as e:
             ok, detail = False, str(e)[-120:]
         check('the save loads back and the game runs on', ok, detail)
         try:
-            size, length, lst = s.read(arr + 0x8), s.read(arr + 0x4), s.read(arr + 0x10)
-            tail = [s.read(lst + 4 * i) for i in (3000, 16000, 31999)] if lst else None
+            size, length, lst = stress.read(arr + 0x8), stress.read(arr + 0x4), stress.read(arr + 0x10)
+            tail = [stress.read(lst + 4 * i) for i in (3000, 16000, 31999)] if lst else None
         except Exception as e:
             size, length, tail = None, None, str(e)[-120:]
         check('list 2 holds N + 1000 empty entries after the load',
@@ -191,20 +191,20 @@ def part_starttown():
     print('starttown', flush=True)
     debug_keys(force=1)
     sets = []
-    for k, v in s.setup_overrides(2, resources='Deathmatch').items():
+    for k, v in stress.setup_overrides(2, resources='Deathmatch').items():
         sets += ['--set', '%s=%s' % (k, v)]
     sets += ['--set', 'startingtowns=Small Town']
     try:
-        st = s.launch(sets)
+        st = stress.launch(sets)
         print('  run', st['run'], flush=True)
-        steps = s.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
+        steps = stress.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
         ok, detail = steps > 50 and layout() == [0, 31000, 32000], (steps, layout())
     except Exception as e:
         ok, detail = False, str(e)[-160:]
     try:
         check('a big match with a Small Town and Deathmatch resources starts and runs', ok, detail)
         if ok:
-            units = s.get_int('objects.unit_mark[0]')
+            units = stress.get_int('objects.unit_mark[0]')
             check('  with the start\'s extra citizens', units is not None and units > 8, units)
     finally:
         stop()
@@ -216,13 +216,13 @@ def part_layouts():
     start()
     try:
         check('a stock match keeps the stock layout', layout() == [0, 2000, 3000], layout())
-        check('num_objects 3000', s.get_int('game.num_objects') == 3000, s.get_int('game.num_objects'))
+        check('num_objects 3000', stress.get_int('game.num_objects') == 3000, stress.get_int('game.num_objects'))
     finally:
         stop()
     start(force=1)
     try:
         check('a forced match gets N = 31000', layout() == [0, 31000, 32000], layout())
-        check('num_objects 32000', s.get_int('game.num_objects') == 32000, s.get_int('game.num_objects'))
+        check('num_objects 32000', stress.get_int('game.num_objects') == 32000, stress.get_int('game.num_objects'))
         m = fill(1, 2100)
         check('units past 2000 at N = 31000', m >= 2100, m)
     finally:
@@ -234,13 +234,13 @@ def part_roundtrip():
     start(force=1)
     try:
         fill(1, 2100)
-        before = s.census(PID, 2)
+        before = stress.census(PID, 2)
         roundtrip()
-        after = s.census(PID, 2)
+        after = stress.census(PID, 2)
         check('a save and its load keep the layout', layout() == [0, 31000, 32000], layout())
         check('and the units', [(r['mark'], r['in_use']) for r in after] == [(r['mark'], r['in_use']) for r in before],
               [(r['mark'], r['in_use']) for r in after])
-        steps = s.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
+        steps = stress.rondbg('count', 'Game::do_frame', '--for', 5)['counts']['Game::do_frame']
         check('the game runs on', steps > 50, steps)
     finally:
         stop()
@@ -254,8 +254,8 @@ def part_cross():
     check('a stock save made', make_save(stock_save, 0, 0) == [0, 2000, 3000])
     check('a big save made', make_save(big_save, 1, 0) == [0, 31000, 32000])
     before, after, census, steps = load_into(stock_save, 1, 0)
-    check('a stock save loaded into a big match: stock layout', before == [0, 31000, 32000] and after == [0, 2000, 3000],
-          (before, after))
+    check('a stock save loaded into a big match: stock layout',
+          before == [0, 31000, 32000] and after == [0, 2000, 3000], (before, after))
     check('  and the game runs on', bool(steps and steps > 50), steps)
     before, after, census, steps = load_into(big_save, 0, 0)
     check('a big save loaded into a stock match: big layout', before == [0, 2000, 3000] and after == [0, 31000, 32000],
@@ -283,7 +283,7 @@ def part_broken():
         return
     before, after, census, steps = load_into(big, 0, 0, broken=1)
     log = (mirror() / 'plugins' / 'RON Revived' / 'ron_camera.log').read_text(encoding='utf-8', errors='replace')
-    ended = s.ended_how(RUN)
+    ended = stress.ended_how(RUN)
     check('a big save where the bigger list is off: refused', after is None and 'cannot switch to' in log,
           (after, ended))
 
@@ -301,14 +301,14 @@ def part_editor():
     try:
         check('a forced match: big', layout() == [0, 31000, 32000], layout())
         try:
-            r = s.call(EXPORT_DATA, 1, 0, 0, 0)
+            r = stress.call(EXPORT_DATA, 1, 0, 0, 0)
         except RuntimeError as e:
             r = 'error: ' + str(e)[-120:]
         check('a scenario save from it is refused (LIBERR_GENERAL)', str(r) == '1', r)
         log = (mirror() / 'plugins' / 'RON Revived' / 'ron_camera.log').read_text(encoding='utf-8', errors='replace')
         check('  and logged', 'save refused' in log)
         try:
-            check('  and the game runs on', s.rondbg('status')['game'] is not None)
+            check('  and the game runs on', stress.rondbg('status')['game'] is not None)
         except Exception as e:
             check('  and the game runs on', False, str(e)[-120:])
     finally:
@@ -319,7 +319,7 @@ def part_fullroom():
     print('fullroom (N = 2100)', flush=True)
     debug_keys(force=1, size=2100)
     try:
-        n = s.check_room(20)
+        n = stress.check_room(20)
     finally:
         debug_keys()
     check('the full-list checks at N = 2100', n == 0, '%d failure(s)' % n)
@@ -335,13 +335,13 @@ def sync_run(force):
     match on a fixed seed."""
     debug_keys(force=force)
     sets = []
-    for k, v in s.setup_overrides(2).items():
+    for k, v in stress.setup_overrides(2).items():
         sets += ['--set', '%s=%s' % (k, v)]
     sets += ['--set', 'SEED=12345']
-    run = s.launch(sets)['run']
+    run = stress.launch(sets)['run']
     try:
-        r = s.rondbg('--max', '400', 'trace', 'CheckSums::check_all', '--n', '300', '--for', '20', '--ret', '--no-args',
-                     timeout=200)
+        r = stress.rondbg('--max', '400', 'trace', 'CheckSums::check_all', '--n', '300', '--for', '20', '--ret',
+                          '--no-args', timeout=200)
     finally:
         stop()
     sums = {}
@@ -354,9 +354,9 @@ def sync_run(force):
 
 def part_sync():
     """Same seed: two stock matches and two big ones. The game's checksum agrees frame by frame within
-    each pair, so the bigger list is as deterministic as the game. Between a stock and a big match it was
-    the same too (run 2026-11-29-015..017): the checksum does not see object numbers, so machines that
-    disagree on the layout drift apart only once a command names an object; printed, not checked."""
+    each pair, so the bigger list is as deterministic as the game. A stock and a big match can agree too,
+    because the checksum does not see object numbers: machines that disagree on the layout drift apart only
+    once a command names an object. That comparison is printed, not checked."""
     print('sync', flush=True)
     (ra, a), (rb, b), (rc, c), (rd, d) = sync_run(0), sync_run(0), sync_run(1), sync_run(1)
 
@@ -375,8 +375,9 @@ def part_sync():
     debug_keys()
 
 
-PARTS = {'shortlist': part_shortlist, 'starttown': part_starttown, 'layouts': part_layouts, 'roundtrip': part_roundtrip, 'cross': part_cross, 'size': part_size,
-         'broken': part_broken, 'editor': part_editor, 'fullroom': part_fullroom, 'sync': part_sync}
+PARTS = {'shortlist': part_shortlist, 'starttown': part_starttown, 'layouts': part_layouts,
+         'roundtrip': part_roundtrip, 'cross': part_cross, 'size': part_size, 'broken': part_broken,
+         'editor': part_editor, 'fullroom': part_fullroom, 'sync': part_sync}
 
 
 def main():

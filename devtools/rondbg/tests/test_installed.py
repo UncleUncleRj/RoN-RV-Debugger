@@ -1,5 +1,5 @@
 """installed.txt (docs/debug-sessions.md, the incident folder): the game's mod-status.txt, the Workshop items on
-disk, the plugins with their load order, the text's sections, and agent.js's modlist reader run under node against
+disk, the plugins with their load order, the text's sections, and hooks/mod-list.js's reader run under node against
 a fake ModManager laid out by rise.pdb."""
 import json
 import shutil
@@ -12,6 +12,7 @@ from pathlib import Path
 ENGINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+from game import AGENT_SRC  # noqa: E402
 
 import installed  # noqa: E402
 
@@ -208,7 +209,7 @@ class AgentModList(unittest.TestCase):
         # the offsets the game's own code uses (ModManager::readModStatus, calcFilePath; Atlas mods.html#state)
         self.assertEqual((L['title'], L['priority'], L['enabled'], L['storage']), (0x114, 0x144, 0x150, 0x140))
         self.assertEqual(L['localPoint'], 7)                # StoragePoint::MYMODS
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index(BLOCK_BEGIN), src.index(BLOCK_END)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'modlist_harness.js'

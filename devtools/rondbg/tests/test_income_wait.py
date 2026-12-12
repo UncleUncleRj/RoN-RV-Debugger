@@ -12,9 +12,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402
-import play  # noqa: E402
+import leaderdata  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import FakeGame, ME, daemon  # noqa: E402
+from _order_fixtures import FakeGame, ME, daemon  # noqa: E402
+from game import AGENT_SRC  # noqa: E402
 
 WORD = 30 * 16              # the income word: +30 a period, in sixteenths
 
@@ -22,23 +23,23 @@ WORD = 30 * 16              # the income word: +30 a period, in sixteenths
 class IncomeTest(unittest.TestCase):
     def test_plain(self):
         # GATHER_RATE 150 frames = a 10 s period: +30 every 10 s = 180 a minute
-        self.assertEqual(play.income_per_minute(WORD, 150, 0, False, 2, 0), 180)
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, 0, False, 2, 0), 180)
 
     def test_handicap_turbo_and_knowledge_speed(self):
-        self.assertEqual(play.income_per_minute(WORD, 150, -35, False, 2, 0), 120)     # period 1000 // 65 = 15
-        self.assertEqual(play.income_per_minute(WORD, 150, 0, True, 2, 0), 300)        # period 10 * 2 // 3 = 6
-        self.assertEqual(play.income_per_minute(WORD, 150, 0, False, 5, 3), 138)       # knowledge: 10 * 4 // 3
-        self.assertEqual(play.income_per_minute(WORD, 150, 0, False, 7, 3), 90)        # knowledge: 10 * 2
-        self.assertEqual(play.income_per_minute(WORD, 150, 0, False, 5, 0), 180)       # speed only for knowledge
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, -35, False, 2, 0), 120)     # period 1000 // 65 = 15
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, 0, True, 2, 0), 300)        # period 10 * 2 // 3 = 6
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, 0, False, 5, 3), 138)       # knowledge: 10 * 4 // 3
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, 0, False, 7, 3), 90)        # knowledge: 10 * 2
+        self.assertEqual(leaderdata.income_per_minute(WORD, 150, 0, False, 5, 0), 180)       # speed only for knowledge
 
     def test_rounding_and_nothing(self):
-        self.assertEqual(play.income_per_minute(0, 150, 0, False, 2, 0), 0)
-        self.assertEqual(play.income_per_minute(24, 150, 0, False, 2, 0), 12)          # (24 + 8) >> 4 = 2 a period
-        self.assertIsNone(play.income_per_minute(WORD, 0, 0, False, 2, 0))             # no period: unknown
+        self.assertEqual(leaderdata.income_per_minute(0, 150, 0, False, 2, 0), 0)
+        self.assertEqual(leaderdata.income_per_minute(24, 150, 0, False, 2, 0), 12)          # (24 + 8) >> 4 = 2 a period
+        self.assertIsNone(leaderdata.income_per_minute(WORD, 0, 0, False, 2, 0))             # no period: unknown
 
     def test_treasury_line(self):
         p = {'treasury': {'food': 100, 'timber': 50}, 'per_min': {'food': 180, 'timber': 0}}
-        self.assertEqual(play.treasury_line(p), 'food 100 (+180/min)  timber 50')
+        self.assertEqual(leaderdata.treasury_line(p), 'food 100 (+180/min)  timber 50')
 
 
 class IncomeCacheTest(unittest.TestCase):
@@ -212,7 +213,7 @@ console.log(JSON.stringify({out: incomeQuery({leaders_va: 0x1000, leader_bytes: 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AgentIncomeTest(unittest.TestCase):
     def test_income_job(self):
-        src = (ENGINE / 'agent.js').read_text(encoding='utf-8')
+        src = AGENT_SRC
         begin, end = src.index('// ---- Orders'), src.index('// ---- end of Orders')
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'income_harness.js'

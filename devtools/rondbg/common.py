@@ -43,14 +43,15 @@ MARKER = TMP / 'restore.json'
 BACKUP_DIR = TMP / 'backup'
 
 
-# app mode: no project_root() or in_project(). Nothing walks up the folder tree to a RoN workspace.
+# app mode: only runs_root looks for a RoN workspace, and only for standalone rondbg with its default state.
+# The workspace's run folders, below the workspace's root:
 WORKSPACE_RUNS = ('decomp', 'ron-ee-6674863f', 'runs')
 
 
 def runs_root(here=HERE):
     """Run folders. App mode, or a state folder given in RVDBG_STATE: <state>\\runs. Standalone rondbg with its
-    default state (2026-12-09, as rondbg did before the engine): RVDBG_RUNS, else the runs folder of the RoN
-    workspace rondbg sits in (the first parent holding decomp\\ron-ee-6674863f), else <state>\\runs."""
+    default state: RVDBG_RUNS, else the runs folder of the RoN workspace rondbg sits in (the first parent holding
+    decomp\\ron-ee-6674863f), else <state>\\runs."""
     if not appmode.APP and not os.environ.get('RVDBG_STATE'):
         if os.environ.get('RVDBG_RUNS'):
             return Path(os.environ['RVDBG_RUNS'])
@@ -61,12 +62,13 @@ def runs_root(here=HERE):
 
 
 def user_shots_dir():
-    """Where the user's own screenshots (the window's Save screenshot) go: RVDBG_USER_SHOTS, else
+    """Where the person's own screenshots (the window's Save screenshot) go: RVDBG_USER_SHOTS, else
     <Pictures>\\RoN-RV-Debugger. The agent's screenshots stay in the run folder."""
     return appmode.user_shots()         # app mode
 
 
 def pdb_types_script():
+    """The PDB type reader pdbtypes.py loads: the copy in vendor/."""
     return HERE / 'vendor' / 'pdb_types.py'     # app mode: the engine's own copy (engine/UPSTREAM.md)
 
 
@@ -88,11 +90,11 @@ AGENT_SYMBOLS = {
     'system_init': '?init@System@@QAEHPADPAUHINSTANCE__@@@Z',            # loads graphics + sound; load capture DLL first
     'on_activate_app': '?OnActivateApp@SysMessageHandler@@UAEXHK@Z',     # calls soundsys->on_focus(active)
     'game_type': '?game_type@@3W4GameIndex@@A',  # GameIndex: the mode Main::run_game_loop runs (gamekind.py)
-    # the on_left_click functions an engine press may call (agent.js Deferred calls): they never read the point
+    # the on_left_click functions an engine press may call (hooks/deferred-calls.js): they never read the point
     'button_click': '?on_left_click@Button@@UAEXHH@Z',
     'checkbox_click': '?on_left_click@CheckBox@@UAEXHH@Z',
     'dropbutton_click': '?on_left_click@DropButton@@UAEXHH@Z',
-    # the quit guard (agent.js): the stock way out crashes here when Steam did not start (run 2026-12-10-004)
+    # the quit guard (hooks/quit-guard.js): the stock way out crashes here when Steam did not start
     'cancel_ticket': '?CancelSteamAuthTicket@SteamAuthentication@@QAEXXZ',
 }
 # Console reply lines live in ConsoleWin::text, a ConsLinkList (LinkListBase of LLNode<String>):
@@ -110,7 +112,7 @@ AUTOMATION_FLAG_VA = 0xE38B70
 MP_FLAG = (0x820, 0x04)          # game+0x820 & 4: multiplayer (Atlas, devtools page)
 
 # The renderer, d3dgl.dll, is relocatable: its addresses are offsets from its load address,
-# taken from its own map (VA - D3DGL_IMAGE). notes/headless-play.md "What the design rests on".
+# taken from its own map (VA - D3DGL_IMAGE).
 D3DGL_DLL = GAME / 'd3dgl.dll'
 D3DGL_MAP = GAME / 'sbl' / 'd3dgl.map'
 D3DGL_IMAGE = 0x10000000
@@ -168,4 +170,5 @@ def to_va(addr, base):
 
 
 def to_live(va, base):
+    """Stock VA -> live address in the exe loaded at base (exe addresses only)."""
     return va - IMAGE_BASE + base

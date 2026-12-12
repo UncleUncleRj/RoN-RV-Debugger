@@ -11,7 +11,7 @@ import _test_state  # noqa: F401,E402
 import buttons  # noqa: E402
 import orders  # noqa: E402
 from daemon import Daemon  # noqa: E402
-from test_orders import ME, FakeGame, daemon, obj, world  # noqa: E402
+from _order_fixtures import ME, FakeGame, daemon, obj, world  # noqa: E402
 
 
 def E(code, t=-1, disabled=0, **kw):
@@ -206,7 +206,7 @@ class OpUseTest(unittest.TestCase):
         self.assertEqual(self.orders_sent(g)[0]['args'], [0x40, 0])
 
     def test_endless_on_names_the_units_bought_before(self):
-        # the person's lesson (2026-12-10): bought units stay queued behind an endless queue and train after it stops
+        # the person's lesson: bought units stay queued behind an endless queue and train after it stops
         g = UseGame({2000: ([], False)})
         g.reply_queued = 4
         d = self.make(g)

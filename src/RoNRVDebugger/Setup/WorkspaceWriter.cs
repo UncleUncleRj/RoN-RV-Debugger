@@ -6,15 +6,7 @@ using System.Text.Json;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// What one write of the workspace did, by manifest path (C9): <see cref="Written"/> created or updated, <see cref="Kept"/>
-/// the person's files left as they are although the template's differ, <see cref="New"/> the .new files written beside
-/// kept owned files, <see cref="Unchanged"/> already the same as the template's.
-/// </summary>
-internal sealed record WorkspaceReport(IReadOnlyList<string> Written, IReadOnlyList<string> Kept, IReadOnlyList<string> New,
-    IReadOnlyList<string> Unchanged);
-
-/// <summary>
-/// Writes the agent's workspace from the template (contract C9) and tells whether a workspace is up to date. Owned files
+/// Writes the agent's workspace from the template and tells whether a workspace is up to date. Owned files
 /// are ours: overwritten while the person has not changed them, otherwise ours goes to &lt;path&gt;.new. Seeded files are
 /// theirs once written. Merged files (ronplay.md) are both: ours with the lines written there since we last wrote it
 /// (<see cref="NotesMerge"/>), told apart by the copy of ours kept in &lt;workspace&gt;\.rvdbg\base\.
@@ -39,10 +31,10 @@ internal static class WorkspaceWriter
     /// template (FileNotFoundException, InvalidDataException) leaves the workspace as it was. Each file is written atomically
     /// (a temporary file, then a move); written.json goes last.
     /// </summary>
-    public static WorkspaceReport Write(string templateDir, string workspaceDir, RenderValues v)
+    public static WorkspaceReport Write(string templateDir, string workspaceDir, RenderValues values)
     {
         Manifest manifest = Manifest.Read(templateDir);
-        Dictionary<string, byte[]> owned = manifest.Owned.ToDictionary(path => path, path => Render(templateDir, manifest, path, v));
+        Dictionary<string, byte[]> owned = manifest.Owned.ToDictionary(path => path, path => Render(templateDir, manifest, path, values));
         Dictionary<string, byte[]> seeded = manifest.Seeded.ToDictionary(path => path, path => Source(templateDir, path));
         Dictionary<string, byte[]> merged = manifest.Merged.ToDictionary(path => path, path => Source(templateDir, path));
         Dictionary<string, string> record = ReadRecord(workspaceDir)?.Files ?? new(StringComparer.Ordinal);
@@ -122,7 +114,7 @@ internal static class WorkspaceWriter
     /// file is missing, or an owned file would come out different now (a new template, engine or state path). ok otherwise;
     /// the person's own edits do not count.
     /// </summary>
-    public static string Inspect(string templateDir, string workspaceDir, RenderValues v)
+    public static string Inspect(string templateDir, string workspaceDir, RenderValues values)
     {
         Record? record = ReadRecord(workspaceDir);
         if (record is null) return "missing";
@@ -131,7 +123,7 @@ internal static class WorkspaceWriter
         foreach (string path in manifest.Owned)
         {
             if (!File.Exists(Target(workspaceDir, path)) || !record.Files.TryGetValue(path, out string? recorded) ||
-                recorded != Hash(Render(templateDir, manifest, path, v)))
+                recorded != Hash(Render(templateDir, manifest, path, values)))
                 return "outdated";
         }
         return manifest.Seeded.Concat(manifest.Merged).All(path => File.Exists(Target(workspaceDir, path))) ? "ok" : "outdated";
@@ -141,7 +133,7 @@ internal static class WorkspaceWriter
     public static string CmdEscape(string value) => value.Replace("%", "%%", StringComparison.Ordinal);
 
     /// <summary>An owned file: rendered from its template when the manifest names one, else the template folder's copy.</summary>
-    private static byte[] Render(string templateDir, Manifest manifest, string path, RenderValues v)
+    private static byte[] Render(string templateDir, Manifest manifest, string path, RenderValues values)
     {
         if (!manifest.Rendered.TryGetValue(path, out string? template)) return Source(templateDir, path);
         string text = Utf8.GetString(Source(templateDir, template));
@@ -151,7 +143,7 @@ internal static class WorkspaceWriter
             ".cmd" or ".bat" => CmdEscape,
             _ => null
         };
-        return Utf8.GetBytes(v.Fill(text, escape));
+        return Utf8.GetBytes(values.Fill(text, escape));
     }
 
     private static byte[] Source(string templateDir, string path)
@@ -199,12 +191,12 @@ internal static class WorkspaceWriter
         }
     }
 
-    /// <summary>written.json (C9): {"version", "files": {path: sha256}}.</summary>
+    /// <summary>written.json: {"version", "files": {path: sha256}}.</summary>
     private sealed record Record(
         [property: System.Text.Json.Serialization.JsonPropertyName("version")] string Version,
         [property: System.Text.Json.Serialization.JsonPropertyName("files")] Dictionary<string, string> Files);
 
-    /// <summary>agent\manifest.json (C9).</summary>
+    /// <summary>agent\manifest.json.</summary>
     private sealed record Manifest(string Version, IReadOnlyList<string> Owned, IReadOnlyList<string> Seeded,
         IReadOnlyList<string> Merged, IReadOnlyDictionary<string, string> Rendered)
     {
