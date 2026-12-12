@@ -1,7 +1,11 @@
 # RoN-RV-Debugger
 
-RoN-RV-Debugger is a Windows program for playing, testing and debugging Rise of Nations: Extended Edition
-with a Claude agent beside you. The game runs hidden inside the program's window: you see its picture and
+RoN-RV-Debugger (*Rise of Nations: Revived - Debugger*) is a Windows program for playing, testing and debugging Rise of Nations: Extended Edition and
+[Plugin Loader mods](https://github.com/UncleUncleRj/RoN-Plugin-Loader) using a Claude agent, created by the makers of [RoN: Revived](https://github.com/RoN-Revived-Team/Revived-Mod).
+
+### This app requires a subscription to Anthropic Claude and an installation of Claude Code.
+
+The game runs hidden inside the program's window: you see its picture and
 hear its sound there, and it never takes over your screen, mouse or keyboard. Under the picture, Claude
 Code runs in a panel, as a terminal does in VS Code. It can play the game, reproduce a problem you
 describe, find out what went wrong, and write a bug report.
