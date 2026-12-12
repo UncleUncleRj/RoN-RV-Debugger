@@ -1,4 +1,10 @@
-"""GroupOps: named groups of your units for one match (`group`, @NAME in ids) and the match key."""
+"""GroupOps: named groups of your units for one match (`group`, @NAME in ids) and the match key.
+
+A group is a name for a list of your unit ids, kept by the daemon (not the game's Ctrl+number groups); @NAME in any
+ids argument stands for its living units. `_match_key` tells one match from the next, including a new battle in the
+same game process, so groups, their last orders, the board (boardops) and the play check (playcheckops) never
+carry over.
+"""
 import threading
 
 
@@ -26,6 +32,7 @@ class GroupOps:
             return base + (self._match_epoch,)
 
     def _group_store(self, g):
+        """{group name: unit ids} for this match; a new match starts with none."""
         key = self._match_key(g)
         if getattr(self, '_groups_key', None) != key:
             self._groups_key, self._groups, self._group_orders = key, {}, {}
@@ -38,6 +45,7 @@ class GroupOps:
 
     @staticmethod
     def _group_name(name):
+        """A group name as stored: without a leading @, lower case; raises unless letters, digits, - and _."""
         key = str(name).strip().lstrip('@').lower()
         if not key or not key.replace('-', '').replace('_', '').isalnum():
             raise ValueError('group: a name is letters, digits, - and _ (not %r)' % str(name))
@@ -78,6 +86,7 @@ class GroupOps:
 
     @staticmethod
     def _order_text(o):
+        """A group's last order as text: 'move to (x,y) on target'."""
         where = ' to (%s,%s)' % (o['x'], o['y']) if o.get('x') is not None and o.get('y') is not None else ''
         return '%s%s%s' % (o['verb'], where, ' on %s' % o['target'] if o.get('target') else '')
 

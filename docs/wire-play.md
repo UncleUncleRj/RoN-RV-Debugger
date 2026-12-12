@@ -34,7 +34,7 @@ change the game only on this machine, and nothing limits what the agent may read
    Matrix Vision (on | off). What each combination does is in "The two switches" below.
 3. **With Matrix Vision off, the agent knows only what the player could see in the game**: its own
    side whole; other players only as the game shares them (the shared fields of the Players strip,
-   `play.shared_view`); other players' units and buildings only while the player's side sees them (fog of
+   `leaderdata.shared_view`); other players' units and buildings only while the player's side sees them (fog of
    war). **On, the engine gives the agent more:** the whole picture, through the same tools.
 4. **Where Matrix Vision starts depends on the kind of game:** on in single player, off in
    multiplayer.

@@ -6,7 +6,7 @@ not a game window: `modal` does not see it) with Accept and Decline, and writes 
 <game>\\plugins\\RON Revived\\ron_camera.log. The session's Recorder (youplay.py) tails that log once a second and
 hands each line to Book.feed. Pure: no game reads; the daemon posts what feed returns to the agent's inbox.
 
-The mod's answers, which `diplomacy help P` / `refuse P` send the same way (play.py):
+The mod's answers, which `diplomacy help P` / `refuse P` send the same way (diplomacyops.py):
 - attack and defence: a taunt said to the allies, which every machine reads (hk_ally_chat): 78 "On my way." accepts
   an attack, 80 "Gotcha covered." a defence, 2 "No." declines either;
 - resources: Accept is a tribute of the amount asked (LeaderOut::issue_tribute); Decline sends nothing.

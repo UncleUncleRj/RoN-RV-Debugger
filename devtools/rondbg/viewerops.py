@@ -1,7 +1,12 @@
 """ViewerOps: the request's context and record, the frame and audio readers, the action log and `view`.
 
-Everything an agent does through these goes into the run's actions.jsonl and the viewer's action feed
-(actions.ActionLog).
+Requests arrive on several threads, so each one's context lives in the thread-local `_tl` (who sent it, the mode
+Daemon.handle gave it, its flags), and the `source` property reads it. `_play_init` sets up that context, the action
+log and the viewer's streams for every op mixin; Daemon.__init__ calls it once.
+
+The frame and audio readers follow the current game and ask the capture DLL for what the open viewer streams and
+the session's Recorder need. Everything an agent does goes into the run's actions.jsonl and the viewer's action
+feed (actions.ActionLog, through `_record` and `after_op`).
 """
 import threading
 import time
@@ -27,6 +32,8 @@ class ViewerOps:
         self._tl.source = v
 
     def _play_init(self):
+        """The state the op mixins share: the request's thread-local, the action log, the frame and audio readers
+        and the viewer's stream counts. Daemon.__init__ calls it once."""
         self._tl = threading.local()       # requests arrive on several threads: the source is per request
         self.hub = Hub()
         self.actions = ActionLog(self.hub)
@@ -79,6 +86,7 @@ class ViewerOps:
         return r
 
     def capture_status(self):
+        """The capture DLL's header as the status reply shows it; None with no game."""
         r = self.frames(need=False)
         if not r:
             return None
@@ -89,6 +97,7 @@ class ViewerOps:
                 'copy_us': h['copy_us'], 'error': error_text(h['error'], h['error_hr'])}
 
     def audio_status(self):
+        """The audio hook's header as the status reply shows it; None with no game."""
         r = self.audio(need=False)
         if not r:
             return None
@@ -142,6 +151,7 @@ class ViewerOps:
 
     # -- action log -------------------------------------------------------------------------------
     def _record(self, op, args, result, t0, frame=None):
+        """One line in the action log for this request's source, with the time the op took since t0."""
         hand = getattr(self._tl, 'by_hand', None)       # Hybrid: the mouse or keys during a match (Daemon.handle)
         if hand is not None and op in HAND_OPS:
             args = dict(args or {}, by_hand=hand)

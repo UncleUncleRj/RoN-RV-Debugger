@@ -159,7 +159,7 @@ def mode_rule(op, args, play, sight):
         cells = _SCRIPT_ORDER                   # another seat's units, or explore: the script functions
     if op == 'diplomacy' and diplomacy_acts(args):
         cells = _ORDERS                         # war, propose, accept ...: player commands, as order
-    # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (play.py _press); a control with
+    # modal --press runs everywhere: on Wire and Hybrid the engine presses a button (modalops.py _press); a control with
     # no engine press is clicked, which op_modal itself refuses on Wire during a match
     i = MODE_CELLS.index((play, sight))
     if cells is None:

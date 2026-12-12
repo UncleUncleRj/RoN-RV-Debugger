@@ -1,5 +1,5 @@
-// ---- Diplomacy (Play-by-Wire; job 'diplo'; Python: diplomacy.py, play.py op_diplomacy and op_order signal /
-// rename; docs/research/wire-diplomacy.md)
+// ---- Diplomacy (Play-by-Wire; job 'diplo'; Python: diplomacy.py, diplomacyops.py op_diplomacy and
+// orderops.py op_order signal / rename; docs/research/wire-diplomacy.md)
 // Battle diplomacy and the leader commands as player commands, one job per deal: the calls go into the local package in
 // one pass, so they run in one turn and in order (a proposal's terms, then its accept). The calls:
 // - 'leader': CommandManager::issue_treaty 0x00942100 / declare / clear_all / accept / reject / tribute /

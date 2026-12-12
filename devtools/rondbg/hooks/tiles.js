@@ -1,4 +1,4 @@
-// == tile query (jobs 'tile' and 'sites'; Python: tiles.py, play.py op_tile and op_sites) ===================
+// == tile query (jobs 'tile' and 'sites'; Python: tiles.py, mapops.py op_tile and op_sites) =================
 // Read-only. Python passes every address (stock VAs). Calls, all on the main thread inside one job:
 //   Console::find_cam_vec 0x007C63A0 (thiscall; int x, int y, Point<float>&, Vector<float>&, int, int; ret 0x18)
 //     and TerrainOut::convert_mouse_to_terrain 0x00874840 (thiscall on [MiscAccess::terrain]; Point&, Vector&,
@@ -72,7 +72,7 @@ function tileQuery(a) {
   return out;
 }
 
-// The sites job (Python: PlayOps.op_sites): blocked_site for each tile of a list, as tileQuery asks it for one, with
+// The sites job (Python: MapOps.op_sites): blocked_site for each tile of a list, as tileQuery asks it for one, with
 // the finds' scratch saved once around the loop and written back. A tile off the map gets null, and no call.
 function sitesQuery(a) {
   const bt = a.first_only ? NULL : va(a.buildtypes_ref).readPointer().add(4 * a.build).readPointer();

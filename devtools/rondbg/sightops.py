@@ -1,4 +1,11 @@
-"""SightOps: the In sight limits each request is held to, and `eval` and `watch`, which check them first."""
+"""SightOps: the In sight limits each request is held to, and `eval` and `watch`, which check them first.
+
+Daemon.handle gives each request a mode in `_tl.mode`. `_filtered` (answers limited to what the player could see)
+and `_limited` (the raw tools held to the In sight limits of sightlimits.py) read it, `_limit_now` reads the
+switches again before a long op answers, and `_limit_me` / `_limit_target` raise the one-line refusals. The other
+op mixins call them too (inspectops, hookops, playerops, unitops, mapops, orderops, playcheckops). `eval` checks
+each script call against the Atlas's table of script functions before it runs; `watch` sets a hardware watchpoint.
+"""
 len_ = len      # op_watch has a parameter called len
 READONLY_PREFIXES = ('get_', 'is_', 'num_', 'find_', 'has_', 'can_', 'count', 'population', 'score',
                      'resource_position', 'timer_expired', 'involved_', 'object_near', 'building_near')
@@ -44,6 +51,7 @@ class SightOps:
                 e.get('frame'), name, ('  <- ' + ' <- '.join(stack)) if stack else ''))
         return {'id': wid, 'events': evs, 'lines': lines}
 
+    # -- eval -------------------------------------------------------------------------------------
     def op_eval(self, expr, allow_sim=False, timeout=10):
         """One script expression through the console's eval, checked first against the Atlas's table of
         the game's script functions (names and argument counts). Read-only calls (get_, is_, num_ ...)
@@ -88,6 +96,7 @@ class SightOps:
         lines = r['lines'] or ['(no output)']
         return {'value': lines[-1] if lines else None, 'frame': r['frame'], 'lines': lines}
 
+    # -- the In sight limits of this request ----------------------------------------------------------
     def _filtered(self):
         """True when this request's answer is limited to what the player could see (Play-by-Wire + In sight during
         a match; Daemon.handle sets the mode). A request with no mode set is filtered (fail closed)."""

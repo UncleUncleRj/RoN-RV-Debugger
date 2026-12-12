@@ -111,7 +111,8 @@ class ShotSource(Protocol):
 # -- adapters for the daemon ------------------------------------------------------------------------------------------
 class _ReaderShots:
     """ShotSource over framebuf.FrameReader: a reader, or a callable giving the current one (or None; e.g.
-    `lambda: play.frames(need=False)`), so a reader made later for the same game is picked up, its want renewed."""
+    `lambda: d.frames(need=False)` with d the Daemon), so a reader made later for the same game is picked up,
+    its want renewed."""
 
     def __init__(self, reader):
         self._get = reader if callable(reader) and not hasattr(reader, 'request_png') else (lambda: reader)
@@ -484,7 +485,7 @@ class Recorder:
             self._write('note', one_line(text))
 
     def after_players(self, rows, frame):
-        """A read of every player (the Players strip's, play.players rows) for the after-battle report."""
+        """A read of every player (the Players strip's, PlayerOps.players rows) for the after-battle report."""
         if self._live() and self.match:
             with self.lock:
                 self.after.players(rows, frame)

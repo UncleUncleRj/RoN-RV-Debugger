@@ -1,9 +1,15 @@
-"""InfoOps: reference answers: the Engine Atlas search (`atlas`) and `info` from the game's data files."""
+"""InfoOps: reference answers: the Engine Atlas search (`atlas`) and `info` from the game's data files.
+
+`info` describes a unit, building, Wonder or technology from the data files the game reads (gamedata.py,
+techlines.py), and while a match plays adds what only the running game knows: the damage table for a unit's
+counters, the player's age for a tech's name, and the player's price now (`_prices`, one 'costs' job).
+"""
 
 
 class InfoOps:
     # -- the Engine Atlas ---------------------------------------------------------------------------
     def atlas(self):
+        """The Engine Atlas index (atlas.AtlasIndex), loaded once."""
         if getattr(self, '_atlas', None) is None:
             from atlas import AtlasIndex
             self._atlas = AtlasIndex.load()

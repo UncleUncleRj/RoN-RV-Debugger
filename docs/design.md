@@ -633,7 +633,7 @@ The conversion:
     mode in `self._tl.mode` for the op. A single-player start that reaches a multiplayer match moves Matrix
     Vision to off once, with a `notice` to the agent. `filtered` and `limited` ops fail closed unless listed in `FILTER_BUILT` /
     `LIMITS_BUILT`.
-  - **Orders** (`orders.py`, `PlayOps.op_order`, the `order` job in `hooks/orders.js`): 15
+  - **Orders** (`orders.py`, `OrderOps.op_order`, the `order` job in `hooks/orders.js`): 15
     verbs, each a `CommandManager::issue_*` called on the game thread from the pump, with a zeroed
     0x9D4-byte Group of our own (the selection is never touched). `orders.plan` refuses in one line
     what a player could not order (not yours, not seen, not at war, a blocked site, too few resources,
@@ -662,7 +662,7 @@ The conversion:
     carries whether your player saw it at that moment; with Matrix Vision off only yours and what was seen
     pass. The hooks are attached only while `events` may be used (off on LMH with Matrix Vision off;
     `Daemon._events_sync`).
-  - **`can`** (`PlayOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
+  - **`can`** (`ButtonOps.op_can`, the `can` job): what one of your buildings can queue now, with cost and
     the reason when not; `units` now also lists your buildings with ids, tiles and queues.
   - **Starting** (`battle.py`): `agent_options` for New battle's `setup.agent`; `quick_match` rolls a
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on

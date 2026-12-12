@@ -1,4 +1,9 @@
-"""LookOps: the agent's pictures of the game: `frame`, `look` with its zoom, `screenshot` and `clean_shots`."""
+"""LookOps: the agent's pictures of the game: `frame`, `look` with its zoom, `screenshot` and `clean_shots`.
+
+A look takes only a picture the capture DLL encoded after it asked, and says so when the picture is old. `look` is
+one throwaway file for the agent to see; `screenshot` keeps a lossless PNG in the run folder (or, for the person,
+in their own folder); `clean_shots` deletes a run's saved ones.
+"""
 import base64
 import json
 import re
@@ -17,6 +22,7 @@ ZOOMS = {'minimap': (316, 190, 340, 190, True), 'commands': (0, 190, 320, 190, T
 
 class LookOps:
     def _need_capture(self, r):
+        """Raise when the capture DLL is not running in the game or has stopped with an error."""
         if not r.ready():
             raise RuntimeError('capture is not running in this game yet (it starts with the renderer; '
                                'is the capture DLL built? powershell -File engine/capture/build.ps1)')   # app mode
@@ -33,8 +39,8 @@ class LookOps:
         self._need_capture(r)
         before = self._draw_counts(g)
         # Only a picture encoded after this request counts: without a viewer stream the capture DLL encodes
-        # nothing, and the slot still holds the picture of the last look, however old (a look once returned
-        # frame 5894 at frame 6151, in 0 ms).
+        # nothing, and the slot still holds the picture of the last look, however old (it comes back at once,
+        # hundreds of frames behind the game).
         seq0 = r.get('seq')
         # a You game's ring keeps its own rate; an agent game's look sets its own for the moment, as without a ring
         own = self.streams == 0 and not (getattr(self, '_you_want', None) and getattr(self, 'player', 'agent') == 'you')
@@ -79,6 +85,7 @@ class LookOps:
                 'lines': lines}
 
     def _draw_counts(self, g):
+        """The game's frame and its drawn and flipped counts from status; {} when status cannot be read."""
         try:
             st = g.rpc.status()
             return {'frame': st.get('frame'), 'flips': st.get('flips'), 'drawn': st.get('drawn')}
@@ -187,7 +194,7 @@ class LookOps:
 
     def op_screenshot(self, name=None, user=False):
         """Save the next drawn frame as a lossless PNG in the run folder, with a JSON sidecar. user: a screenshot
-        the user took (the window's button): it goes to their own folder (common.user_shots_dir), named by
+        the person took (the window's button): it goes to their own folder (common.user_shots_dir), named by
         date, time, run and frame, with no sidecar (actions.jsonl records it)."""
         g = self._game()
         r = self.frames()

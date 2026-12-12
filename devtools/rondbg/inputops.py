@@ -1,4 +1,10 @@
-"""InputOps: virtual mouse and keyboard input, the waits after it, pause/resume/step and the input self-test."""
+"""InputOps: virtual mouse and keyboard input, the waits after it, pause/resume/step and the input self-test.
+
+Every input goes to the game as steps of the 'input' job (vinput.py describes them). After it the reply says what
+changed in the interface (InterfaceOps.ui_changes) and whether a modal window took it; online it waits two turns,
+because an order runs a turn after the turn it was given in. `key --command` presses a game command by its key in
+the live key map, and refuses a key that means something else in the current interface mode.
+"""
 import struct
 import time
 
@@ -12,6 +18,8 @@ SETTLE_PASSES = 4       # message-pump passes to let an input's effect land befo
 class InputOps:
     # -- virtual input ----------------------------------------------------------------------------
     def _input(self, op, args, steps):
+        """Send the input steps (the 'input' job) and answer what they changed. Refused where rules.input_allowed
+        refuses input and in a visible run, where the real mouse and keyboard are the input."""
         g = self._game()
         st = g.rpc.status()
         online = getattr(self, 'online', False)
@@ -88,7 +96,7 @@ class InputOps:
     @staticmethod
     def _settle(g, passes=SETTLE_PASSES, limit_s=0.5):
         """Let the game's message pump run a few more passes: a click's selection is applied after the
-        input job returns, so reading it at once missed a deselect."""
+        input job returns, so a read at once misses a deselect."""
         try:
             p0 = g.rpc.status()['pumpCalls']
             end = time.time() + limit_s
@@ -122,8 +130,8 @@ class InputOps:
         return best
 
     def op_click(self, x, y, button='left', double=False, shift=False, ctrl=False):
-        # on a window, say which control the click lands on: the Ready box of a game setup stayed disabled
-        # (until Apply Changes) through a dozen clicks that each reported only "no change"
+        # on a window, say which control the click lands on: the Ready box of a game setup stays disabled until
+        # Apply Changes, and without this every click on it reports only "no change"
         hit = None
         try:
             g = self._game()
@@ -163,7 +171,7 @@ class InputOps:
             mode = self._ui(g).get('mode')
             if row['mode'] not in (0, mode) and mode is not None and not force:
                 # KeyMap::lookup tries the current mode's rows, then normal play's: in normal play a build-menu
-                # key means another command (the woodcutter's camp key opened the Wonders page)
+                # key means another command (the woodcutter's camp key opens the Wonders page)
                 self._tl.quiet = True
                 raise RuntimeError('not pressed: %s works only in the %s, and the interface is in %s, where '
                                    'that key means something else. %s' % (
@@ -182,7 +190,7 @@ class InputOps:
         if not key:
             raise ValueError('key needs a key name (a, F5, enter, esc, 0x41...) or --command')
         if not force and vinput.vk(key) != 0x1B:
-            # during a match a window that holds the input takes the key: Enter on the end of a battle pressed
+            # during a match a window that holds the input takes the key: Enter on the end of a battle presses
             # its default button, Quit. Esc is for closing windows and goes through.
             g = self._game()
             st = g.rpc.status()

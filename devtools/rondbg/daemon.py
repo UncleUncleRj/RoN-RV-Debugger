@@ -11,7 +11,9 @@ program left (the restore marker of a game that has ended).
 Daemon is the core: its state, the dispatch of requests (handle) and what every reply to the agent carries. Its
 ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
-share is in daemonutil), then play.py's PlayOps, campaign.py's CampaignOps, boardops and playcheckops.
+share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
+typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
+and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops.
 """
 import hmac
 import json

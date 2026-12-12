@@ -1,6 +1,6 @@
 // -- probes -------------------------------------------------------------------------------------
 // The debugger's probes, three small jobs in this order: hardware watchpoints (rpc watch / unwatch; Python:
-// play.py op_watch), the crash catch (crashCatch, from rpc early and install; Python: game.py crash_reply,
+// sightops.py op_watch), the crash catch (crashCatch, from rpc early and install; Python: game.py crash_reply,
 // incidentops.py _on_crash_filter), and the helpers of rpc hook / unhook (Python: hookops.py op_trace, op_count,
 // op_unhook).
 

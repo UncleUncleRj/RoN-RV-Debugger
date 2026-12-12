@@ -26,7 +26,7 @@ LeaderData::afford_dow, Game::war_allowed) run in the job just before the comman
   when we have agreed already; issue_reject)
 - withdraw P: issue_clear_all (every term on the table with P gone, both agreements undone, escrow refunded)
 
-The leader commands as order verbs (play.py op_order): signal X Y (LeaderOut::issue_ping: its flood check, then
+The leader commands as order verbs (orderops.py op_order): signal X Y (LeaderOut::issue_ping: its flood check, then
 CommandManager::issue_ping) and rename (CommandManager::issue_rename_city on one of your buildings: its city takes
 the name; never the rename pop-up).
 
@@ -97,7 +97,7 @@ STRING_SYMBOLS = ('string_wctor', 'string_default', 'string_dup')   # gametext.S
 
 VERBS = ('show', 'war', 'cancel-alliance', 'propose', 'accept', 'reject', 'withdraw', 'help', 'refuse')
 ACTIONS = VERBS[1:-2]
-ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, play.py _ally_answer)
+ALLY_VERBS = VERBS[-2:]     # RON Revived's ally requests: answered as its panel does (allyask.py, diplomacyops.py _ally_answer)
 ORDER_VERBS = ('signal', 'rename')  # the leader commands that act on the map or a building: order verbs
 
 REFUSED = {

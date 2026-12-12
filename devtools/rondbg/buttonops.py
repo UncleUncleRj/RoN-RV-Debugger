@@ -1,4 +1,9 @@
-"""ButtonOps: the buttons your objects offer, as the panel would show them: `options` and `can`."""
+"""ButtonOps: the buttons your objects offer, as the panel would show them: `options` and `can`.
+
+The 'options' job (hooks/buttons.js) has the game build the command panel for your objects as if you had selected
+them, then puts your own selection and panel back. `options` lists every button with its cost and whether it can be
+pressed (by the name `order use` takes); `can` lists what a building can queue now.
+"""
 import buttons
 
 
@@ -37,6 +42,8 @@ class ButtonOps:
         return [{'ids': unts[:orders.GROUP_MAX], 'buildings': False}]
 
     def _options_job(self, g, me, groups, mode=0, mode_data=0):
+        """The 'options' job for these groups: each group's buttons with their checks. mode, mode_data: the panel
+        page as Options::mode and its data (buttons.page_mode)."""
         import orders
         args = {'who': me - 1, 'groups': groups, 'mode': mode, 'mode_data': mode_data,
                 'console_ref': buttons.CONSOLE_REF, 'sel_ref': buttons.SELECT_LIST_REF, 'sel_bytes': buttons.SELECT_BYTES,
@@ -70,6 +77,7 @@ class ButtonOps:
         return None if n.startswith('0x') else n
 
     def _named_buttons(self, g, entries):
+        """The job's button entries with the names `order use` takes (buttons.name_entries)."""
         return buttons.name_entries(entries, self.option_names(), lambda t: self._button_name(g, t))
 
     def op_options(self, ids, page=None):

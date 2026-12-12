@@ -1,4 +1,9 @@
-"""InterfaceOps: the game's interface in text: the command panel, the live key map and the interface state."""
+"""InterfaceOps: the game's interface in text: the command panel, the live key map and the interface state.
+
+`panel` reads the command buttons from the game's own list, with their click points on the fixed grid; `keys` and
+`hotkey_for` read the live key map from game memory; `_ui` is the interface state an input can
+change (mode, local selection, placement, camera), and `ui_changes` turns two of them into sentences.
+"""
 import struct
 
 import vinput
@@ -37,6 +42,7 @@ def key_text(key, mouse=0):
 class InterfaceOps:
     # -- the command panel without a picture -----------------------------------------------------------
     def option_names(self):
+        """{option code: OPTION_ name} from the type database's OptionIndex enum, read once; {} when unreadable."""
         cache = getattr(self, '_option_names', None)
         if cache is None:
             try:
@@ -90,6 +96,7 @@ class InterfaceOps:
         return {'ui': ui, 'buttons': buttons, 'lines': lines}
 
     def _picture_height(self, g):
+        """The game picture's height in pixels: the capture's, else the window size, else 1080."""
         try:
             h = self.capture_status()['height']
             if h:
@@ -98,21 +105,23 @@ class InterfaceOps:
             pass
         return getattr(g, 'size_wh', (1920, 1080))[1]
 
-    def _row(self, g, command):
+    def _keymap_row(self, g, command):
+        """The key-map row of a command name (OPTION_ may be left out); raises with the nearest names when none."""
         table = self._keymap(g)
         name = command.upper()
         if not name.startswith('OPTION_'):
             name = 'OPTION_' + name
         row = table.get(name) or table.get(command.upper())
         if row is None:
-            near = self._near_rows(table, command)
+            near = self._near_keymap_rows(table, command)
             self._tl.quiet = True               # a name lookup, not input: not shown as a failed action
             raise ValueError('no key-map row %s%s; "keys WORD" lists the rows without pressing anything' % (
                 name, ' (did you mean %s?)' % ', '.join(near) if near else ''))
         return row
 
     @staticmethod
-    def _near_rows(table, word):
+    def _near_keymap_rows(table, word):
+        """Up to 6 row names that contain the word (in the name or the shown name), else the closest spellings."""
         import difflib
         w = word.upper().removeprefix('OPTION_')
         hits = [n for n, r in table.items() if w in n or w in r['display'].upper()]
@@ -121,7 +130,7 @@ class InterfaceOps:
     def hotkey_for(self, command):
         """(key name, modifiers, row) of a game command from the live key map (Atlas hotkeys.html#tables)."""
         g = self._game()
-        row = self._row(g, command)
+        row = self._keymap_row(g, command)
         vkc = row['key'] & 0xFFFF
         if not vkc:
             self._tl.quiet = True
@@ -169,7 +178,7 @@ class InterfaceOps:
                 r['name'] = nm.upper()
                 table[r['name']] = r
         # cache only a filled map: read before the game builds it, every key is 0, and a cached empty map
-        # made every row "has no key" for the rest of the run (seen after viewer restarts)
+        # would make every row "has no key" for the rest of the run (it shows after viewer restarts)
         if any(r['key'] or r['mouse'] for r in table.values()):
             self._keymap_cache = (g.pid, table)
         return table
@@ -197,6 +206,7 @@ class InterfaceOps:
         return {'rows': [dict(r) for r in rows[:int(max)]], 'lines': lines}
 
     def _needs_text(self, g, needs):
+        """A key-map row's selection condition as '  [needs ...]' ('' when it needs nothing)."""
         if needs in CONDITIONS:
             return ('  [needs %s]' % CONDITIONS[needs]) if CONDITIONS[needs] else ''
         if needs >= 0:

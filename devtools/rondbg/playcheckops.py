@@ -20,7 +20,7 @@ class PlayCheckOps:
     _PLAYCHECK_LOCK = threading.Lock()
 
     def _play_check_tracker(self, key):
-        """The Tracker for one match (PlayOps._match_key): a new match starts again at 1:00."""
+        """The Tracker for one match (GroupOps._match_key): a new match starts again at 1:00."""
         st = getattr(self, '_playcheck', None)
         if st is None or st[0] != key:
             st = self._playcheck = (key, playcheck.Tracker())

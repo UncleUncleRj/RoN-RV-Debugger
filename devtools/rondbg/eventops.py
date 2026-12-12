@@ -201,7 +201,7 @@ class EventOps:
 
 
 class _TypeNames:
-    """events.format's world: type names by type index, read once per game (PlayOps.type_name)."""
+    """events.format's world: type names by type index, read once per game (TypeOps.type_name)."""
     def __init__(self, d, g):
         self.d, self.g = d, g
 
@@ -209,5 +209,5 @@ class _TypeNames:
         return self.d.type_name(self.g, i)
 
     def tech_label(self, i, player):
-        """A tech as player (from 1) sees it now (PlayOps.tech_label: the game's name for it in that player's age)."""
+        """A tech as player (from 1) sees it now (TypeOps.tech_label: the game's name for it in that player's age)."""
         return self.d.tech_label(self.g, i, player - 1)

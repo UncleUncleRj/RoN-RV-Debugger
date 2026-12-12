@@ -240,7 +240,7 @@ class VanillaTest(unittest.TestCase):
         self.assertEqual(vanilla.chatter('ERROR: Line 3'), (False, None))
 
 class PricesTest(unittest.TestCase):
-    """play.py _prices: one costs job for the types asked, for your leader, only while a match plays."""
+    """InfoOps._prices: one costs job for the types asked, for your leader, only while a match plays."""
     def test_one_job_and_its_answer(self):
         import types
         from infoops import InfoOps

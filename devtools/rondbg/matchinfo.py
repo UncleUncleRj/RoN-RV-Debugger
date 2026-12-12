@@ -5,7 +5,7 @@ from Daemon.match_text.
 - Every setup option: GameInfo::data, one byte per option in autostart.ini's key order (Atlas devtools.html
   #autostart), each byte an index into the list the game writes into autostart.ini's [OPTIONS] in its own language
   (gamekind.option_lists). Players is counted from 0; the ending age is stored plus one.
-- Each player: the Players strip's rows (play.players; shared_view in multiplayer, so nothing hidden is read) with
+- Each player: the Players strip's rows (PlayerOps.players; shared_view in multiplayer, so nothing hidden is read) with
   the setup's team (GameInfo::player[].team, rise.pdb Player::team: 0-3 teams 1-4, 8 none). The colour is the
   leader index (Player::who, the colour slot that also numbers the players). Who controls a seat: the local seat
   (the row marked 'you', console.play's Player::who) is the agent in an agent game and the person in a You game;

@@ -85,7 +85,7 @@ class TechlinesTest(unittest.TestCase):
             self.assertEqual(techlines.cached(game, ['mymod']).shown('Written Word', 6), 'Probability')
 
     def test_play_ops(self):
-        # PlayOps: the refusal's tail from the leader's line counter, and research by a name shown in some age
+        # TypeOps: the refusal's tail from the leader's line counter, and research by a name shown in some age
         from types import SimpleNamespace
         from typeops import TypeOps
         names = {0x230: 'Written Word', 0x231: 'Mathematics', 0x240: 'The Art of War', 0x241: 'Mercenaries'}

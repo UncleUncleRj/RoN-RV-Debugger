@@ -1,4 +1,4 @@
-"""Battle diplomacy and the leader commands by Wire (diplomacy.py, PlayOps.op_diplomacy and order signal / rename, the
+"""Battle diplomacy and the leader commands by Wire (diplomacy.py, DiplomacyOps.op_diplomacy and order signal / rename, the
 agent's 'diplo' job, the diplo and stance events; docs/research/wire-diplomacy.md). Each verb is the game's own player
 command, refused in one line before anything is sent when the player could not do it; the read shows what the
 player's Diplomacy panel shows, and with Matrix Vision off nothing about a pair the player is not in."""
@@ -584,7 +584,7 @@ class OpTest(unittest.TestCase):
         self.assertEqual(g.jobs, [])
         self.assertIn('player 2 (Bo): war', '\n'.join(out['lines']))
 
-    # -- RON Revived's ally requests: help / refuse (allyask.py, PlayOps._ally_answer) ------------------------------
+    # -- RON Revived's ally requests: help / refuse (allyask.py, DiplomacyOps._ally_answer) -------------------------
     ATTACK = 'ally request: player 0 asks player 2 to join an attack (army of 7 at cell 6,72)'
     FOOD = 'ally request: player 0 asks player 2 for 150 of resource 0 (wants type 0x220, has 257 of 404)'
     DEFEND = 'ally request: player 1 asks player 2 to defend a city (14 enemy units near)'

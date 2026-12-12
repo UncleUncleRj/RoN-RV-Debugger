@@ -13,7 +13,7 @@ the game thread in one agent job ('sees') per read, one round trip:
 
 Shared vision comes with them: every test ANDs the fog bits with the player's ally_mask (leader +0x6929), so an
 ally's units pass when the game shares the ally's sight and not otherwise. Other players' records give only what
-the game shows every player (play.shared_view: name, nation, age, score, defeated), allies too.
+the game shows every player (leaderdata.shared_view: name, nation, age, score, defeated), allies too.
 
 Fail closed: an object or tile the job could not answer, or a failed job, counts as not seen. Players here are
 numbered from 1 as state and units count them; the job takes leader indexes from 0.
@@ -126,7 +126,7 @@ def explored(g, me, x, y):
 
 def filter_players(rows, me):
     """players() rows as your player may know them: your own row whole, every other player's (allies too) only the
-    fields the game shows everyone (play.shared_view)."""
+    fields the game shows everyone (leaderdata.shared_view)."""
     from leaderdata import shared_view
     me = int(me)
     return [dict(r) if r.get('player') == me else shared_view([dict(r, you=False)])[0] for r in rows]

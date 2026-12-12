@@ -1,4 +1,9 @@
-"""MapOps: the map in text: one `tile`, where a building can stand (`sites`), and your `cities`."""
+"""MapOps: the map in text: one `tile`, where a building can stand (`sites`), and your `cities`.
+
+The map is read from the game's own grids (tiles.py) and the 'tile' and 'sites' jobs (hooks/tiles.js), which ask
+the placement ghost's own check (BuildTypeData::blocked_site). On In sight a tile the player has not explored
+tells nothing, and other players' objects show only while in sight.
+"""
 import sight
 from typeops import TYPE_NAME, TYPE_SHOWN
 

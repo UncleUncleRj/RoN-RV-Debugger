@@ -107,7 +107,7 @@ Matrix Vision on needs no memory: the game is the memory.
 ### 1b. Named groups: the agent's containers
 
 The agent keeps its forces as a person keeps control groups: one group per task, new units added to it as they
-come out, a whole group sent to reinforce another. The engine already has the containers (`group`, play.py):
+come out, a whole group sent to reinforce another. The engine already has the containers (`group`, groupops.py):
 `group NAME --ids ...` saves or replaces a group, `group NAME --drop` removes it, `group` alone lists them, and
 `@NAME` stands for a group's units wherever ids are taken (`order`, `army`, `options`, `camera`). They are kept
 per match, by the engine only (not the game's Ctrl+number groups), and `group` runs in every Play mode.
@@ -237,5 +237,5 @@ refusal, anti-goal above).
   per scan is affordable; else the type's `+0x1FC` plus 2 tiles, said so in the key (`reach 10+`).
 - Cluster distance, scan period (3 s suggested), the characters, the key's order, CLI flag names, and whether the
   game's danger grid is shown.
-- Module layout (a `board.py` beside `units.py`/`sight.py`, ops in `play.py`, the digest hook in `daemon.handle`
+- Module layout (a `board.py` beside `units.py`/`sight.py`, ops in `boardops.py`, the digest hook in `daemon.handle`
   where `GAME NOTICE` lines are added).

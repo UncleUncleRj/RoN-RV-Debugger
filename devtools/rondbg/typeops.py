@@ -1,10 +1,16 @@
-"""TypeOps: type and tech names both ways: shown names, type indexes, categories, a tech as a player sees it."""
+"""TypeOps: type and tech names both ways: shown names, type indexes, categories, a tech as a player sees it.
+
+A type's name comes from the game's type tables by its global type index (cached per game process); the other way,
+a name the agent gives (shown or internal, whole or in part, or a number) becomes a type index for an order. A
+tech's shown name changes with the age (alternatenames.xml), so tech names go through techlines.py and the
+leader's age and Library lines.
+"""
 import re
 import struct
 
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
 
-# Engine Atlas facts for reading the interface (hud.html#commands, hotkeys.html#tables, nations.html#names-icons)
+# Engine Atlas facts for type names (nations.html#names-icons):
 # one PtrArray per family, each indexed by the global type index (length +0x4, pointer list +0x10):
 # unittypes, buildtypes, techtypes, goodtypes, spelltypes, itemtypes, govtypes, bonustypes
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)

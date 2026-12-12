@@ -26,7 +26,7 @@ class BoardOps:
 
     # -- state ---------------------------------------------------------------------------------------------------------
     def _board_state(self, key):
-        """The board's state for one match (PlayOps._match_key): a new match starts with a fresh memory and digest."""
+        """The board's state for one match (GroupOps._match_key): a new match starts with a fresh memory and digest."""
         st = getattr(self, '_board', None)
         if st is None or st['key'] != key:
             st = self._board = {'key': key, 'memory': board.Memory(), 'digest': board.Digest(), 'snap': None,

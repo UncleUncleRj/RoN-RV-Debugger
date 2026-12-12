@@ -332,7 +332,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
 
 ### Tile query
 
-`tile` (MCP `tile`; `PlayOps.op_tile`, `tiles.py`, the `tile` job in `hooks/tiles.js`) answers for one tile:
+`tile` (MCP `tile`; `MapOps.op_tile` in `mapops.py`, `tiles.py`, the `tile` job in `hooks/tiles.js`) answers for one tile:
 
 - **Where**: `X Y` in tiles (as `units`, `army` and `camera` count them); `--px/--py` in game client pixels,
   turned into a world point by the game's own picking (`Console::find_cam_vec` 0x007C63A0, then
@@ -403,8 +403,8 @@ end-tasks the game: `rpclink.py`).
 
 `rondbg.py` (CLI) and `mcp_server.py` send JSON lines to `daemon.py` on 127.0.0.1. The daemon owns the
 Frida session (`game.py`), resolves names (`symbols.py`, `pdbtypes.py`), formats values (`paths.py`), keeps
-the rules (`rules.py`, `settings.py`), and runs the play operations (`play.py`: frames, input, viewer, Atlas,
-state, watch; `vinput.py` encodes input; `actions.py` logs actions and feeds the viewer; `atlas.py` indexes
+the rules (`rules.py`, `settings.py`), and runs the play operations (the `*ops.py` mixins of `Daemon`: frames,
+input, viewer, Atlas, state, watch; `vinput.py` encodes input; `actions.py` logs actions and feeds the viewer; `atlas.py` indexes
 the Engine Atlas). The Frida script (the parts in `hooks/`, joined by `game.py`) runs in the game and knows addresses only; `d3dgl.dll` addresses come from
 its own map (`sbl\d3dgl.map`) as offsets from its load address.
 

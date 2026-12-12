@@ -1,17 +1,22 @@
-"""CameraOps: where the view looks: `camera`, and the follow thread that keeps units in view after a move order."""
+"""CameraOps: where the view looks: `camera`, and the follow thread that keeps units in view after a move order.
+
+The camera moves only the view, through the script functions move_camera / jump_camera / center_camera_on, for the
+person watching the viewer. In single player an order that sends military units somewhere starts the follow: a
+thread that moves the camera to their centre every FOLLOW_S seconds until they are gone or the follow is stopped.
+"""
 import time
 
 FOLLOW_S = 5.0          # the camera follow: how often it moves to the units it follows
 FOLLOW_MIN_TILES = 3    # ... when their centre has moved at least this far
-# orders that send units somewhere start the follow on their military units (as rondbg's script army orders did;
-# without it the camera stood still for a whole battle, run 2026-12-09-011); never on the scout line (the person does
-# not want a scout followed around the map), whose names are Data\unitrules.xml's <NAME>s
+# orders that send units somewhere start the follow on their military units, as script army orders do: without it
+# the camera stands still through a whole battle. Never on the scout line (the person does not want a scout
+# followed around the map), whose names are Data\unitrules.xml's <NAME>s
 FOLLOW_VERBS = ('move', 'attack', 'patrol', 'advance')
 SCOUT_TYPES = ('Scout', 'Explorer', 'Commando', 'Special Forces')
 
 
 class CameraOps:
-    # -- the camera: where the user watching the viewer looks -------------------------------------------
+    # -- the camera: where the person watching the viewer looks -----------------------------------------
     def _follow_order(self, g, st, me, verb, ids):
         """After an order that sends units somewhere (FOLLOW_VERBS): the camera follows the military units among
         them (not the scout line), for the person watching. Not online (camera is refused there), not after
@@ -36,7 +41,7 @@ class CameraOps:
 
     def op_camera(self, x=None, y=None, unit=None, who=None, follow=None, jump=False):
         """Move the view (not the game): to tile (x, y), onto unit id `unit`, or follow units every few
-        seconds (follow: "army" = your military units, "off", or unit ids). For the user watching the viewer;
+        seconds (follow: "army" = your military units, "off", or unit ids). For the person watching the viewer;
         the agent needs no picture for it. Through the script functions move_camera / jump_camera /
         center_camera_on, which change only the view. Orders that send military units somewhere (order move /
         attack / patrol / advance, army move / attack-to / patrol, army --who) start or restart the follow in single
@@ -75,6 +80,7 @@ class CameraOps:
         return {'lines': lines}
 
     def _set_follow(self, who, ids):
+        """Follow these units of player who (from 1) from now on; starts the follow thread when none runs."""
         import threading
         self._follow = {'who': who, 'ids': list(ids), 'last': None}
         t = getattr(self, '_follow_thread', None)
@@ -83,6 +89,8 @@ class CameraOps:
             self._follow_thread.start()
 
     def _follow_loop(self):
+        """The follow thread: every FOLLOW_S seconds during a match, move the camera to the followed units' centre
+        when it has moved FOLLOW_MIN_TILES or more; stop following when none of them is left."""
         while not getattr(self, 'exiting', False):
             time.sleep(FOLLOW_S)
             f = getattr(self, '_follow', None)

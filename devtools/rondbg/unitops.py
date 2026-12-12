@@ -1,12 +1,18 @@
-"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work) and `seen`."""
+"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work) and `seen`.
+
+The objects come from the game's object table (units.py). Another player's objects are checked with the game's own
+sight test (sight.py, one job): on In sight only those your player sees now are shown; on Engine all of them, the
+rest under lines marked [engine].
+"""
 import sight
 from leaderdata import MIL_FIRST
 from typeops import TYPE_NAME, TYPE_SHOWN
 
 
 class UnitOps:
-    # -- units in text, orders without the mouse (units.py) ------------------------------------------
+    # -- units and buildings in text (units.py) ------------------------------------------------------
     def _units_of(self, g, who):
+        """Player who's (from 1) live units (units.player_units), with type names cached per game process."""
         import units
         from paths import string_text
         ctx = g.ctx()
@@ -119,6 +125,7 @@ class UnitOps:
                 b['working'] = tuple(w)
 
     def _idle_flags(self, g, me, ids):
+        """{id: idle} for your (me, from 1) units: units.idle_flags."""
         import units
         return units.idle_flags(g, me - 1, ids)
 

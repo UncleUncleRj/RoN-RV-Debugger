@@ -1,4 +1,10 @@
-"""DiplomacyOps: battle diplomacy without the mouse, RON Revived's ally requests, and the leader commands."""
+"""DiplomacyOps: battle diplomacy without the mouse, RON Revived's ally requests, and the leader commands.
+
+`diplomacy` reads the Diplomacy panel's state from memory (diplomacy.py) and sends each deal as the game's own
+player commands (the 'diplo' job, hooks/diplomacy.js). `diplomacy help P` / `refuse P` answer RON Revived's ally
+requests on the mod's own panel, or by order when the panel cannot take a click. `order signal` and `order rename`
+are leader commands sent the same way (_leader_order).
+"""
 import struct
 import time
 

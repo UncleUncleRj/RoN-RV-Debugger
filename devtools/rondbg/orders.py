@@ -17,7 +17,7 @@ as a code that refusal() words.
 
 Players here are numbered from 1 (as units and state count them); the group's +0x4A and the targets' "whom" take
 the leader index (from 0): process_group builds the group only when it equals the sender's seat, game.info
-.player[console.play].who (PlayOps._seat).
+.player[console.play].who (PlayerOps._seat).
 """
 import re
 
@@ -126,7 +126,7 @@ BUILDMASK = {'fn': 0x00941F80, 'code': 0x21, 'len': 0x09}      # issue_buildmask
 VERBS = tuple(SPECS)
 MORE_VERBS = VERBS[VERBS.index('eject') + 1:]                   # planned by _plan_more
 VERBS_ALL = VERBS + ('use', 'signal', 'rename')   # use: a button options named (plan_use); signal, rename: the leader
-                                                 # commands (diplomacy.py, PlayOps._leader_order)
+                                                 # commands (diplomacy.py, DiplomacyOps._leader_order)
 
 # the commands only `order use` sends, for a button `options` named (docs/research/buttons.md, the table): not plain
 # verbs. 'leader' acts on the player (the command's first argument is your LeaderData, not a group)
@@ -1197,7 +1197,7 @@ def took_order(r):
 
 
 class GameWorld:
-    """plan()'s questions answered from the running game through PlayOps (pure reads, and the sight and tile jobs)."""
+    """plan()'s questions answered from the running game through the daemon's op mixins (pure reads, and the sight and tile jobs)."""
     def __init__(self, ops, g, me, insight):
         self.ops, self.g, self.me, self.insight = ops, g, int(me), bool(insight)
         self._objs = {}

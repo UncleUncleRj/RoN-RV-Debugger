@@ -1,4 +1,4 @@
-"""The order tool (orders.py, PlayOps.op_order, the agent's 'order' job): the game's own player commands from code
+"""The order tool (orders.py, OrderOps.op_order, the agent's 'order' job): the game's own player commands from code
 (docs/wire-play.md, "Orders"; docs/research/orders.md). Orders move only your own units and buildings, never touch
 the selection, never mark the run altered; on In sight a target you do not see is refused exactly like one that
 is not there; army is a short form of order, army with who stays a script order."""

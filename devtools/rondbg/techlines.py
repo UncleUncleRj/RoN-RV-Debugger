@@ -20,7 +20,7 @@ import flags
 
 TECHRULES, ALTNAMES = 'Data\\techrules.xml', 'Data\\alternatenames.xml'
 XML_MAX = 8 << 20
-# a line's level-1 tech (stock) -> its name and its counter in the leader block (play.TECH_LINES)
+# a line's level-1 tech (stock) -> its name and its counter in the leader block (leaderdata.TECH_LINES)
 LINE_NAMES = {'written word': ('Science', 'science'), 'barter': ('Commerce', 'commerce'),
               'city state': ('Civic', 'civic'), 'the art of war': ('Military', 'military'),
               'classical age': ('Age', None)}

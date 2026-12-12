@@ -1,8 +1,15 @@
-"""ModalOps: the window that holds the game's input, and pressing its buttons by the engine (`modal`)."""
+"""ModalOps: the window that holds the game's input, and pressing its buttons by the engine (`modal`).
+
+`modal` lists the controls of Window::modal (a menu, a dialog, the end of a battle) with their click points. On
+Play-by-Wire and Hybrid `modal --press` presses a button or check box by the engine, through a deferred call the
+game's own message loop runs (hooks/deferred-calls.js); any other control is clicked, which Play-by-Wire refuses
+during a match.
+"""
 import struct
 import time
 
 from rules import input_allowed
+
 
 class PressNotButton(RuntimeError):
     """op_modal: the control has no engine press (hooks/deferred-calls.js refused it): click it, or refuse on Wire."""

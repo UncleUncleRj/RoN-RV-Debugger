@@ -1,4 +1,11 @@
-"""OrderOps: orders as the game's own player commands: `order` (with its reads before and after) and `army`."""
+"""OrderOps: orders as the game's own player commands: `order` (with its reads before and after) and `army`.
+
+`order` plans the commands in orders.py (refused in one line, before anything is sent, when a player could not give
+them), sends each as the 'order' job (hooks/orders.js), lets the turn run (online two turns), then reads back what
+the engine did: the units' order lists, a building's queue count, or a named state read. `army` is its short form
+for sending your units to a tile (move, attack-to, patrol); another seat's units and explore go through the game's
+script functions instead.
+"""
 import struct
 import time
 
@@ -105,6 +112,7 @@ class OrderOps:
 
     # -- orders: the game's own player commands (orders.py, hooks/orders.js) --------------------------------------
     def _order_world(self, g, me, insight):
+        """orders.GameWorld over this daemon: the running game as orders.plan asks it."""
         import orders
         return orders.GameWorld(self, g, me, insight)
 
@@ -191,8 +199,9 @@ class OrderOps:
         if plain and plain[0]['kind'] == 'building' and plain[0]['verb'] in ('train', 'research', 'unqueue'):
             before = {r['id']: r['queued'] for r in self._order_reads(g, me, plain)}
         elif plain and plain[0]['kind'] == 'unit' and plain[0]['verb'] not in orders.NOT_READ_BACK:
-            # each unit's order list before: after the turn, a unit still on the same first order did not take it
-            # (a build the game dropped read as "1 of 4 have an order now (GatherOrder 1)" before)
+            # each unit's order list before (its length, first order and that order's class): after the turn, a unit
+            # still on the same first order did not take the new one, so a Citizen that keeps gathering after the
+            # game dropped its build is not counted as having taken the order
             before = {r['id']: {'orders': r.get('orders'), 'ptr': r.get('ptr'), 'first': r.get('first')}
                       for r in self._order_reads(g, me, plain)}
         state0 = self._state_reads(world, jobs)
@@ -265,7 +274,7 @@ class OrderOps:
         if self._board_live(st):
             self._board_kick()            # scan the ground the units now move on
         if jobs[0]['verb'] == 'train':
-            cap = self._cap_line(g, me)
+            cap = self._population_cap_line(g, me)
             if cap:
                 lines.append(cap)
         if st.get('paused'):
@@ -404,7 +413,7 @@ class OrderOps:
                 out[i] = None
         return out
 
-    def _cap_line(self, g, me):
+    def _population_cap_line(self, g, me):
         """After a train order: at the population cap the queue takes the order and trains nothing (Atlas players.html
         #pop-warnings), so say it. The game's limit: pop_limits (an Array at 0x00E80030 - 0x10, 0x58-byte entries,
         +0x3C the number) at GameInfo::pop_limit (game+0x31), as Build::do_queue reads it."""

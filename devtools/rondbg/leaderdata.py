@@ -1,4 +1,11 @@
-"""The leader records and setup rows as the engine keeps them, and the pure arithmetic over them."""
+"""The leader records and setup rows as the engine keeps them, and the pure arithmetic over them.
+
+The offsets, keys and addresses of LeaderData, its encoded block, GameInfo's player rows and the team colours, as
+the Engine Atlas documents them (players.html "The leader record" and "The encoded block", victory.html#score for
+the team score), and functions that read no game memory: the team score, the population-cap line, the income per
+minute, the setup row of a leader and the multiplayer view of the player rows. The op mixins (playerops, orderops,
+typeops, unitops, sessioninfoops, waitops) and sight.py use them; the tests check them without a game.
+"""
 import struct
 
 # Engine Atlas facts used here (players.html "The leader record" and "The encoded block", hotkeys.html)
@@ -39,6 +46,8 @@ def team_scores(leaders, team_game, no_team=()):
         q = abs(total) // max(n, 1)
         out[who] = -q if total < 0 else q
     return out
+
+
 # the game's population limit: GameInfo::pop_limit (game+0x31) indexes pop_limits (its data pointer at 0x00E80030,
 # 0x58-byte entries, the number at +0x3C), as Build::do_queue and Leader::end_process read it
 POP_LIMIT_INDEX, POP_LIMITS_DATA, POP_LIMIT_BYTES, POP_LIMIT_VALUE = 0x31, 0x00E80030, 0x58, 0x3C

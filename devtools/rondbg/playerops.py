@@ -1,4 +1,10 @@
-"""PlayerOps: the players: which seat is yours, the roster from setup rows and leader records, and `state`."""
+"""PlayerOps: the players: which seat is yours, the roster from setup rows and leader records, and `state`.
+
+`_seat` is the one read of the local player (its setup slot and its leader), and `_me` numbers it from 1 as the
+script functions do. `players` reads every leader in play from the leader records and the setup's rows (the
+offsets and the arithmetic are in leaderdata.py); `state` shows them, held to In sight when the request is
+filtered.
+"""
 import struct
 
 import sight
@@ -141,6 +147,7 @@ class PlayerOps:
         return terms
 
     def _per_minute(self, g, who, words, calls=True):
+        """{resource: income per minute} of leader who from its six income words; None without the match's terms."""
         terms = self._income_terms(g, ask=calls)
         if not terms or who not in terms[1]:
             return None
@@ -148,6 +155,8 @@ class PlayerOps:
         return {RES[r]: income_per_minute(words[r], rate, hcap[who], turbo, speed, r) for r in range(6)}
 
     def _players(self, g, calls=True):
+        """The rows players() returns, one per leader in play. The run's military unit types and nation names are
+        read once and kept in _roster with the player names."""
         u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]   # noqa: E731
         s32 = lambda x: x - (1 << 32) if x & 0x80000000 else x  # noqa: E731
         live = lambda v: v - 0x400000 + g.base          # noqa: E731

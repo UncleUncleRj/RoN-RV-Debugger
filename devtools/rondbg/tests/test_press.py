@@ -1,4 +1,4 @@
-"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (play.py _press,
+"""modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (modalops.py _press,
 hooks/deferred-calls.js); any other control is clicked, which Play-by-Wire refuses during a match; Play-by-LMH
 clicks."""
 import struct
@@ -18,7 +18,7 @@ MODAL_VAR = 0x50
 
 
 class Clock:
-    """time.time and time.sleep for play.py: a sleep moves the clock, so the 3 s waits take no real time."""
+    """time.time and time.sleep for modalops.py: a sleep moves the clock, so the 3 s waits take no real time."""
     def __init__(self):
         self.t = 1000.0
 

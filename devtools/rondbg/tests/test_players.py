@@ -212,7 +212,7 @@ class PlayersTest(unittest.TestCase):
 
 
 class TeamScoresTest(unittest.TestCase):
-    """play.team_scores against LeaderData::get_team_score: who counts as a team-mate during a match."""
+    """leaderdata.team_scores against LeaderData::get_team_score: who counts as a team-mate during a match."""
     @staticmethod
     def diplos(**allied):
         d = [1] * 8

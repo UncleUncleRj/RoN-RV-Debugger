@@ -1,4 +1,4 @@
-// ---- Deferred calls (Python: play.py op_modal _press; docs/pure-wire.md)
+// ---- Deferred calls (Python: modalops.py op_modal _press; docs/pure-wire.md)
 // Game calls that may open a window of their own run here, not as jobs. A job runs inside our pump hook, and hooks do
 // not fire inside a hook callback: a window opened there would run its modal loop with no pump, so nothing could
 // answer it. A deferred call runs from a one-shot thread timer instead (SetTimer with a NativeCallback, armed from the

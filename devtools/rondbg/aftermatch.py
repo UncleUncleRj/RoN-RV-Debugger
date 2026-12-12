@@ -107,7 +107,7 @@ class Collector:
 
     # -- input ----------------------------------------------------------------------------------------------------
     def players(self, rows, frame):
-        """One read of every player (play.players rows) at frame."""
+        """One read of every player (PlayerOps.players rows) at frame."""
         if not isinstance(frame, int) or not rows:
             return
         self.frame = max(self.frame, frame)
