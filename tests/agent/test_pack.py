@@ -17,7 +17,7 @@ AGENT = ROOT / 'agent'
 TEMPLATES = AGENT / 'templates'
 ENGINE_TOOLS = ROOT / 'devtools' / 'rondbg' / 'mcp_tools.py'
 
-PLACEHOLDERS = ('PYTHON', 'ENGINE', 'STATE', 'WORKSPACE', 'VERSION')
+PLACEHOLDERS = ('PYTHON', 'ENGINE', 'STATE', 'WORKSPACE', 'VERSION', 'TOOLS')
 # Sample values as on a real PC: a space, letters outside ASCII, and backslash pairs that look like
 # escapes (\U, \r, \b) when a renderer forgets to escape them.
 SAMPLE = {
@@ -26,6 +26,7 @@ SAMPLE = {
     'STATE': 'C:\\Users\\Zoë Ä\\AppData\\Local\\RoN-RV-Debugger\\state',
     'WORKSPACE': 'C:\\Users\\Zoë Ä\\My Documents\\RoN-RV-Debugger',
     'VERSION': '0.1.0',
+    'TOOLS': 'classic',
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'inherit', 'ron-eyes': 'haiku'}  # the player runs on the program's model
@@ -255,6 +256,7 @@ class PackTest(unittest.TestCase):
         self.assertEqual(server['args'], ['-P', '-E', SAMPLE['ENGINE'] + '\\mcp_server.py'])
         self.assertEqual(server['env']['RVDBG_APP'], '1')
         self.assertEqual(server['env']['RVDBG_STATE'], SAMPLE['STATE'])
+        self.assertEqual(server['env']['RVDBG_TOOLS'], SAMPLE['TOOLS'])
 
     @unittest.skipUnless(os.name == 'nt', 'rvdbg.cmd runs only on Windows')
     def test_cmd_template_runs_with_unicode_paths(self):

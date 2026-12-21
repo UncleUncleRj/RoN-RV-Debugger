@@ -34,10 +34,10 @@ public sealed class AppSettingsTests : IDisposable
         string file = Path.Combine(home, "settings.json");
         var saved = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
         Assert.Equal(new[] { "schema", "gameDir", "workspaceDir", "claudePath", "setupDone", "startAgentWithGame",
-            "agentModel", "useOwnClaudeSetup", "autoPlay", "window", "prefs" }, saved.Select(p => p.Key).ToArray());
+            "agentModel", "agentTools", "useOwnClaudeSetup", "autoPlay", "window", "prefs" }, saved.Select(p => p.Key).ToArray());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
             {"schema": 1, "gameDir": null, "workspaceDir": null, "claudePath": null, "setupDone": false,
-             "startAgentWithGame": true, "agentModel": "default", "useOwnClaudeSetup": false, "autoPlay": true,
+             "startAgentWithGame": true, "agentModel": "default", "agentTools": "code", "useOwnClaudeSetup": false, "autoPlay": true,
              "window": null, "prefs": {}}
             """), saved));
 
@@ -113,6 +113,10 @@ public sealed class AppSettingsTests : IDisposable
         Assert.False(settings.AutoPlay);
 
         Assert.Throws<ArgumentException>(() => settings.Update(TestJson.Parse("""{"agentModel":"gpt"}""")));
+        Assert.Throws<ArgumentException>(() => settings.Update(TestJson.Parse("""{"agentTools":"both"}""")));
+        settings.Update(TestJson.Parse("""{"agentTools":"classic"}"""));
+        Assert.Equal("classic", settings.AgentTools);
+        settings.Update(TestJson.Parse("""{"agentTools":"code"}"""));
         Assert.Throws<ArgumentException>(() => settings.Update(TestJson.Parse("""{"autoPlay":"yes"}""")));
         Assert.Throws<ArgumentException>(() => settings.Update(TestJson.Parse("""{"gameDir":5}""")));
         Assert.Throws<ArgumentException>(() => settings.Update(TestJson.Parse("""{"gameDir":"Games\\RoN"}""")));
@@ -173,7 +177,7 @@ public sealed class AppSettingsTests : IDisposable
         AppSettings settings = AppSettings.Load(dir.PathOf("home"));
         var view = JsonNode.Parse(JsonSerializer.Serialize(settings.PublicView(), new JsonSerializerOptions(JsonSerializerDefaults.Web)))!.AsObject();
         Assert.Equal(new[] { "schema", "gameDir", "workspaceDir", "claudePath", "setupDone", "startAgentWithGame",
-            "agentModel", "useOwnClaudeSetup", "autoPlay" }, view.Select(p => p.Key).ToArray());
+            "agentModel", "agentTools", "useOwnClaudeSetup", "autoPlay" }, view.Select(p => p.Key).ToArray());
     }
 
     [Theory]

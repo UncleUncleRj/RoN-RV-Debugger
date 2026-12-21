@@ -13,6 +13,8 @@ import mcp_tools
 # the functions cover (frame is look's raw form).
 VISIBLE = ('look', 'reply', 'status')
 DROPPED = ('frame',)
+# The two tools of Code Mode itself: neither is a function of the API.
+CODE_TOOLS = mcp_tools.CODE_TOOLS
 
 NAMESPACES = {
     'game': ('start', 'stop', 'restart', 'menu', 'ctw', 'quick_match', 'state', 'wait', 'pause', 'resume',

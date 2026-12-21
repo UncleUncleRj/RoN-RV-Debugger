@@ -51,7 +51,8 @@ class Utf8PipeTest(unittest.TestCase):
             {'port': srv.server_address[1], 'http_port': 0, 'pid': os.getpid(), 'version': '0', 'token': TOKEN}),
             encoding='utf-8')
         self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('RVDBG_', 'PYTHON'))}
-        self.env.update(RVDBG_APP='1', RVDBG_STATE=str(self.state), RVDBG_USER_SHOTS=str(Path(tmp.name) / 'Pics'))
+        self.env.update(RVDBG_APP='1', RVDBG_STATE=str(self.state), RVDBG_USER_SHOTS=str(Path(tmp.name) / 'Pics'),
+                        RVDBG_TOOLS='classic')       # the test calls inbox, a classic tool
 
     def run_engine(self, script, args=(), stdin=b''):
         """The entry point as a child process with every stream a pipe -> (exit code, stdout, stderr) as bytes."""

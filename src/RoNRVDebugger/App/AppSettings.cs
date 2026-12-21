@@ -14,6 +14,9 @@ internal sealed class AppSettings
 
     public static readonly IReadOnlyList<string> AgentModels = ["default", "sonnet", "opus", "haiku"];
 
+    /// <summary>The agent's toolsets: "code" (five tools and programs) or "classic" (one tool per function).</summary>
+    public static readonly IReadOnlyList<string> AgentToolsets = ["code", "classic"];
+
     // Relaxed escaping keeps paths such as C:\Users\Zoë readable in the file, and measures prefs as they are stored.
     private static readonly JsonSerializerOptions CompactJson = new(JsonSerializerDefaults.Web)
     {
@@ -30,6 +33,7 @@ internal sealed class AppSettings
     public bool SetupDone { get; set; }
     public bool StartAgentWithGame { get; set; } = true;
     public string AgentModel { get; set; } = "default";
+    public string AgentTools { get; set; } = "code";
     public bool UseOwnClaudeSetup { get; set; }
     public bool AutoPlay { get; set; } = true;
     public WindowPlacement? Window { get; set; }
@@ -139,6 +143,12 @@ internal sealed class AppSettings
                         throw new ArgumentException($"agentModel must be one of {string.Join(", ", AgentModels)}.");
                     changes.Add(() => AgentModel = model);
                     break;
+                case "agentTools":
+                    string? tools = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+                    if (tools is null || !AgentToolsets.Contains(tools))
+                        throw new ArgumentException($"agentTools must be one of {string.Join(", ", AgentToolsets)}.");
+                    changes.Add(() => AgentTools = tools);
+                    break;
                 case "window" or "prefs":
                     throw new ArgumentException($"{field.Name} is not a setting here (prefs: PUT /host/prefs; window: the window keeps it).");
                 default:
@@ -159,6 +169,7 @@ internal sealed class AppSettings
         setupDone = SetupDone,
         startAgentWithGame = StartAgentWithGame,
         agentModel = AgentModel,
+        agentTools = AgentTools,
         useOwnClaudeSetup = UseOwnClaudeSetup,
         autoPlay = AutoPlay
     };
@@ -169,6 +180,7 @@ internal sealed class AppSettings
         WorkspaceDir = UsablePath(WorkspaceDir);
         ClaudePath = UsablePath(ClaudePath) is { } claude && IsClaudeFile(claude) ? claude : null;
         if (!AgentModels.Contains(AgentModel)) AgentModel = "default";
+        if (!AgentToolsets.Contains(AgentTools)) AgentTools = "code";
         if (Window is { W: <= 0 } or { H: <= 0 }) Window = null;
         if (Prefs.ValueKind != JsonValueKind.Object || JsonSerializer.SerializeToUtf8Bytes(Prefs, CompactJson).Length > MaxPrefsBytes)
             Prefs = EmptyObject();

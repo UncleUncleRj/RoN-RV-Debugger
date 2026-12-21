@@ -657,7 +657,24 @@ TOOLS = [
                                          'side'),
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'values': _strs('Arguments, in order.'),
                              'allow_write': WRITE}, ['fn', 'allow_write'])},
+
+    # -- Code Mode (the engine's run_code and api_reference ops) ------------------------------------
+    {'name': 'api_reference', 'op': 'api_reference', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'The functions a run_code program can call, as TypeScript declarations grouped by namespace. '
+                    'Read it first, once per session.',
+     'inputSchema': _schema()},
+    {'name': 'run_code', 'op': 'run_code', 'timeout': lambda a: float(a.get('timeout_ms', 60000)) / 1000 + 30,
+     'description': 'Run a TypeScript program (an async function body) against the API of api_reference; its '
+                    'return value is the result. Return small flat values. Refusals of the switches apply to each '
+                    'call inside, as to the tool of the same name.',
+     'inputSchema': _schema({'code': _s('The program text.'),
+                             'timeout_ms': _i('Milliseconds the program may run (at most 600000).', default=60000)},
+                            ['code'])},
 ]
+
+# Code Mode runs these two; the others are the API's functions or visible MCP tools.
+CODE_TOOLS = ('api_reference', 'run_code')
+CODE_VISIBLE = ('api_reference', 'run_code', 'look', 'reply', 'status')
 
 BY_NAME = {t['name']: t for t in TOOLS}
 
@@ -671,6 +688,11 @@ def timeout_for(tool, args):
         return float(DEFAULT_TIMEOUT)
 
 
-def listing():
-    """The tools/list entries (only the MCP fields)."""
-    return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['inputSchema']} for t in TOOLS]
+def listing(mode='classic'):
+    """The tools/list entries (only the MCP fields): 'code' the five of CODE_VISIBLE, 'classic' every tool but
+    the two that only Code Mode has."""
+    if mode == 'code':
+        tools = [BY_NAME[n] for n in CODE_VISIBLE]
+    else:
+        tools = [t for t in TOOLS if t['name'] not in CODE_TOOLS]
+    return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['inputSchema']} for t in tools]

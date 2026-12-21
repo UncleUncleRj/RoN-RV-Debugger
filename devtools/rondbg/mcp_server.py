@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
+import codedeps  # noqa: E402
 import mcp_tools  # noqa: E402
 import rondbg  # noqa: E402
 from common import VERSION  # noqa: E402  app mode
@@ -27,11 +28,29 @@ INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and 
                 'set and call need allow_write=true. stop ends the game. Lines starting "MESSAGE FROM THE USER" '
                 '(or "THE USER ENDED/RESTARTED") are what the user did in the RoN-RV-Debugger window: act on '
                 'them, answer with reply.')
+CODE_INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '
+                     'headless: its own window is hidden, so you see it only through look, while the user watches '
+                     'it in the RoN-RV-Debugger window. Five tools: api_reference, run_code, look, reply, status. '
+                     'Read api_reference first: it lists the functions a TypeScript program sent with run_code '
+                     'calls (start the game with game.start, play with order.*, read with units.*). Coordinates are '
+                     'the game\'s client pixels as in the picture. Input is refused in multiplayer. Lines starting '
+                     '"MESSAGE FROM THE USER" (or "THE USER ENDED/RESTARTED") are what the user did in the '
+                     'RoN-RV-Debugger window: act on them, answer with reply.')
 FRAME_WIDTH = 1280
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
 _daemon_checked = False
+
+
+def _toolset():
+    """'classic' (every tool) when RVDBG_TOOLS=classic or Code Mode's dependencies are missing, else 'code'."""
+    if os.environ.get('RVDBG_TOOLS') == 'classic' or not codedeps.status()[0]:
+        return 'classic'
+    return 'code'
+
+
+TOOLSET = _toolset()
 
 
 def log(*a):
@@ -99,12 +118,20 @@ def _caption(rep):
     return '\n'.join([text] + list(rep.get('messages') or []))
 
 
+def _tool(name):
+    """The tool of this name in the toolset the server lists, or None."""
+    tool = mcp_tools.BY_NAME.get(name)
+    if tool is None or name not in {t['name'] for t in mcp_tools.listing(TOOLSET)}:
+        return None
+    return tool
+
+
 # -- tools/call ------------------------------------------------------------------------------------
 def call_tool(name, args):
     """One tools/call -> its result: content items and isError. screenshot adds the frame as a picture; look
     with a zoom, width or quality sends the picture file the daemon's look op wrote; the other tools on the frame
     op (look, frame) send the frame with a caption."""
-    tool = mcp_tools.BY_NAME.get(name)
+    tool = _tool(name)
     if tool is None:
         raise KeyError(name)
     err = check_args(tool, args)
@@ -181,11 +208,11 @@ def handle(msg):
         ver = params.get('protocolVersion')
         return _result(rid, {'protocolVersion': ver if isinstance(ver, str) else DEFAULT_PROTOCOL,
                              'capabilities': {'tools': {}}, 'serverInfo': dict(SERVER_INFO),
-                             'instructions': INSTRUCTIONS})
+                             'instructions': CODE_INSTRUCTIONS if TOOLSET == 'code' else INSTRUCTIONS})
     if method == 'ping':
         return _result(rid, {})
     if method == 'tools/list':
-        return _result(rid, {'tools': mcp_tools.listing()})
+        return _result(rid, {'tools': mcp_tools.listing(TOOLSET)})
     if method == 'tools/call':
         name = params.get('name')
         args = params.get('arguments')
@@ -193,7 +220,7 @@ def handle(msg):
             args = {}
         if not isinstance(name, str) or not isinstance(args, dict):
             return _error(rid, INVALID_PARAMS, 'tools/call needs a name and an arguments object')
-        if name not in mcp_tools.BY_NAME:
+        if _tool(name) is None:
             return _error(rid, INVALID_PARAMS, 'unknown tool: ' + name)
         try:
             return _result(rid, call_tool(name, args))

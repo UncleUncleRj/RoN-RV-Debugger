@@ -13,7 +13,7 @@ import mcp_tools  # noqa: E402
 class CodeApiTest(unittest.TestCase):
     def test_every_tool_in_one_namespace(self):
         named = [n for names in codeapi.NAMESPACES.values() for n in names]
-        named += list(codeapi.VISIBLE + codeapi.DROPPED)
+        named += list(codeapi.VISIBLE + codeapi.DROPPED + codeapi.CODE_TOOLS)
         self.assertEqual(len(named), len(set(named)))
         self.assertEqual(set(named), set(mcp_tools.BY_NAME))
 

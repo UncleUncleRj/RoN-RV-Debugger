@@ -109,7 +109,7 @@ public sealed class HostApiTests : IDisposable
     {
         JsonElement settings = await host.JsonAsync(HttpMethod.Get, "/host/settings");
         Assert.Equal(new[] { "schema", "gameDir", "workspaceDir", "claudePath", "setupDone", "startAgentWithGame",
-            "agentModel", "useOwnClaudeSetup", "autoPlay" }, settings.EnumerateObject().Select(p => p.Name).ToArray());
+            "agentModel", "agentTools", "useOwnClaudeSetup", "autoPlay" }, settings.EnumerateObject().Select(p => p.Name).ToArray());
 
         JsonElement updated = await host.JsonAsync(HttpMethod.Put, "/host/settings",
             """{"agentModel":"sonnet","autoPlay":false,"gameDir":"D:\\Spiele\\Rise of Nations"}""");

@@ -18,7 +18,7 @@ internal static class SessionTemplates
                 "rvdbg": {
                   "command": "{{PYTHON}}",
                   "args": ["-P", "-E", "{{ENGINE}}\\mcp_server.py"],
-                  "env": {"RVDBG_APP": "1", "RVDBG_STATE": "{{STATE}}", "RVDBG_VERSION": "{{VERSION}}"}
+                  "env": {"RVDBG_APP": "1", "RVDBG_STATE": "{{STATE}}", "RVDBG_VERSION": "{{VERSION}}", "RVDBG_TOOLS": "{{TOOLS}}"}
                 }
               }
             }
