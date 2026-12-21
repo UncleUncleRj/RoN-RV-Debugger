@@ -172,8 +172,8 @@ How the runner sits in the daemon (builder check, my calls):
 
 **Routines** (`memory.routines`): `save(name, code, description)`, `get(name)`, `list()`, `run(name, args?)`
 (the routine sees `args`), `remove(name)`. **Notes** (`memory.notes`): `get(key)`, `set(key, value)`.
-Stored as plain files (TOON index, one `.ts` per routine): in the app, in the workspace's `memory\`; for the
-standalone engine, under its state folder (`%LOCALAPPDATA%\rondbg\memory\`). Writes are whole-file, through a
+Stored as plain files (TOON index, one `.ts` per routine) in the engine's state folder, `codemode\`, in
+both modes (my call: both modes have it, and it survives a reset of the agent's workspace). Writes are whole-file, through a
 temporary file and a rename. The reference tells the agent to list routines before writing a new program.
 
 **Seed sweeps** (`sweep`): one battle setup (the same fields as the window's New battle, `battle.py`) run on
