@@ -1,4 +1,5 @@
 """sandbox.py: running an agent's TypeScript program in V8 against the bridge."""
+import json
 import sys
 import time
 import unittest
@@ -104,6 +105,62 @@ class SandboxTest(unittest.TestCase):
         while sandbox.pending() and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertIsNone(sandbox.pending())
+
+    def test_bridge_system_exit_is_an_error(self):
+        def leaving(path, args):
+            raise SystemExit(3)
+
+        r = sandbox.run('await game.state()', leaving, timeout_ms=2000)
+        self.assertEqual(r.error, 'SystemExit: 3')
+        self.assertFalse(r.timed_out)
+
+    def test_guard_cannot_be_defeated(self):
+        attempts = {
+            'assign': 'globalThis.__guard = () => {}; while(true){}',
+            'shadow': 'const __guard = () => {}; while(true){}',
+            'define': 'Object.defineProperty(globalThis, "__guard", {value: () => {}}); while(true){}',
+            'eval': 'eval("while(true){}")',
+            'Function': 'new Function("while(true){}")()',
+            'constructor': '[].constructor.constructor("while(true){}")()',
+            'async constructor': 'await (async function () {}).constructor("while(true){}")()',
+            'clock': 'Date.now = () => 0; while(true){}',
+            'Date': 'globalThis.Date = class { static now() { return 0; } }; while(true){}',
+            'assign by string': 'globalThis["__" + "guard"] = () => {}; while(true){}',
+            'with': 'with ({["__" + "guard"]: () => {}}) { while(true){} }',
+            'restart': 'globalThis["__" + "rt"].start("{}", 1e9); while(true){}',
+        }
+        for name, body in attempts.items():
+            with self.subTest(name):
+                r = sandbox.run('await 0; ' + body, answer, timeout_ms=300)
+                self.assertLess(r.ms, 300 + 3000)
+                self.assertNotEqual(r.error, sandbox.ABANDONED)
+
+    def test_reserved_names_refused(self):
+        r = sandbox.run('const x = 1;\nlet __rt = 2', answer)
+        self.assertEqual(r.error, "line 2, col 5: '__rt' is reserved for the sandbox")
+
+    def test_api_still_works_after_seal(self):
+        r = sandbox.run('return [JSON.parse(JSON.stringify({a: 1})).a, typeof game.state, (() => 2)() ,'
+                        ' [1, 2].map((x) => x * 2), typeof eval, (function () {}) instanceof Function]', answer)
+        self.assertEqual(r.value, [1, 'function', 2, [2, 4], 'undefined', True])
+
+    def test_run_routine_runs_transpiled_code(self):
+        js, diags = sandbox.transpile('return args.n + 1')
+        self.assertEqual(diags, [])
+        r = sandbox.run('return await globalThis["__run" + "Routine"](%s, {n: 41})' % json.dumps(js), answer)
+        self.assertEqual(r.value, 42)
+
+    def test_stuck_builtin_is_abandoned(self):
+        before = sandbox.abandoned()
+        # A call left unanswered while V8 is busy blocks the run's own loop: the case the fallback is for.
+        r = sandbox.run('console.log("go"); await game.state(); game.state(); /(a+)+$/.test("a".repeat(28) + "b")',
+                        answer, timeout_ms=500)
+        self.assertTrue(r.timed_out)
+        self.assertEqual(r.error, sandbox.ABANDONED)
+        self.assertEqual(r.logs, ['go'])
+        self.assertLess(r.ms, 500 + 3000)
+        self.assertEqual(sandbox.abandoned(), before + 1)
+        self.assertEqual(sandbox.run('return 5', answer).value, 5)
 
 
 if __name__ == '__main__':
