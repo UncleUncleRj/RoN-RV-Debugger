@@ -28,8 +28,35 @@ NAMESPACES = {
     'atlas': ('atlas',),
 }
 
+_MEMORY_TS = '''\
+declare namespace memory {
+  namespace routines {
+    /** Save a program under a name (a-z, 0-9, _ and -; up to 48 characters); it can be run again in any session. */
+    function save(args: {
+      name: string;
+      code: string;
+      description?: string;
+    }): Promise<{ name: string; description: string; saved: string }>;
+    /** One saved routine with its code. */
+    function get(args: { name: string }): Promise<{ name: string; description: string; code: string; saved: string }>;
+    /** Every saved routine (name, description, saved), without code. */
+    function list(): Promise<{ name: string; description: string; saved: string }[]>;
+    /** Delete a saved routine; true when it existed. */
+    function remove(args: { name: string }): Promise<boolean>;
+    /** Run a saved routine: its code is a program body with `args`, the namespaces and its own `return`. */
+    function run(args: { name: string; args?: unknown }): Promise<any>;
+  }
+  namespace notes {
+    /** A saved note's value, or null. */
+    function get(args: { key: string }): Promise<any>;
+    /** Keep a value (anything JSON can hold) under a key, across sessions. */
+    function set(args: { key: string; value: unknown }): Promise<null>;
+  }
+}
+'''
+
 # Namespaces that are not tools: name -> TypeScript declaration (each filled in by the module that runs it).
-EXTRA = {}
+EXTRA = {'memory': _MEMORY_TS}
 
 _NAMESPACE_OF = {t: ns for ns, names in NAMESPACES.items() for t in names}
 _TS_TYPES = {'string': 'string', 'integer': 'number', 'number': 'number', 'boolean': 'boolean',
@@ -41,6 +68,25 @@ PREAMBLE = '''\
 // Calls run one at a time, in order. A refused call throws ApiError; `data.lines` of a result holds the
 // tool's text. look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
 // Read the list of saved routines before writing a new one.
+'''
+
+_MEMORY_JS = '''\
+const memory = {
+  routines: {
+    save: (a) => __call("memory.routines.save", a),
+    get: (a) => __call("memory.routines.get", a),
+    list: (a) => __call("memory.routines.list", a),
+    remove: (a) => __call("memory.routines.remove", a),
+    run: async (a) => {
+      if (a === null || typeof a !== "object" || typeof a.name !== "string") throw new ApiError("memory.routines.run needs a name");
+      return __runRoutine(await __call("memory.routines.compile", {name: a.name}), a.args ?? {});
+    },
+  },
+  notes: {
+    get: (a) => __call("memory.notes.get", a),
+    set: (a) => __call("memory.notes.set", a),
+  },
+};
 '''
 
 
@@ -105,4 +151,5 @@ def prelude_js():
     for ns, names in NAMESPACES.items():
         fns = ', '.join('%s: (a) => __call(%s, a)' % (n, json.dumps('%s.%s' % (ns, n))) for n in names)
         parts.append('const %s = { %s };' % (ns, fns))
+    parts.append(_MEMORY_JS)
     return '\n'.join(parts) + '\n'

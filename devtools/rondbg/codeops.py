@@ -5,6 +5,7 @@ the API's declarations."""
 import codeapi
 import codedeps
 import mcp_tools
+import memoryapi
 import resultcap
 import sandbox
 import toon
@@ -22,8 +23,8 @@ def _game_time_line(f0, f1):
 
 
 class CodeOps:
-    # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: args -> the value the program gets
-    EXTRA_CALLS = {}
+    # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: (ops, args) -> the value the program gets
+    EXTRA_CALLS = dict(memoryapi.CALLS)
 
     def op_api_reference(self):
         """The API as TypeScript declarations, grouped by namespace (codeapi.reference)."""
@@ -72,7 +73,7 @@ class CodeOps:
         handler = self.EXTRA_CALLS.get(path)
         if handler is not None:
             try:
-                return {'v': handler(args)}
+                return {'v': handler(self, args)}
             except (KeyError, RuntimeError, ValueError, TypeError) as e:
                 return {'e': str(e.args[0] if isinstance(e, KeyError) and e.args else e)}
         name = codeapi.tool_of(path)

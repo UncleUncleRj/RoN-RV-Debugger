@@ -68,6 +68,7 @@ from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
 from codeops import CodeOps  # noqa: E402
+import routines  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
@@ -172,6 +173,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._ev_pending_rpc = None  # the game process they came from
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
+        self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
         # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window,
         # counted from the program's start
