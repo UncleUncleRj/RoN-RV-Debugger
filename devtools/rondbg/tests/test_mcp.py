@@ -234,6 +234,14 @@ class ToolsetTest(unittest.TestCase):
     def test_classic_when_deps_missing(self):
         self.assertEqual(self.toolset({}, deps_ok=False), 'classic')
 
+    def test_classic_when_deps_probe_raises(self):
+        with mock.patch.dict(mcp_server.os.environ, {}, clear=False), \
+                mock.patch.object(codedeps, 'status', side_effect=OSError('bad dll')), \
+                mock.patch.object(mcp_server, 'log') as log:
+            mcp_server.os.environ.pop('RVDBG_TOOLS', None)
+            self.assertEqual(mcp_server._toolset(), 'classic')
+        self.assertIn('bad dll', log.call_args[0][0])
+
     def test_listing_size(self):
         self.assertLess(len(json.dumps(mcp_tools.listing('code'))), 5000)
 

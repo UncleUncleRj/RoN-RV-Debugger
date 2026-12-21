@@ -45,17 +45,24 @@ _daemon_checked = False
 
 def _toolset():
     """'classic' (every tool) when RVDBG_TOOLS=classic or Code Mode's dependencies are missing, else 'code'."""
-    if os.environ.get('RVDBG_TOOLS') == 'classic' or not codedeps.status()[0]:
+    if os.environ.get('RVDBG_TOOLS') == 'classic':
+        return 'classic'
+    try:
+        ok, why = codedeps.status()
+    except Exception as e:          # a broken V8 library raises more than ImportError
+        ok, why = False, '%s: %s' % (type(e).__name__, e)
+    if not ok:
+        log('Code Mode is off, the classic tools are listed: ' + why)
         return 'classic'
     return 'code'
-
-
-TOOLSET = _toolset()
 
 
 def log(*a):
     """One line to stderr (stdout carries only JSON-RPC)."""
     print('rvdbg-mcp:', *a, file=sys.stderr, flush=True)    # app mode
+
+
+TOOLSET = _toolset()
 
 
 # -- daemon calls ----------------------------------------------------------------------------------
@@ -118,10 +125,15 @@ def _caption(rep):
     return '\n'.join([text] + list(rep.get('messages') or []))
 
 
+def _listed_names(toolset):
+    """The names tools/list shows for a toolset."""
+    return {t['name'] for t in mcp_tools.listing(toolset)}
+
+
 def _tool(name):
     """The tool of this name in the toolset the server lists, or None."""
     tool = mcp_tools.BY_NAME.get(name)
-    if tool is None or name not in {t['name'] for t in mcp_tools.listing(TOOLSET)}:
+    if tool is None or name not in _listed_names(TOOLSET):
         return None
     return tool
 
