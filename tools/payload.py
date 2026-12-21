@@ -304,7 +304,6 @@ def build(root, out, python_zip, wheel, mini_racer, typescript, version):
     site.mkdir(parents=True, exist_ok=True)
     licence = install_wheel(wheel, site)
     mini_racer_licence = install_wheel(mini_racer, site, 'py_mini_racer')
-    mini_racer_licence = install_wheel(mini_racer, site, 'py_mini_racer')
     shutil.copytree(root / ENGINE_SOURCE, out / 'engine', ignore=engine_filter(root / ENGINE_SOURCE))
     (out / 'engine' / 'version.txt').write_bytes(version.encode('ascii'))
     for name in ('ui', 'agent', 'notices'):
