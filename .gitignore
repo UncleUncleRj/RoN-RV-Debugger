@@ -14,3 +14,6 @@ devtools/rondbg/capture/build/
 
 # rondbg's own tester zips: never tracked
 devtools/rondbg/dist/
+
+# Code Mode dependencies: fetched by tools/codemode_deps.py, never committed
+devtools/rondbg/vendor/

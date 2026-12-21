@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -25,9 +26,14 @@ SCRIPT = REPO / 'tools' / 'payload.py'
 PUBLISHED_PYTHON_ZIP_SHA256 = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310'
 PUBLISHED_FRIDA_WHEEL_SHA256 = '9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69'
 
+PUBLISHED_MINI_RACER_WHEEL_SHA256 = '4abd58c62c9955988dbc0cbf5a798914334fe570d2b192f8890bec20135ab6d1'
+PUBLISHED_TYPESCRIPT_TGZ_SHA256 = '10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3'
+
 # python314._pth exactly as python-3.14.8-embed-amd64.zip holds it.
 PTH = b'python314.zip\r\n.\r\n\r\n# Uncomment to run site.main() automatically\r\n#import site\r\n'
 FRIDA_COPYING = b'wxWindows Library Licence, Version 3.1\n(fixture copy)\n'
+MINI_RACER_LICENCE = b'ISC licence (fixture copy)\n'
+TYPESCRIPT_LICENCE = b'Apache licence (fixture copy)\n'
 
 
 def write(path, data=b''):
@@ -50,6 +56,8 @@ def make_fixture(base):
     write(root / 'devtools' / 'rondbg' / '__pycache__' / 'x.pyc', b'\x00\x00pyc')
     write(root / 'devtools' / 'rondbg' / 'capture' / 'build' / 'rondbg_cap.dll', b'MZ not a real dll')
     write(root / 'devtools' / 'rondbg' / 'capture' / 'src.c', 'int x;\n')
+    write(root / 'devtools' / 'rondbg' / 'vendor' / 'site' / 'py_mini_racer' / '__init__.py', 'X = 0\n')  # a developer's copy
+    write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.js', '// older compiler\n')
     write(root / 'devtools' / 'rondbg' / 'viewer' / 'index.html', '<!doctype html>\n')   # standalone rondbg's page
     write(root / 'devtools' / 'rondbg' / 'dist' / 'rondbg-2.0.0.zip', b'PK old zip')
     write(root / 'ui' / 'index.html', '<!doctype html>\n')
@@ -70,7 +78,21 @@ def make_fixture(base):
         z.writestr('frida-17.27.4.dist-info/METADATA', 'Name: frida\nVersion: 17.27.4\n')
         z.writestr('frida-17.27.4.dist-info/RECORD', '')
         z.writestr('frida-17.27.4.dist-info/licenses/COPYING', FRIDA_COPYING)
-    return root, pyzip, wheel
+    # mini-racer's wheel keeps its modules under <name>.data/purelib/
+    racer = base / 'inputs' / 'mini_racer-0.14.1-py3-none-win_amd64.whl'
+    with zipfile.ZipFile(racer, 'w') as z:
+        z.writestr('mini_racer-0.14.1.data/purelib/py_mini_racer/__init__.py', 'X = 1\n')
+        z.writestr('mini_racer-0.14.1.data/purelib/py_mini_racer/mini_racer.dll', b'MZ v8')
+        z.writestr('mini_racer-0.14.1.dist-info/METADATA', 'Name: mini-racer\n')
+        z.writestr('mini_racer-0.14.1.dist-info/licenses/LICENSE', MINI_RACER_LICENCE)
+    tgz = base / 'inputs' / 'typescript-5.9.3.tgz'
+    with tarfile.open(tgz, 'w:gz') as t:
+        for name, data in (('package/lib/typescript.js', b'// compiler\n'), ('package/LICENSE.txt', TYPESCRIPT_LICENCE),
+                           ('package/README.md', b'readme\n')):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    return root, pyzip, wheel, racer, tgz
 
 
 def run(*args):
@@ -102,11 +124,12 @@ class PayloadTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix='payload-test-', ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        self.root, self.pyzip, self.wheel = make_fixture(self.base)
+        self.root, self.pyzip, self.wheel, self.racer, self.tgz = make_fixture(self.base)
 
     def args(self, out=None, verify=False):
         args = ['--root', self.root, '--out', out or self.base / 'out', '--cache', self.base / 'cache',
-                '--python-zip', self.pyzip, '--frida-wheel', self.wheel]
+                '--python-zip', self.pyzip, '--frida-wheel', self.wheel,
+                '--mini-racer-wheel', self.racer, '--typescript-tgz', self.tgz]
         return args if verify else args + ['--no-verify']
 
     def build(self, *extra, out=None, verify=False):
@@ -130,7 +153,8 @@ class PayloadTests(unittest.TestCase):
         p, out = self.built()
         for rel in ['python/python.exe', 'python/Lib/site-packages/frida/__init__.py', 'engine/daemon.py',
                     'engine/rondbg.py', 'engine/capture/build/rondbg_cap.dll', 'ui/index.html',
-                    'agent/manifest.json', 'agent/.claude/settings.json', 'notices/x.txt']:
+                    'agent/manifest.json', 'agent/.claude/settings.json', 'notices/x.txt',
+                    'python/Lib/site-packages/py_mini_racer/mini_racer.dll', 'engine/vendor/typescript.js']:
             self.assertTrue((out / rel).is_file(), rel)
         self.assertEqual((out / 'engine' / 'version.txt').read_bytes(), b'0.1.0')
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['agent', 'engine', 'notices', 'python', 'ui'])
@@ -151,8 +175,12 @@ class PayloadTests(unittest.TestCase):
         write(self.root / 'notices' / 'frida-LICENSE.txt', 'an older copy\n')
         _, out = self.built()
         site = out / 'python' / 'Lib' / 'site-packages'
-        self.assertEqual(sorted(p.name for p in site.iterdir()), ['_frida.pyd', 'frida'])
+        self.assertEqual(sorted(p.name for p in site.iterdir()), ['_frida.pyd', 'frida', 'py_mini_racer'])
         self.assertEqual((out / 'notices' / 'frida-LICENSE.txt').read_bytes(), FRIDA_COPYING)
+        self.assertEqual((out / 'notices' / 'mini-racer.txt').read_bytes(), MINI_RACER_LICENCE)
+        self.assertEqual((out / 'notices' / 'typescript.txt').read_bytes(), TYPESCRIPT_LICENCE)
+        self.assertEqual((out / 'engine' / 'vendor' / 'typescript.js').read_bytes(), b'// compiler\n')
+        self.assertFalse((out / 'engine' / 'vendor' / 'site').exists())
 
     def test_pth_lists_site_packages(self):
         _, out = self.built()
@@ -213,6 +241,8 @@ class PayloadTests(unittest.TestCase):
         cache = self.base / 'cache'
         cached_zip = write(cache / 'python-3.14.8-embed-amd64.zip', self.pyzip.read_bytes())
         write(cache / 'frida-17.27.4-cp37-abi3-win_amd64.whl', self.wheel.read_bytes())
+        write(cache / self.racer.name, self.racer.read_bytes())
+        write(cache / self.tgz.name, self.tgz.read_bytes())
         args = ['--root', self.root, '--out', self.base / 'out', '--cache', cache]
         p = run(*args, '--no-verify')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -227,6 +257,10 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(payload.PYTHON_ZIP_SHA256, PUBLISHED_PYTHON_ZIP_SHA256)
         self.assertEqual(payload.FRIDA_WHEEL, 'frida-17.27.4-cp37-abi3-win_amd64.whl')
         self.assertEqual(payload.FRIDA_WHEEL_SHA256, PUBLISHED_FRIDA_WHEEL_SHA256)
+        self.assertEqual(payload.MINI_RACER_WHEEL, 'mini_racer-0.14.1-py3-none-win_amd64.whl')
+        self.assertEqual(payload.MINI_RACER_WHEEL_SHA256, PUBLISHED_MINI_RACER_WHEEL_SHA256)
+        self.assertEqual(payload.TYPESCRIPT_TGZ_URL, 'https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz')
+        self.assertEqual(payload.TYPESCRIPT_TGZ_SHA256, PUBLISHED_TYPESCRIPT_TGZ_SHA256)
 
     def test_version_from_csproj(self):
         write(self.root / 'src' / 'RoNRVDebugger' / 'RoNRVDebugger.csproj', csproj('2.3.4'))
