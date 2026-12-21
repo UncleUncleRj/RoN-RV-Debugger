@@ -1,0 +1,94 @@
+"""CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
+API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch), so the You gate and
+the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
+the API's declarations."""
+import codeapi
+import codedeps
+import mcp_tools
+import resultcap
+import sandbox
+import toon
+from toolargs import check_args, clean
+
+FRAMES_PER_S = 15       # the game's simulation frames per second of game time
+
+
+def _game_time_line(f0, f1):
+    """The game time a program took, from the frame counter before and after it."""
+    if f0 is None or f1 is None:
+        return 'game time: no game running'
+    n = f1 - f0
+    return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
+
+
+class CodeOps:
+    # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: args -> the value the program gets
+    EXTRA_CALLS = {}
+
+    def op_api_reference(self):
+        """The API as TypeScript declarations, grouped by namespace (codeapi.reference)."""
+        ok, why = codedeps.status()
+        if not ok:
+            raise RuntimeError(why)
+        return {'lines': [codeapi.reference()]}
+
+    def op_run_code(self, code, timeout_ms=60000, args=None):
+        """Run one program; one at a time, and not while a call of the last one still runs. -> lines (the value as
+        TOON or the error, the program's log, the game time it took, the limit when it stopped there), value and
+        error."""
+        ok, why = codedeps.status()
+        if not ok:
+            raise RuntimeError(why)
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError('run_code needs the program text (code)')
+        if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) or timeout_ms < 1:
+            raise ValueError('timeout_ms must be a whole number of milliseconds, at least 1')
+        if not self._code_lock.acquire(blocking=False):
+            raise RuntimeError('a program is still running (%s); wait for it' % (self._code_call or 'between calls'))
+        try:
+            left = sandbox.pending()
+            if left:
+                raise RuntimeError("the last program's %s is still finishing; try again in a moment" % left)
+            # the program's calls run on the sandbox's threads; this request's own state (source, mode, flags) is
+            # kept whatever they do, for run_code's own after_op
+            saved = dict(vars(self._tl))
+            f0 = self._frame_now()
+            try:
+                res = sandbox.run(code, self.api_call, timeout_ms=timeout_ms, args=args)
+            finally:
+                vars(self._tl).clear()
+                vars(self._tl).update(saved)
+            f1 = self._frame_now()
+        finally:
+            self._code_lock.release()
+        text = 'error: ' + res.error if res.error else toon.encode(res.value)
+        lines = resultcap.cap(text, res.logs).splitlines() + [_game_time_line(f0, f1)]
+        if res.timed_out:
+            lines.append('stopped at the %d ms limit' % timeout_ms)
+        return {'lines': lines, 'value': res.value, 'error': res.error}
+
+    def api_call(self, path, args):
+        """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}."""
+        handler = self.EXTRA_CALLS.get(path)
+        if handler is not None:
+            try:
+                return {'v': handler(args)}
+            except (KeyError, RuntimeError, ValueError, TypeError) as e:
+                return {'e': str(e.args[0] if isinstance(e, KeyError) and e.args else e)}
+        name = codeapi.tool_of(path)
+        if name is None:
+            return {'e': 'no such function: %s' % path}
+        if not isinstance(args, dict):
+            return {'e': '%s takes one object of arguments' % path}
+        tool = mcp_tools.BY_NAME[name]
+        err = check_args(tool, args)
+        if err:
+            return {'e': err}
+        self._code_call = path
+        try:
+            rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source='mcp')})
+        finally:
+            self._code_call = None
+        if rep.get('ok'):
+            return {'v': rep.get('data')}
+        return {'e': rep.get('error') or '%s failed' % path}

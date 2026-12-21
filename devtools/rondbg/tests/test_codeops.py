@@ -1,0 +1,128 @@
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import codedeps  # noqa: E402
+import sandbox  # noqa: E402
+from daemon import Daemon  # noqa: E402
+from rondbg import build_parser, to_request  # noqa: E402
+from rules import MODE_TABLE, YOU_ALLOWED  # noqa: E402
+from test_daemon import FakeGame, P, S  # noqa: E402
+
+HAVE_V8 = codedeps.status()[0]
+
+
+def _wait_no_pending(limit_s=10):
+    end = time.time() + limit_s
+    while sandbox.pending() and time.time() < end:
+        time.sleep(0.05)
+
+
+class CodeOpsRulesTest(unittest.TestCase):
+    def test_always_allowed(self):
+        for op in ('run_code', 'api_reference'):
+            self.assertEqual(MODE_TABLE[op], ('run',) * 6, op)
+            self.assertIn(op, YOU_ALLOWED)
+
+    def test_cli_run_sends_the_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'p.ts'
+            f.write_text('return "é"', encoding='utf-8')
+            op, args, timeout = to_request(build_parser().parse_args(['run', str(f), '--timeout', '5000']))
+        self.assertEqual((op, args), ('run_code', {'code': 'return "é"', 'timeout_ms': 5000}))
+        self.assertGreater(timeout, 5)
+        self.assertEqual(to_request(build_parser().parse_args(['api-reference']))[:2], ('api_reference', {}))
+
+
+@unittest.skipUnless(HAVE_V8, 'mini-racer or the TypeScript compiler is missing')
+class CodeOpsTest(unittest.TestCase):
+    def setUp(self):
+        self.d = Daemon(sym=S, types=P)
+
+    def tearDown(self):
+        _wait_no_pending()
+
+    def run_code(self, code, **kw):
+        rep = self.d.handle({'op': 'run_code', 'args': dict(kw, code=code, _source='mcp')})
+        self.assertTrue(rep['ok'], rep)
+        return rep
+
+    def test_run_returns_toon(self):
+        data = self.d.op_run_code('return [{id:1,t:"a"},{id:2,t:"b"}]')
+        self.assertEqual(data['lines'][0], '[2]{id,t}:')
+        self.assertEqual(data['lines'][-1], 'game time: no game running')
+        self.assertIsNone(data['error'])
+
+    def test_api_call_goes_through_dispatch(self):
+        seen = []
+        real = self.d.dispatch
+
+        def spy(req):
+            seen.append(req)
+            return real(req)
+        with mock.patch.object(self.d, 'dispatch', spy):
+            self.run_code('try { await game.state(); } catch (e) {} return 1')
+        self.assertEqual([(r['op'], r['args'].get('_source')) for r in seen], [('state', 'mcp')])
+
+    def test_api_refusal_is_api_error(self):
+        self.d.game = FakeGame(playing=True)
+        self.d.play_mode = 'wire'
+        want = self.d.handle({'op': 'click', 'args': {'x': 1, 'y': 1, '_source': 'mcp'}})['error']
+        rep = self.run_code('try { await input.click({x:1,y:1}); return "ran"; } '
+                            'catch (e) { return e.name + ": " + e.message; }')
+        self.assertEqual(rep['data']['value'], 'ApiError: ' + want)
+
+    def test_you_play_gates_each_call(self):
+        self.d.player = 'you'
+        self.d.game = FakeGame(playing=True)
+        rep = self.run_code('try { await input.click({x:1,y:1}); return "ran"; } catch (e) { return e.message; }')
+        self.assertIn('You play', rep['data']['value'])
+        self.assertEqual(self.d.game.rpc.jobs, [])
+
+    def test_schema_error_is_api_error(self):
+        rep = self.run_code('try { await input.click({x:"a", y:1}); } catch (e) { return e.message; }')
+        self.assertEqual(rep['data']['value'], 'x must be an integer')
+
+    def test_messages_once_per_program(self):
+        self.d.inbox.post('Build a farm')
+        nested = []
+        real = self.d.dispatch
+
+        def spy(req):
+            rep = real(req)
+            nested.append(rep)
+            return rep
+        with mock.patch.object(self.d, 'dispatch', spy):
+            rep = self.run_code('for (const q of ["a", "b", "c"]) { await atlas.atlas({query: q}).catch(() => 0); } '
+                                'return 3')
+        self.assertEqual(len(nested), 3)
+        self.assertFalse([r for r in nested if 'messages' in r])
+        self.assertEqual(len([m for m in rep['messages'] if 'Build a farm' in m]), 1)
+        self.assertEqual(self.d.inbox.unread(), [])
+
+    def test_next_program_waits_for_pending_op(self):
+        self.d.op_atlas = lambda **kw: time.sleep(2) or {'lines': ['slow']}
+        rep = self.run_code('await atlas.atlas({query: "x"}); return 1', timeout_ms=300)
+        self.assertIn('stopped at the 300 ms limit', rep['data']['lines'])
+        rep = self.d.handle({'op': 'run_code', 'args': {'code': 'return 1', '_source': 'mcp'}})
+        self.assertFalse(rep['ok'])
+        self.assertIn('still finishing', rep['error'])
+        self.assertIn('atlas.atlas', rep['error'])
+
+    def test_unknown_function(self):
+        # a program cannot name __call (the sandbox reserves it), so the bridge is asked directly
+        self.assertEqual(self.d.api_call('nope.x', {}), {'e': 'no such function: nope.x'})
+        self.assertEqual(self.d.api_call('game.look', {}), {'e': 'no such function: game.look'})
+
+    def test_api_reference(self):
+        lines = self.d.handle({'op': 'api_reference', 'args': {'_source': 'mcp'}})['data']['lines']
+        self.assertIn('declare namespace game', lines[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

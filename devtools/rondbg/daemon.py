@@ -13,7 +13,8 @@ Its ops come from the mixins it is built from, one job each: switchops, statusop
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
 typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
-and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops.
+and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops, and Code
+Mode's codeops (run_code: a program whose API calls come back through dispatch).
 """
 import hmac
 import json
@@ -66,6 +67,7 @@ from orderops import OrderOps  # noqa: E402
 from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
+from codeops import CodeOps  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
@@ -97,7 +99,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
              UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
-             CampaignOps, BoardOps, PlayCheckOps):
+             CampaignOps, BoardOps, PlayCheckOps, CodeOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -168,6 +170,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._ev_pending = []       # raw events the Recorder's tick drained, waiting for the agent's `events`
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
+        self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
+        self._code_call = None      # the API path the running program's call is on, for the refusal of another
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
         # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window,
         # counted from the program's start
