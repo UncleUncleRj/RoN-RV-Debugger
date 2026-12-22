@@ -45,7 +45,9 @@ class Ask:
         self.queue = queue or {}
 
     def queueable(self, building_id):
-        return self.queue.get(building_id, [])
+        """What self.queue says, else every priced name offered."""
+        return self.queue.get(building_id, [{'name': n, 'type': self.types.get(n), 'ok': True, 'why': ''}
+                                            for n in self.prices])
 
     def menu(self):
         return []
@@ -630,6 +632,47 @@ class InFlightTest(Base):
         self.assertEqual(o.state, 'waiting')
 
 
+class SentOrderTest(Base):
+    """Of two orders on their way the one sent later has the units."""
+
+    def answer(self, sends, v):
+        for s in sends:
+            self.book.answered(s, ok(s.want.args['ids']), v)
+
+    def two_on_one_unit(self, first=None):
+        self.add(move([1]), move([1], x=80), {'verb': 'halt', 'ids': [2], 'after': 2})
+        if first:
+            self.book.change(first=first)
+        v = view(units=[unit(1), unit(2)])
+        self.answer(self.tick(v), v)
+        return {o.number: (o.state, o.why) for o in self.book.orders}, v
+
+    def test_the_later_send_wins(self):
+        states, v = self.two_on_one_unit()
+        self.assertEqual((states[1], states[2]), (('failed', 'replaced by 2'), ('under way', '')))
+        self.assertEqual(states[3][0], 'waiting')
+
+    def test_the_later_send_wins_when_first_turned_them_round(self):
+        states, v = self.two_on_one_unit(first=[2, 1])
+        self.assertEqual((states[2], states[1]), (('failed', 'replaced by 1'), ('under way', '')))
+
+    def test_three_orders_on_overlapping_units(self):
+        a, b, c = self.add(move([1, 2]), move([2, 3], x=80), move([1], x=90))
+        v = view(units=[unit(i) for i in (1, 2, 3)])
+        self.answer(self.tick(v), v)
+        self.assertEqual((a.state, a.why), ('failed', 'replaced by 3'))
+        self.assertEqual((b.state, b.track.units), ('under way', {2, 3}))
+        self.assertEqual((c.state, c.track.units), ('under way', {1}))
+
+    def test_direct_order_takes_from_both_on_their_way(self):
+        a, b = self.add(move([1, 2]), move([3, 4]))
+        v = view(units=[unit(i) for i in (1, 2, 3, 4)])
+        sends = self.tick(v)
+        self.book.direct([2, 3], 0.0)
+        self.answer(sends, v)
+        self.assertEqual((a.track.units, b.track.units), ({1}, {4}))
+
+
 class NumbersTest(Base):
     def test_bad_numbers_are_refused_by_line(self):
         train = {'verb': 'train', 'ids': [2001], 'type': 'Citizen'}
@@ -697,6 +740,23 @@ class ManyBuildingsTest(Base):
         sends = self.tick(self.town(2, 2))
         self.assertEqual([(s.want.args['ids'], s.want.args['slot']) for s in sends],
                          [([2001], 1), ([2002], 1), ([2002], 0)])
+
+
+class OfferTest(Base):
+    def test_a_building_that_cannot_train_it_is_not_counted(self):
+        for queue in ([], [{'name': 'Citizen', 'type': None, 'ok': False, 'why': orderwords.WHY['avail']}],
+                      [{'name': 'Citizen', 'type': None, 'ok': False, 'why': orderwords.WHY['here']}]):
+            self.setUp()
+            self.ask.queue = {2002: queue}
+            o, = self.add({'verb': 'train', 'ids': [2001, 2002], 'type': 'Citizen', 'count': 2})
+            sends = self.start(view(buildings=[house(2001), house(2002, 'Fort')]))
+            self.assertEqual((sends[0].want.cost, o.track.count), ({'food': 80}, 2), queue)
+
+    def test_a_building_only_short_of_money_is_counted(self):
+        self.ask.queue = {2002: [{'name': 'Citizen', 'type': None, 'ok': False, 'why': orderwords.WHY['pay']}]}
+        o, = self.add({'verb': 'train', 'ids': [2001, 2002], 'type': 'Citizen'})
+        self.start(view(buildings=[house(2001), house(2002)]))
+        self.assertEqual(o.track.count, 2)
 
 
 class TroubleTest(Base):

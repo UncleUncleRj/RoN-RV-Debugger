@@ -84,6 +84,8 @@ class Order:
     index: int = None           # the type's index, None when the game could not tell
     into: list = None           # the buildings that will queue it
     spot: tuple = None          # the tile it was sent to build at
+    sent: int = 0               # its place among the sends: of two orders the later one has the units
+    named: set = field(default_factory=set)         # the ids it was last sent for, empty when not plain ids
     lost: set = field(default_factory=set)          # units taken from it while it was on its way
     lost_by: object = None      # the later order that took them, None for a direct order
     undo_on_reply: bool = False
@@ -176,6 +178,7 @@ class Book:
         self.held = False
         self.held_by_person = False
         self._number = 0
+        self._sends = 0                 # sends of list orders so far
         self._memo = {}
         self._direct = {}               # unit id -> game time it was last ordered directly
         self._undo = []                 # tracks of dropped orders still to take back: (number, Track)
@@ -286,11 +289,16 @@ class Book:
             self._direct.update((i, t) for i in ids)
         self._take(set(ids), number)
 
-    def _take(self, ids, number):
+    def _take(self, ids, number, sent=None):
+        """Take units from the other orders. sent: the taker's place among the sends; an order sent after it keeps
+        them. None: a direct order, which came after everything sent."""
         for o in self.orders:
+            if sent is not None and o.sent > sent:
+                continue
             if o.pending and o.number != number:
                 o.lost |= ids
-                o.lost_by = number
+                if not o.named or o.named & ids:
+                    o.lost_by = number
             if o.state == 'under way' and o.number != number and o.track and o.track.units & ids:
                 o.track.units -= ids
                 if not o.track.units:
@@ -402,6 +410,8 @@ class Book:
             return
         _spend(have, cost)
         o.pending, o.why, o.lost, o.lost_by = True, '', set(), None
+        self._sends += 1
+        o.sent, o.named = self._sends, set(ids_of(args) or ())
         o.spot = (args['x'], args['y']) if verb_of(args) == 'build' and args.get('x') is not None else None
         taken.update(ids_of(args) or ())
         sends.append(Send(o.number, Want(args, cost, o.text)))
@@ -416,15 +426,16 @@ class Book:
             if not live:
                 raise _Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
             args['ids'] = ids = live
-        whys = {}
+        queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
             o.index = ask.resolve(args.get('type'))
             count = 1
             if verb in ('train', 'research') and ids:
-                whys = self._queue_whys(args, ids, o.index, ask)
+                queues = self._queue_entries(args, ids, o.index, ask)
             if verb == 'train':
                 unbuilt = {b['id'] for b in view.buildings if b.get('built') is False}
-                o.into = [b for b in ids or () if b not in unbuilt and whys[b] != WHY['full']]
+                o.into = [b for b, q in queues.items()     # offering it now, or only short of money
+                          if b not in unbuilt and q and (q['ok'] or q['why'] == WHY['pay'])]
                 count = int(args.get('count') or 1) * max(len(o.into), 1)     # each building queues the count
             cost = {r: v * count for r, v in ask.price(args.get('type')).items()}
         if verb == 'build':
@@ -443,18 +454,19 @@ class Book:
         elif verb == 'train' and view.pop >= view.pop_cap:
             return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
         if verb in ('train', 'research') and ids:
+            whys = {b: q['why'] if q and not q['ok'] else None for b, q in queues.items()}
             return args, cost, self._cannot_queue(args, ids, view, whys)
         return args, cost, ''
 
     @staticmethod
-    def _queue_whys(args, ids, index, ask):
-        """{building: why it cannot queue the type now, or None}."""
+    def _queue_entries(args, ids, index, ask):
+        """{building: what queueable says of the type there, None when it does not offer it}."""
         name = str(args.get('type')).lower()
 
-        def why(building):
-            return next((q['why'] for q in ask.queueable(building) if not q['ok'] and
-                         (q.get('type') == index if index is not None else q['name'].lower() == name)), None)
-        return {b: why(b) for b in ids}
+        def entry(building):
+            return next((q for q in ask.queueable(building)
+                         if (q.get('type') == index if index is not None else q['name'].lower() == name)), None)
+        return {b: entry(b) for b in ids}
 
     @staticmethod
     def _cannot_queue(args, ids, view, whys):
@@ -555,7 +567,7 @@ class Book:
         return list(data.get('sent') or ids_of(args) or ())
 
     def _under(self, o, args, sent, view):
-        self._take(set(sent), o.number)
+        self._take(set(sent), o.number, o.sent)
         o.state, o.why = 'under way', ''
         o.track = planstates.begin(args, sent, view, o.index, o.into)
         if o.track is None:
