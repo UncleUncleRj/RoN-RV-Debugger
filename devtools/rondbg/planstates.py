@@ -24,7 +24,7 @@ class Track:
     got_by: dict = field(default_factory=dict)      # building -> units of this order it has trained
     units: set = field(default_factory=set)         # the units carrying it out
     queued: dict = field(default_factory=dict)      # building -> how many were queued in it
-    old: set = field(default_factory=set)           # building ids there were before a build
+    old: set = field(default_factory=set)           # building ids there were before a build, or a research taken over
     goal: tuple = None
     target: tuple = None                            # (player, id)
     count: int = 1
@@ -67,6 +67,8 @@ def begin(args, sent, view, index=None, into=None):
         tr.goal = (args['x'], args['y'])
     if kind == 'research':
         tr.queued = {b: 1 for b in sent}
+        if not sent:            # another queue has it: its buildings are among these
+            tr.old = {b['id'] for b in view.buildings}
         tr.since = view.t
         return tr
     if kind == 'train':

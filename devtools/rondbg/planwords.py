@@ -30,6 +30,14 @@ ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
 _NUMBERS = (('count', True, 1), ('x', True, None), ('y', True, None), ('slot', True, 0), ('angle', False, None))
 
 
+_GONE = (': not there (dead, or no such id of yours)', 'not your unit:', REFUSED['no_valid'])
+
+
+def building_gone(error):
+    """Whether a refusal says that what was to take the order is not there, or not yours any more."""
+    return any(words in error for words in _GONE)
+
+
 def classify(error):
     """A refusal or outcome line -> one of RETRY, 'blocked', 'nothing' or 'final'."""
     return next((kind for kind, words in _WORDS if any(w in error for w in words)), 'final')

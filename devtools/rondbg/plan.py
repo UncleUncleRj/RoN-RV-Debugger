@@ -18,7 +18,8 @@ from dataclasses import dataclass, field, replace
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
-from planwords import NONE_OFFERS, PASSING, RETRY, WITHIN_S, classify, describe, ids_of, read_entry, verb_of
+from planwords import (NONE_OFFERS, PASSING, RETRY, WITHIN_S, building_gone, classify, describe, ids_of,
+                       read_entry, verb_of)
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -102,9 +103,9 @@ class Order:
     claim: dict = None                              # the money kept back for it at the last tick
     track: object = None
     chosen: bool = False        # no ids were named: the engine picked the building it is under way in
-    at: str = ''                # that building, as the report names it
+    at: str = ''                # that building, as the report names it; '' for a research taken over
     got: int = 0                # units that came before a chosen building was lost
-    note: str = ''              # that a chosen building, or the research it went by, was lost
+    note: str = ''              # what was lost: a chosen building, or the research it went by
 
 
 class Ask:
@@ -152,7 +153,12 @@ class _TickAsk:
 
     def queueable(self, building_id):
         if building_id not in self._offers:
-            self._offers[building_id] = self._ask.queueable(building_id)
+            try:
+                self._offers[building_id] = self._ask.queueable(building_id)
+            except ViewError as e:
+                self._offers[building_id] = e
+        if isinstance(self._offers[building_id], ViewError):
+            raise self._offers[building_id]
         return self._offers[building_id]
 
 
@@ -192,6 +198,13 @@ def _price(ask, args, verb):
 def _researched(args, index):
     """What two research orders for one technology share."""
     return str(args.get('type')).strip().lower() if index is None else index
+
+
+def _looking(o, reason=''):
+    """Why an order that has lost something waits."""
+    if not o.note:
+        return reason
+    return o.note + ', looking for another' + ('' if reason in ('', NONE_OFFERS) else '; ' + reason)
 
 
 def _city(view, city):
@@ -371,22 +384,26 @@ class Book:
             return None, ''                 # it stays as it is until the game can be asked
         if tr.site is not None:
             self._used_sites.add(tr.site)
-        if state == 'failed' and o.chosen and (why == planstates.LOST or
-                                               why == planstates.CANCELLED and not tr.queued):
-            self._look_again(o, why)
-            return None, ''
+        if state == 'failed' and o.chosen:
+            # a research taken over has no building of its own: it stopped with one if one of yours is gone,
+            # else it was cancelled, which stands
+            stopped = why == planstates.CANCELLED and not tr.queued and tr.old - {b['id'] for b in view.buildings}
+            if why == planstates.LOST or stopped:
+                self._look_again(o, '%s was lost' % o.at if why == planstates.LOST else 'the research stopped', tr.have)
+                o.waited = 0.0              # it was under way: `within` starts anew
+                return None, ''
         if state:
             self._end(o, state, why)
         return state, why
 
     @staticmethod
-    def _look_again(o, why):
-        """An order whose building the engine picked goes back to waiting, for what has not come yet."""
-        o.got += o.track.have
-        o.note = ('%s was lost, looking for another' % o.at if why == planstates.LOST else
-                  'the research stopped, looking for another')
-        o.state, o.why, o.track, o.chosen = 'waiting', o.note, None, False
-        o.waited, o.clock, o.nothing = 0.0, None, 0
+    def _look_again(o, lost, have=0):
+        """An order whose building the engine picked goes back to waiting, for what has not come yet. lost: what it
+        lost; have: the units that came."""
+        o.got += have
+        o.note = lost
+        o.state, o.why, o.track, o.chosen, o.at = 'waiting', _looking(o), None, False, ''
+        o.clock, o.nothing = None, 0
 
     def _under_way(self):
         return sorted((o for o in self.orders if o.state == 'under way' and o.track), key=lambda o: o.number)
@@ -466,16 +483,14 @@ class Book:
         if reason and o.waited >= o.within:
             return self._end(o, 'failed', 'not started in %g s: %s' % (o.within, reason))
         if reason:
-            o.why = reason
-            if o.note:
-                o.why = o.note if reason == NONE_OFFERS else '%s; %s' % (o.note, reason)
+            o.why = _looking(o, reason)
             if money:
                 o.claim = cost
                 self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
                 _spend(have, cost)
             return
         _spend(have, cost)
-        o.pending, o.why, o.lost, o.lost_by = True, o.note, set(), None
+        o.pending, o.why, o.lost, o.lost_by = True, _looking(o), set(), None
         self._sends += 1
         o.sent, o.named = self._sends, set(ids_of(args) or ())
         o.spot = (args['x'], args['y']) if verb_of(args) == 'build' and args.get('x') is not None else None
@@ -485,8 +500,9 @@ class Book:
             o.chosen = not o.args.get('ids')
             if o.chosen:
                 o.at = next('%s #%d' % (b['type'], b['id']) for b in view.buildings if b['id'] == args['ids'][0])
+            count = int(args.get('count') or 1) if verb == 'train' else 1
             for b in o.into if verb == 'train' else o.named:
-                self._picked[b] = self._picked.get(b, 0) + 1
+                self._picked[b] = self._picked.get(b, 0) + count
             if verb == 'research':
                 self._researching.add(_researched(args, o.index))
         sends.append(Send(o.number, Want(args, cost, o.text)))
@@ -560,7 +576,7 @@ class Book:
         if verb == 'train' and view.pop >= view.pop_cap:
             return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
         queued = {b['id']: b.get('queued') or 0 for b in view.buildings if b.get('built') is not False}
-        entries = self._queue_entries(args, list(queued), o.index, ask)
+        entries = self._offers(args, view, queued, o.index, ask)
         offering = [b for b, q in entries.items() if q and (q['ok'] or q['why'] in PASSING) and
                     (verb == 'train' or q.get('kind') != 'unit')]
         if not offering:
@@ -571,6 +587,29 @@ class Book:
         building = min(room, key=lambda b: (queued[b] + self._picked.get(b, 0), b))
         args['ids'], o.into = [building], [building]
         return args, cost, ''
+
+    def _offers(self, args, view, ids, index, ask):
+        """_queue_entries of the finished buildings `ids`, asking one of each type first and its fellows only when
+        that one lists the thing at all. A building that cannot be read is left out; ViewError when none can."""
+        kinds, entries, unread = {}, {}, None
+        for b in sorted((b for b in view.buildings if b['id'] in ids), key=lambda b: b['id']):
+            kinds.setdefault(b['type'], []).append(b['id'])
+        for fellows in kinds.values():
+            listed = None                   # not known until one of the type is read
+            for b in fellows:
+                if listed is False:
+                    break
+                try:
+                    found = self._queue_entries(args, [b], index, ask)
+                except ViewError as e:
+                    unread = e
+                    continue
+                entries.update(found)
+                if listed is None:
+                    listed = found[b] is not None
+        if unread and not entries:
+            raise unread
+        return entries
 
     @staticmethod
     def _queue_entries(args, ids, index, ask):
@@ -683,6 +722,8 @@ class Book:
             return                          # dropped while it was on its way
         if kind == 'ok':
             self._under(o, args, self._sent(data, args), view)
+        elif kind == 'final' and o.chosen and verb_of(args) in ('train', 'research') and building_gone(text):
+            self._look_again(o, '%s was lost' % o.at)
         elif kind == 'final':
             self._end(o, 'failed', text)
         elif kind == 'blocked' and (o.args.get('city') is None or o.args.get('x') is not None):
@@ -696,7 +737,9 @@ class Book:
 
     def _under(self, o, args, sent, view):
         self._take(set(sent), o.number, o.sent)
-        o.state, o.why = 'under way', o.note
+        o.state, o.why = 'under way', ''
+        if o.note:
+            o.why = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue')
         o.track = planstates.begin(args, sent, view, o.index, o.into)
         if o.track is None:
             return self._end(o, 'done')
@@ -716,7 +759,7 @@ class Book:
             o.tried.append((args['x'], args['y']))
             if len(o.tried) >= SPOTS:
                 return self._end(o, 'failed', 'site blocked (%d spots tried)' % len(o.tried))
-        o.why = text
+        o.why = _looking(o, text)
         if o.waited >= o.within:
             self._end(o, 'failed', 'not started in %g s: %s' % (o.within, text))
 

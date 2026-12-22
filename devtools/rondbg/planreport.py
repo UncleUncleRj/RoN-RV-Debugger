@@ -144,8 +144,11 @@ def _claims(book, rank):
 
 
 def _order_key(o):
-    """What makes an order news: its state, and why it stands there, amounts apart."""
-    return o.state, re.sub(r'\d+', '#', o.why) if o.state in ('waiting', 'under way') else ''
+    """What makes an order news: its state, and why it stands there; a waiting order's amounts apart, though not
+    which object it names (#2001)."""
+    if o.state == 'waiting':
+        return o.state, re.sub(r'(?<![#\d])\d+', '#', o.why)
+    return o.state, o.why if o.state == 'under way' else ''
 
 
 def _order_piece(o, rank):

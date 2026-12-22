@@ -897,7 +897,8 @@ class FindBuildingTest(Base):
         sends = self.start(view(t=79.5, buildings=self.rax(2002)))
         self.assertEqual((sends[0].want.args['ids'], sends[0].want.args['count'], sends[0].want.cost),
                          ([2002], 2, {'food': 120}))
-        self.assertEqual((o.state, o.why, o.track.count), ('under way', lost, 2))
+        self.assertEqual((o.state, o.why, o.track.count),
+                         ('under way', 'Barracks #2001 was lost, now at Barracks #2002', 2))
 
     def test_lost_and_taken_over_in_one_tick_is_told_once(self):
         o = self.research()
@@ -911,6 +912,55 @@ class FindBuildingTest(Base):
         self.assertEqual(self.start(v)[0].want.args['ids'], [2002])
         self.assertIn('Library #2001 was lost', report.text(2, v, self.book))
         self.assertNotIn('was lost', report.text(3, view(t=9, buildings=both[1:]), self.book))
+
+    def test_every_loss_is_told(self):
+        o = self.train()
+        report = planreport.Reporter()
+        v = view(buildings=self.rax(2001))
+        self.start(v)
+        report.text(1, v, self.book)
+        for n, (t, b) in enumerate(((5, 2002), (10, 2003)), 2):
+            v = view(t=t, buildings=self.rax(b))
+            self.start(v)
+            self.assertIn('Barracks #%d was lost, now at Barracks #%d' % (b - 1, b), report.text(n, v, self.book))
+        self.assertEqual(o.state, 'under way')
+
+    def test_a_second_loss_while_waiting_is_told(self):
+        self.train()
+        report = planreport.Reporter()
+        for n, b in enumerate((2001, 2002), 1):
+            self.start(view(t=n * 10, buildings=self.rax(b)))
+            v = view(t=n * 10 + 1)
+            self.tick(v)
+            self.assertIn('Barracks #%d was lost, looking' % b, report.text(n, v, self.book))
+
+    def test_a_chosen_building_gone_at_the_send_is_looked_for_again(self):
+        for text in ('building 2001: not there (dead, or no such id of yours)',
+                     'not your unit: 2001 (it belongs to player 2)', orderwords.refusal('no_valid')):
+            self.setUp()
+            o = self.train()
+            v = view(buildings=self.rax(2001))
+            for send in self.tick(v):
+                self.book.answered(send, no(text), v)
+            self.assertEqual((o.state, o.chosen, o.why),
+                             ('waiting', False, 'Barracks #2001 was lost, looking for another'), text)
+            self.assertEqual(self.start(view(t=1, buildings=self.rax(2002)))[0].want.args['ids'], [2002])
+            self.assertEqual(o.why, 'Barracks #2001 was lost, now at Barracks #2002')
+
+    def test_a_named_building_gone_at_the_send_fails(self):
+        o = self.train(ids=[2001])
+        v = view(buildings=self.rax(2001))
+        for send in self.tick(v):
+            self.book.answered(send, no('building 2001: not there (dead, or no such id of yours)'), v)
+        self.assertEqual(o.state, 'failed')
+
+    def test_a_refusal_that_waits_keeps_the_loss(self):
+        o = self.train()
+        self.start(view(buildings=self.rax(2001)))
+        v = view(t=1, buildings=self.rax(2002))
+        for send in self.tick(v):
+            self.book.answered(send, refused('can_queue', 'Hoplite'), v)
+        self.assertTrue(o.why.startswith('Barracks #2001 was lost, looking for another; none of these'), o.why)
 
     def test_unit_out_as_the_building_is_lost_is_done(self):
         for events in ([event('trained', 5, name='Hoplite', b=2001)], []):
@@ -960,6 +1010,65 @@ class FindBuildingTest(Base):
         sends = self.tick(view(buildings=self.rax(2001, 2002)))
         self.assertEqual([s.want.args['ids'] for s in sends], [[2001], [2002], [2001]])
 
+    def test_the_count_fills_a_queue(self):
+        for named in ({}, {'ids': [2001]}):
+            self.setUp()
+            self.train(count=5, **named)
+            self.train()
+            sends = self.tick(view(buildings=self.rax(2001) + self.rax(2002, queued=3)))
+            self.assertEqual([s.want.args['ids'] for s in sends], [[2001], [2002]], named)
+
+    def unreadable(self, *ids):
+        asked, real = [], self.ask.queueable
+
+        def read(building):
+            asked.append(building)
+            if building in ids:
+                raise plan.ViewError('cannot be read')
+            return real(building)
+        self.ask.queueable = read
+        return asked
+
+    def test_one_unreadable_building_is_skipped(self):
+        asked = self.unreadable(2001)
+        self.train()
+        self.train()
+        sends = self.tick(view(buildings=self.rax(2001, 2002)))
+        self.assertEqual([s.want.args['ids'] for s in sends], [[2002], [2002]])
+        self.assertEqual(sorted(asked), [2001, 2002])
+
+    def test_nothing_readable_waits_and_the_clock_runs(self):
+        real = self.ask.queueable
+        self.unreadable(2001)
+        o = self.train(within=5)
+        buildings = self.rax(2001)
+        self.assertEqual(self.tick(view(buildings=buildings)), [])
+        self.assertEqual(self.tick(view(t=10, buildings=buildings)), [])
+        self.assertEqual((o.state, o.why, o.waited), ('waiting', '', 10))
+        self.ask.queueable = real
+        self.ask.queue = {2001: []}
+        self.tick(view(t=11, buildings=buildings))
+        self.assertEqual(o.why, 'not started in 5 s: no building offers it yet')
+
+    def test_one_of_a_type_is_asked_before_the_others(self):
+        asked = self.unreadable()
+        self.ask.queue = {i: [] for i in (2001, 2002, 2003)}
+        self.train()
+        farms = [house(i, 'Farm') for i in (2003, 2001, 2002)]
+        self.tick(view(buildings=farms + self.rax(2005, 2004) + self.rax(2006, built=False)))
+        self.assertEqual(sorted(asked), [2001, 2004, 2005])
+        del asked[:]
+        self.ask.queue[2004] = self.offers(ok=False, why=orderwords.WHY['avail'])     # listed, so its kind is asked
+        self.train()
+        self.tick(view(t=1, buildings=self.rax(2004, 2005)))
+        self.assertEqual(sorted(set(asked)), [2004, 2005])
+
+    def test_a_named_research_takes_the_upgrade_not_the_unit(self):
+        self.ask.queue = {2001: self.offers(ok=False, why=orderwords.WHY['avail']) + self.offers(kind='upgrade')}
+        o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'Hoplite'})
+        self.assertEqual(len(self.tick(view(buildings=[house(2001)]))), 1)
+        self.assertEqual(o.why, '')
+
     def test_already_researched_fails_at_once(self):
         self.ask.techs['Written Word'] = 'done'
         o = self.research()
@@ -992,18 +1101,30 @@ class FindBuildingTest(Base):
         self.assertEqual(self.tick(view(t=10, buildings=here[1:])), [])
         self.assertEqual((a.state, b.state), ('under way', 'under way'))
 
-    def test_research_taken_over_that_stops_looks_again(self):
+    def take_over(self):
+        """An order for a technology another queue of yours is researching, under way; then that research stops."""
         self.ask.techs['Written Word'] = 'under way'
-        self.ask.queue = {2001: self.offers('Written Word', kind='tech')}
+        self.ask.queue = {i: self.offers('Written Word', kind='tech') for i in (2001, 2002)}
         o = self.research()
-        here = [house(2001, 'Library')]
-        self.tick(view(buildings=here))
+        self.tick(view(buildings=[house(2001, 'Library'), house(2002, 'Library')]))
         self.ask.techs['Written Word'] = 'open'
+        return o
+
+    def test_research_taken_over_whose_building_is_lost_looks_again(self):
+        o = self.take_over()
+        here = [house(2002, 'Library')]
         self.tick(view(t=1, buildings=here))
         self.assertEqual(o.state, 'under way')
         sends = self.start(view(t=4, buildings=here))
-        self.assertEqual(sends[0].want.args['ids'], [2001])
-        self.assertEqual((o.state, o.why), ('under way', 'the research stopped, looking for another'))
+        self.assertEqual(sends[0].want.args['ids'], [2002])
+        self.assertEqual((o.state, o.why), ('under way', 'the research stopped, now at Library #2002'))
+
+    def test_research_taken_over_and_cancelled_stays_cancelled(self):
+        o = self.take_over()
+        here = [house(2001, 'Library'), house(2002, 'Library'), house(2003, 'Farm')]
+        self.tick(view(t=1, buildings=here))
+        self.assertEqual(self.tick(view(t=4, buildings=here)), [])
+        self.assertEqual((o.state, o.why), ('failed', 'the research was cancelled'))
 
     def test_drop_with_undo_uses_the_chosen_building(self):
         self.train(count=2)
