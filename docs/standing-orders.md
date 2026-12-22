@@ -76,19 +76,32 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 | `undo` | `true`: dropped orders under way are also taken back in the game (below, "Dropping and holding"). |
 | `first` | Order numbers to move to the front. |
 | `hold` | `true`: the engine carries out nothing until `false`. |
-| `every` | The report schedule, told once in the first call: a report every so many game seconds (default 60, 10 to 300). It holds for the match until changed. |
-| `now` | `true`: the report as it stands, at once, whatever the schedule. |
+| `sync` | The sync times, told once in the first call: `{every: 60}`, in game seconds (default 60, 10 to 300). They hold for the match until changed. |
+| `now` | `true`: the report as it stands, at once, without waiting for the sync time. |
 | `resync` | `true`: read everything again from the game and give the full report (below, "Resynchronizing"). |
 
-**The schedule (user).** The agent says once when it expects reports. The engine keeps the next report ready all the
-time: each second it adds what happened, so handing it over reads nothing from the game and takes no time. `plan({})`
-means "I am ready for the next one":
-- the next report is not due yet: the call sleeps until it is, or until something wakes it (section 8);
-- it is due already, because the agent was thinking: it comes at once, and the next one keeps to the schedule. The agent's
-  thinking time is inside the interval, never added to it.
+**Sync times (user; the mechanism is my call).** The agent says once, at the start, when it expects reports. From then
+on both sides know the times (1:00, 2:00, 3:00 ... for `{every: 60}`), and the engine never has to be asked:
 
-The call has to sleep between reports: an agent that got an answer at once every time would ask again at once, and every
-turn costs its whole context.
+1. The engine works all the time: each second it adds what happened to the report under way.
+2. At each sync time it publishes the report as a file, `sync/0014.md` in the run's folder, written whole (a temporary
+   file and a rename). An emergency publishes one early (section 8); the sync times stay where they are.
+3. The agent, done with its changes, calls `plan({})`. The call sleeps until the next report's file is there and gives
+   its text. If the file is already there, because the agent was still thinking at the sync time, it comes at once. If
+   the agent missed more than one, it gets them joined as one, so nothing is lost.
+4. **No report in time means out of sync.** Then the call gives, instead of a report, `OUT OF SYNC: report 15 was due at
+   4:00; the last is 14, from 3:00`, with the cause when known (the game stopped answering, the runner stopped). The
+   agent answers with `resync`.
+
+How "in time" is judged: game time can pause or change speed, so the engine also stamps `sync/now.json` every second of
+wall time with the frame, the last report's number and when the next is due, on pause too. The report counts as missing
+when that stamp is over 5 s old, or when the frame is over 3 game seconds past the sync time and the file is not there. The
+**MCP server** does the sleeping and the judging, from the files alone: it is a process of its own, so a stuck engine
+cannot also silence the alarm. A call from inside a program (`order.plan`) is judged the same way.
+
+Why a call that hands the file over, and not the agent reading the file itself: an agent has no clock and cannot wake
+itself, and a separate read would cost one more turn each time. The files stay in the run's folder: the agent may read an
+older one, and they are the record of what it was told.
 
 Everything is optional. Changes are checked first: a bad entry is refused with
 its reason, and the good ones still go in. Changes apply before the sleep starts.
@@ -113,16 +126,19 @@ idle: Citizens 14 15; Scout 0; Barracks #2016 (nothing queued)
   units outside a group's task, production buildings with an empty queue), with ids.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
 - Each report starts where the last one ended, so nothing is told twice or left out.
+- It is made from what the runner already has: publishing reads nothing from the game.
 - The person's messages, game notices and the board's lines follow, as on every reply.
 
 ### Resynchronizing
 
-The agent's picture can drift from the game: it missed a report, its context was cut, or an id it uses is gone. When it
-notices (an order for a unit that does not exist, a gap in the report numbers, a report that does not fit what it
-expects), it calls `plan({resync: true})`. The engine then drops what it had worked out, reads the match again, checks
+The agent calls for it after `OUT OF SYNC`, and also when its own picture has drifted from the game: an order for a unit
+that does not exist, a gap in the report numbers, a report that does not fit what it expects. It calls `plan({resync: true})`. The engine then drops what it had worked out, reads the match again, checks
 every open order and rule against it, and gives the **full report**: every rule with its settings, every open order, all
 own cities, buildings and units by type with ids, and what the check changed ("order 8 was already done"). Rules, orders
-and the schedule stay. At most 6,000 characters *(my call)*. A fresh player after a handover starts with it.
+and the sync times stay; the next report is due at the next sync time. At most 6,000 characters *(my call)*. A fresh player after a handover starts with it.
+
+If the runner had stopped, `resync` starts it again. If the game does not answer, it says so, and the agent follows its
+rule for a game that stops answering.
 
 The engine resynchronizes by itself, without a full report, when events were lost (the ring overflowed) or the game was
 read incompletely; the next report says so in one line *(my call)*.
@@ -250,10 +266,10 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 |---|---|
 | At once | A message from the person or a press in the window; a city, building or army under attack after 30 s without one, then at most every 10 s while it lasts; a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
 | Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival's wonder; a play check with something broken. |
-| In the scheduled report | Everything else. |
+| In the report at the next sync time | Everything else. |
 
 - Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
-- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it. An early report does not move the schedule.
+- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it. An early report does not move the sync times.
 - Only what the player could know wakes it when Matrix Vision is off.
 - The play check leaves out what an active rule is already dealing with, so it asks for fewer answers.
 
@@ -261,7 +277,8 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 - New: `plan.py` (the book: rules, list, claims, report; no game access, so it tests without a game), `planrules.py`
   (the pack: each rule a function from a view to wanted orders and a word on its state), `planview.py` (one read of the
-  match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes).
+  match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes)
+  and `plansync.py` (the report files, their stamp, and the wait and out-of-sync test the MCP server uses).
 - **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
   view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
 - It sends through `Daemon.dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
@@ -305,7 +322,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 ## 12. Guides to change
 
-- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules and the schedule in the first turn, with
+- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules and the sync times in the first turn, with
   one example set to adapt), the turn (read the report, change what needs it, `plan`), when to resynchronize, what to do for each kind of wake,
   direct orders in a fight, custom rules last. The waiting program in its example goes.
 - `agent/CLAUDE.md`, `agent/rules/play.md`, the skill `rvdbg-play`; the wire section of `agent/ronplay.md`.
@@ -315,12 +332,14 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 ## 13. Checks
 
 - **Without a game:** each rule against small made-up views, its stuck reasons included; claims (list before rules, a
-  saving rule, an expired order); every order state; the wakes and their spacing; the schedule (early, on
-  time, late); reports that join without a gap; resync after a changed match; the report's size; a custom rule that
+  saving rule, an expired order); every order state; the wakes and their spacing; the sync times (early, on
+  time, a late agent, two missed); reports that join without a gap; a stopped runner, a pause and a speed change against
+  the out-of-sync test; resync after a changed match; the report's size; a custom rule that
   loops, throws, or calls something it may not; the switches refusing the runner; a direct order
   taking a list order's units; drop with and without `undo`; an attack seen only by lost health.
 - **Live, in a stock mirror:** each rule seen acting once; an attack wakes the agent within 3 s; a message from the person
-  within 1 s; a due report within 0.2 s; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
+  within 1 s; a report within 1 s of its sync time; the engine
+  stopped on purpose gives OUT OF SYNC, and resync recovers; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
 - **Measured, on Haiku**, 10 game minutes of the same setup on the same 3 seeds: 1.2.2 with only the model fix, then 1.3.0.
 
 | Measure | Target |
