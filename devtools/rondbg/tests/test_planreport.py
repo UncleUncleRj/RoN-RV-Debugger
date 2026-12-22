@@ -1,0 +1,206 @@
+"""planreport.py: the report's lines, what is told once, and what the limit cuts."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import plan  # noqa: E402
+import planreport  # noqa: E402
+from plan import Said  # noqa: E402
+from test_plan import event, house, unit, view  # noqa: E402
+
+
+def order(number, text, state='waiting', why=''):
+    return plan.Order(number, {}, text, state=state, why=why)
+
+
+def died(oid, name='Citizen'):
+    return event('died', id=oid, name=name)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.book = plan.Book({})
+        self.rep = planreport.Reporter()
+
+    def see(self, v):
+        self.rep.note(v, self.book)
+        return v
+
+    def text(self, v, number=1, why=''):
+        return self.rep.text(number, self.see(v), self.book, why)
+
+
+class ReportTest(Base):
+    def test_the_spec_example(self):
+        self.text(view(t=191), 13)
+        self.book.orders = [order(7, 'Market in Washington', 'done'), order(8, 'Farm', why='short 6 timber'),
+                            order(9, 'Barracks', 'failed', 'site blocked (3 spots tried)')]
+        self.book.claims = [('Medieval Age (rule research)', {'food': 180})]
+        names = ('citizens', 'upgrades', 'research', 'caravans', 'scholars', 'towers', 'repair', 'scout')
+        self.book.rules_on = {n: {} for n in names}
+        self.book.said = {n: Said() for n in names}
+        self.book.said['citizens'] = Said(word='18 of 30')
+        self.book.said['upgrades'] = Said(stuck='no Temple yet')
+        units = [unit(0, type='Scout'), unit(14), unit(15)] + \
+                [unit(i, type='Hoplites', idle=False) for i in range(20, 25)]
+        v = view(t=221, age_index=1, treasury={'food': 120, 'timber': 46, 'wealth': 210}, pop=24, pop_cap=50,
+                 units=units, buildings=[house(2011, 'Farm'), house(2014, 'Library'), house(2016, 'Barracks')],
+                 events=[event('finished', 2011, name='Farm'), event('finished', 2014, name='Library')] +
+                        [event('trained', i, name='Citizen', b=2000) for i in range(30, 34)] +
+                        [event('tech', name='Science 2', b=1), died(12)])
+        v.age, v.per_min = 'Classical', {'food': 70, 'timber': 55, 'wealth': 20}
+        v.cities = v.cities + [dict(v.cities[0], index=1, name='Boston')]
+        self.assertEqual(
+            self.text(v, 14, 'Washington under attack (2 Hoplites, seen) at (44, 228)'),
+            'REPORT 14, 3:11 to 3:41, early: Washington under attack (2 Hoplites, seen) at (44, 228)\n'
+            '3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 2 idle | 2 cities '
+            '| army 6\n'
+            'kept back: 180 food for Medieval Age (rule research)\n'
+            'orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site '
+            'blocked (3 spots tried)\n'
+            'rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running\n'
+            'built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12\n'
+            'idle: Citizens 14 15; Scout 0; Barracks #2016 (nothing queued)')
+
+    def test_reports_join(self):
+        told, ident = [], 0
+        for number in range(1, 4):
+            for tick in range(5):
+                ident += 1
+                self.see(view(t=number * 60 + tick, events=[died(ident)]))
+            v = view(t=number * 60 + 30)
+            self.see(v)
+            self.rep.full(number, v, self.book, [])
+            told.append(self.rep.text(number, v, self.book))
+        ids = [int(i) for i in re.findall(r'#(\d+)', ' '.join(told))]
+        self.assertEqual(ids, list(range(1, 16)))
+        self.assertIn('REPORT 2, 1:30 to 2:30', told[1])
+
+    def test_order_and_rule_changes_are_told_once(self):
+        self.book.orders = [order(1, 'Farm', why='short 20 timber'), order(2, 'Mine', 'under way')]
+        self.book.rules_on, self.book.said = {'citizens': {}}, {'citizens': Said(word='18 of 30')}
+        first = self.text(view(t=60))
+        self.assertIn('orders: 1 waiting: Farm, short 20 timber | 2 under way: Mine', first)
+        self.assertIn('rules: citizens 18 of 30', first)
+        self.book.orders[0].why = 'short 5 timber'          # only the amount moved
+        second = self.text(view(t=120), 2)
+        self.assertIn('orders: 2 open', second)
+        self.assertIn('rules: 1 running', second)
+        self.book.orders[1].state = 'done'
+        self.book.said['citizens'] = Said(word='19 of 30')
+        third = self.text(view(t=180), 3)
+        self.assertIn('orders: 2 done: Mine | 1 more open', third)
+        self.assertIn('rules: citizens 19 of 30', third)
+        self.assertNotIn('Mine', self.text(view(t=240), 4))
+
+    def test_a_stuck_rule_speaks_every_time(self):
+        self.book.rules_on, self.book.said = {'upgrades': {}}, {'upgrades': Said(stuck='no Temple yet')}
+        for number in (1, 2):
+            self.assertIn('upgrades stuck: no Temple yet', self.text(view(t=60 * number), number))
+
+    def test_quiet_report_is_short(self):
+        self.text(view(t=60))
+        self.assertEqual(self.text(view(t=120), 2).split('\n'), [
+            'REPORT 2, 1:00 to 2:00',
+            '2:00 Ancient Age | food 500 timber 500 wealth 500 knowledge 500 metal 500 oil 500 | pop 10/50, 0 idle '
+            '| 1 city | army 0',
+            'nothing new'])
+
+    def test_only_your_own_events(self):
+        out = self.text(view(t=60, events=[died(5), event('died', id=6, who=1, name='Hoplites'),
+                                           event('finished', 2001, who=1, name='Fort'),
+                                           event('tech', name='Science 1', b=0),
+                                           event('swapped', 7, name='Merchant'),
+                                           event('trained', 8, name='Citizen', b=2000), died(8)]))
+        self.assertIn('trained: 1 Citizen | lost: Citizen #5, Merchant #7, Citizen #8', out)
+        for absent in ('Hoplites', 'Fort', 'researched'):
+            self.assertNotIn(absent, out)
+
+    def test_idle_lists(self):
+        units = [unit(1), unit(2, idle=False), unit(3, type='Hoplites'), unit(4, type='Hoplites'),
+                 unit(5, type='Bowmen', group='guard'), unit(6, type='Scholar', military=False), unit(7, type='Hoplites', inside=True)]
+        buildings = [house(2001), house(2002, queued=2), house(2003, built=False), house(2004, 'Library'),
+                     house(2005, 'Stable', queued=None), house(2006, 'Dock')]
+        out = self.text(view(t=60, units=units, buildings=buildings))
+        self.assertIn('\nidle: Citizen 1; Hoplites 3 4; Barracks #2001 (nothing queued); Dock #2006 (nothing queued)',
+                      out)
+
+    def test_limit_counts_what_it_cuts(self):
+        self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'site blocked (3 spots tried)')
+                            for i in range(1, 6)]
+        out = self.text(view(t=60, events=[died(i) for i in range(100, 180)]))
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        lines = out.split('\n')
+        self.assertTrue(lines[0].startswith('REPORT 1,'))
+        self.assertIn('pop 10/50', lines[1])
+        for i in range(1, 6):
+            self.assertIn('%d failed: Barracks in Washington, site blocked (3 spots tried)' % i, out)
+        left = int(re.fullmatch(r'\((\d+) more left out\)', lines[-1]).group(1))
+        shown = re.findall(r'Citizen #(\d+)', out)
+        self.assertEqual(len(shown) + left, 80)
+        self.assertEqual(shown, [str(i) for i in range(100, 100 + len(shown))])
+        self.assertNotIn('#', self.text(view(t=120), 2))        # what was cut counts as told
+
+    def test_failed_orders_alone_shorten_their_reasons(self):
+        self.book.orders = [order(i, 'Barracks', 'failed', 'the site is blocked by ' + 'water ' * 20)
+                            for i in range(1, 21)]
+        out = self.text(view(t=60))
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        for i in range(1, 21):
+            self.assertIn('%d failed: Barracks' % i, out)
+        self.assertNotIn('left out', out)
+        self.assertEqual(set(re.findall(r'[a-z]*\.\.\.', out)) - {'water...', 'the...', 'by...'}, set())
+
+    def test_failed_orders_that_cannot_fit_are_counted(self):
+        self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'gone') for i in range(1, 201)]
+        out = self.text(view(t=60))
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        left = int(re.search(r'\((\d+) more left out, \1 of them failed orders\)$', out).group(1))
+        self.assertEqual(out.count(' failed: ') + left, 200)
+
+    def test_full_has_everything(self):
+        self.book.orders = [order(3, 'Farm', why='short 6 timber'), order(4, 'move to (1, 2)', 'under way'),
+                            order(8, 'Mine', 'done'), order(9, 'Temple', 'failed', 'the builders died')]
+        self.book.rules_on = {'budget': {'keep': {'food': 100}}, 'citizens': {'to': 30},
+                              'custom': {'code': 'x' * 500}}
+        self.book.said = {'citizens': Said(word='18 of 30')}
+        v = self.see(view(t=180, units=[unit(14), unit(15, idle=False), unit(20, type='Hoplites')],
+                          buildings=[house(2011, 'Farm'), house(2012, 'Farm', built=False), house(2016)],
+                          events=[died(12)]))
+        out = self.rep.full(5, v, self.book, ['order 8 was already done'])
+        for part in ('FULL REPORT 5, 3:00\n3:00 Ancient Age', '\nchanged: order 8 was already done\n',
+                     'rules: budget (keep {"food": 100}) | citizens (to 30): 18 of 30 | custom (code ...)\n',
+                     'orders: 3 waiting: Farm, short 6 timber | 4 under way: move to (1, 2) | 9 failed: Temple, '
+                     'the builders died\n',
+                     'cities: Washington (20, 20)\n',
+                     'buildings: Farm #2011 #2012 (unfinished); Barracks #2016\n',
+                     'units: Citizens 14 15; Hoplites 20'):
+            self.assertIn(part, out)
+        after = self.rep.text(6, v, self.book)
+        self.assertIn('lost: Citizen #12', after)               # the full report does not take the events
+        self.assertNotIn('Temple', after)                       # but what it listed is told
+        self.assertNotIn('Mine', after)
+        self.assertNotIn('18 of 30', after)
+
+    def test_full_of_an_empty_match(self):
+        v = view(t=0)
+        v.cities = []
+        out = self.rep.full(0, self.see(v), self.book, [])
+        self.assertEqual(out.split('\n')[2:], ['rules: none', 'orders: none'])
+
+    def test_full_limit(self):
+        v = self.see(view(t=60, units=[unit(i) for i in range(2000)]))
+        out = self.rep.full(1, v, self.book, [])
+        self.assertLessEqual(len(out), planreport.FULL_LIMIT)
+        self.assertGreater(len(out), planreport.FULL_LIMIT - 100)
+        left = int(re.search(r'\((\d+) more left out\)$', out).group(1))
+        units = next(line for line in out.split('\n') if line.startswith('units: '))
+        self.assertEqual(units.split()[2:], [str(i) for i in range(2000 - left)])
+
+
+if __name__ == '__main__':
+    unittest.main()

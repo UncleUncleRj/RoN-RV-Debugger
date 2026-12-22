@@ -1,0 +1,286 @@
+"""planreport.py: the text the agent is told: the report at each sync time and the full report.
+
+Pure: no daemon, no game, no threads, no clock; every time is the view's game time. One Reporter serves one
+match: note() once for each view, then text() or full() on that view if it is wanted. What it has told it does
+not tell again: an event goes out in one text(), an order or a rule when its state changes (a full report counts
+for what it lists). Behaviour: docs/standing-orders.md, "The report" and "Resynchronizing".
+
+A report is cut to its limit in whole pieces (an id, an order, a rule), and says how many it left out. The first
+two lines and the failed orders stay; failed orders that alone are too long lose the ends of their reasons first.
+"""
+import json
+import math
+import re
+
+from board import gametime
+from ordertables import RES_NAMES
+from playcheck import CITIZEN, PRODUCTION
+
+LIMIT = 1500                # characters of a report
+FULL_LIMIT = 6000           # and of a full one
+REASONS = (60, 30, 0)       # a failed order's reason is cut to these, in turn, when nothing else is left to cut
+SETTING = 60                # a rule's setting longer than this is not written out
+OPEN = ('waiting', 'under way')
+
+
+class _Piece:
+    """What the limit keeps or cuts whole. rank: the lowest is cut first, None marks a failed order."""
+
+    def __init__(self, text, rank, why='', tie=', '):
+        self.text, self.rank, self.why, self.tie = text, rank, why, tie
+        self.cap, self.gone = None, False
+
+    def __str__(self):
+        why = self.why if self.cap is None else _shorten(self.why, self.cap)
+        return self.text + (self.tie + why if why else '')
+
+
+def _shorten(why, cap):
+    """why cut to at most cap characters at a word's end."""
+    if len(why) <= cap:
+        return why
+    cut = why[:cap + 1].rpartition(' ')[0].rstrip()
+    return cut + '...' if cut else ''
+
+
+def _line(prefix, pieces, joiner=' | '):
+    """A line is (prefix, joiner, groups); a group (head, joiner, pieces), its head written while a piece stays."""
+    return prefix, joiner, [('', joiner, pieces)]
+
+
+def _render(head, lines, limit):
+    """The head and the lines, cut until they fit."""
+    every = [p for _, _, groups in lines for _, _, pieces in groups for p in pieces]
+
+    def build():
+        out = list(head)
+        for prefix, joiner, groups in lines:
+            parts = []
+            for title, sep, pieces in groups:
+                kept = [str(p) for p in pieces if not p.gone]
+                if kept:
+                    parts.append(title + sep.join(kept))
+            if parts:
+                out.append(prefix + joiner.join(parts))
+        left = [p for p in every if p.gone]
+        if left:
+            failed = sum(p.rank is None for p in left)
+            out.append('(%d more left out%s)' % (len(left), ', %d of them failed orders' % failed if failed else ''))
+        return '\n'.join(out)
+
+    failed = [p for p in every if p.rank is None]
+    spare = sorted((p for p in reversed(every) if p.rank is not None), key=lambda p: p.rank)     # later ones first
+    text = build()
+    for p in spare:
+        if len(text) <= limit:
+            return text
+        p.gone = True
+        text = build()
+    for cap in REASONS:
+        if len(text) <= limit:
+            return text
+        for p in failed:
+            p.cap = cap
+        text = build()
+    for p in reversed(failed):
+        if len(text) <= limit:
+            break
+        p.gone = True
+        text = build()
+    return text
+
+
+def _plural(name, n):
+    if n == 1 or name.endswith(('s', 'men', 'ry')):
+        return name
+    return name + ('es' if name.endswith('x') else 's')
+
+
+def _by_type(things):
+    """{type: [thing]} in the order the types first appear."""
+    out = {}
+    for t in things:
+        out.setdefault(t['type'], []).append(t)
+    return out
+
+
+def _is_citizen(u):
+    return u.get('type_index') in CITIZEN or u.get('type') in CITIZEN.values()
+
+
+def _produces(b):
+    """Whether a building makes units for the army or the sea, so that an empty queue is worth telling."""
+    return b.get('type_index') in PRODUCTION or b.get('type') in PRODUCTION.values() or b.get('type') == 'Dock'
+
+
+def _idle(view):
+    """(idle Citizens, idle military units outside a named group)."""
+    idle = [u for u in view.units if u.get('idle') and not u.get('inside')]
+    return ([u for u in idle if _is_citizen(u)],
+            [u for u in idle if u.get('military') and not u.get('group') and not _is_citizen(u)])
+
+
+def _state_line(view):
+    res = []
+    for r in RES_NAMES:
+        have, rate = view.treasury.get(r, 0), view.per_min.get(r)
+        if r in ('food', 'timber') or have or rate:
+            res.append('%s %d%s' % (r, math.floor(have), '' if rate is None else ' (%+d)' % round(rate)))
+    cities = len(view.cities)
+    return '%s %s Age | %s | pop %d/%d, %d idle | %d %s | army %d' % (
+        gametime(view.t), view.age, ' '.join(res), view.pop, view.pop_cap, len(_idle(view)[0]), cities,
+        'city' if cities == 1 else 'cities', sum(bool(u.get('military')) for u in view.units))
+
+
+def _claims(book, rank):
+    return [_Piece('%s for %s' % (', '.join('%d %s' % (math.ceil(cost[r]), r) for r in RES_NAMES if cost.get(r)), who),
+                   rank) for who, cost in book.claims]
+
+
+def _order_key(o):
+    """What makes an order news: its state, and why it stands there, amounts apart."""
+    return o.state, re.sub(r'\d+', '#', o.why) if o.state == 'waiting' else ''
+
+
+def _order_piece(o, rank):
+    return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if o.state == 'failed' else rank,
+                  o.why if o.state in ('waiting', 'failed') else '')
+
+
+def _rule_key(said):
+    return (said.word, said.stuck) if said else ('', '')
+
+
+def _setting(key, value):
+    text = value if isinstance(value, str) else json.dumps(value)
+    return '%s %s' % (key, text if len(text) <= SETTING else '...')
+
+
+def _unit_ids(units, rank):
+    """One group for each type: 'Citizens 14 15'."""
+    return [(_plural(name, len(them)) + ' ', ' ', [_Piece(str(u['id']), rank) for u in them])
+            for name, them in _by_type(units).items()]
+
+
+def _building_ids(buildings, rank):
+    """One group for each type: 'Farm #2011 #2012 (unfinished)'."""
+    return [(name + ' ', ' ', [_Piece('#%d%s' % (b['id'], ' (unfinished)' if b.get('built') is False else ''), rank)
+                               for b in them])
+            for name, them in _by_type(buildings).items()]
+
+
+class Reporter:
+    def __init__(self):
+        self._since = None          # game time the last report ended at
+        self._events = []           # (heading, name, id) not yet told
+        self._orders = {}           # number -> the key it was last told with
+        self._rules = {}            # name -> the same
+
+    def note(self, view, book):
+        """Gather what is new in this view. Orders and rules need no gathering: the book keeps every order and each
+        rule's last word, which text() holds against what it has told."""
+        if self._since is None:
+            self._since = view.t
+        me = view.me - 1
+        for e in view.events:
+            if e.get('who') != me:
+                continue
+            kind = e.get('kind')
+            head = {'finished': 'built', 'trained': 'trained', 'died': 'lost', 'swapped': 'lost'}.get(kind)
+            if kind == 'tech' and e.get('b') == 1:
+                head = 'researched'
+            if head:
+                self._events.append((head, e.get('name') or '?', e.get('id')))
+
+    def text(self, number, view, book, why=''):
+        """The report from where the last one ended to this view. why: the cause of an early one."""
+        since = view.t if self._since is None else self._since
+        head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
+                                           ', early: %s' % why if why else ''), _state_line(view)]
+        lines = [_line('kept back: ', _claims(book, 5)), self._order_changes(book), self._rule_changes(book),
+                 self._event_line(), self._idle_line(view)]
+        self._since, self._events = view.t, []
+        out = _render(head, lines, LIMIT)
+        return out if out != '\n'.join(head) else out + '\nnothing new'
+
+    def _order_changes(self, book):
+        news = [o for o in book.orders if self._orders.get(o.number) != _order_key(o)]
+        pieces = [_order_piece(o, 4) for o in news]
+        still = sum(o.state in OPEN and o not in news for o in book.orders)
+        if still:
+            pieces.append(_Piece('%d more open' % still if news else '%d open' % still, 6))
+        self._orders = {o.number: _order_key(o) for o in book.orders}
+        return _line('orders: ', pieces)
+
+    def _rule_changes(self, book):
+        pieces, silent, told = [], 0, {}
+        for name in book.rules_on:
+            if name == 'budget':        # holds money back; it never runs
+                continue
+            said = book.said.get(name)
+            told[name] = _rule_key(said)
+            word, stuck = told[name]
+            if stuck:
+                pieces.append(_Piece('%s stuck: %s' % (name, stuck), 5))
+            elif word and self._rules.get(name) != told[name]:
+                pieces.append(_Piece('%s %s' % (name, word), 3))
+            else:
+                silent += 1
+        if silent:
+            pieces.append(_Piece(('%d more running' if pieces else '%d running') % silent, 6))
+        self._rules = told
+        return _line('rules: ', pieces)
+
+    def _event_line(self):
+        groups = []
+        for head, rank in (('built', 1), ('trained', 1), ('researched', 1), ('lost', 2)):
+            events = [e for e in self._events if e[0] == head]
+            if head == 'trained':
+                counts = {}
+                for _, name, _ in events:
+                    counts[name] = counts.get(name, 0) + 1
+                texts = ['%d %s' % (n, _plural(name, n)) for name, n in counts.items()]
+            elif head == 'researched':
+                texts = [name for _, name, _ in events]
+            else:
+                texts = ['%s #%d' % (name, i) for _, name, i in events]
+            groups.append((head + ': ', ', ', [_Piece(t, rank) for t in texts]))
+        return '', ' | ', groups
+
+    @staticmethod
+    def _idle_line(view):
+        citizens, military = _idle(view)
+        groups = _unit_ids(citizens, 0) + _unit_ids(military, 0)
+        groups += [('', '', [_Piece('%s #%d (nothing queued)' % (b['type'], b['id']), 0)]) for b in view.buildings
+                   if _produces(b) and b.get('built') is not False and b.get('queued') == 0]
+        return 'idle: ', '; ', groups
+
+    def full(self, number, view, book, changed):
+        """Everything as it stands, after a handshake or a resync. changed: what the resync's check found. The events
+        stay for the next report."""
+        head = ['FULL REPORT %d, %s' % (number, gametime(view.t)), _state_line(view)]
+        found = []
+        for line in changed:
+            what, _, why = line.partition(' failed: ')
+            found.append(_Piece(what + ' failed', None, why, ': ') if why else _Piece(line, 6))
+        named = {int(n) for line in changed for n in re.findall(r'^order (\d+) ', line)}
+        orders = [o for o in book.orders if o.number not in named and
+                  (o.state in OPEN or self._orders.get(o.number) != _order_key(o))]
+        rules = []
+        for name, settings in book.rules_on.items():
+            said = book.said.get(name)
+            word, stuck = _rule_key(said)
+            text = name
+            if settings:
+                text += ' (%s)' % ', '.join(_setting(k, v) for k, v in settings.items())
+            rules.append(_Piece(text, 3, 'stuck: %s' % stuck if stuck else word, ': '))
+        self._orders = {o.number: _order_key(o) for o in book.orders}
+        self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
+        lines = [_line('changed: ', found),
+                 _line('kept back: ', _claims(book, 5)),
+                 _line('rules: ', rules or [_Piece('none', 6)]),
+                 _line('orders: ', [_order_piece(o, 4) for o in orders] or [_Piece('none', 6)]),
+                 _line('cities: ', [_Piece('%s (%s, %s)' % (c['name'], c['tx'], c['ty']), 2) for c in view.cities]),
+                 ('buildings: ', '; ', _building_ids(view.buildings, 1)),
+                 ('units: ', '; ', _unit_ids(view.units, 0))]
+        return _render(head, lines, FULL_LIMIT)

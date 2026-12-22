@@ -37,13 +37,15 @@ class View:                     # one read of the match
     pop: int
     pop_cap: int
     techs: dict                 # line name -> level
-    units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders}
+    units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders}; also inside
+                                # (garrisoned), gathers (a resource) and group (the named group it is in)
     buildings: list             # {id, type, type_index, x, y, city, built, queued, hp}
     cities: list                # {index, name, tx, ty, radius}
     goods: list
     caravan_max: int | None
     enemies: list               # what the player may see: {who, id, type, x, y, military}
-    events: list                # new since the last view: events.FIELDS plus 'name'
+    events: list                # new since the last view: events.FIELDS plus 'name' (of the type; for 'tech'
+                                # the technology's as a report says it)
 
 
 @dataclass
