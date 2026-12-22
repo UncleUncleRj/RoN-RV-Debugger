@@ -218,6 +218,12 @@ An order under way fails when what carries it out is gone: the builders died, th
 cancelled. `build` without `ids` takes 1 to 2 idle Citizens, else the nearest ones gathering what is most plentiful
 *(my call)*.
 
+**Which building** *(my call)*. `train` and `research` need no `ids`: the engine takes a finished building of yours whose
+own buttons offer the thing, the one with the shortest queue (for `train` with a `count`, one building queues them all).
+With none that offers it the order waits, and says so. If that building is lost before the thing is done, the order goes
+back to waiting and takes the next one that offers it; the report says so. An order that names its building fails
+instead, since the agent chose that one.
+
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
 sent again, so the list cannot undo a fight order. The book knows because every order passes through it: `op_order` and
