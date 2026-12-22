@@ -6,7 +6,7 @@ import time
 import winproc
 from battle import AGENT_NAME, TEAM_KEY, agent_options, agent_text, team_pins
 from common import MARKER
-from daemonutil import _lifecycle
+from daemonutil import _ends_sweep, _lifecycle
 from rules import trace_spec
 from settings import Backup
 
@@ -26,6 +26,7 @@ PLAYERS = ('agent', 'you')                   # who plays a start (docs/you-play.
 class StartOps:
     """Daemon mixin: start, attach, stop, restart and restore the game, the daemon's shutdown and the game window."""
     # -- lifecycle ------------------------------------------------------------------------------
+    @_ends_sweep
     @_lifecycle
     def op_start(self, autostart=False, set=None, switches=None, steam=True, loud=False, logs=False,
                  reveal=False, deadline=30, trace=None, n=20, unpause=False, loads=False, headless=True, draw=True,
@@ -290,6 +291,7 @@ class StartOps:
         return {'map_seed': read_number(ctx, 'world.seed'), 'tribes': tribes, 'options': list(opt),
                 'teams': self._teams_of(g, info.addr, players)}
 
+    @_ends_sweep
     @_lifecycle
     def op_restart(self):
         """Stop the game and start the same match again: the last start's arguments, with every setup

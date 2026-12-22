@@ -55,8 +55,45 @@ declare namespace memory {
 }
 '''
 
+_SWEEP_TS = '''\
+declare namespace sweep {
+  /** How a run ended, its folder, the game time it reached, the scores at its end, its incidents, collect's value. */
+  interface Row {
+    seed: number;
+    run: string | null;
+    ended: "time" | "victory" | "defeat" | "crash" | "hang" | "refused" | "loaded" | "cancelled";
+    game_time_s: number | null;
+    scores: Record<string, number>;
+    incidents: number;
+    data: any;
+  }
+  /** Play one battle setup ({options, players, agent}, as the window's New battle; no seed) over many map seeds,
+   * one match each, in the background; returns at once. seeds, or count seeds from start (else drawn at random);
+   * at most 500. Each run plays `minutes` game minutes (default 5; until_end: stops at victory or defeat;
+   * load_only: stops once the match plays). collect: a program body run before each match stops, with args
+   * {seed, run, ended}; its return value is the row's data. One sweep at a time; while it runs only game.state,
+   * atlas.atlas, memory.* and sweep.* work, and any start cancels it. */
+  function start(args: {
+    setup: Record<string, unknown>;
+    seeds?: number[];
+    count?: number;
+    start?: number;
+    minutes?: number;
+    until_end?: boolean;
+    load_only?: boolean;
+    collect?: string;
+  }): Promise<{ id: string; lines: string[] }>;
+  /** How far a sweep is: runs done of the total, the seed playing now (null when none). */
+  function status(args: { id: string }): Promise<{ id: string; done: number; total: number; current: number | null; lines: string[] }>;
+  /** A sweep's rows so far, one per seed. */
+  function result(args: { id: string }): Promise<{ rows: Row[]; lines: string[] }>;
+  /** Stop a sweep: its current match stops, the seeds not played end "cancelled". */
+  function cancel(args: { id: string }): Promise<{ id: string; lines: string[] }>;
+}
+'''
+
 # Namespaces that are not tools: name -> TypeScript declaration (each filled in by the module that runs it).
-EXTRA = {'memory': _MEMORY_TS}
+EXTRA = {'memory': _MEMORY_TS, 'sweep': _SWEEP_TS}
 
 _NAMESPACE_OF = {t: ns for ns, names in NAMESPACES.items() for t in names}
 _TS_TYPES = {'string': 'string', 'integer': 'number', 'number': 'number', 'boolean': 'boolean',
@@ -86,6 +123,15 @@ const memory = {
     get: (a) => __call("memory.notes.get", a),
     set: (a) => __call("memory.notes.set", a),
   },
+};
+'''
+
+_SWEEP_JS = '''\
+const sweep = {
+  start: (a) => __call("sweep.start", a),
+  status: (a) => __call("sweep.status", a),
+  result: (a) => __call("sweep.result", a),
+  cancel: (a) => __call("sweep.cancel", a),
 };
 '''
 
@@ -151,5 +197,5 @@ def prelude_js():
     for ns, names in NAMESPACES.items():
         fns = ', '.join('%s: (a) => __call(%s, a)' % (n, json.dumps('%s.%s' % (ns, n))) for n in names)
         parts.append('const %s = { %s };' % (ns, fns))
-    parts.append(_MEMORY_JS)
+    parts += [_MEMORY_JS, _SWEEP_JS]
     return '\n'.join(parts) + '\n'

@@ -1,13 +1,15 @@
 """CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
 API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch), so the You gate and
 the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
-the API's declarations."""
+the API's declarations. While a seed sweep runs, api_call holds every call but the reads, memory.* and sweep.*
+(sweepops.py)."""
 import codeapi
 import codedeps
 import mcp_tools
 import memoryapi
 import resultcap
 import sandbox
+import sweepapi
 import toon
 from toolargs import check_args, clean
 
@@ -24,7 +26,7 @@ def _game_time_line(f0, f1):
 
 class CodeOps:
     # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: (ops, args) -> the value the program gets
-    EXTRA_CALLS = dict(memoryapi.CALLS)
+    EXTRA_CALLS = {**memoryapi.CALLS, **sweepapi.CALLS}
 
     def op_api_reference(self):
         """The API as TypeScript declarations, grouped by namespace (codeapi.reference)."""
@@ -68,10 +70,17 @@ class CodeOps:
             lines.append('stopped at the %d ms limit' % timeout_ms)
         return {'lines': lines, 'value': res.value, 'error': res.error}
 
-    def api_call(self, path, args):
-        """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}."""
+    def api_call(self, path, args, source='mcp'):
+        """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}. source:
+        who makes it, 'mcp' for the agent's programs, 'sweep' for a seed sweep's own collect program, which a
+        running sweep does not hold (SweepOps._sweep_holds)."""
+        if source != 'sweep':
+            held = self._sweep_holds(path)
+            if held:
+                return {'e': held}
         handler = self.EXTRA_CALLS.get(path)
         if handler is not None:
+            self.source = source        # this call's own thread: the handler can tell who asks
             try:
                 return {'v': handler(self, args)}
             except (KeyError, RuntimeError, ValueError, TypeError) as e:
@@ -87,7 +96,7 @@ class CodeOps:
             return {'e': err}
         self._code_call = path
         try:
-            rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source='mcp')})
+            rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source=source)})
         finally:
             self._code_call = None
         if rep.get('ok'):

@@ -14,7 +14,8 @@ eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, h
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
 typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
 and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops, and Code
-Mode's codeops (run_code: a program whose API calls come back through dispatch).
+Mode's codeops (run_code: a program whose API calls come back through dispatch) and sweepops (seed sweeps: one
+battle over many map seeds, a background job).
 """
 import hmac
 import json
@@ -68,6 +69,7 @@ from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
 from codeops import CodeOps  # noqa: E402
+from sweepops import SweepOps  # noqa: E402
 import routines  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
@@ -100,7 +102,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
              UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
-             CampaignOps, BoardOps, PlayCheckOps, CodeOps):
+             CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -174,6 +176,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
         self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
+        self._sweep = None          # the seed sweep running now, or the last one (sweepops._Job)
+        self._sweeps = {}           # every sweep of this engine run by id
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
         # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window,
         # counted from the program's start
@@ -206,8 +210,11 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return done
 
     def should_idle_exit(self, now):
-        """True once IDLE_S seconds passed without a request. Never in app mode: the host owns the lifetime."""
+        """True once IDLE_S seconds passed without a request. Never in app mode: the host owns the lifetime, nor while
+        a seed sweep runs: its runs are requests that never pass through handle."""
         if appmode.APP:     # app mode
+            return False
+        if self._sweep is not None and not self._sweep.done.is_set():
             return False
         return now - self.last > IDLE_S
 
@@ -336,7 +343,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
     def add_messages(self, op, rep, source=None):
         """A reply to the agent (source in AGENT_SOURCES; None: this thread's request's) gets what it has not seen:
         the game's lines for the player, the board digest, the play check, the person's messages and the reminders
-        of those not answered, the handover line. -> rep, with 'messages' when there are any."""
+        of those not answered, the end of a seed sweep, the handover line. -> rep, with 'messages' when there are any."""
         if source is None:
             source = self.source
         if source in AGENT_SOURCES and op not in ('shutdown',):
@@ -354,6 +361,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
                 lines += reminder_lines(self.inbox.remind(skip=fresh))
             lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
+            lines += self._sweep_lines()             # a seed sweep that ended: once
             lines += self._handover_lines()          # a player whose context grew large hands over to a fresh one
             if lines:
                 rep['messages'] = lines
