@@ -23,7 +23,7 @@ class ModalOps:
         points. press: a number from the list, or a button's name or text. On Play-by-Wire and Hybrid a button or
         check box is pressed by the engine, without the mouse (_press); any other control is clicked, which
         Play-by-Wire refuses during a match. A button windows.NO_ENGINE_PRESS lists is refused, with its click
-        point for the mouse. On Play-by-LMH it is clicked."""
+        point for trying it with the mouse. On Play-by-LMH it is clicked."""
         import windows
         from paths import root_value
         g = self._game()
@@ -48,7 +48,7 @@ class ModalOps:
                 refused = windows.engine_press_refused(cls, r)
                 if refused:
                     at = (' (click %d,%d)' % r['center']) if r.get('center') else ''
-                    raise RuntimeError('%r in %s has no engine press: %s; press it with the mouse in Hybrid%s%s'
+                    raise RuntimeError('%r in %s has no engine press: %s; to try it, press it with the mouse in Hybrid%s%s'
                                        % (name, cls, refused, at, ', and only the person switches to Hybrid'
                                           if play == 'wire' else ''))
                 if windows.engine_pressable(r['class']):

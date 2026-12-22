@@ -158,18 +158,21 @@ class HookOps:
         """Count the calls of each function in fns for seconds, with the frames that passed; the hooks come off."""
         g = self._game()
         ids = {}
-        f0 = g.rpc.status()['frames']
-        for fn in fns:
-            va, _sig = self._resolve_fn(fn)
-            self.hook_seq += 1
-            hid = 'c%d' % self.hook_seq
-            g.rpc.hook(hid, va, self._inside_fn(va, {'count': True, 'ms': int(seconds * 1000)}))
-            ids[hid] = (fn, va)
-        time.sleep(seconds + 0.3)
-        counts = g.rpc.hookcounts()
-        frames = g.rpc.status()['frames'] - f0
-        for hid in ids:                         # only its own: trace, watch and others keep theirs
-            g.rpc.unhook(hid)
+        done = False
+        try:
+            f0 = g.rpc.status()['frames']
+            for fn in fns:
+                va, _sig = self._resolve_fn(fn)
+                self.hook_seq += 1
+                hid = 'c%d' % self.hook_seq
+                ids[hid] = (fn, va)             # before the hook: one that fails half set comes off too
+                g.rpc.hook(hid, va, self._inside_fn(va, {'count': True, 'ms': int(seconds * 1000)}))
+            time.sleep(seconds + 0.3)
+            counts = g.rpc.hookcounts()
+            frames = g.rpc.status()['frames'] - f0
+            done = True
+        finally:
+            self._unhook_own(g, ids, done)
         self._limit_now()                       # a switch while it counted that refuses count refuses the reply
         lines = ['%d sim frames in %.1f s' % (frames, seconds)]
         out = {}
@@ -179,6 +182,19 @@ class HookOps:
             lines.append('  %-40s %8d calls%s' % (self.sym.name_at(va), c,
                                                   ('  %.2f per frame' % (c / frames)) if frames else ''))
         return {'counts': out, 'frames': frames, 'lines': lines}
+
+    @staticmethod
+    def _unhook_own(g, ids, raise_errors):
+        """Remove the hooks count set, only its own: trace, watch and others keep theirs. An unhook error is
+        raised only when nothing else went wrong (raise_errors), so it never hides the error that ended count."""
+        err = None
+        for hid in ids:
+            try:
+                g.rpc.unhook(hid)
+            except Exception as e:
+                err = err or e
+        if err is not None and raise_errors:
+            raise err
 
     def op_hooks(self):
         """The game's hooks and their call counts; the lines list the ones still active."""

@@ -197,12 +197,13 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 ## 9. Fixes in the same version
 
-- **The save button closes the game.** In-match Main Menu, Save Game, then `modal --press save` in `LoadWin`
-  (an engine press) closed the game in order (run 2026-12-21-002). The save itself was written
+- **A Save in a match ends the match.** In-match Main Menu, Save Game, then `modal --press save` in
+  `LoadWin` (an engine press): the match ended and the game closed in order (run 2026-12-21-002). The save itself was written
   (`Documents\My Games\Rise of Nations\Saves\atlasprobe.SVX`, at the moment of the press): the press
-  reaches `LoadWin::on_button_clicked("save")`, which runs Enter, as the mouse does; what ends the match
-  after it is not found in the code. `modal --press` refuses that button and gives its click point for the
-  mouse in Hybrid (`windows.NO_ENGINE_PRESS`); the live check of a mouse Save is in Task 12.
+  reaches `LoadWin::on_button_clicked("save")`, which runs Enter, the path a mouse click ends in too; then
+  the match ends, for a reason not found in the code, so a mouse Save may end it too. `modal --press` refuses
+  that button and gives its click point, to try it with the mouse in Hybrid (`windows.NO_ENGINE_PRESS`).
+  Task 12 checks a mouse Save live: until it passes, no Save of a match is known to keep the match.
 - **A second `count` removes the first.** A `count` that was still running lost its hooks when a second
   `count` started and ended (it printed nothing). Cause: `op_count` (`hookops.py`) names its hooks `c<n>` but
   ends with `unhook('all')`. Fix: it removes only its own ids. The `count` result, `hooks` and `unhook`
