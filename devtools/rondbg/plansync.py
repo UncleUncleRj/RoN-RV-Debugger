@@ -120,8 +120,10 @@ class Desk:
 
     def _late(self):
         """The OUT OF SYNC line when the report is missing, else None."""
-        wall, t, trouble = self._stamp or (self._waited, None, None)
         now = self._clock()
+        if self._waited is None:            # a reset while this collect slept: its wait starts over
+            self._waited = now
+        wall, t, trouble = self._stamp or (self._waited, None, None)
         if now - wall > STALE_S:
             trouble = trouble or 'the runner stopped'
         elif ((self._troubled is None or now - self._troubled <= STALE_S)

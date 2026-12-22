@@ -196,6 +196,23 @@ class DeskTest(unittest.TestCase):
         thread.join(1)
         self.assertEqual(got, [{'kind': 'reset', 'line': 'a new match'}])
 
+    def test_reset_with_two_sleepers_tells_one_and_leaves_the_other_waiting(self):
+        got = []
+        self.desk.stamp(1, False)
+        stop = threading.Event()
+        threads = [threading.Thread(target=lambda: got.append(self.desk.collect(30, stop.is_set)), daemon=True)
+                   for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.05)
+        self.desk.reset('a new match')
+        time.sleep(0.25)
+        self.assertEqual(got, [{'kind': 'reset', 'line': 'a new match'}])
+        stop.set()
+        for thread in threads:
+            thread.join(1)
+        self.assertEqual(got[1:], [{'kind': 'pending'}])
+
     def test_reset_starts_over_and_is_told_once(self):
         self.desk.set_every(30, 0)
         self.desk.publish('old', 30, False)
