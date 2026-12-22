@@ -101,7 +101,8 @@ class Order:
     index: int = None           # the type's index, None when the game could not tell
     into: list = None           # the buildings that will queue it
     spot: tuple = None          # the tile it was sent to build at
-    site_name: str = ''         # the type of the site it joins, as last seen
+    site_name: str = ''         # the type of the site it joins, as first seen
+    site_at: tuple = None       # and that site's tile
     sent: int = 0               # its place among the sends: of two orders the later one has the units
     named: set = field(default_factory=set)         # the ids it was last sent for, empty when not plain ids
     lost: set = field(default_factory=set)          # units taken from it while it was on its way
@@ -453,7 +454,8 @@ class Book:
         return sends
 
     def _start(self, o, view, ask, have, taken, sends):
-        if view.built_wonders and verb_of(o.args) == 'build':
+        # a site that is finished is told as that (plansites.join), not as a race lost
+        if view.built_wonders and verb_of(o.args) == 'build' and not plansites.finished(o.args, view):
             index, name = o.index, o.site_name              # of the site it joins
             if o.args.get('type') is not None:
                 try:

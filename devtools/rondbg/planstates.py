@@ -197,7 +197,9 @@ def _judge_ally(tr, view):
             return 'failed', race_lost(view, tr.index, tr.name) or LOST
         if site['built']:
             return 'done', ''
-    elif view.built_wonders.get(tr.index, tr.owner) != tr.owner:        # finished by another than its owner
+    elif view.built_wonders.get(tr.index) == tr.owner:              # an unread winner is no fact
+        return 'done', ''
+    elif view.built_wonders.get(tr.index) is not None:
         return 'failed', race_lost(view, tr.index, tr.name)
     building = any(u.get('builds') == key for u in view.units)
     if not building and not any(u['id'] in tr.units for u in view.units):

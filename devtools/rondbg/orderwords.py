@@ -11,8 +11,9 @@ from ordertables import RES_LETTERS, RES_NAMES, RETRY_S
 # whether a hidden object exists
 HIDDEN = 'target %s: nothing there that you can see (dead, gone, or not in sight)'
 
-# the job's refusal codes -> one line ({t}: the type's name, {o}: the object)
 UNREAD = 'cannot be read now'        # ends a refusal that the next try may not give
+
+# the job's refusal codes -> one line ({t}: the type's name, {o}: the object)
 REFUSED = {
     'not_accepted': 'the game takes no orders now (CommandManager::check_accept_issue said no: a replay, or not '
                     'connected online)',

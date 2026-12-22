@@ -547,6 +547,25 @@ class SiteTest(Base):
         self.tick(wonder_view(t=2, units=[unit(1)]))
         self.assertEqual((o.state, o.why), ('failed', 'the building was lost'))
 
+    def test_a_site_whose_number_went_to_another_is_gone(self):
+        o, = self.add(join(after=None, ids=[1]))
+        self.book.held = True
+        self.tick(view(units=[unit(1)], buildings=[site()]))
+        self.book.held = False
+        other = dict(site(), type='Farm', type_index=1)
+        self.assertEqual(self.tick(view(units=[unit(1)], buildings=[other])), [])
+        self.assertEqual((o.state, o.why), ('failed', '#2031 is gone'))
+
+    def test_a_waiting_join_whose_site_finished_says_so(self):
+        o, = self.add(join(ids=[1]))
+        self.book.held = True
+        self.tick(view(units=[unit(1)], buildings=[site()]))
+        self.book.held = False
+        v = view(units=[unit(1)], buildings=[site(built=True)])
+        v.built_wonders = {PYRAMIDS: 1}
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual(o.why, '#2031 is already finished; use repair')
+
 
 class WordingAndUndoTest(Base):
     def setUp(self):
@@ -685,6 +704,15 @@ class AllySiteTest(Base):
         self.book.answered(send, no('build: whether player 2 is your ally ' + orderwords.UNREAD), v)
         self.assertEqual(o.state, 'waiting')
         self.assertEqual(len(self.tick(v)), 1)
+
+    def test_an_unread_winner_is_no_fact_and_the_owner_winning_is_done(self):
+        for winner, state in ((None, 'under way'), (2, 'done'), (3, 'failed')):
+            self.book = plan.Book({})
+            o, _ = self.joined()
+            v = ally(t=1, state='unseen', units=[helper()])
+            v.built_wonders = {o.track.index: winner}
+            self.tick(v)
+            self.assertEqual(o.state, state, winner)
 
 
 class LostBuildingAtTheSendTest(Base):
