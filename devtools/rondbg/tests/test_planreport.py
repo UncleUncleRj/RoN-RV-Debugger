@@ -97,10 +97,67 @@ class ReportTest(Base):
         self.assertIn('rules: citizens 19 of 30', third)
         self.assertNotIn('Mine', self.text(view(t=240), 4))
 
-    def test_a_stuck_rule_speaks_every_time(self):
-        self.book.rules_on, self.book.said = {'upgrades': {}}, {'upgrades': Said(stuck='no Temple yet')}
-        for number in (1, 2):
-            self.assertIn('upgrades stuck: no Temple yet', self.text(view(t=60 * number), number))
+    def test_a_stuck_rule_says_its_reason_once(self):
+        self.book.rules_on = {'upgrades': {}, 'scholars': {}, 'citizens': {}}
+        self.book.said = {'upgrades': Said(stuck='no Temple yet'), 'scholars': Said(stuck='no University')}
+        first = self.text(view(t=60))
+        self.assertIn('rules: upgrades stuck: no Temple yet | scholars stuck: no University | 1 more running', first)
+        second = self.text(view(t=120), 2)
+        self.assertEqual(second.split('\n')[2:], ['rules: still stuck: upgrades, scholars | 1 more running',
+                                                  'nothing new'])
+        self.book.said['scholars'] = Said(stuck='no wealth')
+        third = self.text(view(t=180), 3)
+        self.assertIn('rules: scholars stuck: no wealth | still stuck: upgrades | 1 more running', third)
+        self.assertNotIn('nothing new', third)
+
+    def test_counts_alone_are_nothing_new(self):
+        self.book.orders = [order(1, 'Mine', 'under way')]
+        self.text(view(t=60))
+        self.assertEqual(self.text(view(t=120), 2).split('\n')[2:], ['orders: 1 open', 'nothing new'])
+
+    def test_a_long_why_is_shortened(self):
+        for why in ('under attack ' * 124, 'x' * 1600):
+            out = self.text(view(t=60), why=why)
+            lines = out.split('\n')
+            self.assertLessEqual(len(out), planreport.LIMIT)
+            self.assertIn(', early: ' + why[:5], lines[0])
+            self.assertTrue(lines[0].endswith('...'))
+            self.assertLessEqual(len(lines[0]), 300)
+            self.assertIn('pop 10/50', lines[1])
+
+    def test_a_remark_is_told_once(self):
+        self.rep.remark('events were lost')
+        self.rep.remark('events were lost')
+        out = self.text(view(t=60, events=[died(5)]))
+        self.assertEqual(out.split('\n')[2], 'events were lost')
+        self.assertEqual(out.count('events were lost'), 1)
+        self.assertNotIn('lost\nevents', self.text(view(t=120), 2))
+        self.assertNotIn('events were', self.text(view(t=180), 3))
+
+    def test_a_remark_in_the_full_report(self):
+        self.rep.remark('the game was read incompletely')
+        v = self.see(view(t=60))
+        out = self.rep.full(1, v, self.book, ['order 8 was already done'])
+        self.assertEqual(out.split('\n')[2:4], ['the game was read incompletely', 'changed: order 8 was already done'])
+        self.assertNotIn('incompletely', self.rep.text(2, v, self.book))
+
+    def test_a_remark_outlasts_the_limit(self):
+        self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'gone') for i in range(1, 201)]
+        self.rep.remark('events were lost')
+        out = self.text(view(t=60))
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        self.assertEqual(out.split('\n')[2], 'events were lost')
+        left = int(re.search(r'\((\d+) more left out, \1 of them failed orders\)$', out).group(1))
+        self.assertEqual(out.count(' failed: ') + left, 200)
+
+    def test_full_keeps_a_failure_the_check_found(self):
+        self.book.orders = [order(9, 'Temple', 'failed', 'the builders died')]
+        v = self.see(view(t=60, units=[unit(i) for i in range(2000)]))
+        out = self.rep.full(1, v, self.book, ['order 9 failed: the builders died'])
+        self.assertLessEqual(len(out), planreport.FULL_LIMIT)
+        self.assertIn('\nchanged: order 9 failed: the builders died\n', out)
+        self.assertEqual(out.count('the builders died'), 1)
+        self.assertNotIn('Temple', self.rep.text(2, v, self.book))
 
     def test_quiet_report_is_short(self):
         self.text(view(t=60))
@@ -124,9 +181,11 @@ class ReportTest(Base):
         units = [unit(1), unit(2, idle=False), unit(3, type='Hoplites'), unit(4, type='Hoplites'),
                  unit(5, type='Bowmen', group='guard'), unit(6, type='Scholar', military=False), unit(7, type='Hoplites', inside=True)]
         buildings = [house(2001), house(2002, queued=2), house(2003, built=False), house(2004, 'Library'),
-                     house(2005, 'Stable', queued=None), house(2006, 'Dock')]
+                     house(2005, 'Stable', queued=None), house(2006, 'Dock'), dict(house(2007, 'Sea Yard'), type_index=0x1B2),
+                     house(2008, 'Anchorage')]
         out = self.text(view(t=60, units=units, buildings=buildings))
-        self.assertIn('\nidle: Citizen 1; Hoplites 3 4; Barracks #2001 (nothing queued); Dock #2006 (nothing queued)',
+        self.assertIn('\nidle: Citizen 1; Hoplites 3 4; Barracks #2001 (nothing queued); Dock #2006 (nothing queued); '
+                      'Sea Yard #2007 (nothing queued); Anchorage #2008 (nothing queued)',
                       out)
 
     def test_limit_counts_what_it_cuts(self):

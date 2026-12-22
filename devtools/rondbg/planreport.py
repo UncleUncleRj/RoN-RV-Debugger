@@ -6,7 +6,8 @@ not tell again: an event goes out in one text(), an order or a rule when its sta
 for what it lists). Behaviour: docs/standing-orders.md, "The report" and "Resynchronizing".
 
 A report is cut to its limit in whole pieces (an id, an order, a rule), and says how many it left out. The first
-two lines and the failed orders stay; failed orders that alone are too long lose the ends of their reasons first.
+two lines, the remarks and the failed orders stay; failed orders that alone are too long lose the ends of their
+reasons first.
 """
 import json
 import math
@@ -19,15 +20,19 @@ from playcheck import CITIZEN, PRODUCTION
 LIMIT = 1500                # characters of a report
 FULL_LIMIT = 6000           # and of a full one
 REASONS = (60, 30, 0)       # a failed order's reason is cut to these, in turn, when nothing else is left to cut
+WHY_CAP = 200               # the cause of an early report is cut to this: its line is never cut to fit
 SETTING = 60                # a rule's setting longer than this is not written out
 OPEN = ('waiting', 'under way')
+DOCKS = {0x1B0: 'Dock', 0x1B1: 'Anchorage', 0x1B2: 'Shipyard'}     # by TypeData index or shown name
 
 
 class _Piece:
-    """What the limit keeps or cuts whole. rank: the lowest is cut first, None marks a failed order."""
+    """What the limit keeps or cuts whole. rank: the lowest is cut first, None is cut only when nothing else is
+    left (a failed order, a remark). quiet: it only counts or names what was told before."""
 
-    def __init__(self, text, rank, why='', tie=', '):
+    def __init__(self, text, rank, why='', tie=', ', failed=False, quiet=False):
         self.text, self.rank, self.why, self.tie = text, rank, why, tie
+        self.failed, self.quiet = failed, quiet
         self.cap, self.gone = None, False
 
     def __str__(self):
@@ -64,11 +69,11 @@ def _render(head, lines, limit):
                 out.append(prefix + joiner.join(parts))
         left = [p for p in every if p.gone]
         if left:
-            failed = sum(p.rank is None for p in left)
+            failed = sum(p.failed for p in left)
             out.append('(%d more left out%s)' % (len(left), ', %d of them failed orders' % failed if failed else ''))
         return '\n'.join(out)
 
-    failed = [p for p in every if p.rank is None]
+    kept = [p for p in every if p.rank is None]
     spare = sorted((p for p in reversed(every) if p.rank is not None), key=lambda p: p.rank)     # later ones first
     text = build()
     for p in spare:
@@ -79,10 +84,10 @@ def _render(head, lines, limit):
     for cap in REASONS:
         if len(text) <= limit:
             return text
-        for p in failed:
+        for p in kept:
             p.cap = cap
         text = build()
-    for p in reversed(failed):
+    for p in reversed(kept):
         if len(text) <= limit:
             break
         p.gone = True
@@ -110,7 +115,8 @@ def _is_citizen(u):
 
 def _produces(b):
     """Whether a building makes units for the army or the sea, so that an empty queue is worth telling."""
-    return b.get('type_index') in PRODUCTION or b.get('type') in PRODUCTION.values() or b.get('type') == 'Dock'
+    return b.get('type_index') in PRODUCTION or b.get('type') in PRODUCTION.values() or \
+        b.get('type_index') in DOCKS or b.get('type') in DOCKS.values()
 
 
 def _idle(view):
@@ -143,8 +149,9 @@ def _order_key(o):
 
 
 def _order_piece(o, rank):
-    return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if o.state == 'failed' else rank,
-                  o.why if o.state in ('waiting', 'failed') else '')
+    failed = o.state == 'failed'
+    return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if failed else rank,
+                  o.why if o.state in ('waiting', 'failed') else '', failed=failed)
 
 
 def _rule_key(said):
@@ -175,6 +182,7 @@ class Reporter:
         self._events = []           # (heading, name, id) not yet told
         self._orders = {}           # number -> the key it was last told with
         self._rules = {}            # name -> the same
+        self._remarks = []          # lines about the reading itself, not yet told
 
     def note(self, view, book):
         """Gather what is new in this view. Orders and rules need no gathering: the book keeps every order and each
@@ -192,42 +200,59 @@ class Reporter:
             if head:
                 self._events.append((head, e.get('name') or '?', e.get('id')))
 
+    def remark(self, line):
+        """A line for the next report, text() or full(): events were lost, or the game was read incompletely."""
+        if line not in self._remarks:
+            self._remarks.append(line)
+
+    def _remark_lines(self):
+        lines = [_line('', [_Piece(line, None)]) for line in self._remarks]
+        self._remarks = []
+        return lines
+
     def text(self, number, view, book, why=''):
         """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
+        if len(why) > WHY_CAP:
+            why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
                                            ', early: %s' % why if why else ''), _state_line(view)]
-        lines = [_line('kept back: ', _claims(book, 5)), self._order_changes(book), self._rule_changes(book),
-                 self._event_line(), self._idle_line(view)]
+        lines = self._remark_lines() + [_line('kept back: ', _claims(book, 5)), self._order_changes(book),
+                                        self._rule_changes(book), self._event_line(), self._idle_line(view)]
+        news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
         out = _render(head, lines, LIMIT)
-        return out if out != '\n'.join(head) else out + '\nnothing new'
+        return out if news else out + '\nnothing new'
 
     def _order_changes(self, book):
         news = [o for o in book.orders if self._orders.get(o.number) != _order_key(o)]
         pieces = [_order_piece(o, 4) for o in news]
         still = sum(o.state in OPEN and o not in news for o in book.orders)
         if still:
-            pieces.append(_Piece('%d more open' % still if news else '%d open' % still, 6))
+            pieces.append(_Piece('%d more open' % still if news else '%d open' % still, 6, quiet=True))
         self._orders = {o.number: _order_key(o) for o in book.orders}
         return _line('orders: ', pieces)
 
     def _rule_changes(self, book):
-        pieces, silent, told = [], 0, {}
+        pieces, stuck_still, silent, told = [], [], 0, {}
         for name in book.rules_on:
             if name == 'budget':        # holds money back; it never runs
                 continue
             said = book.said.get(name)
-            told[name] = _rule_key(said)
-            word, stuck = told[name]
-            if stuck:
+            told[name] = word, stuck = _rule_key(said)
+            before = self._rules.get(name, ('', ''))
+            if stuck and stuck != before[1]:
                 pieces.append(_Piece('%s stuck: %s' % (name, stuck), 5))
-            elif word and self._rules.get(name) != told[name]:
+            elif stuck:
+                stuck_still.append(name)
+            elif word and told[name] != before:
                 pieces.append(_Piece('%s %s' % (name, word), 3))
             else:
                 silent += 1
+        if stuck_still:
+            pieces.append(_Piece('still stuck: %s' % ', '.join(stuck_still), 5, quiet=True))
         if silent:
-            pieces.append(_Piece(('%d more running' if pieces else '%d running') % silent, 6))
+            pieces.append(_Piece(('%d more running' if pieces else '%d running') % silent, 6, quiet=True))
         self._rules = told
         return _line('rules: ', pieces)
 
@@ -262,7 +287,7 @@ class Reporter:
         found = []
         for line in changed:
             what, _, why = line.partition(' failed: ')
-            found.append(_Piece(what + ' failed', None, why, ': ') if why else _Piece(line, 6))
+            found.append(_Piece(what + ' failed', None, why, ': ', failed=True) if why else _Piece(line, 6))
         named = {int(n) for line in changed for n in re.findall(r'^order (\d+) ', line)}
         orders = [o for o in book.orders if o.number not in named and
                   (o.state in OPEN or self._orders.get(o.number) != _order_key(o))]
@@ -276,7 +301,8 @@ class Reporter:
             rules.append(_Piece(text, 3, 'stuck: %s' % stuck if stuck else word, ': '))
         self._orders = {o.number: _order_key(o) for o in book.orders}
         self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
-        lines = [_line('changed: ', found),
+        lines = self._remark_lines() + [
+                 _line('changed: ', found),
                  _line('kept back: ', _claims(book, 5)),
                  _line('rules: ', rules or [_Piece('none', 6)]),
                  _line('orders: ', [_order_piece(o, 4) for o in orders] or [_Piece('none', 6)]),
