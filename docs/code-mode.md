@@ -202,9 +202,12 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
   2026-12-21-002). The save itself was written
   (`Documents\My Games\Rise of Nations\Saves\atlasprobe.SVX`, at the moment of the press): the press
   reaches `LoadWin::on_button_clicked("save")`, which runs Enter, the path a mouse click ends in too; then
-  the match ends, for a reason not found in the code, so a mouse Save may end it too. `modal --press` refuses
-  that button and gives its click point, to try it with the mouse in Hybrid (`windows.NO_ENGINE_PRESS`).
-  Task 12 checks a mouse Save live: until it passes, no Save of a match is known to keep the match.
+  the match ends, for a reason not found in the code. Live result: a mouse Save in an autostart solo match
+  started without `-automation` also ended the match: the save file was written (207,384 bytes), then the game
+  closed in order (`GameInfo closing`, CrossplayNetLibSys close; detached reason process-terminated, no crash).
+  So the engine press was not the cause. The likely cause is that the autostart session quits when its game
+  ends (a hypothesis, not proven). `modal --press` still refuses that button and gives its click point, to
+  press it with the mouse in Hybrid, knowing the match ends (`windows.NO_ENGINE_PRESS`).
 - **A second `count` removes the first.** A `count` that was still running lost its hooks when a second
   `count` started and ended (it printed nothing). Cause: `op_count` (`hookops.py`) names its hooks `c<n>` but
   ends with `unhook('all')`. Fix: it removes only its own ids. The `count` result, `hooks` and `unhook`
@@ -239,6 +242,20 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
   and a `collect` program.
 - Measured: the size of the tool list before and after, and the tokens of one ron-player match of 10 game
   minutes before and after (the target is fewer per game minute).
+
+## Measured
+
+| What | Code Mode | Classic |
+|---|---|---|
+| `tools/list` | 5 tools, 2,826 characters (about 700 tokens) | 66 tools, 55,674 characters (about 13,900 tokens) |
+
+Characters are counted at 4 characters a token. An agent that holds the tool list saves about 13,200 tokens
+on every turn.
+
+- `api_reference`: 20,931 characters (about 5,200 tokens), read once per session.
+- A start, read, order and wait in one program: one 427-character result (live, stock mirror).
+- Payload: 324 files, 248.1 MB; the exe is 136.6 MB (RoN-RV-Debugger 1.1.0).
+- A whole-match token comparison is not measured yet: it needs a long watched match.
 
 ## 12. Left to the builder
 

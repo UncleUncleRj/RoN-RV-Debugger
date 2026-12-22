@@ -22,6 +22,16 @@ def _wait_no_pending(limit_s=10):
         time.sleep(0.05)
 
 
+class GameTimeLineTest(unittest.TestCase):
+    def test_four_cases(self):
+        import codeops
+        self.assertEqual(codeops._game_time_line(None, None), 'game time: no game running')
+        self.assertEqual(codeops._game_time_line(None, 90),
+                         'game time: the game started during the program (frame 90 now)')
+        self.assertEqual(codeops._game_time_line(90, None), 'game time: the game stopped during the program')
+        self.assertEqual(codeops._game_time_line(0, 30), 'game time: +2 s (30 frames)')
+
+
 class CodeOpsRulesTest(unittest.TestCase):
     def test_always_allowed(self):
         for op in ('run_code', 'api_reference'):

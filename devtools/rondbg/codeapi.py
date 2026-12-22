@@ -102,8 +102,8 @@ _TS_TYPES = {'string': 'string', 'integer': 'number', 'number': 'number', 'boole
 PREAMBLE = '''\
 // Code Mode. run_code takes a TypeScript program (an async function body); its `return` value is the result.
 // Return small flat values (counts, ids, short strings), not whole dumps.
-// Calls run one at a time, in order. A refused call throws ApiError; `data.lines` of a result holds the
-// tool's text. look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
+// Calls run one at a time, in order. A refused call throws ApiError. A call returns the tool's data; its text
+// lines are in `.lines` (e.g. `(await game.state()).lines`). look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
 // Read the list of saved routines before writing a new one.
 // Programs run in strict mode (declare every variable). `eval` and the Function constructors are not
 // available. Wait with sleep(ms), not setTimeout(fn, 0), which fails in this V8 host. A function in the

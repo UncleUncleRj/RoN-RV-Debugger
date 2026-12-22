@@ -18,8 +18,12 @@ FRAMES_PER_S = 15       # the game's simulation frames per second of game time
 
 def _game_time_line(f0, f1):
     """The game time a program took, from the frame counter before and after it."""
-    if f0 is None or f1 is None:
+    if f0 is None and f1 is None:
         return 'game time: no game running'
+    if f0 is None:
+        return 'game time: the game started during the program (frame %d now)' % f1
+    if f1 is None:
+        return 'game time: the game stopped during the program'
     n = f1 - f0
     return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
 
