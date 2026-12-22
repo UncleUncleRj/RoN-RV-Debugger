@@ -112,8 +112,17 @@ function pressCheck(a, now) {
 
 function pressRun(a) {
   const fn = pressCheck(a, true);
-  new NativeFunction(fn, 'void', ['pointer', 'int', 'int'], 'thiscall')(ptr(a.btn), 0, 0);
+  gameFn(fn, 'void', ['pointer', 'int', 'int'])(ptr(a.btn), 0, 0);
   return {pressed: true};
+}
+
+function gameFn(addr, ret, args, abi) {
+  // a game function a deferred call runs as a click would: exceptions 'propagate', so the game's own try/catch gets
+  // the C++ exceptions it throws and catches itself (Compiler::compile behind a diplomacy offer's script, the end
+  // window's Continue). Frida's default, 'steal', takes every exception raised during the call, caught by the game or
+  // not, and turns it into a JS error ("system error"): the call stops half way through. An exception the game does
+  // not catch ends the game, as the same click would.
+  return new NativeFunction(addr, ret, args, {abi: abi || 'thiscall', exceptions: 'propagate'});
 }
 
 const DEFER_KINDS = {press: pressRun, ctw_move: ctwMove, ctw_click: ctwClick, ctw_card: ctwCard, ctw_pick: ctwPick,

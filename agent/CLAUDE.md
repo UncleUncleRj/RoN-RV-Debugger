@@ -72,5 +72,5 @@ The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has five tools: `api_reference`, `
 | Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |
 | Talk | `reply` `inbox` `chat` `notices` |
 | Keep a picture | `screenshot` `mark` |
-| Engine (lookups need no game) | `atlas` `sym` `members` `find_class` `get` `trace` `count` `watch` `hooks` `unhook` `console` `log` `eval` |
+| Engine (lookups need no game) | `atlas` `sym` `members` `find_class` `get` `trace` `count` `probe` `watch` `hooks` `unhook` `console` `log` `eval` |
 | Change memory (ask first) | `set` `call` |

@@ -89,7 +89,7 @@ the command name, `--max` and `--json` before it.
 | `get PATH`, `dump PATH` | Read state (paths below) |
 | `members CLASS`, `find-class RE`, `sym NAME\|RE` | Layouts, classes, symbols; no game needed |
 | `console "LINE" [--allow-sim]` | A developer-console line; prints the lines it adds to the console |
-| `trace FN [--n 20] [--for 10] [--ret] [--no-args]`, `count FN... [--for 5]`, `results [ID]`, `hooks`, `unhook` | Calls |
+| `trace FN [--n 20] [--for 10] [--ret] [--no-args] [--time [--slow 5]]`, `count FN... [--for 5] [--time [--slow 5]]`, `probe AT [--read R]... [--n 50] [--for 10] [--no-wait]`, `results [ID]`, `hooks`, `unhook` | Calls. `--time` times every call (QueryPerformanceCounter around the call, in the calling thread, `hooks/probes.js` `clock`): calls, total, mean, median, p90, max and the slowest `--slow` calls (frame and caller; `trace` with their arguments), the median exact up to 20,000 calls and from a uniform sample above; a timed `trace` stays on for all of `--for` and shows each of its first `--n` calls with its time. It needs a function's first byte. Plain `count` only counts, as cheap as before (live: about 1 us per call of a plain count, about 4.5 us of a timed one). `probe` hooks any instruction, inside a function too (the probe form, onEnter only), and records each hit's frame and reads: a register (`eax` .. `esp`, `eip`) or `[expr+off]` as a dword, `word [..]` or `byte [..]`, brackets nesting (`byte [[esi+4]+9]`; `probereads.py`), up to 16 reads and `--n` hits; `--no-wait` leaves it on (`--for 0`: until `unhook`) and `results ID` shows its hits. During a match `probe` needs Matrix Vision on |
 | `log [--grep RE] [--tail 20] [--console]` | Captured debug output and answered pop-ups |
 | `set PATH VALUE --allow-write`, `call FN ARGS... --allow-write` | Write memory; call a game function on the main thread |
 | `window front\|back\|min\|restore` | Place the window of a `--visible` run (`front` takes focus) |
@@ -113,6 +113,10 @@ the command name, `--max` and `--json` before it.
   `Sound Enabled=1` when drawing with the capture DLL (`0` for `--no-draw` speed runs or without the DLL; WASAPI output is silenced on the host PC so only the viewer plays sound), and always `SkipIntroMovies=1`. `--reveal` adds `StartReveal=1`; `--logs` sets `rise.ini`
   `AllowLogs=1` and copies new `Logs\` files into the run folder.
 - `--autostart` sets `autostart.ini` `[CONTROL] USEAUTOSTART=1`; `--set key=value` overrides options.
+  `mapstyles` and `mapsizes` are checked against the game's own lists (the `[OPTIONS]` the game writes into
+  `autostart.ini`, the stock lists without it) before the start: a plain name (`mapstyles=Great Lakes`,
+  `mapsizes=Standard`) gets the game's full entry (`#ICON98Great Lakes`, `Standard (4-player)`), and a value
+  the game does not list is refused with the close names (a wrong one would start another map with no error).
   In a match rondbg starts, player 1 (the agent's) is named Agent Smith unless `--set PLAYER0_NAME=...`
   says otherwise.
   `--solo` starts a match with no opponent (`numberofplayers=0`, the count is stored from 0; implies

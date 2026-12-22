@@ -286,54 +286,91 @@ rpc.exports = {
     const probe = !!spec.probe;
     const wantRet = !!spec.ret && !probe;
     const strs = spec.strs || {};
+    const reads = spec.reads || null;          // probe reads (readAll): each hit records them in rec.reads
+    // time: each call's duration (clock, on the calling thread; this per call, so recursion is safe), kept by
+    // addTime until the hook ends on its time (not on its record limit); rpc hooktimes hands them out
+    const tm = spec.time && !probe ? newTimes(spec.slow || 5) : null;
+    if (tm) h.tm = tm;
+    const now = tm ? clock() : null;
     const enter = function (args) {
       h.calls++;
-      if (h.count || h.done || h.sent >= h.n) return;
-      const rec = {type: 'hook', id: id, i: h.calls, frame: frame(), tid: this.threadId};
-      if (probe) {
-        rec.caller = 'none (hooked inside a function)';
-      } else {
-        const ra = this.returnAddress;
-        rec.caller = toVa(ra);
-        if (rec.caller === null) rec.caller = ra.toString();
+      if (tm) {
+        if (h.done) return;
+        this.ci = h.calls;
+        if (conv === 'thiscall' || conv === 'fastcall') this.ecx0 = this.context.ecx.toString();   // ecx at the call
+        if (nargs) {
+          const a = [];
+          for (let i = 0; i < nargs; i++) a.push(args[i].toString());
+          this.aw = a;
+        }
       }
-      if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
-      if (conv === 'fastcall') rec.edx = this.context.edx.toString();
-      if (spec.owner && conv === 'thiscall') {
-        // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
-        // sight can show the calls about the player's own or seen objects only
-        try {
-          const o = this.context.ecx;
-          if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
-        } catch (e) { /* unreadable: the call is not attributed */ }
+      if (!(h.count || h.done || h.sent >= h.n)) {
+        const rec = {type: 'hook', id: id, i: h.calls, frame: frame(), tid: this.threadId};
+        if (probe) {
+          rec.caller = 'none (hooked inside a function)';
+        } else {
+          const ra = this.returnAddress;
+          rec.caller = toVa(ra);
+          if (rec.caller === null) rec.caller = ra.toString();
+        }
+        if (conv === 'thiscall' || conv === 'fastcall') rec.ecx = this.context.ecx.toString();
+        if (conv === 'fastcall') rec.edx = this.context.edx.toString();
+        if (spec.owner && conv === 'thiscall') {
+          // an object's method: its owner (SubObjectData +0x09 who) and id (+0x0A o) as the call starts, so In
+          // sight can show the calls about the player's own or seen objects only
+          try {
+            const o = this.context.ecx;
+            if (!o.isNull()) rec.own = [o.add(9).readU8(), o.add(0xA).readS16()];
+          } catch (e) { /* unreadable: the call is not attributed */ }
+        }
+        const a = [];
+        for (let i = 0; i < nargs; i++) a.push(args[i].toString());
+        rec.args = a;
+        const s = {};
+        for (const k in strs) {
+          try { s[k] = readArgStr(this.context, args, k, strs[k]); } catch (e) { s[k] = '<unreadable>'; }
+        }
+        rec.strs = s;
+        if (reads) rec.reads = readAll(this.context, reads);
+        h.sent++;
+        if (wantRet || tm) {
+          this.rec = rec;
+        } else {
+          send(rec);
+          if (h.sent >= h.n) finishHook(h, 'limit');
+        }
       }
-      const a = [];
-      for (let i = 0; i < nargs; i++) a.push(args[i].toString());
-      rec.args = a;
-      const s = {};
-      for (const k in strs) {
-        try { s[k] = readArgStr(this.context, args, k, strs[k]); } catch (e) { s[k] = '<unreadable>'; }
-      }
-      rec.strs = s;
-      h.sent++;
-      if (wantRet) {
-        this.rec = rec;
-      } else {
-        send(rec);
-        if (h.sent >= h.n) finishHook(h, 'limit');
-      }
+      if (tm) this.t0 = now();                 // last: the hook's own work above is not timed
     };
     const leave = function (rv) {
+      let us;
+      if (this.t0 !== undefined) {
+        us = ((now() - this.t0) >>> 0) / clk.perUs;
+        const ctx = this;
+        addTime(tm, us, () => {
+          const r = {i: ctx.ci, frame: frame(), tid: ctx.threadId, caller: toVa(ctx.returnAddress)};
+          if (ctx.aw) r.args = ctx.aw;
+          if (ctx.ecx0) r.ecx = ctx.ecx0;
+          return r;
+        });
+      }
       if (!this.rec) return;
-      this.rec.ret = rv.toString();
+      if (wantRet) this.rec.ret = rv.toString();
+      if (us !== undefined) this.rec.us = us;
       send(this.rec);
-      if (h.sent >= h.n) finishHook(h, 'limit');
+      if (!tm && h.sent >= h.n) finishHook(h, 'limit');
     };
     h.listener = probe ? Interceptor.attach(target, enter)
                        : Interceptor.attach(target, {onEnter: enter, onLeave: leave});
     if (spec.ms) h.timer = setTimeout(() => finishHook(h, 'time'), spec.ms);
     st.hooks[id] = h;
     return true;
+  },
+
+  // a timed hook's call times (timesOut: calls, total, min, max, the slowest calls, the durations for a median)
+  hooktimes(id) {
+    const h = st.hooks[id];
+    return h && h.tm ? timesOut(h.tm) : null;
   },
 
   unhook(id) {

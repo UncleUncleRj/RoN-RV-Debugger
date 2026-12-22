@@ -1,8 +1,8 @@
 // -- probes -------------------------------------------------------------------------------------
-// The debugger's probes, three small jobs in this order: hardware watchpoints (rpc watch / unwatch; Python:
+// The debugger's probes, small jobs in this order: hardware watchpoints (rpc watch / unwatch; Python:
 // sightops.py op_watch), the crash catch (crashCatch, from rpc early and install; Python: gamemessages.py
 // crash_reply, incidentops.py _on_crash_filter), and the helpers of rpc hook / unhook (Python: hookops.py op_trace,
-// op_count, op_unhook).
+// op_count, op_probe, op_unhook): the hook end, string arguments, call times and probe reads.
 
 // -- watch: hardware watchpoints on the main thread ------------------------------------------------
 const wt = {slots: [null, null, null, null], handler: false};    // the four debug registers' watches
@@ -99,4 +99,71 @@ function readArgStr(ctx, args, k, kind) {
   if (kind === 'String') return stringText(p);
   if (kind === 'w') return p.readUtf16String(200);
   return p.readAnsiString(200);
+}
+
+// -- timing: the hooks' clock and per-hook call times (rpc hook spec.time; Python: hooktimes.py) -----------
+// QueryPerformanceCounter into one buffer: its NativeFunction keeps the script's lock through the call ('exclusive'),
+// so no other thread's callback runs between the write and the read; a duration is the low dwords' difference (exact
+// below 2^32 ticks, minutes)
+const clk = {fn: null, perUs: 0};
+const TIME_SAMPLE = 20000;                  // durations kept for the median: all of them, then a uniform sample
+
+function clock() {
+  if (clk.fn) return clk.fn;
+  const k32 = Process.getModuleByName('kernel32.dll');
+  const opts = {abi: 'stdcall', scheduling: 'exclusive', exceptions: 'propagate'};
+  const qpf = new NativeFunction(k32.getExportByName('QueryPerformanceFrequency'), 'int', ['pointer'], opts);
+  const qpc = new NativeFunction(k32.getExportByName('QueryPerformanceCounter'), 'int', ['pointer'], opts);
+  const b = Memory.alloc(8);
+  qpf(b);
+  clk.perUs = b.readU64().toNumber() / 1e6;
+  clk.fn = () => { qpc(b); return b.readU32(); };
+  return clk.fn;
+}
+
+function newTimes(k) {
+  return {calls: 0, total: 0, max: 0, min: -1, k: k, slow: [], sample: new Float64Array(TIME_SAMPLE), kept: 0};
+}
+
+// one call's duration (us); entry() makes its record only when it is among the k slowest so far
+function addTime(tm, us, entry) {
+  tm.calls++;
+  tm.total += us;
+  if (us > tm.max) tm.max = us;
+  if (tm.min < 0 || us < tm.min) tm.min = us;
+  if (tm.kept < TIME_SAMPLE) tm.sample[tm.kept++] = us;
+  else {
+    const j = Math.floor(Math.random() * tm.calls);
+    if (j < TIME_SAMPLE) tm.sample[j] = us;
+  }
+  const s = tm.slow;
+  if (s.length < tm.k || us > s[s.length - 1].us) {
+    const r = entry();
+    r.us = us;
+    let i = s.length;
+    s.push(r);
+    while (i > 0 && s[i - 1].us < us) { s[i] = s[i - 1]; i--; }
+    s[i] = r;
+    if (s.length > tm.k) s.pop();
+  }
+}
+
+function timesOut(tm) {
+  return {calls: tm.calls, total_us: tm.total, max_us: tm.max, min_us: tm.min < 0 ? 0 : tm.min, slow: tm.slow,
+          sample: Array.from(tm.sample.subarray(0, tm.kept)), sampled: tm.calls > tm.kept};
+}
+
+// -- probe reads: a register, or a byte/word/dword at [expr + off] (rpc hook spec.reads; Python: probereads.py) --
+function readExpr(ctx, r) {
+  if (r.reg) return ctx[r.reg].toUInt32();
+  const p = ptr(((readExpr(ctx, r.mem) + r.off) >>> 0).toString());
+  return r.size === 1 ? p.readU8() : r.size === 2 ? p.readU16() : p.readU32();
+}
+
+function readAll(ctx, reads) {
+  const out = [];
+  for (const r of reads) {
+    try { out.push(readExpr(ctx, r)); } catch (e) { out.push(null); }
+  }
+  return out;
 }

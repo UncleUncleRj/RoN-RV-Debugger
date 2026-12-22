@@ -13,7 +13,7 @@ import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set
 import game  # noqa: E402
 
 # The rpc.exports keys the Python side calls, in the order rpc-exports.js declares them.
-EXPORTS = ['early', 'install', 'ctwskip', 'base', 'readabs', 'job', 'hook', 'unhook', 'hookcounts', 'status',
+EXPORTS = ['early', 'install', 'ctwskip', 'base', 'readabs', 'job', 'hook', 'hooktimes', 'unhook', 'hookcounts', 'status',
            'modpaths', 'modlist', 'threads', 'watch', 'unwatch', 'selftestinput', 'setactivation', 'teams',
            'eventsOn', 'eventsDrain', 'gametextOn', 'dbgline']
 

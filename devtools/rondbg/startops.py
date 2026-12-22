@@ -112,6 +112,9 @@ class StartOps:
         # starts (battle.team_overrides, hooks/battle-teams.js)
         import battle
         teams, overrides = battle.team_overrides(overrides)
+        # a map style or size the game does not list would start on another map with no error: refuse it here,
+        # and put a plain name ('Great Lakes') in the game's own spelling
+        overrides = battle.check_map_options(overrides)
         if teams and not autostart:
             raise ValueError('PLAYERn_TEAM needs an autostart match: a game started at its menus gets its teams '
                              'from its own setup screen')

@@ -41,7 +41,8 @@ They read the game by the names in the game's own symbol files (`sbl\rise.pdb`, 
 | What a button does, why it won't work | `panel` (dimmed = unavailable or unaffordable) |
 | The same match again (options and nations pinned, map seed compared) | `restart` |
 | Memory, class layouts, symbols | `get(path=)`, `dump(path=)`, `members(cls=)`, `find_class(rx=)`, `sym(name=)` |
-| Calls of a function: log them, count them | `trace(fn=, n=20, seconds=10, ret=false)`, `count(fns=[...], seconds=5)`, then `results`, `hooks`, `unhook` |
+| Calls of a function: log them, count them, time them | `trace(fn=, n=20, seconds=10, ret=false)`, `count(fns=[...], seconds=5)`, either with `time=true` (calls, total, median, max, the `slow=5` slowest), then `results`, `hooks`, `unhook` |
+| Registers or memory at an instruction inside a function | `probe(at="Fn+0x1A", reads=["ecx", "[esp+8]", "word [ecx+0x14]"], n=50, seconds=10)` (`wait=false`: `results(id=)` later) |
 | Who writes (or reads) a field | `watch(path="game.frame", kind="write", seconds=3)` (a hardware watchpoint) |
 | A developer-console line | `console(line="...")` |
 | Change memory or call a game function (ask first) | `set(path=, value=, allow_write=true)`, `call(fn=, values=[...], allow_write=true)` |
