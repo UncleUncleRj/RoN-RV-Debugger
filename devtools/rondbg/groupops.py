@@ -11,6 +11,7 @@ import threading
 class GroupOps:
     # -- group names: @NAME wherever ids are taken (docs/buttons.md, part D; the forces: docs/board.md, 1b) ---------
     _MATCH_LOCK = threading.Lock()
+    _GROUPS_LOCK = threading.Lock()         # one thread at a time starts a new match's groups
 
     def _match_key(self, g):
         """(pid, run, epoch): one match. The epoch rises when the frame goes back (a new battle in the same game
@@ -33,10 +34,11 @@ class GroupOps:
 
     def _group_store(self, g):
         """{group name: unit ids} for this match; a new match starts with none."""
-        key = self._match_key(g)
-        if getattr(self, '_groups_key', None) != key:
-            self._groups_key, self._groups, self._group_orders = key, {}, {}
-        return self._groups
+        with self._GROUPS_LOCK:             # the key is read inside: an older match never resets a newer one
+            key = self._match_key(g)
+            if getattr(self, '_groups_key', None) != key:
+                self._groups, self._group_orders, self._groups_key = {}, {}, key
+            return self._groups
 
     def _group_orders_of(self, g):
         """{group name: its last order {'verb', 'x', 'y', 'target', 'frame'}} for this match."""

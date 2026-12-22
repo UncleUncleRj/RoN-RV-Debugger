@@ -61,9 +61,10 @@ class GameWorld:
             raise RuntimeError('there is no map yet (no match is loaded)')
         return w['tiles_x'], w['tiles_y']
 
-    def is_enemy(self, who):
+    def is_enemy(self, who, strict=False):
         """LeaderData::is_enemy by pure reads (Atlas diplomacy.html): at war when either side's diplos word
-        (leader +0x74 + 4 * other) is 0 (DIPLO_WAR). Unreadable: not an enemy (no attack is sent)."""
+        (leader +0x74 + 4 * other) is 0 (DIPLO_WAR). Unreadable: not an enemy (no attack is sent); strict: the
+        read's error."""
         import struct
         from common import to_live
         a, b = self.me - 1, int(who) - 1
@@ -75,6 +76,8 @@ class GameWorld:
             theirs = struct.unpack('<i', self.g.read(to_live(LEADERS_VA + b * LEADER_BYTES + 0x74 + 4 * a,
                                                              self.g.base), 4))[0]
         except Exception:
+            if strict:
+                raise
             return False
         return mine == 0 or theirs == 0
 
@@ -83,8 +86,9 @@ class GameWorld:
         (MapOps._placement); code 0 = it can stand there."""
         return self.ops._placement(self.g, index, x, y, self.me)
 
-    def _object_address(self, who, oid):
-        """Player who's (from 1) live object oid: its address, or None (not in use, or another owner's slot)."""
+    def _object_address(self, who, oid, strict=False):
+        """Player who's (from 1) live object oid: its address, or None (not in use, or another owner's slot, or unreadable;
+        strict: unreadable raises)."""
         import struct
         from common import to_live
         from units import OBJECTS_REF
@@ -97,17 +101,21 @@ class GameWorld:
             head = self.g.read(p + 8, 2)
             return p if head[0] & 1 and head[1] == int(who) - 1 else None
         except Exception:
+            if strict:
+                raise
             return None
 
-    def field(self, who, oid, off, fmt):
-        """One field of a live object (a pure read), or None."""
+    def field(self, who, oid, off, fmt, strict=False):
+        """One field of a live object (a pure read), or None (strict: only for an object that is gone)."""
         import struct
-        p = self._object_address(who, oid)
+        p = self._object_address(who, oid, strict)
         if p is None:
             return None
         try:
             return struct.unpack(fmt, self.g.read(p + off, struct.calcsize(fmt)))[0]
         except Exception:
+            if strict:
+                raise
             return None
 
     def position(self, who, oid):
@@ -137,13 +145,13 @@ class GameWorld:
             return None
         return who + 1 if who >= 0 else None
 
-    def state(self, name, oid):
+    def state(self, name, oid, strict=False):
         """A job's 'read' (STATE_READS) for your object oid: a bool for a mask, the field's value, None when gone."""
         if name == 'alarm':
             city = self.field(self.me, oid, B_CITY, '<h')
             return None if city is None or city < 0 else self.city_alarm(city)
         off, fmt, mask = STATE_READS[name]
-        v = self.field(self.me, oid, off, fmt)
+        v = self.field(self.me, oid, off, fmt, strict)
         if v is None or mask is None:
             return v
         return bool(v & mask)

@@ -30,7 +30,7 @@ class PlayCheckOps:
 
     def _play_check_goods(self, g, me, w, filtered, why=None):
         """The rare resources in your territory that Merchants can work, as your player may know them. why: a list
-        that gets the sight job's error (then none are returned)."""
+        that gets the sight job's error (then none are returned); with it, unreadable goods raise too."""
         import tiles
         from paths import string_text
         from typeops import TYPE_NAME, TYPE_SHOWN
@@ -47,7 +47,7 @@ class PlayCheckOps:
                     names[ptype] = '?'
             return names[ptype]
         out = []
-        for gd in tiles.goods_list(reader, type_name):
+        for gd in tiles.goods_list(reader, type_name, strict=why is not None):
             if not playcheck.merchant_good(gd.get('type_index')):
                 continue
             tx, ty = int(gd['x']), int(gd['y'])

@@ -5,8 +5,13 @@ from unittest import mock
 
 from _game_fixtures import FakeSym  # noqa: E402  (sets the path and the tests' own state)
 from daemon import Daemon  # noqa: E402
+import dumpwriter  # noqa: E402
 import events  # noqa: E402
+import planask  # noqa: E402
 import planview  # noqa: E402
+import typeops  # noqa: E402
+import units  # noqa: E402
+from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
 import playcheck  # noqa: E402
 import tiles  # noqa: E402
 
@@ -69,11 +74,11 @@ class World:
     def __init__(self, me):
         self.me = me
 
-    def is_enemy(self, who):
+    def is_enemy(self, who, strict=False):
         return who == 2
 
-    def state(self, name, oid):
-        return 2000 if oid == 2 else -1
+    def state(self, name, oid, strict=False):
+        return True if name == 'alive' else 2000 if oid == 2 else -1
 
 
 class Case(unittest.TestCase):
@@ -81,15 +86,18 @@ class Case(unittest.TestCase):
         self.g = Game()
         self.d = Daemon(sym=FakeSym(), types=object())
         self.d.game, self.d.sight, self.d.play_mode = self.g, 'insight', 'wire'
+        nothing = mock.patch.object(dumpwriter, 'Reader', side_effect=OSError('no such process'))
+        nothing.start()
+        self.addCleanup(nothing.stop)
         self.d.recorder = None
         self.clock = [100.0]
         self.cities = [CITY]
         self.own = OWN
         patches = dict(
             _me=lambda s, g: ME, players=lambda s, g, calls=True: ROWS,
-            _units_of=lambda s, g, who: [dict(u) for u in (self.own if who == ME else THEIRS.get(who, []))],
-            _buildings_of=lambda s, g, who: [],
-            _own_buildings=lambda s, g, me: [{'id': 2000, 'type': 'Barracks', 'type_index': 0x1AB, 'x': 28, 'y': 28,
+            _units_of=lambda s, g, who, strict=False: [dict(u) for u in (self.own if who == ME else THEIRS.get(who, []))],
+            _buildings_of=lambda s, g, who, strict=False: [],
+            _own_buildings=lambda s, g, me, strict=False: [{'id': 2000, 'type': 'Barracks', 'type_index': 0x1AB, 'x': 28, 'y': 28,
                                               'hp': 100, 'max_hp': 200, 'city': 0, 'built': True, 'queued': 1}],
             _idle_flags=lambda s, g, me, ids: {i: i == 1 for i in ids},
             _order_reads=lambda s, g, me, jobs: [{'id': i, 'orders': 0 if i == 1 else 2} for i in jobs[0]['sent']],
@@ -190,7 +198,9 @@ class ViewTest(Case):
 
     def test_dead_unit_between_reads(self):
         with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: None if i == 2 else False
-                                                                           for i in ids}):
+                                                                           for i in ids}), \
+                mock.patch.object(World, 'state', lambda s, name, oid, strict=False: None if oid == 2 else -1
+                                  if name == 'inside' else True):
             self.assertEqual([u['id'] for u in self.reader.read().units], [1, 3])
         with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: None for i in ids}):
             with self.assertRaises(planview.ViewError):
@@ -250,7 +260,7 @@ class AskTest(Case):
             p = mock.patch.object(Daemon, name, fn)
             p.start()
             self.addCleanup(p.stop)
-        self.ask = planview.GameAsk(self.d, now=lambda: self.clock[0])
+        self.ask = planask.GameAsk(self.d, now=lambda: self.clock[0])
 
     def test_queueable_lists_blocked_entries(self):
         got = {q['type']: q for q in self.ask.queueable(2000)}
@@ -261,7 +271,7 @@ class AskTest(Case):
     def test_upgrade_the_panel_enables(self):
         self.entries = [button(0x60, 50, avail=2)]
         got = self.ask.queueable(2000)[0]
-        self.assertEqual((got['ok'], got['upgrade']), (True, True))
+        self.assertEqual((got['ok'], got['kind']), (True, 'upgrade'))
 
     def test_ask_caches_five_seconds(self):
         first = self.ask.queueable(2000)
@@ -282,26 +292,34 @@ class AskTest(Case):
         self.entries = [{'code': 0, 'type': 0x1A5, 'disabled': 0}]
         self.assertEqual(self.ask.menu(), [{'name': 'Farm', 'type': 0x1A5, 'ok': False,
                                            'why': 'too few resources', 'cost': {'timber': 60}}])
-        self.assertEqual(self.ask.price('Farm'), {'timber': 60})
-        self.assertEqual(self.ask.price('Nothing'), {})
+        self.assertEqual(self.ask.price('Farm', 'build'), {'timber': 60})
+        self.assertIsNone(self.ask.price('Nothing', 'build'))
 
     def test_price_unread_is_an_error(self):
         with mock.patch.object(Daemon, '_prices', lambda s, g, types: {}):
             with self.assertRaises(planview.ViewError):
-                self.ask.price('Farm')
+                self.ask.price('Farm', 'build')
 
     def test_resolve(self):
-        self.assertEqual([self.ask.resolve(n) for n in ('citizen', 'Farm', 'Mathematics', 'Nothing', None)],
-                         [0x32, 0x1A5, 600, None, None])
+        asked = (('citizen', 'train'), ('Farm', 'build'), ('Mathematics', 'research'), ('Farm', 'train'),
+                 (None, 'build'))
+        self.assertEqual([self.ask.resolve(n, v) for n, v in asked], [0x32, 0x1A5, 600, None, None])
+
+    def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
+        names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}
+        with mock.patch.object(Daemon, 'order_type_index', typeops.TypeOps.order_type_index), \
+                mock.patch.object(Daemon, 'type_name', lambda s, g, i, shown=True: names.get(i)):
+            self.assertEqual((self.ask.resolve('sie', 'train'), self.ask.resolve('sie', 'build')), (0x40, 0x1AE))
+            self.assertEqual(self.ask.price('sie', 'train'), {'timber': 60})
 
     def test_research_is_read_from_the_game_and_kept_for_the_tick_only(self):
         self.assertEqual(self.ask.research('Mathematics'), 'open')
-        self.g.truths = (planview.ordertables.FN['researching'],)
+        self.g.truths = (planask.ordertables.FN['researching'],)
         self.assertEqual(self.ask.research('Mathematics'), 'open')
         self.g.rpc.frame += 15
         self.assertEqual(self.ask.research('Mathematics'), 'under way')
         self.g.rpc.frame += 15
-        self.g.truths = (planview.ordertables.FN['has_tech'],)
+        self.g.truths = (planask.ordertables.FN['has_tech'],)
         self.assertEqual(self.ask.research('Mathematics'), 'done')
         self.g.rpc.frame += 15
         self.g.fail = 'call'
@@ -327,9 +345,220 @@ class AskTest(Case):
 
     def test_ask_failures_are_view_errors(self):
         self.g.rpc.playing = False
-        for call in (lambda: self.ask.menu(), lambda: self.ask.queueable(2000), lambda: self.ask.resolve('Farm')):
+        for call in (lambda: self.ask.menu(), lambda: self.ask.queueable(2000), lambda: self.ask.resolve('Farm', 'build')):
             with self.assertRaises(planview.ViewError):
                 call()
+
+
+class Memory:
+    """Sparse game memory: a read of anything not written, or touching a bad address, fails."""
+
+    def __init__(self):
+        self.bytes, self.bad, self.reads = {}, set(), 0
+
+    def put(self, addr, fmt, *values):
+        for i, b in enumerate(struct.pack('<' + fmt, *values)):
+            self.bytes[addr + i] = b
+
+    def read(self, addr, n):
+        self.reads += 1
+        span = range(addr, addr + n)
+        if self.bad.intersection(span) or any(a not in self.bytes for a in span):
+            raise MemoryError('cannot read 0x%X' % addr)
+        return bytes(self.bytes[a] for a in span)
+
+
+class FastReader:
+    """dumpwriter.Reader over a Memory."""
+    opened = []
+
+    def __init__(self, memory, pid):
+        self.memory, self.pid, self.closed = memory, pid, False
+        FastReader.opened.append(self)
+
+    def __call__(self, addr, n):
+        try:
+            return self.memory.read(addr, n)
+        except MemoryError:
+            return None
+
+    def close(self):
+        self.closed = True
+
+
+OBJS, ARR, VT = 0x2000000, 0x2100000, 0x2200000
+UNIT, BUILDING, ENEMY = 0x3000000, 0x3001000, 0x3002000
+PTYPES = {0x32: 0x4000000, 0x1AB: 0x4001000, 0x60: 0x4002000}
+
+
+def game_memory():
+    """Two units and a building of yours, one unit of player 2, at war."""
+    m = Memory()
+    m.put(units.OBJECTS_REF, 'I', OBJS)
+    for who in range(3):
+        arr = ARR + who * 0x10000
+        m.put(OBJS + 0x14 + 0x1C * who, 'I', arr)
+        m.put(OBJS + 0x15C + 4 * who, 'i', 3 if who == 0 else 2 if who == 1 else 0)
+        m.put(OBJS + 0x184 + 4 * who, 'i', 2001 if who == 0 else 2000)
+        for i in range(3):
+            m.put(arr + 4 * i, 'I', 0)
+        m.put(arr + 4 * 2000, 'I', 0)
+    for t, p in PTYPES.items():
+        m.put(p + 4, 'i', t)
+    m.put(VT + 0x4C, 'I', units.ACTIVE_FN)
+    for who, oid, p, t in ((0, 1, UNIT, 0x32), (0, 2, UNIT + 0x200, 0x32), (0, 2000, BUILDING, 0x1AB),
+                           (1, 1, ENEMY, 0x60)):
+        m.put(ARR + who * 0x10000 + 4 * oid, 'I', p)
+        m.put(p, '%dx' % 0xE4)
+        m.put(p, 'I', VT)
+        m.put(p + 8, 'BB', 5, who)                   # in use, finished
+        m.put(p + 0x10, 'II', units.POS_XOR ^ 1920, units.POS_XOR ^ 1920)
+        m.put(p + 0x18, 'I', PTYPES[t])
+        m.put(p + 0x20, 'ii', 100, 0)
+    for p in (UNIT, UNIT + 0x200, ENEMY):
+        m.put(p + 0x82, 'h', -1)
+    m.put(BUILDING + 0x72, 'h', 0)
+    m.put(BUILDING + 0x82, 'B', 2)
+    for a in (0, 1):
+        m.put(LEADERS_VA + a * LEADER_BYTES + 0x74 + 4 * (1 - a), 'i', 0)     # war both ways
+    return m
+
+
+class MemoryCase(Case):
+    """The daemon's own object reads over fake memory."""
+
+    def setUp(self):
+        real = {k: getattr(Daemon, k) for k in ('_units_of', '_own_buildings', '_buildings_of', '_idle_flags',
+                                                 '_order_reads', '_order_world')}
+        super().setUp()
+        self.m = game_memory()
+        self.g.base, self.g.read, self.g.ctx, self.g.sym = 0x400000, self.m.read, lambda: None, None
+        self.d.sight, self.d.sym = 'engine', FakeSym()
+        self.named = []
+        for name, fn in dict(real, _military_types=lambda s, g: [False] * 16 + [True],
+                             _group_store=lambda s, g: {},
+                             players=lambda s, g, calls=True: ROWS[:2]).items():
+            p = mock.patch.object(Daemon, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+        def text(ctx, addr, *a):
+            self.named.append(addr)
+            for t, p in PTYPES.items():
+                if p <= addr < p + 0x1000:
+                    return NAMES[t]
+        p = mock.patch('paths.string_text', text)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fails(self, *bad):
+        self.m.bad = set(bad)
+        with self.assertRaises(planview.ViewError):
+            self.reader.read()
+        self.m.bad = set()
+        self.reader.read()
+
+    def test_reads_the_objects(self):
+        v = self.reader.read()
+        self.assertEqual([u['id'] for u in v.units], [1, 2])
+        self.assertEqual((v.buildings[0]['queued'], v.buildings[0]['city'], v.buildings[0]['built']), (2, 0, True))
+        self.assertEqual([(e['who'], e['id']) for e in v.enemies], [(2, 1)])
+
+    def test_unread_queue_city_and_built(self):
+        self.fails(BUILDING + 0x82)
+        self.fails(BUILDING + 0x72)
+        self.fails(VT + 0x4C)
+
+    def test_unread_inside(self):
+        with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: False for i in ids}):
+            self.fails(UNIT + 0x82)
+
+    def test_unread_object_and_list(self):
+        self.fails(UNIT)                            # one object of the table
+        self.fails(OBJS + 0x15C)                    # the table's count
+        self.fails(ENEMY)
+        self.fails(PTYPES[0x32] + 4)
+
+    def test_unread_order_list(self):
+        self.fails(UNIT + 0xD8)
+
+    def test_unread_diplomacy(self):
+        self.fails(LEADERS_VA + 0x78)
+
+    def test_a_gone_object_is_skipped(self):
+        def dies(s, g, me, ids, strict=False):
+            self.m.put(UNIT + 0x208, 'BB', 0, 0)        # unit 2's slot is free now
+            return {1: True, 2: None}
+        with mock.patch.object(Daemon, '_idle_flags', dies):
+            self.assertEqual([u['id'] for u in self.reader.read().units], [1])
+
+    def test_a_building_gone_between_the_table_and_its_queue(self):
+        real, self.m.bad = units._objects, set()
+
+        def table(g, who, end_off, first, *a, **kw):
+            out = real(g, who, end_off, first, *a, **kw)
+            if first == 2000 and who == 0:
+                self.m.put(ARR + 4 * 2000, 'I', 0)
+            return out
+        with mock.patch.object(units, '_objects', table):
+            self.assertEqual(self.reader.read().buildings, [])
+
+    def test_building_type_names_are_read_once(self):
+        self.reader.read()
+        count = len(self.named)
+        self.reader.read()
+        self.assertEqual(len(self.named), count)
+
+    def test_fast_reader(self):
+        slow = self.reader.read()
+
+        def never(addr, n):
+            raise AssertionError('read through Frida: 0x%X' % addr)
+        FastReader.opened = []
+        with mock.patch.object(dumpwriter, 'Reader', lambda pid: FastReader(self.m, pid)):
+            self.g.read = never
+            reader = planview.ViewReader(self.d, now=lambda: self.clock[0])
+            fast = reader.read()
+            reader.read()
+            self.assertEqual((fast.units, fast.buildings, fast.enemies), (slow.units, slow.buildings, slow.enemies))
+            self.assertEqual([(r.pid, r.closed) for r in FastReader.opened], [(9, False)])
+            self.m.bad = {BUILDING + 0x82}
+            with self.assertRaises(planview.ViewError):
+                reader.read()
+            self.d.game = None
+            with self.assertRaises(planview.ViewError):
+                reader.read()
+            self.assertTrue(FastReader.opened[0].closed)
+
+
+class UnknownTest(Case):
+    def test_an_unknown_caravan_maximum_is_asked_again(self):
+        answers = [None, 4, 9]
+        with mock.patch.object(Daemon, '_caravan_max', lambda s, g, me: answers.pop(0)):
+            self.assertEqual([self.reader.read().caravan_max for _ in range(3)], [None, 4, 4])
+
+    def test_an_unknown_income_is_asked_again_at_the_next_read(self):
+        asked = []
+        with mock.patch.object(Daemon, '_income_terms', lambda s, g, ask=True: asked.append(ask)):
+            self.reader.read()
+            self.reader.read()
+        self.assertEqual(len(asked), 2)
+
+    def test_menu_without_the_stock_is_an_error(self):
+        ask = planask.GameAsk(self.d, now=lambda: self.clock[0])
+        entries = [{'code': 0, 'type': 0x1A5, 'disabled': 0}]
+        with mock.patch.object(Daemon, '_options_job', lambda s, g, me, groups, mode=0, data=0: {
+                'groups': [{'ids': groups[0]['ids'], 'entries': entries}]}), \
+                mock.patch.object(Daemon, 'option_names', lambda s: {}), \
+                mock.patch.object(Daemon, '_button_name', lambda s, g, t: NAMES.get(t)), \
+                mock.patch.object(Daemon, '_prices', lambda s, g, types: {t: ([0] * 6, None) for t in types}):
+            with self.assertRaises(planview.ViewError):
+                ask.menu()
+
+    def test_events_past_the_current_frame_are_the_last_matchs(self):
+        self.g.rpc.drains = [{'events': [E('died', 5000, 0, id=1, x=1, y=1, type=0x32, seen=1),
+                                         E('died', 890, 0, id=2, x=1, y=1, type=0x32, seen=1)], 'dropped': 0}]
+        self.assertEqual([e['frame'] for e in self.reader.read().events], [890])
 
 
 if __name__ == '__main__':

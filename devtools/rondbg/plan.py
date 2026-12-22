@@ -22,10 +22,16 @@ from planwords import RETRY, WITHIN_S, classify, describe, ids_of, read_entry, v
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
+KINDS = {'build': 'building', 'train': 'unit', 'research': 'technology'}     # what each verb's name names
 BUDGET = 'budget'               # the rule that only holds money back from the others
 
+class ViewError(RuntimeError):
+    """The match could not be read; the text says why in a few words. An Ask raises it for an answer it cannot read:
+    what was asking changes nothing and tries again at the next tick."""
+
+
 @dataclass
-class View:                     # one read of the match
+class View:                     # one read of the match: what it holds is read, or there is no View
     t: float
     frame: int
     paused: bool
@@ -33,7 +39,7 @@ class View:                     # one read of the match
     age: str
     age_index: int
     treasury: dict              # food timber wealth knowledge metal oil
-    per_min: dict
+    per_min: dict               # {} while unknown
     pop: int
     pop_cap: int
     techs: dict                 # line name -> level
@@ -42,7 +48,7 @@ class View:                     # one read of the match
     buildings: list             # {id, type, type_index, x, y, city, built, queued, hp}
     cities: list                # {index, name, tx, ty, radius}
     goods: list
-    caravan_max: int | None
+    caravan_max: int | None     # None while unknown
     enemies: list               # what the player may see: {who, id, type, x, y, military}
     events: list                # new since the last view: events.FIELDS plus 'name' (of the type; for 'tech'
                                 # the technology's as a report says it)
@@ -93,6 +99,7 @@ class Order:
     undo_on_reply: bool = False
     nothing: int = 0
     tried: list = field(default_factory=list)       # building spots found blocked
+    claim: dict = None                              # the money kept back for it at the last tick
     track: object = None
 
 
@@ -100,7 +107,8 @@ class Ask:
     """What the book and the rules may ask of the game beyond the View."""
 
     def queueable(self, building_id):
-        """[{name, type, kind, ok, why, cost}] for one of your buildings."""
+        """[{name, type, kind, ok, why, cost}] for one of your buildings. kind: 'unit', 'tech' or 'upgrade' (the
+        research of a line's next unit: its type is that unit's, and training it is not what it does)."""
         raise NotImplementedError
 
     def menu(self):
@@ -111,16 +119,17 @@ class Ask:
         """A tile (x, y) for the building, or None."""
         raise NotImplementedError
 
-    def price(self, name):
-        """{resource: amount} of the next one."""
+    def price(self, name, verb):
+        """{resource: amount} of the next one; None when the name is no one type for the verb."""
         raise NotImplementedError
 
     def research(self, name):
         """The technology's own state: 'done', 'under way' (in a queue of yours), 'open', or None when unread."""
         raise NotImplementedError
 
-    def resolve(self, name):
-        """The type index the order tool takes the name for, or None."""
+    def resolve(self, name, verb):
+        """The type index the order tool takes the name for in an order of this verb (build: a building, train: a unit,
+        research: a technology), or None."""
         raise NotImplementedError
 
 
@@ -330,7 +339,10 @@ class Book:
 
     def _judge_one(self, o, view, ask, fresh=False):
         tr = o.track
-        state, why = planstates.judge(tr, view, ask, self._by_events, fresh, self._used_sites)
+        try:
+            state, why = planstates.judge(tr, view, ask, self._by_events, fresh, self._used_sites)
+        except ViewError:
+            return None, ''                 # it stays as it is until the game can be asked
         if tr.site is not None:
             self._used_sites.add(tr.site)
         if state:
@@ -400,6 +412,12 @@ class Book:
             args, cost, reason = self._prepare(o, view, ask, taken)
         except _Failed as e:
             return self._end(o, 'failed', str(e))
+        except ViewError:
+            if o.claim:                     # what was kept for it stays kept
+                self.claims.append(('%s (order %d)' % (o.text, o.number), o.claim))
+                _spend(have, o.claim)
+            return
+        o.claim = None
         money = '' if reason else _short(cost, have)
         reason = reason or money
         if reason and o.waited >= o.within:
@@ -407,6 +425,7 @@ class Book:
         if reason:
             o.why = reason
             if money:
+                o.claim = cost
                 self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
                 _spend(have, cost)
             return
@@ -430,7 +449,7 @@ class Book:
             args['ids'] = ids = live
         queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
-            o.index = ask.resolve(args.get('type'))
+            o.index = ask.resolve(args.get('type'), verb)
             count = 1
             if verb in ('train', 'research') and ids:
                 queues = self._queue_entries(args, ids, o.index, ask)
@@ -439,7 +458,10 @@ class Book:
                 o.into = [b for b, q in queues.items()     # offering it now, or only short of money
                           if b not in unbuilt and q and (q['ok'] or q['why'] == WHY['pay'])]
                 count = int(args.get('count') or 1) * max(len(o.into), 1)     # each building queues the count
-            cost = {r: v * count for r, v in ask.price(args.get('type')).items()}
+            price = ask.price(args.get('type'), verb)
+            if price is None:       # no cost is known: it must not go out as if it were free
+                raise _Failed('no one %s type is called %s' % (KINDS[verb], args.get('type')))
+            cost = {r: v * count for r, v in price.items()}
         if verb == 'build':
             if args.get('x') is None and args.get('city') is not None:
                 spot = ask.site(args.get('type'), _city(view, args.pop('city')), False, skip=tuple(o.tried))
@@ -464,10 +486,16 @@ class Book:
     def _queue_entries(args, ids, index, ask):
         """{building: what queueable says of the type there, None when it does not offer it}."""
         name = str(args.get('type')).lower()
+        train = verb_of(args) == 'train'
 
         def entry(building):
-            return next((q for q in ask.queueable(building)
-                         if (q.get('type') == index if index is not None else q['name'].lower() == name)), None)
+            found = [q for q in ask.queueable(building)
+                     if (q.get('type') == index if index is not None else q['name'].lower() == name)]
+            if not train:
+                return next(iter(found), None)
+            # an upgrade to the unit is not the unit: a building offering only that does not have it yet
+            unit = next((q for q in found if q.get('kind') != 'upgrade'), None)
+            return unit or (dict(found[0], ok=False, why=WHY['avail']) if found else None)
         return {b: entry(b) for b in ids}
 
     @staticmethod
@@ -491,6 +519,8 @@ class Book:
             seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units])
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
+            except ViewError:
+                continue                    # skipped this tick: it stays on, with its replies
             except Exception as e:          # one broken rule must not stop the others
                 del self.rules_on[name]
                 self.said.pop(name, None)

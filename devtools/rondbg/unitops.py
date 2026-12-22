@@ -11,9 +11,9 @@ from typeops import TYPE_NAME, TYPE_SHOWN
 
 class UnitOps:
     # -- units and buildings in text (units.py) ------------------------------------------------------
-    def _units_of(self, g, who):
-        """Player who's (from 1) live units (units.player_units), with type names cached per game process."""
-        import units
+    def _type_namer(self, g, strict=False):
+        """type_name(ptype) -> the shown name of the object type at ptype, else its internal one, read once per game
+        process; a name that cannot be read is '?' (strict: MemoryError) and is read again."""
         from paths import string_text
         ctx = g.ctx()
         cache = getattr(self, '_unit_type_names', None)
@@ -22,39 +22,36 @@ class UnitOps:
         names = cache[1]
 
         def type_name(ptype):
-            if ptype not in names:
+            name = names.get(ptype)
+            if name is None:
                 try:
-                    names[ptype] = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+                    name = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME)
                 except Exception:
-                    names[ptype] = '?'
-            return names[ptype]
-        return units.player_units(g, who - 1, type_name, self._military_types(g), MIL_FIRST)
+                    name = None
+                if name:
+                    names[ptype] = name
+                elif strict:
+                    raise MemoryError('a type name cannot be read')
+            return name or '?'
+        return type_name
 
-    def _own_buildings(self, g, me):
-        """Your (me, from 1) live buildings with their queue length ('queued')."""
+    def _units_of(self, g, who, strict=False):
+        """Player who's (from 1) live units (units.player_units). strict: MemoryError for anything unreadable."""
         import units
-        from paths import string_text
-        ctx = g.ctx()
+        military = self._military_types(g)
+        if strict and military is None:
+            raise MemoryError('the military types cannot be read')
+        return units.player_units(g, who - 1, self._type_namer(g, strict), military, MIL_FIRST, strict=strict)
 
-        def type_name(ptype):
-            try:
-                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
-            except Exception:
-                return '?'
-        return units.player_buildings(g, me - 1, type_name, queue=True)
+    def _own_buildings(self, g, me, strict=False):
+        """Your (me, from 1) live buildings with their queue length ('queued'). strict: as _units_of."""
+        import units
+        return units.player_buildings(g, me - 1, self._type_namer(g, strict), queue=True, strict=strict)
 
-    def _buildings_of(self, g, who):
+    def _buildings_of(self, g, who, strict=False):
         """Player who's (from 1) live buildings, as _units_of gives the units."""
         import units
-        from paths import string_text
-        ctx = g.ctx()
-
-        def type_name(ptype):
-            try:
-                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
-            except Exception:
-                return '?'
-        return units.player_buildings(g, who - 1, type_name)
+        return units.player_buildings(g, who - 1, self._type_namer(g, strict), strict=strict)
 
     def op_units(self, who=None, enemies=False, max=40, idle=False):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.

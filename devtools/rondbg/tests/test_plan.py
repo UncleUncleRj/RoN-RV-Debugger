@@ -55,13 +55,13 @@ class Ask:
     def site(self, name, city_index, outside=False, skip=()):
         return next((s for s in self.spots if s not in skip), None)
 
-    def price(self, name):
+    def price(self, name, verb):
         return dict(self.prices.get(name, {}))
 
     def research(self, name):
         return self.techs.get(name)
 
-    def resolve(self, name):
+    def resolve(self, name, verb):
         return self.types.get(name)
 
 
@@ -808,6 +808,82 @@ class TroubleTest(Base):
         self.tick(v)
         self.tick(v)
         self.assertEqual(got, [[], [('g', 'nothing')], []])
+
+
+class UnreadTest(Base):
+    """A read that fails in an ask changes nothing: the order or the rule waits for the next tick."""
+
+    def fail(self, method, name):
+        real = getattr(self.ask, method)
+
+        def read(first, *more):
+            if first == name:
+                raise plan.ViewError('cannot be read')
+            return real(first, *more)
+        setattr(self.ask, method, read)
+        return lambda: setattr(self.ask, method, real)
+
+    def test_rule_stays_on_and_keeps_its_replies(self):
+        seen = []
+
+        def rule(v, ask, settings, memo):
+            seen.append(list(memo.get('replies', ())))
+            ask.price('Farm', 'build')
+            return Said(wants=[Want({'verb': 'train', 'ids': [2000], 'type': 'Citizen'}, {}, 'c')])
+        self.book = plan.Book({'r': rule})
+        self.assertEqual(self.book.change(rules=[{'rule': 'r'}]), [])
+        v = view(buildings=[house(2000)])
+        send = self.tick(v)[0]
+        self.book.answered(send, ok([2000]), v)
+        mend = self.fail('price', 'Farm')
+        self.assertEqual(self.tick(v), [])
+        self.assertIn('r', self.book.rules_on)
+        self.assertEqual(self.book.take_wakes(), [])
+        mend()
+        self.assertEqual(len(self.tick(v)), 1)
+        self.assertEqual([kind for _want, kind in seen[-1]], ['ok'])
+
+    def test_order_waits_and_keeps_its_claim(self):
+        first, second = self.add({'verb': 'train', 'ids': [2000], 'type': 'Hoplite'},
+                                 {'verb': 'train', 'ids': [2000], 'type': 'Citizen'})
+        v = view(treasury={'food': 50}, buildings=[house(2000)])
+        self.assertEqual(self.tick(v), [])                      # 60 food for the first: the 50 are kept for it
+        claims = list(self.book.claims)
+        self.fail('price', 'Hoplite')
+        self.assertEqual(self.tick(view(1.0, treasury={'food': 50}, buildings=[house(2000)])), [])
+        self.assertEqual((first.state, first.why), ('waiting', 'short 10 food'))
+        self.assertEqual(self.book.claims, claims)
+
+    def test_the_other_orders_go_on(self):
+        first, second = self.add({'verb': 'train', 'ids': [2000], 'type': 'Hoplite'},
+                                 {'verb': 'train', 'ids': [2000], 'type': 'Citizen'})
+        self.fail('price', 'Hoplite')
+        sends = self.tick(view(buildings=[house(2000)]))
+        self.assertEqual([s.owner for s in sends], [second.number])
+        self.assertEqual(first.state, 'waiting')
+
+    def test_judging_waits(self):
+        research, train = self.add({'verb': 'research', 'ids': [2000], 'type': 'Written Word'},
+                                   {'verb': 'train', 'ids': [2001], 'type': 'Citizen'})
+        v = view(buildings=[house(2000), house(2001)])
+        self.start(v)
+        self.fail('research', 'Written Word')
+        self.tick(view(10.0, buildings=[house(2000)]))
+        self.assertEqual((research.state, train.state), ('under way', 'failed'))
+        self.assertEqual(self.book.resync(view(20.0, buildings=[house(2000)]), self.ask), [])
+        self.assertEqual(research.state, 'under way')
+
+    def test_an_upgrade_is_not_trained(self):
+        self.ask.queue = {2000: [{'name': 'Hoplite', 'type': None, 'kind': 'upgrade', 'ok': True, 'why': None}]}
+        order, = self.add({'verb': 'train', 'ids': [2000], 'type': 'Hoplite', 'count': 5})
+        self.assertEqual(self.tick(view(buildings=[house(2000)])), [])
+        self.assertEqual((order.state, order.why), ('failed', 'Hoplite: ' + orderwords.WHY['avail']))
+
+    def test_an_unresolved_name_is_not_free(self):
+        self.ask.price = lambda name, verb: None
+        order, = self.add({'verb': 'train', 'ids': [2000], 'type': 'Sie'})
+        self.assertEqual(self.tick(view(treasury={}, buildings=[house(2000)])), [])
+        self.assertEqual((order.state, order.why), ('failed', 'no one unit type is called Sie'))
 
 
 if __name__ == '__main__':
