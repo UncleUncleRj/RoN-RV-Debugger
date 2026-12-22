@@ -54,6 +54,32 @@ class CodeOpsRulesTest(unittest.TestCase):
         self.assertEqual(to_request(build_parser().parse_args(['api-reference']))[:2], ('api_reference', {}))
 
 
+class RunCodeOwnStateTest(unittest.TestCase):
+    """run_code's own request state (switch mode, by-hand flag, quiet, source) is what its after_op reads, whatever
+    the program's calls set: here a call is made to run on the program's own thread, which today's sandbox never does."""
+
+    def test_a_call_on_the_programs_thread_leaves_run_codes_state(self):
+        d = Daemon(sym=S, types=P)
+        d.game = FakeGame(playing=True)
+
+        def run_inline(code, bridge, timeout_ms=60000, args=None):
+            bridge('input.key', {'key': 'a', 'why': 'test'})
+            return sandbox.RunResult(value=1)
+        seen = []
+        real_after = d.after_op
+
+        def spy(op, args, data, error, t0):
+            seen.append((op, d._tl.by_hand, d._tl.mode, d._tl.quiet, d.source))
+            return real_after(op, args, data, error, t0)
+        with mock.patch.object(codedeps, 'status', lambda: (True, '')), \
+                mock.patch.object(sandbox, 'run', run_inline), mock.patch.object(d, 'after_op', spy):
+            rep = d.handle({'op': 'run_code', 'args': {'code': 'x', '_source': 'mcp'}})
+        self.assertTrue(rep['ok'], rep)
+        self.assertEqual([s[0] for s in seen], ['key', 'run_code'])
+        self.assertEqual(seen[0][1], 'test')                        # the key press was a by-hand step
+        self.assertEqual(seen[1][1:], (None, 'run', False, 'mcp'))  # run_code's own state came back
+
+
 @unittest.skipUnless(HAVE_V8, 'mini-racer or the TypeScript compiler is missing')
 class CodeOpsTest(unittest.TestCase):
     def setUp(self):
