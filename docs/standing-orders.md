@@ -233,8 +233,24 @@ soon and says so by name; whether to send more Citizens, cancel, attack the site
 The game shows every player how far each started wonder is, its owner and percent, whether its site is in sight or not
 (the statistics overlay's Wonders page; user). So the view reads it with Matrix Vision off too. While you build a wonder
 that a rival builds too, every report has a line with both percents and, once two readings give a pace, when each will be
-finished: `wonder race: Pyramids, you 40% (done about 14:20), Greeks 55% (about 13:50)`. The agent is woken once more
-when the rival's pace becomes the faster one.
+finished, and what more Citizens would change:
+
+```
+wonder race: Pyramids #2031, you 40% with 3 Citizens (done about 14:20; with 6 13:35; with 10 13:15) | Greeks 55% (about 13:50)
+```
+
+So the agent can judge whether the Citizens are worth taking from their work (user). The engine can say it because each
+further builder adds less: the first counts 1, the second 1/2, the third 1/3 and so on. A site under attack is built at a
+quarter of the speed. The agent is woken once more when the rival's pace becomes the faster one.
+
+**Adding Citizens to a site, and cancelling it** (user; the form is my call). For any building, not only a wonder:
+- `{verb: "build", target: 2031, count: 3}` sends three more Citizens to a site already there: idle ones first, then the
+  nearest; `ids` names them instead. It is done when the building is finished. `order.order` takes the same form with
+  `ids`. It sends what a click on an unfinished building sends; the order `repair` does nothing for one today, and does
+  the same as this from now on.
+- `drop` with `undo: true` on a `build` not finished yet cancels the site too, and the game pays back the part not built.
+  `order.order({verb: "disband", ids})` still cancels any site by its id.
+- The report says what came back, and the Citizens that are free again stand under `idle` (the rule `work` takes them).
 
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
@@ -246,7 +262,7 @@ queue and replaces nothing.
 **Dropping and holding** *(my calls)*. `drop` forgets the order and leaves the game as it is: what is queued or building
 goes on. With `undo: true` the engine also halts the units that still carry it out, and takes its units or research out of
 the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued. A
-building already started stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
+building not finished is cancelled, for the price of the part not built; a finished one stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
 
 ## 6. The rules
 
