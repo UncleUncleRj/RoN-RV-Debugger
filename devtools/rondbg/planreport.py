@@ -13,6 +13,7 @@ import json
 import math
 import re
 
+import planrace
 from board import gametime
 from ordertables import RES_NAMES
 from playcheck import CITIZEN, PRODUCTION
@@ -185,13 +186,17 @@ class Reporter:
         self._events = []           # (heading, name, id) not yet told
         self._orders = {}           # number -> the key it was last told with
         self._rules = {}            # name -> the same
-        self._remarks = []          # lines about the reading itself, not yet told
+        self._remarks = []          # lines about the reading itself and about what was undone, not yet told
+        self.race = planrace.Race()     # its overtaken() is a wake
 
     def note(self, view, book):
         """Gather what is new in this view. Orders and rules need no gathering: the book keeps every order and each
         rule's last word, which text() holds against what it has told."""
         if self._since is None:
             self._since = view.t
+        self.race.note(view)
+        for line in book.take_notes():
+            self.remark(line)
         me = view.me - 1
         for e in view.events:
             if e.get('who') != me:
@@ -213,6 +218,9 @@ class Reporter:
         self._remarks = []
         return lines
 
+    def _race_lines(self, view):
+        return [_line('', [_Piece(line, None)]) for line in self.race.line(view).splitlines()]
+
     def text(self, number, view, book, why=''):
         """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
@@ -220,7 +228,8 @@ class Reporter:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
                                            ', early: %s' % why if why else ''), _state_line(view)]
-        lines = self._remark_lines() + [_line('kept back: ', _claims(book, 5)), self._order_changes(book),
+        lines = self._remark_lines() + self._race_lines(view) + [
+                                        _line('kept back: ', _claims(book, 5)), self._order_changes(book),
                                         self._rule_changes(book), self._event_line(), self._idle_line(view)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
@@ -304,7 +313,7 @@ class Reporter:
             rules.append(_Piece(text, 3, 'stuck: %s' % stuck if stuck else word, ': '))
         self._orders = {o.number: _order_key(o) for o in book.orders}
         self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
-        lines = self._remark_lines() + [
+        lines = self._remark_lines() + self._race_lines(view) + [
                  _line('changed: ', found),
                  _line('kept back: ', _claims(book, 5)),
                  _line('rules: ', rules or [_Piece('none', 6)]),

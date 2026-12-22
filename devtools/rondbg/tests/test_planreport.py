@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan  # noqa: E402
 import planreport  # noqa: E402
 from plan import Said  # noqa: E402
+import planrace  # noqa: E402
 from test_plan import event, house, unit, view  # noqa: E402
 
 
@@ -32,6 +33,91 @@ class Base(unittest.TestCase):
 
     def text(self, v, number=1, why=''):
         return self.rep.text(number, self.see(v), self.book, why)
+
+
+def wonder(who, percent, oid=None):
+    return {'who': who, 'name': 'Pyramids', 'type_index': 0x20E, 'id': oid, 'percent': percent}
+
+
+def race_view(t, mine=40, theirs=55, builders=3, paused=False, rivals=None):
+    v = view(t=t, units=[unit(i, idle=False, builds=(1, 2031)) for i in range(1, builders + 1)])
+    v.wonders = [wonder(1, mine, 2031)] + (rivals if rivals is not None else [wonder(2, theirs)])
+    v.nations, v.paused = {1: 'Romans', 2: 'Greeks', 3: 'Aztecs'}, paused
+    return v
+
+
+LINE = ('wonder race: Pyramids #2031, you 40% with 3 Citizens (done about 14:20; with 6 13:35; with 10 13:15) | '
+        'Greeks 55% (about 13:50)')
+T0, T1 = 9771 / 15.0, 10218 / 15.0              # about 30 game seconds apart
+
+
+class RaceTest(unittest.TestCase):
+    def setUp(self):
+        self.race = planrace.Race()
+
+    def run_to(self, *views):
+        for v in views:
+            self.race.note(v)
+        return self.race.line(views[-1])
+
+    def test_race_line(self):
+        self.assertEqual(self.run_to(race_view(T0, 30, 46), race_view(T1)), LINE)
+
+    def test_no_line_without_a_rival(self):
+        self.assertEqual(self.run_to(race_view(0, rivals=[])), '')
+        other = dict(wonder(2, 10), type_index=0x20F, name='Colossus')
+        self.assertEqual(self.run_to(race_view(1, rivals=[other])), '')
+
+    def test_no_pace_from_readings_too_close_or_standing_still(self):
+        bare = 'wonder race: Pyramids #2031, you 40% with 3 Citizens | Greeks 55%'
+        self.assertEqual(self.run_to(race_view(0, 30, 46), race_view(4)), bare)
+        self.race = planrace.Race()
+        self.assertEqual(self.run_to(race_view(0), race_view(20)), bare)
+
+    def test_paused_gives_no_pace(self):
+        line = self.run_to(race_view(T0, 30, 46), race_view(T1), race_view(T1, paused=True))
+        self.assertEqual(line, 'wonder race: Pyramids #2031, you 40% with 3 Citizens | Greeks 55%')
+
+    def test_more_citizens_estimate(self):
+        # one builder: 1/2 more work from a second, 1/3 from a third; 4 has 25/12, 8 has 761/280
+        line = self.run_to(race_view(0, 0, 0, builders=1), race_view(10, 10, 10, builders=1))
+        self.assertIn('you 10% with 1 Citizen (done about 1:40; with 4 0:55; with 8 0:45)', line)
+
+    def test_a_changed_number_of_builders_starts_the_pace_again(self):
+        line = self.run_to(race_view(0, 30, 46), race_view(10, 40, 55), race_view(11, builders=5))
+        self.assertIn('you 40% with 5 Citizens | Greeks 55% (about', line)
+
+    def test_two_rivals_and_an_unnamed_one_and_two_sites(self):
+        v = race_view(0, rivals=[wonder(2, 55), wonder(3, 20), wonder(4, 1), wonder(1, 5, 2050)])
+        self.assertEqual(self.run_to(v), (
+            'wonder race: Pyramids #2031, you 40% with 3 Citizens | Greeks 55% | Aztecs 20% | player 4 1%\n'
+            'wonder race: Pyramids #2050, you 5% with 0 Citizens | Greeks 55% | Aztecs 20% | player 4 1%'))
+
+    def test_overtaken_once(self):
+        def step(t, mine, theirs):
+            self.race.note(race_view(t, mine, theirs))
+            return self.race.overtaken()
+        self.assertEqual(step(0, 10, 10), [])
+        self.assertEqual(step(10, 20, 15), [])          # you finish first
+        got = step(40, 30, 60)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith('the Greeks now finish Pyramids before you (about '), got[0])
+        self.assertEqual(step(50, 33, 70), [])          # still behind: told once
+        self.assertEqual(step(80, 90, 71), [])          # ahead again
+        self.assertEqual(len(step(115, 91, 99)), 1)
+
+
+class RaceReportTest(Base):
+    def test_every_report_has_the_race_line(self):
+        self.see(race_view(T0, 30, 46))
+        v = race_view(T1)
+        self.assertIn('\n' + LINE + '\n', self.text(v) + '\n')
+        self.assertIn(LINE, self.text(v, 2))
+        self.assertIn(LINE, self.rep.full(3, v, self.book, []))
+
+    def test_what_the_book_undid_is_told(self):
+        self.book._notes.append('order 1 dropped: Farm #2011 cancelled, the part not built is paid back')
+        self.assertIn('order 1 dropped: Farm #2011 cancelled', self.text(view()))
 
 
 class ReportTest(Base):

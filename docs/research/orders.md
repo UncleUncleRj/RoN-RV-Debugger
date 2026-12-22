@@ -143,6 +143,25 @@ Field notes, each with its evidence:
   `back_to_work = 0, who = -1, eject_o = -1, eject_who = -1` when `who` is negative or the group's own player;
   log order "who back_to_work eject_o eject_who" = cmd+5, +1, +9, +13. "Back to work" sends 1.
 
+## Wonders and building sites
+
+Read from the code (static; `sitereads.py`); not yet run.
+
+- **Unfinished wonders**: `unbuilt_wonders` `0x00E39C00`, `0x1C` a player: `+4` count, `+0x10` entries, 4 bytes each
+  (int16 object id, -1 none; int8 owner). `StatWin::setup_entries` `0x007ED7B0`, page 8 (WONDERS), lists every
+  player's with no sight test, another player's only when started (object `+8 & 2`, `WallData::is_started`), as
+  `100 * [+0x48] / construct_time(0)` (vtable `+0x18C`, `BuildData::construct_time` `0x0062D5C0`). Types `0x20E` to
+  `0x21E`.
+- **Finished wonders**: the word at `Game + 0x618 + 4 * (type - 0x20E)`, bit 0 (`Wonder::init`, `Game::clear`);
+  whose: `LeaderData::has_wonder(type)` `0x006EBC10`, bit 0.
+- **Completing one** (`Build::activate` `0x00623E20`) disbands every other unfinished building of the type, of all
+  players, the price paid back (`Object::disband(1)`); `disband` of one's own site pays back the part not built.
+- **Builders**: each pass `Wall::do_construct` `0x006434D0` divides a builder's share by (byte `+0x64` + 1) and
+  counts it up, so n builders work at `1 + 1/2 + ... + 1/n`.
+- **What a unit builds**: in its order list (`UnitData +0xD8` length, `+0xDC` head; node `+0` next, `+8`
+  `UnitOrder *`) an order whose vtable is `BuildOrder`'s `0x00B4834C` or `RepairOrder`'s `0x00B47F74`; its
+  `TargetOrder` starts `0x18` before it: `+8` ox, `+0xC` whom (leader index).
+
 ## Building a group without the selection
 
 Our own buffer, `0x9D4` bytes (`Group`), zeroed. `CommandPackage::add_group` (`0x0094BB60`) reads only these

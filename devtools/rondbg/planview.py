@@ -8,6 +8,8 @@ handle of its own (dumpwriter.Reader), which is far cheaper than a call of the F
 
 With Matrix Vision off (Daemon.sight other than 'engine') a View holds only what the player could see: the other
 players' objects in sight now (sight.py), rare resources on explored ground, and the events events.known lets through.
+Wonders are the exception: the game's Wonders page tells every player the owner and percent of every started wonder,
+so a View holds that of each, and never the place or id of a site out of sight.
 """
 import collections
 import contextlib
@@ -17,6 +19,8 @@ import time
 import dumpwriter
 import events
 import sight
+import sitereads
+from ordertables import CITIZENS
 from plan import View, ViewError
 
 SLOW_S = 5.0            # cities, goods and the caravan maximum are read at most this often
@@ -84,6 +88,7 @@ class ViewReader:
         self._overflow = 0
         self._lost_seen = (daemon._events_lost, 0)
         self._slow = None                           # (key, read at, {world, cities, goods, caravan_max})
+        self._winners = {}                          # (match key, wonder type) -> (read at, who finished it)
         self._direct = None                         # (game, its dumpwriter.Reader or None when it will not open)
         daemon._event_taps.append(self._tap)
 
@@ -149,6 +154,10 @@ class ViewReader:
         units = self._units(g, me, filtered)
         buildings = [self._building(b) for b in d._own_buildings(g, me, strict=True)]
         enemies = self._enemies(g, me, rows, filtered)
+        nations = {r['player']: r['nation'] for r in rows if r.get('nation')}
+        # after the buildings: a site gone from them is not yet told apart if its winner is read before
+        wonders = self._wonders(g, me, rows, filtered)
+        built = self._built_wonders(g, key, rows)
         # the reads above are one View only if they all saw the same match under the same switch
         end = g.rpc.status()
         if d.game is not game or not end.get('playing') or d._match_key(g) != key:
@@ -166,7 +175,7 @@ class ViewReader:
                     pop=row['pop'], pop_cap=row['pop_cap'], techs=dict(row['techs']), units=units,
                     buildings=buildings, cities=[dict(c) for c in slow['cities']],
                     goods=[dict(x) for x in slow['goods']], caravan_max=slow['caravan_max'], enemies=enemies,
-                    events=news)
+                    events=news, wonders=wonders, built_wonders=built, nations=nations)
 
     def _slow_reads(self, g, me, key, filtered):
         d = self.d
@@ -197,14 +206,17 @@ class ViewReader:
         orders = {r['id']: r.get('orders') for r in d._order_reads(g, me, [{'kind': 'unit', 'sent': ids}])}
         world = d._order_world(g, me, filtered)
         groups = {i: name for name, members in list(d._group_store(g).items()) for i in list(members)}
+        busy = [u['id'] for u in found if u['type_index'] in CITIZENS and orders.get(u['id'])]
+        builds = sitereads.build_targets(g, me, busy) if busy else {}
         out = []
         for u in found:
             i = u['id']
             inside = world.state('inside', i, strict=True)     # the container's id, -1 in none; None: gone
-            if inside is not None and idle.get(i) is not None and i in orders:
+            if inside is not None and idle.get(i) is not None and i in orders and (i in builds or i not in busy):
                 out.append({'id': i, 'type': u['type'], 'type_index': u['type_index'], 'x': u['x'], 'y': u['y'],
                             'military': u['military'], 'hurt': u['hp'] < u['max_hp'], 'idle': idle[i],
-                            'orders': orders[i], 'inside': inside >= 0, 'gathers': None, 'group': groups.get(i)})
+                            'orders': orders[i], 'inside': inside >= 0, 'gathers': None, 'group': groups.get(i),
+                            'builds': builds.get(i)})
             elif world.state('alive', i, strict=True):
                 raise ViewError('unit #%d cannot be read' % i)
         return out
@@ -232,6 +244,38 @@ class ViewReader:
                 raise ViewError('the sight could not be read: %s' % err)
             found = [o for o in found if seen.get((o['who'], o['id']))]
         return [{k: o[k] for k in ('who', 'id', 'type', 'type_index', 'x', 'y', 'military')} for o in found]
+
+    def _wonders(self, g, me, rows, filtered):
+        """Every player's started wonder sites, yours from the start, as the game's Wonders page lists them."""
+        d = self.d
+        found = [dict(s, who=r['player']) for r in rows for s in sitereads.unbuilt(g, r['player'])
+                 if s['started'] or r['player'] == me]
+        theirs = [(s['who'], s['id']) for s in found if s['who'] != me]
+        seen = {}
+        if filtered and theirs:
+            seen, _explored, _now, err = sight.check_all(g, me, theirs)
+            if err:
+                raise ViewError('the sight could not be read: %s' % err)
+        return [{'who': s['who'], 'name': d.type_name(g, s['type_index']), 'type_index': s['type_index'],
+                 'id': s['id'] if s['who'] == me or not filtered or seen.get((s['who'], s['id'])) else None,
+                 'percent': s['percent']} for s in found]
+
+    def _built_wonders(self, g, key, rows):
+        """{wonder type: who finished it, None when that cannot be read}; a winner is asked again after SLOW_S, as
+        a wonder can be taken over."""
+        out = {}
+        for t in sitereads.finished(g):
+            kept = self._winners.get((key, t))
+            if not kept or self.now() - kept[0] >= SLOW_S:
+                try:
+                    who = next((r['player'] for r in rows if sitereads.has_wonder(g, r['player'], t)), None)
+                except Exception:           # the View stands: the race is lost, only the winner is not named
+                    who = None
+                kept = self.now(), who
+                if who is not None:
+                    self._winners[key, t] = kept
+            out[t] = kept[1]
+        return out
 
     def _events(self, g, me, key, filtered, frame):
         """(the buffered events of this match as the player may know them, the last serial looked at). One from past

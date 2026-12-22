@@ -13,6 +13,7 @@ import typeops  # noqa: E402
 import units  # noqa: E402
 from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
 import playcheck  # noqa: E402
+import sitereads  # noqa: E402
 import tiles  # noqa: E402
 
 ME = 1
@@ -89,6 +90,14 @@ class Case(unittest.TestCase):
         nothing = mock.patch.object(dumpwriter, 'Reader', side_effect=OSError('no such process'))
         nothing.start()
         self.addCleanup(nothing.stop)
+        self.sites, self.done, self.winners, self.targets = {}, [], {}, {}
+        for name, fn in dict(unbuilt=lambda g, who: [dict(s) for s in self.sites.get(who, [])],
+                             finished=lambda g: list(self.done),
+                             has_wonder=lambda g, who, t: self.winners[t] == who,
+                             build_targets=lambda g, me, ids: {i: self.targets.get(i) for i in ids}).items():
+            p = mock.patch.object(sitereads, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
         self.d.recorder = None
         self.clock = [100.0]
         self.cities = [CITY]
@@ -529,6 +538,59 @@ class MemoryCase(Case):
             with self.assertRaises(planview.ViewError):
                 reader.read()
             self.assertTrue(FastReader.opened[0].closed)
+
+
+def wsite(oid, percent, started=True, t=0x20E):
+    return {'id': oid, 'type_index': t, 'percent': percent, 'started': started}
+
+
+class WonderTest(Case):
+    def setUp(self):
+        super().setUp()
+        NAMES[0x20E] = 'Pyramids'
+        self.addCleanup(NAMES.pop, 0x20E)
+        rows = [dict(ROWS[0], nation='Romans'), dict(ROWS[1], nation='Greeks'), ROWS[2]]
+        p = mock.patch.object(Daemon, 'players', lambda s, g, calls=True: rows)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_wonders_of_all_players_with_the_honest_view(self):
+        self.sites = {1: [wsite(2031, 0, False)], 2: [wsite(2040, 55), wsite(7, 12)]}
+        self.g.seen = {(1, 7)}
+        v = self.reader.read()
+        self.assertEqual(v.wonders, [
+            {'who': 1, 'name': 'Pyramids', 'type_index': 0x20E, 'id': 2031, 'percent': 0},
+            {'who': 2, 'name': 'Pyramids', 'type_index': 0x20E, 'id': None, 'percent': 55},
+            {'who': 2, 'name': 'Pyramids', 'type_index': 0x20E, 'id': 7, 'percent': 12}])
+        self.assertEqual(v.nations, {1: 'Romans', 2: 'Greeks'})
+        self.d.sight = 'engine'
+        self.assertEqual([w['id'] for w in self.reader.read().wonders], [2031, 2040, 7])
+
+    def test_unstarted_foundation_of_another_is_absent(self):
+        self.sites = {2: [wsite(2040, 0, False)]}
+        self.assertEqual(self.reader.read().wonders, [])
+
+    def test_finished_wonders_and_their_winner(self):
+        self.done, self.winners = [0x20E], {0x20E: 2}
+        self.assertEqual(self.reader.read().built_wonders, {0x20E: 2})
+        self.winners = {0x20E: 1}           # taken over: asked again after the slow reads' time
+        self.assertEqual(self.reader.read().built_wonders, {0x20E: 2})
+        self.clock[0] += 5.1
+        self.assertEqual(self.reader.read().built_wonders, {0x20E: 1})
+
+    def test_an_unread_winner(self):
+        self.done = [0x20E]                 # has_wonder raises KeyError
+        self.assertEqual(self.reader.read().built_wonders, {0x20E: None})
+
+    def test_what_a_citizen_builds(self):
+        self.targets = {2: (1, 2031)}
+        u = {x['id']: x for x in self.reader.read().units}
+        self.assertEqual((u[1]['builds'], u[2]['builds'], u[3]['builds']), (None, (1, 2031), None))
+
+    def test_an_unread_build_order_fails_the_view(self):
+        with mock.patch.object(sitereads, 'build_targets', lambda g, me, ids: {}):
+            with self.assertRaises(planview.ViewError):
+                self.reader.read()
 
 
 class UnknownTest(Case):

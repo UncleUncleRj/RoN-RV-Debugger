@@ -438,7 +438,8 @@ class SiteTest(Base):
         self.assertEqual((sends[0].want.cost, o.text), ({}, '3 Citizens to #2031'))
 
     def test_joined_site_done_when_finished(self):
-        o, = self.add(join(ids=[2]))
+        o, = self.add(join(ids=[2, 3]))
+        self.assertEqual(o.text, '2 Citizens to #2031')
         self.start(view(units=[unit(2)], buildings=[site()]))
         self.tick(view(t=1, units=[builder(2)], buildings=[site()]))
         self.assertEqual(o.state, 'under way')
