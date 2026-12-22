@@ -3,7 +3,8 @@
 Pure: no daemon, no game, no threads (the caller holds a lock). The caller reads the match into a View, calls
 tick(), sends each Send through the normal order path and gives the reply to answered(). Orders that passed the list
 by (a direct order) are told with direct(). Behaviour: docs/standing-orders.md, sections 5 and 6; when an order is
-done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py.
+done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py;
+Citizens for a site and cancelling one: plansites.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all (direct() may come in between).
@@ -16,11 +17,12 @@ import math
 from dataclasses import dataclass, field, replace
 
 import planpick
+import plansites
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
 from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
-                       read_entry, target_of, verb_of)
+                       read_entry, verb_of)
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -173,26 +175,6 @@ def _short(cost, have):
 def _spend(have, cost):
     for r, v in cost.items():
         have[r] = have.get(r, 0) - v
-
-
-def _builders(view, tile, taken):
-    """Citizens for a build nobody was named for: 1 to 2 idle ones, else those gathering what is most plentiful."""
-    free = [u for u in view.units if u['type'] == 'Citizen' and u['id'] not in taken]
-    pool = [u for u in free if u.get('idle')]
-    if not pool:
-        most = max(RES_NAMES, key=lambda r: view.treasury.get(r, 0))
-        pool = [u for u in free if u.get('gathers') == most] or free
-    pool = sorted(pool, key=lambda u: math.dist((u['x'], u['y']), tile))
-    return [u['id'] for u in pool[:2]]
-
-
-def _joiners(view, site, spot, count, taken):
-    """Up to count Citizens more for a site: idle ones first, then the nearest to spot (None: not known), none that
-    builds there already. site: (player, id)."""
-    free = [u for u in view.units if u['type'] == 'Citizen' and u['id'] not in taken and not u.get('inside') and
-            u.get('builds') != site]
-    free.sort(key=lambda u: (not u.get('idle'), math.dist((u['x'], u['y']), spot) if spot else 0))
-    return [u['id'] for u in free[:count]]
 
 
 def _looking(o, reason=''):
@@ -444,7 +426,9 @@ class Book:
             if tr.units:
                 sends.append(Send(number, Want({'verb': 'halt', 'ids': sorted(tr.units)}, {}, text), True))
             if tr.kind == 'build':
-                sends += self._cancel_site(number, tr, view, buildings)
+                cancel = plansites.cancel_site(number, tr, view, buildings, self._used_sites)
+                if cancel:
+                    sends.append(Send(number, Want(cancel[0], {}, cancel[1]), True))
             left = tr.got
             for b, n in tr.queued.items():
                 out = min(left, n)          # what already came out is not in the queue any more
@@ -455,25 +439,6 @@ class Book:
                     sends.append(Send(number, Want(args, {}, text), True))
         self._undo = []
         return sends
-
-    def _cancel_site(self, number, tr, view, buildings):
-        """The disband of an undone build's site while it stands unfinished; its Want.text is how the report names
-        what it cancels."""
-        planstates.find_site(tr, view, self._used_sites)
-        site = buildings.get(tr.site)
-        if not site or site.get('built') is not False:
-            return []
-        done = next((w['percent'] for w in view.wonders if w['who'] == view.me and w['id'] == tr.site), None)
-        return [Send(number, Want({'verb': 'disband', 'ids': [tr.site]}, {},
-                                  self._cancelled(number, '%s #%d' % (site['type'], tr.site), done)), True)]
-
-    @staticmethod
-    def _cancelled(number, what, percent):
-        if percent is None:
-            how = 'cancelled, the part not built is paid back'
-        else:
-            how = 'cancelled at %d%%, the %d%% not built is paid back' % (percent, 100 - percent)
-        return 'order %d dropped: %s %s' % (number, what, how)
 
     def _start(self, o, view, ask, have, taken, sends):
         if view.built_wonders and verb_of(o.args) == 'build' and o.args.get('type') is not None:
@@ -549,7 +514,7 @@ class Book:
                 raise planpick.Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
             args['ids'] = ids = live
         if verb == 'build' and args.get('target') is not None:
-            return self._join(o, args, view, taken)
+            return plansites.join(o, args, view, taken)
         queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
             o.index = ask.resolve(args.get('type'), verb)
@@ -573,7 +538,7 @@ class Book:
                 args['x'], args['y'] = spot
             args.pop('city', None)
             if not args.get('ids') and args.get('x') is not None:
-                args['ids'] = _builders(view, (args['x'], args['y']), taken)
+                args['ids'] = plansites.builders(view, (args['x'], args['y']), taken)
                 if not args['ids']:
                     return args, cost, 'no Citizen free'
         elif verb == 'train' and view.pop >= view.pop_cap:
@@ -582,24 +547,6 @@ class Book:
             whys = {b: q['why'] if q and not q['ok'] else None for b, q in queues.items()}
             return args, cost, planpick.cannot_queue(args, ids, view, whys)
         return args, cost, ''
-
-    def _join(self, o, args, view, taken):
-        """_prepare for a build with a target: Citizens to a site already there."""
-        who, oid = target_of(args, view.me)
-        site = None
-        if who == view.me:          # an ally's buildings are not in a View: the order tool checks those
-            site = next((b for b in view.buildings if b['id'] == oid), None)
-            if site is None:
-                raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % oid)
-            if site.get('built') is not False:
-                raise planpick.Failed('#%d is already finished; use repair' % oid)
-            o.index, o.site_name = site.get('type_index'), site['type']
-        if not args.get('ids'):
-            spot = (site['x'], site['y']) if site else None
-            args['ids'] = _joiners(view, (who, oid), spot, int(args.get('count') or 1), taken)
-            if not args['ids']:
-                return args, {}, 'no Citizen free'
-        return args, {}, ''
 
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
