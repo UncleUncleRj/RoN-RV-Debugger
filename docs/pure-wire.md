@@ -114,6 +114,13 @@ with the toggle off and runs with it on (fail closed). `tests/test_modes.py` hol
   one-shot thread timer (`SetTimer(NULL, NULL, 0, TIMERPROC)`); the game's own message loop (`d3dgl.dll`
   `PeekMessageW`/`DispatchMessageW`) runs it outside every hook. A window it opens then pumps normally, and a
   second press (nested, up to 4 deep) can answer it.
+- **The game's own exceptions:** every game function a deferred call runs (the press, the campaign clicks) is
+  made with Frida's `exceptions: 'propagate'` (`gameFn`). Frida's default, `steal`, takes every exception raised
+  during the call, even one the game throws and catches itself, and turns it into "system error": campaign
+  ally/peace (`Compiler::compile` behind the diplomacy response script) and the end window's `QUIT_CTW` stopped
+  half way with "the game raised an exception inside the ctw_click" while the mouse route worked (issue #54;
+  A/B in the same campaign 2026-12-22: steal fails, propagate works). An exception the game does not catch ends
+  the game, as the same click would.
 - **The answer:** `pressed 'OK' by the engine (no mouse); modal window now: <name>`. When the press opened a window
   that waits (a confirm), the reply says the press waits inside it until it closes: answer it with `modal --press`.
   A press that does not run in 3 s is cancelled and reported.

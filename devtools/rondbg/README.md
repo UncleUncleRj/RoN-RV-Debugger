@@ -113,6 +113,10 @@ the command name, `--max` and `--json` before it.
   `Sound Enabled=1` when drawing with the capture DLL (`0` for `--no-draw` speed runs or without the DLL; WASAPI output is silenced on the host PC so only the viewer plays sound), and always `SkipIntroMovies=1`. `--reveal` adds `StartReveal=1`; `--logs` sets `rise.ini`
   `AllowLogs=1` and copies new `Logs\` files into the run folder.
 - `--autostart` sets `autostart.ini` `[CONTROL] USEAUTOSTART=1`; `--set key=value` overrides options.
+  `mapstyles` and `mapsizes` are checked against the game's own lists (the `[OPTIONS]` the game writes into
+  `autostart.ini`, the stock lists without it) before the start: a plain name (`mapstyles=Great Lakes`,
+  `mapsizes=Standard`) gets the game's full entry (`#ICON98Great Lakes`, `Standard (4-player)`), and a value
+  the game does not list is refused with the close names (a wrong one would start another map with no error).
   In a match rondbg starts, player 1 (the agent's) is named Agent Smith unless `--set PLAYER0_NAME=...`
   says otherwise.
   `--solo` starts a match with no opponent (`numberofplayers=0`, the count is stored from 0; implies
