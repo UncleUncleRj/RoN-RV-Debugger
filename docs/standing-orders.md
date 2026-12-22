@@ -76,31 +76,56 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 | `undo` | `true`: dropped orders under way are also taken back in the game (below, "Dropping and holding"). |
 | `first` | Order numbers to move to the front. |
 | `hold` | `true`: the engine carries out nothing until `false`. |
-| `wait` | Game seconds to sleep before the report, default 60, at most 300; 0 reports at once. |
+| `every` | The report schedule, told once in the first call: a report every so many game seconds (default 60, 10 to 300). It holds for the match until changed. |
+| `now` | `true`: the report as it stands, at once, whatever the schedule. |
+| `resync` | `true`: read everything again from the game and give the full report (below, "Resynchronizing"). |
 
-Everything is optional: `plan({})` waits 60 s and reports. Changes are checked first: a bad entry is refused with
-its reason, and the good ones still go in. Changes apply before the wait starts.
+**The schedule (user).** The agent says once when it expects reports. The engine keeps the next report ready all the
+time: each second it adds what happened, so handing it over reads nothing from the game and takes no time. `plan({})`
+means "I am ready for the next one":
+- the next report is not due yet: the call sleeps until it is, or until something wakes it (section 8);
+- it is due already, because the agent was thinking: it comes at once, and the next one keeps to the schedule. The agent's
+  thinking time is inside the interval, never added to it.
 
-A call may outlast the client's own limit at slow game speeds: the wait also ends after 300 s of wall time, and the
+The call has to sleep between reports: an agent that got an answer at once every time would ask again at once, and every
+turn costs its whole context.
+
+Everything is optional. Changes are checked first: a bad entry is refused with
+its reason, and the good ones still go in. Changes apply before the sleep starts.
+
+A call may outlast the client's own limit at slow game speeds: the sleep also ends after 300 s of wall time, and the
 tool's timeout is set above that.
 
 ### The report
 
 ```
-WOKE after 23 s: Washington under attack (2 Hoplites, seen) at (44, 228)
+REPORT 14, 3:11 to 3:41, early: Washington under attack (2 Hoplites, seen) at (44, 228)
 3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 0 idle | 2 cities | army 6
 kept back: 180 food for Medieval Age (rule research)
 orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site blocked (3 spots tried)
 rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
-then: unit lost: Citizen #12; Science 2 done
+built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12
+idle: Citizens 14 15; Scout 0; Barracks #2016 (nothing queued)
 ```
 
-- First why it woke, then one line of state, the claims (section 6), what changed in the list since the last report,
-  the rules with something to say, and events not already covered.
+- First its number, the time it covers and why it came early if it did, then one line of state, the claims (section 6), what changed in the list since the last report,
+  the rules with something to say, what was built, trained, researched and lost, and what stands idle (Citizens, military
+  units outside a group's task, production buildings with an empty queue), with ids.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
-- `plan({wait: 0, all: true})` gives every rule with its settings and every open order: what a fresh player reads
-  after a handover.
+- Each report starts where the last one ended, so nothing is told twice or left out.
 - The person's messages, game notices and the board's lines follow, as on every reply.
+
+### Resynchronizing
+
+The agent's picture can drift from the game: it missed a report, its context was cut, or an id it uses is gone. When it
+notices (an order for a unit that does not exist, a gap in the report numbers, a report that does not fit what it
+expects), it calls `plan({resync: true})`. The engine then drops what it had worked out, reads the match again, checks
+every open order and rule against it, and gives the **full report**: every rule with its settings, every open order, all
+own cities, buildings and units by type with ids, and what the check changed ("order 8 was already done"). Rules, orders
+and the schedule stay. At most 6,000 characters *(my call)*. A fresh player after a handover starts with it.
+
+The engine resynchronizes by itself, without a full report, when events were lost (the ring overflowed) or the game was
+read incompletely; the next report says so in one line *(my call)*.
 
 ## 5. The order list
 
@@ -225,10 +250,10 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 |---|---|
 | At once | A message from the person or a press in the window; a city, building or army under attack after 30 s without one, then at most every 10 s while it lasts; a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
 | Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival's wonder; a play check with something broken. |
-| At the wait's end | Everything else. |
+| In the scheduled report | Everything else. |
 
 - Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
-- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it.
+- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it. An early report does not move the schedule.
 - Only what the player could know wakes it when Matrix Vision is off.
 - The play check leaves out what an active rule is already dealing with, so it asks for fewer answers.
 
@@ -280,8 +305,8 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 ## 12. Guides to change
 
-- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules in the first turn, with
-  one example set to adapt), the turn (read the report, change what needs it, `plan`), what to do for each kind of wake,
+- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules and the schedule in the first turn, with
+  one example set to adapt), the turn (read the report, change what needs it, `plan`), when to resynchronize, what to do for each kind of wake,
   direct orders in a fight, custom rules last. The waiting program in its example goes.
 - `agent/CLAUDE.md`, `agent/rules/play.md`, the skill `rvdbg-play`; the wire section of `agent/ronplay.md`.
 - `docs/code-mode.md` (six tools), `docs/design.md`, `docs/play-check.md`, the engine's README.
@@ -290,11 +315,12 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 ## 13. Checks
 
 - **Without a game:** each rule against small made-up views, its stuck reasons included; claims (list before rules, a
-  saving rule, an expired order); every order state; the wakes and their spacing; the report's size; a custom rule that
+  saving rule, an expired order); every order state; the wakes and their spacing; the schedule (early, on
+  time, late); reports that join without a gap; resync after a changed match; the report's size; a custom rule that
   loops, throws, or calls something it may not; the switches refusing the runner; a direct order
   taking a list order's units; drop with and without `undo`; an attack seen only by lost health.
 - **Live, in a stock mirror:** each rule seen acting once; an attack wakes the agent within 3 s; a message from the person
-  within 1 s; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
+  within 1 s; a due report within 0.2 s; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
 - **Measured, on Haiku**, 10 game minutes of the same setup on the same 3 seeds: 1.2.2 with only the model fix, then 1.3.0.
 
 | Measure | Target |
