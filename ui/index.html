@@ -83,6 +83,17 @@
         <button type="button" class="pm-switch" id="smSwitch" role="switch" aria-checked="true" aria-labelledby="smName"><span class="pm-knob"></span></button>
       </div>
       <div class="tools">
+        <div class="appupdate" id="appUpdate" role="group" aria-labelledby="auTitle" hidden>
+          <div class="au-body">
+            <span class="au-title" id="auTitle" role="status"></span>
+            <span class="au-why" id="auWhy" role="alert" hidden></span>
+            <span class="au-gauge" id="auGauge" role="progressbar" aria-label="Download of the update"
+              aria-valuemin="0" aria-valuemax="100"><i id="auFill"></i></span>
+          </div>
+          <button type="button" class="btn btn-go" id="auApply">
+            <span class="au-ring" aria-hidden="true"></span>Apply &amp; Restart</button>
+          <button type="button" class="btn" id="auPage" hidden>Open release page</button>
+        </div>
         <button type="button" class="btn btn-update" id="updateBtn" hidden
           title="Open the new version's release page in your browser to download it">
           <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.6 7.4 8 10.8l3.4-3.4M3 13.5h10"/></svg>

@@ -46,6 +46,19 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
    Its highlighted answer is **No, exit**: pick **Yes, I trust this folder** instead (arrow keys, then
    Enter). Sign in to Claude Code if it asks.
 
+## Updating
+
+When the program starts, it looks for a newer version on GitHub. If there is one, **New Update Available**
+shows in the upper right with the download's progress. Click **Apply & Restart** whenever you like: during
+the download it waits for it to finish, and with a game running it asks first. The program then replaces
+`RoN-Debugger.exe` where it is, closes, and opens again. Your settings, logs and workspace stay.
+
+- **The download failed?** **Open release page** takes you to GitHub. Download `RoN-Debugger.exe` there and
+  put it in place of yours.
+- **It can't be replaced?** Keep the program in a folder you can write to (not `Program Files`).
+- **Update available** instead of the button means this copy can't update itself: click it and download the
+  new version by hand.
+
 ## Starting a game
 
 Click **Start new game**. At the top, **Who plays** picks:
@@ -82,7 +95,7 @@ the agent's results.
 | **RoN: Revived switch** | Turns RON Revived on or off. During a game it asks: restart now, wait, or cancel |
 | **Theater** (`T`), **Full screen** (`F`), **Mute** (`M`) | A bigger picture, the whole screen, the sound off |
 | **Save screenshot** | Saves the picture to `Pictures\RoN-RV-Debugger` |
-| **Update available** | Shows when a newer version is out on GitHub. Click it to open the download page |
+| **New Update Available** | A newer version is out on GitHub and is already downloading. **Apply & Restart** installs it (see [Updating](#updating)) |
 | **Settings** | The agent's model, starting the agent with each game, the mark keys, setup again and more |
 
 **Online games:** ask the agent in Talk to Agent. Steam must be running. The agent plays under your Steam

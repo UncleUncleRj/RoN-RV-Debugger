@@ -155,6 +155,12 @@ the pin together, and take the new hash from the published value (python.org's r
 once it matches that), then check it against your download.
 Update `NOTICE.md` and the pins in `tests/build/test_payload.py` too.
 
+## Releasing
+
+A release is tagged `v<version>` (the csproj's `<Version>`) and has the one asset `RoN-Debugger.exe`, the file
+from `dist\<version>\`. Without that exact name no copy updates itself: the program only links to the release
+page. A draft or pre-release is never offered. GitHub computes the asset's SHA-256, which the program checks.
+
 ## Dev mode
 
 The host can run from the repository folders instead of an unpacked payload:

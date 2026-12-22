@@ -182,6 +182,13 @@ class Handler(BaseHTTPRequestHandler):
             with w.lock:
                 w.revived.update(body if isinstance(body, dict) else {})
             return self._json(200, dict(w.revived))
+        if path == '/__fake/update':                   # the checks set where the app's update stands
+            with w.lock:
+                w.update = dict({'version': '1.4.0', 'url': 'https://github.com/UncleUncleRj/RoN-RV-Debugger/releases/tag/v1.4.0',
+                                 'state': 'downloading', 'progress': 0, 'error': None}, **(body or {}))
+                evt = dict(w.update, type='update')
+            w.push_host(evt)
+            return self._json(200, evt)
         if path.startswith('/api/'):
             if w.engine['state'] != 'running':
                 return self._json(503, {'error': 'engine not running'})

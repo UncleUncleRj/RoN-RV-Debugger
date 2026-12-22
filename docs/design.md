@@ -67,7 +67,7 @@ Non-goals for this version:
   Code.
 - No changes to `devtools/rondbg` in the RoN workspace (it stays intact; the engine is copied here)
   or to RON Revived.
-- No installer, no auto-update, no code signing (see Risks).
+- No installer, no code signing (see Risks). The program updates its own exe (section 5, Updates).
 - No port of the engine to another language.
 - No patched exes (CBP). Like rondbg, it accepts only the stock exe or stock+4gb.
 - No mirrors in this version (owner, 2026-12-01). A mirror is a stand-in game folder for comparing a
@@ -212,10 +212,25 @@ RoN-Debugger.exe      C#, .NET 10, WinExe, self-contained single file
     the window) and restores the settings, then the terminal stops (`SessionEnd`,
     `ShutdownOrder.EndSessionAsync`, `EngineHost.SessionEndGrace` 15 s).
 - **Updates.** In the window (not `--browser` or `--verify-host`) the host reads GitHub's latest release of
-  the repo once at start (`UpdateCheck`; drafts and pre-releases are never "latest"). A tag newer than the
-  program, compared number by number (`v1.0.10` > `1.0.9`), shows "Update available: <version>" in the
-  toolbar; it opens the release page in the browser, and only a page under the repo's `releases/` (1.0.0,
-  issue #51).
+  the repo once at start (`UpdateCheck`; drafts and pre-releases are never "latest"). A tag is newer when it
+  is, number by number (`v1.0.10` > `1.0.9`).
+  - **Which copy installs it.** The published single exe (not `--dev`, not a build folder: no
+    `RoN-Debugger.dll` beside it), when the release has an asset named exactly `RoN-Debugger.exe` with a size,
+    a `sha256:` digest and an address under the repo's `releases/download/`. Otherwise the toolbar shows
+    "Update available: <version>", which opens the release page (only a page under the repo's `releases/`).
+  - **Download.** At once, to `<home>\app-update\v<version>\` as `.part`, checked by size and SHA-256, given up
+    after 60 s without data (`AppDownloader`). A checked file from an earlier start is used again; `.part` files
+    and downloads not newer than the program are removed at start.
+  - **The header.** "New Update Available: <version>", a gauge and **Apply & Restart**: downloading, waiting
+    (pressed early; it applies once the download is checked), ready, restarting, download failed (offers the
+    release page), apply failed (the reason; it may be pressed again). `POST /host/update/apply` needs the
+    page's cookie, which neither the engine nor the agent has; no tool or route of theirs presses it.
+  - **Apply** (`AppUpdater`, `ExeSwapper`): the question closing asks when a game runs (No changes nothing),
+    the download checked again, the running exe renamed to `<exe>.old`, the download copied to its path (the
+    old one put back if that fails), the window closed without asking again, the terminal, engine and server
+    stopped, the single-instance name released, and the exe started with the same arguments. The new copy
+    removes `.old`, retrying for some seconds. Before the rename every assembly the program refers to is loaded:
+    a single-file exe reads them from its own path when first used (`BundledAssemblies`).
   - A crash leaves the restore marker, and the next start restores the settings. That logic already
     exists; it moves out of `%TEMP%`.
 - **One copy at a time.** A named mutex; a second launch brings the first window forward.

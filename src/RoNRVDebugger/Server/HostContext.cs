@@ -72,6 +72,24 @@ internal sealed class HostContext
     /// <summary>A newer release found at start (<see cref="UpdateCheck"/>); null: none, or not looked for.</summary>
     public UpdateInfo? Update { get; set; }
 
+    /// <summary>Downloads and applies <see cref="Update"/>; null: this copy only links to the release page.</summary>
+    public AppUpdater? Updater { get; set; }
+
+    /// <summary>The window as an update needs it; set by the window while it is open. Null: no window.</summary>
+    public IUpdateWindow? UpdateWindow { get; set; }
+
+    /// <summary>The update as the page shows it, or null when there is none.</summary>
+    public Dictionary<string, object?>? UpdateView() => Updater?.View() ??
+        (Update is { } update ? new() { ["version"] = update.Version, ["url"] = update.Url } : null);
+
+    /// <summary>The host event {"type":"update"} with <see cref="UpdateView"/>.</summary>
+    public void PublishUpdate()
+    {
+        if (UpdateView() is not { } view) return;
+        view["type"] = "update";
+        Events.Publish(view);
+    }
+
     /// <summary>Opens a web page in the person's browser (the update link).</summary>
     public Action<string> OpenUrl { get; init; } = OpenInBrowser;
 

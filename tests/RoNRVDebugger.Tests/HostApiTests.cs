@@ -209,6 +209,41 @@ public sealed class HostApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Apply_takes_a_token_and_an_update_the_program_can_install()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Post, "/host/update/apply"));
+        var window = new FakeUpdateWindow();
+        var release = new FakeRelease { SendOnly = 1000, Then = "stall" };
+        var update = new UpdateInfo("1.4.0", UpdateCheck.ReleasesUrl + "tag/v1.4.0", release.Asset);
+        host.Context.Update = update;
+        host.Context.UpdateWindow = window;
+        host.Context.Updater = new AppUpdater(update, new AppDownloader(new HttpClient(release), host.Dir.PathOf("app-update")),
+            host.Dir.PathOf("RoN-Debugger.exe"), () => host.Context.UpdateWindow, host.Context.PublishUpdate);
+        host.Context.Updater.Start();
+
+        JsonElement info = (await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("update");
+        Assert.Equal(new[] { "version", "url", "state", "progress", "error" }, info.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal("downloading", info.GetProperty("state").GetString());
+
+        // A page that starts listening late still learns where the update stands.
+        using (var events = await host.SendAsync(HttpMethod.Get, "/host/events", completion: HttpCompletionOption.ResponseHeadersRead))
+        using (var reader = new StreamReader(await events.Content.ReadAsStreamAsync()))
+        {
+            string? line;
+            while ((line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5))) is not null &&
+                !line.StartsWith("data:", StringComparison.Ordinal)) { }
+            Assert.Contains("\"type\":\"update\"", line);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Post, "/host/update/apply", cookie: false));
+        Assert.Equal(HttpStatusCode.NotFound, await host.StatusAsync(HttpMethod.Get, "/host/update/apply"));
+        Assert.Equal("downloading", host.Context.Updater.State);
+        Assert.True((await host.JsonAsync(HttpMethod.Post, "/host/update/apply", "{}")).GetProperty("ok").GetBoolean());
+        Assert.Equal("waiting", host.Context.Updater.State);
+        await host.Context.Updater.FinishAsync();
+    }
+
+    [Fact]
     public async Task Open_uses_the_folder_for_each_kind()
     {
         Assert.Equal(HttpStatusCode.NoContent, await host.StatusAsync(HttpMethod.Post, "/host/open", """{"what":"logs"}"""));

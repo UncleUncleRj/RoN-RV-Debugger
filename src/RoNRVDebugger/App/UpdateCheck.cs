@@ -6,9 +6,10 @@ namespace RoNRVDebugger;
 /// <summary>
 /// The look for a new version at program start (the window only, not --browser or --verify-host): GitHub's latest
 /// release of RoN-RV-Debugger (drafts and pre-releases are not "latest"), whose tag is the version with a v (1.0.1 =
-/// v1.0.1). A tag newer than this program sets <see cref="HostContext.Update"/> and sends the host event
-/// {"type":"update","version","url"}; the page shows "Update available", which opens the release page
-/// (POST /host/open {"what":"update"}). Any failure (offline, rate limit, no release) only goes to the host log.
+/// v1.0.1). A tag newer than this program sets <see cref="HostContext.Update"/> and sends the host event of type
+/// update. When the release has a program file and this copy can install it (<see cref="AppUpdater.CanUpdate"/>), an
+/// <see cref="AppUpdater"/> downloads it at once; otherwise the page shows "Update available", which opens the release
+/// page (POST /host/open {"what":"update"}). Any failure (offline, rate limit, no release) only goes to the host log.
 /// </summary>
 internal static class UpdateCheck
 {
@@ -17,10 +18,13 @@ internal static class UpdateCheck
     /// <summary>Every release page starts with this; the only kind of address the update link may open.</summary>
     public const string ReleasesUrl = "https://github.com/UncleUncleRj/RoN-RV-Debugger/releases/";
 
+    /// <summary>Below the home folder: the downloaded updates.</summary>
+    public const string DownloadFolder = "app-update";
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
     /// <summary>Runs the check in the background; the result reaches the page by the host event.</summary>
-    public static void Start(HostContext ctx) => _ = Task.Run(async () =>
+    public static void Start(HostContext ctx, string? dev, string? exePath) => _ = Task.Run(async () =>
     {
         try
         {
@@ -29,7 +33,15 @@ internal static class UpdateCheck
             if (update is null) return;
             ctx.Update = update;
             HostLog.Write($"Update available: {update.Version} ({update.Url}).");
-            ctx.Events.Publish(new { type = "update", version = update.Version, url = update.Url });
+            if (AppUpdater.CanUpdate(update, dev, exePath))
+            {
+                // No time limit on the whole download (it gives up on silence instead); the client lives with the program.
+                var download = new AppDownloader(new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan },
+                    Path.Combine(ctx.Home, DownloadFolder));
+                ctx.Updater = new AppUpdater(update, download, exePath!, () => ctx.UpdateWindow, ctx.PublishUpdate);
+                ctx.Updater.Start();
+            }
+            ctx.PublishUpdate();
         }
         catch (Exception e)
         {
@@ -63,7 +75,7 @@ internal static class UpdateCheck
         string? page = release.TryGetProperty("html_url", out JsonElement url) && url.ValueKind == JsonValueKind.String
             ? url.GetString() : null;
         if (page is null || !page.StartsWith(ReleasesUrl, StringComparison.Ordinal)) page = ReleasesUrl + "latest";
-        return new UpdateInfo(string.Join('.', latest), page);
+        return new UpdateInfo(string.Join('.', latest), page, AppAsset.FromRelease(release));
     }
 
     /// <summary>True when <paramref name="tag"/> (v1.0.10, 1.0.10, v.1.0.10) names a newer version than <paramref name="current"/>.</summary>
