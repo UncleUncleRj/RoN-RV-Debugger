@@ -93,6 +93,19 @@ def engine_pressable(cls):
     return 'button' in c or 'checkbox' in c
 
 
+# (modal window class, button name) -> why the engine press stays off it; the mouse presses it instead
+NO_ENGINE_PRESS = {
+    # LoadWin::on_button_clicked 0x0083EB40 runs "save" as Enter (on_key_click 0x0083E220): the save file is
+    # written, then the match ends and the game closes, by a path not found in the code
+    ('loadwin', 'save'): 'an engine press of it writes the save, then the game closes',
+}
+
+
+def engine_press_refused(cls, rec):
+    """Why the engine does not press this button of a modal window of class cls, or None when it may."""
+    return NO_ENGINE_PRESS.get((cls.lower(), (rec.get('name') or '').lower()))
+
+
 def rect_of(recs, cls):
     """(x, y, w, h) on screen of the first visible window of a class among controls(), or None."""
     for r in recs:
