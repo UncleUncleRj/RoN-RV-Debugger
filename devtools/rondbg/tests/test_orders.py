@@ -43,6 +43,55 @@ class VerbsTest(unittest.TestCase):
                          ['ObjectData::get_captain', 'UnitData::get_captain'])
 
 
+class SiteTest(unittest.TestCase):
+    """Citizens to a site already there: what a click on the building sends."""
+    def sites(self, **kw):
+        w = world(**kw)
+        for oid in (2002, 2004):
+            w.objects[(ME, oid)] = dict(w.objects[(ME, oid)], built=oid == 2004)
+        w.objects[(2, 2003)] = dict(w.objects[(2, 2003)], built=False)
+        return w
+
+    def test_build_at_a_site_sends_order_6(self):
+        j, = orders.plan('build', ME, {'ids': '1 3', 'target': 2002}, self.sites())
+        # CommandManager::issue_swarm_around(ox, whom, QUEUE_NEW, BUILD_AT), the Citizens only
+        self.assertEqual((j['fn'], j['code'], j['len'], j['args']), (0x009416B0, 0x06, 0x11, [2002, ME - 1, 2, 6]))
+        self.assertEqual((j['ids'], j['verb'], j['target']), ([3], 'build', (ME, 2002)))
+        self.assertIn('not Citizens', j['notes'][0])
+
+    def test_build_at_an_allys_site_only(self):
+        j, = orders.plan('build', ME, {'ids': '3', 'target': '2:2003'}, self.sites(friends={2}, seen={(2, 2003)}))
+        self.assertEqual(j['args'], [2003, 1, 2, 6])
+        with self.assertRaises(ValueError) as e:
+            orders.plan('build', ME, {'ids': '3', 'target': '2:2003'}, self.sites(seen={(2, 2003)}))
+        self.assertIn('ally', str(e.exception))
+
+    def test_repair_on_an_unfinished_site_does_the_same(self):
+        j, = orders.plan('repair', ME, {'ids': '3', 'target': 2002}, self.sites())
+        self.assertEqual((j['code'], j['args']), (0x06, [2002, ME - 1, 2, 6]))
+        with self.assertRaises(ValueError) as e:
+            orders.plan('repair', ME, {'ids': '1', 'target': 2002}, self.sites())
+        self.assertIn('only Citizens', str(e.exception))
+
+    def test_repair_on_a_finished_building_stays_13(self):
+        j, = orders.plan('repair', ME, {'ids': '3', 'target': 2004}, self.sites())
+        self.assertEqual((j['code'], j['args']), (0x06, [2004, ME - 1, 2, 13]))
+
+    def test_build_target_finished_is_refused(self):
+        with self.assertRaises(ValueError) as e:
+            orders.plan('build', ME, {'ids': '3', 'target': 2004}, self.sites())
+        self.assertIn('use repair', str(e.exception))
+
+    def test_build_target_takes_no_type_or_tile_and_a_building(self):
+        for args in ({'type': 'Farm'}, {'x': 1, 'y': 1}):
+            with self.assertRaises(ValueError) as e:
+                orders.plan('build', ME, dict(args, ids='3', target=2002), self.sites())
+            self.assertIn('not both', str(e.exception))
+        with self.assertRaises(ValueError) as e:
+            orders.plan('build', ME, {'ids': '3', 'target': 1}, self.sites())
+        self.assertIn('building', str(e.exception))
+
+
 class PlanTest(unittest.TestCase):
     """orders.plan(): the job layouts, and the refusals a click in the game would make."""
     def test_move_layout(self):
@@ -127,6 +176,7 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(gw.is_enemy(1))
         self.assertFalse(gw.is_enemy(2))                    # peace both ways (1)
         self.assertFalse(gw.is_enemy(4))                    # yourself
+        self.assertEqual([gw.is_ally(w) for w in (3, 1, 2, 4)], [True, False, False, False])
 
     def test_own_only_targets_ask_no_sight(self):
         w = world()

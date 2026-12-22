@@ -54,6 +54,12 @@ class FakeWorld:
     def is_enemy(self, who):
         return who != ME and who not in self.friends
 
+    def is_ally(self, who):
+        return who != ME and who in self.friends
+
+    def built(self, who, oid):
+        return self.objects[(who, oid)].get('built', True)
+
     def sees(self, who, oid):
         self.asked.append((who, oid))
         return (who, oid) in self.seen

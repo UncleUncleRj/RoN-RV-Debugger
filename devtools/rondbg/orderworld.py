@@ -81,6 +81,25 @@ class GameWorld:
             return False
         return mine == 0 or theirs == 0
 
+    def is_ally(self, who):
+        """Allied both ways: each side's diplos word for the other is 2, as Unit::do_repair asks. Unreadable: no."""
+        import struct
+        from common import to_live
+        a, b = self.me - 1, int(who) - 1
+        if a == b or not 0 <= b < 8:
+            return False
+        try:
+            return all(struct.unpack('<i', self.g.read(to_live(LEADERS_VA + x * LEADER_BYTES + 0x74 + 4 * y,
+                                                               self.g.base), 4))[0] == 2 for x, y in ((a, b), (b, a)))
+        except Exception:
+            return False
+
+    def built(self, who, oid):
+        """Whether player who's building oid is finished (units.built); None when it cannot be read."""
+        import units
+        p = self._object_address(who, oid)
+        return None if p is None else units.built(self.g, p)
+
     def blocked(self, index, x, y):
         """(code, BlockIndex name) for your building of type index at tile (x, y): the placement ghost's own check
         (MapOps._placement); code 0 = it can stand there."""

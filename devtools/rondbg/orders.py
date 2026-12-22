@@ -34,8 +34,8 @@ orders.SPECS is ordertables.SPECS. Of that block only the tests read AI_CLEAR, C
 GARRISON_FNS, LEADERSC_REF, STATE_READS (test_wire_units), GROUP_VTABLE, REFUSED and nearest_gathering
 (test_orders, test_order_op, _order_fixtures); production code reads the rest.
 """
-from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLORE, BUILDMASK, BUILD_LAST, B_CITY,
-                         B_MASKS, CAN_TRANSPORT, CITIZENS, EXPLORE_TO, FLEE_TO, FORM_SAME, FORM_STEPS, GARRISON,
+from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLORE, BUILDMASK, BUILD_AT, BUILD_LAST,
+                         B_CITY, B_MASKS, CAN_TRANSPORT, CITIZENS, EXPLORE_TO, FLEE_TO, FORM_SAME, FORM_STEPS, GARRISON,
                          GATHER_RADIUS, GROUP_MAX, INFINITE_MASK, MARKET_FLAGS, MORE_VERBS, MOVE_TO, PER_TILE,
                          QUEUE_LAST, QUEUE_NEW, REPAIR, REPEAT_AIR, REPEAT_BUILD, ROTATE_STEP, SET_TRANSPORT, SIEGE,
                          SPECS, UNQUEUE_UNIT, USE_SPECS, U_ANGLE, U_INSIDE, U_INSIDE_WHO, U_MASKS, U_QUEUED,
@@ -97,8 +97,13 @@ def plan(verb, me, args, world):
     elif v == 'patrol':
         tile = checked_tile(v, args, world)
         values = list(world_xy(*tile)) + [q]
+    elif v == 'build' and args.get('target') is not None:
+        return _plan_site(v, me, ids, missing, args, world)
     elif v in ('guard', 'garrison', 'repair'):
         target = checked_target(v, args, me, world, own=v != 'guard')
+        # a repair on a construction site does nothing (Unit::do_repair ends it): the click there builds
+        if v == 'repair' and target[1] >= FIRST_BUILDING_ID and world.built(*target) is False:
+            return _plan_site(v, me, ids, missing, args, world)
         values = [target[1], target[0] - 1] + ([QUEUE_NEW, REPAIR] if v == 'repair' else [q])
     elif v == 'halt':
         values = []
@@ -121,14 +126,7 @@ def plan(verb, me, args, world):
     elif v == 'build':
         # Group::action_swarm_around (action 6, build): units of types other than 0x32 / 0x33 are split off and
         # only moved to the site (a GroupMoveOrder); the game gives the build order to Citizens
-        builders = [i for i in ids if (world.object(me, i) or {}).get('type_index') in CITIZENS]
-        if not builders:
-            raise ValueError('build: none of %s can build: only Citizens build (the game would only move the '
-                             'others to the site)' % ' '.join(str(i) for i in ids[:12]))
-        if len(builders) < len(ids):
-            notes.append('not Citizens, left out (they cannot build): %s' % ' '.join(
-                str(i) for i in ids if i not in builders))
-            ids = builders
+        ids, notes = _builders_of(v, me, ids, world)
         t = checked_type(v, args, world, 'building')
         tile = checked_tile(v, args, world)
         code, why = world.blocked(t, *tile)
@@ -166,6 +164,42 @@ def plan(verb, me, args, world):
     jobs = _jobs(v, spec, ids, values, checks, target, tile, t, obj, missing, group=v != 'unqueue')
     if notes:
         jobs[0]['notes'] = notes + list(jobs[0].get('notes') or [])
+    return jobs
+
+
+def _builders_of(v, me, ids, world):
+    """(the Citizens among ids, the note naming those left out): only Citizens build."""
+    builders = [i for i in ids if (world.object(me, i) or {}).get('type_index') in CITIZENS]
+    if not builders:
+        raise ValueError('%s: none of %s can build: only Citizens build (the game would only move the others to the '
+                         'site)' % (v, ' '.join(str(i) for i in ids[:12])))
+    if len(builders) == len(ids):
+        return ids, []
+    return builders, ['not Citizens, left out (they cannot build): %s' % ' '.join(
+        str(i) for i in ids if i not in builders)]
+
+
+def _plan_site(v, me, ids, missing, args, world):
+    """Citizens to a building already under construction, yours or an ally's: what a click on it sends
+    (CommandManager::issue_swarm_around, QUEUE_NEW, BUILD_AT)."""
+    if any(args.get(k) is not None for k in ('type', 'x', 'y')):
+        raise ValueError('%s: name a target, or a type with x and y, not both' % v)
+    target = checked_target(v, args, me, world)
+    who, oid = target
+    if oid < FIRST_BUILDING_ID:
+        raise ValueError('%s: the target must be a building' % v)
+    if who != me and not world.is_ally(who):
+        raise ValueError('%s: player %d is not your ally: Citizens build only your own or an ally\'s buildings' % (
+            v, who))
+    done = world.built(who, oid)
+    if done:
+        raise ValueError('%s: #%d is already finished; use repair' % (v, oid))
+    if done is None:
+        raise ValueError('%s: whether #%d is finished cannot be read' % (v, oid))
+    ids, notes = _builders_of(v, me, ids, world)
+    jobs = _jobs(v, SPECS['repair'], ids, [oid, who - 1, QUEUE_NEW, BUILD_AT], [], target, missing=missing)
+    if notes:
+        jobs[0]['notes'] = notes
     return jobs
 
 

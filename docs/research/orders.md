@@ -109,6 +109,12 @@ Field notes, each with its evidence:
   `0x0070FBE0` (action 6) splits off every unit of a type other than `0x32`/`0x33` (unless it holds units or can
   cast a spell there) and only moves it to the site (a `GroupMoveOrder`; run 2026-12-10-002, a Rifleman). Since
   0.7.11 `order build` sends only Citizens and refuses when none is named.
+- **build at a site** (`order build` with `target`, and `repair` on an unfinished building): a click on an
+  unfinished building with Citizens selected sends **swarm around** with `q = 2, ord = 6` (BUILD_AT)
+  (`Options::picked_spot` `0x00722E56`, `Console::execute_at_cursor` `0x007C7A14`); on a finished one `ord = 13`.
+  Finished is `WallData::is_active` (flags `+0x8 & 4`). `Unit::do_repair` `0x005EE420` ends an `ord = 13` order on a
+  building that is not active. The click was read from the code; a site joined this way is not yet run.
+  `order.order` allows your own or an ally's building (diplos 2 both ways) and Citizens only.
 - **train / research**: same command; `t` is a unit type for training and a technology for research (one
   numbering, `TypeIndex`). The stock wrapper `GroupOut::issue_queue_up` (`0x00708C90`) checks, in order:
   replay; `t == -1`; `TypeData::can_pay_cost` (vtable `+0x84`, `this` = `[0x00E85DDC][t]`, args `(who, -1, -1, 1)`;

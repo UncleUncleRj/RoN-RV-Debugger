@@ -47,7 +47,7 @@ RETRY_S = 3.0                       # a package with no room is retried on the n
 GROUP_MAX = 64                      # ids per command: an order takes at most 3+128+2 + 0x19+2 bytes of the 0x200, so
                                     # the person's own clicks in the same turn still fit (128 ids: two commands)
 QUEUE_LAST, QUEUE_NEW = 1, 2        # QueuePos: a plain click replaces the orders (2), shift adds at the end (1)
-MOVE_TO, ATTACK_TO, REPAIR = 1, 2, 13   # OrderIndex
+MOVE_TO, ATTACK_TO, BUILD_AT, REPAIR = 1, 2, 6, 13     # OrderIndex
 UNIT_FIRST, UNIT_LAST = 0x32, 0x19D
 BUILD_FIRST, BUILD_LAST = 0x19E, 0x21E
 PER_TILE = 192

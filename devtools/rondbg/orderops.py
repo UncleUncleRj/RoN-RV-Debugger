@@ -175,7 +175,7 @@ class OrderOps:
         pre, stock0 = [], None
         if str(verb or '').strip().lower() in ('signal', 'rename'):          # diplomacy.ORDER_VERBS: leader commands
             return self._leader_order(g, st, me, str(verb).strip().lower(), args, world, name)
-        if str(verb or '').strip().lower() == 'build' and city is not None and x is None and y is None:
+        if str(verb or '').strip().lower() == 'build' and target is None and city is not None and x is None and y is None:
             spot = self.op_sites(type, city=city, max=1)
             if not spot['sites']:
                 raise ValueError('build %s: %s' % (type, '; '.join(spot['lines'])))
