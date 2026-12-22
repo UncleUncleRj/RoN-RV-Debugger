@@ -149,7 +149,7 @@ tool's timeout is set above that.
 
 ```
 REPORT 14, 3:11 to 3:41, early: Washington under attack (2 Hoplites, seen) at (44, 228)
-3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 0 idle | 2 cities | army 6
+3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 2 idle | 2 cities | army 6
 kept back: 180 food for Medieval Age (rule research)
 orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site blocked (3 spots tried)
 rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
