@@ -177,6 +177,27 @@ class Said:                      # what a rule answers each tick
 - [ ] **Step 3: Failing tests, view and report:** `test_wonders_of_all_players_with_the_honest_view` (an unseen site gives owner, name and percent, never its place); `test_unstarted_foundation_of_another_is_absent`; `test_race_line` (the spec's line word for word from two readings); `test_no_line_without_a_rival`; `test_more_citizens_estimate` (1 + 1/2 + 1/3 ...); `test_overtaken_once`; `test_paused_gives_no_pace`.
 - [ ] **Step 4: FAIL, implement, PASS. Step 5: Commit** `feat(engine): wonder races, more Citizens for a site, cancelling one`.
 
+### Task 5d: Who does what: reading and showing it
+
+**Files:** Create `devtools/rondbg/roster.py` (pure: jobs, groups, lines); Modify `units.py` / `orderworld.py` (the order read), `planview.py`, `unitops.py` (op `roster`), `codeapi.py`, `mcp_tools.py`, `rondbg.py` (CLI), `planreport.py`; Test `tests/test_roster.py`, `test_units.py`, `test_planview.py`, `test_planreport.py`, `test_codeapi.py`. Spec section 5, "Who does what".
+
+**Interfaces:**
+- Produces: View units carry `job` (`idle gather build repair move attack guard inside other`), `at` (a building's id or None), `target` (who, id), `goal` (tile), `since` (game seconds), `born` (a number of its own for each unit the engine has seen, so a reused id differs), and `gathers`; `roster.groups(view)`, `roster.lines(view, ids=True, city=None, job=None, id=None) -> list[str]`; op `roster(city, job, id)`, `units.roster(...)` in the API.
+
+- [ ] **Step 1: Failing tests:** `test_job_of_each_order` (every OrderIndex value maps); `test_gatherer_has_building_city_and_resource`; `test_walking_to_a_farm_counts_there` (walking to it is still its job); `test_inside_a_building`; `test_the_spec_example` (the five lines word for word); `test_counts_without_ids_in_the_report`; `test_nearest_free_work` (room from gather_max, own city's circle first; none: said so); `test_one_line_each_for_a_city`; `test_reused_id_is_a_new_unit`; `test_unreadable_order_raises_view_error`; `test_army_by_place_and_task`.
+- [ ] **Steps 2-4: FAIL, implement, PASS. Step 5: Commit** `feat(engine): the roster: what every unit does, and where`.
+
+### Task 5e: Orders by description
+
+**Files:** Create `devtools/rondbg/planpickunits.py` (pure: who is taken); Modify `plan.py`, `planstates.py`, `planwords.py`, `orderops.py` (`take` in `op_order`, `op_army`), `codeapi.py`, `mcp_tools.py`; Test `tests/test_planpickunits.py`, `test_plan.py`, `test_order_op.py`. Spec section 5, "Orders by description".
+
+**Interfaces:**
+- Consumes: Task 5d's unit fields.
+- Produces: `pick(view, near, count, take, held, short) -> (ids, words)`; one chooser for `build` without `ids`, `count` at a site, `take`, and later the rules.
+
+- [ ] **Step 1: Failing tests:** `test_nearest_idle_first`, `test_then_any_other_idle`, `test_then_the_most_plentiful_resource` (skipping one an order is short of), `test_then_other_gatherers`, `test_builders_stay_unless_named`, `test_held_and_commanded_units_stay`, `test_job_and_city_narrow_it`, `test_fewer_than_asked`, `test_none_waits`, `test_says_what_it_leaves` (the spec's words), `test_army_take_by_type_and_place`, `test_reused_id_does_not_inherit_an_order`, `test_direct_order_with_take`, `test_ids_and_take_together_are_refused`.
+- [ ] **Steps 2-4: FAIL, implement, PASS. Step 5: Commit** `feat(engine): orders by description: the engine picks the units`.
+
 ### Task 6: The tool, the runner and the wakes
 
 **Files:** Create `devtools/rondbg/planops.py`; Modify `daemon.py` (mixin, source `plan`, no messages on a pending reply), `mcp_tools.py` (tool `plan`; `CODE_VISIBLE`), `codeapi.py` (`plan` in `order`), `mcp_server.py` (slices), `rules.py` (mode table, `FILTER_BUILT`), `orderops.py` (`op_order`, `op_army` report ids to the book), `rondbg.py` (CLI `plan --json`), `sweepops.py` (refused during a sweep), `recordertimeline.py` or its caller; Test `tests/test_planops.py`, `test_mcp.py`, `test_codeapi.py`. Spec sections 4, 8, 9.

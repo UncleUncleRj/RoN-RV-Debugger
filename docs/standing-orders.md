@@ -215,8 +215,8 @@ one limit: a `move`, `attack` or `garrison` whose units have not come closer to 
 "stopped short at (x, y)" *(my call)*.
 
 An order under way fails when what carries it out is gone: the builders died, the building was lost, the research was
-cancelled. `build` without `ids` takes 1 to 2 idle Citizens, else the nearest ones gathering what is most plentiful
-*(my call)*.
+cancelled. `build` without `ids` takes 1 to 2 Citizens, chosen
+as "Who does what" below says *(my call)*.
 
 **Which building** *(my call)*. `train` and `research` need no `ids`: the engine takes a finished building of yours whose
 own buttons offer the thing, the one with the shortest queue (for `train` with a `count`, one building queues them all).
@@ -244,8 +244,8 @@ further builder adds less: the first counts 1, the second 1/2, the third 1/3 and
 quarter of the speed. The agent is woken once more when the rival's pace becomes the faster one.
 
 **Adding Citizens to a site, and cancelling it** (user; the form is my call). For any building, not only a wonder:
-- `{verb: "build", target: 2031, count: 3}` sends three more Citizens to a site already there: idle ones first, then the
-  nearest; `ids` names them instead. It is done when the building is finished. `order.order` takes the same form with
+- `{verb: "build", target: 2031, count: 3}` sends three more Citizens to a site already there: chosen as
+  "Who does what" below says; `ids` names them instead. It is done when the building is finished. `order.order` takes the same form with
   `ids`. It sends what a click on an unfinished building sends; the order `repair` does nothing for one today, and does
   the same as this from now on.
 - `drop` with `undo: true` on a `build` not finished yet cancels the site too, and the game pays back the part not built.
@@ -263,6 +263,46 @@ queue and replaces nothing.
 goes on. With `undo: true` the engine also halts the units that still carry it out, and takes its units or research out of
 the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued. A
 building not finished is cancelled, for the price of the part not built; a finished one stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
+
+### Who does what: the roster
+
+The engine knows of each own unit what it does, where and for how long (user), read from the game's own order of the unit:
+- **Citizens:** gathering at a building (farming, wood, mining and so on), building or repairing one, walking to it,
+  inside a building, idle. With the building, its city, and the tile.
+- **Military:** standing, moving to a tile, attacking a target, guarding, inside a building; with the nearest own city
+  and how many are hurt.
+
+**What the agent sees** is grouped, since a line for each unit costs too much. `units.roster({city, job, id})` gives it, all
+arguments optional: without one the groups with their ids, for a city, a job or one unit a line each.
+
+```
+Citizens 18: 15 gathering, 2 building, 1 idle
+Washington: Farms 6 of 10 (#14 15 16 20 21 22) | Wood 4 of 5 (#23 24 25 26) | building Temple #2040 (#30 31)
+Boston: Mine 5 of 5 (#33 34 35 36 37)
+idle: #12 at (24, 58), nearest free work: Farm #2011 in Washington
+army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 ...) | 4 Bowmen inside Fort #2050
+```
+
+The report has the same without the ids of those at work, only the counts; idle ones keep theirs *(my call)*. The full
+report has it with ids. Ids are the game's own, as orders use them. The game gives a dead unit's number to a new one
+later, so the engine tells the two apart by its own watch and an order never passes to the new unit.
+
+**Orders by description** (user). Wherever an order takes `ids`, in the list, in `order.order` and in `order.army`, it
+takes `take` instead:
+
+```
+{verb: "build", target: 2031, take: {count: 3, job: "wood", city: "Washington"}}
+{army: true, order: "attack-to", x: 60, y: 90, take: {type: "Hoplites", near: "Boston"}}
+```
+
+`job`, `city`, `type`, `near` and `count` are all optional. **Who is taken,** in this order (user): the nearest idle one,
+then any other idle one, then those who gather the resource there is most of and no order is short of, the nearest
+first, then the other gatherers, the nearest first. Citizens who build or repair stay, unless the order names that job or
+their ids. Units held by the list or commanded directly in the last 30 s stay too. The rules and `build` without `ids`
+choose the same way.
+
+The reply and the report say who was taken and what it leaves: `took #23 24 25 from wood in Washington (now 1 of 5)`. With
+fewer than asked for, it sends those and says so; with none the order waits.
 
 ## 6. The rules
 
