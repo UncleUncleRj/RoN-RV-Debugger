@@ -93,19 +93,27 @@ def engine_pressable(cls):
     return 'button' in c or 'checkbox' in c
 
 
-# (modal window class, button name) -> why the engine press stays off it, the reason only: modal --press adds the
-# mouse advice and the click point
-NO_ENGINE_PRESS = {
-    # LoadWin::on_button_clicked 0x0083EB40 runs "save" as Enter (on_key_click 0x0083E220), the path a mouse
-    # click ends in too. A mouse Save in an engine-started match also wrote the save and then ended the match.
-    ('loadwin', 'save'): ('a Save in a match the engine started ends the match after the save is written '
-                          '(a mouse Save too)'),
-}
+# LoadWin::on_button_clicked 0x0083EB40 runs "save" as Enter (on_key_click 0x0083E220): the engine press, a mouse
+# click on the button and Enter in the window all save. A Save in a match started from the autostart file writes the
+# save and then closes the game, so the agent saves only when the person asked for it (save=true).
+SAVE_REFUSED = ('not done: this would press Save in the game\'s save window, and a Save in a match the engine '
+                'started ends the match after the save is written. Pass save=true only when the person asked for a '
+                'save in a message')
 
 
-def engine_press_refused(cls, rec):
-    """Why the engine does not press this button of a modal window of class cls, or None when it may."""
-    return NO_ENGINE_PRESS.get((cls.lower(), (rec.get('name') or '').lower()))
+def is_save_button(cls, rec):
+    """The Save button of the game's save window: LoadWin's control with the XML name "save"."""
+    return (cls or '').lower() == 'loadwin' and (rec.get('name') or '').lower() == 'save'
+
+
+def save_button(cls, recs):
+    """The save window's Save button among its controls when it is shown and enabled, or None."""
+    for r in recs:
+        if is_save_button(cls, r) and not r.get('disabled'):
+            sl, st, sr, sb = r['screen']
+            if sr > sl and sb > st:
+                return r
+    return None
 
 
 def rect_of(recs, cls):
