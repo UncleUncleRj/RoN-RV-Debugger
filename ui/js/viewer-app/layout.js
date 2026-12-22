@@ -1,5 +1,6 @@
-// The window's layout. The picture is 16:9 and as tall as the game column allows once the players have their room
-// (layoutPage sets --pic-h); the panel under the column (agent.js) and the agent's side take the rest. In theater
+// The window's layout. The picture's box takes the game column's height once the players have their room
+// (layoutPage sets --pic-h), and the 16:9 picture sits in it with the well around it where the box is not 16:9; the
+// panel under the column and the agent's side keep their own shares (agent.js). In theater
 // mode the picture spans the window, capped at the height left under Talk to Agent's bar (--theater-h). Theater
 // mode and the Players bar's open state are kept in the prefs.
 import {prefs} from '../api.js';
@@ -30,8 +31,7 @@ export function layoutPage() {
     const w = el.game.clientWidth, hAvail = el.game.clientHeight;
     // (a wide window has the players in the side, agent.js: the picture takes the column's whole height)
     const roster = el.roster.parentElement === el.game ? rosterNeed() : 0;
-    let picH = Math.min(w / PANE_AR, hAvail - roster);
-    picH = Math.max(picH, Math.min(w / PANE_AR, PIC_MIN));
+    const picH = Math.max(hAvail - roster, Math.min(w / PANE_AR, PIC_MIN));
     el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
     L.style.removeProperty('--theater-h');
   }

@@ -45,11 +45,18 @@ export const LAYOUT = {
     const inSide = !!document.querySelector('#side > #players');
     if (inSide && players.left < talk.left - 1) bad.push('the players moved to the side but are not in it');
     if (!inSide && pane.top < players.bottom - 1) bad.push('the panel is not under the players');
-    // the desk fills the window: the 16:9 picture meets its box on every side (no bars)
-    if (pic.width - stage.width > 4 || pic.height - stage.height > 4) {
-      bad.push('the picture has bars: ' + Math.round(stage.width) + ' x ' + Math.round(stage.height) + ' in a ' +
-        Math.round(pic.width) + ' x ' + Math.round(pic.height) + ' box');
+    // the 16:9 picture fits its box, meets it on one axis and sits in its middle (the well shows around it)
+    const fits = stage.width <= pic.width + 1 && stage.height <= pic.height + 1;
+    const meets = pic.width - stage.width <= 4 || pic.height - stage.height <= 4;
+    const centred = Math.abs((stage.left + stage.right) - (pic.left + pic.right)) <= 4 &&
+      Math.abs((stage.top + stage.bottom) - (pic.top + pic.bottom)) <= 4;
+    if (!fits || !meets || !centred) {
+      bad.push('the picture does not sit in its box: ' + Math.round(stage.width) + ' x ' + Math.round(stage.height) +
+        ' in a ' + Math.round(pic.width) + ' x ' + Math.round(pic.height) + ' box');
     }
+    // the agent's side keeps its share of the window (15.5 %, at least 280 px), whatever the window's height
+    const side = r('#side'), want = Math.max(280, Math.round(desk.width * 0.155));
+    if (Math.abs(side.width - want) > 2) bad.push('the side is ' + Math.round(side.width) + ' px wide, not ' + want);
     if (pane.right > talk.left + 1) bad.push('the panel is not left of Talk to Agent');
     if (Math.abs(talk.top - desk.top) > 2) bad.push('Talk to Agent is not at the top of the side');
     if (pic.height < 200) bad.push('the picture is only ' + Math.round(pic.height) + ' px tall');

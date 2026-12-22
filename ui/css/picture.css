@@ -11,10 +11,10 @@
 .eb-more { color: var(--vellum-2); }
 
 /* ---- the desk: the game viewer and the panel under it on the left, the agent's side on the right ------- */
-/* The desk fills the window: agent.js shares the room in one pass, so the 16:9 picture meets its column on every
-   side. --panel-h is the open panel's chosen height, grown by any height the picture cannot use; --side-w is the
-   width the picture cannot use (never under SIDE_MIN or the person's splitter floor). viewer-app/layout.js then
-   sets --pic-h from the height the game column has left after the players. Theater mode: the picture spans the
+/* The desk fills the window: agent.js shares the room in one pass. --side-w is the agent's side: one share of the
+   window's width at every size (the person's, set with the splitter, or the default), never under SIDE_MIN;
+   --panel-h is the open panel's chosen height. viewer-app/layout.js then sets --pic-h, the picture's box, from the
+   height the game column has left after the players; the 16:9 picture sits in that box with the well around it. Theater mode: the picture spans the
    window, capped at its height (--theater-h); the players, Talk to Agent, the agent's actions and the panel
    follow below, and the agent shows as a chip on the picture. */
 .desk {

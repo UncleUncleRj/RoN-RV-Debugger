@@ -28,14 +28,14 @@ const SCAN_MS = 180000;       // the screen is searched for the trust question t
 const QUICK_END_MS = 60000;   // a session ending this soon, with no hook event, may have been told No
 // what to choose at Claude Code's trust question (its marker starts on "No, exit")
 const TRUST_CHOICE = 'choose “1. Yes, I trust this folder”';
-const SIDE_MIN = 320;          // the agent's side (Talk to Agent and its actions) keeps this width
+const SIDE_MIN = 280;          // the agent's side (Talk to Agent and its actions) keeps this width
+const SIDE_SHARE = 0.155;      // and by default this share of the window's width: its share in a 4K window
 const GAME_MIN = 440;          // and the game column this one
 const PANEL_MIN = 150;         // the open panel keeps this height
 const PIC_MIN = 220;           // and leaves the picture this much above it, besides the Players strip
-const WIDE_SIDE = 420;         // a window this much wider than its full-height picture (two seats of the Players
-                               // strip) moves the players to the side
+const WIDE_SIDE = 380;         // a side this wide (two seats of the Players strip) beside a picture held by its
+                               // height takes the players
 const SIDE_ROOM = 300;         // and only when the side keeps this height for Talk to Agent and its actions
-const SIDE_FIT = 420;          // the most a tall window keeps for the side before the picture grows
 // what each tab is for, in the panel's head
 const ABOUT = {
   claude: 'Watch the agent work, answer its questions, or type to it directly.',
@@ -502,15 +502,15 @@ export function startAgent({initial, viewer, onClaude}) {
     el.usage.hidden = false;
   }
 
-  // ---- the desk fills the window ------------------------------------------------------------------------------
-  // The picture is 16:9 and meets its column on every side: no bars beside it, no empty band under the players.
-  // One pass shares the room. The open panel keeps the height the person chose (0: a share of the window). The
-  // side then takes the width the picture cannot use: a wide window widens it, a tall one narrows it (down to a
-  // quarter of the window, at least SIDE_MIN) so the picture grows. A width the person set with the splitter is a floor: the side never goes
-  // narrower, and grows past it rather than leave bars. Height still left over goes to the open panel; with the
-  // panel collapsed, the Players strip takes it (css/players.css). Both kept in the prefs: panelHeight, sideFloor.
-  // A wide window (the side would keep WIDE_SIDE beside a picture as tall as the column) moves the Players strip
-  // under Agent actions, so the picture takes the column's whole height; Talk to Agent stays where it is.
+  // ---- the desk shares the window ----------------------------------------------------------------------------
+  // The agent's side keeps one share of the window's width at every size (SIDE_SHARE, the share it has in a 4K
+  // window, or the share the person set with the splitter), never under SIDE_MIN or past maxWidth. The game column
+  // takes the rest of the width. The open panel keeps the height the person chose (0: a share of the window); the
+  // picture's box takes the height left above the players, and the 16:9 picture sits in it with the well around it
+  // wherever the box is not 16:9 (css/picture.css), so a short window gives the picture bars, not the side more
+  // width. Both kept in the prefs: panelHeight, sideShare. A picture held by its height, with room in the side
+  // (WIDE_SIDE) and height for Talk to Agent and its actions (SIDE_ROOM), moves the Players strip under Agent
+  // actions, so the picture takes the column's whole height; Talk to Agent stays where it is.
   const PANE_AR = 16 / 9;
   const NARROW = window.matchMedia('(max-width: 900px)');
   // the desk's own layout: not setup, the maximized panel, theater, full screen or the one-column page
@@ -518,31 +518,26 @@ export function startAgent({initial, viewer, onClaude}) {
   const defaultHeight = () => Math.round(Math.max(PANEL_MIN, el.desk.clientHeight * 0.4));
   const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - viewer.rosterHeight());
   const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
+  const sideFor = (share) => Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), el.desk.clientWidth * share)));
   let height = Number(prefs.get('panelHeight', 0)) || 0;   // 0: a share of the window
-  let floor = Number(prefs.get('sideFloor', 0)) || 0;      // 0: the side fits the picture alone
+  let share = Number(prefs.get('sideShare', 0)) || 0;      // 0: SIDE_SHARE
+  if (!(share > 0 && share < 1)) share = 0;
   const lastDesk = {panel: 0, side: 0};                     // the panel height and side width the last pass set
   function layoutDesk() {
     const open = !el.pane.dataset.collapsed;
-    const chosen = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
+    const panel = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
     const deskW = el.desk.clientWidth, deskH = el.desk.clientHeight, split = el.splitter.offsetWidth;
-    const above = Math.max(0, deskH - (open ? chosen : el.pane.offsetHeight));   // the room above the panel
-    const wideSide = deskW - split - Math.floor(above * PANE_AR);
-    const wide = deskFits() && wideSide >= Math.max(WIDE_SIDE, floor) &&
-      deskH >= viewer.rosterHeight() + SIDE_ROOM;
+    const side = sideFor(share || SIDE_SHARE);
+    const above = Math.max(0, deskH - (open ? panel : el.pane.offsetHeight));   // the room above the panel
+    const roomRoster = viewer.rosterHeight();
+    // held by its height: with the players under it, the picture is narrower than its column
+    const heightBound = (deskW - split - side) / PANE_AR > above - roomRoster + 1;
+    const wide = deskFits() && heightBound && side >= WIDE_SIDE && deskH >= roomRoster + SIDE_ROOM;
     if (wide !== (el.players.parentElement === el.side)) {
       if (wide) el.side.append(el.players); else el.game.append(el.players);
       if (wide) el.desk.dataset.wide = '1'; else delete el.desk.dataset.wide;
       viewer.relayout();
     }
-    const roster = wide ? 0 : viewer.rosterHeight();
-    // the width the picture takes with all the height between the panel and the players
-    const picW = Math.floor(Math.max(0, above - roster) * PANE_AR);
-    // fitting alone, the side keeps a quarter of the window (SIDE_MIN to SIDE_FIT): a few percent more picture is
-    // not worth a cramped list of actions
-    const least = floor || Math.max(SIDE_MIN, Math.min(SIDE_FIT, deskW * 0.25));
-    const side = Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), Math.max(least, deskW - split - picW))));
-    let panel = chosen;
-    if (open && deskFits()) panel = Math.max(chosen, Math.floor(deskH - roster - (deskW - split - side) / PANE_AR));
     lastDesk.panel = panel; lastDesk.side = side;
     el.desk.style.setProperty('--panel-h', panel + 'px');
     el.desk.style.setProperty('--side-w', side + 'px');
@@ -552,6 +547,8 @@ export function startAgent({initial, viewer, onClaude}) {
     el.splitter.setAttribute('aria-valuemin', String(SIDE_MIN));
     el.splitter.setAttribute('aria-valuemax', String(Math.round(maxWidth())));
     el.splitter.setAttribute('aria-valuenow', String(side));
+    el.splitter.setAttribute('aria-valuetext', side + ' pixels, ' + Math.round(100 * side / Math.max(1, deskW)) +
+      ' percent of the window');
   }
   let deskQueued = 0;
   function queueDesk() {
@@ -566,10 +563,12 @@ export function startAgent({initial, viewer, onClaude}) {
       prefs.set('panelHeight', height);
     }
   }
+  // w: the side's width in pixels, kept as its share of the window so it holds at every size (0: SIDE_SHARE)
   function applyWidth(w, save) {
-    if (w !== undefined) floor = w ? Math.round(Math.max(SIDE_MIN, Math.min(maxWidth(), w))) : 0;
+    const deskW = el.desk.clientWidth;
+    if (w !== undefined) share = w && deskW > 0 ? Math.max(SIDE_MIN, Math.min(maxWidth(), w)) / deskW : 0;
     layoutDesk();
-    if (save) prefs.set('sideFloor', floor);
+    if (save) prefs.set('sideShare', share ? Math.round(share * 10000) / 10000 : 0);
   }
 
   // the panel's top edge: drag it, or focus it and use the arrow keys; a double click gives the window's share back
@@ -606,8 +605,8 @@ export function startAgent({initial, viewer, onClaude}) {
     applyHeight(h, true);
   });
 
-  // the splitter between the game column and the side: drag it for a wider side (a floor; it widens by itself
-  // in a wide window), or use the arrow keys; a double click or Enter goes back to fitting the picture
+  // the splitter between the game column and the side: drag it, or focus it and use the arrow keys (Shift for
+  // bigger steps, Home and End for the widest and narrowest); a double click or Enter gives back the default share
   el.splitter.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -629,7 +628,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.splitter.addEventListener('dblclick', () => applyWidth(0, true));
   el.splitter.addEventListener('keydown', (e) => {
     const step = e.shiftKey ? 96 : 24;
-    const now = lastDesk.side || SIDE_MIN;
+    const now = lastDesk.side || sideFor(share || SIDE_SHARE);
     let w = null;
     if (e.key === 'ArrowLeft') w = now + step;          // the side grows to the left
     else if (e.key === 'ArrowRight') w = Math.max(SIDE_MIN, now - step);
