@@ -29,9 +29,7 @@ export function layoutPage() {
     el.game.style.removeProperty('--pic-h');
   } else if (el.game.clientWidth > 0) {      // (hidden under the maximized panel: keep the last height)
     const w = el.game.clientWidth, hAvail = el.game.clientHeight;
-    // (a wide window has the players in the side, agent.js: the picture takes the column's whole height)
-    const roster = el.roster.parentElement === el.game ? rosterNeed() : 0;
-    const picH = Math.max(hAvail - roster, Math.min(w / PANE_AR, PIC_MIN));
+    const picH = Math.max(hAvail - rosterNeed(), Math.min(w / PANE_AR, PIC_MIN));
     el.game.style.setProperty('--pic-h', Math.max(0, Math.floor(picH)) + 'px');
     L.style.removeProperty('--theater-h');
   }

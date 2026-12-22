@@ -33,9 +33,6 @@ const SIDE_SHARE = 0.155;      // and by default this share of the window's widt
 const GAME_MIN = 440;          // and the game column this one
 const PANEL_MIN = 150;         // the open panel keeps this height
 const PIC_MIN = 220;           // and leaves the picture this much above it, besides the Players strip
-const WIDE_SIDE = 380;         // a side this wide (two seats of the Players strip) beside a picture held by its
-                               // height takes the players
-const SIDE_ROOM = 300;         // and only when the side keeps this height for Talk to Agent and its actions
 // what each tab is for, in the panel's head
 const ABOUT = {
   claude: 'Watch the agent work, answer its questions, or type to it directly.',
@@ -54,7 +51,7 @@ export function startAgent({initial, viewer, onClaude}) {
     banner: $('agentBanner'), bannerTitle: $('agentBannerTitle'), bannerMsg: $('agentBannerMsg'),
     bannerOpen: $('agentBannerOpen'), trust: $('agentTrust'),
     usage: $('agentUsage'), usageModel: $('agentModel'), usageTokens: $('agentTokens'),
-    splitter: $('splitter'), desk: $('desk'), players: $('players'), game: $('game'), side: $('side'),
+    splitter: $('splitter'), desk: $('desk'), players: $('players'),
   };
   // the pane's state: s is the host's session record (state, pid, exitCode, kind, claude), wait the person's open
   // wait, armed the running timer of each two-click button after its first click (0: not armed)
@@ -508,13 +505,8 @@ export function startAgent({initial, viewer, onClaude}) {
   // takes the rest of the width. The open panel keeps the height the person chose (0: a share of the window); the
   // picture's box takes the height left above the players, and the 16:9 picture sits in it with the well around it
   // wherever the box is not 16:9 (css/picture.css), so a short window gives the picture bars, not the side more
-  // width. Both kept in the prefs: panelHeight, sideShare. A picture held by its height, with room in the side
-  // (WIDE_SIDE) and height for Talk to Agent and its actions (SIDE_ROOM), moves the Players strip under Agent
-  // actions, so the picture takes the column's whole height; Talk to Agent stays where it is.
-  const PANE_AR = 16 / 9;
-  const NARROW = window.matchMedia('(max-width: 900px)');
-  // the desk's own layout: not setup, the maximized panel, theater, full screen or the one-column page
-  const deskFits = () => !paneState.inSetup && !el.desk.dataset.panelMax && !viewer.isImmersive() && !NARROW.matches;
+  // width. Both kept in the prefs: panelHeight, sideShare. The Players strip stays under the picture at every size,
+  // so a wide window gives the picture bars at its sides, as a short one does.
   const defaultHeight = () => Math.round(Math.max(PANEL_MIN, el.desk.clientHeight * 0.4));
   const maxHeight = () => Math.max(PANEL_MIN, el.desk.clientHeight - PIC_MIN - viewer.rosterHeight());
   const maxWidth = () => Math.max(SIDE_MIN, el.desk.clientWidth - GAME_MIN - el.splitter.offsetWidth);
@@ -524,20 +516,9 @@ export function startAgent({initial, viewer, onClaude}) {
   if (!(share > 0 && share < 1)) share = 0;
   const lastDesk = {panel: 0, side: 0};                     // the panel height and side width the last pass set
   function layoutDesk() {
-    const open = !el.pane.dataset.collapsed;
     const panel = Math.round(Math.max(PANEL_MIN, Math.min(maxHeight(), height || defaultHeight())));
-    const deskW = el.desk.clientWidth, deskH = el.desk.clientHeight, split = el.splitter.offsetWidth;
+    const deskW = el.desk.clientWidth;
     const side = sideFor(share || SIDE_SHARE);
-    const above = Math.max(0, deskH - (open ? panel : el.pane.offsetHeight));   // the room above the panel
-    const roomRoster = viewer.rosterHeight();
-    // held by its height: with the players under it, the picture is narrower than its column
-    const heightBound = (deskW - split - side) / PANE_AR > above - roomRoster + 1;
-    const wide = deskFits() && heightBound && side >= WIDE_SIDE && deskH >= roomRoster + SIDE_ROOM;
-    if (wide !== (el.players.parentElement === el.side)) {
-      if (wide) el.side.append(el.players); else el.game.append(el.players);
-      if (wide) el.desk.dataset.wide = '1'; else delete el.desk.dataset.wide;
-      viewer.relayout();
-    }
     lastDesk.panel = panel; lastDesk.side = side;
     el.desk.style.setProperty('--panel-h', panel + 'px');
     el.desk.style.setProperty('--side-w', side + 'px');
@@ -642,7 +623,6 @@ export function startAgent({initial, viewer, onClaude}) {
   const deskObserver = new ResizeObserver(queueDesk);
   deskObserver.observe(el.desk);
   deskObserver.observe(el.players);               // Hide and Show on the Players strip change the room
-  NARROW.addEventListener('change', queueDesk);
   layoutDesk();
 
   // ---- start, resume, restart, stop, install ---------------------------------------------------------------
