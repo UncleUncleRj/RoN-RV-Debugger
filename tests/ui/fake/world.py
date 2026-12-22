@@ -191,7 +191,7 @@ class World:
 
     def _start_game(self, players, mp=False, ctw=False):
         self.game = {'frame': 754 * FPS, 'playing': True, 'mp': mp, 'paused': False, 'speed': 2,
-                     'mode': 'headless', 'drawn': 11310, 'presented': 11290, 'flips': 11290, 'headlessError': None,
+                     'mode': 'headless', 'drawn': 11310, 'shownScenes': 11280, 'presented': 11290, 'flips': 11290, 'headlessError': None,
                      'modal': False, 'captureDll': 'loaded', 'input': {'x': 640, 'y': 360, 'busy': False},
                      'pid': 5150, 'run': '%03d' % (61 + self.next_id), 'exe_variant': 'stock+4gb',
                      'activeCleared': 0, 'ctw': ctw}
