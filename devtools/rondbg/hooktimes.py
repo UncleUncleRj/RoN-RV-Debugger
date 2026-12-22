@@ -41,8 +41,8 @@ def us_text(us):
 
 
 def lines(s, call_text=None):
-    """The summary's lines, each indented two spaces; call_text(entry) -> the rest of a slowest call's line (frame
-    and caller by default)."""
+    """The summary's lines, each indented two spaces; call_text(entry) -> a slowest call's text after its time
+    ('#i f<frame>' by default)."""
     if not s:
         return ['  timing: no timed calls']
     out = ['  timing: %d calls, total %.1f ms, mean %s, median %s, p90 %s, max %s%s' % (
@@ -51,6 +51,6 @@ def lines(s, call_text=None):
     if s['slowest']:
         out.append('  slowest %d:' % len(s['slowest']))
         for e in s['slowest']:
-            rest = call_text(e) if call_text else 'f%d' % e.get('frame', -1)
-            out.append('    %10s  #%d %s' % (us_text(float(e.get('us', 0))), e.get('i', 0), rest))
+            rest = call_text(e) if call_text else '#%d f%d' % (e.get('i', 0), e.get('frame', -1))
+            out.append('    %10s  %s' % (us_text(float(e.get('us', 0))), rest))
     return out

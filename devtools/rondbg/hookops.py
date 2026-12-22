@@ -215,7 +215,7 @@ class HookOps:
                 spec = {'count': True, 'ms': int(seconds * 1000)}
                 if time:
                     spec.update({'time': True, 'slow': k})
-                g.rpc.hook(hid, va, self._inside_fn(va, spec, time=time))
+                g.rpc.hook(hid, va, self._inside_fn(va, spec, time=True) if time else self._inside_fn(va, spec))
             _time.sleep(seconds + 0.3)
             counts = g.rpc.hookcounts()
             if time:
@@ -248,7 +248,7 @@ class HookOps:
         """A slowest call of a timed count: its frame and caller."""
         caller = e.get('caller')
         cs = self.sym.name_at(caller) if isinstance(caller, int) else str(caller)
-        return 'f%d  from %s' % (e.get('frame', -1), cs)
+        return '#%d f%d  from %s' % (e.get('i', 0), e.get('frame', -1), cs)
 
     # -- probes ---------------------------------------------------------------------------------
     def _resolve_at(self, at):
@@ -281,6 +281,7 @@ class HookOps:
         if not wait:
             return {'id': hid, 'lines': [head, '  placed; results(id="%s") shows its hits, unhook removes it' % hid]}
         done = g.wait_event(lambda e: e.get('type') == 'hook-done' and e.get('id') == hid, seconds + 5)
+        self._limit_now()                       # a switch while it waited that refuses probe refuses the reply
         evs, _ = g.events_since(start_idx, ('hook',))
         evs = [e for e in evs if e.get('id') == hid]
         lines = [head, '  %d hits, %d recorded (%s)' % (done['calls'] if done else -1, len(evs),

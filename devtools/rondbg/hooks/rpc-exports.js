@@ -297,6 +297,7 @@ rpc.exports = {
       if (tm) {
         if (h.done) return;
         this.ci = h.calls;
+        if (conv === 'thiscall' || conv === 'fastcall') this.ecx0 = this.context.ecx.toString();   // ecx at the call
         if (nargs) {
           const a = [];
           for (let i = 0; i < nargs; i++) a.push(args[i].toString());
@@ -349,7 +350,7 @@ rpc.exports = {
         addTime(tm, us, () => {
           const r = {i: ctx.ci, frame: frame(), tid: ctx.threadId, caller: toVa(ctx.returnAddress)};
           if (ctx.aw) r.args = ctx.aw;
-          if (conv === 'thiscall' || conv === 'fastcall') r.ecx = ctx.context.ecx.toString();
+          if (ctx.ecx0) r.ecx = ctx.ecx0;
           return r;
         });
       }

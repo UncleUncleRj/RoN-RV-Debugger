@@ -102,30 +102,22 @@ function readArgStr(ctx, args, k, kind) {
 }
 
 // -- timing: the hooks' clock and per-hook call times (rpc hook spec.time; Python: hooktimes.py) -----------
-// QueryPerformanceCounter through a small stub that returns its low dword from a buffer on its own stack, so calls
-// on several threads never share one; a duration is the low dwords' difference (exact below 2^32 ticks, minutes)
+// QueryPerformanceCounter into one buffer: its NativeFunction keeps the script's lock through the call ('exclusive'),
+// so no other thread's callback runs between the write and the read; a duration is the low dwords' difference (exact
+// below 2^32 ticks, minutes)
 const clk = {fn: null, perUs: 0};
 const TIME_SAMPLE = 20000;                  // durations kept for the median: all of them, then a uniform sample
 
 function clock() {
   if (clk.fn) return clk.fn;
   const k32 = Process.getModuleByName('kernel32.dll');
-  const qpf = new NativeFunction(k32.getExportByName('QueryPerformanceFrequency'), 'int', ['pointer'],
-                                 {abi: 'stdcall', exceptions: 'propagate'});
+  const opts = {abi: 'stdcall', scheduling: 'exclusive', exceptions: 'propagate'};
+  const qpf = new NativeFunction(k32.getExportByName('QueryPerformanceFrequency'), 'int', ['pointer'], opts);
+  const qpc = new NativeFunction(k32.getExportByName('QueryPerformanceCounter'), 'int', ['pointer'], opts);
   const b = Memory.alloc(8);
   qpf(b);
   clk.perUs = b.readU64().toNumber() / 1e6;
-  const code = Memory.alloc(Process.pageSize);
-  Memory.protect(code, Process.pageSize, 'rwx');
-  const w = new X86Writer(code, {pc: code});
-  w.putSubRegImm('esp', 8);
-  w.putPushReg('esp');                      // the buffer's address (push esp pushes the value before the push)
-  w.putCallAddress(k32.getExportByName('QueryPerformanceCounter'));   // stdcall: pops its argument
-  w.putMovRegRegPtr('eax', 'esp');
-  w.putAddRegImm('esp', 8);
-  w.putRet();
-  w.flush();
-  clk.fn = new NativeFunction(code, 'uint32', [], {scheduling: 'exclusive', exceptions: 'propagate'});
+  clk.fn = () => { qpc(b); return b.readU32(); };
   return clk.fn;
 }
 

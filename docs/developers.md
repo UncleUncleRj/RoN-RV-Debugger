@@ -268,7 +268,21 @@ return address; anywhere else it is whatever the code keeps there. So a hook tha
 first byte takes the probe form, `Interceptor.attach(addr, function (args) {...})`, which leaves the stack
 alone (no `onLeave`, no `this.returnAddress`). `trace`, `count` and `start --trace` choose it by themselves
 for an address inside a function (`HookOps._inside_fn`, `Symbols.is_func_start`) and refuse `--ret` there;
-`tests/test_hook_forms.py` checks the fixed addresses. The one fixed hook inside a function is the record
+`tests/test_hook_forms.py` checks the fixed addresses. `probe` always takes the probe form; `--time` needs the
+object form's `onLeave`, so it is refused inside a function.
+
+### Timed hooks and probes
+
+`count` / `trace` with `time` start the clock (`hooks/probes.js` `clock`: QueryPerformanceCounter through a
+NativeFunction with `scheduling: 'exclusive'`, so no other thread's callback runs between its write and the read)
+as the last thing in `onEnter` and read it first in `onLeave`; the start sits on Frida's per-call `this`, so nested
+and recursive calls each get their own. `addTime` keeps calls, total, min, max, the slowest k (with frame, caller,
+the ecx and arguments read at the call) and up to 20,000 durations (then a uniform sample) for the median;
+`rpc hooktimes(id)` hands them out and `hooktimes.py` summarizes. A clock stub written with X86Writer into
+allocated memory crashed the game at its first timed call, so the clock is a plain NativeFunction. `probe` sends the
+reads `probereads.py` parsed as a small tree (`{reg}` or `{mem, off, size}`) that `readExpr` evaluates on the
+probe's CPU context; an unreadable address gives null. `tests/test_hook_timing.py` runs `addTime` and `readExpr`
+under node. The one fixed hook inside a function is the record
 test at `Game::run+0x1AA`, and it takes the probe form: the object form would overwrite the saved EDI there,
 `Game::run_solo`'s `Game *`, and in a run that forces the recording a Conquer the World campaign's second battle
 would then run `Game::run` on Frida's own memory and crash.

@@ -202,7 +202,7 @@ class OpsTest(unittest.TestCase):
         finally:
             _t.sleep = orig
         self.assertEqual(g.rpc.hooks['c1'][1], {'count': True, 'ms': 1000, 'time': True, 'slow': 3})
-        self.assertEqual(g.rpc.hooks['c2'][1], {'count': True, 'ms': 1000})       # plain count: as before
+        self.assertEqual(g.rpc.hooks['c2'][1], {'count': True, 'ms': 1000})       # plain count: no time keys
         self.assertNotIn('times', plain)
         t = r['times']['Game::do_frame']
         self.assertEqual((t['calls'], t['mean_us'], t['median_us'], t['max_us']), (12, 100.0, 100.0, 300.0))
