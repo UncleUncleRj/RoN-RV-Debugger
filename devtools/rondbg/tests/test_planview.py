@@ -530,6 +530,16 @@ class MemoryCase(Case):
         with self.assertRaises(planview.ViewError):
             self.d.op_roster()
 
+    def test_a_list_that_stays_torn_is_that_units_alone(self):
+        node = UNIT + 0x100
+        self.m.put(node, 'III', node, node, 0)                              # a node with no order
+        for count, head in ((1, node), (0, node), (2, 0)):
+            self.m.put(UNIT + 0xD8, 'iI', count, head)
+            v = self.reader.read()
+            self.assertEqual([(u['id'], u['job'], u['idle']) for u in v.units],
+                             [(1, 'other', False), (2, 'idle', True)], (count, head))
+            self.assertEqual(len(v.buildings), 1)
+
     def test_the_roster_op_and_the_view_know_the_same_units(self):
         import roster
         seen = []
@@ -560,6 +570,9 @@ class MemoryCase(Case):
                 self.d.op_roster()
         self.assertIn('ended', str(c.exception))
         self.assertEqual(stamped, [])
+
+    def test_the_roster_op_takes_no_negative_cap(self):
+        self.assertEqual(self.d.op_roster(job='idle', max=-1)['lines'], ['... 2 more units (max raises the limit)'])
 
     def test_an_unread_roster_is_a_view_error(self):
         self.m.bad = {UNIT + 0xD8}

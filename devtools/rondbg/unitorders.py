@@ -3,7 +3,8 @@
 Pure reads, so no function of the game is called: an order's kind comes from its vtable address, which ORDERS lists
 for every order class of the exe (rise_z.map's `vftable'{for UnitOrder}, its get_type, and its size in rise.pdb). The
 game runs on while it is read, so a list that does not hold together (no data in a node, or not as many nodes as
-it counts) is read again. A read that fails raises MemoryError; only a unit that is gone is left unread. Order lists: UnitData +0xC8 OrderList,
+it counts) is read again; one that still does not is that unit's one order of no known kind, so that it alone is
+neither idle nor known. A read that fails raises MemoryError; only a unit that is gone is left unread. Order lists: UnitData +0xC8 OrderList,
 a ring of nodes {next, prev, data}; the order under way is head->prev and the walk goes on through prev to the head,
 which is the last (UnitData::get_action). Engine facts: docs/research/orders.md, "A unit's order list".
 """
@@ -14,7 +15,7 @@ O_INSIDE_WHO = 0xB4             # UnitData::inside_up_who: the container's leade
 ORDER_FLAGS = 0x4               # UnitOrder::flags, after the vtable
 NOT_A_WALK = 0x4                # a move order with this flag is one somebody gave; without it, the way to the next
 ORDERS_MOST = 32                # of a unit's order list: its first ones tell what it does
-READS = 3                       # of a unit, when it cannot be read whole
+READS = 3                       # of a unit, when it cannot be read whole or its list does not hold together
 TARGET_OX = 0x8                 # TargetOrder::ox, ::whom (the leader index), from the order's object
 
 # the OrderIndex values (rise.pdb)
@@ -71,12 +72,16 @@ def _read_one(g, slot, who):
     for attempt in range(READS):
         p = u32(g.read(slot, 4))
         try:
-            return _unit(g, p, who) if p else None
+            unit = _unit(g, p, who) if p else None
         except MemoryError:
             if u32(g.read(slot, 4)) != p:
                 return None
             if attempt == READS - 1:
                 raise
+            continue
+        if not unit or unit['chain'] is not None:
+            return unit
+    return dict(unit, chain=[dict(UNKNOWN)], count=max(unit['count'], 1))
 
 
 def _unit(g, p, who):
@@ -93,23 +98,21 @@ def _unit(g, p, who):
 
 def _chain(g, head, count):
     """The list's orders, the one under way first. A list of more than ORDERS_MOST gives its first ones; a shorter
-    one must come back to the head after exactly `count` nodes, each with its order."""
-    torn = MemoryError('an order list cannot be read')
-    if not head:
-        if count:
-            raise torn
-        return []
+    one must come back to the head after exactly `count` nodes, each with its order. None when it does not hold
+    together."""
+    if not head or not count:
+        return None if head or count else []
     out, node = [], head
     while len(out) < min(count, ORDERS_MOST):
         node = u32(g.read(node + 4, 4))
         order = u32(g.read(node + 8, 4)) if node else 0
         if not order:
-            raise torn
+            return None
         out.append(_order(g, order))
         if node == head:
             break
     if count <= ORDERS_MOST and (node != head or len(out) != count):
-        raise torn
+        return None
     return out
 
 

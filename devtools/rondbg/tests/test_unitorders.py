@@ -134,18 +134,28 @@ class ReadTest(unittest.TestCase):
         g.read = read
         return g
 
-    def test_a_torn_list_is_read_again_and_then_an_error(self):
+    def test_a_torn_list_is_read_again_and_then_unknown(self):
         second = lambda p: p + 0x1020                       # noqa: E731  (the second node, the head)
         tears = {'null data': (lambda p: p + 0x1000 + 8, lambda p: 0),
                  'no return to the head': (lambda p: second(p) - 0x20 + 4, lambda p: p + 0x1000),
                  'a count of more': (lambda p: p + 0xD8, lambda p: 3),
                  'a count of less': (lambda p: p + 0xD8, lambda p: 1),
-                 'a null head with orders counted': (lambda p: p + 0xDC, lambda p: 0)}
+                 'a null head with orders counted': (lambda p: p + 0xDC, lambda p: 0),
+                 'a head with no order counted': (lambda p: p + 0xD8, lambda p: 0),
+                 'a negative count': (lambda p: p + 0xD8, lambda p: 0xFFFFFFFF)}
         for name, (address, value) in tears.items():
             healed = uo.read(self.torn(address, value, reads=1), 0, [3])[3]
             self.assertEqual([o['index'] for o in healed['chain']], [uo.GATHER, uo.BUILD_AT], name)
-            with self.assertRaises(MemoryError, msg=name):
-                uo.read(self.torn(address, value), 0, [3])
+            lasting = uo.read(self.torn(address, value), 0, [3])[3]
+            self.assertEqual(lasting['chain'], [uo.UNKNOWN], name)
+            self.assertGreater(lasting['count'], 0, name)
+
+    def test_a_read_that_fails_is_an_error(self):
+        g = Memory()
+        p = g.unit(3, (uo.GATHER, 0, {8: 2001, 0xC: 0}))
+        del g.bytes[p + 0x1000 + 8]
+        with self.assertRaises(MemoryError):
+            uo.read(g, 0, [3])
 
     def test_a_list_longer_than_the_limit_gives_its_first_orders(self):
         g = Memory()

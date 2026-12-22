@@ -170,7 +170,7 @@ class UnitOps:
                 self._stamp_units(g, key, units, frame)
         view = types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
                                      cities=planview.own_cities(cities, me), enemies=[])
-        lines = roster.lines(view, city=city, job=job, id=id, most=int(max))
+        lines = roster.lines(view, city=city, job=job, id=id, most=int(max) if int(max) > 0 else 0)
         return {'lines': lines or ['you have no units']}
 
     def _idle_flags(self, g, me, ids):
