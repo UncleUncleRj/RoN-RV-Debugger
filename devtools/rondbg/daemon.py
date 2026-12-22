@@ -173,6 +173,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._ev_pending = []       # raw events the Recorder's tick drained, waiting for the agent's `events`
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
+        self._event_taps = []       # callables that get their own copy of each batch drained from the ring
+        self._events_lost = 0       # events the ring dropped, over all drains
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
         self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes

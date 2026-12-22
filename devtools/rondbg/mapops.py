@@ -72,6 +72,24 @@ class MapOps:
         raise ValueError('no city of yours %s %r (yours: %s)' % (
             'matches' if hits else 'named', city, ', '.join('%d %s' % (c['index'], c.get('name') or '?') for c in own)))
 
+    def _free_spots(self, g, w, me, btype, cands):
+        """(free, codes): the tiles of cands where the placement ghost's check lets building type btype stand (one
+        job), and the check's code per tile."""
+        res = g.job('sites', dict(self._tile_args(w, me), build=btype, tiles=[list(t) for t in cands]), 30000)
+        codes = res.get('codes') or []
+        return [t for t, code in zip(cands, codes) if code == 0], codes
+
+    def _rank_spots(self, g, w, free, tname, centre, radius):
+        """free spots for a building named tname, best first (tiles.rank_sites), around centre within radius."""
+        import tiles
+        if not free:
+            return []
+        kind = tiles.site_kind(tname)
+        box = (centre[0] - radius - tiles.NEAR_COUNT, centre[1] - radius - tiles.NEAR_COUNT,
+               centre[0] + radius + tiles.NEAR_COUNT, centre[1] + radius + tiles.NEAR_COUNT)
+        masks = self._site_masks(g, w, box) if kind != 'centre' else (lambda i, j: 0)
+        return tiles.rank_sites(free, kind, masks, centre)
+
     def op_sites(self, type, city=None, x=None, y=None, max=5):
         """Where a building of yours can stand near one of your cities (or near tile x, y): every tile in the city's
         radius asked with the placement ghost's own check (BuildTypeData::blocked_site, one job), the free ones ranked:
@@ -98,14 +116,9 @@ class MapOps:
             where = 'in %s (city %d, centre (%d, %d), radius %d)' % (c.get('name') or '?', c['index'], c['tx'],
                                                                      c['ty'], radius)
         cands = tiles.site_candidates(centre[0], centre[1], radius, (w['tiles_x'], w['tiles_y']))
-        res = g.job('sites', dict(self._tile_args(w, me), build=btype, tiles=[list(t) for t in cands]), 30000)
-        codes = res.get('codes') or []
-        free = [t for t, code in zip(cands, codes) if code == 0]
+        free, codes = self._free_spots(g, w, me, btype, cands)
         kind = tiles.site_kind(tname)
-        box = (centre[0] - radius - tiles.NEAR_COUNT, centre[1] - radius - tiles.NEAR_COUNT,
-               centre[0] + radius + tiles.NEAR_COUNT, centre[1] + radius + tiles.NEAR_COUNT)
-        ranked = tiles.rank_sites(free, kind, self._site_masks(g, w, box) if kind != 'centre' else (lambda i, j: 0),
-                                  centre)[:limit] if free else []
+        ranked = self._rank_spots(g, w, free, tname, centre, radius)[:limit]
         lines = ['%s %s: %d free spot(s) of %d tiles' % (tname, where, len(free), len(cands))]
         if not ranked:
             why = {}

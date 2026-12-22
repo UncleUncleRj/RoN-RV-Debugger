@@ -28,8 +28,9 @@ class PlayCheckOps:
             current = self._playcheck = (key, playcheck.Tracker())
         return current[1]
 
-    def _play_check_goods(self, g, me, w, filtered):
-        """The rare resources in your territory that Merchants can work, as your player may know them."""
+    def _play_check_goods(self, g, me, w, filtered, why=None):
+        """The rare resources in your territory that Merchants can work, as your player may know them. why: a list
+        that gets the sight job's error (then none are returned)."""
         import tiles
         from paths import string_text
         from typeops import TYPE_NAME, TYPE_SHOWN
@@ -61,6 +62,8 @@ class PlayCheckOps:
             _seen, explored, _now, err = sight.check_all(g, me, [], [(int(gd['x']), int(gd['y'])) for gd in out],
                                                          bounds=(w['tiles_x'], w['tiles_y']))
             out = [gd for gd in out if explored.get((int(gd['x']), int(gd['y'])))] if not err else []
+            if err and why is not None:
+                why.append(err)
         return out
 
     def _play_check_world(self, g, me, filtered):

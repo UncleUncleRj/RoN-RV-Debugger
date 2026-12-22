@@ -4,6 +4,7 @@ import time
 
 import events
 import sight
+from daemonutil import _log
 from rules import refusal
 
 YOU_EVENTS_KEEP = 2000                       # raw events the Recorder's tick drained, kept for `events`
@@ -73,12 +74,24 @@ class EventOps:
             line += '; not attached: ' + '; '.join('%s: %s' % kv for kv in sorted(ev['failed'].items()))
         return line
 
+    def _events_drained(self, got):
+        """What one drain took from the ring (held under _ev_drain_lock, so the taps get the batches in order): the
+        overflow is counted and each tap gets its own copy of the raw entries. A tap that fails changes nothing."""
+        self._events_lost += int(got.get('dropped') or 0)
+        raw = got.get('events') or []
+        for tap in list(self._event_taps) if raw else ():
+            try:
+                tap([dict(e) if isinstance(e, dict) else list(e) for e in raw])
+            except Exception as e:
+                _log('an event tap failed: %s: %s' % (type(e).__name__, e))
+
     def _events_take(self, g):
         """One drain of the event ring for `events`: first what the Recorder's tick drained from this game (it keeps
         the raw entries for the agent, so neither reader loses any), then the ring. -> events_drain's {'events',
         'dropped'}."""
         with self._ev_drain_lock:
             got = g.rpc.events_drain() or {}
+            self._events_drained(got)
             pending, dropped = self._ev_pending, self._ev_pending_dropped
             if self._ev_pending_rpc is not g.rpc:
                 pending, dropped = [], 0
@@ -105,6 +118,7 @@ class EventOps:
             return 0
         with self._ev_drain_lock:
             got = rpc.events_drain() or {}
+            self._events_drained(got)
             raw = list(got.get('events') or [])
             dropped = int(got.get('dropped') or 0)
             if self._ev_pending_rpc is not rpc:
