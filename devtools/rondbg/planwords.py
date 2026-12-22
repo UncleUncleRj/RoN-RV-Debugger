@@ -60,6 +60,14 @@ def ids_of(args):
     return [int(i) for i in ids]
 
 
+def target_of(args, me):
+    """(player, id) of the target named; (None, None) when it is not an id."""
+    parts = str(args.get('target')).split(':')
+    if len(parts) > 2 or not all(part.strip().isdigit() for part in parts):
+        return None, None
+    return (int(parts[0]) if len(parts) == 2 else me), int(parts[-1])
+
+
 def verb_of(args):
     return str(args.get('order') if args.get('army') else args.get('verb') or '').lower()
 
@@ -67,6 +75,9 @@ def verb_of(args):
 def describe(args):
     verb, kind = verb_of(args), args.get('type')
     tile = '(%s, %s)' % (args.get('x'), args.get('y'))
+    if verb == 'build' and args.get('target') is not None:
+        count = int(args.get('count') or 1)
+        return '%s to #%s' % ('%d Citizens' % count if count > 1 else 'a Citizen', str(args['target']).split(':')[-1])
     if verb == 'build':
         return '%s %s' % (kind, 'in %s' % args['city'] if args.get('city') is not None else 'at ' + tile)
     if verb == 'train':
@@ -108,6 +119,11 @@ def read_entry(entry):
         return bad('unknown %s %r' % ('army order' if army else 'verb', verb))
     if army and (args.get('x') is None or args.get('y') is None):
         return bad('an army order needs x and y')
+    if verb == 'build' and args.get('target') is not None:
+        if any(args.get(k) is not None for k in ('type', 'x', 'y', 'city')):
+            return bad('build: name a target, or a type with a place, not both')
+        if target_of(args, 0)[1] is None:
+            return bad('build: the target is a building id, not %r' % (args['target'],))
     for key, whole, least in _NUMBERS:
         if args.get(key) is None:
             continue

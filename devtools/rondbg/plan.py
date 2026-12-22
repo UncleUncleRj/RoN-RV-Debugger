@@ -20,7 +20,7 @@ import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
 from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
-                       read_entry, verb_of)
+                       read_entry, target_of, verb_of)
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -40,7 +40,8 @@ class View:                     # one read of the match: what it holds is read, 
     pop_cap: int
     techs: dict                 # line name -> level
     units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders}; also inside
-                                # (garrisoned), gathers (a resource) and group (the named group it is in)
+                                # (garrisoned), gathers (a resource), group (the named group it is in) and builds
+                                # ((player, id) of the site its orders build or repair, else None)
     buildings: list             # {id, type, type_index, x, y, city, built, queued, hp}
     cities: list                # {index, name, tx, ty, radius}
     goods: list
@@ -48,6 +49,11 @@ class View:                     # one read of the match: what it holds is read, 
     enemies: list               # what the player may see: {who, id, type, x, y, military}
     events: list                # new since the last view: events.FIELDS plus 'name' (of the type; for 'tech'
                                 # the technology's as a report says it)
+    # what the game's Wonders page tells every player: each started wonder site (yours from the start)
+    wonders: list = field(default_factory=list)     # {who, name (the wonder's), type_index, id, percent}; id is None
+                                                    # for another player's site you do not see
+    built_wonders: dict = field(default_factory=dict)   # wonder type -> who finished it, None when unread
+    nations: dict = field(default_factory=dict)     # player -> nation
 
 
 @dataclass
@@ -88,6 +94,7 @@ class Order:
     index: int = None           # the type's index, None when the game could not tell
     into: list = None           # the buildings that will queue it
     spot: tuple = None          # the tile it was sent to build at
+    site_name: str = ''         # the type of the site it joins, as last seen
     sent: int = 0               # its place among the sends: of two orders the later one has the units
     named: set = field(default_factory=set)         # the ids it was last sent for, empty when not plain ids
     lost: set = field(default_factory=set)          # units taken from it while it was on its way
@@ -179,6 +186,15 @@ def _builders(view, tile, taken):
     return [u['id'] for u in pool[:2]]
 
 
+def _joiners(view, site, spot, count, taken):
+    """Up to count Citizens more for a site: idle ones first, then the nearest to spot (None: not known), none that
+    builds there already. site: (player, id)."""
+    free = [u for u in view.units if u['type'] == 'Citizen' and u['id'] not in taken and not u.get('inside') and
+            u.get('builds') != site]
+    free.sort(key=lambda u: (not u.get('idle'), math.dist((u['x'], u['y']), spot) if spot else 0))
+    return [u['id'] for u in free[:count]]
+
+
 def _looking(o, reason=''):
     """Why an order that has lost something waits."""
     if not o.note:
@@ -211,6 +227,7 @@ class Book:
         self._direct = {}               # unit id -> game time it was last ordered directly
         self._undo = []                 # tracks of dropped orders still to take back: (number, Track)
         self._wakes = []
+        self._notes = []                # lines for the next report about what was undone
         self._by_events = False         # training events have been seen to arrive
         self._ask = None                # the last tick's
         self._used_sites = set()        # buildings that are some build's
@@ -222,6 +239,10 @@ class Book:
 
     def _find(self, number):
         return next((o for o in self.orders if o.number == number), None)
+
+    def take_notes(self):
+        notes, self._notes = self._notes, []
+        return notes
 
     def take_wakes(self):
         wakes, self._wakes = self._wakes, []
@@ -352,7 +373,7 @@ class Book:
     def _spots(self):
         """Tiles claimed by builds: the list's on their way or under way, and the rules'."""
         spots = [o.spot for o in self.orders if o.pending and o.spot]
-        spots += [o.track.goal for o in self.orders if o.track and o.track.kind == 'build']
+        spots += [o.track.goal for o in self.orders if o.track and o.track.kind == 'build' and o.track.goal]
         return spots + list(self._rule_spots)
 
     def _judge_one(self, o, view, ask, fresh=False):
@@ -361,7 +382,7 @@ class Book:
             state, why = planstates.judge(tr, view, ask, self._by_events, fresh, self._used_sites)
         except ViewError:
             return None, ''                 # it stays as it is until the game can be asked
-        if tr.site is not None:
+        if tr.site is not None and not tr.joined:
             self._used_sites.add(tr.site)
         if state == 'failed' and o.chosen:
             # a research taken over has no building of its own: it stopped with one if one of yours is gone,
@@ -422,6 +443,8 @@ class Book:
             text = 'undo of order %d' % number
             if tr.units:
                 sends.append(Send(number, Want({'verb': 'halt', 'ids': sorted(tr.units)}, {}, text), True))
+            if tr.kind == 'build':
+                sends += self._cancel_site(number, tr, view, buildings)
             left = tr.got
             for b, n in tr.queued.items():
                 out = min(left, n)          # what already came out is not in the queue any more
@@ -433,7 +456,33 @@ class Book:
         self._undo = []
         return sends
 
+    def _cancel_site(self, number, tr, view, buildings):
+        """The disband of an undone build's site while it stands unfinished; its Want.text is how the report names
+        what it cancels."""
+        planstates.find_site(tr, view, self._used_sites)
+        site = buildings.get(tr.site)
+        if not site or site.get('built') is not False:
+            return []
+        done = next((w['percent'] for w in view.wonders if w['who'] == view.me and w['id'] == tr.site), None)
+        return [Send(number, Want({'verb': 'disband', 'ids': [tr.site]}, {},
+                                  self._cancelled(number, '%s #%d' % (site['type'], tr.site), done)), True)]
+
+    @staticmethod
+    def _cancelled(number, what, percent):
+        if percent is None:
+            how = 'cancelled, the part not built is paid back'
+        else:
+            how = 'cancelled at %d%%, the %d%% not built is paid back' % (percent, 100 - percent)
+        return 'order %d dropped: %s %s' % (number, what, how)
+
     def _start(self, o, view, ask, have, taken, sends):
+        if view.built_wonders and verb_of(o.args) == 'build' and o.args.get('type') is not None:
+            try:
+                lost = planstates.race_lost(view, ask.resolve(o.args['type'], 'build'), o.args['type'], False)
+            except ViewError:
+                lost = ''
+            if lost:
+                return self._end(o, 'failed', lost)
         if o.after is not None:
             first = self._find(o.after)
             if first.state in ('failed', 'dropped'):
@@ -499,6 +548,8 @@ class Book:
             if not live:
                 raise planpick.Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
             args['ids'] = ids = live
+        if verb == 'build' and args.get('target') is not None:
+            return self._join(o, args, view, taken)
         queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
             o.index = ask.resolve(args.get('type'), verb)
@@ -531,6 +582,24 @@ class Book:
             whys = {b: q['why'] if q and not q['ok'] else None for b, q in queues.items()}
             return args, cost, planpick.cannot_queue(args, ids, view, whys)
         return args, cost, ''
+
+    def _join(self, o, args, view, taken):
+        """_prepare for a build with a target: Citizens to a site already there."""
+        who, oid = target_of(args, view.me)
+        site = None
+        if who == view.me:          # an ally's buildings are not in a View: the order tool checks those
+            site = next((b for b in view.buildings if b['id'] == oid), None)
+            if site is None:
+                raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % oid)
+            if site.get('built') is not False:
+                raise planpick.Failed('#%d is already finished; use repair' % oid)
+            o.index, o.site_name = site.get('type_index'), site['type']
+        if not args.get('ids'):
+            spot = (site['x'], site['y']) if site else None
+            args['ids'] = _joiners(view, (who, oid), spot, int(args.get('count') or 1), taken)
+            if not args['ids']:
+                return args, {}, 'no Citizen free'
+        return args, {}, ''
 
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
@@ -586,9 +655,15 @@ class Book:
     # -- what came back -------------------------------------------------------------------------------------------
     def answered(self, send, reply, view):
         """The dispatch reply to a Send: {'ok', 'data': {'lines', 'sent'}} or {'ok': False, 'error'}."""
-        if send.undo:
-            return
         data = reply.get('data') or {}
+        if send.undo:
+            if verb_of(send.want.args) == 'disband':
+                refusal = str(reply.get('error', '')).removeprefix('refused: ')
+                if reply.get('ok') and any('nothing changed' in line for line in data.get('lines', ())):
+                    refusal = 'the game did nothing'
+                self._notes.append(send.want.text if reply.get('ok') and not refusal else
+                                   '%s was not cancelled: %s' % (send.want.text.split(' cancelled')[0], refusal))
+            return
         if reply.get('ok'):
             text = next((line for line in data.get('lines', ()) if line.startswith('the engine:') and
                          classify(line) == 'nothing'), '')
@@ -608,7 +683,7 @@ class Book:
             return
         o.pending = False
         if o.state == 'dropped' and o.undo_on_reply and kind == 'ok':
-            track = planstates.begin(args, self._sent(data, args), view, o.index, o.into)
+            track = planstates.begin(args, self._sent(data, args), view, o.index, o.into, o.site_name)
             if track:
                 track.units -= o.lost
                 self._undo.append((o.number, track))
@@ -617,7 +692,10 @@ class Book:
         if kind == 'ok':
             self._under(o, args, self._sent(data, args), view)
         elif kind == 'final' and o.chosen and verb_of(args) in ('train', 'research') and building_gone(text):
+            clock = o.clock
             self._look_again(o, '%s was lost' % o.at)
+            o.clock = clock         # nothing came of the send: `within` goes on counting
+            self._expire(o, text)
         elif kind == 'final':
             self._end(o, 'failed', text)
         elif kind == 'blocked' and (o.args.get('city') is None or o.args.get('x') is not None):
@@ -634,7 +712,7 @@ class Book:
         o.state, o.why = 'under way', ''
         if o.note:
             o.why = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue')
-        o.track = planstates.begin(args, sent, view, o.index, o.into)
+        o.track = planstates.begin(args, sent, view, o.index, o.into, o.site_name)
         if o.track is None:
             return self._end(o, 'done')
         if o.track.units:
@@ -654,6 +732,9 @@ class Book:
             if len(o.tried) >= SPOTS:
                 return self._end(o, 'failed', 'site blocked (%d spots tried)' % len(o.tried))
         o.why = _looking(o, text)
+        self._expire(o, text)
+
+    def _expire(self, o, text):
         if o.waited >= o.within:
             self._end(o, 'failed', 'not started in %g s: %s' % (o.within, text))
 

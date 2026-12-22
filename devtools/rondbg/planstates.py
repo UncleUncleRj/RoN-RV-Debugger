@@ -6,6 +6,8 @@ out, the buildings it queued in, how things stood when it went out. judge() comp
 import math
 from dataclasses import dataclass, field
 
+from planwords import target_of
+
 ARRIVED = 5             # tiles: a unit this near its goal is there
 SITE_NEAR = 3           # tiles between the tile ordered and the building that appears
 STOP_S = 30.0           # game seconds without coming closer
@@ -32,6 +34,7 @@ class Track:
     have: int = 0                                   # units that have come, by events or by their number
     had: int = 0                                    # units of the type when it went out
     site: int = None
+    joined: bool = False        # sent to a site that was already there
     best: float = None
     since: float = None
 
@@ -51,9 +54,32 @@ def _mean(units):
     return (round(sum(u['x'] for u in units) / len(units)), round(sum(u['y'] for u in units) / len(units)))
 
 
-def begin(args, sent, view, index=None, into=None):
+def race_lost(view, index, name, placed=True):
+    """Why a wonder of type index cannot be had: someone has finished it; '' when nobody has. placed: the order had
+    a site; it only words the case that the finished one is yours."""
+    if index not in view.built_wonders:
+        return ''
+    who = view.built_wonders[index]
+    if who == view.me:
+        return 'you finished %s elsewhere; its price came back' % name if placed else 'you already have %s' % name
+    nation = view.nations.get(who)
+    return '%s finished %s first; its price came back' % ('the %s' % nation if nation else 'another nation', name)
+
+
+def find_site(tr, view, used):
+    """Give a build that has no building yet the one that has appeared at its tile."""
+    if tr.site is not None or tr.goal is None:
+        return
+    found = [b for b in view.buildings if b['id'] not in tr.old and b['id'] not in used and _matches(b, tr) and
+             max(abs(b['x'] - tr.goal[0]), abs(b['y'] - tr.goal[1])) <= SITE_NEAR]
+    if found:
+        tr.site = min(found, key=lambda b: math.dist(_spot(b), tr.goal))['id']
+
+
+def begin(args, sent, view, index=None, into=None, site_name=''):
     """The Track of an order that just went out to `sent`, or None for one the engine's reply already settles.
-    index: the type's index. into: the buildings that queue it (each queues the whole count)."""
+    index: the type's index. into: the buildings that queue it (each queues the whole count). site_name: the type
+    of the site a build with a target joins. An ally's site is not in a View, so joining it is settled by the reply."""
     army = bool(args.get('army'))
     verb = str(args.get('order') if army else args.get('verb')).lower()
     target = args.get('target')
@@ -61,6 +87,13 @@ def begin(args, sent, view, index=None, into=None):
             'garrison': 'garrison', 'attack': 'move' if target is None else 'attack'}.get(verb)
     if kind is None:
         return None
+    if kind == 'build' and target is not None:
+        who, oid = target_of(args, view.me)
+        if who != view.me:
+            return None
+        tr = Track(kind, type=site_name.lower(), name=site_name, index=index, units=set(sent), site=oid, joined=True)
+        tr.goal = next((_spot(b) for b in view.buildings if b['id'] == oid), None)
+        return tr
     name = str(args.get('type') or '')
     tr = Track(kind, type=name.lower(), name=name, index=index)
     if args.get('x') is not None and args.get('y') is not None:
@@ -143,18 +176,17 @@ def judge(tr, view, ask=None, by_events=True, fresh=False, used=()):
 
 
 def _judge_build(tr, view, buildings, used):
-    if tr.site is None:
-        found = [b for b in view.buildings if b['id'] not in tr.old and b['id'] not in used and _matches(b, tr) and
-                 max(abs(b['x'] - tr.goal[0]), abs(b['y'] - tr.goal[1])) <= SITE_NEAR]
-        if found:
-            tr.site = min(found, key=lambda b: math.dist(_spot(b), tr.goal))['id']
-    if tr.site is not None:
-        if tr.site not in buildings:
-            return 'failed', LOST
+    find_site(tr, view, used)
+    if tr.site in buildings:
         if buildings[tr.site].get('built') is not False:
             return 'done', ''
+    else:
+        lost = race_lost(view, tr.index, tr.name)
+        if lost or tr.site is not None:
+            return 'failed', lost or LOST
     builders = [u for u in view.units if u['id'] in tr.units]
-    if not builders:
+    # whoever else builds the same site carries the order on: another order's Citizens, or anyone's
+    if not builders and not (tr.site is not None and any(u.get('builds') == (view.me, tr.site) for u in view.units)):
         return 'failed', 'the builders died'
     if tr.site is None:
         if not all(u.get('idle') for u in builders):
