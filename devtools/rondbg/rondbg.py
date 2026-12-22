@@ -564,7 +564,8 @@ def to_request(ns):
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
     if c == 'roster':
-        return 'roster', {k: v for k, v in (('city', ns.city), ('job', ns.job), ('id', ns.id)) if v is not None}, timeout
+        args = {k: v for k, v in (('city', ns.city), ('job', ns.job), ('id', ns.id)) if v is not None}
+        return 'roster', dict(args, max=ns.max), timeout
     if c == 'group':
         args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids)), ('rename', ns.rename)) if v is not None}
         for flag in ('drop', 'add'):

@@ -151,20 +151,27 @@ class UnitOps:
                 kept = self._watch = (key, unitwatch.Watch())
         kept[1].stamp(units, frame / 15.0, frame, lambda t: self._type_from(g, t), died)
 
-    def op_roster(self, city=None, job=None, id=None):
-        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit."""
+    def op_roster(self, city=None, job=None, id=None, max=40):
+        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit, at most
+        `max` of them."""
         import planview
-        game, status = planview.playing(self)
-        with planview.direct(game) as g:
-            me = self._me(g)
-            frame = int(status.get('frame') or 0)
-            buildings = self._own_buildings(g, me, strict=True)
-            units = self._work_units(g, me, self._units_of(g, me, strict=True), buildings)
-            _world, cities = self._site_world(g, me)
-            self._stamp_units(g, self._match_key(g), units, frame)
+        with planview.one_error():
+            game, _status = planview.playing(self)
+            with planview.direct(game) as g:
+                key = self._match_key(g)
+                frame = int(g.rpc.status().get('frame') or 0)
+                me = self._me(g)
+                buildings = self._own_buildings(g, me, strict=True)
+                units = self._work_units(g, me, self._units_of(g, me, strict=True), buildings)
+                _world, cities = self._site_world(g, me)
+                # the reads are of one match only if it is still the same one, or its units would go to another's watch
+                if self.game is not game or not g.rpc.status().get('playing') or self._match_key(g) != key:
+                    raise planview.ViewError('the match ended during the read')
+                self._stamp_units(g, key, units, frame)
         view = types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
                                      cities=planview.own_cities(cities, me), enemies=[])
-        return {'lines': roster.lines(view, city=city, job=job, id=id) or ['you have no units']}
+        lines = roster.lines(view, city=city, job=job, id=id, most=int(max))
+        return {'lines': lines or ['you have no units']}
 
     def _idle_flags(self, g, me, ids):
         """{id: idle} for your (me, from 1) units: units.idle_flags."""

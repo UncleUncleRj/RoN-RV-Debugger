@@ -73,7 +73,7 @@ EXAMPLE = [
     'Boston: Mine 5 of 5 (#33 34 35 36 37)',
     'idle: #12 at (24, 58), nearest free work: Farm #2011 in Washington',
     'army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 52 53 54 55 56 57) | '
-    '4 Bowmen inside Fort #2050']
+    '4 Bowmen inside Fort #2050 (#60 61 62 63)']
 
 
 class JobTest(unittest.TestCase):
@@ -128,7 +128,7 @@ class JobTest(unittest.TestCase):
         boat = man(9, own, inside=40)
         self.assertEqual((boat['job'], boat['at'], boat['target']), ('inside', None, (1, 40)))
         got = roster.lines(view([u, scholar], list(own.values())))
-        self.assertIn('Washington: University 1 of 7 (#6) | inside Fort #2050', got)
+        self.assertIn('Washington: University 1 of 7 (#6) | 1 inside Fort #2050 (#5)', got)
 
     def test_what_a_unit_builds_stands_whatever_it_does_now(self):
         u = man(5, {}, order(uo.ATTACK, (2, 7)), order(uo.REPAIR, (1, 2001)))
@@ -150,12 +150,30 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(got[3], EXAMPLE[3])
         self.assertEqual(got[4], 'army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) | '
                                  '4 Bowmen inside Fort #2050')
+        self.assertEqual(got[0], EXAMPLE[0])
         standing = [man(i, {}, kind=HOPLITES, name='Hoplites', military=True) for i in range(1, 31)]
         head, pieces = roster.parts(view(standing, []), ids=False, most=20)[0]
         self.assertEqual(head, 'army 30: ')
         self.assertTrue(pieces[0][1])
         self.assertTrue(pieces[0][0].startswith('30 Hoplites near Washington, standing (#1 2 3 '))
         self.assertTrue(pieces[0][0].endswith(' 20 ...)'), pieces[0][0])
+
+    def test_the_sheltering_are_counted_and_their_ids_shown(self):
+        own = {2000: house(2000, FORT, 'City')}
+        units = [man(i, own, inside=2000) for i in range(1, 9)]
+        units += [man(i, own, kind=BOWMEN, name='Bowmen', military=True, inside=2000) for i in (20, 21)]
+        v = view(units, list(own.values()))
+        self.assertEqual(roster.lines(v)[1:], ['Washington: 8 inside City #2000 (#1 2 3 4 5 6 7 8)',
+                                               'army 2: 2 Bowmen inside City #2000 (#20 21)'])
+        self.assertEqual(roster.lines(v, ids=False)[1:], ['Washington: 8 inside City #2000',
+                                                          'army 2: 2 Bowmen inside City #2000'])
+
+    def test_a_line_each_is_capped_and_says_what_it_left_out(self):
+        got = roster.lines(self.view, job='gather', most=4)
+        self.assertEqual([g.split()[0] for g in got[:4]], ['#14', '#15', '#16', '#20'])
+        self.assertEqual(got[4:], ['... 11 more units (max raises the limit)'])
+        self.assertEqual(len(roster.lines(self.view, city='Boston', most=40)), 17)
+        self.assertEqual(roster.lines(self.view, most=1), EXAMPLE)           # the groups are not cut
 
     def test_nearest_free_work(self):
         def said(x, y, buildings, units=()):
@@ -247,6 +265,15 @@ class WatchTest(unittest.TestCase):
         died = self.read(16, (1, 0x32, 'idle'), died=[(1, 15 * 15)])[1][0]          # died between two readings
         self.assertNotEqual(died, back)
         self.assertEqual(self.read(17, (1, 0x32, 'idle'), died=[(1, 15 * 15)])[1][0], died)
+
+    def test_a_chased_target_keeps_its_since(self):
+        def read(t, target, goal):
+            got = [{'id': 1, 'type_index': 0x60, 'job': 'attack', 'at': None, 'target': target, 'goal': goal}]
+            self.watch.stamp(got, t, int(t * 15), self.LINE.get)
+            return got[0]['since']
+        self.assertEqual([read(10, (2, 9), (5, 5)), read(12, (2, 9), (6, 7))], [10, 10])
+        self.assertEqual(read(14, (2, 8), (6, 7)), 14)                        # another target
+        self.assertEqual([read(16, None, (9, 9)), read(18, None, (30, 30))], [16, 18])
 
     def test_an_older_reading_changes_nothing(self):
         new = self.read(20, (1, 0x60, 'idle'), (2, 0x60, 'move'))

@@ -530,6 +530,42 @@ class MemoryCase(Case):
         with self.assertRaises(planview.ViewError):
             self.d.op_roster()
 
+    def test_the_roster_op_and_the_view_know_the_same_units(self):
+        import roster
+        seen = []
+        real = roster.lines
+
+        def lines(view, **kw):
+            seen.append({u['id']: (u['born'], u['since']) for u in view.units})
+            return real(view, **kw)
+        first = {u['id']: (u['born'], u['since']) for u in self.reader.read().units}
+        self.g.rpc.frame = 1050
+        with mock.patch.object(roster, 'lines', lines):
+            self.d.op_roster()
+        self.assertEqual(seen, [first])
+        self.g.rpc.frame = 1200
+        self.assertEqual({u['id']: (u['born'], u['since']) for u in self.reader.read().units}, first)
+
+    def test_a_new_battle_during_the_roster_op_leaves_the_watch_alone(self):
+        self.d.op_roster()
+        stamped = []
+        real = Daemon._work_units
+
+        def restarts(s, g, me, found, buildings):
+            self.g.rpc.frame = 15
+            return real(s, g, me, found, buildings)
+        with mock.patch.object(Daemon, '_work_units', restarts), \
+                mock.patch.object(Daemon, '_stamp_units', lambda s, *a, **k: stamped.append(1)):
+            with self.assertRaises(planview.ViewError) as c:
+                self.d.op_roster()
+        self.assertIn('ended', str(c.exception))
+        self.assertEqual(stamped, [])
+
+    def test_an_unread_roster_is_a_view_error(self):
+        self.m.bad = {UNIT + 0xD8}
+        with self.assertRaises(planview.ViewError):
+            self.d.op_roster()
+
     def test_unread_queue_city_and_built(self):
         self.fails(BUILDING + 0x82)
         self.fails(BUILDING + 0x72)

@@ -20,7 +20,7 @@ class CodeApiTest(unittest.TestCase):
     def test_the_roster_is_a_units_function(self):
         self.assertEqual(codeapi.function_of('roster'), 'units.roster')
         d = codeapi.declarations()
-        for part in ('function roster(args?: {', 'city?: string;', 'job?: string;', 'id?: number;'):
+        for part in ('function roster(args?: {', 'city?: string;', 'job?: string;', 'id?: number;', 'max?: number;'):
             self.assertIn(part, d)
 
     def test_declaration_of_click(self):

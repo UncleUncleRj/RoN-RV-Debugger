@@ -170,7 +170,8 @@ TOOLS = [
      'inputSchema': _schema({'city': _s('Your city, by name.'),
                              'job': _s('gather, build, repair, move, attack, guard, inside, other or idle; or food, '
                                        'timber, metal, knowledge, oil; or farms, wood, mine.'),
-                             'id': _i('One unit of yours.')})},
+                             'id': _i('One unit of yours.'),
+                             'max': _i('With a filter: the units listed.', default=40)})},
     {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Your forces as named groups, one per task, as a person keeps control groups. ids alone saves a '
                     'new group named for its make-up (infantry-1, cavalry-1, support-1, artillery-1, mixed-army-1, '

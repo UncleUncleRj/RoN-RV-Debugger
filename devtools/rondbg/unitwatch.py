@@ -30,7 +30,8 @@ class Watch:
             kept = {}
             for u in units:
                 i = u['id']
-                does = (u['job'], u['at'], u['target'], u['goal'] if u['job'] in ('move', 'attack', 'guard') else None)
+                walks = u['job'] in ('move', 'attack', 'guard') and u['target'] is None    # a target may be chased
+                does = (u['job'], u['at'], u['target'], u['goal'] if walks else None)
                 was = self._units.get(i)
                 if was and not old and (was[2] < self._dead.get(i, -1) <= frame or
                                         not self._same(was[1], u['type_index'], upgraded_from)):

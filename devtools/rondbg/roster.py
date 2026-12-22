@@ -240,7 +240,9 @@ def groups(view):
 def _describe_group(m, g):
     u, n = g.pop('first'), len(g['ids'])
     city = g.pop('city_index')
-    if g['section'] == 'work':
+    if g['section'] == 'work' and u['job'] == 'inside':
+        g['text'] = '%d %s' % (n, m.task(u))
+    elif g['section'] == 'work':
         kind = m.own[u['at']]['type_index'] if u['job'] == 'gather' and u['at'] is not None else None
         if kind in GATHER_KINDS:
             g['word'] = GATHER_KINDS[kind][0]
@@ -268,11 +270,11 @@ def _ids(ids, most):
 
 def _entry(g, ids, most):
     """The group's text in a line. ids False: only idle units keep theirs, the rest are counted."""
-    if g['section'] == 'idle' or g['job'] == 'inside':
+    if g['section'] == 'idle':
         return g['text']
     if ids or g['job'] == 'idle':
         return '%s (%s)' % (g['text'], _ids(g['ids'], most))
-    counted = g['word'] or g['section'] != 'work'
+    counted = g['word'] or g['section'] != 'work' or g['job'] == 'inside'
     return g['text'] if counted else '%s (%d)' % (g['text'], len(g['ids']))
 
 
@@ -307,10 +309,10 @@ def _matches(u, word):
     return word in (u['job'], u['gathers'] or '') or bool(kind) and word == kind[0].lower()
 
 
-def lines(view, ids=True, city=None, job=None, id=None):
+def lines(view, ids=True, city=None, job=None, id=None, most=None):
     """The roster's lines: the groups; with a city, a job or a unit's id a line for each unit. job: a job, a resource
-    or a gathering building's word (wood, mine). ids False: idle units keep their ids, the rest are counted.
-    ValueError for a city, a job or an id there is none of."""
+    or a gathering building's word (wood, mine). ids False: idle units keep their ids, the rest are counted. most:
+    the lines for single units, the rest of them counted. ValueError for a city, a job or an id there is none of."""
     if city is None and job is None and id is None:
         return [head + ' | '.join(text for text, _idle in pieces) for head, pieces in parts(view, ids)]
     m = _Map(view)
@@ -333,7 +335,7 @@ def lines(view, ids=True, city=None, job=None, id=None):
             raise ValueError('no city of yours is named %r' % city)
         units = [u for u in units if m.city_of(u) == index]
     out = []
-    for u in units:
+    for u in units[:most]:
         near = m.city_name(m.city_of(u))
         text = '#%d %s at (%d, %d)' % (u['id'], u['type'], u['x'], u['y'])
         text += '%s: %s' % (' near %s' % near if near else '', m.task(u))
@@ -342,4 +344,6 @@ def lines(view, ids=True, city=None, job=None, id=None):
         if u.get('since') is not None:
             text += ', for %d s' % (view.t - u['since'])
         out.append(text + (', hurt' if u.get('hurt') else ''))
+    if len(units) > len(out):
+        out.append('... %d more units (max raises the limit)' % (len(units) - len(out)))
     return out or ['no units']

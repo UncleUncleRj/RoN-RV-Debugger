@@ -117,6 +117,43 @@ class ReadTest(unittest.TestCase):
                 uo.read(g, 0, [2])
             g.bytes[lost] = kept
 
+    def torn(self, address, value, reads=None):
+        """A unit with two orders whose word at `address(p)` reads `value` for its first `reads` reads (None:
+        always)."""
+        g = Memory()
+        p = g.unit(3, (uo.GATHER, 0, {8: 2001, 0xC: 0}), (uo.BUILD_AT, 0, {8: 2040, 0xC: 0}))
+        at, real, seen = address(p), g.read, []
+
+        def read(addr, n):
+            data = real(addr, n)
+            if addr <= at < addr + n:
+                seen.append(1)
+                if reads is None or len(seen) <= reads:
+                    data = data[:at - addr] + struct.pack('<I', value(p)) + data[at - addr + 4:]
+            return data
+        g.read = read
+        return g
+
+    def test_a_torn_list_is_read_again_and_then_an_error(self):
+        second = lambda p: p + 0x1020                       # noqa: E731  (the second node, the head)
+        tears = {'null data': (lambda p: p + 0x1000 + 8, lambda p: 0),
+                 'no return to the head': (lambda p: second(p) - 0x20 + 4, lambda p: p + 0x1000),
+                 'a count of more': (lambda p: p + 0xD8, lambda p: 3),
+                 'a count of less': (lambda p: p + 0xD8, lambda p: 1),
+                 'a null head with orders counted': (lambda p: p + 0xDC, lambda p: 0)}
+        for name, (address, value) in tears.items():
+            healed = uo.read(self.torn(address, value, reads=1), 0, [3])[3]
+            self.assertEqual([o['index'] for o in healed['chain']], [uo.GATHER, uo.BUILD_AT], name)
+            with self.assertRaises(MemoryError, msg=name):
+                uo.read(self.torn(address, value), 0, [3])
+
+    def test_a_list_longer_than_the_limit_gives_its_first_orders(self):
+        g = Memory()
+        g.unit(1, *[(uo.MOVE_TO, 4, {4: 192 * n, 8: 192}) for n in range(uo.ORDERS_MOST + 5)])
+        got = uo.read(g, 0, [1])[1]
+        self.assertEqual((got['count'], len(got['chain']), got['chain'][0]['point']),
+                         (uo.ORDERS_MOST + 5, uo.ORDERS_MOST, (0, 192)))
+
     def test_every_order_class_has_its_own_index(self):
         self.assertEqual(sorted(k[0] for k in uo.ORDERS.values()),
                          sorted(set(range(1, 28))))
