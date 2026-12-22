@@ -248,8 +248,9 @@ quarter of the speed. The agent is woken once more when the rival's pace becomes
   "Who does what" below says; `ids` names them instead. It is done when the building is finished. `order.order` takes the same form with
   `ids`. It sends what a click on an unfinished building sends; the order `repair` does nothing for one today, and does
   the same as this from now on.
-- `drop` with `undo: true` on a `build` not finished yet cancels the site too, and the game pays back the part not built.
-  `order.order({verb: "disband", ids})` still cancels any site by its id.
+- `drop` with `undo: true` on the `build` that placed a site not finished yet cancels the site too, and the game pays back
+  the part not built. On a `build` with `target` it only halts the Citizens that order sent; the site stays *(my call)*.
+  `order.order({verb: "disband", ids})` cancels any site by its id.
 - The report says what came back, and the Citizens that are free again stand under `idle` (the rule `work` takes them).
 
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
