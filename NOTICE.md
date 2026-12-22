@@ -2,7 +2,7 @@
 
 RoN-RV-Debugger itself is licensed under the Mozilla Public License 2.0 (`LICENSE`); rondbg, from which the engine is copied, is the same project's own code.
 
-`RoN-RV-Debugger.exe` carries the third-party parts listed below. Some sit inside the exe itself. The
+`RoN-Debugger.exe` carries the third-party parts listed below. Some sit inside the exe itself. The
 others are in its payload, which the exe unpacks into `%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\`;
 the folders named below are the payload's. Each part's full licence text is in `notices\`, one file each,
 and that folder ships in the payload too.
@@ -55,7 +55,7 @@ and that folder ships in the payload too.
 
 - **Licence:** the SDK's own licence, a BSD-style licence from Microsoft Corporation.
 - **Where:** inside the exe: `Microsoft.Web.WebView2.Core.dll` and the native `WebView2Loader.dll`, which
-  .NET unpacks to `%TEMP%\.net\RoN-RV-Debugger\` when the exe starts.
+  .NET unpacks to `%TEMP%\.net\RoN-Debugger\` when the exe starts.
 - **Text:** `notices\webview2-LICENSE.txt`, the NuGet package's `LICENSE.txt`. The package's `NOTICE.txt`
   covers Antlr3.Runtime and StringTemplate4, which sit only in its `tools\wv2winrt` code generator and are
   not shipped.

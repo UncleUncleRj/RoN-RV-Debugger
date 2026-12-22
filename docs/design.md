@@ -8,7 +8,7 @@ SC4-DevTools host, and the Agent SDK (the road not taken).
 
 RoN-RV-Debugger is rondbg as a program you can hand to someone. A person who owns Rise of Nations:
 Extended Edition, stock or with RON Revived installed through the RoN Plugin Loader, runs one file,
-`RoN-RV-Debugger.exe`. After a one-time setup they get, in one window:
+`RoN-Debugger.exe`. After a one-time setup they get, in one window:
 
 - the game running headless: hidden, never on their screen, never touching their mouse or keyboard,
   with its picture and sound live in the window;
@@ -154,7 +154,7 @@ it is proven, makes one self-contained exe, and is the owner's own pattern. The 
 ## 5. Architecture
 
 ```
-RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
+RoN-Debugger.exe      C#, .NET 10, WinExe, self-contained single file
  |- window: Win32 + WebView2 -> http://127.0.0.1:<host port>/       (the UI)
  |- host server (Kestrel, loopback): UI files, /host/* API, /host/term WebSocket,
  |     and a streaming reverse proxy for /api/*, /stream.mjpg, /audio.pcm, /events -> engine
@@ -752,7 +752,7 @@ build.ps1            one command: capture DLL, payload, publish
   3. Runs `dotnet publish` (single file, self-contained, compressed) with the payload as an embedded
      resource.
 
-  The result is `dist\RoN-RV-Debugger-<version>.exe`, expected at about 120 MB: about 51 MB of .NET
+  The result is `dist\<version>\RoN-Debugger.exe`, expected at about 120 MB: about 51 MB of .NET
   and about 70 MB of payload.
 - **Unpacking.** At start, the exe unpacks the payload once per build into
   `%LOCALAPPDATA%\RoN-RV-Debugger\runtime\<build>\`, and removes older builds except the previous one.

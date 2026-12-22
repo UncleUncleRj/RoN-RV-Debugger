@@ -1,4 +1,4 @@
-r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its first start.
+r"""Assemble the payload that RoN-Debugger.exe carries and unpacks at its first start.
 
     python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR] [--version V]
                                   [--python-zip FILE] [--frida-wheel FILE]

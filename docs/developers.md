@@ -20,8 +20,8 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 The version is set in one place, `<Version>` in `src/RoNRVDebugger/RoNRVDebugger.csproj`. The payload
 build writes it to `engine\version.txt`, and the host passes it to the engine as `RVDBG_VERSION`.
 Every build handed out gets a new version: raise at least the patch number
-(`0.7.0` to `0.7.1`) before building, even for a small change, so the exe's name and the host log show
-which build runs.
+(`0.7.0` to `0.7.1`) before building, even for a small change, so the exe's folder in `dist\` and the host log
+show which build runs.
 
 ## Tools you need
 
@@ -64,7 +64,7 @@ The steps, in order; the script stops at the first failure:
    (output in `build\logs\publish.log`): a self-contained single-file exe that carries the zip and its
    build id as the embedded resources `payload.zip` and `payload.build`. The script stops if the
    publish leaves any file besides the exe.
-5. The exe is copied to `dist\RoN-RV-Debugger-<version>.exe`.
+5. The exe is copied to `dist\<version>\RoN-Debugger.exe`.
 6. The exe's size, the payload's size and the build id are printed.
 
 `-Python` names the Python that runs the scripts and the engine tests (default `python` from PATH).
@@ -75,7 +75,7 @@ only with `--dev`.
 After a build, check the exe itself (it opens its window for a moment and starts no game):
 
 ```
-dist\RoN-RV-Debugger-<version>.exe --verify-host --home <an empty scratch folder>
+dist\<version>\RoN-Debugger.exe --verify-host --home <an empty scratch folder>
 ```
 
 It unpacks the payload into that home, opens the window, and exits 0 once the page has reached the
@@ -93,7 +93,7 @@ Outputs (all git-ignored):
 | `build\logs\` | the test suites' and the publish's output |
 | `build\ui-check\` | the UI check's screenshots |
 | `build\viewer-check\` | the standalone viewer check's snapshots and screenshots |
-| `dist\RoN-RV-Debugger-<version>.exe` | the program |
+| `dist\<version>\RoN-Debugger.exe` | the program |
 | `.cache\` | the downloaded Python zip and frida wheel |
 
 ### Unpacking

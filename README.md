@@ -24,7 +24,7 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
 
 ## Getting started
 
-1. **Open `RoN-RV-Debugger.exe`.** The program isn't signed, so Windows may warn you: choose **More info**,
+1. **Open `RoN-Debugger.exe`.** The program isn't signed, so Windows may warn you: choose **More info**,
    then **Run anyway**. The first start takes a few seconds to unpack.
 2. **Follow the setup.** It takes five short steps:
    - **The game:** it finds your game folder and checks it. Can't find it? Choose **Browse**.
@@ -197,7 +197,7 @@ Every game is a **debug session**, whoever plays. The program saves it in
 | Where | What |
 |---|---|
 | `%LOCALAPPDATA%\RoN-RV-Debugger\` | The program's settings, its parts (about 200 MB), logs and the record of each game |
-| `%TEMP%\.net\RoN-RV-Debugger\` | A few small libraries (under 1 MB) |
+| `%TEMP%\.net\RoN-Debugger\` | A few small libraries (under 1 MB) |
 | `Documents\RoN-RV-Debugger\` | The agent's workspace and the `reports` folder (or the folder you picked) |
 | `Pictures\RoN-RV-Debugger\` | Your screenshots |
 
@@ -206,7 +206,7 @@ It never writes into the game folder, and never changes your own Claude Code set
 ## Uninstall
 
 1. Close the program, so your game settings are put back.
-2. Delete `RoN-RV-Debugger.exe` and the four folders above (keep any reports you still need).
+2. Delete `RoN-Debugger.exe` and the four folders above (keep any reports you still need).
 
 Claude Code stays installed; remove it separately if you only installed it for this program.
 
