@@ -54,6 +54,65 @@ class NationListTest(unittest.TestCase):
             self.assertEqual(ctw.nation_names(), list(ctw.TRIBES))        # CtW keeps the game's 24
 
 
+def rules(files):
+    tribes = ''.join('    <TRIBE>\r\n      <FILE>%s  </FILE>\r\n      <KEY>k</KEY>\r\n    </TRIBE>\r\n' % f for f in files)
+    return '<RULES>\r\n  <TRIBES>\r\n    <!--<TRIBE><FILE>OLD.XML</FILE></TRIBE>-->\r\n%s  </TRIBES>\r\n</RULES>\r\n' % tribes
+
+
+class FromFilesTest(unittest.TestCase):
+    """The nation list read from a game folder's rules.xml and tribe files, as the plugin loader serves them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.game = Path(self.tmp.name) / 'game'
+        self.put('Data/rules.xml', rules(['AZTECS.XML', 'MAYA.XML']))
+        self.put('tribes/aztecs.xml', '<TRIBE name="Aztecs">\r\n</TRIBE>\r\n')
+        self.put('tribes/maya.xml', '<TRIBE name="Maya">\r\n</TRIBE>\r\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, rel, text):
+        p = self.game / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding='utf-8')
+
+    def add_mod(self, on=True):
+        self.put('plugins/Mod/Data/rules.xml', rules(['AZTECS.XML', 'MAYA.XML', 'ROMANIA.XML']))
+        self.put('plugins/Mod/tribes/romania.xml', '<!-- a nation -->\r\n<TRIBE name="Romania">\r\n</TRIBE>\r\n')
+        self.put('plugins/Mod.ini', '[Plugin]\r\nName=Mod\r\nFolder=Mod\r\n')
+        self.put('plugins/load-order.txt', '# Load order\r\n%sMod\r\n' % ('' if on else '-'))
+
+    def test_the_install_alone(self):
+        self.assertEqual(nationlist.from_files(self.game), ['Aztecs', 'Maya'])
+
+    def test_a_plugins_files_win_with_the_loader(self):
+        self.add_mod()
+        self.put(nationlist.LOADER, '')
+        self.assertEqual(nationlist.from_files(self.game), ['Aztecs', 'Maya', 'Romania'])
+        self.assertEqual(nationlist.from_files(self.game, []), ['Aztecs', 'Maya'])
+
+    def test_no_plugin_files_without_the_loader_or_when_off(self):
+        self.add_mod()
+        self.assertEqual(nationlist.from_files(self.game), ['Aztecs', 'Maya'])      # no shfolder.dll
+        self.put(nationlist.LOADER, '')
+        self.add_mod(on=False)
+        self.assertEqual(nationlist.from_files(self.game), ['Aztecs', 'Maya'])
+
+    def test_a_missing_tribe_file_gives_no_list(self):
+        (self.game / 'tribes/maya.xml').unlink()
+        self.assertIsNone(nationlist.from_files(self.game))
+        self.assertIsNone(nationlist.from_files(Path(self.tmp.name) / 'nowhere'))
+
+    def test_files_come_before_the_kept_list(self):
+        store = Path(self.tmp.name) / 'nations.json'
+        with mock.patch.object(nationlist, 'STORE', store):
+            nationlist.record(self.game, ini(MOD))
+            self.assertEqual(nationlist.nations(self.game), ['Aztecs', 'Maya'])
+            (self.game / 'Data/rules.xml').unlink()
+            self.assertIn('Romanians', nationlist.nations(self.game))
+
+
 class BackupOursTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
