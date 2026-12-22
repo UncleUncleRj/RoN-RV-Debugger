@@ -305,6 +305,13 @@ first, then the other gatherers, the nearest first. Citizens who build or repair
 their ids. Units held by the list or commanded directly in the last 30 s stay too. The rules and `build` without `ids`
 choose the same way.
 
+`job` takes what the roster shows, `city` is the city a unit's roster line stands under and `near` the city it stands
+nearest; both are your own city names. Without `type` or `job`, a fight order (`attack`, `patrol`, `guard`, an army
+order) and any order that is not Citizens' work takes military units; `build`, `gather` and `repair` take Citizens.
+Without `count` all that fit are taken; a build takes up to 2 idle Citizens, else 2 gatherers, and 1 for a site already
+there. Orders that take no units (`train`, `research` ...) and `disband` refuse `take`. A unit inside a building is
+taken only by `come-out`: a move given to it goes to the building (static, not run), so it has to come out first.
+
 The reply and the report say who was taken and what it leaves: `took #23 24 25 from wood in Washington (now 1 of 5)`. With
 fewer than asked for, it sends those and says so; with none the order waits.
 

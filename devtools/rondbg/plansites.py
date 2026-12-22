@@ -1,33 +1,10 @@
-"""plansites.py: the plan's work on building sites: which Citizens go to one, and cancelling one.
+"""plansites.py: the plan's work on building sites: the one a build order names, and cancelling one.
 
 Part of the plan book (plan.py). Pure: it reads a plan.View.
 """
-import math
-
 import planpick
 import planstates
-from ordertables import RES_NAMES
 from planwords import target_of, verb_of
-
-
-def builders(view, tile, taken):
-    """Citizens for a build nobody was named for: 1 to 2 idle ones, else those gathering what is most plentiful."""
-    free = [u for u in view.units if u['type'] == 'Citizen' and u['id'] not in taken]
-    pool = [u for u in free if u.get('idle')]
-    if not pool:
-        most = max(RES_NAMES, key=lambda r: view.treasury.get(r, 0))
-        pool = [u for u in free if u.get('gathers') == most] or free
-    pool = sorted(pool, key=lambda u: math.dist((u['x'], u['y']), tile))
-    return [u['id'] for u in pool[:2]]
-
-
-def joiners(view, site, spot, count, taken):
-    """Up to count Citizens more for a site: idle ones first, then the nearest to spot (None: not known), none that
-    builds there already. site: (player, id)."""
-    free = [u for u in view.units if u['type'] == 'Citizen' and u['id'] not in taken and not u.get('inside') and
-            u.get('builds') != site]
-    free.sort(key=lambda u: (not u.get('idle'), math.dist((u['x'], u['y']), spot) if spot else 0))
-    return [u['id'] for u in free[:count]]
 
 
 def _named_site(args, view):
@@ -66,21 +43,17 @@ def finished(args, view):
     return bool(site) and site.get('built') is not False
 
 
-def join(o, args, view, taken):
-    """plan.Book's preparing of a build with a target, Citizens to a site already there: (args, cost, why it cannot
-    go yet). o: the order; taken: unit ids it may not have."""
+def join(o, args, view):
+    """plan.Book's preparing of a build with a target, Citizens to a site already there: the site's tile, None while
+    it is not known. o: the order."""
     key, known, site = _named_site(args, view)
-    if known:                       # else the order tool checks it
-        if site is None or not _first_seen(o, site):
-            raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % key[1])
-        if site.get('built') is not False:
-            raise planpick.Failed('#%d is already finished; use repair' % key[1])
-    if not args.get('ids'):
-        spot = (site['x'], site['y']) if site else None
-        args['ids'] = joiners(view, key, spot, int(args.get('count') or 1), taken)
-        if not args['ids']:
-            return args, {}, 'no Citizen free'
-    return args, {}, ''
+    if not known:                       # else the order tool checks it
+        return None
+    if site is None or not _first_seen(o, site):
+        raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % key[1])
+    if site.get('built') is not False:
+        raise planpick.Failed('#%d is already finished; use repair' % key[1])
+    return site['x'], site['y']
 
 
 def cancel_site(number, tr, view, buildings, used):

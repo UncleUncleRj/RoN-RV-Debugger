@@ -4,7 +4,8 @@ Pure: no daemon, no game, no threads (the caller holds a lock). The caller reads
 tick(), sends each Send through the normal order path and gives the reply to answered(). Orders that passed the list
 by (a direct order) are told with direct(). Behaviour: docs/standing-orders.md, sections 5 and 6; when an order is
 done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py;
-Citizens for a site and cancelling one: plansites.py.
+which units, by description: planpickunits.py; which are still the same ones: planborn.py;
+building sites: plansites.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all (direct() may come in between).
@@ -16,7 +17,9 @@ leave alone carry 'taken' in its view.
 import math
 from dataclasses import dataclass, field, replace
 
+import planborn
 import planpick
+import planpickunits
 import plansites
 import planstates
 from ordertables import RES_NAMES
@@ -103,6 +106,9 @@ class Order:
     spot: tuple = None          # the tile it was sent to build at
     site_name: str = ''         # the type of the site it joins, as first seen
     site_at: tuple = None       # and that site's tile
+    born: dict = field(default_factory=dict)        # its units' id -> born, as first seen
+    took: str = ''              # who the engine picked for the last send
+    lacks: set = field(default_factory=set)         # resources it waits for
     sent: int = 0               # its place among the sends: of two orders the later one has the units
     named: set = field(default_factory=set)         # the ids it was last sent for, empty when not plain ids
     lost: set = field(default_factory=set)          # units taken from it while it was on its way
@@ -220,6 +226,7 @@ class Book:
         self._ask = None                # the last tick's
         self._used_sites = set()        # buildings that are some build's
         self._rule_spots = {}           # tile a rule sent a build to -> game time
+        self._treasury = {}             # the last tick's
 
     def _rule(self, name):
         """The rule's function, or None when there is no such rule."""
@@ -322,7 +329,7 @@ class Book:
         if o.state not in ('waiting', 'under way'):
             return
         if undo and o.track:
-            self._undo.append((o.number, o.track))
+            self._undo.append((o, o.track))
         o.undo_on_reply = undo and o.pending
         o.state, o.why, o.track = 'dropped', '', None
 
@@ -349,12 +356,24 @@ class Book:
                     self._replaced(o, number)
 
     def _taken(self, t):
-        """Units a rule may not take."""
+        """Units a rule or a take may not have."""
         taken = {i for i, at in self._direct.items() if t - at < DIRECT_S}
         for o in self.orders:
+            if o.pending:
+                taken |= o.named
             if o.state == 'under way' and o.track:
                 taken |= o.track.units
         return taken
+
+    def _lacking(self, treasury):
+        """Resources that an order which waits for money, or a rule's claim, still misses."""
+        short = {r for o in self.orders if o.state == 'waiting' for r in o.lacks}
+        claims = [c for kept in self._kept_claims.values() for c in kept]
+        return short | {r for _who, cost in claims for r, v in cost.items() if v > treasury.get(r, 0)}
+
+    def holds(self, t):
+        """(unit ids, resources) that a take from outside the list leaves alone at game time t."""
+        return self._taken(t), self._lacking(self._treasury)
 
     # -- the tick -------------------------------------------------------------------------------------------------
     @staticmethod
@@ -411,11 +430,13 @@ class Book:
     def tick(self, view, ask):
         """[Send] for this view. The list comes first, from the top; then the rules, as the agent sent them."""
         self._ask = ask
+        planborn.keep(self.orders, view)        # before anything is judged by the units
         self._judge(view, ask)
         self._rule_spots = {k: at for k, at in self._rule_spots.items() if view.t - at < planstates.STOP_S}
         ask = _TickAsk(ask, self._spots)
         self.claims = []
         self._picked, self._researching = {}, set()
+        self._treasury = view.treasury
         plansites.see(self.orders, view)
         if self.held:
             for o in self.orders:
@@ -434,10 +455,11 @@ class Book:
         """The sends that undo dropped orders: halt the units, take what was queued out for the refund."""
         sends = []
         buildings = {b['id']: b for b in view.buildings}
-        for number, tr in self._undo:
-            text = 'undo of order %d' % number
-            if tr.units:
-                sends.append(Send(number, Want({'verb': 'halt', 'ids': sorted(tr.units)}, {}, text), True))
+        for o, tr in self._undo:
+            number, text = o.number, 'undo of order %d' % o.number
+            units = planborn.still(o, tr.units, view)
+            if units:
+                sends.append(Send(number, Want({'verb': 'halt', 'ids': sorted(units)}, {}, text), True))
             if tr.kind == 'build' and not tr.joined:        # joined Citizens: the site is not this order's
                 cancel = plansites.cancel_site(number, tr, view, buildings, self._used_sites)
                 if cancel:
@@ -484,7 +506,7 @@ class Book:
                 self.claims.append(('%s (order %d)' % (o.text, o.number), o.claim))
                 _spend(have, o.claim)
             return
-        o.claim = None
+        o.claim, o.lacks = None, set()
         if args is None:            # another queue of yours is researching it: that is this order under way
             o.chosen = True
             return self._under(o, o.args, [], view)
@@ -495,6 +517,7 @@ class Book:
         if reason:
             o.why = _looking(o, reason)
             if money:
+                o.lacks = {r for r, v in cost.items() if v > max(have.get(r, 0), 0)}
                 o.claim = cost
                 self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
                 _spend(have, cost)
@@ -503,6 +526,7 @@ class Book:
         o.pending, o.why, o.lost, o.lost_by = True, _looking(o), set(), None
         self._sends += 1
         o.sent, o.named = self._sends, set(ids_of(args) or ())
+        planborn.sent(o, o.named, view)
         o.spot = (args['x'], args['y']) if verb_of(args) == 'build' and args.get('x') is not None else None
         taken.update(ids_of(args) or ())
         verb = '' if args.get('army') else verb_of(args)
@@ -521,17 +545,21 @@ class Book:
         """(args to send, their cost, why it cannot go yet apart from money). args None: nothing is to be sent, the
         order is under way as it is."""
         args, verb, cost = dict(o.args), verb_of(o.args), {}
+        take, o.took = args.pop('take', None), ''
         if not args.get('army') and verb in ('train', 'research') and not args.get('ids'):
             return planpick.find_building(o, args, view, ask, self._picked, self._researching)
         ids = ids_of(args)
         if ids:
             there = {x['id'] for x in view.units} | {x['id'] for x in view.buildings}
-            live = [i for i in ids if i in there]
+            live = [i for i in planborn.still(o, ids, view) if i in there]
             if not live:
                 raise planpick.Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
             args['ids'] = ids = live
         if verb == 'build' and args.get('target') is not None:
-            return plansites.join(o, args, view, taken)
+            spot = plansites.join(o, args, view)
+            if ids:
+                return args, {}, ''
+            return args, {}, self._choose(o, args, take, view, ask, taken, spot)
         queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
             o.index = ask.resolve(args.get('type'), verb)
@@ -554,16 +582,30 @@ class Book:
                     return args, cost, 'no free site'
                 args['x'], args['y'] = spot
             args.pop('city', None)
-            if not args.get('ids') and args.get('x') is not None:
-                args['ids'] = plansites.builders(view, (args['x'], args['y']), taken)
-                if not args['ids']:
-                    return args, cost, 'no Citizen free'
         elif verb == 'train' and view.pop >= view.pop_cap:
             return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
+        if take is not None or verb == 'build' and not ids and args.get('x') is not None:
+            return args, cost, self._choose(o, args, take, view, ask, taken)
         if verb in ('train', 'research') and ids:
             whys = {b: q['why'] if q and not q['ok'] else None for b, q in queues.items()}
             return args, cost, planpick.cannot_queue(args, ids, view, whys)
         return args, cost, ''
+
+    def _choose(self, o, args, take, view, ask, taken, spot=None):
+        """Name in args the units for an order that names none; why it cannot go yet, '' when it can."""
+        try:
+            if take and 'type' in take:
+                why = planpickunits.unknown_type(view, take['type'], lambda name: ask.resolve(name, 'train'))
+                if why:
+                    raise planpick.Failed(why)
+            ids, words = planpickunits.choose(view, args, take, taken, self._lacking(view.treasury), spot)
+        except ValueError as e:
+            raise planpick.Failed(str(e))
+        args['ids'] = ids
+        if ids:
+            o.took = words
+            return ''
+        return words if take is not None else 'no Citizen free'
 
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
@@ -650,11 +692,13 @@ class Book:
             track = planstates.begin(args, self._sent(data, args), view, o.index, o.into, o.site_name)
             if track:
                 track.units -= o.lost
-                self._undo.append((o.number, track))
+                self._undo.append((o, track))
         if o.state != 'waiting':
             return                          # dropped while it was on its way
         if kind == 'ok':
             self._under(o, args, self._sent(data, args), view)
+        elif kind == 'final' and o.took and building_gone(text):
+            self._again(o, kind, text, args)        # one of those picked is gone: others are picked
         elif kind == 'final' and o.chosen and verb_of(args) in ('train', 'research') and building_gone(text):
             clock = o.clock
             self._look_again(o, '%s was lost' % o.at)
@@ -673,11 +717,12 @@ class Book:
 
     def _under(self, o, args, sent, view):
         self._take(set(sent), o.number, o.sent)
-        o.state, o.why = 'under way', ''
-        if o.note:
-            o.why = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue')
+        note = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue') if o.note else ''
+        o.state, o.why = 'under way', '; '.join(filter(None, (note, o.took)))
         o.track = planstates.begin(args, sent, view, o.index, o.into, o.site_name)
         if o.track is None:
+            if o.took:
+                self._notes.append('order %d %s' % (o.number, o.took))
             return self._end(o, 'done')
         if o.track.units:
             o.track.units -= o.lost
@@ -707,6 +752,7 @@ class Book:
         ask: for the technologies' state; the last tick's when not given."""
         changed, ask = [], ask or self._ask
         there = {x['id'] for x in view.units} | {x['id'] for x in view.buildings}
+        planborn.keep(self.orders, view)
         for o in self.orders:
             o.clock, o.pending = None, False
             state, why = None, ''
@@ -715,7 +761,7 @@ class Book:
                 state, why = self._judge_one(o, view, ask, fresh=True)
             elif o.state == 'waiting':
                 ids = ids_of(o.args)
-                if ids and not there.intersection(ids):
+                if ids and not there.intersection(planborn.still(o, ids, view)):
                     state, why = 'failed', '%s is gone' % ' '.join('#%d' % i for i in ids)
                     self._end(o, state, why)
             if state:

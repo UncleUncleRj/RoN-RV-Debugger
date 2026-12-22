@@ -261,6 +261,11 @@ def _describe_group(m, g):
         g['text'] = text + (' ' if u['job'] == 'inside' else ', ') + m.task(u)
 
 
+def city_map(view):
+    """The view's buildings, cities and enemies by id, for who belongs to which city and what a city holds."""
+    return _Map(view)
+
+
 # -- the lines ------------------------------------------------------------------------------------------------------------
 def _ids(ids, most):
     shown = ids if most is None else ids[:most]
@@ -304,8 +309,19 @@ def parts(view, ids=True, most=None):
     return out
 
 
-def _matches(u, word):
-    kind = GATHER_KINDS.get(u.get('kind'))
+def job_word(job):
+    """A job as the roster shows it, a resource or a gathering building's word, lower case. ValueError for none."""
+    word = str(job).strip().lower()
+    known = list(JOBS) + [r for _, r in GATHER_KINDS.values()] + [w.lower() for w, _ in GATHER_KINDS.values()]
+    if word not in known:
+        raise ValueError('no job %r: %s' % (job, ', '.join(dict.fromkeys(known))))
+    return word
+
+
+def does(u, word, own):
+    """Whether the unit is at that job_word. own: {id: building} of your buildings."""
+    building = own.get(u['at'])
+    kind = GATHER_KINDS.get(building['type_index']) if building else None
     return word in (u['job'], u['gathers'] or '') or bool(kind) and word == kind[0].lower()
 
 
@@ -322,12 +338,8 @@ def lines(view, ids=True, city=None, job=None, id=None, most=None):
         if not units:
             raise ValueError('#%d is not a unit of yours' % int(id))
     if job is not None:
-        word = str(job).strip().lower()
-        known = list(JOBS) + [r for _, r in GATHER_KINDS.values()] + [w.lower() for w, _ in GATHER_KINDS.values()]
-        if word not in known:
-            raise ValueError('no job %r: %s' % (job, ', '.join(dict.fromkeys(known))))
-        units = [u for u in units if
-                 _matches(dict(u, kind=m.own[u['at']]['type_index'] if u['at'] in m.own else None), word)]
+        word = job_word(job)
+        units = [u for u in units if does(u, word, m.own)]
     if city is not None:
         want = str(city).strip().lower()
         index = next((c['index'] for c in view.cities if c['name'].lower() == want), None)

@@ -151,9 +151,9 @@ class UnitOps:
                 kept = self._watch = (key, unitwatch.Watch())
         kept[1].stamp(units, frame / 15.0, frame, lambda t: self._type_from(g, t), died)
 
-    def op_roster(self, city=None, job=None, id=None, max=40):
-        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit, at most
-        `max` of them."""
+    def _roster_view(self):
+        """Your units as they are now and what each does, with your buildings and cities: what roster and a take read
+        (the fields of plan.View they use)."""
         import planview
         with planview.one_error():
             game, _status = planview.playing(self)
@@ -168,8 +168,13 @@ class UnitOps:
                 if self.game is not game or not g.rpc.status().get('playing') or self._match_key(g) != key:
                     raise planview.ViewError('the match ended during the read')
                 self._stamp_units(g, key, units, frame)
-        view = types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
+        return types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
                                      cities=planview.own_cities(cities, me), enemies=[])
+
+    def op_roster(self, city=None, job=None, id=None, max=40):
+        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit, at most
+        `max` of them."""
+        view = self._roster_view()
         lines = roster.lines(view, city=city, job=job, id=id, most=int(max) if int(max) > 0 else 0)
         return {'lines': lines or ['you have no units']}
 

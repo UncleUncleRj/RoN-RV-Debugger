@@ -10,23 +10,28 @@ import struct
 import time
 
 import buttons
+import planpickunits
 from cameraops import FOLLOW_S
 from leaderdata import (LEADERS_VA, LEADER_BYTES, LEAD_POP, LEAD_POP_CAP, POP_LIMITS_DATA, POP_LIMIT_BYTES,
                         POP_LIMIT_INDEX, POP_LIMIT_VALUE, cap_line)
+from takeops import TakeOps
 
 
-class OrderOps:
-    def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False):
+class OrderOps(TakeOps):
+    def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False, take=None):
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
         order: Play-by-Wire, solo and online, the run not altered; solo the camera then follows them). ids: these unit ids
         (default every military unit of yours; who = your own seat is the same). who (another seat's units) and
         explore have no player command: they
         go through the game's script functions (unit_*_order), only on Play-by-Wire (on In sight your own units
-        only) and in single player, and mark the run altered."""
+        only) and in single player, and mark the run altered. take: instead of ids, which of your units, by
+        description (planpickunits)."""
         import units
         o = str(order).lower()
         if o not in units.ORDERS:
             raise ValueError('order is one of %s' % ', '.join(units.ORDERS))
+        if take is not None:
+            take = planpickunits.read_take(o, True, take, ids, type, idle)
         if who is not None:
             try:
                 seat = int(who)
@@ -38,6 +43,13 @@ class OrderOps:
                 mine = None         # your player unknown: the script path decides (and refuses on In sight)
             if seat == mine:
                 who = None          # your own seat: the player commands (the run not altered), as without who
+        if take is not None:
+            if who is not None:
+                raise ValueError('take picks among your own units, not those of who=%s' % who)
+            g = self._game()
+            ids, words = self._take_units(g, self._me(g), {'army': True, 'order': o, 'x': x, 'y': y}, take)
+            out = self.op_army(o, x, y, ids=ids)
+            return dict(out, took=ids, lines=[words] + out['lines'])
         if who is None and o != 'explore':
             verb = {'move': 'move', 'attack-to': 'attack', 'patrol': 'patrol'}[o]
             if not ids or type or idle:
@@ -154,15 +166,18 @@ class OrderOps:
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
                  queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None,
-                 unfinished=False):
+                 unfinished=False, take=None):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode (solo, a move, attack or patrol of
         military units then starts the camera follow: _follow_order). ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
-        type: a unit, building or tech name. Refused in one line, before anything is sent, when a player could not
+        type: a unit, building or tech name. take: instead of ids, which units, by description (planpickunits); the
+        reply's took names them. Refused in one line, before anything is sent, when a player could not
         give it. unfinished: a disband that cancels only a construction site. Online it waits for the turn the command
         lands in. The run is not marked altered."""
         import orders
+        if take is not None:
+            take = planpickunits.read_take(str(verb or '').strip().lower(), False, take, ids)
         g = self._game()
         st = g.rpc.status()
         if not st.get('playing'):
@@ -184,6 +199,13 @@ class OrderOps:
                 raise ValueError('build %s: %s' % (type, '; '.join(spot['lines'])))
             args['x'], args['y'] = spot['sites'][0]['tile']
             pre.append('site (%d, %d) from sites (%s)' % (args['x'], args['y'], spot['lines'][0]))
+        took = None
+        if take is not None:
+            asked = {'verb': str(verb).strip().lower(), 'x': args['x'], 'y': args['y'], 'target': target,
+                     'count': count if count != 1 else None}
+            took, words = self._take_units(g, me, asked, take)
+            ids = args['ids'] = took
+            pre.insert(0, words)
         if str(verb or '').strip().lower() == 'use':
             jobs, pre = self._plan_use(g, me, args, world, button, on, off)
             if not jobs:
@@ -293,6 +315,8 @@ class OrderOps:
                   'grew': [r.get('grew') for _j, r in results]}
         if wait:
             result['order_wait'] = wait
+        if took is not None:
+            result['took'] = took
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
 

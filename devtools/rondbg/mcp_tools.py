@@ -48,6 +48,8 @@ SAVE = _b('Allow a Save in the game\'s save window, only when the person asked f
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
+_TAKE = {'type': 'object', 'description': 'Instead of ids, the engine picks your units: {count, job (as roster shows '
+         'it), city, type, near (a city name)}, all optional. The reply\'s took names them.'}
 # What the two switches (Play: Wire | Hybrid | LMH; Matrix Vision: off | on) do to a tool during a match; outside a match
 # neither limits anything (rules.MODE_TABLE).
 WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'
@@ -317,7 +319,8 @@ TOOLS = [
                              'on': _b('endless (use), auto-explore, transport, repeat: turn it on.', default=False),
                              'off': _b('endless (use), auto-explore, transport, repeat: turn it off.',
                                        default=False),
-                             'name': _s("rename: the city's new name (at most 20 characters).")},
+                             'name': _s("rename: the city's new name (at most 20 characters)."),
+                             'take': _TAKE},
                             required=['verb'])},
     {'name': 'diplomacy', 'op': 'diplomacy', 'timeout': 60,
      'description': ("Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
@@ -358,7 +361,8 @@ TOOLS = [
                              'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
                                         'military).'),
                              'idle': _b('Only units with no order.', default=False),
-                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player).")},
+                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player)."),
+                             'take': _TAKE},
                             required=['order', 'x', 'y'])},
     {'name': 'campaign', 'op': 'campaign',
      'timeout': lambda a: CAMPAIGN_WAIT_MAX_S + 30 if a.get('verb') == 'wait' else DEFAULT_TIMEOUT,

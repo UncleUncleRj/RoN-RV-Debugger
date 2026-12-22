@@ -1590,5 +1590,97 @@ class UnreadTest(Base):
         self.assertEqual((order.state, order.why), ('failed', 'no one unit type is called Sie'))
 
 
+class TakeTest(Base):
+    """Orders by description in the list, and units whose number went to another."""
+    def test_the_choice_is_made_when_the_order_starts(self):
+        a, b = self.add({'verb': 'halt', 'ids': [9]}, move(None, after='last', take={'count': 1}))
+        self.assertEqual(a.number, 1)
+        v = view(units=[unit(9), unit(5, type='Hoplites')])
+        self.start(v)
+        send, = self.tick(view(t=1, units=[unit(9), unit(6, 40, 50, 'Hoplites')]))
+        self.assertEqual(send.want.args, {'verb': 'move', 'x': 50, 'y': 50, 'ids': [6]})
+        self.book.answered(send, ok([6]), v)
+        self.assertEqual((b.state, b.why), ('under way', 'took #6 (idle)'))
+
+    def test_two_orders_never_take_the_same_unit(self):
+        self.add({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'take': {'count': 1}},
+                 {'verb': 'build', 'type': 'Farm', 'x': 30, 'y': 20, 'take': {'count': 1}})
+        v = view(units=[unit(1, 20, 20), unit(2, 50, 20)])
+        self.assertEqual([s.want.args['ids'] for s in self.tick(v)], [[1], [2]])
+
+    def test_a_unit_on_its_way_is_held(self):
+        a, = self.add(move([1]))
+        v = view(units=[unit(1, type='Hoplites')])
+        self.tick(v)                                        # not answered yet
+        b, = self.add(move(None, take={}))
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual(b.why, 'no unit fits')
+        self.assertEqual(self.book.holds(0)[0], {1})
+
+    def test_none_waits_then_takes(self):
+        o, = self.add(move(None, take={'type': 'Hoplites'}))
+        self.ask.types['Hoplite'] = 0x40
+        self.assertEqual(self.tick(view(units=[unit(1)])), [])
+        self.assertEqual((o.state, o.why), ('waiting', 'no unit fits (type Hoplites)'))
+        self.assertEqual(len(self.tick(view(t=1, units=[unit(5, type='Hoplites')]))), 1)
+
+    def test_unknown_names_fail_with_those_there_are(self):
+        a, b = self.add(move(None, take={'type': 'Dragons'}), move(None, take={'city': 'Paris'}))
+        self.tick(view(units=[unit(5, type='Hoplites')]))
+        self.assertEqual((a.state, a.why), ('failed', "no unit type 'Dragons': you have Hoplites"))
+        self.assertIn('Washington', b.why)
+
+    def test_after_a_refusal_it_chooses_again(self):
+        o, = self.add(move(None, take={'count': 1}))
+        v = view(units=[unit(5, type='Hoplites')])
+        send, = self.tick(v)
+        self.book.answered(send, no('refused: ' + orderwords.REFUSED['no_valid']), v)
+        self.assertEqual(o.state, 'waiting')
+        send, = self.tick(view(t=1, units=[unit(6, type='Hoplites')]))
+        self.assertEqual(send.want.args['ids'], [6])
+
+    def test_an_order_done_at_once_tells_who_in_a_note(self):
+        self.add({'verb': 'halt', 'take': {}})
+        self.start(view(units=[unit(5, type='Hoplites')]))
+        self.assertEqual(self.book.take_notes(), ['order 1 took #5 (idle)'])
+
+    def test_resources_an_order_is_short_of_are_left(self):
+        self.ask.prices['Temple'] = {'timber': 900}
+        self.ask.prices['Farm'] = {'food': 50}
+        a, b = self.add({'verb': 'build', 'type': 'Temple', 'x': 1, 'y': 1, 'ids': [9]},
+                        {'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'take': {'count': 1}})
+        units = [unit(9, idle=False, job='build'), unit(1, idle=False, job='gather', gathers='timber'),
+                 unit(2, idle=False, job='gather', gathers='food')]
+        sends = self.tick(view(units=units, treasury={'food': 100, 'timber': 800}))
+        self.assertEqual([s.want.args['ids'] for s in sends], [[2]])
+        self.assertEqual(self.book.holds(0)[1], {'timber'})
+
+    def test_reused_id_does_not_inherit_an_order(self):
+        a, b = self.add(move([1]), move([2], after=1))
+        self.tick(view(units=[unit(1, born=10), unit(2, born=20)]))
+        self.book.answered(Send(1, Want(a.args, {}, a.text)), ok([1]), view(units=[unit(1, born=10)]))
+        v = view(t=1, units=[unit(1, born=11), unit(2, born=21)])
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual((a.state, a.why), ('failed', 'the units died'))
+        o, = self.add(move([2]))
+        self.book.orders[-1].born = {2: 20}
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual((o.state, o.why), ('failed', '#2 is gone'))
+
+    def test_reused_id_is_not_halted_by_an_undo(self):
+        self.add(move([1, 2]))
+        self.start(view(units=[unit(1, born=10), unit(2, born=20)]))
+        self.book.change(drop=[1], undo=True)
+        sends = self.tick(view(t=1, units=[unit(1, born=11), unit(2, born=20)]))
+        self.assertEqual([s.want.args for s in sends], [{'verb': 'halt', 'ids': [2]}])
+
+    def test_take_is_read_with_the_entry(self):
+        lines = self.book.change(orders=[move([1], take={}), {'verb': 'train', 'type': 'Citizen', 'take': {}},
+                                         move(None, take={'job': 'fly'})])
+        self.assertEqual(len(lines), 3)
+        o, = self.add({'verb': 'build', 'target': 2031, 'take': {'count': 3}})
+        self.assertEqual(o.text, '3 Citizens to #2031')
+
+
 if __name__ == '__main__':
     unittest.main()

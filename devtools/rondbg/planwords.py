@@ -4,6 +4,7 @@ Part of the plan book (plan.py).
 """
 import math
 
+import planpickunits
 from ordertables import VERBS_ALL
 from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
 
@@ -25,8 +26,8 @@ _WORDS = (                      # the first kind whose words are in the text
 )
 
 ORDER_KEYS = {'verb', 'ids', 'x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'queue', 'siege', 'button', 'on',
-              'off', 'city', 'angle', 'name'}
-ARMY_KEYS = {'army', 'order', 'x', 'y', 'ids', 'type', 'idle'}
+              'off', 'city', 'angle', 'name', 'take'}
+ARMY_KEYS = {'army', 'order', 'x', 'y', 'ids', 'type', 'idle', 'take'}
 ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
 _NUMBERS = (('count', True, 1), ('x', True, None), ('y', True, None), ('slot', True, 0), ('angle', False, None))
 
@@ -77,7 +78,7 @@ def describe(args):
     verb, kind = verb_of(args), args.get('type')
     tile = '(%s, %s)' % (args.get('x'), args.get('y'))
     if verb == 'build' and args.get('target') is not None:
-        count = len(ids_of(args) or ()) or int(args.get('count') or 1)
+        count = len(ids_of(args) or ()) or (args.get('take') or {}).get('count') or int(args.get('count') or 1)
         return '%s to #%s' % ('%d Citizens' % count if count > 1 else 'a Citizen', str(args['target']).split(':')[-1])
     if verb == 'build':
         return '%s %s' % (kind, 'in %s' % args['city'] if args.get('city') is not None else 'at ' + tile)
@@ -125,6 +126,12 @@ def read_entry(entry):
             return bad('build: name a target, or a type with a place, not both')
         if target_of(args, 0)[1] is None:
             return bad('build: the target is a building id, not %r' % (args['target'],))
+    if args.get('take') is not None:
+        try:
+            args['take'] = planpickunits.read_take(verb, army, args['take'], args.get('ids'), args.get('type') if army
+                                                   else None, args.get('idle'))
+        except ValueError as e:
+            return bad(str(e))
     for key, whole, least in _NUMBERS:
         if args.get(key) is None:
             continue
