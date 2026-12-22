@@ -145,7 +145,7 @@ public class AgentEndpointsTests
             "--mcp-config", Path.Combine(claudeDir, "mcp.json"),
             "--settings", Path.Combine(claudeDir, "session-settings.json"),
             "--name", "RoN-RV-Debugger",
-            "--model", "opus",
+            "--model", "haiku",
             "--effort", "medium",
             prompt
         ], Argv.Split("claude " + argsLine).Skip(1));

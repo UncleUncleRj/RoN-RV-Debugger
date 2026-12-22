@@ -29,7 +29,7 @@ public class ClaudeLaunchTests
             "--mcp-config", Path.Combine(home, "claude", "mcp.json"),
             "--settings", Path.Combine(home, "claude", "session-settings.json"),
             "--name", "RoN-RV-Debugger",
-            "--model", "opus",
+            "--model", "haiku",
             "--effort", "medium",
             "Read CLAUDE.md and begin."
         ], spec.Args);
