@@ -20,6 +20,7 @@ from pathlib import Path
 import frida
 
 import gamefind
+import nationlist
 import rpclink
 import winproc
 from addrs import COMMAND_PROCESS, CONSOLE_REF
@@ -572,6 +573,17 @@ class Game(GameMessages, GameCalls):
                 pass
         self._bounded(unload, DETACH_WAIT_S)       # a game that stopped answering may never let go
 
+    def _keep_nations(self):
+        """Keep the nation list the game wrote into autostart.ini this run (nationlist), before the restore puts
+        the file back: only when the game rewrote the file, so a run that never got that far keeps nothing."""
+        try:
+            ap = USER_DIR / 'autostart.ini'
+            data = ap.read_bytes() if ap.exists() else None
+            if data and data != self.backup.ours('autostart.ini'):
+                nationlist.record(GAME, data)
+        except Exception:                       # the list is a convenience: never fail the stop over it
+            pass
+
     def finalize(self, why):
         """Once per game: kill a started game still running, restore the settings, note what changed in USER_DIR
         (the game's settings folder) and copy the game's new logs (up to 20 MiB) into game-logs\\, write run.json,
@@ -585,6 +597,7 @@ class Game(GameMessages, GameCalls):
                 winproc.kill(self.pid)
                 winproc.wait_exit(self.pid, 10)
             if self.backup:
+                self._keep_nations()
                 # raises (and leaves _finalized False, so stop can retry) if the game still runs
                 out['restored'] = self.backup.restore(is_running=winproc.game_running)
             self._finalized = True

@@ -408,6 +408,10 @@ or `@0x12345678[:Type]` (a live address). A `.` through a pointer dereferences i
 - The backup marker (`<state>\restore.json`) names its run and the game's pid; a run restores only
   its own marker, and nothing restores while that game still runs. Lifecycle commands run one at a time,
   and only one daemon runs at a time.
+- Before the restore puts `autostart.ini` back, a run keeps the nation list the game wrote into it
+  (`[OPTIONS] PLAYER#_TRIBE`, every nation it loaded, a mod's included) in `<state>\nations.json`, one list
+  per game folder (`nationlist.py`). New battle, the start checks and Conquer the World's names read that list
+  first, so a mod's nations stay offered after the file is restored.
 - Multiplayer (`game+0x820 & 4`): `console`, `eval`, `set` and `call` refuse; input too, except in online mode.
 - Console commands outside a read/control list need `--allow-sim`; `eval` of anything but read-only script
   functions (`get_`, `is_`, `num_`, `population`, `score`...) needs it too; `set`/`call` need `--allow-write`.

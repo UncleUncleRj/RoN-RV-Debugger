@@ -44,7 +44,16 @@ N_OWNER, N_LEVEL, N_NAME = 0x0, 0x4, 0x68
 def nation_names():
     """The nations by tribe index, as the game names them: the PLAYER#_TRIBE list it writes into
     autostart.ini on every start (so a mod's nations and another language come with it), without its
-    Random entry; the stock list when the file has none."""
+    Random entry: the list the game folder's last run wrote (nationlist), else the file's; the stock list when
+    neither has one."""
+    try:
+        import nationlist
+        from common import GAME
+        kept = nationlist.lookup(GAME)
+    except Exception:
+        kept = None
+    if kept:
+        return kept[:MAX_TRIBES]
     try:
         from common import USER_DIR
         from settings import get_ini
