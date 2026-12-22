@@ -2,6 +2,7 @@
 chooses them (planpickunits)."""
 import planpickunits
 from ordertables import RES_NAMES
+from ordertargets import target_of
 
 
 class TakeOps:
@@ -36,8 +37,8 @@ class TakeOps:
 
     def _their_tile(self, g, me, target):
         """The tile of another player's PLAYER:ID target, None when it is not one."""
-        parts = str(target).split(':')
-        if len(parts) != 2 or not all(p.strip().isdigit() for p in parts) or int(parts[0]) == me:
+        who, oid = target_of({'target': target}, me)
+        if who in (None, me):
             return None
-        found = self._order_world(g, me, self.sight != 'engine').object(int(parts[0]), int(parts[1]))
+        found = self._order_world(g, me, self.sight != 'engine').object(who, oid)
         return (found['x'], found['y']) if found else None

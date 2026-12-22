@@ -49,7 +49,8 @@ BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
 _TAKE = {'type': 'object', 'description': 'Instead of ids, the engine picks your units: {count, job (as roster shows '
-         'it), city, type, near (a city name)}, all optional. The reply\'s took names them.'}
+         'it), city, type, near (a city name)}, all optional. No count: all that fit; gather fills the target\'s free room '
+         '(1 if unknown), repair takes 1, build up to 2. The reply\'s took names them.'}
 # What the two switches (Play: Wire | Hybrid | LMH; Matrix Vision: off | on) do to a tool during a match; outside a match
 # neither limits anything (rules.MODE_TABLE).
 WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'

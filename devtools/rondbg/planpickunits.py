@@ -9,6 +9,8 @@ import math
 
 import roster
 from ordertables import RES_NAMES, SPECS
+from ordertargets import target_of
+from orderworld import nearest_gathering
 
 TAKE_KEYS = ('count', 'job', 'city', 'type', 'near')
 WORKING = ('build', 'repair')           # jobs a Citizen is left at unless the order names them
@@ -75,7 +77,7 @@ def unknown_type(view, name, resolve):
     return 'no unit type %r: you have %s' % (name, ', '.join(mine) or 'no units')
 
 
-def pick(view, near, count, take, held, short, kind=None, inside=False, site=None, at=None, few=None):
+def pick(view, near, count, take, held, short, kind=None, inside=False, site=None, at=None, few=None, upto=None):
     """(ids, words) of the units taken, in the order they are taken: the nearest idle, the other idle, those who
     gather the resource there is most of and `short` does not name, the other gatherers, then whoever is left.
 
@@ -83,7 +85,7 @@ def pick(view, near, count, take, held, short, kind=None, inside=False, site=Non
     fit). take: read_take's. held: unit ids not to be had. short: resources orders are short of. kind: 'citizen' or
     'military' only. inside: take those inside a building, and no others. site: (player, id) whose builders are not
     wanted; at: your building whose workers are not. few: with no count, up to this many, idle ones alone while there
-    are any. ValueError for a city there is none of."""
+    are any. upto: with no count, up to this many. ValueError for a city there is none of."""
     job = take.get('job')
     home = _city(view, take['city']) if 'city' in take else None
     by = _city(view, take['near']) if 'near' in take else None
@@ -111,7 +113,7 @@ def pick(view, near, count, take, held, short, kind=None, inside=False, site=Non
     first = [u for u in gatherers if most and u.get('gathers') == most]
     ordered = idle + first + [u for u in gatherers if u not in first]
     ordered += [u for u in found if u not in ordered]
-    want = count
+    want = upto if count is None else count
     if count is None and few:
         ordered, want = idle or ordered, few
     chosen = ordered[:want]
@@ -150,13 +152,6 @@ def _words(city_map, chosen):
 
 
 # -- an order's own units ------------------------------------------------------------------------------------------------
-def _target(view, args):
-    parts = str(args.get('target')).split(':')
-    if not all(p.strip().isdigit() for p in parts) or len(parts) > 2:
-        return None
-    return (int(parts[0]) if len(parts) == 2 else view.me), int(parts[-1])
-
-
 def _origin(view, args, target):
     """The tile an order goes to, None when it names none the view knows."""
     if args.get('x') is not None and args.get('y') is not None:
@@ -173,26 +168,47 @@ def _origin(view, args, target):
     return next(((t['x'], t['y']) for t in things if t['id'] == oid), None)
 
 
+def _gathered_at(view, args, target):
+    """Your building a gather goes to: the target, or the one at its tile; None when the view shows none."""
+    if target:
+        return next((b for b in view.buildings if target[0] == view.me and b['id'] == target[1]), None)
+    if args.get('x') is None or args.get('y') is None:
+        return None
+    found = nearest_gathering(view.buildings, args['x'], args['y'], lambda b: b['type_index'] in roster.GATHER_KINDS)
+    return next((b for b in view.buildings if b['id'] == found), None)
+
+
 def choose(view, args, take, held, short, spot=None):
     """(ids, words) for an order that names no units, or ([], why none fits). args: the order's (op_order's, or
     op_army's with army=True), a build's site already a tile. take: read_take's, None for a build without ids.
     spot: the target's tile when the view does not hold it."""
     army = bool(args.get('army'))
     verb = str(args.get('order' if army else 'verb')).lower()
-    target = _target(view, args) if args.get('target') is not None else None
+    target = target_of(args, view.me)
+    target = None if target[1] is None else target
     named = take or {}
     kind = None
     if not army and verb in CITIZEN_VERBS:
         kind = 'citizen'
     elif 'type' not in named and verb != 'come-out' and (army or verb in FIGHTING_VERBS or 'job' not in named):
         kind = 'military'
-    count, few = named.get('count'), None
+    count, few, upto, at = named.get('count'), None, None, None
+    if not army and verb == 'gather':
+        building = _gathered_at(view, args, target)
+        if building:
+            at = building['id']
+        if not count:               # as many as there is room for, one when that is not known
+            room = building.get('room') if building and building['type_index'] in roster.GATHER_KINDS else None
+            upto = 1 if room is None else room - sum(u['job'] == 'gather' and u.get('at') == at for u in view.units)
+            if upto <= 0:
+                return [], 'no room at %s #%d' % (building['type'], at)
+    if not army and verb == 'repair':
+        upto = 1
     if not army and verb == 'build':
         count = count or int(args.get('count') or 0) or (1 if target else None)
         few = BUILDERS
-    how = dict(kind=kind, inside=verb == 'come-out', few=few,
-               site=target if verb in ('build', 'repair') else None,
-               at=target[1] if target and verb == 'gather' and target[0] == view.me else None)
+    how = dict(kind=kind, inside=verb == 'come-out', few=few, upto=upto, at=at,
+               site=target if verb in ('build', 'repair') else None)
     near = _origin(view, args, target) or spot
     ids, words = pick(view, near, count, named, held, short, **how)
     if ids:

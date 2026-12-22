@@ -216,7 +216,7 @@ class TakeOpTest(unittest.TestCase):
 
     def test_mcp_has_take(self):
         for name in ('order', 'army'):
-            self.assertIn('take', mcp_tools.BY_NAME[name]['inputSchema']['properties'])
+            self.assertIn('No count', mcp_tools.BY_NAME[name]['inputSchema']['properties']['take']['description'])
 
 
 class CancelTest(unittest.TestCase):

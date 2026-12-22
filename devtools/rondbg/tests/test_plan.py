@@ -464,7 +464,7 @@ class SiteTest(Base):
         self.tick(view(t=3, units=[builder(2)], buildings=[site()]))          # the first builder died
         self.assertEqual((first.state, second.state), ('under way', 'under way'))
         self.tick(view(t=4, buildings=[site()]))                              # and the last one
-        self.assertEqual((first.why, second.why), ('the builders died', 'the builders died'))
+        self.assertEqual((first.why, second.why), ('the builders died', 'the builders died; took #2 (idle)'))
 
     def test_undo_cancels_an_unfinished_site(self):
         o = self.wonder()
@@ -527,7 +527,7 @@ class SiteTest(Base):
         o, = self.add(join(count=1))
         self.start(view(units=[unit(2)], buildings=[site()]))
         self.tick(wonder_view(t=1, done=2, units=[unit(2)]))
-        self.assertEqual(o.why, 'the Greeks finished Pyramids first; its price came back')
+        self.assertEqual(o.why, 'the Greeks finished Pyramids first; its price came back; took #2 (idle)')
 
     def test_waiting_wonder_completed_by_another_fails(self):
         a, b, c = self.add(move([1]), {'verb': 'build', 'type': 'Pyramids', 'x': 20, 'y': 20},
@@ -668,7 +668,7 @@ class AllySiteTest(Base):
     def test_failed_when_gone(self):
         o, _ = self.joined()
         self.tick(ally(t=1, state=None, units=[unit(1)]))
-        self.assertEqual((o.state, o.why), ('failed', 'the building was lost'))
+        self.assertEqual((o.state, o.why), ('failed', 'the building was lost; took #1 (idle)'))
 
     def test_a_site_not_seen_is_no_fact_until_nobody_builds_it(self):
         o, _ = self.joined()
@@ -679,12 +679,12 @@ class AllySiteTest(Base):
         self.tick(ally(t=70, state='unseen', units=[unit(1)]))
         self.assertEqual(o.state, 'under way')
         self.tick(ally(t=71, state='unseen', units=[unit(1)]))
-        self.assertEqual((o.state, o.why), ('failed', 'no Citizen builds #2040 any more, and it is not seen'))
+        self.assertEqual((o.state, o.why), ('failed', 'no Citizen builds #2040 any more, and it is not seen; took #1 (idle)'))
 
     def test_builders_dead_and_undo(self):
         o, _ = self.joined()
         self.tick(ally(t=1))
-        self.assertEqual(o.why, 'the builders died')
+        self.assertEqual(o.why, 'the builders died; took #1 (idle)')
         self.book = plan.Book({})
         o, _ = self.joined()
         self.book.change(drop=[o.number], undo=True)
@@ -1673,6 +1673,60 @@ class TakeTest(Base):
         self.book.change(drop=[1], undo=True)
         sends = self.tick(view(t=1, units=[unit(1, born=11), unit(2, born=20)]))
         self.assertEqual([s.want.args for s in sends], [{'verb': 'halt', 'ids': [2]}])
+
+    def test_who_went_is_told_when_the_order_ends(self):
+        o, = self.add(move(None, take={'count': 1}))
+        self.start(view(units=[unit(5, type='Hoplites')]))
+        self.tick(view(t=1, units=[unit(5, 50, 50, 'Hoplites')]))
+        self.assertEqual(o.state, 'done')
+        self.assertEqual(self.book.take_notes(), ['order 1 took #5 (idle)'])
+        self.tick(view(t=2, units=[unit(5, 50, 50, 'Hoplites')]))
+        self.assertEqual(self.book.take_notes(), [])
+
+    def test_a_failed_order_keeps_who_went_after_the_reason(self):
+        o, = self.add(move(None, take={}))
+        self.start(view(units=[unit(5, type='Hoplites')]))
+        self.book.direct([5], 0.0)
+        self.assertEqual((o.state, o.why), ('failed', 'replaced by a direct order; took #5 (idle)'))
+
+    def test_a_take_leaves_the_ids_of_orders_about_to_start(self):
+        units = [unit(5, 49, 50, 'Hoplites'), unit(6, 10, 10, 'Hoplites')]
+        for named_first in (False, True):
+            self.book = plan.Book({})
+            entries = [move(None, take={'count': 1}), move([5], x=80)]
+            self.add(*(entries[::-1] if named_first else entries))
+            sends = self.start(view(units=units))
+            self.assertEqual(sorted(s.want.args['ids'] for s in sends), [[5], [6]], named_first)
+            self.assertEqual([o.state for o in self.book.orders], ['under way', 'under way'])
+
+    def test_builds_and_joins_leave_them_too(self):
+        for entry in ({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20}, {'verb': 'build', 'target': 2031}):
+            self.book = plan.Book({})
+            self.add(entry, {'verb': 'halt', 'ids': [1]})
+            sends = self.tick(view(units=[unit(1, 30, 30), unit(2, 90, 90)],
+                                   buildings=[house(2031, 'Farm', 30, 30, built=False)]))
+            self.assertEqual(sends[0].want.args['ids'], [2], entry)
+
+    def test_ids_that_still_wait_on_after_are_not_held(self):
+        self.add({'verb': 'halt', 'ids': [9]}, move([5], after=1), move(None, take={'count': 1}))
+        sends = self.tick(view(units=[unit(9), unit(5, type='Hoplites')]))
+        self.assertEqual(sends[-1].want.args['ids'], [5])
+
+    def test_a_direct_take_is_told_the_named_ids_of_orders_about_to_start(self):
+        self.ask.prices['Temple'] = {'timber': 900}
+        self.add({'verb': 'build', 'type': 'Temple', 'x': 1, 'y': 1, 'ids': [9]}, move([7], after=1))
+        self.tick(view(units=[unit(9)]))
+        self.assertEqual(self.book.holds(0)[0], {9})
+
+    def test_a_refused_pick_is_not_picked_again(self):
+        o, = self.add(move(None, take={'count': 1}))
+        v = view(units=[unit(5, 49, 50, 'Hoplites'), unit(6, 10, 10, 'Hoplites')])
+        for wanted in ([5], [6]):
+            send, = self.tick(v)
+            self.assertEqual(send.want.args['ids'], wanted)
+            self.book.answered(send, no('refused: ' + orderwords.REFUSED['no_valid']), v)
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual((o.state, o.why), ('waiting', 'no unit fits'))
 
     def test_take_is_read_with_the_entry(self):
         lines = self.book.change(orders=[move([1], take={}), {'verb': 'train', 'type': 'Citizen', 'take': {}},

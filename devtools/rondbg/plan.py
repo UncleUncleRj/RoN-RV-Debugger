@@ -26,6 +26,7 @@ from ordertables import RES_NAMES
 from orderwords import WHY
 from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
                        read_entry, target_of, verb_of)
+from units import FIRST_BUILDING_ID
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -108,6 +109,7 @@ class Order:
     site_at: tuple = None       # and that site's tile
     born: dict = field(default_factory=dict)        # its units' id -> born, as first seen
     took: str = ''              # who the engine picked for the last send
+    refused: set = field(default_factory=set)       # picked ids the game refused: not picked again
     lacks: set = field(default_factory=set)         # resources it waits for
     sent: int = 0               # its place among the sends: of two orders the later one has the units
     named: set = field(default_factory=set)         # the ids it was last sent for, empty when not plain ids
@@ -356,11 +358,13 @@ class Book:
                     self._replaced(o, number)
 
     def _taken(self, t):
-        """Units a rule or a take may not have."""
+        """Units a rule or a take may not have, those named by an order that can start now among them."""
         taken = {i for i, at in self._direct.items() if t - at < DIRECT_S}
         for o in self.orders:
             if o.pending:
                 taken |= o.named
+            elif o.state == 'waiting' and (o.after is None or self._find(o.after).state == 'done'):
+                taken |= {i for i in ids_of(o.args) or () if i < FIRST_BUILDING_ID}     # units, not buildings
             if o.state == 'under way' and o.track:
                 taken |= o.track.units
         return taken
@@ -376,8 +380,13 @@ class Book:
         return self._taken(t), self._lacking(self._treasury)
 
     # -- the tick -------------------------------------------------------------------------------------------------
-    @staticmethod
-    def _end(o, state, why=''):
+    def _end(self, o, state, why=''):
+        """An order under way that ends still tells who the engine picked for it."""
+        if o.state == 'under way' and o.took:
+            if state == 'done':
+                self._notes.append('order %d %s' % (o.number, o.took))
+            else:
+                why = '%s; %s' % (why, o.took)
         o.state, o.why, o.track, o.pending = state, why, None, False
 
     def _replaced(self, o, number):
@@ -598,7 +607,7 @@ class Book:
                 why = planpickunits.unknown_type(view, take['type'], lambda name: ask.resolve(name, 'train'))
                 if why:
                     raise planpick.Failed(why)
-            ids, words = planpickunits.choose(view, args, take, taken, self._lacking(view.treasury), spot)
+            ids, words = planpickunits.choose(view, args, take, taken | o.refused, self._lacking(view.treasury), spot)
         except ValueError as e:
             raise planpick.Failed(str(e))
         args['ids'] = ids
@@ -698,7 +707,8 @@ class Book:
         if kind == 'ok':
             self._under(o, args, self._sent(data, args), view)
         elif kind == 'final' and o.took and building_gone(text):
-            self._again(o, kind, text, args)        # one of those picked is gone: others are picked
+            o.refused |= set(ids_of(args) or ())     # one of those picked is gone: others are picked
+            self._again(o, kind, text, args)
         elif kind == 'final' and o.chosen and verb_of(args) in ('train', 'research') and building_gone(text):
             clock = o.clock
             self._look_again(o, '%s was lost' % o.at)
@@ -721,8 +731,6 @@ class Book:
         o.state, o.why = 'under way', '; '.join(filter(None, (note, o.took)))
         o.track = planstates.begin(args, sent, view, o.index, o.into, o.site_name)
         if o.track is None:
-            if o.took:
-                self._notes.append('order %d %s' % (o.number, o.took))
             return self._end(o, 'done')
         if o.track.units:
             o.track.units -= o.lost

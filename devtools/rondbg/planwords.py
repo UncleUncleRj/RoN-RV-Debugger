@@ -6,6 +6,7 @@ import math
 
 import planpickunits
 from ordertables import VERBS_ALL
+from ordertargets import target_of
 from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
 
 WITHIN_S = 120.0                # game seconds an order may wait to start
@@ -60,14 +61,6 @@ def ids_of(args):
     if not ids or not all(str(i).isdigit() for i in ids):
         return None
     return [int(i) for i in ids]
-
-
-def target_of(args, me):
-    """(player, id) of the target named; (None, None) when it is not an id."""
-    parts = str(args.get('target')).split(':')
-    if len(parts) > 2 or not all(part.strip().isdigit() for part in parts):
-        return None, None
-    return (int(parts[0]) if len(parts) == 2 else me), int(parts[-1])
 
 
 def verb_of(args):
