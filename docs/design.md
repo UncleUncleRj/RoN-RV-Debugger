@@ -304,19 +304,24 @@ goes back to the old viewer's Talk to Agent and feed.
   the right (its hint to the left of its name); full screen has no input. The viewer's name tag gives
   the corner up, and the frozen note moves to the bottom left. A one-column window (900 px and under)
   keeps theater's stacked page, so there the feed moves only for full screen.
-- **The window is filled, whatever its shape** (owner, 2026-12-02). One layout pass shares the room,
-  so the 16:9 picture meets its box on every side:
-  - the side (Talk to Agent, Agent actions) takes the width the picture cannot use. A wide window
-    widens it. A tall one narrows it, down to a quarter of the window (320 to 420 px), so the picture
-    grows. Dragging the splitter sets a floor: the side never goes narrower, and still widens rather
-    than leave bars. A double-click on the splitter goes back to fitting.
-  - height still left over goes to the open panel, or to the Players strip when the panel is collapsed.
-  - a wide window, where a picture as tall as the column still leaves the side 420 px (two seats),
-    moves the Players strip under Agent actions. The picture then takes the column's whole height, and
-    Talk to Agent stays at the top of the side.
-  - where bars remain (theater mode, full screen, a game column at its narrowest), the well behind the
-    picture is dressed rather than black: the picture's own colours, sampled small and blurred, under a
-    faint chart graticule.
+- **The window keeps its proportions at every size** (owner, 2026-12-22, issue #58: "when run in 4k the
+  ratios of the different UI panels are good, but in 1920x1080 and other resolutions, the agent chat box gets
+  really wide and the viewer shrinks. Keep the ratios the same (the viewer can grow bigger, but have some
+  empty space behind its unfilled area), but also make it so that the chat history panel width is resizable
+  via the mouse"). It replaced "the 16:9 picture meets its box on every side" (2026-12-02), where the side
+  took the width the picture could not use, so the fixed-height bar, Players strip and panel head gave a
+  short window's side a third to a half of the width (1080p: 34 %, 1366 x 768: 56 %; 4K: 15.5 %).
+  - the side (Talk to Agent, Agent actions) keeps 15.5 % of the window's width, its share at 4K, never
+    under 280 px. Dragging the splitter (or its arrow keys, Home, End) sets the side's width exactly; it is
+    kept as a share of the window (the prefs' `sideShare`), so it holds at every size. A double-click or
+    Enter gives the default share back.
+  - the game column takes the rest of the width. The open panel keeps its chosen height; the picture's box
+    takes the height left above the Players strip, and the 16:9 picture sits in the middle of it.
+  - a picture held by its height, beside a side of at least 380 px (two seats), moves the Players strip under
+    Agent actions. The picture then takes the column's whole height, and Talk to Agent stays at the top of
+    the side.
+  - where the box is not 16:9, the well behind the picture is dressed rather than black: the picture's own
+    colours, sampled small and blurred, under a faint chart graticule.
 - **A running session is never fully hidden.** The panel collapses to its tab strip, which keeps the
   agent's state (working, waiting for you, idle). It starts collapsed at every program start (owner,
   2026-12-01); within a run it stays as the person leaves it. When Claude Code waits for the person (a
@@ -505,16 +510,21 @@ Documents\RoN-RV-Debugger\
   - `--settings` adds our permission rules and hooks for this session; lists merge.
   - A Settings switch, "Use my own Claude Code setup too" (off by default), drops the first two flags
     and the environment variables.
-  - Settings also has "Agent model": Default (Opus), Sonnet, Opus or Haiku, passed as `--model` (Claude
+  - Settings also has "Agent model": Haiku (the default), Sonnet or Opus, passed as `--model` (Claude
     Code's alias: the latest model of that family), always with `--effort medium` (owner, 2026-12-11: "Make
-    sure it's set for normal / medium thinking"). "Default" is the program's choice (`ClaudeLaunch.DefaultModel`):
+    sure it's set for normal / medium thinking"). Haiku is the default since 2026-12-22 (owner: "offer Haiku,
+    Sonnet, and Opus as three model choices ... with Haiku as the first option"; a missing setting means
+    Haiku). An earlier setting's value "default" stays and runs Opus (`ClaudeLaunch.LegacyDefaultModel`), so
+    a stored choice never changes; Settings shows it as Opus. Before, "default" was the program's choice:
     Opus since 0.7.25 ("since we're trying this new method go ahead and switch opus 5.5 back on"), Haiku in
     0.7.23-0.7.24 ("let's try Haiku 5.5"; "can't you just set the program to Haiku?"), before that no
     `--model` (the person's own Claude Code default). The saved setting is never changed. The `ron-player` helper, which
     plays the matches, runs on the same model (`model: inherit`, 0.7.24; it was pinned to Sonnet, so on 0.7.23
     a Haiku session still played on Sonnet); `ron-eyes` stays on Haiku.
-  - Opened by hand (no command line), the game screen first asks which model the agent uses: Opus 5.5 (the
-    default) or Haiku 5.5 (saves tokens); the pick saves agentModel, Escape keeps it, and the question comes
+  - Opened by hand (no command line), the game screen first asks which model the agent uses ("Model
+    choice", more tokens buy a smarter model), three picks one above the other: Haiku 5.5 (the default,
+    medium token use), Sonnet 5.5 (heavy), Opus 5.5 (extreme); until 2026-12-22 it offered Opus (the
+    default) and Haiku. The pick saves agentModel as its own model, Escape keeps it, and the question comes
     once per start (`HostContext.AskModel`, `/host/info` askModel, `POST /host/model-asked`; 1.0.0, issue
     #48, user: automation games should not bother with it, so any start with arguments is never asked).
   - The person's `~/.claude/CLAUDE.md` is not governed by `--setting-sources` (as far as the docs say).

@@ -4,7 +4,9 @@
 // sound, kept in the prefs), plus the folders the host opens in Explorer and a way back into the setup.
 import {prefs, request, why, openFolder} from './api.js';
 
-const MODELS = ['default', 'sonnet', 'opus', 'haiku'];
+// the agent's models, the default first; an earlier setting's "default" runs Opus, so the list shows it as Opus
+const MODELS = ['haiku', 'sonnet', 'opus'];
+const modelOf = (v) => (v === 'default' ? 'opus' : MODELS.includes(v) ? v : 'haiku');
 // the mark key: a chord the host can register (MarkKey.Parse): Ctrl, Alt, Shift, Win and one of these keys
 const MARK_DEFAULT = 'Ctrl+Shift+F9';
 const SEVERE_DEFAULT = 'Ctrl+Shift+F10';
@@ -117,7 +119,7 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
     el.workspace.textContent = s.workspaceDir || 'not set yet';
     el.autoPlay.checked = s.autoPlay !== false;
     el.startAgent.checked = s.startAgentWithGame !== false;
-    el.model.value = MODELS.includes(s.agentModel) ? s.agentModel : 'default';
+    el.model.value = modelOf(s.agentModel);
     el.claudePath.value = s.claudePath || '';
     el.ownSetup.checked = !!s.useOwnClaudeSetup;
     el.muted.checked = viewer.isMuted();

@@ -78,7 +78,7 @@ public class ClaudeLaunchTests
     }
 
     [Fact]
-    public void Default_model_is_opus_at_medium_effort_and_the_prompt_loses_its_line_ending()
+    public void Legacy_default_model_is_opus_at_medium_effort_and_the_prompt_loses_its_line_ending()
     {
         using var dir = new TempDir();
         string home = HomeWithPrompt(dir, "start here\r\n");

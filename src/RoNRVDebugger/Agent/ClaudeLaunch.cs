@@ -12,17 +12,17 @@ internal static class ClaudeLaunch
     public const string SessionName = "RoN-RV-Debugger";
 
     /// <summary>
-    /// The model the agent runs on when the setting is "default": Claude Code's alias for its latest Opus. Every launch
-    /// passes --model, so the person's own Claude Code default model never applies.
+    /// The model of the setting's earlier value "default": Claude Code's alias for its latest Opus, as the "opus"
+    /// choice. Every launch passes --model, so the person's own Claude Code default model never applies.
     /// </summary>
-    public const string DefaultModel = "opus";
+    public const string LegacyDefaultModel = "opus";
 
     /// <summary>The agent's effort, the same on every launch and with every model.</summary>
     public const string Effort = "medium";
 
     /// <summary>
     /// The launch: the isolation flags unless OwnSetup, our MCP config and settings, the session name, --model (the
-    /// setting, or <see cref="DefaultModel"/> for "default"), --effort <see cref="Effort"/>, --continue on resume, and the first prompt from &lt;home&gt;\claude\kickstart.txt (render it first with
+    /// setting, or <see cref="LegacyDefaultModel"/> for "default"), --effort <see cref="Effort"/>, --continue on resume, and the first prompt from &lt;home&gt;\claude\kickstart.txt (render it first with
     /// <see cref="SessionFiles.Render"/>). A .cmd or .bat Claude Code runs through cmd.exe.
     /// </summary>
     public static LaunchSpec Build(LaunchOptions options)
@@ -38,7 +38,7 @@ internal static class ClaudeLaunch
         var args = new List<string>();
         if (!options.OwnSetup) args.AddRange(["--setting-sources", "project,local", "--strict-mcp-config"]);
         args.AddRange(["--mcp-config", SessionFiles.McpConfig(options.Home), "--settings", SessionFiles.Settings(options.Home), "--name", SessionName]);
-        args.AddRange(["--model", options.Model == "default" ? DefaultModel : options.Model, "--effort", Effort]);
+        args.AddRange(["--model", options.Model == "default" ? LegacyDefaultModel : options.Model, "--effort", Effort]);
         if (options.Resume) args.Add("--continue");
         args.Add(prompt);
 

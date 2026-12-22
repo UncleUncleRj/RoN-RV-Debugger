@@ -1,13 +1,14 @@
-// The model question when the program was opened by hand (/host/info askModel): Opus 5.5 (the default) or Haiku 5.5
-// (saves tokens). A pick saves the agentModel setting, as Settings does; Escape keeps the current one. Either way the
-// host is told (POST /host/model-asked), so the question comes once per start.
+// The model question when the program was opened by hand (/host/info askModel): Haiku 5.5 (the default, medium
+// token use), Sonnet 5.5 (heavy) or Opus 5.5 (extreme), one above the other. A pick saves the agentModel setting as
+// its own model, as Settings does; Escape keeps the current one. Either way the host is told (POST
+// /host/model-asked), so the question comes once per start.
 import {request, why} from './api.js';
 
 const $ = (id) => document.getElementById(id);
 
 export function startModelAsk({getSettings, setSettings}) {
   const dlg = $('modelDlg'), form = $('modelForm'), msg = $('modelMsg');
-  const picks = [$('modelOpus'), $('modelHaiku')];
+  const picks = [$('modelHaiku'), $('modelSonnet'), $('modelOpus')];
   let done = null;
 
   function finish() {
@@ -45,7 +46,9 @@ export function startModelAsk({getSettings, setSettings}) {
 
   // Opens the question; resolves once it is answered or closed.
   function ask() {
-    const current = getSettings().agentModel === 'haiku' ? 'haiku' : 'default';
+    // an earlier setting's "default" runs Opus; an unknown or missing one means the default, Haiku
+    const stored = getSettings().agentModel;
+    const current = stored === 'default' ? 'opus' : picks.some((b) => b.value === stored) ? stored : 'haiku';
     for (const b of picks) {
       b.disabled = false;
       if (b.value === current) b.dataset.current = ''; else delete b.dataset.current;

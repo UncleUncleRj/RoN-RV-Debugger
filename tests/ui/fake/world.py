@@ -34,7 +34,7 @@ class World:
         self.backlog = []            # (event, data) replayed to a new /events connection
         self.prefs = {}
         self.settings = {'schema': 1, 'gameDir': GAME_DIR, 'workspaceDir': WORKSPACE, 'claudePath': None,
-                         'setupDone': True, 'startAgentWithGame': True, 'agentModel': 'default',
+                         'setupDone': True, 'startAgentWithGame': True, 'agentModel': 'haiku',
                          'useOwnClaudeSetup': False, 'autoPlay': True}
         self.engine = {'state': 'running', 'error': None}
         self.claude = dict(CLAUDE)
