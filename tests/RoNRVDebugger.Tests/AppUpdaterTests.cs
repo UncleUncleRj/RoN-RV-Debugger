@@ -5,7 +5,6 @@ public sealed class AppUpdaterTests : IDisposable
     private readonly TempDir dir = new();
     private readonly FakeUpdateWindow window = new();
     private readonly string exe;
-    private readonly List<string> states = [];
 
     public AppUpdaterTests()
     {
@@ -15,12 +14,13 @@ public sealed class AppUpdaterTests : IDisposable
 
     public void Dispose() => dir.Dispose();
 
-    private AppUpdater Updater(FakeRelease release, Action<string, string>? copy = null)
+    private AppUpdater Updater(FakeRelease release, Action<string, string>? copy = null, Action<string, string>? move = null,
+        Action<string>? announced = null)
     {
         AppUpdater? updater = null;
         updater = new AppUpdater(new UpdateInfo("1.4.0", UpdateCheck.ReleasesUrl + "tag/v1.4.0", release.Asset),
             new AppDownloader(new HttpClient(release), dir.PathOf("app-update")), exe, () => window,
-            () => { lock (states) states.Add(updater!.State); }, copy);
+            view => announced?.Invoke((string)view["state"]!), copy, move);
         return updater;
     }
 
@@ -127,6 +127,114 @@ public sealed class AppUpdaterTests : IDisposable
         updater.Press();
         await Until(() => updater.RestartWanted);
         Assert.Null(updater.Error);
+    }
+
+    [Fact]
+    public async Task After_a_restore_that_failed_no_press_touches_the_old_exe()
+    {
+        int renames = 0;
+        AppUpdater updater = Updater(new FakeRelease(), move: (source, target) =>
+        {
+            renames++;
+            if (!source.EndsWith("RoN-Debugger.exe", StringComparison.Ordinal)) throw new IOException("The file is in use.");
+            File.Move(source, target);
+        });
+        updater.Start();
+        await Until(() => updater.State == "ready");
+        updater.Press();
+        await Until(() => updater.State == "apply-stuck");
+        Assert.Contains("rename RoN-Debugger.exe.old", updater.Error);
+        int done = renames;
+
+        Assert.False(updater.Press());
+        Assert.False(updater.Press());
+        await updater.FinishAsync();
+
+        Assert.Equal(done, renames);
+        Assert.Equal("apply-stuck", updater.State);
+        Assert.Equal("old version", File.ReadAllText(exe + ".old"));
+        Assert.False(File.Exists(exe + ".new"));
+        Assert.False(updater.RestartWanted);
+    }
+
+    [Fact]
+    public async Task The_question_comes_after_the_copy_and_right_before_the_renames()
+    {
+        var release = new FakeRelease();
+        (string Exe, bool Copy, string State)? then = null;
+        AppUpdater? updater = null;
+        window.Answer = () =>
+        {
+            then = (File.ReadAllText(exe), File.Exists(exe + ".new"), updater!.State);
+            return Task.FromResult(false);
+        };
+        updater = Updater(release);
+        updater.Start();
+        await Until(() => updater.State == "ready");
+
+        updater.Press();
+        await Until(() => window.Asked == 1 && updater.State == "ready");
+
+        Assert.Equal(("old version", true, "waiting"), then);
+        Assert.False(File.Exists(exe + ".new")); // no: the copy goes again
+        Assert.False(File.Exists(exe + ".old"));
+    }
+
+    [Fact]
+    public async Task No_after_a_failed_apply_returns_to_ready()
+    {
+        bool full = true;
+        AppUpdater updater = Updater(new FakeRelease(), (source, target) =>
+        {
+            if (full) throw new IOException("The disk is full.");
+            File.Copy(source, target);
+        });
+        updater.Start();
+        await Until(() => updater.State == "ready");
+        updater.Press();
+        await Until(() => updater.State == "apply-failed");
+        Assert.Equal(0, window.Asked); // nothing to ask about when the copy failed
+
+        full = false;
+        window.Answer = () => Task.FromResult(false);
+        updater.Press();
+        await Until(() => window.Asked == 1 && updater.State == "ready");
+        Assert.Null(updater.Error);
+    }
+
+    [Fact]
+    public async Task A_state_never_arrives_after_a_newer_one()
+    {
+        var announced = new List<string>();
+        using var held = new ManualResetEventSlim();
+        using var holding = new ManualResetEventSlim();
+        var answer = new TaskCompletionSource<bool>();
+        window.Answer = () => answer.Task;
+        AppUpdater updater = Updater(new FakeRelease(), announced: state =>
+        {
+            if (state == "waiting" && !holding.IsSet)
+            {
+                holding.Set();
+                held.Wait(TimeSpan.FromSeconds(10)); // a slow publisher of the older state
+            }
+            lock (announced) announced.Add(state);
+        });
+        updater.Start();
+        await Until(() => updater.State == "ready");
+        Task press = Task.Run(updater.Press);
+        Assert.True(holding.Wait(TimeSpan.FromSeconds(5)));
+        answer.SetResult(true); // the apply goes on and changes the state meanwhile
+        await Until(() => updater.State == "restarting");
+        held.Set();
+        await press;
+        await Until(() => updater.RestartWanted);
+        await updater.FinishAsync();
+
+        lock (announced)
+        {
+            Assert.Equal("restarting", announced[^1]);
+            Assert.True(announced.LastIndexOf("waiting") < announced.IndexOf("restarting"));
+        }
     }
 
     [Fact]

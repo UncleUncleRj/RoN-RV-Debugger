@@ -223,14 +223,21 @@ RoN-Debugger.exe      C#, .NET 10, WinExe, self-contained single file
     and downloads not newer than the program are removed at start.
   - **The header.** "New Update Available: <version>", a gauge and **Apply & Restart**: downloading, waiting
     (pressed early; it applies once the download is checked), ready, restarting, download failed (offers the
-    release page), apply failed (the reason; it may be pressed again). `POST /host/update/apply` needs the
+    release page), apply failed (the reason; it may be pressed again),
+    apply stuck (what to do by hand; no button). `POST /host/update/apply` needs the
     page's cookie, which neither the engine nor the agent has; no tool or route of theirs presses it.
-  - **Apply** (`AppUpdater`, `ExeSwapper`): the question closing asks when a game runs (No changes nothing),
-    the download checked again, the running exe renamed to `<exe>.old`, the download copied to its path (the
-    old one put back if that fails), the window closed without asking again, the terminal, engine and server
-    stopped, the single-instance name released, and the exe started with the same arguments. The new copy
-    removes `.old`, retrying for some seconds. Before the rename every assembly the program refers to is loaded:
-    a single-file exe reads them from its own path when first used (`BundledAssemblies`).
+  - **Apply** (`AppUpdater`, `ExeSwapper`): the download copied to `<exe>.new` and checked there by size and
+    SHA-256, so a full disk or a read-only folder fails before anything is renamed; then the question closing asks
+    when a game runs (No removes the copy and leaves the update ready), the running exe renamed to `<exe>.old` and
+    `.new` to the exe's name (the old one renamed back if that fails), the window closed without asking again, the
+    terminal, engine and server stopped, the single-instance name released, and the exe started with the same
+    arguments. If the old one cannot be renamed back either, nothing more is tried in that run, `.old` stays and the
+    header says what to do by hand. A `.new` left by an interrupted run is removed at start. Before the question every
+    assembly the program refers to is loaded: a single-file exe reads them from its own path when first used
+    (`BundledAssemblies`).
+  - **Going back.** `.old` is removed only once the new copy's page has reached the host (`GET /host/info`), retrying
+    for some seconds: a version that does not get that far leaves the working one beside it, to be renamed back by
+    hand (delete `RoN-Debugger.exe`, rename `RoN-Debugger.exe.old` to it).
   - A crash leaves the restore marker, and the next start restores the settings. That logic already
     exists; it moves out of `%TEMP%`.
 - **One copy at a time.** A named mutex; a second launch brings the first window forward.

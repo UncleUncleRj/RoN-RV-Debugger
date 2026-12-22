@@ -70,6 +70,22 @@ public sealed class AppOfferTests
     }
 
     [Fact]
+    public void A_start_that_fails_says_what_to_do()
+    {
+        using var dir = new TempDir();
+        string exe = dir.PathOf("RoN-Debugger.exe");
+
+        string gone = Relaunch.FailureText(exe, "not found");
+        Assert.Contains("rename RoN-Debugger.exe.old to RoN-Debugger.exe", gone);
+        Assert.DoesNotContain("yourself", gone);
+
+        File.WriteAllText(exe, "new");
+        string there = Relaunch.FailureText(exe, "denied");
+        Assert.Contains($"Open {exe} yourself", there);
+        Assert.Contains(ExeSwapper.OldPath(exe), there);
+    }
+
+    [Fact]
     public void The_new_copy_starts_at_the_same_path_with_the_same_arguments()
     {
         string[] args = ["--home", @"C:\Zoë folder\home", "--port", "0"];

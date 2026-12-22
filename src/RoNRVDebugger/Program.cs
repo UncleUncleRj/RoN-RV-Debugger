@@ -98,7 +98,9 @@ internal static class Program
         if (options.Dev is null && AppUpdater.IsPublishedExe(exe))
         {
             AppDownloader.CleanUp(Path.Combine(context.Home, UpdateCheck.DownloadFolder), HostContext.Version);
-            _ = ExeSwapper.CleanUpOldAsync(exe!, TimeSpan.FromSeconds(15)); // the old process may still be exiting
+            ExeSwapper.Discard(exe!);
+            // The version before stays beside the exe until this one has shown that it runs: its page reached the host.
+            context.PageReached = () => _ = ExeSwapper.CleanUpOldAsync(exe!, TimeSpan.FromSeconds(15));
         }
         UpdateCheck.Start(context, options.Dev, exe);
     }
@@ -110,8 +112,7 @@ internal static class Program
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
             HostLog.Write($"The updated program did not start: {e.Message}");
-            Report($"RoN-RV-Debugger was updated but did not start: {e.Message}\n\nOpen {exe} yourself. The version " +
-                $"before it is {ExeSwapper.OldPath(exe)}.", quiet: false, 1);
+            Report(Relaunch.FailureText(exe, e.Message), quiet: false, 1);
         }
     }
 

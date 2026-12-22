@@ -24,17 +24,19 @@ export function startUpdateNotice({say, relayout}) {
       return;
     }
     const failed = state === 'download-failed';
+    const stuck = state === 'apply-stuck';       // the reason says what to do by hand; nothing is left to press
     box.dataset.state = state;
     const text = state === 'restarting' ? 'Restarting…' : 'New Update Available: ' + version;
     if (title.textContent !== text) title.textContent = text;      // announced only when it changes
-    title.hidden = state === 'apply-failed';     // the reason takes the sentence's place, so the header barely grows
-    gauge.hidden = failed;
+    const broke = state === 'apply-failed' || stuck;
+    title.hidden = broke;                        // the reason takes the sentence's place, so the header barely grows
+    gauge.hidden = failed || stuck;
     gauge.setAttribute('aria-valuenow', update.progress);
     fill.style.width = update.progress + '%';
-    const problem = failed ? 'The download failed.' : state === 'apply-failed' ? update.error || '' : '';
+    const problem = failed ? 'The download failed.' : broke ? update.error || '' : '';
     reason.hidden = !problem;
     if (reason.textContent !== problem) reason.textContent = problem;
-    apply.hidden = failed;
+    apply.hidden = failed || stuck;
     page.hidden = !failed;
     const busy = BUSY.includes(state);
     apply.setAttribute('aria-disabled', busy);   // not disabled: it keeps the focus

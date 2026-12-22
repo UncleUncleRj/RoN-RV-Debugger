@@ -82,12 +82,28 @@ internal sealed class HostContext
     public Dictionary<string, object?>? UpdateView() => Updater?.View() ??
         (Update is { } update ? new() { ["version"] = update.Version, ["url"] = update.Url } : null);
 
-    /// <summary>The host event {"type":"update"} with <see cref="UpdateView"/>.</summary>
+    /// <summary>The host event {"type":"update"}: the updater's view, else the link to the release page.</summary>
     public void PublishUpdate()
     {
-        if (UpdateView() is not { } view) return;
+        if (Updater is { } updater) updater.Announce();
+        else if (UpdateView() is { } view) PublishUpdateView(view);
+    }
+
+    /// <summary>Sends <paramref name="view"/> as the host event of type update.</summary>
+    public void PublishUpdateView(Dictionary<string, object?> view)
+    {
         view["type"] = "update";
         Events.Publish(view);
+    }
+
+    private int pageReached;
+
+    /// <summary>Told once, when the page first calls the host (GET /host/info): this copy of the program runs.</summary>
+    public Action? PageReached { get; set; }
+
+    public void NotePageReached()
+    {
+        if (Interlocked.Exchange(ref pageReached, 1) == 0) PageReached?.Invoke();
     }
 
     /// <summary>Opens a web page in the person's browser (the update link).</summary>

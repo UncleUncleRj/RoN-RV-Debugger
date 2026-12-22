@@ -2,20 +2,26 @@ namespace RoNRVDebugger;
 
 /// <summary>
 /// An update from the offer to the restart. It downloads at once; a press applies it, once the download is checked:
-/// the question closing asks, the swap of the exe, then the window's close. The program starts the new copy when
-/// <see cref="RestartWanted"/>. <paramref name="changed"/> is called after every change of what <see cref="View"/> gives.
+/// the copy beside the exe, the question closing asks, the two renames, then the window's close. The program starts the
+/// new copy when <see cref="RestartWanted"/>. <paramref name="changed"/> gets <see cref="View"/> after every change, one
+/// call at a time and never an older view after a newer one. <paramref name="copy"/> and <paramref name="move"/> replace
+/// the swap's file calls.
 /// </summary>
 internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, string exe, Func<IUpdateWindow?> window,
-    Action changed, Action<string, string>? copy = null)
+    Action<Dictionary<string, object?>> changed, Action<string, string>? copy = null, Action<string, string>? move = null)
 {
     private readonly AppAsset asset = update.Asset ?? throw new ArgumentException("This release has no program file.");
     private readonly Lock gate = new();
+    private readonly Lock announcing = new(); // held around view and call together, so calls keep the changes' order
     private readonly CancellationTokenSource closing = new();
     private Task download = Task.CompletedTask, apply = Task.CompletedTask;
     private bool applying;
     private string? file;
 
-    /// <summary>downloading, waiting (pressed during the download), ready, restarting, download-failed, apply-failed.</summary>
+    /// <summary>
+    /// downloading, waiting (pressed, not yet asked), ready, restarting, download-failed, apply-failed, apply-stuck
+    /// (the old version could not be put back: no further press).
+    /// </summary>
     public string State { get; private set; } = "downloading";
 
     /// <summary>The download's share done, 0 to 100.</summary>
@@ -55,17 +61,26 @@ internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, st
 
     public void Start() => download = Task.Run(DownloadAsync);
 
-    /// <summary>Apply &amp; Restart. False when there is nothing to apply (no window, or the download failed).</summary>
+    /// <summary>Tells <paramref name="changed"/> where the update stands.</summary>
+    public void Announce()
+    {
+        lock (announcing) changed(View());
+    }
+
+    /// <summary>
+    /// Apply &amp; Restart. False when there is nothing to apply: no window, the download failed, or a swap left the exe's
+    /// path without the program.
+    /// </summary>
     public bool Press()
     {
         lock (gate)
         {
-            if (window() is null || State == "download-failed") return false;
+            if (window() is null || State is "download-failed" or "apply-stuck") return false;
             if (applying || State is "waiting" or "restarting") return true;
             if (State == "downloading") State = "waiting";
             else BeginApply();
         }
-        changed();
+        Announce();
         return true;
     }
 
@@ -82,6 +97,7 @@ internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, st
     private void BeginApply() // under the gate
     {
         applying = true;
+        (State, Error) = ("waiting", null);
         apply = Task.Run(ApplyAsync);
     }
 
@@ -105,7 +121,7 @@ internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, st
             HostLog.Write($"The update {update.Version} did not download: {e.Message}");
             lock (gate) State = "download-failed";
         }
-        changed();
+        Announce();
     }
 
     private void Progress(long bytes)
@@ -116,28 +132,32 @@ internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, st
             if (percent == Percent) return;
             Percent = percent;
         }
-        changed();
+        Announce();
     }
 
     private async Task ApplyAsync()
     {
         try
         {
+            // All that takes time comes before the question, so that no game starts between the answer and the close.
+            await ExeSwapper.StageAsync(file!, asset, exe, copy).ConfigureAwait(false);
+            BundledAssemblies.Load();
             if (window() is not { } on || !await on.ConfirmCloseAsync().ConfigureAwait(false))
             {
-                Settle(State == "apply-failed" ? "apply-failed" : "ready", Error);
+                ExeSwapper.Discard(exe);
+                Settle("ready", null);
                 return;
             }
             Settle("restarting", null, done: false);
-            BundledAssemblies.Load();
-            await ExeSwapper.SwapAsync(file!, asset, exe, copy).ConfigureAwait(false);
+            ExeSwapper.Commit(exe, move);
             HostLog.Write($"{exe} is now version {update.Version}; closing to restart.");
             RestartWanted = await on.CloseAsync().ConfigureAwait(false);
         }
         catch (Exception e)
         {
             HostLog.Write($"Applying the update failed: {e}");
-            Settle("apply-failed", e is AppUpdateException ? e.Message : "RoN-RV-Debugger could not be updated: " + e.Message);
+            Settle(e is AppUpdateException { Final: true } ? "apply-stuck" : "apply-failed",
+                e is AppUpdateException ? e.Message : AppUpdateException.Prefix + e.Message);
         }
     }
 
@@ -149,6 +169,6 @@ internal sealed class AppUpdater(UpdateInfo update, AppDownloader downloader, st
             Error = error;
             if (done) applying = false;
         }
-        changed();
+        Announce();
     }
 }

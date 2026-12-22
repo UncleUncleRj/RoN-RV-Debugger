@@ -218,7 +218,7 @@ public sealed class HostApiTests : IDisposable
         host.Context.Update = update;
         host.Context.UpdateWindow = window;
         host.Context.Updater = new AppUpdater(update, new AppDownloader(new HttpClient(release), host.Dir.PathOf("app-update")),
-            host.Dir.PathOf("RoN-Debugger.exe"), () => host.Context.UpdateWindow, host.Context.PublishUpdate);
+            host.Dir.PathOf("RoN-Debugger.exe"), () => host.Context.UpdateWindow, host.Context.PublishUpdateView);
         host.Context.Updater.Start();
 
         JsonElement info = (await host.JsonAsync(HttpMethod.Get, "/host/info")).GetProperty("update");
@@ -241,6 +241,21 @@ public sealed class HostApiTests : IDisposable
         Assert.True((await host.JsonAsync(HttpMethod.Post, "/host/update/apply", "{}")).GetProperty("ok").GetBoolean());
         Assert.Equal("waiting", host.Context.Updater.State);
         await host.Context.Updater.FinishAsync();
+    }
+
+    [Fact]
+    public async Task The_pages_first_call_is_told_once()
+    {
+        int reached = 0;
+        host.Context.PageReached = () => Interlocked.Increment(ref reached);
+
+        Assert.Equal(HttpStatusCode.Forbidden, await host.StatusAsync(HttpMethod.Get, "/host/info", cookie: false));
+        await host.StatusAsync(HttpMethod.Get, "/");
+        await host.JsonAsync(HttpMethod.Get, "/host/settings");
+        Assert.Equal(0, reached);
+        await host.JsonAsync(HttpMethod.Get, "/host/info");
+        await host.JsonAsync(HttpMethod.Get, "/host/info");
+        Assert.Equal(1, reached);
     }
 
     [Fact]

@@ -446,9 +446,11 @@ export default [
               if (r.width && (r.left < 0 || r.right > innerWidth + 0.5)) bad.push(s + ' runs out of the window');
             }
             if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
-            const u = document.querySelector('#appUpdate').getBoundingClientRect();
-            const bar = document.querySelector('.tools').getBoundingClientRect();
-            if (bar.right - u.right > bar.width || innerWidth - bar.right > 20) bad.push('not on the right');
+            // on the right: in the window's right half, only the tool buttons between it and the right edge
+            const box = (s) => document.querySelector(s).getBoundingClientRect();
+            const u = box('#appUpdate'), mute = box('#mute'), last = box('#settingsBtn');
+            if (u.right < innerWidth / 2 || innerWidth - last.right > 20 || mute.left < u.right ||
+                mute.left - u.right > 20 || mute.top > u.bottom || u.top > mute.bottom) bad.push('not on the right');
             return bad.join('; '); })()`);
           expect(!bad, name + ' at ' + w + ': ' + bad);
           await p.shot(join(out, 'ready-update-' + name + '-' + w + '.png'));
@@ -494,9 +496,21 @@ export default [
       expect(!(await busy()), 'it may be pressed again');
       await fits('apply-failed');
       await p.click('#auApply');
-      await p.waitFor('true', 'sent');
-      await sleep(150);
-      expect(await applies() === 2, 'pressed again');
+      await p.waitFor(`fetch('/__fake/calls').then((r) => r.json())
+        .then((j) => j.calls.filter((c) => c.path === '/host/update/apply').length === 2)`, 'the second apply');
+
+      const stuck = 'RoN-RV-Debugger could not be updated: the old version could not be put back. Close the program, ' +
+        'delete RoN-Debugger.exe if there is a broken one, then rename RoN-Debugger.exe.old to RoN-Debugger.exe.';
+      await set({state: 'apply-stuck', progress: 100, error: stuck});
+      await p.waitFor("document.querySelector('#auWhy').textContent.includes('put back')", 'what to do shows');
+      expect((await p.text('#auWhy')) === stuck, 'the whole instruction');
+      expect(await p.visibility('#auApply') === 'hidden' && await p.visibility('#auPage') === 'hidden' &&
+        await p.visibility('#auGauge') === 'hidden' && await p.visibility('#auTitle') === 'hidden', 'nothing to press');
+      await p.size(944, 600);
+      await sleep(250);
+      expect(await p.eval("document.documentElement.scrollWidth <= innerWidth"), 'no sideways scroll at 944');
+      await p.shot(join(out, 'ready-update-apply-stuck-944.png'));
+      await p.size(1600, 900);
 
       await set({state: 'download-failed', progress: 30});
       await p.waitFor(visible('#auPage'), 'the release page offered');

@@ -155,19 +155,23 @@ internal sealed partial class HostServer : IAsyncDisposable
         app.MapGet("/", index);
         app.MapGet("/index.html", index);
 
-        app.MapGet("/host/info", () => Results.Json(new
+        app.MapGet("/host/info", () =>
         {
-            version = HostContext.Version,
-            build = ctx.Runtime.Build,
-            mode,
-            engine = ctx.EngineStatus(),
-            setupDone = ctx.Settings.SetupDone,
-            agent = ctx.AgentStatus(),
-            markKey = MarkKey.Default,
-            severeKey = MarkKey.SevereDefault,
-            askModel = ctx.AskModel,
-            update = ctx.UpdateView()
-        }));
+            ctx.NotePageReached(); // the page's first call, with its cookie
+            return Results.Json(new
+            {
+                version = HostContext.Version,
+                build = ctx.Runtime.Build,
+                mode,
+                engine = ctx.EngineStatus(),
+                setupDone = ctx.Settings.SetupDone,
+                agent = ctx.AgentStatus(),
+                markKey = MarkKey.Default,
+                severeKey = MarkKey.SevereDefault,
+                askModel = ctx.AskModel,
+                update = ctx.UpdateView()
+            });
+        });
         app.MapGet("/host/settings", () => Results.Json(ctx.Settings.PublicView()));
         app.MapPut("/host/settings", (HttpContext http) => ChangeSettingsAsync(http, ctx, settings =>
         {

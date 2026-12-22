@@ -18,6 +18,9 @@ internal static class UpdateCheck
     /// <summary>Every release page starts with this; the only kind of address the update link may open.</summary>
     public const string ReleasesUrl = "https://github.com/UncleUncleRj/RoN-RV-Debugger/releases/";
 
+    /// <summary>The program's name in the User-Agent of its requests to GitHub.</summary>
+    public const string UserAgent = "RoN-RV-Debugger";
+
     /// <summary>Below the home folder: the downloaded updates.</summary>
     public const string DownloadFolder = "app-update";
 
@@ -38,7 +41,7 @@ internal static class UpdateCheck
                 // No time limit on the whole download (it gives up on silence instead); the client lives with the program.
                 var download = new AppDownloader(new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan },
                     Path.Combine(ctx.Home, DownloadFolder));
-                ctx.Updater = new AppUpdater(update, download, exePath!, () => ctx.UpdateWindow, ctx.PublishUpdate);
+                ctx.Updater = new AppUpdater(update, download, exePath!, () => ctx.UpdateWindow, ctx.PublishUpdateView);
                 ctx.Updater.Start();
             }
             ctx.PublishUpdate();
@@ -53,7 +56,7 @@ internal static class UpdateCheck
     public static async Task<UpdateInfo?> CheckAsync(HttpClient http, string current, CancellationToken cancel = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestUrl);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("RoN-RV-Debugger", current));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue(UserAgent, current));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         using HttpResponseMessage response = await http.SendAsync(request, cancel).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)

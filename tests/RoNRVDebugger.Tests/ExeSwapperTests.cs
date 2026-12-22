@@ -20,69 +20,119 @@ public sealed class ExeSwapperTests : IDisposable
     public void Dispose() => dir.Dispose();
 
     private string Old => exe + ".old";
+    private string New => exe + ".new";
+
+    private Task Stage(Action<string, string>? copy = null) => ExeSwapper.StageAsync(download, asset, exe, copy);
+
+    /// <summary>A rename that fails for the renames named by their source's ending.</summary>
+    private static Action<string, string> Failing(params string[] sources) => (source, target) =>
+    {
+        if (sources.Any(end => source.EndsWith(end, StringComparison.Ordinal))) throw new IOException("The file is in use.");
+        File.Move(source, target);
+    };
 
     [Fact]
-    public async Task The_download_takes_the_exes_place_and_the_old_one_is_kept()
+    public async Task The_checked_copy_takes_the_exes_place_and_the_old_one_is_kept()
     {
-        File.WriteAllText(Old, "older still");
-        await ExeSwapper.SwapAsync(download, asset, exe);
+        File.WriteAllText(Old, "older still"); // a program that runs from the exe may replace it
+        File.WriteAllText(New, "left by an interrupted run");
+        await Stage();
+        Assert.Equal("old version", File.ReadAllText(exe)); // nothing renamed yet
+        Assert.Equal("new version", File.ReadAllText(New));
+        Assert.Equal("older still", File.ReadAllText(Old));
+
+        ExeSwapper.Commit(exe);
+
         Assert.Equal("new version", File.ReadAllText(exe));
         Assert.Equal("old version", File.ReadAllText(Old));
+        Assert.False(File.Exists(New));
     }
 
     [Fact]
-    public async Task A_download_that_no_longer_matches_changes_nothing()
+    public async Task A_download_that_does_not_match_leaves_the_exe_and_no_copy()
     {
         File.WriteAllText(download, "tampered!!!");
-        var error = await Assert.ThrowsAsync<AppUpdateException>(() => ExeSwapper.SwapAsync(download, asset, exe));
+        var error = await Assert.ThrowsAsync<AppUpdateException>(() => Stage());
         Assert.Contains("did not match", error.Message);
         File.Delete(download);
-        await Assert.ThrowsAsync<AppUpdateException>(() => ExeSwapper.SwapAsync(download, asset, exe));
+        await Assert.ThrowsAsync<AppUpdateException>(() => Stage());
         Assert.Equal("old version", File.ReadAllText(exe));
+        Assert.False(File.Exists(New));
         Assert.False(File.Exists(Old));
     }
 
     [Theory]
     [InlineData(false, "disk is full")]
     [InlineData(true, "folder cannot be written")]
-    public async Task A_copy_that_fails_puts_the_old_exe_back(bool denied, string says)
+    public async Task A_copy_that_fails_leaves_the_exe_and_no_copy(bool denied, string says)
     {
-        var error = await Assert.ThrowsAsync<AppUpdateException>(() => ExeSwapper.SwapAsync(download, asset, exe, (_, target) =>
+        File.WriteAllText(Old, "older still");
+        var error = await Assert.ThrowsAsync<AppUpdateException>(() => Stage((_, target) =>
         {
             File.WriteAllText(target, "half");
             throw denied ? new UnauthorizedAccessException() : new IOException("The disk is full.");
         }));
         Assert.Contains(says, error.Message);
+        Assert.False(error.Final);
         Assert.Equal("old version", File.ReadAllText(exe));
-        Assert.False(File.Exists(Old));
+        Assert.Equal("older still", File.ReadAllText(Old));
+        Assert.False(File.Exists(New));
     }
 
     [Fact]
-    public async Task When_the_old_exe_cannot_be_put_back_the_message_says_how()
+    public async Task When_the_new_file_cannot_take_the_name_the_old_exe_is_put_back()
     {
-        FileStream? held = null;
-        try
-        {
-            var error = await Assert.ThrowsAsync<AppUpdateException>(() => ExeSwapper.SwapAsync(download, asset, exe, (_, target) =>
-            {
-                held = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None); // an antivirus holds it
-                throw new IOException("The file is in use.");
-            }));
-            Assert.Contains("rename RoN-Debugger.exe.old to RoN-Debugger.exe", error.Message);
-            Assert.Equal("old version", File.ReadAllText(Old));
-        }
-        finally { held?.Dispose(); }
+        await Stage();
+        var error = Assert.Throws<AppUpdateException>(() => ExeSwapper.Commit(exe, Failing(".new")));
+        Assert.False(error.Final);
+        Assert.Equal("old version", File.ReadAllText(exe));
+        Assert.False(File.Exists(Old));
+        Assert.False(File.Exists(New));
+    }
+
+    [Fact]
+    public async Task When_the_old_exe_cannot_be_put_back_it_stays_and_the_message_says_what_to_do()
+    {
+        await Stage();
+        var error = Assert.Throws<AppUpdateException>(() => ExeSwapper.Commit(exe, Failing(".new", ".old")));
+        Assert.True(error.Final);
+        Assert.Contains("delete RoN-Debugger.exe", error.Message);
+        Assert.Contains("rename RoN-Debugger.exe.old to RoN-Debugger.exe", error.Message);
+        Assert.Equal("old version", File.ReadAllText(Old));
+
+        // Without an exe at its path nothing is removed, whoever asks again.
+        await Stage();
+        Assert.Throws<AppUpdateException>(() => ExeSwapper.Commit(exe));
+        Assert.Equal("old version", File.ReadAllText(Old));
     }
 
     [Fact]
     public async Task A_locked_old_exe_stops_the_swap_before_anything_moves()
     {
         File.WriteAllText(Old, "older still");
+        await Stage();
         using (new FileStream(Old, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            var error = await Assert.ThrowsAsync<AppUpdateException>(() => ExeSwapper.SwapAsync(download, asset, exe));
+            var error = Assert.Throws<AppUpdateException>(() => ExeSwapper.Commit(exe));
             Assert.Contains("RoN-Debugger.exe.old", error.Message);
             Assert.DoesNotContain("folder cannot be written", error.Message);
+        }
+        Assert.Equal("old version", File.ReadAllText(exe));
+        Assert.False(File.Exists(New));
+    }
+
+    [Fact]
+    public async Task A_copy_left_by_an_interrupted_run_is_removed()
+    {
+        File.WriteAllText(New, "half");
+        ExeSwapper.Discard(exe);
+        Assert.False(File.Exists(New));
+        ExeSwapper.Discard(exe); // nothing to remove
+
+        File.WriteAllText(New, "half");
+        using (new FileStream(New, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<AppUpdateException>(() => Stage());
         }
         Assert.Equal("old version", File.ReadAllText(exe));
     }

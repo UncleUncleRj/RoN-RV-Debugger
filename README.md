@@ -53,6 +53,8 @@ shows in the upper right with the download's progress. Click **Apply & Restart**
 the download it waits for it to finish, and with a game running it asks first. The program then replaces
 `RoN-Debugger.exe` where it is, closes, and opens again. Your settings, logs and workspace stay.
 
+- **The new version doesn't start?** Until it has, the version before is beside it as
+  `RoN-Debugger.exe.old`: delete `RoN-Debugger.exe` and rename that file to `RoN-Debugger.exe`.
 - **The download failed?** **Open release page** takes you to GitHub. Download `RoN-Debugger.exe` there and
   put it in place of yours.
 - **It can't be replaced?** Keep the program in a folder you can write to (not `Program Files`).

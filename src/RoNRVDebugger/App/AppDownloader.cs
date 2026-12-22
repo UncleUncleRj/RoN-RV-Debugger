@@ -49,7 +49,7 @@ internal sealed class AppDownloader(HttpClient http, string root, TimeSpan? stal
         using var quiet = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         quiet.CancelAfter(stall);
         using var request = new HttpRequestMessage(HttpMethod.Get, asset.Url);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("RoN-RV-Debugger", HostContext.Version));
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue(UpdateCheck.UserAgent, HostContext.Version));
         using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, quiet.Token)
             .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
