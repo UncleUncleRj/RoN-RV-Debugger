@@ -42,6 +42,8 @@ NEEDED = [
     'engine/game.py',
     'engine/hooks/state.js',
     'engine/capture/build/rondbg_cap.dll',
+    'engine/vendor/pdb_types.py',
+    'engine/vendor/typescript.js',
     'engine/version.txt',
     'ui/index.html',
     'ui/vendor/xterm/xterm.js',

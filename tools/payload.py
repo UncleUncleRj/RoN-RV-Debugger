@@ -278,14 +278,14 @@ def skip_caches(folder, names):
 
 
 def engine_filter(engine):
-    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL and vendor\\typescript.js (the payload's own site-packages holds mini-racer)."""
+    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL, and from vendor\\ only pdb_types.py (app mode's rise.pdb reader) and typescript.js (the payload's own site-packages holds mini-racer)."""
     def ignore(folder, names):
         skip = skip_caches(folder, names)
         rel = Path(folder).relative_to(engine).parts
         if rel == ():
             skip |= {'tests', 'viewer', 'dist'} & set(names)
         elif rel == ('vendor',):
-            skip |= set(names) - {'typescript.js'}
+            skip |= set(names) - {'pdb_types.py', 'typescript.js'}
         elif rel == ('capture',):
             skip |= set(names) - {'build'}
         elif rel == ('capture', 'build'):

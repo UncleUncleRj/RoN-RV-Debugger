@@ -57,6 +57,7 @@ def make_fixture(base):
     write(root / 'devtools' / 'rondbg' / 'capture' / 'build' / 'rondbg_cap.dll', b'MZ not a real dll')
     write(root / 'devtools' / 'rondbg' / 'capture' / 'src.c', 'int x;\n')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'site' / 'py_mini_racer' / '__init__.py', 'X = 0\n')  # a developer's copy
+    write(root / 'devtools' / 'rondbg' / 'vendor' / 'pdb_types.py', 'pass\n')   # app mode's rise.pdb reader
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.js', '// older compiler\n')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.sha256', 'abc')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript-LICENSE.txt', 'a licence')
@@ -183,7 +184,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((out / 'notices' / 'typescript.txt').read_bytes(), TYPESCRIPT_LICENCE)
         self.assertEqual((out / 'engine' / 'vendor' / 'typescript.js').read_bytes(), b'// compiler\n')
         self.assertFalse((out / 'engine' / 'vendor' / 'site').exists())
-        self.assertEqual(files_under(out / 'engine' / 'vendor'), ['typescript.js'])  # no stamp, licence copy or site
+        self.assertEqual(files_under(out / 'engine' / 'vendor'), ['pdb_types.py', 'typescript.js'])  # no stamp, licence copy or site
 
     def test_pth_lists_site_packages(self):
         _, out = self.built()
