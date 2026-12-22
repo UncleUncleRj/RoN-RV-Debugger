@@ -76,11 +76,38 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 | `undo` | `true`: dropped orders under way are also taken back in the game (below, "Dropping and holding"). |
 | `first` | Order numbers to move to the front. |
 | `hold` | `true`: the engine carries out nothing until `false`. |
-| `sync` | The sync times, told once in the first call: `{every: 60}`, in game seconds (default 60, 10 to 300). They hold for the match until changed. |
+| `handshake` | `{every: 60}`: the first call of every player (below, "The handshake"). `every`: the sync times, in game seconds (default 60, 10 to 300). |
+| `sync` | `{every: 30}`: other sync times from now on. |
 | `now` | `true`: the report as it stands, at once, without waiting for the sync time. |
 | `resync` | `true`: read everything again from the game and give the full report (below, "Resynchronizing"). |
 
-**Sync times (user; the mechanism is my call).** The agent says once, at the start, when it expects reports. From then
+### The handshake
+
+The agent starts by shaking hands with the engine (user; what it holds is my call). `plan({handshake: {every: 60}})` says
+"I play this match, and I expect a report every 60 s". The engine answers when the match plays (it waits up to 180 s while
+one loads), so the agent needs no other read to begin:
+
+```
+HANDSHAKE: ready. You are player 1, Agent Smith (Americans), team 1. Wire, Matrix Vision off
+sync every 60 s: the first report at 1:00
+rules you can set: citizens work scholars caravans merchants ... (settings: this tool's description)
+```
+
+and then the full report ("Resynchronizing" below): the own cities, buildings, units and ids, and the rules and orders
+already there. The agent then sends its rules and first orders.
+
+- **Before a handshake `plan` carries out nothing**; it answers `NO HANDSHAKE: call plan({handshake: {every: 60}}) first`.
+- **It belongs to one match and one engine.** A new match, a restart or an engine that started again ends it: a sleeping
+  call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone`, and the agent shakes
+  hands again.
+- **A fresh player after a handover shakes hands too.** The rules, the orders and the clock of the match stay; its `every`
+  replaces the old one.
+- When the engine cannot be ready it says why in place of `ready`: no match, the person plays (You play), Play-by-LMH, the
+  person's Hold, a seed sweep.
+
+### Sync times
+
+The agent says once, in the handshake, when it expects reports (user; the mechanism is my call). From then
 on both sides know the times (1:00, 2:00, 3:00 ... for `{every: 60}`), and the engine never has to be asked:
 
 1. The engine works all the time: each second it adds what happened to the report under way.
@@ -109,8 +136,8 @@ stays as it is (user): every order the engine sends, from the list or a rule, go
 marked with its order number or rule. Each report's text, `OUT OF SYNC` lines included, also goes into the run's timeline
 with the time it was handed over (user), so a review can tell what the agent had been told from what it then did. The
 agent never reads it back. If the
-engine itself is restarted, its memory is gone, rules and orders with it: the `OUT OF SYNC` line says so, and the agent
-sends its rules again with the resync.
+engine itself is restarted, its memory is gone, rules and orders with it: the next call says `HANDSHAKE ENDED`, and the
+agent shakes hands and sends its rules again.
 
 Everything is optional. Changes are checked first: a bad entry is refused with
 its reason, and the good ones still go in. Changes apply before the sleep starts.
@@ -144,7 +171,7 @@ The agent calls for it after `OUT OF SYNC`, and also when its own picture has dr
 that does not exist, a gap in the report numbers, a report that does not fit what it expects. It calls `plan({resync: true})`. The engine then drops what it had worked out, reads the match again, checks
 every open order and rule against it, and gives the **full report**: every rule with its settings, every open order, all
 own cities, buildings and units by type with ids, and what the check changed ("order 8 was already done"). Rules, orders
-and the sync times stay; the next report is due at the next sync time. At most 6,000 characters *(my call)*. A fresh player after a handover starts with it.
+and the sync times stay; the next report is due at the next sync time. At most 6,000 characters *(my call)*. The handshake's answer ends with it too.
 
 If the runner had stopped, `resync` starts it again. If the game does not answer, it says so, and the agent follows its
 rule for a game that stops answering.
@@ -331,7 +358,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 ## 12. Guides to change
 
-- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules and the sync times in the first turn, with
+- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (the handshake, then the rules, with
   one example set to adapt), the turn (read the report, change what needs it, `plan`), when to resynchronize, what to do for each kind of wake,
   direct orders in a fight, custom rules last. The waiting program in its example goes.
 - `agent/CLAUDE.md`, `agent/rules/play.md`, the skill `rvdbg-play`; the wire section of `agent/ronplay.md`.
@@ -348,7 +375,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
   taking a list order's units; drop with and without `undo`; an attack seen only by lost health.
 - **Live, in a stock mirror:** each rule seen acting once; an attack wakes the agent within 3 s; a message from the person
   within 1 s; a report within 1 s of its sync time; the engine
-  stopped on purpose gives OUT OF SYNC, and resync recovers; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
+  stopped on purpose gives OUT OF SYNC, and resync recovers; the handshake while a match loads; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
 - **Measured, on Haiku**, 10 game minutes of the same setup on the same 3 seeds: 1.2.2 with only the model fix, then 1.3.0.
 
 | Measure | Target |
