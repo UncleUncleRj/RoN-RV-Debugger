@@ -22,7 +22,7 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Null(settings.ClaudePath);
         Assert.False(settings.SetupDone);
         Assert.True(settings.StartAgentWithGame);
-        Assert.Equal("default", settings.AgentModel);
+        Assert.Equal("haiku", settings.AgentModel);
         Assert.False(settings.UseOwnClaudeSetup);
         Assert.True(settings.AutoPlay);
         Assert.Null(settings.Window);
@@ -37,7 +37,7 @@ public sealed class AppSettingsTests : IDisposable
             "agentModel", "agentTools", "useOwnClaudeSetup", "autoPlay", "window", "prefs" }, saved.Select(p => p.Key).ToArray());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
             {"schema": 1, "gameDir": null, "workspaceDir": null, "claudePath": null, "setupDone": false,
-             "startAgentWithGame": true, "agentModel": "default", "agentTools": "code", "useOwnClaudeSetup": false, "autoPlay": true,
+             "startAgentWithGame": true, "agentModel": "haiku", "agentTools": "code", "useOwnClaudeSetup": false, "autoPlay": true,
              "window": null, "prefs": {}}
             """), saved));
 
@@ -192,10 +192,21 @@ public sealed class AppSettingsTests : IDisposable
 
         AppSettings settings = AppSettings.Load(home);
 
-        Assert.Equal("default", settings.AgentModel);
+        Assert.Equal("haiku", settings.AgentModel);
         Assert.True(settings.AutoPlay);
         Assert.Equal(content, File.ReadAllText(file + ".bad"));
         Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void A_stored_legacy_default_model_stays()
+    {
+        string home = dir.Folder("home");
+        File.WriteAllText(Path.Combine(home, "settings.json"), """
+            {"schema":7,"setupDone":true,"agentModel":"default"}
+            """);
+
+        Assert.Equal("default", AppSettings.Load(home).AgentModel);
     }
 
     [Fact]
@@ -211,7 +222,7 @@ public sealed class AppSettingsTests : IDisposable
 
         Assert.Null(settings.GameDir);
         Assert.Equal(@"C:\Work Zoë", settings.WorkspaceDir);
-        Assert.Equal("default", settings.AgentModel);
+        Assert.Equal("haiku", settings.AgentModel);
         Assert.Equal(JsonValueKind.Object, settings.Prefs.ValueKind);
         Assert.Empty(settings.Prefs.EnumerateObject());
         Assert.Null(settings.Window);

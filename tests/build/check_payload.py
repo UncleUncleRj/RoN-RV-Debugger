@@ -17,6 +17,7 @@ import argparse
 import ast
 import hashlib
 import importlib.util
+import json
 import subprocess
 import sys
 import zipfile
@@ -45,6 +46,7 @@ NEEDED = [
     'engine/capture/build/rondbg_cap.dll',
     'engine/vendor/pdb_types.py',
     'engine/vendor/typescript.js',
+    'engine/vendor/atlas-index.json',
     'engine/version.txt',
     'ui/index.html',
     'ui/vendor/xterm/xterm.js',
@@ -160,6 +162,23 @@ def check_zip(payload, files, zip_path, problems):
     print('zip: %d entries, %.1f MB, build %s' % (len(infos), zip_path.stat().st_size / 1e6, digest[:12]))
 
 
+def check_atlas(payload, problems, least=800):
+    """The bundled Atlas index (the engine's offline fallback) parses and holds the script-function table."""
+    path = payload / 'engine' / 'vendor' / 'atlas-index.json'
+    if not path.is_file():
+        return                      # check_layout names it missing
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except ValueError as e:
+        problems.append('engine\\vendor\\atlas-index.json does not parse: %s' % e)
+        return
+    fns, sections = len(data.get('functions') or {}), len(data.get('sections') or [])
+    if fns <= least or not sections:
+        problems.append('engine\\vendor\\atlas-index.json: %d script functions (want more than %d), %d sections' %
+                        (fns, least, sections))
+    print('atlas index: %d sections, %d script functions' % (sections, fns))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--payload', default=str(REPO / 'build' / 'payload'))
@@ -173,6 +192,7 @@ def main(argv=None):
     problems = []
     files = check_layout(payload, script.read_version(REPO), problems)
     check_python(payload, script, problems)
+    check_atlas(payload, problems)
     check_zip(payload, files, zip_path, problems)
     for line in problems[:20]:
         print('PROBLEM ' + line)

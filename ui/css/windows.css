@@ -163,12 +163,24 @@
 .markkey-in[data-capturing] { color: var(--verdigris); border-color: var(--verdigris); }
 .markkey-in[data-bad] { border-color: var(--madder); }
 
-/* The model question at a start by hand: two picks, the default first. */
-.modeldlg .model-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* The model question at a start by hand: three picks one above the other, the default first; the three marks on the
+   right show each model's token use (data-use of 3). */
+.modeldlg .model-picks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .model-pick {
-  display: grid; align-content: start; gap: 3px; padding: 12px 14px 13px; text-align: left; cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head use" "what use";
+  align-items: center; gap: 2px 16px; padding: 11px 16px 12px; text-align: left; cursor: pointer;
   color: var(--vellum); background: var(--walnut); border: 1px solid var(--rule-hi); border-radius: 7px; font: inherit;
 }
+.model-head { grid-area: head; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.model-what { grid-area: what; }
+.model-use { grid-area: use; display: flex; align-items: flex-end; gap: 3px; height: 18px; }
+.model-use i { width: 5px; border-radius: 1px; background: var(--rule-hi); }
+.model-use i:nth-child(1) { height: 8px; }
+.model-use i:nth-child(2) { height: 13px; }
+.model-use i:nth-child(3) { height: 18px; }
+.model-pick[data-use="1"] .model-use i:nth-child(1),
+.model-pick[data-use="2"] .model-use i:nth-child(-n + 2),
+.model-pick[data-use="3"] .model-use i { background: var(--vellum-2); }
 .model-pick:hover { background: var(--leather-2); border-color: var(--vellum-3); }
 .model-pick:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
 .model-pick[data-current] { border-color: var(--verdigris); box-shadow: inset 0 0 0 1px var(--verdigris); }
@@ -177,4 +189,3 @@
 .model-what { font-size: 14px; color: var(--vellum-2); }
 .modeldlg .dlg-msg { grid-column: 1 / -1; margin: 0; }
 .modeldlg .dlg-msg:empty { display: none; }
-@media (max-width: 520px) { .modeldlg .model-picks { grid-template-columns: 1fr; } }

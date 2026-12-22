@@ -110,10 +110,15 @@ export default [
       expect((await p.eval("document.querySelector('#tiles .tile .tile-seat').title")).includes("game's player 8"),
         'the seat number names the game\'s own player number');
     }],
-    ['the desk fills windows of every shape: no bars, no empty band, the players beside a wide picture', async (p, out) => {
+    ['the desk fills windows of every shape: the picture sits in its box, no empty band, the players beside a wide picture',
+      async (p, out) => {
       const fill = `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
         const pic = r('#picture'), stage = r('#stage'), pane = r('#agent-pane'), players = r('#players'), desk = r('#desk');
-        return {bars: Math.round(Math.max(pic.width - stage.width, pic.height - stage.height)),
+        // off: how far the 16:9 picture is from sitting in its box (inside it, meeting it on one axis, centred)
+        const off = Math.max(stage.width - pic.width, stage.height - pic.height,
+          Math.min(pic.width - stage.width, pic.height - stage.height),
+          Math.abs(stage.left + stage.right - pic.left - pic.right) / 2, Math.abs(stage.top + stage.bottom - pic.top - pic.bottom) / 2);
+        return {off: Math.round(off),
           inSide: !!document.querySelector('#side > #players'), picH: Math.round(pic.height),
           above: Math.round(pane.top - desk.top), gap: Math.round(pane.top - Math.max(pic.bottom, players.bottom)),
           paneBottom: Math.round(desk.bottom - pane.bottom)}; })()`;
@@ -126,20 +131,20 @@ export default [
         let f = await at(2560, 1080);           // wide: the players go under Agent actions, the picture fills the column
         await p.shot(join(out, 'playing-2560-wide.png'));
         expect(f.inSide, 'a 2560 x 1080 window moves the players to the side');
-        expect(f.bars <= 4, 'no bars in a wide window (' + f.bars + ' px)');
+        expect(f.off <= 4, 'the picture sits in its box in a wide window (' + f.off + ' px off)');
         expect(Math.abs(f.picH - f.above) <= 3, 'the picture is as tall as the room above the panel (' + f.picH +
           ' of ' + f.above + ')');
-        f = await at(1600, 1200);               // tall: the players under the picture, no bars
+        f = await at(1600, 1200);               // tall: the players under the picture, bars above and below it
         await p.shot(join(out, 'playing-1600x1200-tall.png'));
-        expect(!f.inSide && f.bars <= 4 && f.paneBottom <= 1, 'a tall window keeps the players under the picture, ' +
-          'with no bars (' + JSON.stringify(f) + ')');
-        await p.click('#paneToggle');           // the open panel takes the height the picture cannot use
+        expect(!f.inSide && f.off <= 4 && f.paneBottom <= 1 && Math.abs(f.gap) <= 2, 'a tall window keeps the players ' +
+          'under the picture, its box down to them (' + JSON.stringify(f) + ')');
+        await p.click('#paneToggle');           // the open panel keeps its height; the picture's box takes the rest
         f = await at(1600, 1200);
-        expect(f.bars <= 4 && Math.abs(f.gap) <= 2, 'the open panel meets the players or the picture (' +
+        expect(f.off <= 4 && Math.abs(f.gap) <= 2, 'the open panel meets the players or the picture (' +
           JSON.stringify(f) + ')');
         await p.click('#paneToggle');
         f = await at(1600, 900);
-        expect(!f.inSide && f.bars <= 4, 'back at 1600 x 900: the standard layout (' + JSON.stringify(f) + ')');
+        expect(!f.inSide && f.off <= 4, 'back at 1600 x 900: the standard layout (' + JSON.stringify(f) + ')');
       } finally {
         await p.size(1600, 900);
       }
@@ -261,5 +266,50 @@ export default [
       expect(await p.eval("document.querySelectorAll('#acts [data-msg=\"1\"]').length") === 1,
         'only the new line answers to #1');
       await p.waitFor(`(${said(1)}) === 'Answered'`, 'the new #1 answered', 8000);
+    }],
+    ['the splitter sets the side\'s width as a share of the window: drag, arrow keys, double click', async (p, out) => {
+      const sideW = () => p.eval("Math.round(document.querySelector('#side').getBoundingClientRect().width)");
+      const deskW = await p.eval("Math.round(document.querySelector('#desk').getBoundingClientRect().width)");
+      const start = await sideW();
+      expect(Math.abs(start - Math.max(280, Math.round(deskW * 0.155))) <= 2, 'the default share (got ' + start + ' px)');
+      // drag the splitter 200 px to the left: the side widens by as much
+      const at = await p.eval(`(() => { const b = document.querySelector('#splitter').getBoundingClientRect();
+        return {x: Math.round(b.left + b.width / 2), y: Math.round(b.top + 300)}; })()`);
+      const mouse = (type, x, buttons) => p.send('Input.dispatchMouseEvent',
+        {type, x, y: at.y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1});
+      await mouse('mousePressed', at.x, 1);
+      for (let i = 1; i <= 4; i++) await mouse('mouseMoved', at.x - 50 * i, 1);
+      await mouse('mouseReleased', at.x - 200, 0);
+      await p.waitFor(`Math.abs(Math.round(document.querySelector('#side').getBoundingClientRect().width) - ${start + 200}) <= 3`,
+        'the side widened by the drag');
+      const share = (start + 200) / deskW;
+      await p.waitCall((c) => c.path === '/host/prefs' && c.body && Math.abs(c.body.sideShare - share) < 0.004,
+        'PUT /host/prefs sideShare');
+      await p.shot(join(out, 'playing-side-dragged.png'));
+      // the share holds in a smaller window
+      await p.size(1200, 800);
+      await p.waitFor(`Math.abs(document.querySelector('#side').getBoundingClientRect().width -
+        document.querySelector('#desk').getBoundingClientRect().width * ${share}) <= 3`, 'the share kept at 1200 px');
+      await p.size(1600, 900);
+      await sleep(300);
+      // the keys: Right narrows by 24 px, End to the least, Enter back to the default share
+      await p.eval("document.querySelector('#splitter').focus()");
+      const before = await sideW();
+      await p.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39});
+      await p.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39});
+      await p.waitFor(`Math.abs(Math.round(document.querySelector('#side').getBoundingClientRect().width) - ${before - 24}) <= 2`,
+        'ArrowRight narrows the side');
+      await p.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35});
+      await p.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35});
+      await p.waitFor("Math.round(document.querySelector('#side').getBoundingClientRect().width) === 280", 'End: the least width');
+      expect(await p.eval("document.querySelector('#splitter').getAttribute('aria-valuenow')") === '280', 'aria-valuenow');
+      // a double click gives the default share back
+      const c = await p.eval(`(() => { const b = document.querySelector('#splitter').getBoundingClientRect();
+        return Math.round(b.left + b.width / 2); })()`);
+      await p.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: c, y: at.y, button: 'left', buttons: 1, clickCount: 2});
+      await p.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: c, y: at.y, button: 'left', buttons: 0, clickCount: 2});
+      await p.waitFor(`Math.abs(Math.round(document.querySelector('#side').getBoundingClientRect().width) - ${start}) <= 2`,
+        'a double click resets the share');
+      await p.waitCall((c) => c.path === '/host/prefs' && c.body && c.body.sideShare === 0, 'PUT /host/prefs sideShare 0');
     }],
 ];

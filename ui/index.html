@@ -636,19 +636,25 @@
 <dialog class="dlg dlg-small modeldlg" id="modelDlg" aria-labelledby="modelTitle" aria-describedby="modelSub">
   <form class="dlg-form" id="modelForm" method="dialog" novalidate>
     <header class="dlg-head">
-      <h2 class="dlg-title" id="modelTitle">Which model should the agent use?</h2>
-      <p class="dlg-sub" id="modelSub">The agent and its player run on it from their next start. Settings can change it later.</p>
+      <h2 class="dlg-title" id="modelTitle">Model choice</h2>
+      <p class="dlg-sub" id="modelSub">More tokens buy a smarter model. The agent and its player run on it from their
+        next start; Settings can change it later.</p>
     </header>
     <div class="dlg-body model-picks">
-      <button type="submit" class="model-pick" id="modelOpus" value="default">
-        <span class="model-name">Opus 5.5</span>
-        <span class="model-tag">Default</span>
-        <span class="model-what">Plays and reasons best.</span>
+      <button type="submit" class="model-pick" id="modelHaiku" value="haiku" data-use="1">
+        <span class="model-head"><span class="model-name">Haiku 5.5</span><span class="model-tag">Default</span></span>
+        <span class="model-what">Medium token use. Fast; plays more simply.</span>
+        <span class="model-use" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
-      <button type="submit" class="model-pick" id="modelHaiku" value="haiku">
-        <span class="model-name">Haiku 5.5</span>
-        <span class="model-tag">Saves tokens</span>
-        <span class="model-what">Faster and cheaper; plays more simply.</span>
+      <button type="submit" class="model-pick" id="modelSonnet" value="sonnet" data-use="2">
+        <span class="model-head"><span class="model-name">Sonnet 5.5</span></span>
+        <span class="model-what">Heavy token use. Plays and reasons well.</span>
+        <span class="model-use" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+      <button type="submit" class="model-pick" id="modelOpus" value="opus" data-use="3">
+        <span class="model-head"><span class="model-name">Opus 5.5</span></span>
+        <span class="model-what">Extreme token use. Plays and reasons best.</span>
+        <span class="model-use" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
       <p class="dlg-msg" id="modelMsg" aria-live="polite"></p>
     </div>
@@ -679,10 +685,9 @@
             <span class="set-hint">A new battle or campaign starts Claude Code too, when it isn't running.</span></span></label>
         <div class="set-row"><label class="set-l" for="setModel">Agent model</label>
           <select class="rule-v" id="setModel">
-            <option value="default">Default (Opus, medium effort)</option>
-            <option value="sonnet">Sonnet</option>
-            <option value="opus">Opus</option>
-            <option value="haiku">Haiku</option>
+            <option value="haiku">Haiku (default): medium token use</option>
+            <option value="sonnet">Sonnet: heavy token use</option>
+            <option value="opus">Opus: extreme token use</option>
           </select></div>
         <div class="set-row"><label class="set-l" for="setClaudePath">Claude Code</label>
           <input class="rule-v" id="setClaudePath" type="text" spellcheck="false" placeholder="Found by itself"></div>

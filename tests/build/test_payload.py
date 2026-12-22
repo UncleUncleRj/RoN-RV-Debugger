@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import re
 import subprocess
@@ -48,6 +49,13 @@ def csproj(version):
             '  </PropertyGroup>\r\n</Project>\r\n' % version)
 
 
+ATLAS_PAGE = ('<html><body><main><h2 id="table">The table</h2><p>Every function '
+              '<span class="ev ev-static">static</span></p><table>'
+              '<tr><td><code>GetTime</code></td><td><code>int</code></td><td>&ndash;</td><td><code>0x5a1000</code></td></tr>'
+              '<tr><td><code>SetVar</code></td><td><code>void</code></td><td>string name, int v</td>'
+              '<td><code>0x5a2000</code></td></tr></table></main></body></html>')
+
+
 def make_fixture(base):
     """A repository root, a fake embeddable Python zip and a fake frida wheel under base."""
     root = base / 'repo'
@@ -59,6 +67,8 @@ def make_fixture(base):
     write(root / 'devtools' / 'rondbg' / 'capture' / 'src.c', 'int x;\n')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'site' / 'py_mini_racer' / '__init__.py', 'X = 0\n')  # a developer's copy
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'pdb_types.py', 'pass\n')   # app mode's rise.pdb reader
+    # a sibling Atlas checkout: one page of sections and the script-function table (the build reads it, no download)
+    write(base / 'RoN-Engine-Atlas' / 'deploy' / 're' / 'script-functions.html', ATLAS_PAGE)
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.js', '// older compiler\n')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.sha256', 'abc')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript-LICENSE.txt', 'a licence')
@@ -186,7 +196,35 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((out / 'notices' / 'typescript-ThirdPartyNoticeText.txt').read_bytes(), TYPESCRIPT_NOTICES)
         self.assertEqual((out / 'engine' / 'vendor' / 'typescript.js').read_bytes(), b'// compiler\n')
         self.assertFalse((out / 'engine' / 'vendor' / 'site').exists())
-        self.assertEqual(files_under(out / 'engine' / 'vendor'), ['pdb_types.py', 'typescript.js'])  # no stamp, licence copy or site
+        # no stamp, licence copy or site
+        self.assertEqual(files_under(out / 'engine' / 'vendor'), ['atlas-index.json', 'pdb_types.py', 'typescript.js'])
+
+    def test_atlas_index_from_the_sibling_checkout(self):
+        p, out = self.built()
+        data = json.loads((out / 'engine' / 'vendor' / 'atlas-index.json').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(data), ['functions', 'sections', 'version'])    # no page stamps or fetch time
+        self.assertEqual(data['functions']['SetVar']['params'], ['string name', 'int v'])
+        self.assertEqual(data['functions']['GetTime']['params'], [])
+        self.assertEqual([(s['anchor'], s['evidence']) for s in data['sections']], [('table', ['static'])])
+
+    def test_atlas_index_given_or_from_a_pages_folder(self):
+        index = self.base / 'inputs' / 'index.json'
+        write(index, json.dumps({'version': 1, 'fetched': 5, 'sections': [{'page': 'a.html'}],
+                                 'functions': {'F': {'name': 'F'}}}))
+        _, out = self.built('--atlas-index', index)
+        data = json.loads((out / 'engine' / 'vendor' / 'atlas-index.json').read_text(encoding='utf-8'))
+        self.assertEqual(data, {'version': 1, 'sections': [{'page': 'a.html'}], 'functions': {'F': {'name': 'F'}}})
+        pages = self.base / 'pages'
+        write(pages / 'script-functions.html', ATLAS_PAGE.replace('GetTime', 'GetDay'))
+        _, out = self.built('--atlas-pages', pages)
+        data = json.loads((out / 'engine' / 'vendor' / 'atlas-index.json').read_text(encoding='utf-8'))
+        self.assertIn('GetDay', data['functions'])
+
+    def test_atlas_index_problems_are_errors(self):
+        self.assertOneError(self.build('--atlas-pages', self.base / 'no-pages'), 'no Atlas pages folder')
+        empty = self.base / 'inputs' / 'empty.json'
+        write(empty, '{"version": 1, "sections": [], "functions": {}}')
+        self.assertOneError(self.build('--atlas-index', empty), 'no sections or no script functions')
 
     def test_pth_lists_site_packages(self):
         _, out = self.built()

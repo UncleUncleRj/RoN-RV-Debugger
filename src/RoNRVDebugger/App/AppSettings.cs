@@ -12,7 +12,11 @@ internal sealed class AppSettings
     /// <summary>The largest prefs object, as compact UTF-8 JSON.</summary>
     public const int MaxPrefsBytes = 64 * 1024;
 
-    public static readonly IReadOnlyList<string> AgentModels = ["default", "sonnet", "opus", "haiku"];
+    /// <summary>
+    /// The agent's models: "haiku" (the default), "sonnet", "opus", and "default", an earlier setting's value that
+    /// keeps meaning what it meant (<see cref="ClaudeLaunch.LegacyDefaultModel"/>), so a stored choice never changes.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AgentModels = ["haiku", "sonnet", "opus", "default"];
 
     /// <summary>The agent's toolsets: "code" (five tools and programs) or "classic" (one tool per function).</summary>
     public static readonly IReadOnlyList<string> AgentToolsets = ["code", "classic"];
@@ -32,7 +36,7 @@ internal sealed class AppSettings
     public string? ClaudePath { get; set; }
     public bool SetupDone { get; set; }
     public bool StartAgentWithGame { get; set; } = true;
-    public string AgentModel { get; set; } = "default";
+    public string AgentModel { get; set; } = "haiku";
     public string AgentTools { get; set; } = "code";
     public bool UseOwnClaudeSetup { get; set; }
     public bool AutoPlay { get; set; } = true;
@@ -179,7 +183,7 @@ internal sealed class AppSettings
         GameDir = UsablePath(GameDir);
         WorkspaceDir = UsablePath(WorkspaceDir);
         ClaudePath = UsablePath(ClaudePath) is { } claude && IsClaudeFile(claude) ? claude : null;
-        if (!AgentModels.Contains(AgentModel)) AgentModel = "default";
+        if (!AgentModels.Contains(AgentModel)) AgentModel = "haiku";
         if (!AgentToolsets.Contains(AgentTools)) AgentTools = "code";
         if (Window is { W: <= 0 } or { H: <= 0 }) Window = null;
         if (Prefs.ValueKind != JsonValueKind.Object || JsonSerializer.SerializeToUtf8Bytes(Prefs, CompactJson).Length > MaxPrefsBytes)

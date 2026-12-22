@@ -29,7 +29,7 @@ public class ClaudeLaunchTests
             "--mcp-config", Path.Combine(home, "claude", "mcp.json"),
             "--settings", Path.Combine(home, "claude", "session-settings.json"),
             "--name", "RoN-RV-Debugger",
-            "--model", "opus",
+            "--model", "haiku",
             "--effort", "medium",
             "Read CLAUDE.md and begin."
         ], spec.Args);
@@ -78,7 +78,7 @@ public class ClaudeLaunchTests
     }
 
     [Fact]
-    public void Default_model_is_opus_at_medium_effort_and_the_prompt_loses_its_line_ending()
+    public void Legacy_default_model_is_opus_at_medium_effort_and_the_prompt_loses_its_line_ending()
     {
         using var dir = new TempDir();
         string home = HomeWithPrompt(dir, "start here\r\n");

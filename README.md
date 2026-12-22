@@ -32,12 +32,14 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
    - **Claude Code:** it finds Claude Code, or offers **Install**.
    - **The workspace:** the agent's own folder (`Documents\RoN-RV-Debugger` unless you pick another).
    - **Done:** the main window opens with the **Guide**, which explains each part. Press `?` to see it again.
-3. **Pick a model.** Each time you open the program, it asks which model the agent uses:
+3. **Pick a model.** Each time you open the program, it asks which model the agent uses. More tokens buy a
+   smarter model:
 
-   | Model | Good for |
-   |---|---|
-   | **Opus 5.5** (default) | The best play and reasoning |
-   | **Haiku 5.5** | Saving tokens |
+   | Model | Token use | Good for |
+   |---|---|---|
+   | **Haiku 5.5** (default) | Medium | Fast, simpler play |
+   | **Sonnet 5.5** | Heavy | Good play and reasoning |
+   | **Opus 5.5** | Extreme | The best play and reasoning |
 
    You can change it later in **Settings**. Starts by tools and scripts are never asked.
 4. **Trust the folder.** The first time the agent starts, Claude Code asks if you trust the workspace.

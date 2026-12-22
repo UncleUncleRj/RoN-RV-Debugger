@@ -137,7 +137,13 @@ What goes in:
   their licences go to `notices\`).
 - `engine\` without `tests\`, `__pycache__\` and `*.pyc`; from `capture\` only
   `build\rondbg_cap.dll` (the script stops if it is missing); plus `version.txt` and
-  `vendor\typescript.js`, the TypeScript compiler from the npm package (its licence to `notices\`).
+  `vendor\typescript.js`, the TypeScript compiler from the npm package (its licence to `notices\`), and
+  `vendor\atlas-index.json`, the Engine Atlas's index that `atlas.py` reads when the public Atlas cannot be
+  reached. The script builds it with `atlas.py` itself: from `--atlas-pages DIR`, else a sibling checkout
+  (`<root>\..\RoN-Engine-Atlas\deploy\re`), else the public Atlas (fetched, kept in `--cache` for a day);
+  `--atlas-index FILE` ships a ready one. It holds only what the engine reads (no fetch time or page stamps).
+  It is generated, never committed (`devtools\rondbg\vendor\` is git-ignored): the Atlas changes between
+  builds, and a committed copy would go stale without anything noticing.
 - `ui\`, `agent\` (dot-folders included) and `notices\`.
 
 The Python zip, the two wheels and the TypeScript tarball are pinned by SHA-256 in the script, and a file that does not match
@@ -211,7 +217,7 @@ working counts, merged events, income per minute and `wait seconds`, You play, a
 | build | `python -P -E tests\build\test_payload.py` | the payload script, with fake inputs and no downloads |
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
-| UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
+| UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup; the side's share of the width; the picture in the middle of its box), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
 | viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the standalone viewer page in headless Edge: the demo at `/demo` (its fakes, with the CSP bypassed) and the real page at `/` from the real `viewer.py` over a scripted fake daemon, with the page's and the server's clocks frozen; each step's DOM, feeds, controls, focus, event listeners and requests must equal `tests\ui\viewer-golden.json`. After an intended change to the viewer page, run it with `--update` to rewrite the golden and commit it with the change. `--app <fake backend url>` adds the app's page (`tests\ui\fake_backend.py`) and `--compare <earlier out dir>` compares inline styles, element boxes, screenshots and the app's page with an earlier run |
 
 `tools\ptest.py` runs the engine suite in six worker processes, in about 1.5 minutes instead of 3.5: each process
@@ -222,7 +228,8 @@ pays the first symbol load (about 12 s) once, and the five start tests that wait
 After the payload is built, `-Test` also runs `python -P -E tests\build\check_payload.py` on the real
 payload: the layout the runtime needs (and no `engine\tests`, `__pycache__` or `*.pyc`),
 `engine\version.txt` against the csproj, the notices, the payload's own `python.exe` (its version, frida's
-version and that frida comes from the payload, and that every engine `.py` compiles), and that the zip
+version and that frida comes from the payload, and that every engine `.py` compiles), that
+`engine\vendor\atlas-index.json` parses with more than 800 script functions, and that the zip
 holds exactly the folder's files with `payload.build` as the start of its SHA-256.
 
 None of the suites starts the game. Live checks with the game (setup against a real install, New battle,

@@ -2,12 +2,14 @@ r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its fir
 
     python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR] [--version V]
                                   [--python-zip FILE] [--frida-wheel FILE]
-                                  [--mini-racer-wheel FILE] [--typescript-tgz FILE] [--no-verify]
+                                  [--mini-racer-wheel FILE] [--typescript-tgz FILE]
+                                  [--atlas-pages DIR | --atlas-index FILE] [--no-verify]
 
 <out> (emptied first) gets:
   python\    Python's Windows embeddable package, with frida and mini-racer in Lib\site-packages
   engine\    the engine, from devtools\rondbg (rondbg), without tests\, viewer\, dist\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
-             plus version.txt and vendor\typescript.js (the TypeScript compiler)
+             plus version.txt, vendor\typescript.js (the TypeScript compiler) and vendor\atlas-index.json
+             (the Engine Atlas's index, which the engine reads when the public Atlas cannot be reached)
   ui\        the window's page
   agent\     the workspace template, dot-folders included
   notices\   the third-party licence texts; those of frida, mini-racer and TypeScript come from the files that ship
@@ -15,10 +17,13 @@ r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its fir
 characters of the zip's SHA-256, which is the build id.
 
 The embeddable zip comes from python.org, the frida and mini-racer wheels through pip and the TypeScript
-package from the npm registry; all are pinned by SHA-256 and kept in --cache. Standard library only. Exit 0 with one summary line, or 1 with one error: line.
+package from the npm registry; all are pinned by SHA-256 and kept in --cache. The Atlas index is built with the
+engine's own atlas.py from --atlas-pages, else a sibling RoN-Engine-Atlas checkout (<root>\..\RoN-Engine-Atlas\
+deploy\re), else the public Atlas (fetched, kept in --cache for a day); --atlas-index takes a ready index. Standard library only. Exit 0 with one summary line, or 1 with one error: line.
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -26,6 +31,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -296,7 +302,7 @@ def engine_filter(engine):
     return ignore
 
 
-def build(root, out, python_zip, wheel, mini_racer, typescript, version):
+def build(root, out, python_zip, wheel, mini_racer, typescript, version, atlas):
     empty(out)
     python = out / 'python'
     with zipfile.ZipFile(python_zip) as z:
@@ -322,6 +328,64 @@ def build(root, out, python_zip, wheel, mini_racer, typescript, version):
         shutil.copyfile(Path(unpacked) / 'LICENSE.txt', out / 'notices' / 'typescript.txt')
         shutil.copyfile(Path(unpacked) / 'ThirdPartyNoticeText.txt',
                         out / 'notices' / 'typescript-ThirdPartyNoticeText.txt')
+    (out / 'engine' / 'vendor' / 'atlas-index.json').write_text(
+        json.dumps(atlas, sort_keys=True, separators=(',', ':')), encoding='utf-8')
+
+
+ATLAS_SIBLING = Path('..') / 'RoN-Engine-Atlas' / 'deploy' / 're'   # from the repository root
+ATLAS_CACHE = 'atlas-index.json'
+ATLAS_MAX_AGE = 24 * 3600
+
+
+def engine_atlas():
+    """The engine's atlas module (this script's own repository), for its page parser and fetcher."""
+    engine = str(Path(__file__).resolve().parent.parent / ENGINE_SOURCE)
+    if engine not in sys.path:
+        sys.path.insert(0, engine)
+    import atlas
+    return atlas
+
+
+def atlas_index(root, cache, pages=None, given=None):
+    """The Atlas index to ship: a given index file, else built from a pages folder (given, or the sibling
+    checkout), else fetched from the public Atlas (cached a day). Only what the engine reads is kept (no
+    fetch time or page stamps), so the same pages give the same bytes."""
+    if given:
+        try:
+            data = json.loads(Path(given).read_text(encoding='utf-8'))
+        except ValueError as e:
+            raise PayloadError('%s: not a JSON index (%s)' % (given, e))
+        source = str(given)
+    else:
+        folder = Path(pages) if pages else (root / ATLAS_SIBLING).resolve()
+        if pages and not folder.is_dir():
+            raise PayloadError('no Atlas pages folder: %s' % folder)
+        if folder.is_dir():
+            data = engine_atlas().build_index(folder)
+            source = str(folder)
+        else:
+            cached = cache / ATLAS_CACHE
+            data = None
+            try:
+                if time.time() - cached.stat().st_mtime < ATLAS_MAX_AGE:
+                    data = json.loads(cached.read_text(encoding='utf-8'))
+                    source = '%s (cached)' % cached
+            except (OSError, ValueError):
+                data = None
+            if data is None:
+                atlas = engine_atlas()
+                log('fetching the Atlas index from %s' % atlas.SITE)
+                try:
+                    data = atlas.fetch_online()
+                except Exception as e:
+                    raise PayloadError('no Atlas pages at %s and the public Atlas could not be fetched: %s' %
+                                       (folder, e))
+                cache.mkdir(parents=True, exist_ok=True)
+                cached.write_text(json.dumps(data), encoding='utf-8')
+                source = data.get('site', 'the public Atlas')
+    if not isinstance(data, dict) or not data.get('sections') or not data.get('functions'):
+        raise PayloadError('the Atlas index from %s has no sections or no script functions' % source)
+    return {'version': data.get('version', 1), 'sections': data['sections'], 'functions': data['functions']}
 
 
 def write_zip(out, zip_path):
@@ -359,6 +423,8 @@ def main(argv=None):
     ap.add_argument('--frida-wheel', help='this frida wheel instead of the download')
     ap.add_argument('--mini-racer-wheel', help='this mini-racer wheel instead of the download')
     ap.add_argument('--typescript-tgz', help='this TypeScript tarball instead of the download')
+    ap.add_argument('--atlas-pages', help='build the Atlas index from this folder of re\\ pages')
+    ap.add_argument('--atlas-index', help='ship this ready Atlas index (JSON) instead of building one')
     ap.add_argument('--no-verify', action='store_true', help='skip the SHA-256 pins (tests only)')
     try:
         a = ap.parse_args(argv)
@@ -379,7 +445,9 @@ def main(argv=None):
                                download_mini_racer)
         typescript = get_input(a.typescript_tgz, cache / TYPESCRIPT_TGZ, TYPESCRIPT_TGZ_SHA256, verify,
                                download_typescript)
-        build(root, out, python_zip, wheel, mini_racer, typescript, version)
+        atlas = atlas_index(root, cache, a.atlas_pages and Path(os.path.abspath(a.atlas_pages)),
+                            a.atlas_index and Path(os.path.abspath(a.atlas_index)))
+        build(root, out, python_zip, wheel, mini_racer, typescript, version, atlas)
         files = [p for p in out.rglob('*') if p.is_file()]
         summary = 'payload %s: %d files, %.1f MB' % (out, len(files), sum(p.stat().st_size for p in files) / 1e6)
         if a.zip:
