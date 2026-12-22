@@ -48,9 +48,9 @@ class ModalOps:
                 refused = windows.engine_press_refused(cls, r)
                 if refused:
                     at = (' (click %d,%d)' % r['center']) if r.get('center') else ''
-                    raise RuntimeError('%r in %s has no engine press: %s; to try it, press it with the mouse in Hybrid%s%s'
-                                       % (name, cls, refused, at, ', and only the person switches to Hybrid'
-                                          if play == 'wire' else ''))
+                    wire = ', and only the person switches to Hybrid' if play == 'wire' else ''
+                    raise RuntimeError('%r in %s has no engine press: %s; to try it anyway, press it with the mouse '
+                                       'in Hybrid%s%s' % (name, cls, refused, at, wire))
                 if windows.engine_pressable(r['class']):
                     try:
                         return self._press(g, ctx, p, r)

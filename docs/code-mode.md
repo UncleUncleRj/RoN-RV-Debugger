@@ -142,11 +142,13 @@ in exactly one):
   plain program bodies (type annotations, interfaces, `as`, generics, optional chaining).
 - **Concurrency.** One program at a time per engine; a second `run_code` while one runs is refused with a
   line saying so. Sweeps hold their own slot and refuse `run_code` the way AGDevKit's sweeps refuse game calls,
-  except reads that cannot change the game (`status`, `game.state`, `atlas`).
+  except reads that cannot change the game (`game.state`, `game.inbox`, `game.notices`, `atlas`) and the
+  `memory.*` and `sweep.*` calls.
 - **Ending.** The time limit counts everything, ops included (a program that restarts the game sets
-  `timeout_ms` to fit). A program past its limit is stopped and its partial logs returned at once; an op it was
-  waiting on finishes inside the engine (no half-sent input), and the next `run_code` is refused until it has,
-  with a line naming the op.
+  `timeout_ms` to fit), at most 600000 ms. A program past its limit is stopped and its partial logs returned at
+  once; an op it was waiting on finishes inside the engine (no half-sent input), and the next `run_code` is
+  refused until it has, with a line naming the op. A call the program still makes after its limit (when that
+  op's answer resumes it) is answered `time limit` and never reaches the game.
 
 How the runner sits in the daemon (builder check, my calls):
 - `Daemon.handle` is split in two: the core (switches and You gate, the op, the action log, the event hooks)
@@ -191,8 +193,11 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
   is added to the next reply when a sweep ends, and the viewer's feed shows the sweep under way and its end.
 - The table is kept as `sweeps\<id>.json` beside the run folders. Crash and hang runs keep their run folders
   and dumps as today.
-- A sweep holds the game for its whole length. A start of a game by the agent or the person cancels it (the
-  person's Start new game first asks to cancel).
+- A sweep holds the game for its whole length. While it runs, a program may call only `game.state`,
+  `game.inbox`, `game.notices`, `atlas.atlas`, `memory.*` and `sweep.*`: its start or stop is refused with
+  the hold line (`sweep.cancel` first). A start or stop from the viewer (the person's Start or End), the CLI
+  or an MCP tool cancels the sweep and waits until its run has stopped. A run stops only its own game: when
+  another start took the game, the sweep is cancelled and that game is left running.
 - Expect dozens of seeds per hour, not hundreds: each start loads the game (20 to 30 s).
 
 ## 9. Fixes in the same version
@@ -247,12 +252,14 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 | What | Code Mode | Classic |
 |---|---|---|
-| `tools/list` | 5 tools, 2,826 characters (about 700 tokens) | 66 tools, 55,674 characters (about 13,900 tokens) |
+| `tools/list` | 5 tools, 2,931 characters (about 730 tokens) | 66 tools, 57,786 characters (about 14,400 tokens) |
 
-Characters are counted at 4 characters a token. An agent that holds the tool list saves about 13,200 tokens
-on every turn.
+The sizes are of the tools array as the MCP server writes it on the wire (`json.dumps` with its default
+separators, `ensure_ascii=False`): `len(json.dumps(mcp_tools.listing(toolset), ensure_ascii=False))` for
+`code` and `classic`; the JSON-RPC envelope around it adds about 50 characters. Characters are counted at 4
+characters a token. An agent that holds the tool list saves about 13,700 tokens on every turn.
 
-- `api_reference`: 20,931 characters (about 5,200 tokens), read once per session.
+- `api_reference`: 21,123 characters (about 5,300 tokens; `len(codeapi.reference())`), read once per session.
 - A start, read, order and wait in one program: one 427-character result (live, stock mirror).
 - Payload: 324 files, 248.1 MB; the exe is 136.6 MB (RoN-RV-Debugger 1.1.0).
 - A whole-match token comparison is not measured yet: it needs a long watched match.

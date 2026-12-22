@@ -71,8 +71,9 @@ declare namespace sweep {
    * one match each, in the background; returns at once. seeds, or count seeds from start (else drawn at random);
    * at most 500. Each run plays `minutes` game minutes (default 5; until_end: stops at victory or defeat;
    * load_only: stops once the match plays). collect: a program body run before each match stops, with args
-   * {seed, run, ended}; its return value is the row's data. One sweep at a time; while it runs only game.state,
-   * atlas.atlas, memory.* and sweep.* work, and any start or stop cancels it. */
+   * {seed, run, ended}; its return value is the row's data. One sweep at a time; while it runs a program may call
+   * only game.state, game.inbox, game.notices, atlas.atlas, memory.* and sweep.*, so its start or stop is refused
+   * (sweep.cancel first); a start or stop from the viewer, the CLI or an MCP tool cancels the sweep. */
   function start(args: {
     setup: Record<string, unknown>;
     seeds?: number[];

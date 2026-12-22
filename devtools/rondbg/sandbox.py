@@ -37,6 +37,7 @@ MAX_LOG_LINES = 1000
 GRACE_S = 2.0           # how long past its limit a program may run before it is abandoned
 _POLL_S = 0.05          # how often a waiting run checks the memory limit
 _LOG_READ_S = 1.0       # how long the logs may take to read back after a run
+_TIME_LIMIT = json.dumps({'e': 'time limit'})   # the answer to a call made after the run's limit
 ABANDONED = ('the program did not stop at its limit and was abandoned; '
              'it may keep one processor core busy until the engine restarts')
 
@@ -275,13 +276,27 @@ def _first_line(e):
     return (str(e).strip().splitlines() or [type(e).__name__])[0]
 
 
-async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs):
+async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, stopped):
+    """stopped: set once the run is past its limit; from then on no call reaches the bridge. The loop keeps running
+    callbacks after the limit (reading the logs, leaving the context), and an answer or a builtin finishing then
+    resumes the program, whose next call is refused here."""
+    loop = asyncio.get_running_loop()
     lock = asyncio.Lock()
-    outcome = asyncio.get_running_loop().create_future()
+    outcome = loop.create_future()
+    limit_at = None
+
+    def past_limit():
+        if not stopped.is_set() and limit_at is not None and loop.time() >= limit_at:
+            stopped.set()
+        return stopped.is_set()
 
     async def py_bridge(path, args_json, logs_json):
         logs.add(logs_json)
+        if past_limit():
+            return _TIME_LIMIT
         async with lock:
+            if past_limit():        # the limit passed while an earlier call held the lock
+                return _TIME_LIMIT
             return await _call_in_thread(bridge, path, args_json)
 
     async def py_report(outcome_json):
@@ -298,6 +313,7 @@ async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs):
             mr.eval('(b, r) => __rt.connect(b, r)')(js_bridge, js_report)
             mr.eval(codeapi.prelude_js())
             mr.eval('__rt.seal()')
+            limit_at = loop.time() + timeout_ms / 1000
             try:
                 await asyncio.wait_for(_drive(mr, js, args, timeout_ms, outcome, result), timeout_ms / 1000)
             except TimeoutError:
@@ -310,6 +326,8 @@ async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs):
                 result.timed_out = False
                 result.value = None
                 result.error = 'JavaScript memory limit reached (%d MB)' % memory_mb
+            if result.timed_out:
+                stopped.set()
             await _read_logs(mr, logs)
 
 
@@ -340,10 +358,12 @@ def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs):
     """The run's result, or None when it did not end a grace after its limit (then it is abandoned)."""
     result = RunResult()
     ended = threading.Event()
+    stopped = threading.Event()
 
     def work():
         try:
-            asyncio.run(_run_js(codedeps.mini_racer(), js, bridge, timeout_ms, memory_mb, args, result, logs))
+            asyncio.run(_run_js(codedeps.mini_racer(), js, bridge, timeout_ms, memory_mb, args, result, logs,
+                                stopped))
         except BaseException as e:  # noqa: BLE001  the run's own failure is its result, never this thread's
             result.error = result.error or '%s: %s' % (type(e).__name__, _first_line(e))
         finally:
@@ -353,6 +373,7 @@ def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs):
     t.start()
     if ended.wait(timeout_ms / 1000 + GRACE_S):
         return result
+    stopped.set()
     with _abandoned_lock:
         _abandoned.append(t)
     return None

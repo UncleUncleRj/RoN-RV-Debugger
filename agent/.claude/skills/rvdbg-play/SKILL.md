@@ -14,13 +14,13 @@ The MCP server has five tools: `api_reference`, `run_code`, `look`, `reply`, `st
 - Answer the person with the `reply` tool first, before any program. Their messages, play checks and notices come once after each program's result.
 - `look` is a tool: decide from state, look only when a picture is needed.
 - Programs you will need again: `memory.routines.list()` first; `memory.routines.save({name, code, description})`, then `memory.routines.run({name, args})` in any session. `memory.notes.set({key, value})` / `get({key})` keep a value across sessions.
-- Seed sweeps: `sweep.start({setup, count, minutes, load_only, collect})` plays one battle setup (as the window's New battle) over many map seeds in the background, one row per seed; `sweep.status`, `sweep.result`, `sweep.cancel` with its `id`. While it runs only `game.state`, `atlas.atlas`, `memory` and `sweep` work, and any start or stop cancels it.
+- Seed sweeps: `sweep.start({setup, count, minutes, load_only, collect})` plays one battle setup (as the window's New battle) over many map seeds in the background, one row per seed; `sweep.status`, `sweep.result`, `sweep.cancel` with its `id`. While it runs a program may call only `game.state`, `game.inbox`, `game.notices`, `atlas.atlas`, `memory` and `sweep`, so its start or stop is refused (`sweep.cancel` first); the person's Start or End cancels the sweep.
 
 ```ts
 // A start, when the person asks, and the first reads (timeout_ms: 180000)
 const st = await game.start({autostart: true, switches: ["-automation"], unpause: true});
 await game.wait({playing: true, timeout: 120});
-const s = await game.state();
+const s = (await game.state()).state;   // the op data: {state, lines}
 const me = s.players.find((p) => p.you);
 const u = await units.units();
 return {start: st.lines.find((l) => l.includes("drawing")), time: s.game_time, nation: me.nation,
@@ -29,7 +29,7 @@ return {start: st.lines.find((l) => l.includes("drawing")), time: s.game_time, n
 
 ```ts
 // A burst of reads, a few fields back
-const s = await game.state();
+const s = (await game.state()).state;   // the op data: {state, lines}
 const me = s.players.find((p) => p.you);
 const u = await units.units();
 const mine = u.units[u.me];

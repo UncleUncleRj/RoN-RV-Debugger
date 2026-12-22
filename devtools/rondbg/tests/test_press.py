@@ -220,9 +220,11 @@ class PressTest(unittest.TestCase):
             g = FakeGame()
             with self.loadwin(), self.assertRaises(RuntimeError) as e:
                 self.press(g, 'Save', play)
-            self.assertIn('press it with the mouse in Hybrid', str(e.exception))
-            self.assertIn('ends the match after the save is written', str(e.exception))
-            self.assertIn('10,10', str(e.exception))
+            self.assertEqual(str(e.exception),
+                             "'Save' in LoadWin has no engine press: a Save in a match the engine started ends the "
+                             "match after the save is written (a mouse Save too); to try it anyway, press it with "
+                             "the mouse in Hybrid (click 10,10)"
+                             + (', and only the person switches to Hybrid' if play == 'wire' else ''))
             self.assertEqual(g.jobs, [])
             self.assertEqual(self.clicks, [])
 

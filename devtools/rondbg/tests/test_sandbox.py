@@ -66,6 +66,27 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(seen, ['game.state', 'input.click', 'units.units'])
         self.assertEqual(r.value, seen)
 
+    def test_no_call_starts_after_the_limit(self):
+        # Each turn sends a click carrying the program's own elapsed time, then runs a builtin that no loop guard
+        # can stop. The builtin running across the limit resumes the loop after it, while the run reads its
+        # logs; that next click must not reach the bridge. The limit begins before the program's clock does, so
+        # a click the bridge may see was sent under 1000 ms.
+        sent = []
+
+        def bridge(path, args):
+            sent.append(args['x'])
+            return {'v': None}
+
+        r = sandbox.run('const t0 = Date.now();\n'
+                        'while (true) {\n'
+                        '  await input.click({x: Date.now() - t0, y: 0});\n'
+                        '  /(a+)+$/.test("a".repeat(22) + "b");\n'
+                        '}', bridge, timeout_ms=1000)
+        time.sleep(1.0)     # a click that still started late would show here
+        self.assertTrue(r.timed_out)
+        self.assertGreaterEqual(len(sent), 2)
+        self.assertLess(max(sent), 1000, sent)
+
     def test_bridge_gets_args(self):
         got = []
         sandbox.run('await input.click({x:1,y:2})', lambda p, a: got.append(a) or {'v': 1})

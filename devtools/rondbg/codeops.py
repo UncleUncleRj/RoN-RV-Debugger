@@ -14,6 +14,7 @@ import toon
 from toolargs import check_args, clean
 
 FRAMES_PER_S = 15       # the game's simulation frames per second of game time
+MAX_TIMEOUT_MS = 600000 # a program's longest limit, 10 minutes
 
 
 def _game_time_line(f0, f1):
@@ -25,6 +26,8 @@ def _game_time_line(f0, f1):
     if f1 is None:
         return 'game time: the game stopped during the program'
     n = f1 - f0
+    if n < 0:       # the frame counter starts again with each game
+        return 'game time: the game restarted during the program (frame %d now)' % f1
     return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
 
 
@@ -50,6 +53,8 @@ class CodeOps:
             raise ValueError('run_code needs the program text (code)')
         if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) or timeout_ms < 1:
             raise ValueError('timeout_ms must be a whole number of milliseconds, at least 1')
+        if timeout_ms > MAX_TIMEOUT_MS:
+            raise ValueError('timeout_ms must be at most %d (10 minutes)' % MAX_TIMEOUT_MS)
         if not self._code_lock.acquire(blocking=False):
             raise RuntimeError('a program is still running (%s); wait for it' % (self._code_call or 'between calls'))
         try:

@@ -213,6 +213,51 @@ class SweepOpsTest(unittest.TestCase):
         self.assertEqual(self.started, [1])
         self.assertTrue(self.d.game.stopped)
 
+    def test_open_calls_are_api_paths(self):
+        import codeapi
+        import sweepops
+        for path in sweepops.OPEN_CALLS:
+            self.assertIsNotNone(codeapi.tool_of(path), path)
+
+    def test_run_never_stops_a_game_another_start_took(self):
+        # another start won the game between the run's battle and its stop: the run leaves that game alone and the
+        # sweep ends cancelled
+        theirs = SweepGame(Path('runs') / 'theirs')
+
+        def play(g, job):
+            self.d.game = theirs
+            return 'time'
+        with mock.patch.object(self.d, '_sweep_play_for', play), mock.patch('sweepops._log') as log:
+            sid = self.d.op_sweep_start(SETUP, seeds=[1, 2, 3])['id']
+            self.wait_done(sid)
+        log.assert_any_call('sweep %s: cancelled, another start took the game' % sid)
+        self.assertFalse(theirs.stopped)
+        self.assertEqual(self.started, [1])
+        rows = self.d.op_sweep_result(sid)['rows']
+        self.assertEqual([r['ended'] for r in rows], ['cancelled'] * 3)
+
+    def test_job_is_published_with_its_thread(self):
+        # a canceller that finds the job between its publication and its thread's start waits for it, never on None
+        d, seen, cancelled = self.d, [], []
+        self.long_matches()
+
+        class Published(dict):
+            def __setitem__(self, sid, job):
+                super().__setitem__(sid, job)
+                seen.append((d._sweep is job, job.thread is not None, job.thread.ident is None))
+                t = threading.Thread(target=lambda: cancelled.append(d.op_sweep_cancel(sid)['lines'][0]))
+                t.start()
+                time.sleep(0.2)     # the canceller is waiting before the sweep's thread starts
+        d._sweeps = Published()
+        sid = d.op_sweep_start(SETUP, seeds=[1, 2])['id']
+        self.wait_done(sid)
+        end = time.time() + 10
+        while not cancelled and time.time() < end:
+            time.sleep(0.02)
+        self.assertEqual(seen, [(True, True, True)])
+        self.assertEqual(len(cancelled), 1)
+        self.assertTrue(cancelled[0].startswith('cancelled: '), cancelled)
+
     def test_reads_allowed_during_sweep_others_refused(self):
         self.long_matches()
         sid = self.d.op_sweep_start(SETUP, seeds=[1, 2])['id']
@@ -221,7 +266,7 @@ class SweepOpsTest(unittest.TestCase):
         self.assertEqual(self.d.api_call('units.units', {}), {'e': hold})
         self.assertEqual(self.d.api_call('game.start', {}), {'e': hold})
         for path, args in (('game.state', {}), ('atlas.atlas', {'query': 'x'}), ('memory.notes.get', {'key': 'k'}),
-                           ('game.status', {})):
+                           ('game.inbox', {}), ('game.notices', {})):
             self.assertNotEqual(self.d.api_call(path, args).get('e'), hold, path)
         self.assertEqual(self.d.api_call('sweep.status', {'id': sid})['v']['total'], 2)
         self.assertIn('v', self.d.api_call('sweep.cancel', {'id': sid}))

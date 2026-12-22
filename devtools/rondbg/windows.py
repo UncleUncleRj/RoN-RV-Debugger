@@ -93,13 +93,13 @@ def engine_pressable(cls):
     return 'button' in c or 'checkbox' in c
 
 
-# (modal window class, button name) -> why the engine press stays off it; modal --press gives the click point
+# (modal window class, button name) -> why the engine press stays off it, the reason only: modal --press adds the
+# mouse advice and the click point
 NO_ENGINE_PRESS = {
     # LoadWin::on_button_clicked 0x0083EB40 runs "save" as Enter (on_key_click 0x0083E220), the path a mouse
     # click ends in too. A mouse Save in an engine-started match also wrote the save and then ended the match.
-    ('loadwin', 'save'): ("'Save' in LoadWin has no engine press: a Save in a match the engine started ends the "
-                          "match after the save is written (a mouse Save too); to save anyway, press it with the "
-                          "mouse in Hybrid (click X,Y), knowing the match ends"),
+    ('loadwin', 'save'): ('a Save in a match the engine started ends the match after the save is written '
+                          '(a mouse Save too)'),
 }
 
 

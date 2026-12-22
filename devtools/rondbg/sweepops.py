@@ -7,9 +7,11 @@ plays up to its game minutes (until_end: to victory or defeat first), runs the c
 beside the run folders.
 
 The sweep's thread is a request of its own, source 'sweep'. Its own starts and stops do not cancel it; a start or a
-stop from any other source cancels it first (daemonutil._ends_sweep) and waits until its run has stopped, so no
-game is left running that nobody owns, and the run it ended and the seeds not played end 'cancelled'. While it runs, a Code Mode program may only read (OPEN_CALLS) and use memory.* and
-sweep.*; the collect program is the sweep acting, so its own calls are not held.
+stop from the viewer, the CLI or an MCP tool cancels it first (daemonutil._ends_sweep) and waits until its run has
+stopped, so no game is left running that nobody owns, and the run it ended and the seeds not played end
+'cancelled'. While it runs, a Code Mode program may only read (OPEN_CALLS) and use memory.* and sweep.*: its start or
+stop is refused with the HOLD line. The collect program is the sweep acting, so its own calls are not held. A run
+stops only its own game: when another start took the game, the sweep is cancelled instead (_sweep_stop).
 """
 import json
 import os
@@ -28,7 +30,7 @@ from rpclink import LinkDead
 from rules import you_refusal
 
 HOLD = 'a seed sweep holds the game; sweep.cancel({id:"%s"}) to stop it'
-OPEN_CALLS = ('game.status', 'game.state', 'atlas.atlas')
+OPEN_CALLS = ('game.state', 'game.inbox', 'game.notices', 'atlas.atlas')     # reads that cannot change the game
 OPEN_PREFIXES = ('memory.', 'sweep.')
 MINUTES_MAX = 120               # game minutes a run may play
 PLAYING_S = 180                 # a run's match must play within this long (wall clock), else the run hung
@@ -51,7 +53,8 @@ class _Job:
         self.players = []           # the last players read in the current run
         self.cancel = threading.Event()
         self.done = threading.Event()
-        self.thread = None
+        self.thread = None          # set before the job is published (op_sweep_start)
+        self.game = None            # the current run's game: the one game the sweep may stop
         self.told = False           # the agent's reply has carried the done line
 
     def table(self, done=False):
@@ -96,11 +99,17 @@ class SweepOps:
             sid = self._sweep_new_id()
             job = _Job(sid, setup, plan, text, runs_root() / 'sweeps' / (sid + '.json'), minutes, until_end,
                        load_only, collect)
-            self._sweep_write(job)
-            self._sweep, self._sweeps[sid] = job, job
-            self._sweep_feed('%d runs of %s' % (len(plan), text), 'seed sweep: %d runs of %s' % (len(plan), text))
+            # the thread exists before the job is published: a canceller that finds the job always has a thread to
+            # wait for (_sweep_join)
             job.thread = threading.Thread(target=self._sweep_loop, args=(job,), name='seed-sweep', daemon=True)
-            job.thread.start()
+            self._sweep_write(job)
+            self._sweep_feed('%d runs of %s' % (len(plan), text), 'seed sweep: %d runs of %s' % (len(plan), text))
+            self._sweep, self._sweeps[sid] = job, job
+            try:
+                job.thread.start()
+            except BaseException:
+                job.done.set()      # no thread runs it: nobody may wait for it
+                raise
         return {'id': sid, 'lines': ['seed sweep %s: %d runs of %s' % (sid, len(plan), text),
                                      'sweep.status({id:"%s"}) shows how far it is; the table: %s' % (sid, job.path)]}
 
@@ -138,7 +147,7 @@ class SweepOps:
         job.cancel.set()
         if self.source == 'sweep' or threading.current_thread() is job.thread:
             return {'id': job.id, 'lines': ['sweep %s: cancelled; it stops after this run' % job.id]}
-        job.thread.join()
+        self._sweep_join(job)
         return {'id': job.id, 'lines': ['cancelled: ' + sweep.end_text(job.id, job.rows)]}
 
     # -- what the rest of the daemon asks ---------------------------------------------------------------------
@@ -156,7 +165,15 @@ class SweepOps:
             return
         _log('sweep %s: cancelled by %s from %s' % (job.id, op, self.source))
         job.cancel.set()
-        job.thread.join()
+        self._sweep_join(job)
+
+    @staticmethod
+    def _sweep_join(job):
+        """Wait until the sweep's thread has ended. It is published just before it starts, so a canceller in between
+        waits for done first (a thread not started yet cannot be joined)."""
+        job.done.wait()
+        if job.thread.ident is not None:
+            job.thread.join()
 
     def _sweep_lines(self):
         """The done line, once, on the agent's first reply after a sweep ended."""
@@ -182,9 +199,10 @@ class SweepOps:
                     row = self._sweep_run(job, s)
                 except Exception as e:      # the run's own failure is its row; the sweep goes on
                     _log('sweep %s: seed %d: %s: %s' % (job.id, s, type(e).__name__, e))
-                    row = sweep.Row(s, ended=self._sweep_failed_how(),
+                    row = sweep.Row(s, ended=self._sweep_failed_how(job.game),
                                     data={'error': '%s: %s' % (type(e).__name__, e)})
-                    self._sweep_stop()
+                    if job.game is not None:
+                        self._sweep_stop(job, job.game)
                 job.rows.append(row)
                 job.current = None
                 self._sweep_write(job)
@@ -213,6 +231,7 @@ class SweepOps:
         row = sweep.Row(seed)
         self._sweep_thread_state()
         job.players = []
+        job.game = None
         with self.life:             # a start or stop from elsewhere waits for the sweep (_sweep_yield) before this
             if self._sweep_stopping(job):
                 return row
@@ -220,9 +239,9 @@ class SweepOps:
                 self.op_battle(dict(job.setup, seed=seed))
             except Exception as e:
                 row.ended, row.data = 'refused', {'error': str(e)}
-                self._sweep_stop()
+                self._sweep_stop(job, self.game)      # whatever the refused battle left; nobody else ran meanwhile
                 return row
-            g = self.game
+            g = job.game = self.game
         row.run = os.path.basename(str(getattr(g, 'run', None) or '')) or None
         try:
             row.ended = self._sweep_wait_playing(g, job) or ('loaded' if job.load_only else
@@ -235,7 +254,8 @@ class SweepOps:
             book = self._sweep_book()
             row.incidents = len(book.incidents) if book is not None else 0
         finally:
-            self._sweep_stop()
+            if not self._sweep_stop(job, g):
+                row.ended = 'cancelled'
         return row
 
     def _sweep_wait_playing(self, g, job):
@@ -326,10 +346,10 @@ class SweepOps:
             return 'hang'
         return None
 
-    def _sweep_failed_how(self):
-        """How a run that failed in the engine ended: 'crash' when the game is gone, else 'hang'."""
+    def _sweep_failed_how(self, g):
+        """How a run that failed in the engine ended: 'crash' when its game g is gone, else 'hang'."""
         try:
-            return self._sweep_gone(self.game) or 'hang'
+            return self._sweep_gone(g) or 'hang'
         except Exception:
             return 'hang'
 
@@ -356,11 +376,20 @@ class SweepOps:
     def _sweep_bridge(self, path, args):
         return self.api_call(path, args, source='sweep')
 
-    def _sweep_stop(self):
-        try:
-            self.op_stop()
-        except Exception as e:
-            _log('sweep: stop failed: %s: %s' % (type(e).__name__, e))
+    def _sweep_stop(self, job, g):
+        """Stop the run's own game g -> True. When another start took the game after the run's battle
+        (self.game is not g), that game is not the sweep's: nothing is stopped and the sweep is cancelled -> False."""
+        with self.life:
+            if self.game is not g:
+                if not job.cancel.is_set():
+                    _log('sweep %s: cancelled, another start took the game' % job.id)
+                job.cancel.set()
+                return False
+            try:
+                self.op_stop()
+            except Exception as e:
+                _log('sweep: stop failed: %s: %s' % (type(e).__name__, e))
+            return True
 
     # -- the table and the feed -------------------------------------------------------------------------------
     @staticmethod

@@ -34,6 +34,7 @@ PTH = b'python314.zip\r\n.\r\n\r\n# Uncomment to run site.main() automatically\r
 FRIDA_COPYING = b'wxWindows Library Licence, Version 3.1\n(fixture copy)\n'
 MINI_RACER_LICENCE = b'ISC licence (fixture copy)\n'
 TYPESCRIPT_LICENCE = b'Apache licence (fixture copy)\n'
+TYPESCRIPT_NOTICES = b'TypeScript ThirdPartyNotices (fixture copy)\r\n'
 
 
 def write(path, data=b''):
@@ -91,7 +92,7 @@ def make_fixture(base):
     tgz = base / 'inputs' / 'typescript-5.9.3.tgz'
     with tarfile.open(tgz, 'w:gz') as t:
         for name, data in (('package/lib/typescript.js', b'// compiler\n'), ('package/LICENSE.txt', TYPESCRIPT_LICENCE),
-                           ('package/README.md', b'readme\n')):
+                           ('package/ThirdPartyNoticeText.txt', TYPESCRIPT_NOTICES), ('package/README.md', b'readme\n')):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             t.addfile(info, io.BytesIO(data))
@@ -182,6 +183,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((out / 'notices' / 'frida-LICENSE.txt').read_bytes(), FRIDA_COPYING)
         self.assertEqual((out / 'notices' / 'mini-racer.txt').read_bytes(), MINI_RACER_LICENCE)
         self.assertEqual((out / 'notices' / 'typescript.txt').read_bytes(), TYPESCRIPT_LICENCE)
+        self.assertEqual((out / 'notices' / 'typescript-ThirdPartyNoticeText.txt').read_bytes(), TYPESCRIPT_NOTICES)
         self.assertEqual((out / 'engine' / 'vendor' / 'typescript.js').read_bytes(), b'// compiler\n')
         self.assertFalse((out / 'engine' / 'vendor' / 'site').exists())
         self.assertEqual(files_under(out / 'engine' / 'vendor'), ['pdb_types.py', 'typescript.js'])  # no stamp, licence copy or site

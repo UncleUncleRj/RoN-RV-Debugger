@@ -14,7 +14,7 @@ Five tools: `status`, `api_reference`, `run_code`, `look`, `reply`. Everything e
 ```ts
 // a turn on Wire or Hybrid (2000: our City Center's id, from an earlier units.units())
 const ev = await game.events({wait: 8});
-const s = await game.state();
+const s = (await game.state()).state;   // the op data: {state, lines}
 const me = s.players.find((p) => p.you);
 const idle = (await units.units({idle: true})).idle;
 const out: string[] = [];

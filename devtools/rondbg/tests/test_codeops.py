@@ -31,6 +31,11 @@ class GameTimeLineTest(unittest.TestCase):
         self.assertEqual(codeops._game_time_line(90, None), 'game time: the game stopped during the program')
         self.assertEqual(codeops._game_time_line(0, 30), 'game time: +2 s (30 frames)')
 
+    def test_restart_is_not_negative(self):
+        import codeops
+        self.assertEqual(codeops._game_time_line(30000, 45),
+                         'game time: the game restarted during the program (frame 45 now)')
+
 
 class CodeOpsRulesTest(unittest.TestCase):
     def test_always_allowed(self):
@@ -123,6 +128,13 @@ class CodeOpsTest(unittest.TestCase):
         self.assertFalse(rep['ok'])
         self.assertIn('still finishing', rep['error'])
         self.assertIn('atlas.atlas', rep['error'])
+
+    def test_timeout_bounds(self):
+        for ms, why in ((0, 'at least 1'), (600001, 'at most 600000 (10 minutes)')):
+            rep = self.d.handle({'op': 'run_code', 'args': {'code': 'return 1', 'timeout_ms': ms, '_source': 'mcp'}})
+            self.assertFalse(rep['ok'], ms)
+            self.assertIn(why, rep['error'])
+        self.assertEqual(self.run_code('return 1', timeout_ms=600000)['data']['value'], 1)
 
     def test_unknown_function(self):
         # a program cannot name __call (the sandbox reserves it), so the bridge is asked directly

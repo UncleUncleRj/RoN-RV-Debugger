@@ -57,7 +57,8 @@ TYPESCRIPT_VERSION = '5.9.3'
 TYPESCRIPT_TGZ = 'typescript-%s.tgz' % TYPESCRIPT_VERSION
 TYPESCRIPT_TGZ_URL = 'https://registry.npmjs.org/typescript/-/' + TYPESCRIPT_TGZ
 TYPESCRIPT_TGZ_SHA256 = '10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3'
-TYPESCRIPT_FILES = {'package/lib/typescript.js': 'typescript.js', 'package/LICENSE.txt': 'LICENSE.txt'}
+TYPESCRIPT_FILES = {'package/lib/typescript.js': 'typescript.js', 'package/LICENSE.txt': 'LICENSE.txt',
+                    'package/ThirdPartyNoticeText.txt': 'ThirdPartyNoticeText.txt'}
 
 CSPROJ = Path('src') / 'RoNRVDebugger' / 'RoNRVDebugger.csproj'
 ENGINE_SOURCE = Path('devtools') / 'rondbg'     # the engine is rondbg; in the payload its folder is engine\
@@ -264,7 +265,8 @@ def install_wheel(wheel, site, package='frida'):
 
 
 def extract_typescript(tgz, folder):
-    """Extract the compiler and its licence from the npm tarball into folder, under the names in TYPESCRIPT_FILES."""
+    """Extract the compiler, its licence and its third-party notices from the npm tarball into folder, under the
+    names in TYPESCRIPT_FILES."""
     with tarfile.open(tgz) as t:
         for member, name in TYPESCRIPT_FILES.items():
             f = t.extractfile(member)
@@ -318,6 +320,8 @@ def build(root, out, python_zip, wheel, mini_racer, typescript, version):
         vendor.mkdir(exist_ok=True)
         shutil.copyfile(Path(unpacked) / 'typescript.js', vendor / 'typescript.js')
         shutil.copyfile(Path(unpacked) / 'LICENSE.txt', out / 'notices' / 'typescript.txt')
+        shutil.copyfile(Path(unpacked) / 'ThirdPartyNoticeText.txt',
+                        out / 'notices' / 'typescript-ThirdPartyNoticeText.txt')
 
 
 def write_zip(out, zip_path):
