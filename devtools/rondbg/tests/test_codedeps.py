@@ -15,6 +15,8 @@ class CodeDepsTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix='codedeps-test-', ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.vendor = Path(tmp.name)
+        # The real vendor\site, which an earlier mini_racer() in this process may have put on sys.path.
+        self.real_site = str(codedeps.VENDOR / 'site')
         patch = mock.patch.object(codedeps, 'VENDOR', self.vendor)
         patch.start()
         self.addCleanup(patch.stop)
@@ -25,6 +27,10 @@ class CodeDepsTest(unittest.TestCase):
     def forget():
         for name in [n for n in sys.modules if n == 'py_mini_racer' or n.startswith('py_mini_racer.')]:
             del sys.modules[name]
+
+    def clean_path(self):
+        """sys.path without the real vendor\site, so only the stub vendor can provide py_mini_racer."""
+        return [p for p in sys.path if p != self.real_site]
 
     def stub_vendor(self, typescript=True):
         package = self.vendor / 'site' / 'py_mini_racer'
@@ -45,12 +51,12 @@ class CodeDepsTest(unittest.TestCase):
 
     def test_status_ok_with_vendor(self):
         self.stub_vendor()
-        with mock.patch.object(sys, 'path', list(sys.path)):
+        with mock.patch.object(sys, 'path', self.clean_path()):
             self.assertEqual(codedeps.status(), (True, ''))
 
     def test_typescript_missing_is_reported(self):
         self.stub_vendor(typescript=False)
-        with mock.patch.object(sys, 'path', list(sys.path)):
+        with mock.patch.object(sys, 'path', self.clean_path()):
             ok, reason = codedeps.status()
         self.assertFalse(ok)
         self.assertIn('TypeScript', reason)
@@ -60,7 +66,7 @@ class CodeDepsTest(unittest.TestCase):
 
     def test_mini_racer_comes_from_vendor_site(self):
         self.stub_vendor()
-        with mock.patch.object(sys, 'path', list(sys.path)):
+        with mock.patch.object(sys, 'path', self.clean_path()):
             self.assertTrue(codedeps.mini_racer().STUB)
 
     def test_typescript_js_path(self):
