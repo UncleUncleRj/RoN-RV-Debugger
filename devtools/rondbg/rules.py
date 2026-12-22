@@ -131,7 +131,8 @@ _ROWS = (
     (('limited', 'run', 'limited', 'run', 'refused', 'refused'), ('explore',)),
     # the raw engine and engine writes
     (('limited', 'run', 'limited', 'run', 'refused', 'run'),
-     ('eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results', 'count', 'log', 'set', 'call', 'console')),
+     ('eval', 'get', 'dump', 'watch', 'trace', 'hooks', 'unhook', 'results', 'count', 'log', 'set', 'call', 'console',
+      'probe')),
     # always: lifecycle, the windows and talk, pacing, the documentation (no game read)
     (('run',) * 6, ('start', 'stop', 'restart', 'battle', 'battle_options', 'quick_match', 'ctw',
                     'ctw_nations',

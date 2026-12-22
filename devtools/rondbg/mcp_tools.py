@@ -628,11 +628,35 @@ TOOLS = [
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'n': _i('Calls to record.', default=20),
                              'seconds': _n('Seconds to listen.', default=10),
                              'ret': _b('Also log the return value.', default=False),
-                             'args': _b('Log the arguments.', default=True)}, ['fn'])},
+                             'args': _b('Log the arguments.', default=True),
+                             'time': _b('Time every call (QueryPerformanceCounter, in the calling thread): the hook '
+                                        'stays on for all of seconds, each shown call gets its duration, and the '
+                                        'reply adds calls, total, mean, median, max and the slowest calls with '
+                                        'their arguments. Needs the first byte of a function.', default=False),
+                             'slow': _i('With time: how many slowest calls to keep (1 to 50).', default=5)},
+                            ['fn'])},
     {'name': 'count', 'op': 'count', 'timeout': lambda a: float(a.get('seconds', 5)) + 60,
      'description': 'Count calls of functions for a while.' + _raw('counts only, as always'),
      'inputSchema': _schema({'fns': _strs('Function names or addresses.'),
-                             'seconds': _n('Seconds to count.', default=5)}, ['fns'])},
+                             'seconds': _n('Seconds to count.', default=5),
+                             'time': _b('Also time every call (QueryPerformanceCounter, in the calling thread): '
+                                        'calls, total, mean, median, max and the slowest calls with frame and '
+                                        'caller, per function. Off, the hooks only count, as cheap as ever.',
+                                        default=False),
+                             'slow': _i('With time: how many slowest calls to keep (1 to 50).', default=5)},
+                            ['fns'])},
+    {'name': 'probe', 'op': 'probe', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
+     'description': 'Probe any instruction, inside a function too: each hit records registers and memory reads '
+                    '(ecx, [esp+8], word [ecx+0x14], byte [[esi+4]+9]) with its frame, up to n hits or seconds. '
+                    'wait=false returns its id at once: results shows its hits, hooks lists it, unhook removes '
+                    'it. During a match it needs Matrix Vision on; refused on Play-by-LMH with Matrix Vision off.',
+     'inputSchema': _schema({'at': _s('Instruction address: 0x..., a symbol name, or name+0xOFF.'),
+                             'reads': _strs('What to read at each hit: a register (eax ebx ecx edx esi edi ebp esp '
+                                            'eip) or [reg+off] as a dword, "word [..]" or "byte [..]"; brackets '
+                                            'nest (inner reads are pointers). Up to 16.'),
+                             'n': _i('Hits to record.', default=50),
+                             'seconds': _n('Seconds to listen (0 with wait=false: until unhook).', default=10),
+                             'wait': _b('Block until it ends and return the hits.', default=True)}, ['at'])},
     {'name': 'watch', 'op': 'watch', 'timeout': lambda a: float(a.get('seconds', 10)) + 60,
      'description': 'Log the code that writes (or reads and writes) a memory location given as a state path.'
                     + _raw(PATHS),

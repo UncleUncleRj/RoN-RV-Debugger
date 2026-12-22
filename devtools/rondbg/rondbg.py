@@ -364,9 +364,20 @@ def build_parser():
     a.add_argument('--for', dest='seconds', type=float, default=10)
     a.add_argument('--ret', action='store_true', help='also log the return value')
     a.add_argument('--no-args', action='store_true')
+    a.add_argument('--time', action='store_true', help='time every call for all of --for; adds the slowest calls')
+    a.add_argument('--slow', type=int, default=5, help='with --time: slowest calls to keep (1 to 50)')
     a = sub.add_parser('count', help='count calls of functions')
     a.add_argument('fns', nargs='+')
     a.add_argument('--for', dest='seconds', type=float, default=5)
+    a.add_argument('--time', action='store_true', help='also time every call (total, mean, median, max, slowest)')
+    a.add_argument('--slow', type=int, default=5, help='with --time: slowest calls to keep (1 to 50)')
+    a = sub.add_parser('probe', help='record registers and memory at any instruction each time it runs')
+    a.add_argument('at', help='0x..., a symbol name, or name+0xOFF')
+    a.add_argument('--read', dest='reads', action='append', metavar='R',
+                   help='ecx, [esp+8], "word [ecx+0x14]", "byte [[esi+4]+9]" (repeatable; default ecx)')
+    a.add_argument('--n', type=int, default=50)
+    a.add_argument('--for', dest='seconds', type=float, default=10)
+    a.add_argument('--no-wait', action='store_true', help='return the id at once (results ID shows the hits)')
     a = sub.add_parser('unhook', help='remove a hook (id) or all')
     a.add_argument('id', nargs='?', default='all')
     a = sub.add_parser('log', help='captured OutputDebugString lines (or --console replies)')
@@ -663,10 +674,18 @@ def to_request(ns):
     if c == 'console':
         return 'console', {'line': ns.line, 'allow_sim': ns.allow_sim, 'timeout': ns.timeout}, ns.timeout + 30
     if c == 'trace':
-        return 'trace', {'fn': ns.fn, 'n': ns.n, 'seconds': ns.seconds, 'ret': ns.ret, 'args': not ns.no_args}, \
-            ns.seconds + 60
+        a = {'fn': ns.fn, 'n': ns.n, 'seconds': ns.seconds, 'ret': ns.ret, 'args': not ns.no_args}
+        if ns.time:
+            a.update({'time': True, 'slow': ns.slow})
+        return 'trace', a, ns.seconds + 60
     if c == 'count':
-        return 'count', {'fns': ns.fns, 'seconds': ns.seconds}, ns.seconds + 60
+        a = {'fns': ns.fns, 'seconds': ns.seconds}
+        if ns.time:
+            a.update({'time': True, 'slow': ns.slow})
+        return 'count', a, ns.seconds + 60
+    if c == 'probe':
+        return 'probe', {'at': ns.at, 'reads': ns.reads or ['ecx'], 'n': ns.n, 'seconds': ns.seconds,
+                         'wait': not ns.no_wait}, ns.seconds + 60
     if c == 'unhook':
         return 'unhook', {'id': ns.id}, timeout
     if c == 'log':

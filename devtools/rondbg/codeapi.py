@@ -24,7 +24,7 @@ NAMESPACES = {
     'order': ('order', 'army', 'diplomacy', 'campaign', 'can'),
     'input': ('key', 'click', 'move', 'drag', 'wheel', 'type', 'modal', 'panel', 'camera', 'keys', 'input_test'),
     'debug': ('get', 'dump', 'set', 'call', 'eval', 'console', 'watch', 'trace', 'count', 'results', 'hooks',
-              'unhook', 'log', 'members', 'find_class', 'sym'),
+              'unhook', 'log', 'members', 'find_class', 'sym', 'probe'),
     'atlas': ('atlas',),
 }
 
