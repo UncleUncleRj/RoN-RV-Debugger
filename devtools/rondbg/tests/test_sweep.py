@@ -192,12 +192,26 @@ class SweepOpsTest(unittest.TestCase):
         self.d._game_factory = factory
         with mock.patch('sweepops._log') as log:
             rep = self.d.handle({'op': 'start', 'args': {'_source': 'mcp'}})
-        log.assert_called_once_with('sweep %s: cancelled by a start from mcp' % sid)
+        log.assert_called_once_with('sweep %s: cancelled by start from mcp' % sid)
         self.assertFalse(rep['ok'])
         self.assertEqual(seen, [True])          # the sweep had stopped before the start went on
         rows = self.d.op_sweep_result(sid)['rows']
         self.assertEqual([r['ended'] for r in rows], ['cancelled'] * 3)
         self.assertEqual(self.started, [1])
+
+    def test_stop_cancels_sweep(self):
+        self.long_matches()
+        sid = self.d.op_sweep_start(SETUP, seeds=[1, 2, 3])['id']
+        self.wait_current(sid)
+        with mock.patch('sweepops._log') as log:
+            rep = self.d.handle({'op': 'stop', 'args': {'_source': 'viewer'}})       # the person's End
+        self.assertTrue(rep['ok'], rep)
+        log.assert_called_once_with('sweep %s: cancelled by stop from viewer' % sid)
+        self.assertTrue(self.d._sweeps[sid].done.is_set())
+        rows = self.d.op_sweep_result(sid)['rows']
+        self.assertEqual([r['ended'] for r in rows], ['cancelled'] * 3)
+        self.assertEqual(self.started, [1])
+        self.assertTrue(self.d.game.stopped)
 
     def test_reads_allowed_during_sweep_others_refused(self):
         self.long_matches()

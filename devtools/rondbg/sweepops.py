@@ -6,9 +6,9 @@ plays up to its game minutes (until_end: to victory or defeat first), runs the c
 (op_stop). A crash or a hang ends that run only. The table is written after every row to <runs>\\sweeps\\<id>.json,
 beside the run folders.
 
-The sweep's thread is a request of its own, source 'sweep'. Its own starts and stops do not cancel it; a start from
-any other source cancels it first (daemonutil._ends_sweep) and waits until its run has stopped, so no game is left
-running that nobody owns. While it runs, a Code Mode program may only read (OPEN_CALLS) and use memory.* and
+The sweep's thread is a request of its own, source 'sweep'. Its own starts and stops do not cancel it; a start or a
+stop from any other source cancels it first (daemonutil._ends_sweep) and waits until its run has stopped, so no
+game is left running that nobody owns, and the run it ended and the seeds not played end 'cancelled'. While it runs, a Code Mode program may only read (OPEN_CALLS) and use memory.* and
 sweep.*; the collect program is the sweep acting, so its own calls are not held.
 """
 import json
@@ -149,12 +149,12 @@ class SweepOps:
             return None
         return HOLD % job.id
 
-    def _sweep_yield(self):
-        """A start from anyone but the sweep: a running sweep is cancelled, and its run stopped, first."""
+    def _sweep_yield(self, op):
+        """A start or stop (op) from anyone but the sweep: a running sweep is cancelled, and its run stopped, first."""
         job = self._sweep
         if job is None or job.done.is_set() or self.source == 'sweep' or threading.current_thread() is job.thread:
             return
-        _log('sweep %s: cancelled by a start from %s' % (job.id, self.source))
+        _log('sweep %s: cancelled by %s from %s' % (job.id, op, self.source))
         job.cancel.set()
         job.thread.join()
 
@@ -213,7 +213,7 @@ class SweepOps:
         row = sweep.Row(seed)
         self._sweep_thread_state()
         job.players = []
-        with self.life:             # a start from elsewhere waits for the sweep (_sweep_yield) before it takes this
+        with self.life:             # a start or stop from elsewhere waits for the sweep (_sweep_yield) before this
             if self._sweep_stopping(job):
                 return row
             try:

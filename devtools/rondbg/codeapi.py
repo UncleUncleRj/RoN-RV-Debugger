@@ -72,7 +72,7 @@ declare namespace sweep {
    * at most 500. Each run plays `minutes` game minutes (default 5; until_end: stops at victory or defeat;
    * load_only: stops once the match plays). collect: a program body run before each match stops, with args
    * {seed, run, ended}; its return value is the row's data. One sweep at a time; while it runs only game.state,
-   * atlas.atlas, memory.* and sweep.* work, and any start cancels it. */
+   * atlas.atlas, memory.* and sweep.* work, and any start or stop cancels it. */
   function start(args: {
     setup: Record<string, unknown>;
     seeds?: number[];

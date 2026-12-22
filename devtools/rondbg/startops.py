@@ -216,6 +216,7 @@ class StartOps:
         self.actions.bind(self.game.run)
         return {'game': s, 'lines': ['attached to pid %d, run %s' % (s['pid'], s['run'])]}
 
+    @_ends_sweep
     @_lifecycle
     def op_stop(self):
         """Stop the game, end the session's Recorder and restore the settings the start changed."""
