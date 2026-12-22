@@ -1,6 +1,6 @@
 # Standing orders: the agent sets rules and a list of orders, the engine carries them out
 
-Status: design, waiting for approval. Approaches 1 and 2 chosen by the user. Builds in 1.3.0.
+Status: design, approved by the user on 2026-12-22. Approaches 1 and 2 chosen by the user. Builds in 1.3.0.
 
 "The person" is whoever watches in the window; "the agent" is the Claude session that plays (`ron-player`).
 Items marked *(my call)* were decided by the writer, not the user.
