@@ -429,4 +429,96 @@ export default [
       await p.waitCall((c) => c.method === 'PUT' && c.path === '/host/prefs' && c.body &&
         typeof c.body.panelHeight === 'number', 'PUT /host/prefs panelHeight');
     }],
+    ['an update the program installs: downloading, waiting, ready, restarting and the two failures', async (p, out) => {
+      const set = (state) => p.eval(`fetch('/__fake/update', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: ${JSON.stringify(JSON.stringify(state))}})
+        .then((r) => r.ok)`);
+      const applies = async () => (await p.calls()).filter((c) => c.path === '/host/update/apply').length;
+      const busy = () => p.eval("document.querySelector('#auApply').getAttribute('aria-busy') === 'true'");
+      // at both widths: the block inside the window, on the header's right, and the switches where they were
+      const fits = async (name) => {
+        for (const [w, h] of [[1600, 900], [944, 600]]) {
+          await p.size(w, h);
+          await sleep(250);
+          const bad = await p.eval(`(() => { const bad = [];
+            for (const s of ['#appUpdate', '#playmode', '#sightmode', '#settingsBtn', '#mute']) {
+              const r = document.querySelector(s).getBoundingClientRect();
+              if (r.width && (r.left < 0 || r.right > innerWidth + 0.5)) bad.push(s + ' runs out of the window');
+            }
+            if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
+            // on the right: in the window's right half, only the tool buttons between it and the right edge
+            const box = (s) => document.querySelector(s).getBoundingClientRect();
+            const u = box('#appUpdate'), mute = box('#mute'), last = box('#settingsBtn');
+            if (u.right < innerWidth / 2 || innerWidth - last.right > 20 || mute.left < u.right ||
+                mute.left - u.right > 20 || mute.top > u.bottom || u.top > mute.bottom) bad.push('not on the right');
+            return bad.join('; '); })()`);
+          expect(!bad, name + ' at ' + w + ': ' + bad);
+          await p.shot(join(out, 'ready-update-' + name + '-' + w + '.png'));
+        }
+        await p.size(1600, 900);
+      };
+      expect(await p.visibility('#appUpdate') === 'hidden', 'no update, no block');
+
+      await set({state: 'downloading', progress: 42});
+      await p.waitFor(visible('#appUpdate'), 'the update shows');
+      expect((await p.text('#auTitle')) === 'New Update Available: 1.4.0', 'the words (got "' + await p.text('#auTitle') + '")');
+      expect((await p.text('#auApply')).trim() === 'Apply & Restart', 'the button');
+      expect(await p.visibility('#updateBtn') === 'hidden', 'not the link too');
+      expect(await p.eval("document.querySelector('#auFill').style.width") === '42%', 'the gauge at 42 %');
+      await fits('downloading');
+      await p.click('#auApply');
+      await p.waitCall((c) => c.path === '/host/update/apply' && c.method === 'POST', 'POST /host/update/apply');
+
+      await set({state: 'waiting', progress: 70});
+      await p.waitFor("document.querySelector('#auApply').getAttribute('aria-busy') === 'true'", 'waiting');
+      expect(await p.visibility('#auApply .au-ring') === 'visible', 'the ring turns');
+      await p.click('#auApply');
+      await sleep(150);
+      expect(await applies() === 1, 'a second press sends nothing');
+      await fits('waiting');
+
+      await set({state: 'ready', progress: 100});
+      await p.waitFor("document.querySelector('#auApply').getAttribute('aria-busy') === 'false'", 'ready');
+      expect(await p.visibility('#auApply .au-ring') === 'hidden', 'no ring');
+      expect((await p.text('#auTitle')) === 'New Update Available: 1.4.0', 'the same words when ready');
+      await fits('ready');
+
+      await set({state: 'restarting', progress: 100});
+      await p.waitFor("document.querySelector('#auTitle').textContent === 'Restarting…'", 'restarting');
+      expect(await busy(), 'restarting: presses do nothing');
+      await fits('restarting');
+
+      const why = 'RoN-RV-Debugger could not be updated: its folder cannot be written. Move RoN-Debugger.exe to a ' +
+        'folder you can write to, or download the new version from GitHub.';
+      await set({state: 'apply-failed', progress: 100, error: why});
+      await p.waitFor(visible('#auWhy'), 'the reason shows');
+      expect((await p.text('#auWhy')) === why, 'the reason');
+      expect(!(await busy()), 'it may be pressed again');
+      await fits('apply-failed');
+      await p.click('#auApply');
+      await p.waitFor(`fetch('/__fake/calls').then((r) => r.json())
+        .then((j) => j.calls.filter((c) => c.path === '/host/update/apply').length === 2)`, 'the second apply');
+
+      const stuck = 'RoN-RV-Debugger could not be updated: the old version could not be put back. Close the program, ' +
+        'delete RoN-Debugger.exe if there is a broken one, then rename RoN-Debugger.exe.old to RoN-Debugger.exe.';
+      await set({state: 'apply-stuck', progress: 100, error: stuck});
+      await p.waitFor("document.querySelector('#auWhy').textContent.includes('put back')", 'what to do shows');
+      expect((await p.text('#auWhy')) === stuck, 'the whole instruction');
+      expect(await p.visibility('#auApply') === 'hidden' && await p.visibility('#auPage') === 'hidden' &&
+        await p.visibility('#auGauge') === 'hidden' && await p.visibility('#auTitle') === 'hidden', 'nothing to press');
+      await p.size(944, 600);
+      await sleep(250);
+      expect(await p.eval("document.documentElement.scrollWidth <= innerWidth"), 'no sideways scroll at 944');
+      await p.shot(join(out, 'ready-update-apply-stuck-944.png'));
+      await p.size(1600, 900);
+
+      await set({state: 'download-failed', progress: 30});
+      await p.waitFor(visible('#auPage'), 'the release page offered');
+      expect((await p.text('#auWhy')) === 'The download failed.', 'it says so');
+      expect(await p.visibility('#auApply') === 'hidden' && await p.visibility('#auGauge') === 'hidden',
+        'no apply, no gauge');
+      await fits('download-failed');
+      await p.click('#auPage');
+      await p.waitCall((c) => c.path === '/host/open' && c.body && c.body.what === 'update', 'POST /host/open update');
+    }],
 ];

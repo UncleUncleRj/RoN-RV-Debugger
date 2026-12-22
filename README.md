@@ -24,7 +24,7 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
 
 ## Getting started
 
-1. **Open `RoN-RV-Debugger.exe`.** The program isn't signed, so Windows may warn you: choose **More info**,
+1. **Open `RoN-Debugger.exe`.** The program isn't signed, so Windows may warn you: choose **More info**,
    then **Run anyway**. The first start takes a few seconds to unpack.
 2. **Follow the setup.** It takes five short steps:
    - **The game:** it finds your game folder and checks it. Can't find it? Choose **Browse**.
@@ -45,6 +45,21 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
 4. **Trust the folder.** The first time the agent starts, Claude Code asks if you trust the workspace.
    Its highlighted answer is **No, exit**: pick **Yes, I trust this folder** instead (arrow keys, then
    Enter). Sign in to Claude Code if it asks.
+
+## Updating
+
+When the program starts, it looks for a newer version on GitHub. If there is one, **New Update Available**
+shows in the upper right with the download's progress. Click **Apply & Restart** whenever you like: during
+the download it waits for it to finish, and with a game running it asks first. The program then replaces
+`RoN-Debugger.exe` where it is, closes, and opens again. Your settings, logs and workspace stay.
+
+- **The new version doesn't start?** Until it has, the version before is beside it as
+  `RoN-Debugger.exe.old`: delete `RoN-Debugger.exe` and rename that file to `RoN-Debugger.exe`.
+- **The download failed?** **Open release page** takes you to GitHub. Download `RoN-Debugger.exe` there and
+  put it in place of yours.
+- **It can't be replaced?** Keep the program in a folder you can write to (not `Program Files`).
+- **Update available** instead of the button means this copy can't update itself: click it and download the
+  new version by hand.
 
 ## Starting a game
 
@@ -82,7 +97,7 @@ the agent's results.
 | **RoN: Revived switch** | Turns RON Revived on or off. During a game it asks: restart now, wait, or cancel |
 | **Theater** (`T`), **Full screen** (`F`), **Mute** (`M`) | A bigger picture, the whole screen, the sound off |
 | **Save screenshot** | Saves the picture to `Pictures\RoN-RV-Debugger` |
-| **Update available** | Shows when a newer version is out on GitHub. Click it to open the download page |
+| **New Update Available** | A newer version is out on GitHub and is already downloading. **Apply & Restart** installs it (see [Updating](#updating)) |
 | **Settings** | The agent's model, starting the agent with each game, the mark keys, setup again and more |
 
 **Online games:** ask the agent in Talk to Agent. Steam must be running. The agent plays under your Steam
@@ -197,7 +212,7 @@ Every game is a **debug session**, whoever plays. The program saves it in
 | Where | What |
 |---|---|
 | `%LOCALAPPDATA%\RoN-RV-Debugger\` | The program's settings, its parts (about 200 MB), logs and the record of each game |
-| `%TEMP%\.net\RoN-RV-Debugger\` | A few small libraries (under 1 MB) |
+| `%TEMP%\.net\RoN-Debugger\` | A few small libraries (under 1 MB) |
 | `Documents\RoN-RV-Debugger\` | The agent's workspace and the `reports` folder (or the folder you picked) |
 | `Pictures\RoN-RV-Debugger\` | Your screenshots |
 
@@ -206,7 +221,7 @@ It never writes into the game folder, and never changes your own Claude Code set
 ## Uninstall
 
 1. Close the program, so your game settings are put back.
-2. Delete `RoN-RV-Debugger.exe` and the four folders above (keep any reports you still need).
+2. Delete `RoN-Debugger.exe` and the four folders above (keep any reports you still need).
 
 Claude Code stays installed; remove it separately if you only installed it for this program.
 

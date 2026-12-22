@@ -764,7 +764,7 @@ async function targetA(run) {
 }
 
 const B_GAME = {pid: 4120, run: 'viewer-check', exe_variant: 'stock+4gb', frame: 9000, playing: true, paused: false,
-  speed: 2, mp: false, mode: 'headless', activation: 'pointer', drawn: 8990, flips: 8995, presented: 8990,
+  speed: 2, mp: false, mode: 'headless', activation: 'pointer', drawn: 8990, shownScenes: 8990, flips: 8995, presented: 8990,
   activeCleared: 0, captureDll: 'loaded', input: {x: 640, y: 360, posted: 40, busy: false}, popups: [],
   headlessError: null, window: {w: 1280, h: 720}, modal: false};
 const B_PLAYERS = [

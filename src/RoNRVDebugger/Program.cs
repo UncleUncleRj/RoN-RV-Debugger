@@ -31,6 +31,8 @@ internal static class Program
             Console.Error.WriteLine(shown ? "RoN-RV-Debugger is already running; its window is now in front." : "RoN-RV-Debugger is already running.");
             return 0;
         }
+        int code;
+        string? updated = null; // the exe to start once everything, the single-instance name included, is let go
         using (instance)
         {
             try
@@ -59,14 +61,20 @@ internal static class Program
                 try
                 {
                     if (settings.SetupDone) engine.Start(); // with the saved settings; setup starts it otherwise
-                    if (!options.Browser && !options.VerifyHost) UpdateCheck.Start(context);
-                    return options.Browser
+                    if (!options.Browser && !options.VerifyHost) StartUpdating(context, options);
+                    code = options.Browser
                         ? ServeBrowser(server, shutdown)
                         : RunWindow(server, context, options, window => { owner = window; return shutdown.Confirm(); }, sessionEnd);
                 }
                 finally
                 {
-                    // The close was confirmed (or the program fails): the terminal session, then the engine, then the server.
+                    // The close was confirmed (or the program fails). A swap of the exe under way ends first; then the
+                    // terminal session, then the engine, then the server.
+                    if (context.Updater is { } updater)
+                    {
+                        updater.FinishAsync().GetAwaiter().GetResult();
+                        if (updater.RestartWanted) updated = updater.ExePath;
+                    }
                     shutdown.StopAsync().GetAwaiter().GetResult();
                     server.Stop();
                     HostLog.Write("Stopped.");
@@ -76,8 +84,35 @@ internal static class Program
             {
                 HostLog.Write(error.ToString());
                 string log = HostLog.FilePath is { } path ? $"\n\nHost log: {path}" : "";
-                return Report($"RoN-RV-Debugger stopped: {error.Message}{log}", quiet, 1);
+                code = Report($"RoN-RV-Debugger stopped: {error.Message}{log}", quiet, 1);
             }
+        }
+        if (updated is not null) Restart(updated, args);
+        return code;
+    }
+
+    /// <summary>Removes what an earlier update left, then looks for a newer version.</summary>
+    private static void StartUpdating(HostContext context, Options options)
+    {
+        string? exe = Environment.ProcessPath;
+        if (options.Dev is null && AppUpdater.IsPublishedExe(exe))
+        {
+            AppDownloader.CleanUp(Path.Combine(context.Home, UpdateCheck.DownloadFolder), HostContext.Version);
+            ExeSwapper.Discard(exe!);
+            // The version before stays beside the exe until this one has shown that it runs: its page reached the host.
+            context.PageReached = () => _ = ExeSwapper.CleanUpOldAsync(exe!, TimeSpan.FromSeconds(15));
+        }
+        UpdateCheck.Start(context, options.Dev, exe);
+    }
+
+    /// <summary>Starts the updated exe with this run's arguments.</summary>
+    private static void Restart(string exe, string[] args)
+    {
+        try { using var _ = Process.Start(Relaunch.StartInfo(exe, args)); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            HostLog.Write($"The updated program did not start: {e.Message}");
+            Report(Relaunch.FailureText(exe, e.Message), quiet: false, 1);
         }
     }
 

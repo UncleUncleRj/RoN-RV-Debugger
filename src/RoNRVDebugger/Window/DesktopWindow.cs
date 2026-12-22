@@ -12,7 +12,7 @@ namespace RoNRVDebugger;
 /// The program's window: a native Win32 window whose WebView2 shows the host's page at http://127.0.0.1:&lt;port&gt;/,
 /// without WinForms or WPF. The page loads straight from the loopback server, so its streams never pass through WebView2.
 /// </summary>
-internal sealed class DesktopWindow : IHotKeys
+internal sealed class DesktopWindow : IHotKeys, IUpdateWindow
 {
     public const string ClassName = "RoNRVDebuggerWindow";
     public const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -105,6 +105,7 @@ internal sealed class DesktopWindow : IHotKeys
             SynchronizationContext.SetSynchronizationContext(new WindowContext(this));
             context.PickFolder = PickFolderAsync;
             context.HotKeys = this;
+            context.UpdateWindow = this;
             Show();
             InitializeWebView();
             if (verify) VerifyWithinDeadline();
@@ -120,7 +121,11 @@ internal sealed class DesktopWindow : IHotKeys
         {
             context.PickFolder = null;
             context.HotKeys = null;
+            context.UpdateWindow = null;
             SynchronizationContext.SetSynchronizationContext(null);
+            // No message loop is left: whoever waits for the window's thread gets the answer for a closed window.
+            closed = true;
+            while (callbacks.TryDequeue(out var callback)) callback.Callback(callback.State);
             if (verify) DeleteProfile();
         }
         if (failure is not null) throw new InvalidOperationException(failure.Message, failure);
@@ -419,9 +424,19 @@ internal sealed class DesktopWindow : IHotKeys
     private void RequestClose()
     {
         if (ConfirmClose is { } confirm && !confirm(handle)) return;
+        if (closed) return; // an update closed the window while the question was up
         SavePlacement();
         DestroyWindow(handle);
     }
+
+    public Task<bool> ConfirmCloseAsync() => OnWindowThreadAsync(() => ConfirmClose?.Invoke(handle) ?? true, false);
+
+    public Task<bool> CloseAsync() => OnWindowThreadAsync(() =>
+    {
+        SavePlacement();
+        DestroyWindow(handle);
+        return true;
+    }, false);
 
     /// <summary>
     /// POST /host/pick-folder: the folder dialog, owned by this window, run on its thread (from any thread). Null when

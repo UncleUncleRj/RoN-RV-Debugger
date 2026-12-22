@@ -56,6 +56,8 @@
   .pointer, .caption, .pic-btn, .corner, .transport, .tp-btn, summary.feed-head::before, .roster-toggle::after,
   .newgame-menu, #newBtn svg, .pm-knob, .pane-icon svg, .splitter::before, .sash::before { transition: none; }
   .pic-btn:active, .tp-btn:active:not(:disabled) { transform: none; }
+  .au-gauge i { transition: none; }
+  .au-ring { animation: none; }
   .snd-meter i { transition: none; height: 8px; opacity: calc(0.35 + var(--lvl, 0) * 0.65); }
   .ripple, .ripple.right { animation: fade 0.9s linear forwards; transform: none; }
   .ripple.right { transform: rotate(45deg); }

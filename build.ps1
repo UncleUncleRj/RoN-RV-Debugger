@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds RoN-RV-Debugger: the capture DLL, the payload, and the single-file exe in dist\.
+Builds RoN-RV-Debugger: the capture DLL, the payload, and the single-file exe in dist\<version>\.
 
 .DESCRIPTION
     powershell -File build.ps1 [-Test] [-NoCapture] [-Python python]
@@ -14,7 +14,7 @@ In order:
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
      with -Test, tests\build\check_payload.py then checks the real payload;
   4. dotnet publish -c Release -p:PayloadZip=build\payload.zip into build\publish\;
-  5. the exe is copied to dist\RoN-RV-Debugger-<version>.exe;
+  5. the exe is copied to dist\<version>\RoN-Debugger.exe;
   6. its size is printed.
 Each test suite and the publish write their output to build\logs\<name>.log; a failure prints the log's end.
 The script stops at the first failure.
@@ -37,8 +37,8 @@ $payloadZip = Join-Path $buildDir 'payload.zip'
 $publishDir = Join-Path $buildDir 'publish'
 $version = (Select-Xml -Path $project -XPath '//Version').Node.InnerText.Trim()
 if (-not $version) { throw "No <Version> in $project" }
-$exeName = 'RoN-RV-Debugger.exe'
-$distExe = Join-Path $root "dist\RoN-RV-Debugger-$version.exe"
+$exeName = 'RoN-Debugger.exe'
+$distExe = Join-Path $root "dist\$version\$exeName"
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 function Write-Step([string]$text) { Write-Output "== $text" }

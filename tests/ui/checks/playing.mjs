@@ -5,6 +5,14 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {expect, said, visible} from '../lib/probes.mjs';
 
 export default [
+    ['the facts count battle frames: drawn and shown of one kind, all frames in the tooltip', async (p) => {
+      await p.waitFor("document.querySelector('#facts').textContent.includes('Battle frames')", 'the frame fact');
+      const [text, title] = await p.eval(`(() => { const f = [...document.querySelectorAll('#facts .fact')]
+        .find((e) => e.querySelector('dt').textContent === 'Battle frames');
+        return [f.querySelector('dd').textContent, f.title]; })()`);
+      expect(text === '11,310 drawn, 11,280 shown', 'the pair (got "' + text + '")');
+      expect(title === 'All frames, menus included: 11,290 shown, 11,290 flips', 'the tooltip (got "' + title + '")');
+    }],
     ['the debug status: counts, the last severe problem, its folders, Severe mark in the agent\'s game', async (p, out) => {
       await p.waitFor("!document.querySelector('#dbg').hidden", 'the debug status shows');
       const sum = async () => (await p.text('#dbgBtn')).replace(/\s+/g, ' ').trim();

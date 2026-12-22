@@ -9,9 +9,21 @@
 // (you-play.js) in a visible one.
 const hl = {                           // the headless state: activation, the window, draw counts, pop-ups
   on: false, draw: false, activation: null, cfg: null, d3: null, hwnd: null, offX: 0, offY: 0,
-  drawn: 0, flips: 0, presented: 0, activeCleared: 0, held: false, activateSent: false, blocked: {},
+  drawn: 0, flips: 0, presented: 0, shownScenes: 0, sceneSince: false, activeCleared: 0, held: false, activateSent: false, blocked: {},
   error: null, cloaked: false, popups: [],
 };
+
+// The battle's frames: drawn counts scene renders, shownScenes the shown flips that had a render since the flip
+// before (presented counts menus and loading screens too), so shownScenes never passes drawn.
+function countScene() { hl.drawn++; hl.sceneSince = true; }
+function countFlip(shown) {
+  hl.flips++;
+  if (shown) {
+    hl.presented++;
+    if (hl.sceneSince) hl.shownScenes++;
+  }
+  hl.sceneSince = false;
+}
 const U = {};                          // user32 functions called directly (u32fn), by name
 
 function u32fn(name, ret, args) {
@@ -84,8 +96,7 @@ function onD3dgl(mod) {
   }
   keep.push(Interceptor.attach(b.add(o.flip), {
     onEnter() {
-      hl.flips++;
-      if (hl.activation === 'patch' || hl.d3.isActive.readS32() !== 0) hl.presented++;
+      countFlip(hl.activation === 'patch' || hl.d3.isActive.readS32() !== 0);
       if (cap.ready) capOnFlip(this.context.ecx);
     },
   }));
