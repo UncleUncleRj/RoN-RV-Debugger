@@ -211,8 +211,10 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
   started without `-automation` also ended the match: the save file was written (207,384 bytes), then the game
   closed in order (`GameInfo closing`, CrossplayNetLibSys close; detached reason process-terminated, no crash).
   So the engine press was not the cause. The likely cause is that the autostart session quits when its game
-  ends (a hypothesis, not proven). `modal --press` still refuses that button and gives its click point, to
-  press it with the mouse in Hybrid, knowing the match ends (`windows.NO_ENGINE_PRESS`).
+  ends (a hypothesis, not proven). So the agent presses Save only when the person asked for a save: `modal
+  --press`, a left click or drag that ends on the Save button, Enter and a typed newline in the save window are
+  all refused without `save=true` (`windows.SAVE_REFUSED`, `InputOps._save_guard`). The person's own input in
+  the viewer is not held. A window the guard cannot read is let through.
 - **A second `count` removes the first.** A `count` that was still running lost its hooks when a second
   `count` started and ended (it printed nothing). Cause: `op_count` (`hookops.py`) names its hooks `c<n>` but
   ends with `unhook('all')`. Fix: it removes only its own ids. The `count` result, `hooks` and `unhook`

@@ -43,6 +43,8 @@ INPUT = (' Input goes to the game window only; refused in multiplayer unless onl
          'Play-by-Wire (orders only); on Hybrid only when no order or button press can do it, with why.')
 WHY = _s('Hybrid, during a match: which order could not do it, in a few words (kept in the Agent actions log as '
          '"by hand").')
+SAVE = _b('Allow a Save in the game\'s save window, only when the person asked for one in a message: a Save in a '
+         'match the engine started ends the match.', default=False)
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
@@ -376,7 +378,8 @@ TOOLS = [
                     'another control is clicked (during a match refused on Play-by-Wire, on Hybrid with why).',
      'inputSchema': _schema({'press': _s('A control to click: its number in the list, or its name or text.'),
                              'why': WHY,
-                             'all': _b('List every visible control, not only buttons and text.', default=False)})},
+                             'all': _b('List every visible control, not only buttons and text.', default=False),
+                             'save': SAVE})},
     {'name': 'tile', 'op': 'tile', 'timeout': DEFAULT_TIMEOUT,
      'description': 'One map tile in text, read from the game\'s own grids (read-only, no picture): land class '
                     'and water, the territory owner, the city it belongs to and whether it is inside a city '
@@ -523,14 +526,14 @@ TOOLS = [
      'inputSchema': _schema({'x': _i('X.'), 'y': _i('Y.'), 'button': BUTTON,
                              'double': _b('Double-click.', default=False),
                              'shift': _b('Hold Shift (places several buildings; adds to a selection).', default=False),
-                             'ctrl': _b('Hold Ctrl.', default=False), 'why': WHY}, ['x', 'y'])},
+                             'ctrl': _b('Hold Ctrl.', default=False), 'save': SAVE, 'why': WHY}, ['x', 'y'])},
     {'name': 'drag', 'op': 'drag', 'timeout': 60,
      'description': 'Press at (x1, y1), move in steps to (x2, y2), release (box-select, drag sliders). '
                     + XY + INPUT,
      'inputSchema': _schema({'x1': _i('Start X.'), 'y1': _i('Start Y.'), 'x2': _i('End X.'), 'y2': _i('End Y.'),
                              'button': BUTTON, 'steps': _i('Intermediate mouse moves.', default=12),
                              'shift': _b('Hold Shift.', default=False), 'ctrl': _b('Hold Ctrl.', default=False),
-                             'why': WHY},
+                             'save': SAVE, 'why': WHY},
                             ['x1', 'y1', 'x2', 'y2'])},
     {'name': 'wheel', 'op': 'wheel', 'timeout': 30,
      'description': 'Turn the mouse wheel at (x, y); delta in notches, positive = wheel up.'
@@ -549,13 +552,13 @@ TOOLS = [
                              'force': _b('Press anyway: a command key outside the menu it belongs to, or any key '
                                          'while a window holds the input during a match (refused otherwise, '
                                          'Esc excepted).',
-                                         default=False), 'why': WHY}),
+                                         default=False), 'save': SAVE, 'why': WHY}),
      'one_of': ['key', 'command']},
     {'name': 'type', 'op': 'type', 'timeout': 60,
      'description': 'Type text into the focused game control (chat, name boxes): characters only, so capitals '
                     'and punctuation come through and letters never act as hotkeys; a newline presses Enter.'
                     + INPUT,
-     'inputSchema': _schema({'text': _s('Text to type.'), 'why': WHY}, ['text'])},
+     'inputSchema': _schema({'text': _s('Text to type.'), 'save': SAVE, 'why': WHY}, ['text'])},
 
     # -- console and scripts -----------------------------------------------------------------------
     {'name': 'console', 'op': 'console', 'timeout': lambda a: float(a.get('timeout', 10)) + 30,

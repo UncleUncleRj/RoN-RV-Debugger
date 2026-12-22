@@ -129,7 +129,38 @@ class InputOps:
                 best = r
         return best
 
-    def op_click(self, x, y, button='left', double=False, shift=False, ctrl=False):
+    def _save_allowed(self, save):
+        """A Save in the game's save window goes ahead: save=true (the person asked for it), or the person's own
+        input (the viewer, the host), which is not the agent's."""
+        return bool(save) or self.source in ('viewer', 'host')
+
+    def _save_guard(self, save, at=None):
+        """Refuse input that would press Save in the game's save window (windows.SAVE_REFUSED) unless
+        _save_allowed. at: the (x, y) a left click or drag ends on; None for Enter, which saves wherever the mouse
+        is. A window that cannot be read is let through: the guard never blocks input it cannot judge."""
+        import windows
+        if self._save_allowed(save):
+            return
+        try:
+            g = self._game()
+            if not g.rpc.status().get('modal'):
+                return
+            p, cls = self._modal_now(g)
+            btn = windows.save_button(cls, windows.controls(g, p)) if p else None
+        except Exception:
+            return
+        if btn is None:
+            return
+        if at is not None:
+            sl, st, sr, sb = btn['screen']
+            if not (sl <= at[0] < sr and st <= at[1] < sb):
+                return
+        self._tl.quiet = True
+        raise RuntimeError(windows.SAVE_REFUSED)
+
+    def op_click(self, x, y, button='left', double=False, shift=False, ctrl=False, save=False):
+        if button == 'left':
+            self._save_guard(save, at=(x, y))
         # on a window, say which control the click lands on: the Ready box of a game setup stays disabled until
         # Apply Changes, and without this every click on it reports only "no change"
         hit = None
@@ -154,7 +185,9 @@ class InputOps:
             out['control'] = {k: hit.get(k) for k in ('class', 'name', 'caption', 'text', 'disabled')}
         return out
 
-    def op_drag(self, x1, y1, x2, y2, button='left', steps=12, shift=False, ctrl=False):
+    def op_drag(self, x1, y1, x2, y2, button='left', steps=12, shift=False, ctrl=False, save=False):
+        if button == 'left':
+            self._save_guard(save, at=(x2, y2))
         return self._input('drag', {'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2, 'button': button, 'shift': shift,
                                     'ctrl': ctrl},
                            vinput.steps('drag', x1=x1, y1=y1, x2=x2, y2=y2, button=button, n=steps, shift=shift,
@@ -163,7 +196,8 @@ class InputOps:
     def op_wheel(self, x, y, delta):
         return self._input('wheel', {'x': x, 'y': y, 'delta': delta}, vinput.steps('wheel', x=x, y=y, delta=delta))
 
-    def op_key(self, key=None, command=None, ctrl=False, shift=False, alt=False, hold_ms=0, force=False):
+    def op_key(self, key=None, command=None, ctrl=False, shift=False, alt=False, hold_ms=0, force=False,
+               save=False):
         if command:
             key, mods, row = self.hotkey_for(command)
             ctrl, shift, alt = ctrl or mods.get('ctrl'), shift or mods.get('shift'), alt or mods.get('alt')
@@ -189,6 +223,8 @@ class InputOps:
                                                                           taken[0]['name'], row['name']))
         if not key:
             raise ValueError('key needs a key name (a, F5, enter, esc, 0x41...) or --command')
+        if vinput.vk(key) == 0x0D:
+            self._save_guard(save)          # Enter in the save window saves, force or not
         if not force and vinput.vk(key) != 0x1B:
             # during a match a window that holds the input takes the key: Enter on the end of a battle presses
             # its default button, Quit. Esc is for closing windows and goes through.
@@ -205,7 +241,9 @@ class InputOps:
         return self._input('key', {'key': key, 'command': command, 'ctrl': ctrl, 'shift': shift, 'alt': alt},
                            vinput.steps('key', key=key, ctrl=ctrl, shift=shift, alt=alt, hold_ms=hold_ms))
 
-    def op_type(self, text):
+    def op_type(self, text, save=False):
+        if '\n' in text or '\r' in text:
+            self._save_guard(save)          # a newline presses Enter
         return self._input('type', {'text': text}, vinput.steps('type', text=text))
 
     # -- pausing between moves ----------------------------------------------------------------------

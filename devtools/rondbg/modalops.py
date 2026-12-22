@@ -17,13 +17,13 @@ class PressNotButton(RuntimeError):
 
 class ModalOps:
     # -- the modal window in text (windows.py) ---------------------------------------------------------
-    def op_modal(self, press=None, all=False):
+    def op_modal(self, press=None, all=False, save=False):
         """The window that holds the game's input now (Window::modal: a menu, a dialog, a pop-up, the end of
         a battle) without a picture: its class and caption, and its controls with their text and click
         points. press: a number from the list, or a button's name or text. On Play-by-Wire and Hybrid a button or
         check box is pressed by the engine, without the mouse (_press); any other control is clicked, which
-        Play-by-Wire refuses during a match. A button windows.NO_ENGINE_PRESS lists is refused, with its click
-        point for trying it with the mouse. On Play-by-LMH it is clicked."""
+        Play-by-Wire refuses during a match. On Play-by-LMH it is clicked. The save window's Save button is
+        pressed only with save=true, when the person asked for a save (InputOps._save_allowed)."""
         import windows
         from paths import root_value
         g = self._game()
@@ -41,16 +41,13 @@ class ModalOps:
             name = windows.label(r) or r['name']
             if r.get('disabled'):
                 raise RuntimeError('%r is disabled (dimmed)' % name)
+            if windows.is_save_button(cls, r) and not self._save_allowed(save):
+                self._tl.quiet = True
+                raise RuntimeError(windows.SAVE_REFUSED)
             play = getattr(self, 'play_mode', 'hybrid')
             wire_match = play == 'wire' and getattr(self._tl, 'playing', False)    # a match, or the CtW map
             if play != 'lmh':
                 why = None
-                refused = windows.engine_press_refused(cls, r)
-                if refused:
-                    at = (' (click %d,%d)' % r['center']) if r.get('center') else ''
-                    wire = ', and only the person switches to Hybrid' if play == 'wire' else ''
-                    raise RuntimeError('%r in %s has no engine press: %s; to try it anyway, press it with the mouse '
-                                       'in Hybrid%s%s' % (name, cls, refused, at, wire))
                 if windows.engine_pressable(r['class']):
                     try:
                         return self._press(g, ctx, p, r)
@@ -64,7 +61,7 @@ class ModalOps:
                            name, r['class'], why or 'only buttons and check boxes have an engine press'))
             if not r.get('center'):
                 raise RuntimeError('%r has no place on screen' % (windows.label(r) or r['name']))
-            out = self.op_click(*r['center'])
+            out = self.op_click(*r['center'], save=save)
             # the next window takes a moment to open: wait up to 3 s for Window::modal to change
             end = time.time() + 3
             after = p

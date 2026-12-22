@@ -215,23 +215,34 @@ class PressTest(unittest.TestCase):
                 mock.patch.object(windows, '_class', lambda ctx, p: 'LoadWin'):
             yield
 
-    def test_loadwin_save_has_no_engine_press(self):
-        for play in ('hybrid', 'wire'):
+    def test_loadwin_save_is_refused_unless_the_person_asked(self):
+        for play in ('hybrid', 'wire', 'lmh'):
             g = FakeGame()
             with self.loadwin(), self.assertRaises(RuntimeError) as e:
                 self.press(g, 'Save', play)
-            self.assertEqual(str(e.exception),
-                             "'Save' in LoadWin has no engine press: a Save in a match the engine started ends the "
-                             "match after the save is written (a mouse Save too); to try it anyway, press it with "
-                             "the mouse in Hybrid (click 10,10)"
-                             + (', and only the person switches to Hybrid' if play == 'wire' else ''))
+            self.assertEqual(str(e.exception), windows.SAVE_REFUSED)
+            self.assertIn('save=true only when the person asked', str(e.exception))
             self.assertEqual(g.jobs, [])
             self.assertEqual(self.clicks, [])
 
-    def test_loadwin_save_on_lmh_is_clicked(self):
+    def test_loadwin_save_with_save_true_is_an_engine_press(self):
         g = FakeGame()
         with self.loadwin():
-            self.press(g, 'Save', 'lmh')
+            self.d.game = g
+            self.d._game = lambda: g
+            self.d.play_mode = 'hybrid'
+            out = self.d.op_modal(press='Save', save=True)
+        self.assertEqual(g.jobs[0], ('defer', {'kind': 'press', 'btn': BTN, 'root': ROOT}))
+        self.assertEqual(self.clicks, [])
+        self.assertTrue(out['engine'])
+
+    def test_loadwin_save_with_save_true_on_lmh_is_clicked(self):
+        g = FakeGame()
+        with self.loadwin():
+            self.d.game = g
+            self.d._game = lambda: g
+            self.d.play_mode = 'lmh'
+            self.d.op_modal(press='Save', save=True)
         self.assertEqual(self.clicks, [(10, 10)])
         self.assertEqual(g.jobs, [])
 

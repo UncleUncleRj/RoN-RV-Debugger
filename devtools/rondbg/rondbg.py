@@ -149,6 +149,7 @@ def _you_args(ns):
 
 
 WHY_HELP = 'Hybrid, during a match: which order could not do it (the Agent actions log marks it "by hand")'
+SAVE_HELP = "allow a Save in the game's save window, only when the person asked for one (it ends the match)"
 
 
 def build_parser():
@@ -307,6 +308,7 @@ def build_parser():
     a = sub.add_parser('modal', help='the window holding the input (menu, dialog, pop-up) and its buttons, in text')
     a.add_argument('--press', help='click a control: its number in the list, or its name or text')
     a.add_argument('--all', action='store_true', help='every visible control, not only buttons and text')
+    a.add_argument('--save', action='store_true', help=SAVE_HELP)
     a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('camera', help='move the view for the user watching (tiles), or follow units every 5 s')
     a.add_argument('x', type=int, nargs='?')
@@ -400,6 +402,7 @@ def build_parser():
     a.add_argument('--double', action='store_true')
     a.add_argument('--shift', action='store_true', help='hold Shift (places several buildings, adds to a selection)')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--save', action='store_true', help=SAVE_HELP)
     a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('drag', help='drag from x1 y1 to x2 y2')
     for k in ('x1', 'y1', 'x2', 'y2'):
@@ -408,6 +411,7 @@ def build_parser():
     a.add_argument('--steps', type=int, default=12)
     a.add_argument('--shift', action='store_true', help='hold Shift')
     a.add_argument('--ctrl', action='store_true', help='hold Ctrl')
+    a.add_argument('--save', action='store_true', help=SAVE_HELP)
     a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('wheel', help='mouse wheel at x y, delta notches (+ away from you)')
     a.add_argument('x', type=int)
@@ -422,9 +426,11 @@ def build_parser():
     a.add_argument('--alt', action='store_true')
     a.add_argument('--hold', dest='hold_ms', type=int, default=0, help='hold the key for ms')
     a.add_argument('--force', action='store_true', help='press a --command key even outside its menu')
+    a.add_argument('--save', action='store_true', help=SAVE_HELP)
     a.add_argument('--why', help=WHY_HELP)
     a = sub.add_parser('type', help='type text into the game (chat, console, a name box)')
     a.add_argument('text')
+    a.add_argument('--save', action='store_true', help=SAVE_HELP)
     a.add_argument('--why', help=WHY_HELP)
     sub.add_parser('input-test', help='check from inside the game that only virtual input reaches it')
     a = sub.add_parser('info', help="what a unit, building, Wonder or tech is and does (the game's data files); "
@@ -529,7 +535,7 @@ def to_request(ns):
     if c == 'restart':
         return 'restart', {}, 30 * 8 + 400
     if c == 'modal':
-        return 'modal', {'press': ns.press, 'all': ns.all}, timeout
+        return 'modal', {'press': ns.press, 'all': ns.all, 'save': ns.save}, timeout
     if c == 'campaign':
         args = {'verb': ns.verb}
         for k, a in (('what', 'what'), ('to', 'to'), ('max', 'map_max'), ('timeout', 'timeout')):
@@ -681,20 +687,20 @@ def to_request(ns):
         return 'move', {'x': ns.x, 'y': ns.y}, 30
     if c == 'click':
         return 'click', {'x': ns.x, 'y': ns.y, 'button': 'right' if ns.right else 'left', 'double': ns.double,
-                         'shift': ns.shift, 'ctrl': ns.ctrl}, 30
+                         'shift': ns.shift, 'ctrl': ns.ctrl, 'save': ns.save}, 30
     if c == 'drag':
         return 'drag', {'x1': ns.x1, 'y1': ns.y1, 'x2': ns.x2, 'y2': ns.y2,
                         'button': 'right' if ns.right else 'left', 'steps': ns.steps, 'shift': ns.shift,
-                        'ctrl': ns.ctrl}, 60
+                        'ctrl': ns.ctrl, 'save': ns.save}, 60
     if c == 'wheel':
         return 'wheel', {'x': ns.x, 'y': ns.y, 'delta': ns.delta}, 30
     if c == 'key':
         if not ns.key and not ns.command:
             raise SystemExit('error: key needs a key name or --command')
         return 'key', {'key': ns.key, 'command': ns.command, 'ctrl': ns.ctrl, 'shift': ns.shift, 'alt': ns.alt,
-                       'hold_ms': ns.hold_ms, 'force': ns.force}, 30 + ns.hold_ms / 1000
+                       'hold_ms': ns.hold_ms, 'force': ns.force, 'save': ns.save}, 30 + ns.hold_ms / 1000
     if c == 'type':
-        return 'type', {'text': ns.text}, 60
+        return 'type', {'text': ns.text, 'save': ns.save}, 60
     if c == 'input-test':
         return 'input_test', {}, 30
     if c == 'view':
