@@ -144,6 +144,16 @@ class SandboxTest(unittest.TestCase):
                         ' [1, 2].map((x) => x * 2), typeof eval, (function () {}) instanceof Function]', answer)
         self.assertEqual(r.value, [1, 'function', 2, [2, 4], 'undefined', True])
 
+    def test_sleep_zero_or_none_resolves(self):
+        # mini-racer's timer fails a delay of 0 or less, so sleep waits at least 1 ms.
+        r = sandbox.run('await sleep(0); await sleep(); await sleep(-5); return 1', answer, timeout_ms=2000)
+        self.assertIsNone(r.error)
+        self.assertEqual(r.value, 1)
+
+    def test_function_return_becomes_null(self):
+        r = sandbox.run('return [() => 1, {f: () => 1, a: 2}]', answer)
+        self.assertEqual(r.value, [None, {'a': 2}])
+
     def test_run_routine_runs_transpiled_code(self):
         js, diags = sandbox.transpile('return args.n + 1')
         self.assertEqual(diags, [])

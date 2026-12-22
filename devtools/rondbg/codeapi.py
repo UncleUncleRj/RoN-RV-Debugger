@@ -105,6 +105,12 @@ PREAMBLE = '''\
 // Calls run one at a time, in order. A refused call throws ApiError; `data.lines` of a result holds the
 // tool's text. look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
 // Read the list of saved routines before writing a new one.
+// Programs run in strict mode (declare every variable). `eval` and the Function constructors are not
+// available. Wait with sleep(ms), not setTimeout(fn, 0), which fails in this V8 host. A function in the
+// return value becomes null (in an object its key is dropped), so return plain data. console.log lines
+// come back with the result.
+
+declare function sleep(ms: number): Promise<void>;
 '''
 
 _MEMORY_JS = '''\
@@ -158,7 +164,8 @@ def _ts_type(spec):
 
 
 def _first_sentence(text):
-    m = re.search(r'[.!?](\s|$)', text)
+    # "e.g." and "i.e." do not end a sentence.
+    m = re.search(r'(?<!\be\.g)(?<!\bi\.e)[.!?](\s|$)', text)
     line = text[:m.start() + 1] if m else text
     return ' '.join(line.split()).replace('*/', '* /')
 

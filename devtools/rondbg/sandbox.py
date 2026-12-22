@@ -109,7 +109,8 @@ _RUNTIME_JS = r"""
   const take = () => { const out = stringify([fresh, dropped]); fresh = []; return out; };
   class TimeLimit extends Error {}
   globalThis.console = {log, info: log, warn: log, error: log};
-  globalThis.sleep = (ms) => new Promise((r) => setTimeout(r, Number(ms) || 0));
+  // mini-racer's timer fails a delay of 0 or less, so sleep waits at least 1 ms.
+  globalThis.sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(1, Number(ms) || 0)));
   hide('__guard', () => {
     if (dead || ((++ticks & 1023) === 0 && now() > deadline && (dead = true))) throw new TimeLimit('time limit');
   });

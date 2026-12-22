@@ -29,6 +29,15 @@ class CodeApiTest(unittest.TestCase):
     def test_reference_cheaper_than_tool_list(self):
         self.assertLess(len(codeapi.reference()), len(json.dumps(mcp_tools.listing())) // 2)
 
+    def test_reference_states_the_sandbox_rules(self):
+        ref = codeapi.reference()
+        for phrase in ('strict mode', '`eval`', 'Function constructors', 'sleep(ms)', 'setTimeout',
+                       'becomes null', 'declare function sleep(ms: number): Promise<void>;'):
+            self.assertIn(phrase, ref)
+
+    def test_help_line_runs_past_eg(self):
+        self.assertIn('/** Read a state path by rise.pdb names, e.g. "game.frame",', codeapi.declarations())
+
     def test_round_trip_names(self):
         for names in codeapi.NAMESPACES.values():
             for t in names:
