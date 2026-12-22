@@ -32,7 +32,7 @@ function cwFn(a, key, ret, args) {
   const v = (a.fn || {})[key];
   if (!v) throw new Error('campaign: no address for ' + key);
   const k = key + ':' + v;
-  if (!cwFns[k]) cwFns[k] = new NativeFunction(va(v), ret, args, 'thiscall');
+  if (!cwFns[k]) cwFns[k] = gameFn(va(v), ret, args);
   return cwFns[k];
 }
 
@@ -301,7 +301,7 @@ function ctwClick(a) {
       case 8: {    // negotiate: the diplomacy window hides (vtable +0x14), then ConquestNegotiateWin::exec(owner', 0)
         if (!marked) refuse('that nation is not highlighted for negotiation');
         const dw = c.win.add(CW.diploWin);
-        new NativeFunction(dw.readPointer().add(0x14).readPointer(), 'void', ['pointer'], 'thiscall')(dw);
+        gameFn(dw.readPointer().add(0x14).readPointer(), 'void', ['pointer'])(dw);
         c.win.add(CW.picking).writeS32(-1);
         cwFn(a, 'negotiate_exec', 'int', ['pointer', 'int', 'pointer'])(c.win.add(0x1E84), over, NULL);
         break;

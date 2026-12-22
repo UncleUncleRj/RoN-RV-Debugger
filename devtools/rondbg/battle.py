@@ -69,7 +69,8 @@ STOCK = {
                  '#ICON88Secret Random Land,#ICON89Secret Random Sea,#ICON90Old World,#ICON91Great Sahara,'
                  '#ICON92Amazon Rainforest,#ICON93Himalayas,#ICON94Southwest Mesa,#ICON95African Watering Hole,'
                  '#ICON96Mediterranean,#ICON97Australian Outback,#ICON98Great Lakes,#ICON99Warring States,'
-                 '#ICON100New World,#ICON101Colonial Powers',
+                 '#ICON100New World,#ICON101Colonial Powers,#ICON102East Indies,#ICON103East Meets West,'
+                 '#ICON104Atlantic Sea Power,#ICON105Nile Delta,#ICON106British Isles',
     'mapsizes': 'Tiny,Arena,Small (2/3-player),Standard (4-player),Large (5/6-player),Huge (7/8-player),Big Huge',
     'gamespeeds': 'Very Slow,Slow,Normal,Fast',
     'gamerules': 'Standard,Custom,No Rush,Sudden Death,Deathmatch,Nomad,Peaceful Tech Race,Assassin!,'
@@ -237,6 +238,58 @@ def _canon(v, names):
         if n.lower() == want:
             return n
     return None
+
+
+_ICON = re.compile(r'^#ICON\d+', re.I)
+MAP_KEYS = ('mapstyles', 'mapsizes')     # the start values checked against the game's lists (check_map_options)
+
+
+def _plain(name):
+    """A list entry as the setup screen shows it: '#ICON98Great Lakes' -> 'Great Lakes'."""
+    return _ICON.sub('', name).strip()
+
+
+def map_option(key, value, names):
+    """The game's own entry for a map style or map size value, or ValueError naming the close entries. Taken: the
+    full entry ('#ICON98Great Lakes', case ignored), the plain name ('Great Lakes'), and for a map size the name
+    before its player count ('Standard' -> 'Standard (4-player)'). A full entry whose icon number is not the
+    game's ('#ICON91Great Lakes') is refused: the game takes only its own spelling and plays a wrong value on
+    another map, with no error."""
+    v = str(value).strip()
+    full = _canon(v, names)
+    if full:
+        return full
+    want = v.lower()
+    if not _ICON.match(v):
+        hits = [n for n in names if _plain(n).lower() == want]
+        if not hits and key == 'mapsizes':
+            hits = [n for n in names if re.sub(r'\s*\(.*\)\s*$', '', n).strip().lower() == want]
+        if len(hits) == 1:
+            return hits[0]
+    import difflib
+    plains = {_plain(n).lower(): n for n in names}
+    near = difflib.get_close_matches(_plain(v).lower(), list(plains), n=4, cutoff=0.6)
+    label = 'map style' if key == 'mapstyles' else 'map size'
+    hint = ('; close: ' + ', '.join(plains[x] for x in near)) if near else ''
+    raise ValueError('%s %r is not one of the game\'s %ss (%d: %s)%s' %
+                     (key, v, label, len(names), ', '.join(_plain(n) for n in names), hint))
+
+
+def check_map_options(overrides, lists=None):
+    """overrides (autostart key -> value) with each map style and map size value checked and put in the game's own
+    spelling (map_option); lists: the game's option lists (catalog()['lists'], read from autostart.ini's [OPTIONS]
+    when None). A key with no list (the game wrote none and STOCK has none) is passed through."""
+    keys = [k for k in overrides if k.strip().lower() in MAP_KEYS]
+    if not keys:
+        return overrides
+    if lists is None:
+        lists = catalog()['lists']
+    out = dict(overrides)
+    for k in keys:
+        names = lists.get(k.strip().lower())
+        if names:
+            out[k] = map_option(k.strip().lower(), overrides[k], names)
+    return out
 
 
 def _unique_colours(players):
