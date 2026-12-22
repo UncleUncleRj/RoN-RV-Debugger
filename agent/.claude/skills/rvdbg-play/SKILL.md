@@ -43,7 +43,8 @@ return {time: s.game_time, age: me.age, treasury: me.treasury, pop: `${me.pop}/$
 // An ordered input sequence with waits (Hybrid: each by-hand step with why)
 const why = "placing farms by hand";
 const out: string[] = [];
-for (const k of [{key: "b"}, {command: "BUILD_FARM"}]) out.push((await input.key({...k, why})).lines[0]);
+for (const k of [{command: "CYCLE_NONIDLE_PEASANT"}, {command: "OPTION_BUILD"}, {command: "BUILD_FARM"}])
+  out.push((await input.key({...k, why})).lines[0]);
 for (const [x, y] of [[900, 500], [1000, 500]]) out.push((await input.click({x, y, shift: true, why})).lines[0]);
 await game.wait({seconds: 2});
 return {out, panel: (await input.panel()).lines.slice(0, 2)};
