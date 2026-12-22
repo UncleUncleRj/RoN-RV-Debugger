@@ -283,7 +283,7 @@ def check_map_options(overrides, lists=None):
     if not keys:
         return overrides
     if lists is None:
-        lists = catalog()['lists']
+        lists = (catalog() or {}).get('lists') or {}
     out = dict(overrides)
     for k in keys:
         names = lists.get(k.strip().lower())
