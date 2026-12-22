@@ -230,6 +230,12 @@ Pyramids first; its price came back"), not as a lost building, and is not sent a
 completed fails the same way. No rule builds a wonder. A rival that starts the wonder you are building wakes the agent
 soon and says so by name; whether to send more Citizens, cancel, attack the site or go on is the agent's to decide.
 
+The game shows every player how far each started wonder is, its owner and percent, whether its site is in sight or not
+(the statistics overlay's Wonders page; user). So the view reads it with Matrix Vision off too. While you build a wonder
+that a rival builds too, every report has a line with both percents and, once two readings give a pace, when each will be
+finished: `wonder race: Pyramids, you 40% (done about 14:20), Greeks 55% (about 13:50)`. The agent is woken once more
+when the rival's pace becomes the faster one.
+
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
 sent again, so the list cannot undo a fight order. The book knows because every order passes through it: `op_order` and
