@@ -1,0 +1,285 @@
+# Standing orders: the agent sets rules and a list of orders, the engine carries them out
+
+Status: design, waiting for approval. Approaches 1 and 2 chosen by the user. Builds in 1.3.0.
+
+"The person" is whoever watches in the window; "the agent" is the Claude session that plays (`ron-player`).
+Items marked *(my call)* were decided by the writer, not the user.
+
+## 1. Why
+
+The agent now plays one program at a time (docs/code-mode.md). The user finds that it saves no tokens and plays
+worse, and asked for this: the agent looks at the situation, gives the engine a list of orders for units, groups and
+buildings, waits, then checks what worked, what failed and why, and sends new orders; an emergency makes it change
+its orders at once.
+
+What the session logs of 2026-12-22 show (four Code Mode matches, each under 4 minutes, so small samples):
+
+- **The player ran on Sonnet, not the chosen Haiku**, in all four. The main agent passed `model: "sonnet"` when it
+  started `ron-player`, following the person's own CLAUDE.md ("name a model in every Agent call"), which was in
+  each session's context. The 2026-12-12 match, before that rule existed, ran its players on Haiku.
+- **The agent plays blind.** In the latest match, four programs that wait and loop on their own took 23 to 58 s each,
+  about 70% of the match. Nothing that happens during a program (an attack, a message from the person) reaches the
+  agent until the program ends.
+- **Orders are dropped for being a little short**: a Farm at 46 of 52 timber, Written Word at 111 of 120. The agent
+  has to notice and send them again.
+- Each turn re-reads the whole context, so tokens follow the number of turns (GitHub issue #15).
+
+## 2. Goals, non-goals, anti-goals
+
+Goals:
+- The agent sets its rules in its first turn; the engine keeps them for the whole match; the agent can change one
+  at any time.
+- A list of orders that wait for what they need (resources, a finished building, an earlier order) and end in
+  "done" or "failed: why". "Failed, reason not known" is an acceptable answer.
+- The agent sleeps until its time is up or something needs it, and an emergency wakes it at once.
+- A good pack of ready-made rules, and rules the agent writes itself when the pack does not cover something.
+- Fewer agent turns and tokens per game minute, with play at least as good.
+
+Non-goals (this version):
+- The engine reacting to an attack by itself (option C, not chosen). The pack has no such rule: an attack wakes the
+  agent, which decides.
+- Choosing strategy: where to found a city, whom to attack, which government. The engine says when a choice is open.
+- The strategic map of Conquer the World (its battles are covered).
+- Play-by-LMH (it has no orders) and games the person plays.
+- Moving working Citizens from one resource to another.
+
+Anti-goals (a failure even if it works):
+- A rule that undoes what the agent just ordered, or spends what the agent is saving for.
+- A way around Wire / Hybrid / LMH, Matrix Vision or You play.
+- A person's message or an attack that waits for a timer.
+- An engine that acts and does not say so in the window.
+- An agent that writes its own rules out of habit where a ready-made one would do.
+
+## 3. Approaches considered
+
+1. **Ready-made rules in the engine (chosen).** A fixed menu; the agent picks and fills in numbers. Short to send,
+   hard to get wrong, each rule tested and able to say why it is stuck. Cost: a new kind of rule needs a new version.
+2. **Rules the agent writes as small programs (chosen, as the fallback).** Any rule is possible. Cost: tokens to
+   write and fix code. So it is bounded (section 7) and used only when neither the pack nor a listed order will do.
+3. **The game's own automation only** (endless queue, auto-explore, gather points). Least to build, but few rules and
+   no reports; the endless queue stops when food runs short and nothing restarts it. Not chosen; the rules use
+   auto-explore and gather points where they work.
+
+## 4. The tool: `plan`
+
+One new tool in `mcp_tools.TOOLS`, op `plan`, plain JSON arguments. It is the agent's normal turn.
+
+It is a sixth MCP tool in Code Mode, not only a function inside `run_code` *(my call)*: the agent then needs no
+TypeScript for normal play and reads `api_reference` only before its first `run_code`. Programs can call it too, as
+`order.plan({...})`. In the classic toolset it is a tool like the others.
+
+| Argument | Meaning |
+|---|---|
+| `rules` | Rules to add or change, each `{rule, ...its settings}`. Same name: the new settings replace the old. |
+| `orders` | Orders to add at the end of the list (section 5). |
+| `drop` | Names of rules and numbers of orders to remove (`["caravans", 4]`); `"orders"` empties the list. |
+| `first` | Order numbers to move to the front. |
+| `hold` | `true`: the engine carries out nothing until `false`. |
+| `wait` | Game seconds to sleep before the report, default 60, at most 300; 0 reports at once. |
+
+Everything is optional: `plan({})` waits 60 s and reports. Changes are checked first: a bad entry is refused with
+its reason, and the good ones still go in. Changes apply before the wait starts.
+
+A call may outlast the client's own limit at slow game speeds: the wait also ends after 300 s of wall time, and the
+tool's timeout is set above that.
+
+### The report
+
+```
+WOKE after 23 s: Washington under attack (2 Hoplites, seen) at (44, 228)
+3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 0 idle | 2 cities | army 6
+kept back: 180 food for Medieval Age (rule research)
+orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site blocked (3 spots tried)
+rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
+then: unit lost: Citizen #12; Science 2 done
+```
+
+- First why it woke, then one line of state, the claims (section 6), what changed in the list since the last report,
+  the rules with something to say, and events not already covered.
+- At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
+- `plan({wait: 0, all: true})` gives every rule with its settings and every open order: what a fresh player reads
+  after a handover.
+- The person's messages, game notices and the board's lines follow, as on every reply.
+
+## 5. The order list
+
+An entry takes the fields of `order.order` or, with `army: true`, of `order.army`, plus:
+
+| Field | Meaning |
+|---|---|
+| `after` | The number of an order that must be done first; `"last"` is the entry before it. |
+| `within` | Give up after this many game seconds, default 120. Time spent waiting on `after` does not count. |
+
+Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
+
+**States:** waiting, under way, done, failed, dropped.
+
+**Waiting, tried again** as the state changes: too few resources, the queue full, the building unfinished, the
+population limit, the turn's command package full. **Failed at once:** a refusal that time does not change (unknown
+name, not available, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
+tries the next spot, up to 3. An order the game drops without a word ("the engine: nothing") is tried once more,
+then fails with "the game did nothing, reason not known".
+
+**Done** means the thing happened, not that it was sent:
+
+| Verb | Done when |
+|---|---|
+| `build` | the building is finished |
+| `train` | the last unit has come out |
+| `research` | the technology is in |
+| `move`, `attack` on a tile | most of the units still alive are within 5 tiles, or stand there with no order |
+| `attack` on a target | the target is destroyed or taken |
+| `garrison` | the units are inside |
+| others | the engine's own outcome line says it took effect |
+
+An order under way fails when what carries it out is gone: the builders died, the building was lost, the research was
+cancelled. `build` without `ids` takes 1 to 2 idle Citizens, else the nearest ones gathering what is most plentiful
+*(my call)*.
+
+## 6. The rules
+
+### How rules, the list and direct orders share the match
+
+- **Resources.** The first claim is the list's, from the top; then the rules', in the order the agent sent them. An
+  order that cannot be paid yet claims its price, and nothing later may spend it. A rule claims only if it saves
+  (`research` and `pop-cap` do; the others buy when what is left covers it). `keep: {food: 100}` on the rule `budget`
+  holds back an amount from all rules, but not from the list. An expired order gives its claim back.
+- **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
+  last 30 game seconds. Rules that need workers take idle Citizens first.
+- **Direct orders** (`order.order`, `order.army`) still work, for a fight; they go out at once and ignore claims.
+- **Buying ahead.** Rules queue at most 2 units a building, so little money sits in queues.
+
+### The pack
+
+Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person's lessons and tips in
+`agent/ronplay.md`, and the play check (docs/play-check.md).
+
+| Rule | Settings (default) | What it does |
+|---|---|---|
+| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. |
+| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Sends each idle Citizen to a free place at a farm, camp or mine, by share; with none free, builds the next one inside a city's circle. |
+| `scholars` | `per` (7) | Fills each University. |
+| `caravans` | none | Keeps Caravans at the HUD's maximum. |
+| `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
+| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short. |
+| `budget` | `keep` (none) | The amounts all rules leave alone. |
+| `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
+| `towers` | `per` (1) | Towers for each city. |
+| `repair` | none | Idle Citizens, at most 2, repair damaged buildings with no enemy near. |
+| `research` | `order` (science, commerce, civic, military), `ages` (true) | Researches the next level of each line in turn, and the next age as soon as it is offered. Saves up. `order` also takes names of single technologies. |
+| `upgrades` | `skip` (none) | Buys the upgrades that finished buildings offer, after each age. Never picks a government: that wakes the agent. |
+| `pop-cap` | `margin` (8) | Researches Military when the population is within that many of the limit. Saves up. |
+| `army` | `mix` (must be set, e.g. `{"Hoplites": 2, "Bowmen": 1}`), `to` (20), `rally`, `group` | Trains to that size and mix; new units gather at the rally point and join the named group. |
+| `scout` | none | Keeps a Scout on auto-explore; trains another when it dies. |
+
+- Unit and building names are the game's own; a line name keeps meaning the current upgrade.
+- A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
+  reported once.
+- `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
+  the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
+
+A rule with nothing to do is silent. One that wants to act and cannot for 30 game seconds is **stuck** and says why.
+
+## 7. Rules the agent writes
+
+```
+{rule: "custom", name: "wall-of-pikes", every: 10, why: "no ready-made rule for keeping spearmen on the bridge",
+ code: "const n = view.army.filter(u => u.type === 'Hoplites').length; ..."}
+```
+
+- `code` is the body of a TypeScript function. It gets `view` (time, treasury, claims, own units, buildings, cities,
+  queues, idle Citizens, enemies the player may see) and `memo` (a small value it may keep between runs).
+- **It returns what it wants; it does not send**: `{orders?: [...], wake?: "text", memo?}`. The orders pass through the
+  list's checks and claims, in the rule's place in line. In the code, only the read functions of the API are available;
+  any other call is refused.
+- Every `every` game seconds (default 10, at least 5), with at most 2 s of wall time and 64 MB for a run.
+- **Checked when sent:** it is compiled and run once without sending anything, and the reply shows the orders it would
+  have given or its error. A rule that fails the check is not kept.
+- Three failed runs in a row switch it off and wake the agent with the error.
+- At most 5 at a time. `why` is required and goes in the action log: reasons that repeat show which rule to add to the
+  pack next.
+- `routine: "name"` in place of `code` uses a saved routine, so a rule that worked can be used again in another match.
+
+## 8. Waking the agent
+
+| How soon | What |
+|---|---|
+| At once | A message from the person or a press in the window; a city, building or army under attack after 30 s without one, then at most every 10 s while it lasts; a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
+| Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival's wonder; a play check with something broken. |
+| At the wait's end | Everything else. |
+
+- Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
+- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it.
+- Only what the player could know wakes it when Matrix Vision is off.
+- The play check leaves out what an active rule is already dealing with, so it asks for fewer answers.
+
+## 9. How it sits in the engine
+
+- New: `plan.py` (the book: rules, list, claims, report; no game access, so it tests without a game), `planrules.py`
+  (the pack: each rule a function from a view to wanted orders and a word on its state), `planview.py` (one read of the
+  match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes).
+- **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
+  view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
+- It sends through `Daemon.dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
+  check every order as they check the agent's. If they refuse (the person switched to LMH), the runner holds and the
+  report says so.
+- One order leaves at a time; the agent's direct order goes before the runner's next one.
+- **Events.** Each event is handed out once today. The runner gets its own copy where the drains meet
+  (`_events_take`, `_you_events`), so `game.events` loses nothing.
+- **Costs come from the engine** (`info`'s price now), and "available" from the game's own button checks, never from a table.
+- `sandbox.pending()` counts every unfinished call. A custom rule's calls must not block the agent's `run_code`, so the
+  count is kept per owner.
+- **Life.** The book belongs to one match. A new match, a restart or a loaded save starts an empty one. It survives a
+  handover, and the agent's session ending: the rules play on until the match ends or the person holds them.
+- Online, the runner follows the board scanner's limit on game-thread time and slows down when it is over.
+- A seed sweep has no book; `plan` is refused while one runs.
+- An error in one rule is logged, switches that rule off and wakes the agent; the runner goes on.
+
+## 10. What the person sees
+
+- The feed shows what the engine sends by itself, marked with its rule or order number, repeats merged
+  ("rule citizens: 4 Citizens"), and each wake with its reason.
+- One line above the feed: "Standing orders: 8 rules, 3 orders", with **Hold** / **Go on** *(my call: the engine now
+  acts while the agent is silent, so the person needs a way to stop it)*. The agent is told of a press, and cannot undo
+  the person's Hold.
+- "stop playing" in Talk: the agent sends `hold: true` first.
+
+## 11. The model fix (first step, on its own)
+
+- The launch text and the agent's CLAUDE.md name the model picked in the window: "start `ron-player` with model
+  haiku". A named model agrees with a personal rule that asks for one, where "leave it out" would fight it.
+- When a player's transcript shows another model than the one picked, the feed says so in one line (`agentuse.py`
+  already reads these transcripts).
+- Checked with a launch that loads the person's own CLAUDE.md, and one that does not.
+
+## 12. Guides to change
+
+- `agent/.claude/agents/ron-player.md`: rewritten around `plan`, and shorter: the start (rules in the first turn, with
+  one example set to adapt), the turn (read the report, change what needs it, `plan`), what to do for each kind of wake,
+  direct orders in a fight, custom rules last. The waiting program in its example goes.
+- `agent/CLAUDE.md`, `agent/rules/play.md`, the skill `rvdbg-play`; the wire section of `agent/ronplay.md`.
+- `docs/code-mode.md` (six tools), `docs/design.md`, `docs/play-check.md`, the engine's README.
+- In the workspace: the `rondbg` skill, its `ron-player`, and `notes/locations/ron-rv-debugger.md`.
+
+## 13. Checks
+
+- **Without a game:** each rule against small made-up views, its stuck reasons included; claims (list before rules, a
+  saving rule, an expired order); every order state; the wakes and their spacing; the report's size; a custom rule that
+  loops, throws, or calls something it may not; the switches refusing the runner.
+- **Live, in a stock mirror:** each rule seen acting once; an attack wakes the agent within 3 s; a message from the person
+  within 1 s; a handover keeps the rules; Hold stops everything; a Market's gather point and a Merchant.
+- **Measured, on Haiku**, 10 game minutes of the same setup on the same 3 seeds: 1.2.2 with only the model fix, then 1.3.0.
+
+| Measure | Target |
+|---|---|
+| Tokens per game minute | at most half |
+| Score at 10:00, average of the 3 seeds | no lower |
+| Idle Citizen time | lower |
+| Longest time an attack went unseen by the agent | under 5 s |
+
+If tokens fall and the score falls too, it is not done.
+
+## 14. Left to the builder
+
+File split inside section 9; the exact wording of reasons and report lines within the size limit; the view's field
+names; how nearest Citizens are chosen; the look of the line above the feed, within the window's present style.
