@@ -154,6 +154,29 @@ class Said:                      # what a rule answers each tick
 - [ ] **Step 1: Failing tests** on `tests/_game_fixtures.py`: `test_view_fields`; `test_filtered_enemies_only_seen` (Matrix Vision off: an unseen enemy is absent); `test_events_reach_tap_and_agent` (both get the same events, once each); `test_ask_caches_five_seconds`; `test_site_outside_circle` (outside=True gives a spot past the radius, as `playcheck.outside_spot` measures it); `test_read_failure_raises_one_error` (`ViewError` with a short reason).
 - [ ] **Step 2: FAIL. Step 3: Implement**; hp comes from the `hurt` fields `units.py` already reads, or its member (name it from `rise.pdb`). Slow reads (sites, goods, cities) refresh at most every 5 s, own units and buildings each time. **Step 4: PASS. Step 5: Commit** `feat(engine): one read of the match for the plan`.
 
+### Task 5b: The engine finds the building
+
+**Files:** Modify `devtools/rondbg/plan.py`, `planstates.py`, `planwords.py`; Test `tests/test_plan.py`. Spec section 5, "Which building".
+
+**Interfaces:**
+- Consumes: `View.buildings`, `Ask.queueable`, `Ask.resolve(name, verb)`, `Ask.price(name, verb)`.
+- Produces: `train` and `research` entries without `ids`; `Order.chosen: bool` (the engine picked the building).
+
+- [ ] **Step 1: Failing tests:** `test_research_finds_its_building`; `test_shortest_queue_wins` (also over a full one, and lowest id on a tie); `test_unfinished_building_is_not_taken`; `test_waits_for_a_building_that_offers_it` (none offers it: waits with `no building offers it yet`, starts when one is finished; claims nothing while it waits); `test_lost_building_moves_the_order_on` (chosen building lost while under way: waiting again, the next one takes it, for a `train` only the units still missing); `test_named_building_lost_fails`; `test_one_building_queues_the_whole_count` (cost = price x count); `test_two_orders_spread_over_two_buildings` (in one tick); `test_already_researched_fails_at_once`; `test_drop_with_undo_uses_the_chosen_building`; `test_an_upgrade_name_is_found` (a `research` of an entry of kind `upgrade`).
+- [ ] **Step 2: FAIL. Step 3: Implement.** Ask each building at most once a tick (the ask caches for 5 s). **Step 4: PASS. Step 5: Commit** `feat(engine): the plan finds the building for training and research`.
+
+### Task 5c: Wonders, and Citizens for a site
+
+**Files:** Modify `planview.py`, `plan.py`, `planstates.py`, `planwords.py`, `planreport.py`, `orders.py` with its tables and words, `mcp_tools.py` (`build` with `target`), `docs/research/orders.md`; Test `tests/test_orders.py`, `test_planview.py`, `test_plan.py`, `test_planreport.py`. Spec section 5, "A wonder race" and "Adding Citizens to a site, and cancelling it".
+
+**Interfaces:**
+- Produces: `View.wonders: list` of `{who, name, type_index, id, percent}` for every player's started wonder, and `View.built_wonders` `{type_index: who}`; `order build` with `target` and no `type`, `x`, `y`; `planrace.py`: `class Race`: `note(view)`, `line(view) -> str`, `overtaken() -> list[str]` (the wake's text, told once), pure.
+
+- [ ] **Step 1: Failing tests, orders:** `test_build_at_a_site_sends_order_6` (swarm around, `q` 2, `ord` 6); `test_repair_on_an_unfinished_site_does_the_same`; `test_repair_on_a_finished_building_stays_13`; `test_build_target_finished_is_refused` (says to use `repair`).
+- [ ] **Step 2: Failing tests, plan:** `test_count_more_citizens` (idle first, then nearest; none taken that already build there); `test_joined_site_done_when_finished`; `test_builders_of_both_orders_count` (the first builders die, the joined ones go on: neither order fails); `test_undo_cancels_an_unfinished_site` (sends `disband` for the site) and `test_undo_leaves_a_finished_building`; `test_lost_race_names_the_winner` (`the Greeks finished Pyramids first; its price came back`, not sent again); `test_waiting_wonder_completed_by_another_fails`; `test_destroyed_wonder_is_a_lost_building`.
+- [ ] **Step 3: Failing tests, view and report:** `test_wonders_of_all_players_with_the_honest_view` (an unseen site gives owner, name and percent, never its place); `test_unstarted_foundation_of_another_is_absent`; `test_race_line` (the spec's line word for word from two readings); `test_no_line_without_a_rival`; `test_more_citizens_estimate` (1 + 1/2 + 1/3 ...); `test_overtaken_once`; `test_paused_gives_no_pace`.
+- [ ] **Step 4: FAIL, implement, PASS. Step 5: Commit** `feat(engine): wonder races, more Citizens for a site, cancelling one`.
+
 ### Task 6: The tool, the runner and the wakes
 
 **Files:** Create `devtools/rondbg/planops.py`; Modify `daemon.py` (mixin, source `plan`, no messages on a pending reply), `mcp_tools.py` (tool `plan`; `CODE_VISIBLE`), `codeapi.py` (`plan` in `order`), `mcp_server.py` (slices), `rules.py` (mode table, `FILTER_BUILT`), `orderops.py` (`op_order`, `op_army` report ids to the book), `rondbg.py` (CLI `plan --json`), `sweepops.py` (refused during a sweep), `recordertimeline.py` or its caller; Test `tests/test_planops.py`, `test_mcp.py`, `test_codeapi.py`. Spec sections 4, 8, 9.
