@@ -3,7 +3,7 @@
  "steps": {
   "A1-live-1600": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -22,7 +22,7 @@
   },
   "A1-live-1100": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -41,7 +41,7 @@
   },
   "A1-live-700": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@822fbb6a6511",
@@ -60,7 +60,7 @@
   },
   "A2-sent": {
    "dom": [
-    "@52c2b58f4e9a"
+    "@6638188faaae"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -84,7 +84,7 @@
   },
   "A2-newline": {
    "dom": [
-    "@8559ebdca27e"
+    "@78a4626a68e8"
    ],
    "feeds": "@781f18d434be",
    "controls": "@fc941dc9781d",
@@ -108,7 +108,7 @@
   },
   "A3-armed": {
    "dom": [
-    "@31800b041f12"
+    "@670a7423f685"
    ],
    "feeds": "@781f18d434be",
    "controls": "@7e968147e33c",
@@ -127,7 +127,7 @@
   },
   "A3-disarmed": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -146,7 +146,7 @@
   },
   "A3-ended": {
    "dom": [
-    "@dee9d06a643f"
+    "@f4d0d089ffe6"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -169,7 +169,7 @@
   },
   "A4-lmh": {
    "dom": [
-    "@d6b640505d73"
+    "@2a5c578a8e9a"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b374c8b37794",
@@ -193,7 +193,7 @@
   },
   "A4-wire": {
    "dom": [
-    "@af5b2ca6592b"
+    "@66111b99546f"
    ],
    "feeds": "@781f18d434be",
    "controls": "@22fda5b25bbe",
@@ -222,7 +222,7 @@
   },
   "A4-hybrid": {
    "dom": [
-    "@a559f3fa87d9"
+    "@146b0efc4386"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -256,7 +256,7 @@
   },
   "A5-play": {
    "dom": [
-    "@d8be2a1704c2"
+    "@56d9fdd8b036"
    ],
    "feeds": "@781f18d434be",
    "controls": "@73747626b5a0",
@@ -280,7 +280,7 @@
   },
   "A5-keys": {
    "dom": [
-    "@a1e556d28b19"
+    "@33feca4e64e9"
    ],
    "feeds": "@781f18d434be",
    "controls": "@73747626b5a0",
@@ -329,7 +329,7 @@
   },
   "A6-muted": {
    "dom": [
-    "@a7e73da832c7"
+    "@a8515101bdf6"
    ],
    "feeds": "@781f18d434be",
    "controls": "@39869411150e",
@@ -348,7 +348,7 @@
   },
   "A6-unmuted": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -367,7 +367,7 @@
   },
   "A6-theater": {
    "dom": [
-    "@ddc05aea21e8"
+    "@d47dc2b9349d"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b1e49935faf0",
@@ -386,7 +386,7 @@
   },
   "A6-default": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -405,7 +405,7 @@
   },
   "A6-full-fallback": {
    "dom": [
-    "@6bf02ab9999d"
+    "@cf6be404dd9c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@2ccee4bfe465",
@@ -424,7 +424,7 @@
   },
   "A6-full-escape": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -443,7 +443,7 @@
   },
   "A6-full-native": {
    "dom": [
-    "@e72a949d4abc"
+    "@f5a56879a6b9"
    ],
    "feeds": "@781f18d434be",
    "controls": "@2ccee4bfe465",
@@ -462,7 +462,7 @@
   },
   "A6-full-native-exit": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -481,7 +481,7 @@
   },
   "A6-fs-start": {
    "dom": [
-    "@6bf02ab9999d"
+    "@cf6be404dd9c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@2ccee4bfe465",
@@ -500,7 +500,7 @@
   },
   "A6-fs-escape": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -519,7 +519,7 @@
   },
   "A7-menu": {
    "dom": [
-    "@b6f1baf44be8"
+    "@a19eb4b80c96"
    ],
    "feeds": "@781f18d434be",
    "controls": "@017f2a84a584",
@@ -538,7 +538,7 @@
   },
   "A7-menu-keys": {
    "dom": [
-    "@1122576dab62"
+    "@c97203d6d62e"
    ],
    "feeds": "@781f18d434be",
    "controls": "@017f2a84a584",
@@ -557,7 +557,7 @@
   },
   "A7-menu-escape": {
    "dom": [
-    "@cb52b58a830d"
+    "@717c52bfa9e3"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -576,7 +576,7 @@
   },
   "A7-battle": {
    "dom": [
-    "@b2b70501ddae"
+    "@55f36c92f034"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b1918c2b9d5e",
@@ -595,7 +595,7 @@
   },
   "A7-battle-add": {
    "dom": [
-    "@1642ce342823"
+    "@7fb6b974577d"
    ],
    "feeds": "@781f18d434be",
    "controls": "@e441b9844a5e",
@@ -614,7 +614,7 @@
   },
   "A7-battle-custom": {
    "dom": [
-    "@97b5b57dcadb"
+    "@9ba945c5fd98"
    ],
    "feeds": "@781f18d434be",
    "controls": "@0a42043b5012",
@@ -633,7 +633,7 @@
   },
   "A7-battle-reset": {
    "dom": [
-    "@d97568f38805"
+    "@5606d9b632bc"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b1918c2b9d5e",
@@ -656,7 +656,7 @@
   },
   "A7-battle-cancel": {
    "dom": [
-    "@9c94621612d6"
+    "@75335a0abbb0"
    ],
    "feeds": "@781f18d434be",
    "controls": "@1ebfbbcfd777",
@@ -679,7 +679,7 @@
   },
   "A7-battle-start": {
    "dom": [
-    "@9831c3f12d35"
+    "@13609cfa0713"
    ],
    "feeds": "@781f18d434be",
    "controls": "@1ebfbbcfd777",
@@ -707,7 +707,7 @@
   },
   "A7-ctw": {
    "dom": [
-    "@2fc95aa5e692"
+    "@4650dc8ba516"
    ],
    "feeds": "@781f18d434be",
    "controls": "@a8211cf8982e",
@@ -739,7 +739,7 @@
   },
   "A7-ctw-cancel": {
    "dom": [
-    "@18db35f9826b"
+    "@20525631ec1b"
    ],
    "feeds": "@781f18d434be",
    "controls": "@9110b21b59a1",
@@ -771,7 +771,7 @@
   },
   "A7-ctw-start": {
    "dom": [
-    "@dbef73591dd6"
+    "@d80aaf19cb32"
    ],
    "feeds": "@781f18d434be",
    "controls": "@9110b21b59a1",
@@ -808,7 +808,7 @@
   },
   "A8-screenshot": {
    "dom": [
-    "@4ff12e9f3e0f"
+    "@4cea8d53f28d"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -831,7 +831,7 @@
   },
   "A9-stale": {
    "dom": [
-    "@9ddc402d4065"
+    "@7442ff3b56e1"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -850,7 +850,7 @@
   },
   "A9-back": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -888,7 +888,7 @@
   },
   "A10-state-waiting": {
    "dom": [
-    "@d60d4e5141e1"
+    "@e8a0aeb13371"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -907,7 +907,7 @@
   },
   "A10-state-small": {
    "dom": [
-    "@a366afefb585"
+    "@de4db5135da1"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -926,7 +926,7 @@
   },
   "A10-online-1": {
    "dom": [
-    "@39390b64d64b"
+    "@f3690549d2ee"
    ],
    "feeds": "@781f18d434be",
    "controls": "@3c153c7ce518",
@@ -945,7 +945,7 @@
   },
   "A10-players-0": {
    "dom": [
-    "@5626eb9e66ed"
+    "@a06da21f4c31"
    ],
    "feeds": "@781f18d434be",
    "controls": "@7d0e075f43f9",
@@ -964,7 +964,7 @@
   },
   "A10-players-8": {
    "dom": [
-    "@6603435db116"
+    "@ff0b86c0317b"
    ],
    "feeds": "@781f18d434be",
    "controls": "@8acc26e913ef",
@@ -983,7 +983,7 @@
   },
   "A10-theater-1": {
    "dom": [
-    "@ddc05aea21e8"
+    "@d47dc2b9349d"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b1e49935faf0",
@@ -1002,7 +1002,7 @@
   },
   "A10-mode-wire": {
    "dom": [
-    "@4764efddfd34"
+    "@23f8c0762a28"
    ],
    "feeds": "@781f18d434be",
    "controls": "@22fda5b25bbe",
@@ -1021,7 +1021,7 @@
   },
   "A10-paused-0-speed-0": {
    "dom": [
-    "@e7dac2edc9f3"
+    "@8b1a211517b7"
    ],
    "feeds": "@781f18d434be",
    "controls": "@7ccc510feca4",
@@ -1040,7 +1040,7 @@
   },
   "A10-audio-blocked": {
    "dom": [
-    "@55e9a2beebfb"
+    "@50910fdac572"
    ],
    "feeds": "@781f18d434be",
    "controls": "@5e8eacf3d1f6",
@@ -1059,7 +1059,7 @@
   },
   "A10-audio-blocked-click": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -1078,7 +1078,7 @@
   },
   "A10-open-battle": {
    "dom": [
-    "@b2b70501ddae"
+    "@55f36c92f034"
    ],
    "feeds": "@781f18d434be",
    "controls": "@b1918c2b9d5e",
@@ -1097,7 +1097,7 @@
   },
   "A10-open-ctw": {
    "dom": [
-    "@109cac6edc43"
+    "@9a6c7e265beb"
    ],
    "feeds": "@781f18d434be",
    "controls": "@bea562955651",
@@ -1120,7 +1120,7 @@
   },
   "A10-open-menu": {
    "dom": [
-    "@b6f1baf44be8"
+    "@a19eb4b80c96"
    ],
    "feeds": "@781f18d434be",
    "controls": "@017f2a84a584",
@@ -1139,7 +1139,7 @@
   },
   "A10-theme-light": {
    "dom": [
-    "@9f2542187495"
+    "@6a4391b8b41c"
    ],
    "feeds": "@781f18d434be",
    "controls": "@99082dbbbd98",
@@ -1180,7 +1180,7 @@
   },
   "B2-game": {
    "dom": [
-    "@95a64d0520b0"
+    "@f44796b17499"
    ],
    "feeds": [],
    "controls": "@af8794e956b2",
@@ -1206,7 +1206,7 @@
   },
   "B3-feeds": {
    "dom": [
-    "@38cf81f86c7a"
+    "@cbc9e72eb3b8"
    ],
    "feeds": "@2a6ef6faf835",
    "controls": "@924da0cc9404",
@@ -1232,7 +1232,7 @@
   },
   "B4-buttons": {
    "dom": [
-    "@950f07c65313"
+    "@7fe5f7c6d82a"
    ],
    "feeds": "@9ab723980cfa",
    "controls": "@65d3a1f31c2d",
@@ -1520,7 +1520,7 @@
    "      button.pm-label aria-pressed=\"true\" data-mode=\"hybrid\" title=\"Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason\" type=\"button\" \"Hybrid\"",
    "      button.pm-label aria-pressed=\"false\" data-mode=\"lmh\" title=\"Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command\" type=\"button\" \"LMH\""
   ],
-  "a0f47d8ad0e7": [
+  "669e4e3fd766": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -1534,9 +1534,9 @@
    "  div.fact title=\"9,420 callbacks, 8,150 with sound\"",
    "    dt \"Sound\"",
    "    dd \"48 kHz, live\"",
-   "  div.fact title=\"10,628 flips\"",
-   "    dt \"Drawn\"",
-   "    dd \"10,620 drawn, 10,620 shown\"",
+   "  div.fact title=\"All frames, menus included: 10,620 shown, 10,628 flips\"",
+   "    dt \"Battle frames\"",
+   "    dd \"10,620 drawn, 10,619 shown\"",
    "  div.fact data-kind=\"warn\" title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
    "    dd \"2 times\"",
@@ -1577,13 +1577,13 @@
    "  @e08700e6b960",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "61ea86d5997c": [
+  "579195781876": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -2487,9 +2487,9 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @f9077dfe5d07"
   ],
-  "9f2542187495": [
+  "6a4391b8b41c": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2665,9 +2665,9 @@
    "  @a6747d6bea2f",
    "  @4573a395d58f"
   ],
-  "52c2b58f4e9a": [
+  "6638188faaae": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @8fc53dbf0fbf",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2689,9 +2689,9 @@
    "  @a6747d6bea2f",
    "  @565dbe5c9089"
   ],
-  "8559ebdca27e": [
+  "78a4626a68e8": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @e0b41d81d945",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2743,19 +2743,19 @@
    "  @e08700e6b960",
    "  button#end.btn.btn-danger aria-busy=\"false\" data-armed=\"1\" title=\"Stop the game and close it\" type=\"button\" \"Click again to end\""
   ],
-  "0d8046b7ab71": [
+  "c539242768a4": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @a294fe8ef492",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "31800b041f12": [
+  "670a7423f685": [
    "body",
-   "  @0d8046b7ab71",
+   "  @c539242768a4",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2788,19 +2788,19 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "f0a11a37027b": [
+  "bae013e0495c": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"The game is ending. The agent has been told.\""
   ],
-  "dee9d06a643f": [
+  "f4d0d089ffe6": [
    "body",
-   "  @f0a11a37027b",
+   "  @bae013e0495c",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2819,19 +2819,19 @@
    "      button.pm-label aria-pressed=\"false\" data-mode=\"hybrid\" title=\"Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason\" type=\"button\" \"Hybrid\"",
    "      button.pm-label aria-pressed=\"true\" data-mode=\"lmh\" title=\"Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command\" type=\"button\" \"LMH\""
   ],
-  "36c7f2ccd205": [
+  "7ec3c7d16ea4": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @2d4cfde002be",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.\""
   ],
-  "d6b640505d73": [
+  "2a5c578a8e9a": [
    "body",
-   "  @36c7f2ccd205",
+   "  @7ec3c7d16ea4",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2878,19 +2878,19 @@
    "      button.pm-label aria-pressed=\"false\" data-mode=\"hybrid\" title=\"Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason\" type=\"button\" \"Hybrid\"",
    "      button.pm-label aria-pressed=\"false\" data-mode=\"lmh\" title=\"Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command\" type=\"button\" \"LMH\""
   ],
-  "557ec2274bd3": [
+  "6e6c280c9fca": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @98d19a71d8f9",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.\""
   ],
-  "af5b2ca6592b": [
+  "66111b99546f": [
    "body",
-   "  @557ec2274bd3",
+   "  @6e6c280c9fca",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2923,19 +2923,19 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "341d042647d5": [
+  "17f4c58855f8": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Hybrid: the agent gives orders first and uses the mouse and keys only when no order can do it.\""
   ],
-  "a559f3fa87d9": [
+  "146b0efc4386": [
    "body",
-   "  @341d042647d5",
+   "  @17f4c58855f8",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -2954,7 +2954,7 @@
    "      button.pm-label aria-pressed=\"true\" data-mode=\"hybrid\" title=\"Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason\" type=\"button\" \"Hybrid\"",
    "      button.pm-label aria-pressed=\"false\" data-mode=\"lmh\" title=\"Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command\" type=\"button\" \"LMH\""
   ],
-  "2e4587420e7f": [
+  "3131e04a4e53": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -2968,9 +2968,9 @@
    "  div.fact title=\"9,420 callbacks, 8,150 with sound\"",
    "    dt \"Sound\"",
    "    dd \"48 kHz, live\"",
-   "  div.fact title=\"10,643 flips\"",
-   "    dt \"Drawn\"",
-   "    dd \"10,635 drawn, 10,635 shown\"",
+   "  div.fact title=\"All frames, menus included: 10,635 shown, 10,643 flips\"",
+   "    dt \"Battle frames\"",
+   "    dd \"10,635 drawn, 10,634 shown\"",
    "  div.fact data-kind=\"warn\" title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
    "    dd \"2 times\"",
@@ -2978,13 +2978,13 @@
    "    dt \"Viewers\"",
    "    dd \"1\""
   ],
-  "555026d5d511": [
+  "1b1a8b61e97a": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:14\"",
    "    span#frameno.clock-frame \"frame 11,015\"",
    "  @9b9c9c3fcf5e",
-   "  @2e4587420e7f",
+   "  @3131e04a4e53",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -3179,9 +3179,9 @@
    "  @b1a7c81126e5",
    "  @350c7ad86f84"
   ],
-  "d8be2a1704c2": [
+  "56d9fdd8b036": [
    "body",
-   "  @555026d5d511",
+   "  @1b1a8b61e97a",
    "  @b375b8f08cb1",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3214,13 +3214,13 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "efdba3872c45": [
+  "5737455c238e": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:14\"",
    "    span#frameno.clock-frame \"frame 11,015\"",
    "  @ff0060f45066",
-   "  @2e4587420e7f",
+   "  @3131e04a4e53",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -3230,14 +3230,14 @@
    "  @b1a7c81126e5",
    "  @350c7ad86f84"
   ],
-  "a1e556d28b19": [
+  "33feca4e64e9": [
    "body",
-   "  @efdba3872c45",
+   "  @5737455c238e",
    "  @babcc7552d05",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "dc3b9975c080": [
+  "e381ad15d876": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -3251,9 +3251,9 @@
    "  div.fact title=\"9,420 callbacks, 8,150 with sound\"",
    "    dt \"Sound\"",
    "    dd \"48 kHz, muted\"",
-   "  div.fact title=\"10,628 flips\"",
-   "    dt \"Drawn\"",
-   "    dd \"10,620 drawn, 10,620 shown\"",
+   "  div.fact title=\"All frames, menus included: 10,620 shown, 10,628 flips\"",
+   "    dt \"Battle frames\"",
+   "    dd \"10,620 drawn, 10,619 shown\"",
    "  div.fact data-kind=\"warn\" title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
    "    dd \"2 times\"",
@@ -3280,19 +3280,19 @@
    "  @e08700e6b960",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "d625473bf3c0": [
+  "3026b62cd18f": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @dc3b9975c080",
+   "  @e381ad15d876",
    "  @df6ad3604c51",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "a7e73da832c7": [
+  "a8515101bdf6": [
    "body",
-   "  @d625473bf3c0",
+   "  @3026b62cd18f",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3355,9 +3355,9 @@
    "  @a6747d6bea2f",
    "  @350c7ad86f84"
   ],
-  "ddc05aea21e8": [
+  "d47dc2b9349d": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @a8feaf4a7d09",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3420,9 +3420,9 @@
    "  @a6747d6bea2f",
    "  @350c7ad86f84"
   ],
-  "6bf02ab9999d": [
+  "cf6be404dd9c": [
    "body data-fs-fallback=\"1\"",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @5eea9b5d951c",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3455,9 +3455,9 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "e72a949d4abc": [
+  "f5a56879a6b9": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @5eea9b5d951c",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3495,19 +3495,19 @@
    "  @59b6b16647c4",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "98f02f92fc16": [
+  "66c6718668fb": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @9ddb164becd0",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "b6f1baf44be8": [
+  "a19eb4b80c96": [
    "body",
-   "  @98f02f92fc16",
+   "  @66c6718668fb",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3573,19 +3573,19 @@
    "  @92ca829fb674",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "d0805022463b": [
+  "7c398879fb6e": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @2c38ff65a9f0",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "1122576dab62": [
+  "c97203d6d62e": [
    "body",
-   "  @d0805022463b",
+   "  @7c398879fb6e",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3623,19 +3623,19 @@
    "  @ad93385bb8e7",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "7125365c9360": [
+  "cd220ea75d42": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @0e7304d6cf7a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "cb52b58a830d": [
+  "717c52bfa9e3": [
    "body",
-   "  @7125365c9360",
+   "  @cd220ea75d42",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -3673,13 +3673,13 @@
    "  @efdae96472a7",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "d930a4eb9949": [
+  "dd6f9a763fd6": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @f3262977ab65",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -4089,9 +4089,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @c91f9f8248a1"
   ],
-  "b2b70501ddae": [
+  "55f36c92f034": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @5197cbef6306",
    "  @137e361248b6"
@@ -4327,9 +4327,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @487f2e7c0035"
   ],
-  "1642ce342823": [
+  "7fb6b974577d": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @4fd72e62134c",
    "  @137e361248b6"
@@ -4703,9 +4703,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @030f90e39c07"
   ],
-  "97b5b57dcadb": [
+  "9ba945c5fd98": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @3ce5ec7fe758",
    "  @137e361248b6"
@@ -4888,9 +4888,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @02ae97028c28"
   ],
-  "d97568f38805": [
+  "5606d9b632bc": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @a857a0e8652d",
    "  @137e361248b6"
@@ -4899,9 +4899,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\"",
    "  @02ae97028c28"
   ],
-  "9c94621612d6": [
+  "75335a0abbb0": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @c6a3b1b97c58",
    "  @137e361248b6"
@@ -4955,13 +4955,13 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "403f1e70a6de": [
+  "e80bdc8811c4": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @f3262977ab65",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"busy\" \"Starting a new battle. It takes about 20 s; the agent has been told.\""
   ],
@@ -4981,9 +4981,9 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\"",
    "  @eeb1cf4db82a"
   ],
-  "9831c3f12d35": [
+  "13609cfa0713": [
    "body",
-   "  @403f1e70a6de",
+   "  @e80bdc8811c4",
    "  @753ad856fcb8",
    "  @aa15b14a40c0",
    "  @137e361248b6"
@@ -5040,9 +5040,9 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\" open=\"\" {open}",
    "  @816d728d2c19"
   ],
-  "2fc95aa5e692": [
+  "4650dc8ba516": [
    "body",
-   "  @403f1e70a6de",
+   "  @e80bdc8811c4",
    "  @753ad856fcb8",
    "  @aa15b14a40c0",
    "  @69fa77ac8fed"
@@ -5148,9 +5148,9 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @fb4d8d2d1a0c"
   ],
-  "18db35f9826b": [
+  "20525631ec1b": [
    "body",
-   "  @403f1e70a6de",
+   "  @e80bdc8811c4",
    "  @753ad856fcb8",
    "  @aa15b14a40c0",
    "  @311a422577f3"
@@ -5204,13 +5204,13 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "96db48448f6a": [
+  "eb62033ec8a6": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @f3262977ab65",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"busy\" \"Starting a new Conquer the World campaign as the Spanish. It takes about 12 s; the agent has been told.\""
   ],
@@ -5229,27 +5229,27 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @2c639c7a3ef8"
   ],
-  "dbef73591dd6": [
+  "d80aaf19cb32": [
    "body",
-   "  @96db48448f6a",
+   "  @eb62033ec8a6",
    "  @753ad856fcb8",
    "  @aa15b14a40c0",
    "  @c5d4860f3fdf"
   ],
-  "9eb250a88af6": [
+  "757e576294f5": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Saved (1280 × 720, frame 11,310)\"",
    "    code \"C:\\\\Users\\\\tester\\\\rondbg\\\\runs\\\\2026-11-29-003\\\\shots\\\\frame-11310.png\""
   ],
-  "4ff12e9f3e0f": [
+  "4cea8d53f28d": [
    "body",
-   "  @9eb250a88af6",
+   "  @757e576294f5",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -5273,13 +5273,13 @@
    "  @e08700e6b960",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "6d951ddd5715": [
+  "d2151b2f4523": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @fbb8c10818c0",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -5313,9 +5313,9 @@
    "  @a6747d6bea2f",
    "  @350c7ad86f84"
   ],
-  "9ddc402d4065": [
+  "7442ff3b56e1": [
    "body",
-   "  @6d951ddd5715",
+   "  @d2151b2f4523",
    "  @6aac39c42c29",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -5507,7 +5507,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "7c87285fe96e": [
+  "3b5cbc2f1436": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -5518,9 +5518,9 @@
    "  div.fact title=\"frame 0 captured\"",
    "    dt \"Capture\"",
    "    dd \"starting\"",
-   "  div.fact title=\"10,628 flips\"",
-   "    dt \"Drawn\"",
-   "    dd \"10,620 drawn, 10,620 shown\"",
+   "  div.fact title=\"All frames, menus included: 10,620 shown, 10,628 flips\"",
+   "    dt \"Battle frames\"",
+   "    dd \"10,620 drawn, 10,619 shown\"",
    "  div.fact data-kind=\"warn\" title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
    "    dd \"2 times\"",
@@ -5528,13 +5528,13 @@
    "    dt \"Viewers\"",
    "    dd \"1\""
   ],
-  "56b62a3da401": [
+  "f08c0b515121": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @7c87285fe96e",
+   "  @3b5cbc2f1436",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -5568,9 +5568,9 @@
    "  @a6747d6bea2f",
    "  @350c7ad86f84"
   ],
-  "d60d4e5141e1": [
+  "e8a0aeb13371": [
    "body",
-   "  @56b62a3da401",
+   "  @f08c0b515121",
    "  @57bbee6d32d7",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -5589,19 +5589,19 @@
    "      button.pm-label aria-pressed=\"true\" data-mode=\"hybrid\" title=\"Hybrid: the agent acts by orders first, and uses the mouse and keys only when no order can do it. Each such step is logged by hand, with its reason\" type=\"button\" \"Hybrid\"",
    "      button.pm-label aria-pressed=\"false\" data-mode=\"lmh\" title=\"Play-by-LMH (Look, Mouse, Hotkeys): in a match the agent acts only by the mouse and the keys, as a person does. The menus and the lobby take any command\" type=\"button\" \"LMH\""
   ],
-  "bae15734cb3b": [
+  "100f7598c1c5": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @2351ceb66f19",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "a366afefb585": [
+  "de4db5135da1": [
    "body",
-   "  @bae15734cb3b",
+   "  @100f7598c1c5",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -5653,13 +5653,13 @@
    "  @33c9ee978c22",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "d34039cc36cc": [
+  "46f06620b8d7": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @e734e4b6529e",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @b09f0ba1721e",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -5840,9 +5840,9 @@
    "  @7fb65cb1ddfb",
    "  @350c7ad86f84"
   ],
-  "39390b64d64b": [
+  "f3690549d2ee": [
    "body",
-   "  @d34039cc36cc",
+   "  @46f06620b8d7",
    "  @b721d084ff7f",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -5891,9 +5891,9 @@
    "  @986d68cdfa4a",
    "  @350c7ad86f84"
   ],
-  "5626eb9e66ed": [
+  "a06da21f4c31": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @e789dc96b519",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -6388,9 +6388,9 @@
    "  @1e2eb9e3e4df",
    "  @350c7ad86f84"
   ],
-  "6603435db116": [
+  "ff0b86c0317b": [
    "body",
-   "  @61ea86d5997c",
+   "  @579195781876",
    "  @36d255397255",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -6423,19 +6423,19 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "b1c610755ffc": [
+  "d242af23935c": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @98d19a71d8f9",
-   "  @a0f47d8ad0e7",
+   "  @669e4e3fd766",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "4764efddfd34": [
+  "23f8c0762a28": [
    "body",
-   "  @b1c610755ffc",
+   "  @d242af23935c",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -6490,9 +6490,9 @@
    "  @b1a7c81126e5",
    "  @350c7ad86f84"
   ],
-  "e7dac2edc9f3": [
+  "8b1a211517b7": [
    "body",
-   "  @555026d5d511",
+   "  @1b1a8b61e97a",
    "  @80b943f5cf98",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -6525,7 +6525,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "eb0055479201": [
+  "4547241372a3": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -6539,9 +6539,9 @@
    "  div.fact data-kind=\"warn\" title=\"9,420 callbacks, 8,150 with sound\"",
    "    dt \"Sound\"",
    "    dd \"48 kHz, click to hear\"",
-   "  div.fact title=\"10,628 flips\"",
-   "    dt \"Drawn\"",
-   "    dd \"10,620 drawn, 10,620 shown\"",
+   "  div.fact title=\"All frames, menus included: 10,620 shown, 10,628 flips\"",
+   "    dt \"Battle frames\"",
+   "    dd \"10,620 drawn, 10,619 shown\"",
    "  div.fact data-kind=\"warn\" title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
    "    dd \"2 times\"",
@@ -6568,19 +6568,19 @@
    "  @e08700e6b960",
    "  button#end.btn.btn-danger aria-busy=\"false\" title=\"Stop the game and close it\" type=\"button\" \"End game\""
   ],
-  "c0c88e498f1a": [
+  "a6887ea63084": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"12:13\"",
    "    span#frameno.clock-frame \"frame 11,000\"",
    "  @ff0060f45066",
-   "  @eb0055479201",
+   "  @4547241372a3",
    "  @f72a2eb60ca7",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "55e9a2beebfb": [
+  "50910fdac572": [
    "body",
-   "  @c0c88e498f1a",
+   "  @a6887ea63084",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @137e361248b6"
@@ -6613,9 +6613,9 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "109cac6edc43": [
+  "9a6c7e265beb": [
    "body",
-   "  @d930a4eb9949",
+   "  @dd6f9a763fd6",
    "  @753ad856fcb8",
    "  @e6eee4618d04",
    "  @69fa77ac8fed"
@@ -6656,7 +6656,7 @@
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
   ],
-  "721c9e29e6fe": [
+  "f1c97aea3f08": [
    "dl#facts.facts",
    "  div.fact",
    "    dt \"Mode\"",
@@ -6670,8 +6670,8 @@
    "  div.fact title=\"1,200 callbacks, 900 with sound\"",
    "    dt \"Sound\"",
    "    dd \"48 kHz, live\"",
-   "  div.fact title=\"8,995 flips\"",
-   "    dt \"Drawn\"",
+   "  div.fact title=\"All frames, menus included: 8,990 shown, 8,995 flips\"",
+   "    dt \"Battle frames\"",
    "    dd \"8,990 drawn, 8,990 shown\"",
    "  div.fact title=\"How often the game cleared its activation flag and rondbg set it again\"",
    "    dt \"Activation cleared\"",
@@ -6680,13 +6680,13 @@
    "    dt \"Viewers\"",
    "    dd \"1\""
   ],
-  "7a1e06ef1d79": [
+  "86b6b5964fae": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"10:00\"",
    "    span#frameno.clock-frame \"frame 9,000\"",
    "  @9b9c9c3fcf5e",
-   "  @721c9e29e6fe",
+   "  @f1c97aea3f08",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
@@ -6933,9 +6933,9 @@
    "  @f90dd7d54622",
    "  @c4e46d724206"
   ],
-  "95a64d0520b0": [
+  "f44796b17499": [
    "body",
-   "  @7a1e06ef1d79",
+   "  @86b6b5964fae",
    "  @796689deeb03",
    "  @e6eee4618d04",
    "  @137e361248b6",
@@ -7168,9 +7168,9 @@
    "  @f90dd7d54622",
    "  @5e6fee3c9a12"
   ],
-  "38cf81f86c7a": [
+  "cbc9e72eb3b8": [
    "body",
-   "  @7a1e06ef1d79",
+   "  @86b6b5964fae",
    "  @54897424e4ef",
    "  @e6eee4618d04",
    "  @137e361248b6",
@@ -7225,13 +7225,13 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "365412d1a3a9": [
+  "f53b12535543": [
    "header.bar",
    "  div.clock title=\"Game time (frame / 15)\"",
    "    span#clock.clock-time \"10:00\"",
    "    span#frameno.clock-frame \"frame 9,000\"",
    "  @2d4cfde002be",
-   "  @721c9e29e6fe",
+   "  @f1c97aea3f08",
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"The game is ending. The agent has been told.\""
   ],
@@ -7397,9 +7397,9 @@
    "  @f90dd7d54622",
    "  @6c60b8d1e8ff"
   ],
-  "950f07c65313": [
+  "7fe5f7c6d82a": [
    "body",
-   "  @365412d1a3a9",
+   "  @f53b12535543",
    "  @33db644a1efa",
    "  @e6eee4618d04",
    "  @137e361248b6",

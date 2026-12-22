@@ -143,7 +143,7 @@
       game: {
         pid: 4120, run: '2026-11-29-003', exe_variant: state === 'small' ? 'stock' : 'stock+4gb',
         frame, playing: true, paused, speed, mp: online, mode: 'headless', activation: 'pointer',
-        drawn: frame - 380, flips: frame - 372, presented: frame - 380, activeCleared: 2,
+        drawn: frame - 380, shownScenes: frame - 381, flips: frame - 372, presented: frame - 380, activeCleared: 2,
         captureDll: state === 'waiting' ? 'waiting' : 'loaded',
         input: {x: 640, y: 360, posted: 412, busy: false}, popups: [], headlessError: null,
         window: {w: W, h: H}, modal: false,

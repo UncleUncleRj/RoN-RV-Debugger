@@ -166,7 +166,7 @@ rpc.exports = {
     // when neither pump point is being called
     setInterval(() => { holdActive(); checkWaits(); if (you.on) youPoll(); }, 100);
     if (v.scene_render) {
-      keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { hl.drawn++; if (you.on) youDraw(); } }));
+      keep.push(Interceptor.attach(va(v.scene_render), { onEnter() { countScene(); if (you.on) youDraw(); } }));
     }
     st.modalPtr = v.window_modal ? va(v.window_modal) : null;
     deferInit(v);                                             // deferred-calls.js: engine button presses
@@ -401,7 +401,8 @@ rpc.exports = {
       mainTid: st.mainTid, queue: st.queue.length, waits: st.waits.length,
       hooks: Object.keys(st.hooks).filter((k) => !st.hooks[k].done).length,
       mode: hl.on ? (hl.draw ? 'headless' : 'headless-nodraw') : 'visible',
-      activation: hl.activation, drawn: hl.drawn, flips: hl.flips, presented: hl.presented,
+      activation: hl.activation, drawn: hl.drawn, shownScenes: hl.shownScenes, flips: hl.flips,
+      presented: hl.presented,
       activeCleared: hl.activeCleared, isActive: hl.d3 ? hl.d3.isActive.readS32() : null,
       blocked: hl.blocked, hwnd: hl.hwnd ? hl.hwnd.toString() : null, headlessError: hl.error,
       cloaked: hl.cloaked, popups: hl.popups.slice(-5),

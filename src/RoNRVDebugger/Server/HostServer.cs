@@ -155,19 +155,23 @@ internal sealed partial class HostServer : IAsyncDisposable
         app.MapGet("/", index);
         app.MapGet("/index.html", index);
 
-        app.MapGet("/host/info", () => Results.Json(new
+        app.MapGet("/host/info", () =>
         {
-            version = HostContext.Version,
-            build = ctx.Runtime.Build,
-            mode,
-            engine = ctx.EngineStatus(),
-            setupDone = ctx.Settings.SetupDone,
-            agent = ctx.AgentStatus(),
-            markKey = MarkKey.Default,
-            severeKey = MarkKey.SevereDefault,
-            askModel = ctx.AskModel,
-            update = ctx.Update is { } update ? new { version = update.Version, url = update.Url } : null
-        }));
+            ctx.NotePageReached(); // the page's first call, with its cookie
+            return Results.Json(new
+            {
+                version = HostContext.Version,
+                build = ctx.Runtime.Build,
+                mode,
+                engine = ctx.EngineStatus(),
+                setupDone = ctx.Settings.SetupDone,
+                agent = ctx.AgentStatus(),
+                markKey = MarkKey.Default,
+                severeKey = MarkKey.SevereDefault,
+                askModel = ctx.AskModel,
+                update = ctx.UpdateView()
+            });
+        });
         app.MapGet("/host/settings", () => Results.Json(ctx.Settings.PublicView()));
         app.MapPut("/host/settings", (HttpContext http) => ChangeSettingsAsync(http, ctx, settings =>
         {
@@ -180,8 +184,15 @@ internal sealed partial class HostServer : IAsyncDisposable
             settings.SetPrefs(Body(http));
             return settings.Prefs;
         }));
-        app.MapGet("/host/events", (HttpContext http) => StreamEventsAsync(http, ctx.Events, app.Lifetime.ApplicationStopping));
+        app.MapGet("/host/events", (HttpContext http) => StreamEventsAsync(http, ctx, app.Lifetime.ApplicationStopping));
         app.MapPost("/host/open", (HttpContext http) => OpenAsync(http, ctx));
+        // Apply & Restart: the person's press in the page. The guard asks for the page's cookie, and nothing else
+        // (engine, agent, terminal) is given it.
+        app.MapPost("/host/update/apply", () => ctx.Updater is not { } updater
+            ? Results.Json(new { error = "There is no update to install." }, statusCode: StatusCodes.Status404NotFound)
+            : updater.Press()
+                ? Results.Json(new { ok = true })
+                : Results.Json(new { error = "The update cannot be applied." }, statusCode: StatusCodes.Status409Conflict));
         app.MapPost("/host/foreground", () => ctx.AllowForeground()
             ? Results.Json(new { ok = true })
             : Results.Json(new { ok = false, error = "Windows did not let this program pass on the foreground." }));
@@ -514,16 +525,20 @@ internal sealed partial class HostServer : IAsyncDisposable
         return (0, null);
     }
 
-    /// <summary>GET /host/events: Server-Sent Events, one "data: {json}" per host event, until the page or the server goes.</summary>
-    private static async Task StreamEventsAsync(HttpContext http, HostEvents events, CancellationToken stopping)
+    /// <summary>
+    /// GET /host/events: Server-Sent Events, one "data: {json}" per host event, until the page or the server goes. An
+    /// update is sent again to each new listener, so its state is never missed between /host/info and this stream.
+    /// </summary>
+    private static async Task StreamEventsAsync(HttpContext http, HostContext ctx, CancellationToken stopping)
     {
         http.Response.ContentType = "text/event-stream";
         http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
-        using HostEvents.Subscription subscription = events.Subscribe();
+        using HostEvents.Subscription subscription = ctx.Events.Subscribe();
         using var end = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, stopping);
         try
         {
             await http.Response.WriteAsync(": connected\n\n", end.Token);
+            if (ctx.Updater is not null) ctx.PublishUpdate();
             await http.Response.Body.FlushAsync(end.Token);
             while (await subscription.Reader.WaitToReadAsync(end.Token))
             {

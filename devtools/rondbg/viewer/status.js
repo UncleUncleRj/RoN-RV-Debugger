@@ -92,8 +92,10 @@ export function renderStatus() {
     } else if (g.mode === 'headless-nodraw' || (a && a.state === 'off')) {
       f.push(fact('Sound', 'off'));
     }
-    f.push(fact('Drawn', num(g.drawn) + ' drawn, ' + num(g.presented) + ' shown', null,
-      num(g.flips) + ' flips'));
+    if (g.drawn > 0) {     // left out before the first battle: the menus draw no scene
+      f.push(fact('Battle frames', num(g.drawn) + ' drawn, ' + num(g.shownScenes) + ' shown', null,
+        'All frames, menus included: ' + num(g.presented) + ' shown, ' + num(g.flips) + ' flips'));
+    }
     const cleared = g.activeCleared || 0;
     f.push(fact('Activation cleared', cleared === 1 ? 'once' : num(cleared) + ' times', cleared > 0 ? 'warn' : null,
       'How often the game cleared its activation flag and rondbg set it again'));

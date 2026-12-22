@@ -4,8 +4,8 @@
 // with a game the person plays themselves: You play keeps the agent's hands off).
 // The page's own shortcuts (Space, -, =, T, F, M) live in viewer-core/shortcuts.js; Ctrl+` (the
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
-// Opened by hand, the program first asks which model the agent uses (model-ask.js); a newer release shows as
-// "Update available" in the header (update-notice.js).
+// Opened by hand, the program first asks which model the agent uses (model-ask.js); a newer release shows in the
+// header, to apply and restart or to open its page (update-notice.js).
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';
 import {startAgent} from './agent.js';
@@ -75,7 +75,7 @@ async function main() {
     }
     requestAnimationFrame(() => requestAnimationFrame(guide.showOnce));
   };
-  const updates = startUpdateNotice({say: (text, kind) => viewer.say(text, kind)});
+  const updates = startUpdateNotice({say: (text, kind) => viewer.say(text, kind), relayout: () => viewer.relayout()});
   updates.show(info.update);
 
   // ---- the engine: the banner when it failed, the picture's stream while it runs ----------------------------

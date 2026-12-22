@@ -1,12 +1,12 @@
 namespace RoNRVDebugger;
 
-/// <summary>The command line: RoN-RV-Debugger.exe [--home DIR] [--browser] [--port N] [--dev REPO] [--engine-http URL
+/// <summary>The command line: RoN-Debugger.exe [--home DIR] [--browser] [--port N] [--dev REPO] [--engine-http URL
 /// [--engine-secret HEX] [--engine-state DIR]] [--verify-host].</summary>
 internal sealed record Options
 {
     public const string Usage =
-        "Usage: RoN-RV-Debugger.exe [--home DIR] [--browser] [--port N] [--dev REPO]\n" +
-        "                           [--engine-http URL [--engine-secret HEX] [--engine-state DIR]] [--verify-host]\n" +
+        "Usage: RoN-Debugger.exe [--home DIR] [--browser] [--port N] [--dev REPO]\n" +
+        "                        [--engine-http URL [--engine-secret HEX] [--engine-state DIR]] [--verify-host]\n" +
         "  --home DIR         settings, logs, runtime and engine state (default %LOCALAPPDATA%\\RoN-RV-Debugger)\n" +
         "  --browser          serve the page to a browser instead of opening the window; Ctrl+C stops\n" +
         "  --port N           the local port (default: the first free one from 5280 to 5299; 0 = any free port)\n" +
