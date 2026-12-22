@@ -84,24 +84,30 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 on both sides know the times (1:00, 2:00, 3:00 ... for `{every: 60}`), and the engine never has to be asked:
 
 1. The engine works all the time: each second it adds what happened to the report under way.
-2. At each sync time it publishes the report as a file, `sync/0014.md` in the run's folder, written whole (a temporary
-   file and a rename). An emergency publishes one early (section 8); the sync times stay where they are.
-3. The agent, done with its changes, calls `plan({})`. The call sleeps until the next report's file is there and gives
-   its text. If the file is already there, because the agent was still thinking at the sync time, it comes at once. If
+2. At each sync time it publishes the report: finished, numbered, and kept in the engine's memory (user: RAM, not a
+   file). An emergency publishes one early (section 8); the sync times stay where they are.
+3. The agent, done with its changes, calls `plan({})`. The call sleeps until the next report is published and gives
+   its text. If it is there already, because the agent was still thinking at the sync time, it comes at once. If
    the agent missed more than one, it gets them joined as one, so nothing is lost.
 4. **No report in time means out of sync.** Then the call gives, instead of a report, `OUT OF SYNC: report 15 was due at
    4:00; the last is 14, from 3:00`, with the cause when known (the game stopped answering, the runner stopped). The
    agent answers with `resync`.
 
-How "in time" is judged: game time can pause or change speed, so the engine also stamps `sync/now.json` every second of
-wall time with the frame, the last report's number and when the next is due, on pause too. The report counts as missing
-when that stamp is over 5 s old, or when the frame is over 3 game seconds past the sync time and the file is not there. The
-**MCP server** does the sleeping and the judging, from the files alone: it is a process of its own, so a stuck engine
-cannot also silence the alarm. A call from inside a program (`order.plan`) is judged the same way.
+How "in time" is judged: game time can pause or change speed, so the runner also stamps, every second of wall time and
+on pause too, the frame, the last report's number and when the next is due. The report counts as missing when that stamp
+is over 5 s old, or when the frame is over 3 game seconds past the sync time and no report is there. Two watchers, so that
+nothing that hangs can also silence the alarm:
+- the engine's thread that serves the call judges the stamp: it sees a stopped runner or a game that does not answer;
+- the **MCP server**, a process of its own, asks the engine in slices of a few seconds: when the engine itself does not
+  answer, it gives the `OUT OF SYNC` line.
 
-Why a call that hands the file over, and not the agent reading the file itself: an agent has no clock and cannot wake
-itself, and a separate read would cost one more turn each time. The files stay in the run's folder: the agent may read an
-older one, and they are the record of what it was told.
+Why one call that sleeps and then hands the report over: an agent has no clock and cannot wake itself, and waking first
+and fetching after would cost one more turn each time.
+
+**What is kept.** Reports not handed over yet, and the last 20, in memory. Each one's text also goes into the run's
+timeline, which the Recorder writes anyway, so a match can be reviewed afterwards; nothing reads it back *(my call)*. If the
+engine itself is restarted, its memory is gone, rules and orders with it: the `OUT OF SYNC` line says so, and the agent
+sends its rules again with the resync.
 
 Everything is optional. Changes are checked first: a bad entry is refused with
 its reason, and the good ones still go in. Changes apply before the sleep starts.
@@ -278,7 +284,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 - New: `plan.py` (the book: rules, list, claims, report; no game access, so it tests without a game), `planrules.py`
   (the pack: each rule a function from a view to wanted orders and a word on its state), `planview.py` (one read of the
   match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes)
-  and `plansync.py` (the report files, their stamp, and the wait and out-of-sync test the MCP server uses).
+  and `plansync.py` (the published reports in memory, the runner's stamp, the wait and the out-of-sync test).
 - **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
   view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
 - It sends through `Daemon.dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
