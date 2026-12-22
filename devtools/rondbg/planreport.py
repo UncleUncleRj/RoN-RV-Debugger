@@ -145,13 +145,13 @@ def _claims(book, rank):
 
 def _order_key(o):
     """What makes an order news: its state, and why it stands there, amounts apart."""
-    return o.state, re.sub(r'\d+', '#', o.why) if o.state == 'waiting' else ''
+    return o.state, re.sub(r'\d+', '#', o.why) if o.state in ('waiting', 'under way') else ''
 
 
 def _order_piece(o, rank):
     failed = o.state == 'failed'
     return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if failed else rank,
-                  o.why if o.state in ('waiting', 'failed') else '', failed=failed)
+                  o.why if o.state in ('waiting', 'under way', 'failed') else '', failed=failed)
 
 
 def _rule_key(said):

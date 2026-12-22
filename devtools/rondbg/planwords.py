@@ -10,6 +10,8 @@ from orderwords import QUEUE_WHY, REFUSED, WHY
 WITHIN_S = 120.0                # game seconds an order may wait to start
 
 RETRY = {'pay', 'can_queue', 'package_full', 'unfinished', 'pop_cap'}
+NONE_OFFERS = 'no building offers it yet'
+PASSING = (WHY['pay'], WHY['full'])      # a building refusing for one of these still offers the thing
 _UNFINISHED = WHY['building'].split('the building ')[1]
 _WORDS = (                      # the first kind whose words are in the text
     ('unfinished', (_UNFINISHED,)),

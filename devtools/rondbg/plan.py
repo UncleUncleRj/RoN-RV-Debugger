@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
-from planwords import RETRY, WITHIN_S, classify, describe, ids_of, read_entry, verb_of
+from planwords import NONE_OFFERS, PASSING, RETRY, WITHIN_S, classify, describe, ids_of, read_entry, verb_of
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -101,6 +101,10 @@ class Order:
     tried: list = field(default_factory=list)       # building spots found blocked
     claim: dict = None                              # the money kept back for it at the last tick
     track: object = None
+    chosen: bool = False        # no ids were named: the engine picked the building it is under way in
+    at: str = ''                # that building, as the report names it
+    got: int = 0                # units that came before a chosen building was lost
+    note: str = ''              # that a chosen building, or the research it went by, was lost
 
 
 class Ask:
@@ -133,17 +137,23 @@ class Ask:
         raise NotImplementedError
 
 
-class _SiteAsk:
-    """An Ask whose sites also skip the tiles builds have claimed but the game does not show yet."""
+class _TickAsk:
+    """An Ask for one tick: each building is asked once what it offers, and sites also skip the tiles builds have
+    claimed but the game does not show yet."""
 
     def __init__(self, ask, claimed):
-        self._ask, self._claimed = ask, claimed
+        self._ask, self._claimed, self._offers = ask, claimed, {}
 
     def __getattr__(self, name):
         return getattr(self._ask, name)
 
     def site(self, name, city_index, outside=False, skip=()):
         return self._ask.site(name, city_index, outside, skip=tuple(skip) + tuple(self._claimed()))
+
+    def queueable(self, building_id):
+        if building_id not in self._offers:
+            self._offers[building_id] = self._ask.queueable(building_id)
+        return self._offers[building_id]
 
 
 class _Failed(Exception):
@@ -172,6 +182,18 @@ def _builders(view, tile, taken):
     return [u['id'] for u in pool[:2]]
 
 
+def _price(ask, args, verb):
+    price = ask.price(args.get('type'), verb)
+    if price is None:               # no cost is known: it must not go out as if it were free
+        raise _Failed('no one %s type is called %s' % (KINDS[verb], args.get('type')))
+    return price
+
+
+def _researched(args, index):
+    """What two research orders for one technology share."""
+    return str(args.get('type')).strip().lower() if index is None else index
+
+
 def _city(view, city):
     for c in view.cities:
         if str(city).lower() in (str(c['index']), str(c['name']).lower()):
@@ -191,6 +213,9 @@ class Book:
         self._number = 0
         self._sends = 0                 # sends of list orders so far
         self._memo = {}
+        self._kept_claims = {}          # rule -> what it kept back at its last run
+        self._picked = {}               # building id -> orders queued in it this tick
+        self._researching = set()       # technologies sent for this tick
         self._direct = {}               # unit id -> game time it was last ordered directly
         self._undo = []                 # tracks of dropped orders still to take back: (number, Track)
         self._wakes = []
@@ -278,6 +303,7 @@ class Book:
             del self.rules_on[what]
             self.said.pop(what, None)
             self._memo.pop(what, None)
+            self._kept_claims.pop(what, None)
             return []
         o = self._find(int(what))
         if o is None or o.state not in ('waiting', 'under way'):
@@ -345,9 +371,22 @@ class Book:
             return None, ''                 # it stays as it is until the game can be asked
         if tr.site is not None:
             self._used_sites.add(tr.site)
+        if state == 'failed' and o.chosen and (why == planstates.LOST or
+                                               why == planstates.CANCELLED and not tr.queued):
+            self._look_again(o, why)
+            return None, ''
         if state:
             self._end(o, state, why)
         return state, why
+
+    @staticmethod
+    def _look_again(o, why):
+        """An order whose building the engine picked goes back to waiting, for what has not come yet."""
+        o.got += o.track.have
+        o.note = ('%s was lost, looking for another' % o.at if why == planstates.LOST else
+                  'the research stopped, looking for another')
+        o.state, o.why, o.track, o.chosen = 'waiting', o.note, None, False
+        o.waited, o.clock, o.nothing = 0.0, None, 0
 
     def _under_way(self):
         return sorted((o for o in self.orders if o.state == 'under way' and o.track), key=lambda o: o.number)
@@ -363,8 +402,9 @@ class Book:
         self._ask = ask
         self._judge(view, ask)
         self._rule_spots = {k: at for k, at in self._rule_spots.items() if view.t - at < planstates.STOP_S}
-        ask = _SiteAsk(ask, self._spots)
+        ask = _TickAsk(ask, self._spots)
         self.claims = []
+        self._picked, self._researching = {}, set()
         if self.held:
             for o in self.orders:
                 o.clock = None
@@ -418,28 +458,45 @@ class Book:
                 _spend(have, o.claim)
             return
         o.claim = None
+        if args is None:            # another queue of yours is researching it: that is this order under way
+            o.chosen = True
+            return self._under(o, o.args, [], view)
         money = '' if reason else _short(cost, have)
         reason = reason or money
         if reason and o.waited >= o.within:
             return self._end(o, 'failed', 'not started in %g s: %s' % (o.within, reason))
         if reason:
             o.why = reason
+            if o.note:
+                o.why = o.note if reason == NONE_OFFERS else '%s; %s' % (o.note, reason)
             if money:
                 o.claim = cost
                 self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
                 _spend(have, cost)
             return
         _spend(have, cost)
-        o.pending, o.why, o.lost, o.lost_by = True, '', set(), None
+        o.pending, o.why, o.lost, o.lost_by = True, o.note, set(), None
         self._sends += 1
         o.sent, o.named = self._sends, set(ids_of(args) or ())
         o.spot = (args['x'], args['y']) if verb_of(args) == 'build' and args.get('x') is not None else None
         taken.update(ids_of(args) or ())
+        verb = '' if args.get('army') else verb_of(args)
+        if verb in ('train', 'research'):
+            o.chosen = not o.args.get('ids')
+            if o.chosen:
+                o.at = next('%s #%d' % (b['type'], b['id']) for b in view.buildings if b['id'] == args['ids'][0])
+            for b in o.into if verb == 'train' else o.named:
+                self._picked[b] = self._picked.get(b, 0) + 1
+            if verb == 'research':
+                self._researching.add(_researched(args, o.index))
         sends.append(Send(o.number, Want(args, cost, o.text)))
 
     def _prepare(self, o, view, ask, taken):
-        """(args to send, their cost, why it cannot go yet apart from money)."""
+        """(args to send, their cost, why it cannot go yet apart from money). args None: nothing is to be sent, the
+        order is under way as it is."""
         args, verb, cost = dict(o.args), verb_of(o.args), {}
+        if not args.get('army') and verb in ('train', 'research') and not args.get('ids'):
+            return self._find_building(o, args, view, ask)
         ids = ids_of(args)
         if ids:
             there = {x['id'] for x in view.units} | {x['id'] for x in view.buildings}
@@ -458,9 +515,7 @@ class Book:
                 o.into = [b for b, q in queues.items()     # offering it now, or only short of money
                           if b not in unbuilt and q and (q['ok'] or q['why'] == WHY['pay'])]
                 count = int(args.get('count') or 1) * max(len(o.into), 1)     # each building queues the count
-            price = ask.price(args.get('type'), verb)
-            if price is None:       # no cost is known: it must not go out as if it were free
-                raise _Failed('no one %s type is called %s' % (KINDS[verb], args.get('type')))
+            price = _price(ask, args, verb)
             cost = {r: v * count for r, v in price.items()}
         if verb == 'build':
             if args.get('x') is None and args.get('city') is not None:
@@ -482,6 +537,41 @@ class Book:
             return args, cost, self._cannot_queue(args, ids, view, whys)
         return args, cost, ''
 
+    def _find_building(self, o, args, view, ask):
+        """_prepare for a train or research that names no ids: the finished building that offers the thing and has the
+        shortest queue, the lowest id on a tie."""
+        verb = verb_of(args)
+        o.index = ask.resolve(args.get('type'), verb)
+        price = _price(ask, args, verb)
+        count = 1
+        if verb == 'research':
+            state = ask.research(args.get('type'))
+            if state == 'under way' or (state == 'done' and o.note):
+                return None, {}, ''
+            if state == 'done':
+                raise _Failed('%s: %s' % (args.get('type'), WHY['researched']))
+        else:
+            count = int(args.get('count') or 1) - o.got
+            if o.got:
+                args['count'] = count
+        cost = {r: v * count for r, v in price.items()}
+        if verb == 'research' and _researched(args, o.index) in self._researching:
+            return args, cost, WHY['researching']
+        if verb == 'train' and view.pop >= view.pop_cap:
+            return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
+        queued = {b['id']: b.get('queued') or 0 for b in view.buildings if b.get('built') is not False}
+        entries = self._queue_entries(args, list(queued), o.index, ask)
+        offering = [b for b, q in entries.items() if q and (q['ok'] or q['why'] in PASSING) and
+                    (verb == 'train' or q.get('kind') != 'unit')]
+        if not offering:
+            return args, cost, NONE_OFFERS
+        room = [b for b in offering if entries[b]['why'] != WHY['full']]
+        if not room:
+            return args, cost, WHY['full']
+        building = min(room, key=lambda b: (queued[b] + self._picked.get(b, 0), b))
+        args['ids'], o.into = [building], [building]
+        return args, cost, ''
+
     @staticmethod
     def _queue_entries(args, ids, index, ask):
         """{building: what queueable says of the type there, None when it does not offer it}."""
@@ -491,8 +581,8 @@ class Book:
         def entry(building):
             found = [q for q in ask.queueable(building)
                      if (q.get('type') == index if index is not None else q['name'].lower() == name)]
-            if not train:
-                return next(iter(found), None)
+            if not train:           # a unit of the name is not its research
+                return next((q for q in found if q.get('kind') != 'unit'), next(iter(found), None))
             # an upgrade to the unit is not the unit: a building offering only that does not have it yet
             unit = next((q for q in found if q.get('kind') != 'upgrade'), None)
             return unit or (dict(found[0], ok=False, why=WHY['avail']) if found else None)
@@ -519,15 +609,20 @@ class Book:
             seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units])
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
-            except ViewError:
-                continue                    # skipped this tick: it stays on, with its replies
+            except ViewError:               # skipped this tick: it stays on, with its replies and what it kept back
+                for claim in self._kept_claims.get(name, ()):
+                    self.claims.append(claim)
+                    _spend(have, claim[1])
+                continue
             except Exception as e:          # one broken rule must not stop the others
                 del self.rules_on[name]
                 self.said.pop(name, None)
                 self._memo.pop(name, None)
+                self._kept_claims.pop(name, None)
                 self._wakes.append('rule %s switched off: %s: %s' % (name, type(e).__name__, e))
                 continue
             memo.pop('replies', None)
+            kept = self._kept_claims[name] = []
             self.said[name] = said
             if said.wake:
                 self._wakes.append(said.wake)
@@ -545,7 +640,8 @@ class Book:
                         continue
                 if _short(want.cost, {r: have[r] - keep.get(r, 0) for r in have}):
                     if said.saves:
-                        self.claims.append(('%s (rule %s)' % (want.text, name), want.cost))
+                        kept.append(('%s (rule %s)' % (want.text, name), want.cost))
+                        self.claims.append(kept[-1])
                         _spend(have, want.cost)
                     continue
                 _spend(have, want.cost)
@@ -600,7 +696,7 @@ class Book:
 
     def _under(self, o, args, sent, view):
         self._take(set(sent), o.number, o.sent)
-        o.state, o.why = 'under way', ''
+        o.state, o.why = 'under way', o.note
         o.track = planstates.begin(args, sent, view, o.index, o.into)
         if o.track is None:
             return self._end(o, 'done')

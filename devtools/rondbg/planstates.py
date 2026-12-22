@@ -11,6 +11,8 @@ SITE_NEAR = 3           # tiles between the tile ordered and the building that a
 STOP_S = 30.0           # game seconds without coming closer
 CLOSER = 0.5            # tiles: less than this is not coming closer
 CANCEL_S = 3.0          # no sign of it in the queue or the research for this long: cancelled
+LOST = 'the building was lost'
+CANCELLED = 'the research was cancelled'
 
 
 @dataclass
@@ -27,6 +29,7 @@ class Track:
     target: tuple = None                            # (player, id)
     count: int = 1
     got: int = 0                                    # what the events have shown so far
+    have: int = 0                                   # units that have come, by events or by their number
     had: int = 0                                    # units of the type when it went out
     site: int = None
     best: float = None
@@ -128,8 +131,8 @@ def judge(tr, view, ask=None, by_events=True, fresh=False, used=()):
         return _judge_build(tr, view, buildings, used)
     if tr.kind == 'train':
         rise = sum(1 for u in view.units if _matches(u, tr)) - tr.had
-        have = tr.got if by_events and not fresh else max(tr.got, rise)
-        if have >= tr.count:
+        tr.have = tr.got if by_events and not fresh else max(tr.got, rise)
+        if tr.have >= tr.count:
             return 'done', ''
         return _judge_training(tr, view, buildings, fresh)
     if tr.kind == 'research':
@@ -145,7 +148,7 @@ def _judge_build(tr, view, buildings, used):
             tr.site = min(found, key=lambda b: math.dist(_spot(b), tr.goal))['id']
     if tr.site is not None:
         if tr.site not in buildings:
-            return 'failed', 'the building was lost'
+            return 'failed', LOST
         if buildings[tr.site].get('built') is not False:
             return 'done', ''
     builders = [u for u in view.units if u['id'] in tr.units]
@@ -165,7 +168,7 @@ def _judge_training(tr, view, buildings, fresh):
     """A train not yet done: its buildings lost, or their queues emptied."""
     live = [b for b in tr.queued if b in buildings]
     if not live:
-        return 'failed', 'the building was lost'
+        return 'failed', LOST
     if any(buildings[b].get('queued') is None or buildings[b]['queued'] > 0 for b in live):
         tr.since = None
         return None, ''
@@ -183,15 +186,16 @@ def _judge_research(tr, view, buildings, ask, fresh):
     state = ask.research(tr.name) if ask else None
     if state == 'done':
         return 'done', ''
-    if not any(b in buildings for b in tr.queued):
-        return 'failed', 'the building was lost'
+    # none queued by this order: it goes by another queue's research, and no building is its own
+    if tr.queued and not any(b in buildings for b in tr.queued):
+        return 'failed', LOST
     if state == 'under way':
         tr.since = view.t
     elif state == 'open':
         if tr.since is None:
             tr.since = view.t
         if fresh or view.t - tr.since >= CANCEL_S:
-            return 'failed', 'the research was cancelled'
+            return 'failed', CANCELLED
     return None, ''
 
 
@@ -210,7 +214,7 @@ def _judge_march(tr, view, buildings):
     if tr.kind == 'attack' and tr.got:
         return 'done', ''
     if tr.kind == 'garrison' and tr.target[1] not in buildings:
-        return 'failed', 'the building was lost'
+        return 'failed', LOST
     alive = [u for u in view.units if u['id'] in tr.units]
     if not alive:
         return 'failed', 'the units died'

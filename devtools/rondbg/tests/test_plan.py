@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import orderwords  # noqa: E402
 import plan  # noqa: E402
+import planreport  # noqa: E402
 from plan import Said, Send, View, Want  # noqa: E402
 
 RICH = {'food': 500, 'timber': 500, 'wealth': 500, 'knowledge': 500, 'metal': 500, 'oil': 500}
@@ -810,6 +811,230 @@ class TroubleTest(Base):
         self.assertEqual(got, [[], [('g', 'nothing')], []])
 
 
+class FindBuildingTest(Base):
+    """train and research without ids: a finished building that offers the thing."""
+
+    def offers(self, name='Hoplite', ok=True, why=None, kind='unit'):
+        return [{'name': name, 'type': None, 'kind': kind, 'ok': ok, 'why': why, 'cost': {}}]
+
+    def rax(self, *ids, **more):
+        for i in ids:
+            self.ask.queue.setdefault(i, self.offers())
+        return [house(i, **more) for i in ids]
+
+    def train(self, **more):
+        o, = self.add(dict({'verb': 'train', 'type': 'Hoplite'}, **more))
+        return o
+
+    def research(self, name='Written Word'):
+        o, = self.add({'verb': 'research', 'type': name})
+        return o
+
+    def test_research_finds_its_building(self):
+        self.ask.queue = {2001: self.offers(), 2002: self.offers('Written Word', kind='tech')}
+        o = self.research()
+        sends = self.start(view(buildings=[house(2001), house(2002, 'Library')]))
+        self.assertEqual([s.want.args for s in sends], [{'verb': 'research', 'type': 'Written Word', 'ids': [2002]}])
+        self.assertEqual((o.state, o.chosen, o.why), ('under way', True, ''))
+
+    def test_shortest_queue_wins(self):
+        self.train()
+        buildings = self.rax(2003, 2002) + self.rax(2001, queued=1)
+        self.assertEqual(self.tick(view(buildings=buildings))[0].want.args['ids'], [2002])     # lowest id on a tie
+        self.setUp()
+        self.ask.queue = {2001: self.offers(ok=False, why=orderwords.WHY['full'])}
+        self.train()
+        buildings = [house(2001), self.rax(2002, queued=4)[0]]
+        self.assertEqual(self.tick(view(buildings=buildings))[0].want.args['ids'], [2002])
+
+    def test_every_queue_full_waits(self):
+        self.ask.queue = {2001: self.offers(ok=False, why=orderwords.WHY['full'])}
+        o = self.train()
+        self.assertEqual(self.tick(view(buildings=[house(2001)])), [])
+        self.assertEqual((o.why, self.book.claims), (orderwords.WHY['full'], []))
+
+    def test_unfinished_building_is_not_taken(self):
+        self.train()
+        buildings = self.rax(2001, built=False) + self.rax(2002, queued=3)
+        self.assertEqual(self.tick(view(buildings=buildings))[0].want.args['ids'], [2002])
+
+    def test_waits_for_a_building_that_offers_it(self):
+        self.ask.queue = {2001: self.offers(ok=False, why=orderwords.WHY['avail'])}
+        o = self.train(within=30)
+        self.assertEqual(self.tick(view(treasury={}, buildings=[house(2001)])), [])
+        self.assertEqual((o.state, o.why, self.book.claims), ('waiting', 'no building offers it yet', []))
+        self.tick(view(t=20, buildings=[house(2001)]))
+        sends = self.start(view(t=25, buildings=[house(2001)] + self.rax(2002)))
+        self.assertEqual(sends[0].want.args['ids'], [2002])
+        self.setUp()
+        self.ask.queue = {2001: []}
+        o = self.train(within=30)
+        self.tick(view(buildings=[house(2001)]))
+        self.tick(view(t=30, buildings=[house(2001)]))
+        self.assertEqual((o.state, o.why), ('failed', 'not started in 30 s: no building offers it yet'))
+
+    def test_short_of_money_claims_for_the_building_that_offers_it(self):
+        self.ask.queue = {2001: self.offers(ok=False, why=orderwords.WHY['pay'])}
+        o = self.train(count=2)
+        self.assertEqual(self.tick(view(treasury={'food': 100}, buildings=[house(2001)])), [])
+        self.assertEqual((o.why, self.book.claims), ('short 20 food', [('2 Hoplite (order 1)', {'food': 120})]))
+
+    def test_population_limit_waits(self):
+        o = self.train()
+        self.assertEqual(self.tick(view(pop=50, buildings=self.rax(2001))), [])
+        self.assertEqual(o.why, 'population limit (50 of 50)')
+
+    def test_lost_building_moves_the_order_on(self):
+        o = self.train(count=3, within=20)
+        self.start(view(buildings=self.rax(2001)))
+        self.tick(view(t=50, buildings=self.rax(2001, queued=2), events=[event('trained', 5, name='Hoplite', b=2001)]))
+        sends = self.tick(view(t=60, buildings=[]))
+        self.assertEqual(sends, [])
+        lost = 'Barracks #2001 was lost, looking for another'
+        self.assertEqual((o.state, o.chosen, o.why), ('waiting', False, lost))
+        self.tick(view(t=79, buildings=[]))                     # the clock of `within` started anew
+        self.assertEqual(o.state, 'waiting')
+        sends = self.start(view(t=79.5, buildings=self.rax(2002)))
+        self.assertEqual((sends[0].want.args['ids'], sends[0].want.args['count'], sends[0].want.cost),
+                         ([2002], 2, {'food': 120}))
+        self.assertEqual((o.state, o.why, o.track.count), ('under way', lost, 2))
+
+    def test_lost_and_taken_over_in_one_tick_is_told_once(self):
+        o = self.research()
+        self.ask.queue = {i: self.offers('Written Word', kind='tech') for i in (2001, 2002)}
+        report = planreport.Reporter()
+        both = [house(2001, 'Library'), house(2002, 'Library')]
+        v = view(buildings=both)
+        self.start(v)
+        report.text(1, v, self.book)
+        v = view(t=5, buildings=both[1:])
+        self.assertEqual(self.start(v)[0].want.args['ids'], [2002])
+        self.assertIn('Library #2001 was lost', report.text(2, v, self.book))
+        self.assertNotIn('was lost', report.text(3, view(t=9, buildings=both[1:]), self.book))
+
+    def test_unit_out_as_the_building_is_lost_is_done(self):
+        for events in ([event('trained', 5, name='Hoplite', b=2001)], []):
+            self.setUp()
+            o = self.train()
+            self.start(view(buildings=self.rax(2001)))
+            self.tick(view(t=1, units=[unit(5, type='Hoplite')], events=events))
+            self.assertEqual(o.state, 'done')
+
+    def test_research_in_as_the_building_is_lost_is_done(self):
+        self.ask.queue = {2001: self.offers('Written Word', kind='tech')}
+        o = self.research()
+        self.start(view(buildings=[house(2001, 'Library')]))
+        self.ask.techs['Written Word'] = 'done'
+        self.tick(view(t=1))
+        self.assertEqual(o.state, 'done')
+
+    def test_resync_finds_the_lost_building(self):
+        o = self.train()
+        self.start(view(buildings=self.rax(2001)))
+        self.assertEqual(self.book.resync(view(t=9)), [])
+        self.assertEqual((o.state, o.why), ('waiting', 'Barracks #2001 was lost, looking for another'))
+
+    def test_hold_keeps_a_lost_order_waiting(self):
+        o = self.train()
+        self.start(view(buildings=self.rax(2001)))
+        self.book.change(hold=True)
+        self.assertEqual(self.tick(view(t=1, buildings=self.rax(2002))), [])
+        self.assertEqual((o.state, o.why), ('waiting', 'Barracks #2001 was lost, looking for another'))
+
+    def test_named_building_lost_fails(self):
+        o = self.train(ids=[2001])
+        self.start(view(buildings=self.rax(2001)))
+        self.tick(view(t=1, buildings=self.rax(2002)))
+        self.assertEqual((o.state, o.why, o.chosen), ('failed', 'the building was lost', False))
+
+    def test_one_building_queues_the_whole_count(self):
+        o = self.train(count=4)
+        sends = self.start(view(buildings=self.rax(2001, 2002)))
+        self.assertEqual((sends[0].want.args['ids'], sends[0].want.cost), ([2001], {'food': 240}))
+        self.assertEqual(o.track.count, 4)
+
+    def test_two_orders_spread_over_two_buildings(self):
+        self.train()
+        self.train()
+        self.train()
+        sends = self.tick(view(buildings=self.rax(2001, 2002)))
+        self.assertEqual([s.want.args['ids'] for s in sends], [[2001], [2002], [2001]])
+
+    def test_already_researched_fails_at_once(self):
+        self.ask.techs['Written Word'] = 'done'
+        o = self.research()
+        self.assertEqual(self.tick(view()), [])
+        self.assertEqual((o.state, o.why), ('failed', 'Written Word: already researched'))
+
+    def test_research_under_way_elsewhere_is_this_order_under_way(self):
+        self.ask.techs['Written Word'] = 'under way'
+        o = self.research()
+        self.assertEqual(self.tick(view(treasury={})), [])
+        self.tick(view(t=30))
+        self.assertEqual((o.state, self.book.claims), ('under way', []))
+        self.ask.techs['Written Word'] = 'done'
+        self.tick(view(t=31))
+        self.assertEqual(o.state, 'done')
+
+    def test_two_orders_for_one_technology(self):
+        self.ask.queue = {i: self.offers('Written Word', kind='tech') for i in (2001, 2002)}
+        a, b = self.research(), self.research()
+        here = [house(2001, 'Library'), house(2002, 'Library')]
+        self.assertEqual(len(self.start(view(buildings=here))), 1)
+        self.assertEqual((b.state, b.why), ('waiting', orderwords.WHY['researching']))
+        self.ask.techs['Written Word'] = 'under way'
+        self.assertEqual(self.tick(view(t=1, buildings=here)), [])
+        self.assertEqual((a.state, b.state), ('under way', 'under way'))
+        # the first order's building is lost: it sends again, and the second goes on with that
+        self.ask.techs['Written Word'] = 'open'
+        self.assertEqual(self.start(view(t=2, buildings=here[1:]))[0].want.args['ids'], [2002])
+        self.ask.techs['Written Word'] = 'under way'
+        self.assertEqual(self.tick(view(t=10, buildings=here[1:])), [])
+        self.assertEqual((a.state, b.state), ('under way', 'under way'))
+
+    def test_research_taken_over_that_stops_looks_again(self):
+        self.ask.techs['Written Word'] = 'under way'
+        self.ask.queue = {2001: self.offers('Written Word', kind='tech')}
+        o = self.research()
+        here = [house(2001, 'Library')]
+        self.tick(view(buildings=here))
+        self.ask.techs['Written Word'] = 'open'
+        self.tick(view(t=1, buildings=here))
+        self.assertEqual(o.state, 'under way')
+        sends = self.start(view(t=4, buildings=here))
+        self.assertEqual(sends[0].want.args['ids'], [2001])
+        self.assertEqual((o.state, o.why), ('under way', 'the research stopped, looking for another'))
+
+    def test_drop_with_undo_uses_the_chosen_building(self):
+        self.train(count=2)
+        self.start(view(buildings=self.rax(2001)))
+        self.book.change(drop=[1], undo=True)
+        sends = self.tick(view(t=1, buildings=self.rax(2001, queued=2)))
+        self.assertEqual([s.want.args for s in sends], [{'verb': 'unqueue', 'ids': [2001], 'slot': 1},
+                                                        {'verb': 'unqueue', 'ids': [2001], 'slot': 0}])
+
+    def test_dropped_while_looking(self):
+        o = self.train()
+        self.tick(view())
+        self.book.change(drop=[1], undo=True)
+        self.assertEqual(self.tick(view(t=1, buildings=self.rax(2001))), [])
+        self.assertEqual(o.state, 'dropped')
+
+    def test_an_upgrade_name_is_found(self):
+        self.ask.queue = {2001: self.offers(), 2002: self.offers(kind='upgrade')}
+        self.research('Hoplite')
+        sends = self.tick(view(buildings=[house(2001), house(2002, 'Fort')]))
+        self.assertEqual(sends[0].want.args['ids'], [2002])
+
+    def test_each_building_is_asked_once_a_tick(self):
+        asked, real = [], self.ask.queueable
+        self.ask.queueable = lambda b: asked.append(b) or real(b)
+        self.train()
+        self.train()
+        self.tick(view(buildings=self.rax(2001, 2002)))
+        self.assertEqual(sorted(asked), [2001, 2002])
+
+
 class UnreadTest(Base):
     """A read that fails in an ask changes nothing: the order or the rule waits for the next tick."""
 
@@ -853,6 +1078,25 @@ class UnreadTest(Base):
         self.assertEqual(self.tick(view(1.0, treasury={'food': 50}, buildings=[house(2000)])), [])
         self.assertEqual((first.state, first.why), ('waiting', 'short 10 food'))
         self.assertEqual(self.book.claims, claims)
+
+    def test_a_skipped_saving_rule_keeps_its_claim(self):
+        def saver(v, ask, settings, memo):
+            ask.price('Farm', 'build')
+            return Said(wants=[Want({'verb': 'research', 'ids': [2000], 'type': 'x'}, {'food': 80}, 's')], saves=True)
+
+        def buyer(v, ask, settings, memo):
+            return Said(wants=[Want({'verb': 'train', 'ids': [2001], 'type': 'Citizen'}, {'food': 40}, 'b')])
+        self.book = plan.Book({'save': saver, 'buy': buyer})
+        self.book.change(rules=[{'rule': 'save'}, {'rule': 'buy'}])
+        v = view(treasury={'food': 70}, buildings=[house(2000), house(2001)])
+        self.assertEqual(self.tick(v), [])
+        claims = list(self.book.claims)
+        mend = self.fail('price', 'Farm')
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual(self.book.claims, claims)
+        mend()
+        self.book.change(drop=['save'])
+        self.assertEqual([s.owner for s in self.tick(v)], ['buy'])
 
     def test_the_other_orders_go_on(self):
         first, second = self.add({'verb': 'train', 'ids': [2000], 'type': 'Hoplite'},
