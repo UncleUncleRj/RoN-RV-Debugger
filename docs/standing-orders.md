@@ -224,6 +224,12 @@ With none that offers it the order waits, and says so. If that building is lost 
 back to waiting and takes the next one that offers it; the report says so. An order that names its building fails
 instead, since the agent chose that one.
 
+**A wonder race** *(my call)*. Several nations may build the same wonder; the first to finish it keeps it, and the game
+then removes every other site and pays its whole price back. The order fails with that reason ("the Greeks finished
+Pyramids first; its price came back"), not as a lost building, and is not sent again. A wait for a wonder that someone
+completed fails the same way. No rule builds a wonder. A rival that starts the wonder you are building wakes the agent
+soon and says so by name; whether to send more Citizens, cancel, attack the site or go on is the agent's to decide.
+
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
 sent again, so the list cannot undo a fight order. The book knows because every order passes through it: `op_order` and
@@ -307,7 +313,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 | How soon | What |
 |---|---|
 | At once | A message from the person or a press in the window; a city, building or army under attack after 30 s without one, then at most every 10 s while it lasts; a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
-| Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival's wonder; a play check with something broken. |
+| Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival starts or completes a wonder (named, and whether you are building the same one); a play check with something broken. |
 | In the report at the next sync time | Everything else. |
 
 - Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
