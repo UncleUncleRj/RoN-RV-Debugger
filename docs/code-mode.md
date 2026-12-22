@@ -197,8 +197,9 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 ## 9. Fixes in the same version
 
-- **A Save in a match ends the match.** In-match Main Menu, Save Game, then `modal --press save` in
-  `LoadWin` (an engine press): the match ended and the game closed in order (run 2026-12-21-002). The save itself was written
+- **An engine Save press writes the save, then the match ends.** In-match Main Menu, Save Game, then
+  `modal --press save` in `LoadWin` (an engine press): the match ended and the game closed in order (run
+  2026-12-21-002). The save itself was written
   (`Documents\My Games\Rise of Nations\Saves\atlasprobe.SVX`, at the moment of the press): the press
   reaches `LoadWin::on_button_clicked("save")`, which runs Enter, the path a mouse click ends in too; then
   the match ends, for a reason not found in the code, so a mouse Save may end it too. `modal --press` refuses

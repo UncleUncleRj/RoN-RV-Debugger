@@ -31,11 +31,16 @@ which build runs.
   packages that dev mode relies on.
 - **frida 17.27.4** for dev mode, which runs the engine with the Python on PATH:
   `python -m pip install --user frida==17.27.4`. The build itself downloads its own copy.
+- **Code Mode's dependencies** for dev mode and the engine's tests: `python -P -E tools\codemode_deps.py` puts
+  mini-racer 0.14.1 (V8) into `devtools\rondbg\vendor\site\` and the TypeScript 5.9.3 compiler at
+  `devtools\rondbg\vendor\typescript.js` (git-ignored; the same pinned files as the payload, nothing installed
+  into your Python). `codedeps.py` finds them there. Without them `run_code` and `api_reference` say so in one
+  line, the MCP server lists the classic tools, and the sandbox tests are skipped.
 - **zig**, through the `ziglang` package (`python -m pip install --user ziglang`), for the 32-bit capture
   DLL.
 - **Microsoft Edge** and **Node 18 or later** for the UI checks (no npm packages).
-- **Network** on the first build: python.org for Python's embeddable package and PyPI for the frida
-  wheel. Both are kept in `.cache\` afterwards.
+- **Network** on the first build: python.org for Python's embeddable package, PyPI for the frida and
+  mini-racer wheels and the npm registry for TypeScript. All are kept in `.cache\` afterwards.
 
 ## Build
 
@@ -109,7 +114,8 @@ The host log (`<home>\logs\`) records how long an unpack took.
 
 ```
 python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR] [--version V]
-                              [--python-zip FILE] [--frida-wheel FILE] [--no-verify]
+                              [--python-zip FILE] [--frida-wheel FILE]
+                              [--mini-racer-wheel FILE] [--typescript-tgz FILE] [--no-verify]
 ```
 
 - `--root`: the repository root (default: the folder above `tools\`).
@@ -120,23 +126,27 @@ python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR
   the same build id.
 - `--cache`: where the downloads are kept (default `<root>\.cache`).
 - `--version`: the version for `engine\version.txt` (default: `<Version>` from the csproj).
-- `--python-zip`, `--frida-wheel`: use these files instead of downloading them.
+- `--python-zip`, `--frida-wheel`, `--mini-racer-wheel`, `--typescript-tgz`: use these files instead of
+  downloading them.
 - `--no-verify`: skip the SHA-256 checks. For tests only; it prints a warning.
 
 What goes in:
 
 - `python\`: Python 3.14.8's Windows embeddable package, with `Lib\site-packages` added to
-  `python314._pth` and frida 17.27.4 extracted there (its `.dist-info` is left out; its licence goes to
-  `notices\frida-LICENSE.txt`).
+  `python314._pth` and frida 17.27.4 and mini-racer 0.14.1 extracted there (their `.dist-info` is left out;
+  their licences go to `notices\`).
 - `engine\` without `tests\`, `__pycache__\` and `*.pyc`; from `capture\` only
-  `build\rondbg_cap.dll` (the script stops if it is missing); plus `version.txt`.
+  `build\rondbg_cap.dll` (the script stops if it is missing); plus `version.txt` and
+  `vendor\typescript.js`, the TypeScript compiler from the npm package (its licence to `notices\`).
 - `ui\`, `agent\` (dot-folders included) and `notices\`.
 
-The Python zip and the frida wheel are pinned by SHA-256 in the script, and a file that does not match
+The Python zip, the two wheels and the TypeScript tarball are pinned by SHA-256 in the script, and a file that does not match
 is refused, whether it was downloaded, cached or given. To move to a new version, change the version and
 the pin together, and take the new hash from the published value (python.org's release page or
 `https://www.python.org/api/v2/downloads/release_file/`, field `sha256_sum`; PyPI's
-`https://pypi.org/pypi/frida/<version>/json`, `digests.sha256`), then check it against your download.
+`https://pypi.org/pypi/frida/<version>/json`, `digests.sha256`, and the same for `mini-racer`; for TypeScript, which npm publishes only as
+`dist.integrity` (SHA-512) at `https://registry.npmjs.org/typescript/<version>`, the SHA-256 of the tarball
+once it matches that), then check it against your download.
 Update `NOTICE.md` and the pins in `tests/build/test_payload.py` too.
 
 ## Dev mode
@@ -236,6 +246,19 @@ the app's engine asks it to shut down at program start if it is idle, and on Res
 `error: <sentence>` line on stderr, which the host shows in its engine banner. The
 app-mode differences sit in few places (`devtools/rondbg/appmode.py` and call sites marked "# app mode").
 `devtools/rondbg/UPSTREAM.md` keeps the copy's history.
+
+### Code Mode and the classic tools
+
+The MCP server lists five tools (`api_reference`, `run_code`, `look`, `reply`, `status`); every other tool of
+`mcp_tools.TOOLS` is a function of the TypeScript API (`codeapi.py`), and a tool added to the table appears there
+with no other change, in the namespace `codeapi.NAMESPACES` gives it (a test fails until it has one).
+`run_code` is the engine's op (`codeops.py`, the sandbox `sandbox.py`); `rondbg run FILE.ts [--timeout MS]` runs a
+program from the command line and `rondbg api-reference` prints the reference. The design is
+`docs/code-mode.md`.
+
+`RVDBG_TOOLS=classic` makes the MCP server list the 66 tools instead. The app sets it from the `agentTools`
+setting (`code` or `classic`) through the workspace's `.mcp.json`; the server also falls back to the classic
+tools, with one line on stderr, when Code Mode's dependencies are missing (`codedeps.status()`).
 
 ### Hooks inside a function
 

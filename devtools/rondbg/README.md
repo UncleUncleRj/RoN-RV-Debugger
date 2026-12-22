@@ -4,7 +4,7 @@ Starts the game hidden but drawing (headless), streams its picture and stereo so
 screenshots, takes virtual mouse and keyboard input that never touches the user's own devices, reads
 state by the developers' own names from `rise.pdb` and `rise_z.map`, runs developer-console commands and
 script functions, traces, counts and watches, and puts every setting back afterwards. An MCP adapter gives
-an AI agent all of it. Design: `../../docs/design.md` (the app and its engine); how the engine's pieces fit:
+an AI agent all of it, as TypeScript programs it sends with `run_code` (Code Mode, below). Design: `../../docs/design.md` (the app and its engine); how the engine's pieces fit:
 `../../docs/developers.md`.
 
 This folder is rondbg and RoN-RV-Debugger's engine in one (`UPSTREAM.md`). Run on its own
@@ -22,7 +22,8 @@ Play has three positions, Wire, Hybrid and LMH, and Sight is the Matrix Vision s
 - Never writes into the game folder. Test settings go into `%APPDATA%\Microsoft Games\Rise of Nations\`,
   backed up first and restored byte for byte at `stop`, at daemon exit, or by the next `start` after a crash.
 - Here: Python 3.14 with the user-site `frida` 17.27.4, run with `python -P -E` (`-I` hides the user site).
-  For testers: the RoN-RV-Debugger installer.
+  Code Mode's V8 (mini-racer) and TypeScript compiler: `python -P -E tools/codemode_deps.py` from the repository
+  root, once (into `vendor/`, git-ignored). For testers: the RoN-RV-Debugger installer.
 
 ## Use
 
@@ -365,11 +366,32 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   filtered to what the player could see (the `tile` row of the command table), with it on whole with the
   hidden lines marked `[engine] `, refused on Play-by-LMH with Matrix Vision off. It is allowed in multiplayer: it changes no game state.
 
-### MCP
+### MCP and Code Mode
 
 `mcp_server.py` is a stdio MCP server (standard library only) over the same daemon, so CLI and agent share
-one game; `mcp_tools.py` lists its 66 tools (most commands, plus `quick_match`, which has no CLI command; each
-tool's description names what the two switches allow it; `look` and `frame` return the picture as image content; `look` with `zoom` returns the PNG part). Requests from it are logged with source `mcp`.
+one game. It lists five tools: `api_reference`, `run_code`, `look`, `reply` and `status`. Every other entry of
+`mcp_tools.py`'s 66 tools (most commands, plus `quick_match`, which has no CLI command; each tool's description
+names what the two switches allow it) is a function of a TypeScript API, `<namespace>.<tool>({...})`
+(`codeapi.py`: `game`, `units`, `order`, `input`, `debug`, `atlas`, plus `memory` and `sweep`), that a `run_code`
+program calls. `look` returns the picture as image content (with `zoom` the PNG part). Requests from it are
+logged with source `mcp`; the calls inside a program with the agent's source too.
+
+- **`run_code`** (`code`, `timeout_ms`; CLI `run FILE.ts [--timeout MS]`): the op `run_code` (`codeops.py`) runs the
+  program in the engine: `sandbox.py` transpiles it with the TypeScript compiler and runs it in a fresh V8 context
+  (128 MB; `timeout_ms` default 60000, at most 600000, ops included) with only the API, `console.log` and `sleep`;
+  strict mode, no `eval` or Function constructors, a guard in every loop. Calls run one at a time in call order
+  (`Promise.all` too), each through the same argument checks and request path as the tool, so every switch and
+  refusal holds; a refusal throws `ApiError` with the tool's line. The result is the program's return value and
+  its log lines as TOON (`toon.py`), capped at 12,000 characters (`resultcap.py`, logs at most a quarter), then the
+  game time that passed and the person's messages, once per program. A program past its limit returns its partial
+  logs; an op it waited on finishes in the engine, and the next `run_code` is refused until it has.
+- **`api_reference`** (CLI `api-reference`): the declarations, one help line per function, and the sandbox's rules.
+- **Routines and notes** (`memory.routines.save/get/list/run/remove`, `memory.notes.get/set`; `routines.py`,
+  `memoryapi.py`): plain files in `<state>\codemode\`, kept across sessions.
+- **Seed sweeps** (`sweep.start/status/result/cancel`; `sweep.py`, `sweepops.py`): one battle setup on many map
+  seeds in the background, one row per run, the table in `sweeps\<id>.json` beside the run folders.
+- **The classic tools:** `RVDBG_TOOLS=classic` lists the 66 tools instead (`frame` among them), and the server falls
+  back to them, with one line on stderr, when Code Mode's dependencies are missing (`codedeps.py`).
 
 ### Paths
 
@@ -437,5 +459,6 @@ key names, the interface-change report, zoom rectangles and the crop request, th
 match, any command at the menus, the switch route), online starts and the after-order wait; app mode,
 setup-check, teams, tiles, the kind of game, and Wire play and Sight: `test_modes` (the switch table, every op
 classified), `test_orders`, `test_sight`, `test_sightlimits`, `test_events`, `test_can`, the Agent options and
-Random Quick Match in `test_battle`. The Orders, Sight and Events parts of `hooks/` run in Node against fake
-memory (skipped without Node).
+Random Quick Match in `test_battle`; Code Mode in `test_toon`, `test_codeapi`, `test_sandbox`, `test_codeops`,
+`test_routines` and `test_sweep` (those that run V8 are skipped without `vendor/`). The Orders, Sight and Events
+parts of `hooks/` run in Node against fake memory (skipped without Node).

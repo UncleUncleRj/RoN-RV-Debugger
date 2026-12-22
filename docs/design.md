@@ -164,6 +164,7 @@ RoN-RV-Debugger.exe   C#, .NET 10, WinExe, self-contained single file
  |     '- Frida -> riseofnations.exe (headless) + the capture DLL
  '- child: Claude Code  the person's claude.exe in a ConPTY, working folder = the workspace
        '- MCP stdio server "rvdbg" (embedded Python) -> engine TCP port
+             five tools (Code Mode); run_code programs run inside the engine, in V8 (mini-racer)
 ```
 
 - **Start order.** The host starts first and serves the setup screens without the engine, because the
@@ -548,6 +549,9 @@ Documents\RoN-RV-Debugger\
     lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
     (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
     MCP server runs them one after another, `mcp_server.py`).
+    In Code Mode (1.1.0, section 9) the player's `tools:` are the five Code Mode tools: it reads
+    `api_reference` once and does each decision's reads and orders in one `run_code` program, so one reply
+    carries what took several.
     The handover (0.7.26; owner: yes to "a fresh player every few minutes"): late in a match the history
     is the largest part (run 2026-12-11-004: 25k to 87k over 100 replies). The engine's meter
     (`agentuse.py`) reads each subagent transcript's `.meta.json` (agentType) and the context of its latest
@@ -691,6 +695,30 @@ The conversion:
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
     Hybrid, a single-player one with Matrix Vision on, an online one with it off (a Main Menu start
     keeps Play on LMH until a battle starts); `restart` keeps the start's choice.
+- **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists five tools
+  instead of 66: `api_reference`, `run_code`, `look`, `reply` and `status`. Every other tool is a function of
+  a TypeScript API that a program calls (`game.state()`, `order.order({...})`, `input.click({...})`), so one
+  `run_code` does a whole piece of work and returns only what the program returns.
+  - **The runner is in the engine** (`CodeOps.op_run_code`, `codeops.py`): the MCP server and `rondbg run
+    FILE.ts` forward the program to it. `sandbox.py` transpiles it with the TypeScript compiler (loaded once)
+    and runs it in a fresh V8 context per program (128 MB, the program's `timeout_ms`, default 60 s, at most
+    600 s), with only the API bridge, `console.log` and `sleep`. Strict mode, no `eval` or Function
+    constructors, a guard in every loop; a program past its limit returns its partial logs, and an op it
+    was waiting on finishes inside the engine before the next program may start.
+  - **The API is generated from the tool table** (`codeapi.py`): one function per tool in one namespace
+    each (`game`, `units`, `order`, `input`, `debug`, `atlas`), plus `memory` (routines and notes,
+    `routines.py`, `memoryapi.py`) and `sweep` (seed sweeps, `sweep.py`, `sweepops.py`). A call runs the
+    same argument checks as the MCP server and the same op through the daemon's request path with the
+    agent's source, so every switch and refusal holds; a refusal throws `ApiError` with the tool's line.
+    `api_reference` returns the declarations with one help line each and the sandbox's rules.
+  - **Messages once per program.** `Daemon.handle` is split into the core (switches, the op, the action log)
+    and the wrapper (notices, play check, inbox, reminders, handover): calls inside a program take the core
+    only, and the wrapper runs once on the `run_code` reply.
+  - **Results** (`toon.py`, `resultcap.py`): TOON, capped at 12,000 characters (logs at most a quarter), a
+    cut result saying its size and how to return less.
+  - **The classic tools** stay behind `RVDBG_TOOLS=classic` (the program's `agentTools` setting, `code` or
+    `classic`, which the workspace's `.mcp.json` passes on) and are the fallback when Code Mode's
+    dependencies are missing (`codedeps.py`).
 
 ## 10. Build and packaging
 

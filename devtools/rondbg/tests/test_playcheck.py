@@ -52,7 +52,7 @@ class ChecksTest(unittest.TestCase):
         self.assertTrue(f['once'])
         self.assertEqual(f['key'], ('C1', 2014))
         self.assertIn("Barracks #2014 at (55, 48) stands inside Delhi's circle (radius 20)", f['text'])
-        self.assertIn('order build --type "Barracks"', f['text'])
+        self.assertIn('order.order({verb: "build", type: "Barracks"', f['text'])
 
     def test_production_by_name_when_the_index_differs(self):
         found = playcheck.checks(world(buildings=[bld(2014, 0x999, 'Siege Factory', 50, 52)]))
@@ -105,13 +105,13 @@ class ChecksTest(unittest.TestCase):
         found = playcheck.checks(world(idle=[12, 13, 14, 15]))
         self.assertEqual(rules_of(found), ['C4'])
         self.assertIn('4 idle Citizens (ids 12, 13, 14 (+1 more))', found[0]['text'])
-        self.assertIn('order use --ids 2000 --button "send idle Citizens to work"', found[0]['text'])
+        self.assertIn('order.order({verb: "use", ids: "2000", button: "send idle Citizens to work"})', found[0]['text'])
 
     def test_caravans_with_two_cities(self):
         market = bld(2040, 0x1B4, 'Market', 45, 45)
         found = playcheck.checks(world(cities=[DELHI, AGRA], buildings=[market]))
         self.assertEqual(rules_of(found), ['C5'])
-        self.assertIn('order train --ids 2040 --type Caravan', found[0]['text'])
+        self.assertIn('order.order({verb: "train", ids: "2040", type: "Caravan"})', found[0]['text'])
         self.assertEqual(playcheck.checks(world(buildings=[market])), [])                   # one city
         self.assertEqual(playcheck.checks(world(cities=[DELHI, AGRA], buildings=[market],
                                                 units=[unit(40, 0x3B, 'Caravan', 80, 50)])), [])
@@ -177,7 +177,7 @@ class TrackerTest(unittest.TestCase):
         self.assertFalse(tr.due(59.9))
         self.assertTrue(tr.due(60))
         lines = tr.block(60, [])
-        self.assertTrue(lines[0].startswith('PLAY CHECK at 1:00 (every 2 game minutes; playcheck shows it all): '
+        self.assertTrue(lines[0].startswith('PLAY CHECK at 1:00 (every 2 game minutes; game.playcheck() shows it all): '
                                             'the checked rules hold'))
         self.assertEqual(len(lines), 1 + playcheck.REMIND_N)
         self.assertFalse(tr.due(179.9))
@@ -225,7 +225,7 @@ class TrackerTest(unittest.TestCase):
         tr = playcheck.Tracker()
         self.assertIsNone(tr.answer())                       # no check yet
         lines = tr.block(120, playcheck.checks(world(idle=[12])))
-        self.assertIn('reply --check', lines[0])
+        self.assertIn('the reply tool with check=true', lines[0])
         self.assertEqual(tr.feed, {'at': '2:00', 'items': [{'rule': 'C4', 'text': '1 idle Citizen'}], 'old': 0})
         self.assertIn('Please answer the play check at 2:00', tr.remind_line())
         self.assertEqual(tr.answer(), '2:00')

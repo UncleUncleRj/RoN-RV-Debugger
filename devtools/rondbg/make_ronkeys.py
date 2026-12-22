@@ -76,7 +76,8 @@ lines = [
     '# ronkeys: every RoN hotkey (EE, stock game, this profile)',
     'Line: `KEY | ROW | what the hotkey screen calls it`. A key works only in its section\'s menu and with its',
     'section\'s selection (a Temple, units, a Citizen): the same key means other things elsewhere.',
-    'Press with `rvdbg key <KEY>` (modifiers: `--ctrl --shift --alt`); `key --command ROW` when its table works.',  # app mode
+    'Press with `input.key({key: "KEY"})` in a run_code program (modifiers: `ctrl`, `shift`, `alt`), or',
+    '`input.key({command: "ROW"})` when its table works.',
     'Build-menu keys need the build menu open (Citizen selected, then B). "(default X)" = this PC\'s profile changed it.',
     '%d rows with a key; %d rows have none (not listed); %d differ from the game\'s defaults.' % (
         461 - nokey, nokey, changed), 'Unbound by this profile: ' + ('; '.join(unbound) or 'none') + '.', '']

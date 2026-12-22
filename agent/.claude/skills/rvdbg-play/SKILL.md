@@ -5,7 +5,55 @@ description: Use when playing Rise of Nations in RoN-RV-Debugger or driving its 
 
 # Playing Rise of Nations through rvdbg
 
-Tool calls below are written as `tool(argument=value)`.
+## Code Mode: how you act
+The MCP server has five tools: `api_reference`, `run_code`, `look`, `reply`, `status`. Every other call in this skill is a function of a TypeScript API that a `run_code` program calls; it is written below as `name(argument=value)`, and in a program it is `await <namespace>.name({argument: value})`: `order(verb="move", ids="31 32", x=40, y=50)` is `await order.order({verb: "move", ids: "31 32", x: 40, y: 50})`.
+- Read `api_reference` once, before your first program: every function's namespace (`game`, `units`, `order`, `input`, `debug`, `atlas`, `memory`, `sweep`), its options and one line of help, and the sandbox's rules. Take names from it, never from memory.
+- One program per piece of work: read, decide, act, wait, and `return` a few fields (counts, ids, short strings), never whole results (the result is capped and a cut one says how to return less). Each function gives the op's data, with the tool's text in `lines`. Calls run one at a time in the order the program makes them, so an ordered sequence of inputs is one program.
+- A refused or failed call throws `ApiError` with the tool's line: catch it to try another route in the same program, or let it end the program (its message is the result's error).
+- `timeout_ms` (default 60000, at most 600000) covers the whole program, ops included: raise it for a start or a long wait. Programs run in strict mode (declare every variable); `eval` and the Function constructors are not there; wait with `sleep(ms)` or `wait`, never `setTimeout(fn, 0)`; a function in the return value becomes null.
+- Answer the person with the `reply` tool first, before any program. Their messages, play checks and notices come once after each program's result.
+- `look` is a tool: decide from state, look only when a picture is needed.
+- Programs you will need again: `memory.routines.list()` first; `memory.routines.save({name, code, description})`, then `memory.routines.run({name, args})` in any session. `memory.notes.set({key, value})` / `get({key})` keep a value across sessions.
+- Seed sweeps: `sweep.start({setup, count, minutes, load_only, collect})` plays one battle setup (as the window's New battle) over many map seeds in the background, one row per seed; `sweep.status`, `sweep.result`, `sweep.cancel` with its `id`. While it runs only `game.state`, `atlas.atlas`, `memory` and `sweep` work, and any start or stop cancels it.
+
+```ts
+// A start, when the person asks, and the first reads (timeout_ms: 180000)
+const st = await game.start({autostart: true, switches: ["-automation"], unpause: true});
+await game.wait({playing: true, timeout: 120});
+const s = await game.state();
+const me = s.players.find((p) => p.you);
+const u = await units.units();
+return {start: st.lines.find((l) => l.includes("drawing")), time: s.game_time, nation: me.nation,
+        units: u.units[u.me].length, buildings: u.buildings.map((b) => `${b.type} ${b.id}`)};
+```
+
+```ts
+// A burst of reads, a few fields back
+const s = await game.state();
+const me = s.players.find((p) => p.you);
+const u = await units.units();
+const mine = u.units[u.me];
+const idle = await units.units({idle: true});
+const ev = await game.events({max: 10});
+return {time: s.game_time, age: me.age, treasury: me.treasury, pop: `${me.pop}/${me.pop_cap}`,
+        army: mine.filter((x) => x.military).length, idle: idle.idle, events: ev.lines};
+```
+
+```ts
+// An ordered input sequence with waits (Hybrid: each by-hand step with why)
+const why = "placing farms by hand";
+const out: string[] = [];
+for (const k of [{key: "b"}, {command: "BUILD_FARM"}]) out.push((await input.key({...k, why})).lines[0]);
+for (const [x, y] of [[900, 500], [1000, 500]]) out.push((await input.click({x, y, shift: true, why})).lines[0]);
+await game.wait({seconds: 2});
+return {out, panel: (await input.panel()).lines.slice(0, 2)};
+```
+
+```ts
+// A count probe (skill rvdbg-debug): calls per function over 5 s
+const r = await debug.count({fns: ["Scene::render", "Game::do_frame"], seconds: 5});
+return {frames: r.frames, counts: r.counts};
+```
 
 ## Before a match
 - Read `rules/play.md` (the game rules) and `ronplay.md` (play tips). Mid-game, when an action fails or does nothing, grep it before retrying.
@@ -36,7 +84,7 @@ Tool calls below are written as `tool(argument=value)`.
 
 ## Play at once (rules from the rondbg skill)
 - Begin with `state` and `units` (Wire, Hybrid) or `panel` (LMH), then play: gather, build, research. Don't wait for an order.
-- Keep moving: decide about every 8 game seconds, and send every order that does not wait on another in the same turn (several tool calls at once; each turn re-reads the whole context, so fewer, fuller turns cost far less). Between decisions: `events(wait=8)` on Wire and Hybrid, `wait(frame=<printed frame + 120>)` otherwise; never a long wait while something can be done (gather, build, train, research, scout, regroup). Think briefly; pause the game for anything longer, unless the person paused it.
+- Keep moving: decide about every 8 game seconds, and send every order that does not wait on another in the same program (each turn re-reads the whole context, so fewer, fuller turns cost far less). Between decisions: `events(wait=8)` on Wire and Hybrid, `wait(frame=<printed frame + 120>)` otherwise; never a long wait while something can be done (gather, build, train, research, scout, regroup). Think briefly; pause the game for anything longer, unless the person paused it.
 - On Wire and Hybrid, move the camera for the person about every 8 s, in the same turn as your orders; it needs no picture: `camera(x=, y=)` (tiles) or `camera(unit=ID)` to where the action is (a fight, an alert, what you just built or sent), or `camera(follow="army")` to watch the whole army (a manual `camera` pauses the follow). In single player an order that sends military units somewhere (`army`, `order` move/attack/patrol/advance) starts the follow on them by itself; scouts are never followed.
 - Never end on a setback: a lost battle, a stall, or a refused or failed command is not the end. `reply` one line about it, try another route (`modal` then `modal(press=...)`; on Hybrid or LMH `key(key="f10")`), and keep listening. In Conquer the World a lost battle only returns you to the strategic map.
 
@@ -45,7 +93,7 @@ Play by `order` and `events` and read with `state`, `units`, `seen`, `board`, `t
 1. `events(wait=8)`: what happened since the last call, one line each (under attack, unit trained, building finished, research done, age reached, citizen idle, unit lost or killed, spotted, city captured or lost, resources low or at the cap). Each event is handed out once. Hits on your side in one place are one line (near, what, by whom, how many hits); `raw=true` gives every hit. To let time pass without being woken: `wait(seconds=30)`.
 2. Read what the decision needs: `state` (treasury, income per minute, techs), `units` (your units by type with ids, and your buildings with ids, tiles, queues and `working n/m` on farms, camps and mines; `idle=true`: your idle Citizens), `cities` (each city's buildings and what it can still have, with a spot), `options` (a building's or unit's buttons: training, research, upgrades, abilities, Market, with costs and why not), `seen` (the other players' units and buildings with ids and tiles), `tile` (one tile), `sites` (free spots for a building in a city), `info` (what a unit, building, wonder or tech is: cost, upkeep, stats, line, effect in the game's own words with its numbers, what it is strong and weak against; `info wonders` lists every wonder with its effect; needs no game).
 3. Order, then back to 1. The reply says what was sent and what the engine did after the turn ran; "the engine: nothing ..." means the game dropped it.
-4. At 1:00 game time and every 2 game minutes after (3:00, 5:00 ...) a reply ends with a `PLAY CHECK` block: the play rules you break now (C1 a unit-production building inside a city's circle, C2 a camp, mine or farm outside every circle, C3 a rare resource in your territory with no Merchant, C4 idle Citizens, C5 Caravans under or over the HUD's maximum), each with the fix, then two reminders. The engine also posts it in the viewer's feed: answer it there first in one line, `reply(text="...", check=true)` (CLI `reply "..." --check`), then put each right before the next step of your plan; `playcheck` gives the whole check.
+4. At 1:00 game time and every 2 game minutes after (3:00, 5:00 ...) a reply ends with a `PLAY CHECK` block: the play rules you break now (C1 a unit-production building inside a city's circle, C2 a camp, mine or farm outside every circle, C3 a rare resource in your territory with no Merchant, C4 idle Citizens, C5 Caravans under or over the HUD's maximum), each with the fix, then two reminders. The engine also posts it in the viewer's feed: answer it there first in one line, the `reply` tool with `check=true`, then put each right before the next step of your plan; `playcheck` gives the whole check.
 
 | Order | Call |
 |---|---|
@@ -104,7 +152,7 @@ On Hybrid during a match add `why` to each call below (`click(x=, y=, why="the b
 | Chat and name boxes (characters only; a newline presses Enter) | `type(text="...")` |
 | Wait for a frame, a playing match or the menu | `wait(frame=N)`, `wait(playing=true)`, `wait(menu=true)` |
 
-- Never send dependent inputs in parallel: one after another.
+- Inputs in one program run in the order you call them: send a dependent sequence as one program (the third example).
 - Each input reports the frame, a modal window, and what changed: interface mode, selection, placement, or `THE CAMERA MOVED` (points from your last picture are now wrong: look again).
 - "no change seen" after a left click usually means a map click hit nothing; some button clicks that worked print it too.
 - Build-menu keys work only with the build menu open (Citizen selected, then `b`). `key(command=...)` refuses a row outside its menu instead of pressing the wrong command.

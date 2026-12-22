@@ -6,8 +6,9 @@ rule that is broken now, naming the building, unit or rare resource and the fix,
 engine cannot check, in turn. A misplaced building is named once (it cannot be moved; the lesson is the next one);
 a state that can be put right (idle Citizens, a rare resource with no Merchant, Caravans under or over the HUD's
 maximum) comes back in every block while it lasts. The checks read only your own side and the rare resources on
-explored ground in your territory, so they hold with Matrix Vision off. The playcheck tool shows the whole check at
-any time. A block that names broken rules waits for the agent's one-line answer in the viewer (reply --check), and
+explored ground in your territory, so they hold with Matrix Vision off. game.playcheck() shows the whole check at
+any time. A block that names broken rules waits for the agent's one-line answer in the viewer (the reply tool with
+check=true), and
 each block also goes to the viewer's feed (Tracker.feed), so the person sees the check and the answer.
 
 What the game does, from the binary (Atlas players.html "Which city a tile belongs to"):
@@ -68,10 +69,10 @@ RULE_NAMES = {rid: name for rid, name, _ in RULES}
 REMINDERS = (
     ('R1', 'spend, do not bank: every few minutes put resources into buildings, Library techs and the next age'),
     ('R2', 'after each age-up research the next Commerce and Military levels at once; Science first early'),
-    ('R3', 'one of each building in every city (cities lists what each lacks); a Market and a Temple as soon as a '
-           'city is founded'),
+    ('R3', 'one of each building in every city (units.cities() lists what each lacks); a Market and a Temple as '
+           'soon as a city is founded'),
     ('R4', 'after each age-up press the upgrades at every building: Senate, Temples, Towers, Forts, Granaries, '
-           'Lumber Mills, Smelters, Universities and each military building (options shows them)'),
+           'Lumber Mills, Smelters, Universities and each military building (game.options() shows them)'),
     ('R5', 'a University full of Scholars in every city early: knowledge holds back the ages from Medieval on'),
     ('R6', 'research Military before the population cap stops your training; found more cities whenever Civic '
            'allows (the city limit, top right)'),
@@ -165,7 +166,8 @@ def checks(world):
         out.append({'rule': 'C1', 'key': ('C1', b['id']), 'once': True,
                     'short': "%s #%d stands inside %s's circle" % (b['type'], b['id'], _city_name(c)), 'text':
                     "%s #%d at (%d, %d) stands inside %s's circle (radius %d): build the next one just outside, "
-                    'e.g. order build --type "%s" %d %d --ids CITIZENS (tile %d %d --build "%s" checks the spot)' % (
+                    'e.g. order.order({verb: "build", type: "%s", x: %d, y: %d, ids: CITIZENS}) '
+                    '(units.tile({x: %d, y: %d, build: "%s"}) checks the spot)' % (
                         b['type'], b['id'], int(b['x']), int(b['y']), _city_name(c), c['radius'], b['type'], sx, sy,
                         sx, sy, b['type'])})
     # C2: camps, mines and farms that belong to no city (BuildData::city -1: some footprint tile off every circle)
@@ -187,15 +189,15 @@ def checks(world):
         ready = [b for b in markets if b.get('built') is not False]
         what = _more(free, lambda good: '%s (%d, %d)' % (((good.get('type') or 'rare resource'),) + _tile(good)))
         if not markets:
-            fix = ('You have no Market: build one as soon as it is offered (cities lists it), then send a Merchant '
-                   'to each')
+            fix = ('You have no Market: build one as soon as it is offered (units.cities() lists it), then send a '
+                   'Merchant to each')
         elif not ready:
             fix = 'Your Market #%d is still being built: finish it, then send a Merchant to each' % markets[0]['id']
         elif world.get('play') == 'wire':
             fix = ('An order cannot make a Merchant claim one, and Play-by-Wire has no mouse: ask the person (reply) '
                    'to send Merchants from Market #%d' % ready[0]['id'])
         else:
-            fix = ('By mouse (Hybrid: --why): Market #%d selected -> its gather button -> right-click the resource, '
+            fix = ('By mouse (Hybrid: with why): Market #%d selected -> its gather button -> right-click the resource, '
                    'then train a Merchant; it walks straight there (an order cannot make a Merchant claim one)'
                    % ready[0]['id'])
         out.append({'rule': 'C3', 'key': ('C3',), 'once': False,
@@ -208,8 +210,10 @@ def checks(world):
     idle = list(world.get('idle') or [])
     if idle:
         city = sorted(cities, key=lambda c: c.get('index', 0))[0] if cities else None
-        fix = ('order use --ids %d --button "send idle Citizens to work" (%s\'s City Center), or order gather' % (
-            city['o'], _city_name(city)) if city and city.get('o') is not None else 'order gather each to work')
+        fix = ('order.order({verb: "use", ids: "%d", button: "send idle Citizens to work"}) (%s\'s City Center), '
+               'or order.order({verb: "gather", ...})' % (
+            city['o'], _city_name(city)) if city and city.get('o') is not None else (
+            'order.order({verb: "gather", ...}) each to work'))
         out.append({'rule': 'C4', 'key': ('C4',), 'once': False,
                     'short': '%d idle Citizen%s' % (len(idle), '' if len(idle) == 1 else 's'), 'text':
                     '%d idle Citizen%s (ids %s): %s' % (len(idle), '' if len(idle) == 1 else 's',
@@ -231,10 +235,10 @@ def _caravans(world, units, buildings, cities):
         if len(cities) < 2 or not ready or n:
             return None
         return {'rule': 'C5', 'key': ('C5',), 'once': False, 'short': 'no Caravan with %d cities' % len(cities),
-                'text': 'no Caravan with %d cities: train ONE (order train --ids %d --type Caravan, or Armed Caravan where options on the Market '
-                        'names it) and send it onto '
-                        'another of your cities (order move --ids CARAVAN --target CITY_ID); more only while the '
-                        "HUD's Caravans n/max shows room" % (len(cities), ready[0]['id'])}
+                'text': 'no Caravan with %d cities: train ONE (order.order({verb: "train", ids: "%d", '
+                        'type: "Caravan"}), or Armed Caravan where game.options() on the Market names it) and send '
+                        'it onto another of your cities (order.order({verb: "move", ids: CARAVAN, target: CITY_ID})); more '
+                        "only while the HUD's Caravans n/max shows room" % (len(cities), ready[0]['id'])}
     if n > m:
         return {'rule': 'C5', 'key': ('C5',), 'once': False, 'short': '%d Caravans, over the maximum of %d' % (n, m),
                 'text': '%d Caravans with a maximum of %d now (the HUD\'s n/max; at most one per pair of your '
@@ -242,10 +246,11 @@ def _caravans(world, units, buildings, cities):
                         'new city raises it' % (n, m)}
     if n < m and ready:
         return {'rule': 'C5', 'key': ('C5',), 'once': False, 'short': 'Caravans %d of a maximum %d' % (n, m),
-                'text': "Caravans %d of a maximum %d (the HUD's n/max): train %d more at Market #%d (order train "
-                        '--ids %d --type Caravan, or Armed Caravan where options names it; count any already queued) and '
+                'text': "Caravans %d of a maximum %d (the HUD's n/max): train %d more at Market #%d "
+                        '(order.order({verb: "train", ids: "%d", type: "Caravan"}), or Armed Caravan where '
+                        'game.options() names it; count any already queued) and '
                         'send each onto another of your '
-                        'cities (order move --ids CARAVAN --target CITY_ID); never past %d' % (
+                        'cities (order.order({verb: "move", ids: CARAVAN, target: CITY_ID})); never past %d' % (
                             n, m, m - n, ready[0]['id'], ready[0]['id'], m)}
     return None
 
@@ -273,7 +278,8 @@ class Tracker:
         self.feed = None            # the last block for the viewer's feed (Tracker.block; PlayCheckOps records it)
 
     def answer(self):
-        """The agent answered (reply --check): the block it answers (M:SS), or the last one; None before any."""
+        """The agent answered (the reply tool with check=true): the block it answers (M:SS), or the last one; None
+        before any."""
         label, self.ask = self.ask, None
         return label or (gametime(self.last) if self.last is not None else None)
 
@@ -281,8 +287,8 @@ class Tracker:
         """Until the agent answers a block that named broken rules, each of its replies ends with this."""
         if not self.ask:
             return None
-        return ('Please answer the play check at %s in the viewer: reply --check "what you are doing about it" '
-                '(one line; the person watches for it)' % self.ask)
+        return ('Please answer the play check at %s in the viewer: the reply tool with check=true and '
+                '"what you are doing about it" (one line; the person watches for it)' % self.ask)
 
     def due(self, t):
         """Whether a block is due at game time t."""
@@ -302,7 +308,7 @@ class Tracker:
         """The PLAY CHECK lines for game time t (and the block counted as given)."""
         self._done(t)
         at = gametime(t)
-        head = 'PLAY CHECK at %s (every %d game minutes; playcheck shows it all)' % (at, CHECK_S // 60)
+        head = 'PLAY CHECK at %s (every %d game minutes; game.playcheck() shows it all)' % (at, CHECK_S // 60)
         lines = []
         self.ask = None
         self.feed = {'at': at, 'items': [], 'old': 0}
@@ -317,9 +323,9 @@ class Tracker:
             if new:
                 self.ask = at
                 broken = len({f['rule'] for f in new})
-                lines.append('%s: %d rule%s broken. Answer it in the viewer first, in one line (reply --check "what '
-                             'you will do"; the person watches for it), then fix each:' % (head, broken,
-                                                                                         '' if broken == 1 else 's'))
+                lines.append('%s: %d rule%s broken. Answer it in the viewer first, in one line (the reply tool with '
+                             'check=true, "what you will do"; the person watches for it), then fix each:' % (
+                                 head, broken, '' if broken == 1 else 's'))
                 lines += finding_lines(new)
                 if old:
                     lines.append('- (and %d misplaced building%s named before)' % (old, '' if old == 1 else 's'))
