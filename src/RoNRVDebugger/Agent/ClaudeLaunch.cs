@@ -17,6 +17,9 @@ internal static class ClaudeLaunch
     /// </summary>
     public const string LegacyDefaultModel = "opus";
 
+    /// <summary>The model a launch names for the agentModel setting <paramref name="setting"/>.</summary>
+    public static string ModelAlias(string setting) => setting == "default" ? LegacyDefaultModel : setting;
+
     /// <summary>The agent's effort, the same on every launch and with every model.</summary>
     public const string Effort = "medium";
 
@@ -38,7 +41,7 @@ internal static class ClaudeLaunch
         var args = new List<string>();
         if (!options.OwnSetup) args.AddRange(["--setting-sources", "project,local", "--strict-mcp-config"]);
         args.AddRange(["--mcp-config", SessionFiles.McpConfig(options.Home), "--settings", SessionFiles.Settings(options.Home), "--name", SessionName]);
-        args.AddRange(["--model", options.Model == "default" ? LegacyDefaultModel : options.Model, "--effort", Effort]);
+        args.AddRange(["--model", ModelAlias(options.Model), "--effort", Effort]);
         if (options.Resume) args.Add("--continue");
         args.Add(prompt);
 

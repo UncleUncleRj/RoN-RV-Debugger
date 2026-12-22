@@ -90,6 +90,11 @@ public class ClaudeLaunchTests
         Assert.Equal("start here", spec.Args[^1]);
     }
 
+    [Theory]
+    [InlineData("haiku", "haiku")]
+    [InlineData("default", "opus")]
+    public void Model_alias(string setting, string alias) => Assert.Equal(alias, ClaudeLaunch.ModelAlias(setting));
+
     [Fact]
     public void Missing_kickstart_says_so()
     {

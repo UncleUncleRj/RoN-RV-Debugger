@@ -232,6 +232,20 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
 
+    def test_a_player_on_another_model_is_said_in_the_feed(self):
+        d = Daemon(sym=S, types=P)
+        due = [('Sonnet 5.6', 'Haiku 5.5'), None, None]
+        d.agent_use.model_mismatch = lambda: due.pop(0)
+        said = []
+        d.actions.record = lambda source, op, args, result, ms, frame=None, quiet=False: said.append(
+            (source, op, args, result))
+        rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        line = 'The player runs on Sonnet 5.6, not the Haiku 5.5 picked here'
+        self.assertEqual([s for s in said if s[1] == 'player_model'],
+                         [('engine', 'player_model', {'text': line}, {'lines': [line]})])
+        self.assertFalse([m for m in rep.get('messages', []) if 'player runs' in m])     # for the person only
+
     def test_nested_dispatch_keeps_messages(self):
         d = Daemon(sym=S, types=P)
         d.inbox.post('Build a farm')

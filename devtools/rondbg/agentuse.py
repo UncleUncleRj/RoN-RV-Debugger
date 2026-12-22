@@ -21,6 +21,9 @@ reply grows with its history. Each subagent transcript has <name>.meta.json besi
 each helper's latest context (input + cache writes + cache reads of its last reply), and handover_due() tells the
 engine once the newest ron-player's passes HANDOVER_TOKENS (again each HANDOVER_AGAIN more): the engine then asks
 the player to end with a handover report, and the main agent starts a fresh one with it.
+
+The model: the main session runs on the model picked in the window, and so should the player. model_mismatch() says
+once per player transcript when the newest ron-player replies on another family (haiku, sonnet, opus, fable).
 """
 import json
 import re
@@ -57,6 +60,12 @@ def model_name(model_id):
     if not version:
         return name
     return '%s %s' % (name, version.group(1) + ('.' + version.group(2) if version.group(2) else ''))
+
+
+def family_of(model_id):
+    """'claude-haiku-4-5-20251001' -> 'haiku'; None when the id names no known family."""
+    family = _FAMILY.search(str(model_id or ''))
+    return family.group(1).lower() if family else None
 
 
 def reply_of(obj):
@@ -98,13 +107,15 @@ def context_of(counts):
 
 
 class _File:
-    """One transcript being read: how far, and for a subagent's (helper) its type and latest context."""
+    """One transcript being read: how far, and for a subagent's (helper) its type, latest context and model."""
 
     def __init__(self, path, helper):
         self.path, self.helper = Path(path), helper
         self.off, self.partial = 0, b''     # bytes read so far; the last line's start while it is not whole
         self.kind = None            # a helper's agent type (<name>.meta.json agentType), once read
         self.context = 0            # the context of its latest reply
+        self.model = None           # the model of its latest reply
+        self.other_model_told = False   # model_mismatch() has named this player
         self.seq = 0                # when its latest reply was read (the meter's count): the newest helper is highest
         self.told = None            # the context at which the engine last asked it to hand over
 
@@ -208,21 +219,22 @@ class Meter:
         except OSError:
             pass
         found = []
-        latest = []                         # (helper's _File, the context of its newest reply)
+        latest = []                         # (helper's _File, the model and counts of its newest reply)
         for f in files.values():
             got = self._read(f, self.since)
             found.extend(got)
             if got and f.helper:
-                latest.append((f, context_of(got[-1][3])))
+                latest.append((f, got[-1][2], got[-1][3]))
             f.read_kind()
         with self.lock:
             if self.transcript != main:
                 return                      # a new session meanwhile: this pass belonged to the old one
             for k, f in files.items():
                 self.files.setdefault(k, f)
-            for f, ctx in latest:
+            for f, model, counts in latest:
                 self.seq += 1
-                f.context, f.seq = ctx, self.seq
+                f.context, f.seq = context_of(counts), self.seq
+                f.model = model or f.model
             for helper, key, model, counts in found:
                 self.replies[key] = (helper, model, counts)
                 if not helper and model:
@@ -286,6 +298,20 @@ class Meter:
                 return None
             f.told = f.context
             return f.context
+
+    # -- the player's model --------------------------------------------------------------------------------------
+    def model_mismatch(self):
+        """(the player's model name, the main session's) when the newest player's latest reply ran on another family
+        than the main session's, else None. Told once per player transcript."""
+        f = self.player()
+        if f is None:
+            return None
+        with self.lock:
+            mine, theirs = family_of(f.model), family_of(self.main_model)
+            if f.other_model_told or not mine or not theirs or mine == theirs:
+                return None
+            f.other_model_told = True
+            return model_name(f.model), model_name(self.main_model)
 
     # -- what the window shows -----------------------------------------------------------------------------------
     def summary(self):

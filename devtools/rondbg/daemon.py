@@ -363,6 +363,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
             lines += self._sweep_lines()             # a seed sweep that ended: once
             lines += self._handover_lines()          # a player whose context grew large hands over to a fresh one
+            self._player_model_feed()                # a player on another model than picked: the person is told
             if lines:
                 rep['messages'] = lines
         return rep
@@ -380,6 +381,17 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return ['HANDOVER: your context is %dk tokens (limit %dk): finish the step under way, then end with your '
                 'HANDOVER report (your rules, "Handover"); a fresh player takes the running match over from it.'
                 % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
+
+    def _player_model_feed(self):
+        """A line in the viewer's feed, once per player, when it runs on another model than the one picked in the
+        window (the main session runs on the picked one, so its model stands for the choice)."""
+        try:
+            pair = self.agent_use.model_mismatch()
+            if pair:
+                line = 'The player runs on %s, not the %s picked here' % pair
+                self.actions.record('engine', 'player_model', {'text': line}, {'lines': [line]}, 0, self._frame_now())
+        except Exception:
+            pass
 
     def _game(self):
         """The running game that answers calls; RuntimeError without one."""

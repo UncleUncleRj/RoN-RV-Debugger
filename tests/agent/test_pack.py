@@ -17,7 +17,7 @@ AGENT = ROOT / 'agent'
 TEMPLATES = AGENT / 'templates'
 ENGINE_TOOLS = ROOT / 'devtools' / 'rondbg' / 'mcp_tools.py'
 
-PLACEHOLDERS = ('PYTHON', 'ENGINE', 'STATE', 'WORKSPACE', 'VERSION', 'TOOLS')
+PLACEHOLDERS = ('PYTHON', 'ENGINE', 'STATE', 'WORKSPACE', 'VERSION', 'TOOLS', 'MODEL')
 # Sample values as on a real PC: a space, letters outside ASCII, and backslash pairs that look like
 # escapes (\U, \r, \b) when a renderer forgets to escape them.
 SAMPLE = {
@@ -27,6 +27,7 @@ SAMPLE = {
     'WORKSPACE': 'C:\\Users\\Zoë Ä\\My Documents\\RoN-RV-Debugger',
     'VERSION': '0.1.0',
     'TOOLS': 'classic',
+    'MODEL': 'sonnet',
 }
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'inherit', 'ron-eyes': 'haiku'}  # the player runs on the program's model
@@ -46,7 +47,7 @@ GUESS_RULE = 'Write(~/AppData/Local/RoN-RV-Debugger/state/runs/*/incidents/*/gue
 ALLOW = ('mcp__rvdbg__*', 'Bash(./rvdbg.cmd *)', 'PowerShell(./rvdbg.cmd *)', 'PowerShell(.\\rvdbg.cmd *)',
          'Read(./**)', RUNS_RULE, 'Glob', 'Grep', 'Edit(./ronplay.md)', 'Edit(./reports/**)', 'Write(./reports/**)')
 RESUME = ('The program restarted this session: check `status`, re-arm `inbox --wait 3600` in the background, '
-          'then carry on.')
+          'then carry on. Start ron-player with model {{MODEL}}, always naming it.')
 # Text that belongs to the developer's own workspace, never to a pack someone else gets.
 FORBIDDEN = (
     ('the developer\'s user folder', re.compile(r'C:\\Users\\minus', re.I)),

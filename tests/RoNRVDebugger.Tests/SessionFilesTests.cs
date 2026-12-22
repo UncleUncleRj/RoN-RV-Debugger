@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace RoNRVDebugger.Tests;
@@ -73,6 +74,25 @@ public class SessionFilesTests
 
         Assert.Equal(SessionTemplates.ResumeText, File.ReadAllText(SessionFiles.Kickstart(home)));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_shipped_first_prompt_names_the_picked_model(bool resume)
+    {
+        using var dir = new TempDir();
+        string home = dir.PathOf("home");
+
+        SessionFiles.Render(AgentTemplate(), home, Values with { Model = "haiku" }, resume);
+
+        string prompt = File.ReadAllText(SessionFiles.Kickstart(home));
+        Assert.Contains("Start ron-player with model haiku, always naming it.", prompt);
+        Assert.DoesNotContain("{{", prompt);
+    }
+
+    /// <summary>The repository's agent folder, found from this source file.</summary>
+    private static string AgentTemplate([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "agent"));
 
     [Fact]
     public void Missing_template_names_the_file()
