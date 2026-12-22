@@ -110,7 +110,7 @@ export default [
       expect((await p.eval("document.querySelector('#tiles .tile .tile-seat').title")).includes("game's player 8"),
         'the seat number names the game\'s own player number');
     }],
-    ['the desk fills windows of every shape: the picture sits in its box, no empty band, the players beside a wide picture',
+    ['the desk fills windows of every shape: the picture sits in its box, no empty band, the players under it',
       async (p, out) => {
       const fill = `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
         const pic = r('#picture'), stage = r('#stage'), pane = r('#agent-pane'), players = r('#players'), desk = r('#desk');
@@ -128,12 +128,16 @@ export default [
         return p.eval(fill);
       };
       try {
-        let f = await at(2560, 1080);           // wide: the players go under Agent actions, the picture fills the column
+        let f = await at(2560, 1080);           // wide: the players stay under the picture, bars at its sides
         await p.shot(join(out, 'playing-2560-wide.png'));
-        expect(f.inSide, 'a 2560 x 1080 window moves the players to the side');
-        expect(f.off <= 4, 'the picture sits in its box in a wide window (' + f.off + ' px off)');
-        expect(Math.abs(f.picH - f.above) <= 3, 'the picture is as tall as the room above the panel (' + f.picH +
-          ' of ' + f.above + ')');
+        expect(!f.inSide && f.off <= 4 && Math.abs(f.gap) <= 2, 'a wide window keeps the players under the picture, ' +
+          'the panel under them (' + JSON.stringify(f) + ')');
+        f = await at(2560, 1368);               // a maximized 1440p window
+        expect(!f.inSide && f.off <= 4 && Math.abs(f.gap) <= 2, 'a maximized 2560 x 1440 window keeps the players ' +
+          'under the picture (' + JSON.stringify(f) + ')');
+        f = await at(3840, 2088);               // a maximized 4K window
+        expect(!f.inSide && f.off <= 4 && Math.abs(f.gap) <= 2, 'a maximized 3840 x 2160 window keeps the players ' +
+          'under the picture (' + JSON.stringify(f) + ')');
         f = await at(1600, 1200);               // tall: the players under the picture, bars above and below it
         await p.shot(join(out, 'playing-1600x1200-tall.png'));
         expect(!f.inSide && f.off <= 4 && f.paneBottom <= 1 && Math.abs(f.gap) <= 2, 'a tall window keeps the players ' +

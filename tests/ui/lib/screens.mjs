@@ -41,10 +41,9 @@ export const LAYOUT = {
     const pane = r('#agent-pane'), players = r('#players'), talk = r('#talk'), desk = r('#desk'), pic = r('#picture');
     const stage = r('#stage');
     const bad = [];
-    // a wide window moves the players under Agent actions; otherwise they sit between the picture and the panel
-    const inSide = !!document.querySelector('#side > #players');
-    if (inSide && players.left < talk.left - 1) bad.push('the players moved to the side but are not in it');
-    if (!inSide && pane.top < players.bottom - 1) bad.push('the panel is not under the players');
+    // the players sit between the picture and the panel at every size, never in the agent's side
+    if (document.querySelector('#side > #players')) bad.push('the players moved into the side');
+    if (pane.top < players.bottom - 1) bad.push('the panel is not under the players');
     // the 16:9 picture fits its box, meets it on one axis and sits in its middle (the well shows around it)
     const fits = stage.width <= pic.width + 1 && stage.height <= pic.height + 1;
     const meets = pic.width - stage.width <= 4 || pic.height - stage.height <= 4;
