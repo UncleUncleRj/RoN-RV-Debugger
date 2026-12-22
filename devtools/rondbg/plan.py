@@ -3,7 +3,7 @@
 Pure: no daemon, no game, no threads (the caller holds a lock). The caller reads the match into a View, calls
 tick(), sends each Send through the normal order path and gives the reply to answered(). Orders that passed the list
 by (a direct order) are told with direct(). Behaviour: docs/standing-orders.md, sections 5 and 6; when an order is
-done or failed: planstates.py; entries and replies: planwords.py.
+done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all (direct() may come in between).
@@ -15,21 +15,16 @@ leave alone carry 'taken' in its view.
 import math
 from dataclasses import dataclass, field, replace
 
+import planpick
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
-from planwords import (NONE_OFFERS, PASSING, RETRY, WITHIN_S, building_gone, classify, describe, ids_of,
+from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
                        read_entry, verb_of)
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
-KINDS = {'build': 'building', 'train': 'unit', 'research': 'technology'}     # what each verb's name names
 BUDGET = 'budget'               # the rule that only holds money back from the others
-
-class ViewError(RuntimeError):
-    """The match could not be read; the text says why in a few words. An Ask raises it for an answer it cannot read:
-    what was asking changes nothing and tries again at the next tick."""
-
 
 @dataclass
 class View:                     # one read of the match: what it holds is read, or there is no View
@@ -162,10 +157,6 @@ class _TickAsk:
         return self._offers[building_id]
 
 
-class _Failed(Exception):
-    """An order that cannot start, ever."""
-
-
 def _short(cost, have):
     """'short 6 timber' for what `have` cannot cover, '' when it covers it."""
     lack = ['%d %s' % (math.ceil(v - max(have.get(r, 0), 0)), r) for r, v in cost.items() if v > max(have.get(r, 0), 0)]
@@ -188,18 +179,6 @@ def _builders(view, tile, taken):
     return [u['id'] for u in pool[:2]]
 
 
-def _price(ask, args, verb):
-    price = ask.price(args.get('type'), verb)
-    if price is None:               # no cost is known: it must not go out as if it were free
-        raise _Failed('no one %s type is called %s' % (KINDS[verb], args.get('type')))
-    return price
-
-
-def _researched(args, index):
-    """What two research orders for one technology share."""
-    return str(args.get('type')).strip().lower() if index is None else index
-
-
 def _looking(o, reason=''):
     """Why an order that has lost something waits."""
     if not o.note:
@@ -211,7 +190,7 @@ def _city(view, city):
     for c in view.cities:
         if str(city).lower() in (str(c['index']), str(c['name']).lower()):
             return c['index']
-    raise _Failed('no city of yours is called %s' % city)
+    raise planpick.Failed('no city of yours is called %s' % city)
 
 
 class Book:
@@ -467,7 +446,7 @@ class Book:
         o.clock = view.t
         try:
             args, cost, reason = self._prepare(o, view, ask, taken)
-        except _Failed as e:
+        except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
         except ViewError:
             if o.claim:                     # what was kept for it stays kept
@@ -504,7 +483,7 @@ class Book:
             for b in o.into if verb == 'train' else o.named:
                 self._picked[b] = self._picked.get(b, 0) + count
             if verb == 'research':
-                self._researching.add(_researched(args, o.index))
+                self._researching.add(planpick.researched(args, o.index))
         sends.append(Send(o.number, Want(args, cost, o.text)))
 
     def _prepare(self, o, view, ask, taken):
@@ -512,32 +491,32 @@ class Book:
         order is under way as it is."""
         args, verb, cost = dict(o.args), verb_of(o.args), {}
         if not args.get('army') and verb in ('train', 'research') and not args.get('ids'):
-            return self._find_building(o, args, view, ask)
+            return planpick.find_building(o, args, view, ask, self._picked, self._researching)
         ids = ids_of(args)
         if ids:
             there = {x['id'] for x in view.units} | {x['id'] for x in view.buildings}
             live = [i for i in ids if i in there]
             if not live:
-                raise _Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
+                raise planpick.Failed('%s is gone' % ' '.join('#%d' % i for i in ids))
             args['ids'] = ids = live
         queues = {}
         if not args.get('army') and verb in ('build', 'train', 'research'):
             o.index = ask.resolve(args.get('type'), verb)
             count = 1
             if verb in ('train', 'research') and ids:
-                queues = self._queue_entries(args, ids, o.index, ask)
+                queues = planpick.queue_entries(args, ids, o.index, ask)
             if verb == 'train':
                 unbuilt = {b['id'] for b in view.buildings if b.get('built') is False}
                 o.into = [b for b, q in queues.items()     # offering it now, or only short of money
                           if b not in unbuilt and q and (q['ok'] or q['why'] == WHY['pay'])]
                 count = int(args.get('count') or 1) * max(len(o.into), 1)     # each building queues the count
-            price = _price(ask, args, verb)
+            price = planpick.price(ask, args, verb)
             cost = {r: v * count for r, v in price.items()}
         if verb == 'build':
             if args.get('x') is None and args.get('city') is not None:
                 spot = ask.site(args.get('type'), _city(view, args.pop('city')), False, skip=tuple(o.tried))
                 if spot is None and o.tried:
-                    raise _Failed('site blocked (%d spots tried)' % len(o.tried))
+                    raise planpick.Failed('site blocked (%d spots tried)' % len(o.tried))
                 if spot is None:
                     return args, cost, 'no free site'
                 args['x'], args['y'] = spot
@@ -550,93 +529,8 @@ class Book:
             return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
         if verb in ('train', 'research') and ids:
             whys = {b: q['why'] if q and not q['ok'] else None for b, q in queues.items()}
-            return args, cost, self._cannot_queue(args, ids, view, whys)
+            return args, cost, planpick.cannot_queue(args, ids, view, whys)
         return args, cost, ''
-
-    def _find_building(self, o, args, view, ask):
-        """_prepare for a train or research that names no ids: the finished building that offers the thing and has the
-        shortest queue, the lowest id on a tie."""
-        verb = verb_of(args)
-        o.index = ask.resolve(args.get('type'), verb)
-        price = _price(ask, args, verb)
-        count = 1
-        if verb == 'research':
-            state = ask.research(args.get('type'))
-            if state == 'under way' or (state == 'done' and o.note):
-                return None, {}, ''
-            if state == 'done':
-                raise _Failed('%s: %s' % (args.get('type'), WHY['researched']))
-        else:
-            count = int(args.get('count') or 1) - o.got
-            if o.got:
-                args['count'] = count
-        cost = {r: v * count for r, v in price.items()}
-        if verb == 'research' and _researched(args, o.index) in self._researching:
-            return args, cost, WHY['researching']
-        if verb == 'train' and view.pop >= view.pop_cap:
-            return args, cost, 'population limit (%d of %d)' % (view.pop, view.pop_cap)
-        queued = {b['id']: b.get('queued') or 0 for b in view.buildings if b.get('built') is not False}
-        entries = self._offers(args, view, queued, o.index, ask)
-        offering = [b for b, q in entries.items() if q and (q['ok'] or q['why'] in PASSING) and
-                    (verb == 'train' or q.get('kind') != 'unit')]
-        if not offering:
-            return args, cost, NONE_OFFERS
-        room = [b for b in offering if entries[b]['why'] != WHY['full']]
-        if not room:
-            return args, cost, WHY['full']
-        building = min(room, key=lambda b: (queued[b] + self._picked.get(b, 0), b))
-        args['ids'], o.into = [building], [building]
-        return args, cost, ''
-
-    def _offers(self, args, view, ids, index, ask):
-        """_queue_entries of the finished buildings `ids`, asking one of each type first and its fellows only when
-        that one lists the thing at all. A building that cannot be read is left out; ViewError when none can."""
-        kinds, entries, unread = {}, {}, None
-        for b in sorted((b for b in view.buildings if b['id'] in ids), key=lambda b: b['id']):
-            kinds.setdefault(b['type'], []).append(b['id'])
-        for fellows in kinds.values():
-            listed = None                   # not known until one of the type is read
-            for b in fellows:
-                if listed is False:
-                    break
-                try:
-                    found = self._queue_entries(args, [b], index, ask)
-                except ViewError as e:
-                    unread = e
-                    continue
-                entries.update(found)
-                if listed is None:
-                    listed = found[b] is not None
-        if unread and not entries:
-            raise unread
-        return entries
-
-    @staticmethod
-    def _queue_entries(args, ids, index, ask):
-        """{building: what queueable says of the type there, None when it does not offer it}."""
-        name = str(args.get('type')).lower()
-        train = verb_of(args) == 'train'
-
-        def entry(building):
-            found = [q for q in ask.queueable(building)
-                     if (q.get('type') == index if index is not None else q['name'].lower() == name)]
-            if not train:           # a unit of the name is not its research
-                return next((q for q in found if q.get('kind') != 'unit'), next(iter(found), None))
-            # an upgrade to the unit is not the unit: a building offering only that does not have it yet
-            unit = next((q for q in found if q.get('kind') != 'upgrade'), None)
-            return unit or (dict(found[0], ok=False, why=WHY['avail']) if found else None)
-        return {b: entry(b) for b in ids}
-
-    @staticmethod
-    def _cannot_queue(args, ids, view, whys):
-        """Why none of the buildings can queue it now, when the reason is not money."""
-        named = [b for b in view.buildings if b['id'] in ids]
-        if named and all(b.get('built') is False for b in named):
-            return WHY['building']
-        for final in (WHY['avail'], WHY['researched']):
-            if all(w == final for w in whys.values()):
-                raise _Failed('%s: %s' % (args.get('type'), final))
-        return WHY['full'] if all(w == WHY['full'] for w in whys.values()) else ''
 
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})

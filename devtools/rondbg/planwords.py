@@ -30,6 +30,11 @@ ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
 _NUMBERS = (('count', True, 1), ('x', True, None), ('y', True, None), ('slot', True, 0), ('angle', False, None))
 
 
+class ViewError(RuntimeError):
+    """The match could not be read; the text says why in a few words. An Ask raises it for an answer it cannot read:
+    what was asking changes nothing and tries again at the next tick."""
+
+
 _GONE = (': not there (dead, or no such id of yours)', 'not your unit:', REFUSED['no_valid'])
 
 
