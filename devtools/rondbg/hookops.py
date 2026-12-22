@@ -168,7 +168,8 @@ class HookOps:
         time.sleep(seconds + 0.3)
         counts = g.rpc.hookcounts()
         frames = g.rpc.status()['frames'] - f0
-        g.rpc.unhook('all')
+        for hid in ids:                         # only its own: trace, watch and others keep theirs
+            g.rpc.unhook(hid)
         self._limit_now()                       # a switch while it counted that refuses count refuses the reply
         lines = ['%d sim frames in %.1f s' % (frames, seconds)]
         out = {}
