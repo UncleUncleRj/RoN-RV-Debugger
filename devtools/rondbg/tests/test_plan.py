@@ -39,6 +39,8 @@ def event(kind, id=-1, who=0, type=-1, name='', b=-1):
 class Ask:
     def __init__(self, prices=None, spots=((20, 20),), queue=None):
         self.prices = prices or {}
+        self.techs = {}                 # name -> what research() says
+        self.types = {}                 # name as written -> type index
         self.spots = list(spots)
         self.queue = queue or {}
 
@@ -53,6 +55,12 @@ class Ask:
 
     def price(self, name):
         return dict(self.prices.get(name, {}))
+
+    def research(self, name):
+        return self.techs.get(name)
+
+    def resolve(self, name):
+        return self.types.get(name)
 
 
 def ok(sent, line='the engine: 1 of 1 took the order'):
@@ -256,11 +264,32 @@ class DoneTest(Base):
         self.tick(view(t=2, buildings=[house(2001, 'Library')], events=[event('tech', name='Written Word', b=1)]))
         self.assertEqual(o.state, 'done')
 
-    def test_research_is_done_by_queue_and_level(self):
+    def test_research_is_done_when_the_game_has_it(self):
         o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'Written Word'})
-        self.start(view(buildings=[house(2001, 'Library')], techs={'science': 0}))
-        self.tick(view(t=1, buildings=[house(2001, 'Library')], techs={'science': 1}))
+        self.start(view(buildings=[house(2001, 'Library')]))
+        self.ask.techs['Written Word'] = 'done'
+        self.tick(view(t=1, buildings=[house(2001, 'Library')]))
         self.assertEqual(o.state, 'done')
+
+    def test_research_behind_another_is_not_done_early(self):
+        o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'The Art of War'})
+        self.ask.techs['The Art of War'] = 'under way'
+        busy = [house(2001, 'Library', queued=1)]
+        self.start(view(buildings=busy, techs={'science': 0}))
+        # the research ahead of it comes in: the queue is as long as before the order and a level rose
+        self.tick(view(t=60, buildings=busy, techs={'science': 1}))
+        self.assertEqual(o.state, 'under way')
+        self.ask.techs['The Art of War'] = 'done'
+        self.tick(view(t=90, buildings=[house(2001, 'Library')], techs={'science': 1, 'military': 1}))
+        self.assertEqual(o.state, 'done')
+
+    def test_research_behind_units_is_not_cancelled(self):
+        o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'Classical Age'})
+        self.ask.techs['Classical Age'] = 'under way'
+        self.start(view(buildings=[house(2001, 'City Center', queued=2)]))
+        for t in (10, 14, 30):
+            self.tick(view(t=t, buildings=[house(2001, 'City Center', queued=2)]))
+        self.assertEqual(o.state, 'under way')
 
     def test_move_is_done_when_most_are_near(self):
         for entry in (move([1, 2, 3]), {'verb': 'attack', 'ids': [1, 2, 3], 'x': 50, 'y': 50},
@@ -314,12 +343,38 @@ class DoneTest(Base):
 
     def test_cancelled_research_fails(self):
         o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'Written Word'})
-        self.start(view(buildings=[house(2001, 'Library')]))
-        self.tick(view(t=1, buildings=[house(2001, 'Library', queued=1)]))
-        self.tick(view(t=2, buildings=[house(2001, 'Library')]))
+        v = lambda t: view(t=t, buildings=[house(2001, 'Library')])          # noqa: E731
+        self.start(v(0))
+        self.ask.techs['Written Word'] = 'under way'
+        self.tick(v(10))
+        self.ask.techs['Written Word'] = None           # not read: no verdict
+        self.tick(v(11))
+        self.ask.techs['Written Word'] = 'open'
+        self.tick(v(12))
         self.assertEqual(o.state, 'under way')
-        self.tick(view(t=5, buildings=[house(2001, 'Library')]))
+        self.tick(v(13))
         self.assertEqual((o.state, o.why), ('failed', 'the research was cancelled'))
+
+    def test_research_never_taken_up_fails_3s_after_it_was_sent(self):
+        o, = self.add({'verb': 'research', 'ids': [2001], 'type': 'Written Word'})
+        self.ask.techs['Written Word'] = 'open'
+        v = lambda t: view(t=t, buildings=[house(2001, 'Library')])          # noqa: E731
+        self.start(v(0))
+        self.tick(v(2))
+        self.assertEqual(o.state, 'under way')
+        self.tick(v(3))
+        self.assertEqual(o.state, 'failed')
+
+    def test_build_that_never_appears_fails_when_the_builders_stand_idle(self):
+        o, = self.add({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'ids': [1]})
+        self.start(view(units=[unit(1)]))
+        self.tick(view(t=1, units=[unit(1)]))
+        self.tick(view(t=20, units=[unit(1, idle=False)]))       # walking there: the clock starts again
+        self.tick(view(t=40, units=[unit(1)]))
+        self.tick(view(t=69, units=[unit(1)]))
+        self.assertEqual(o.state, 'under way')
+        self.tick(view(t=70, units=[unit(1)]))
+        self.assertEqual((o.state, o.why), ('failed', 'nothing was built at (20, 20)'))
 
     def test_stopped_short(self):
         o, = self.add(move([1]))
@@ -501,6 +556,147 @@ class ChangeTest(Base):
         self.assertEqual(self.book.change(hold=False, by_person=True), [])
         self.assertFalse(self.book.held or self.book.held_by_person)
         self.assertEqual(len(self.tick(view(units=[unit(1)]))), 1)
+
+
+class SitesTest(Base):
+    def farm_in_town(self):
+        return {'verb': 'build', 'type': 'Farm', 'city': 'Washington'}
+
+    def test_two_builds_in_a_city_get_their_own_tiles(self):
+        self.ask.spots = [(20, 20), (24, 20), (28, 20)]
+        a, b = self.add(self.farm_in_town(), self.farm_in_town())
+        units = [unit(i) for i in (1, 2, 3, 4)]
+        sends = self.start(view(units=units))
+        self.assertEqual([(s.want.args['x'], s.want.args['y']) for s in sends], [(20, 20), (24, 20)])
+        c, = self.add(self.farm_in_town())          # and the ones under way are skipped on later ticks
+        sends = self.tick(view(t=1, units=units + [unit(5)]))
+        self.assertEqual((sends[0].want.args['x'], sends[0].want.args['y']), (28, 20))
+
+    def test_one_building_finishes_one_build(self):
+        entry = {'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20}
+        a, b = self.add(dict(entry, ids=[1]), dict(entry, ids=[2]))
+        units = [unit(1, idle=False), unit(2, idle=False)]
+        self.start(view(units=units))
+        farm = [house(2001, 'Farm', 20, 20)]
+        self.tick(view(t=1, units=units, buildings=farm))
+        self.tick(view(t=2, units=units, buildings=farm))
+        self.assertEqual((a.state, b.state), ('done', 'under way'))
+
+    def test_a_rules_build_tile_is_skipped(self):
+        def fn(v, ask, settings, memo):
+            spot = ask.site('Farm', 0)
+            args = {'verb': 'build', 'type': 'Farm', 'x': spot[0], 'y': spot[1], 'ids': [settings['id']]}
+            return Said(wants=[Want(args, {}, 'farm')])
+
+        self.ask.spots = [(20 + 4 * i, 20) for i in range(6)]
+        self.book = plan.Book({'one': fn, 'two': fn})
+        self.book.change(rules=[{'rule': 'one', 'id': 8}, {'rule': 'two', 'id': 9}])
+        tiles = lambda sends: [s.want.args['x'] for s in sends]            # noqa: E731
+        self.assertEqual(tiles(self.tick(view(units=[unit(8), unit(9)]))), [20, 24])
+        self.add(dict(self.farm_in_town(), ids=[1]))
+        self.assertEqual(tiles(self.tick(view(t=1, units=[unit(1), unit(8), unit(9)])))[0], 28)
+
+
+class InFlightTest(Base):
+    def test_direct_order_between_send_and_reply(self):
+        a, b = self.add(move([1, 2]), move([3, 4]))
+        v = view(units=[unit(i) for i in (1, 2, 3, 4)])
+        sends = self.tick(v)
+        self.book.direct([1, 2, 3], 0.0)
+        for s in sends:
+            self.book.answered(s, ok(s.want.args['ids']), v)
+        self.assertEqual((a.state, a.why), ('failed', 'replaced by a direct order'))
+        self.assertEqual(b.state, 'under way')
+        self.book.change(drop=[2], undo=True)
+        self.assertEqual(self.tick(v)[0].want.args, {'verb': 'halt', 'ids': [4]})
+
+    def test_drop_with_undo_while_on_its_way(self):
+        o, = self.add(move([1]))
+        v = view(units=[unit(1)])
+        send, = self.tick(v)
+        self.book.change(drop=[1], undo=True)
+        self.assertEqual(self.tick(v), [])
+        self.book.answered(send, ok([1]), v)
+        self.assertEqual(o.state, 'dropped')
+        self.assertEqual([(s.undo, s.want.args) for s in self.tick(v)], [(True, {'verb': 'halt', 'ids': [1]})])
+
+    def test_stale_refusal_does_not_expire_a_sendable_order(self):
+        o, = self.add({'verb': 'train', 'ids': [2001], 'type': 'Citizen'})
+        v = lambda t, food: view(t=t, treasury={'food': food}, buildings=[house(2001)])          # noqa: E731
+        send, = self.tick(v(0, 100))
+        self.book.answered(send, refused('package_full'), v(0, 100))
+        self.assertEqual(self.tick(v(1, 0)), [])
+        self.assertEqual([s.owner for s in self.tick(v(121, 100))], [1])
+        self.assertEqual(o.state, 'waiting')
+
+
+class NumbersTest(Base):
+    def test_bad_numbers_are_refused_by_line(self):
+        train = {'verb': 'train', 'ids': [2001], 'type': 'Citizen'}
+        bad = [dict(train, count='many'), dict(train, count=0), move([1], x='left'), move([1], y=[2]),
+               {'verb': 'unqueue', 'ids': [2001], 'slot': 'last'}, {'verb': 'rotate', 'ids': [1], 'angle': 'n'},
+               move([1], within='soon'), move([1], after='first'), dict(train, count=True)]
+        lines = self.book.change(orders=[move([1])] + bad + [dict(train, count='3', after='1')])
+        self.assertEqual(len(lines), len(bad))
+        self.assertIn('count', lines[0])
+        self.assertEqual([o.args.get('count') for o in self.book.orders], [None, 3])
+        self.assertEqual(self.book.orders[1].after, 1)
+
+
+class TypeTest(Base):
+    def test_types_are_compared_by_index(self):
+        self.ask.types = {'citizens': 5, 'farm': 7, 'thermo': 600}
+        a, b, c = self.add({'verb': 'train', 'ids': [2001], 'type': 'citizens'},
+                           {'verb': 'build', 'type': 'farm', 'x': 20, 'y': 20, 'ids': [1]},
+                           {'verb': 'research', 'ids': [2002], 'type': 'thermo'})
+        here = [house(2001), house(2002, 'Library')]
+        self.start(view(units=[unit(1)], buildings=here))
+        farm = dict(house(2003, 'Farm (Food)', 20, 20), type_index=7)
+        self.tick(view(t=1, units=[unit(1)], buildings=here + [farm], events=[
+            event('trained', 5, type=5, name='Citizen', b=2001),
+            event('tech', type=600, name='Thermodynamics (Science 1, Written Word)', b=1)]))
+        self.assertEqual([o.state for o in (a, b, c)], ['done'] * 3)
+
+    def test_queue_refusals_match_by_index(self):
+        self.ask.types = {'citizens': 5}
+        self.ask.queue = {2001: [{'name': 'Citizen', 'type': 5, 'ok': False, 'why': orderwords.WHY['full']}]}
+        o, = self.add({'verb': 'train', 'ids': [2001], 'type': 'citizens'})
+        self.assertEqual(self.tick(view(buildings=[house(2001)])), [])
+        self.assertEqual(o.why, orderwords.WHY['full'])
+
+
+class ManyBuildingsTest(Base):
+    """The game queues `count` in every building named."""
+
+    def setUp(self):
+        super().setUp()
+        self.o, = self.add({'verb': 'train', 'ids': [2001, 2002], 'type': 'Citizen', 'count': 2})
+
+    def town(self, queued=0, t=0.0, food=500, events=()):
+        return view(t=t, treasury={'food': food}, events=events,
+                    buildings=[house(2001, queued=queued), house(2002, queued=queued)])
+
+    def out(self, b):
+        return event('trained', 5, name='Citizen', b=b)
+
+    def test_cost_is_for_every_building(self):
+        self.assertEqual(self.tick(self.town(food=150)), [])
+        self.assertEqual(self.o.why, 'short 10 food')
+
+    def test_done_when_every_building_has_trained_its_count(self):
+        self.start(self.town())
+        self.tick(self.town(2, 1, events=[self.out(2001), self.out(2001), self.out(2002)]))
+        self.assertEqual(self.o.state, 'under way')
+        self.tick(self.town(1, 2, events=[self.out(2002)]))
+        self.assertEqual(self.o.state, 'done')
+
+    def test_undo_takes_back_what_each_building_still_has(self):
+        self.start(self.town())
+        self.tick(self.town(2, 1, events=[self.out(2001)]))
+        self.book.change(drop=[1], undo=True)
+        sends = self.tick(self.town(2, 2))
+        self.assertEqual([(s.want.args['ids'], s.want.args['slot']) for s in sends],
+                         [([2001], 1), ([2002], 1), ([2002], 0)])
 
 
 class TroubleTest(Base):

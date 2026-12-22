@@ -2,6 +2,8 @@
 
 Part of the plan book (plan.py).
 """
+import math
+
 from ordertables import VERBS_ALL
 from orderwords import QUEUE_WHY, REFUSED, WHY
 
@@ -23,6 +25,7 @@ ORDER_KEYS = {'verb', 'ids', 'x', 'y', 'target', 'type', 'count', 'stance', 'slo
               'off', 'city', 'angle', 'name'}
 ARMY_KEYS = {'army', 'order', 'x', 'y', 'ids', 'type', 'idle'}
 ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
+_NUMBERS = (('count', True, 1), ('x', True, None), ('y', True, None), ('slot', True, 0), ('angle', False, None))
 
 
 def classify(error):
@@ -61,6 +64,19 @@ def describe(args):
     return '%s to %s' % (verb, tile) if args.get('x') is not None else verb
 
 
+def _number(value, whole=True):
+    """value as an int (whole) or a float, numeric text included; None when it is not one."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not whole:
+        return number if math.isfinite(number) else None
+    return int(number) if number.is_integer() else None
+
+
 def read_entry(entry):
     """(args, after, within, '') of one order entry, or (None, None, None, why it is refused)."""
     bad = lambda why: (None, None, None, why)          # noqa: E731
@@ -77,6 +93,18 @@ def read_entry(entry):
         return bad('unknown %s %r' % ('army order' if army else 'verb', verb))
     if army and (args.get('x') is None or args.get('y') is None):
         return bad('an army order needs x and y')
-    if not isinstance(within, (int, float)) or within <= 0:
+    for key, whole, least in _NUMBERS:
+        if args.get(key) is None:
+            continue
+        args[key] = _number(args[key], whole)
+        if args[key] is None or (least is not None and args[key] < least):
+            return bad('%s is a %snumber%s, not %r' % (key, 'whole ' if whole else '',
+                                                       '' if least is None else ' from %d' % least, entry[key]))
+    within = _number(within, False)
+    if within is None or within <= 0:
         return bad('within is a number of game seconds above 0')
-    return args, after, float(within), ''
+    if after not in (None, 'last'):
+        after = _number(after)
+        if after is None:
+            return bad('after is an order number or "last", not %r' % entry['after'])
+    return args, after, within, ''
