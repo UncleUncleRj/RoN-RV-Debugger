@@ -153,6 +153,8 @@ Commands are in CLI form (`order attack --ids 31 --target 2:15`, `key . --shift`
 - ! `army attack-to` straight at the enemy: each unit runs at its own speed, horsemen arrived alone and died, then the foot; lost War Party at 11/25 -> `army move` to a rally tile short of them, wait until `units` shows one group, then `attack-to` the soldiers (Barbarian ...) before the Citizens
 - find the enemy without looking -> `units --enemies` (tiles; it also shows unseen units: say so)
 - any window (menu, pop-up, Battle Objectives, end of battle) -> `modal`, then `modal --press TEXT`; never look for buttons
+- a window that just opened slides in, its click points move for a moment -> `modal` again before a mouse click (`modal --press` needs no point)
+- save window: a Save ends a match the program started -> only when the person asks for a save; then pass `save: true`
 - battle over -> end window: `modal --press QUIT_CTW` (Continue to Strategic Map); then the news pop-up: `modal --press ok`
 - resigned or lost and no window, "Game Over. Press F10 for menu." -> `key f10`, then `modal --press QUIT_CTW`
 - first CtW move (round 2, Atlantic Seaboard): army piece (1020,470) -> arrows to Ohio Valley (795,456) and a southern territory; Ohio Valley = War Party; enemy ~75 tiles away from our corner start, rally at (128,128) takes ~900 frames

@@ -140,6 +140,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - an attack can end in a deal: half the payer's tribute buys a 3-turn truce; your own cities in battle use the Tough building table
 - first CtW move (round 2, Atlantic Seaboard): army piece (1020,470) -> arrows to Ohio Valley (795,456) (a War Party) and a southern territory
 - any window (menu, pop-up, Battle Objectives, end of battle) -> `modal`, then `modal --press TEXT`; never look for buttons
+- a window that just opened slides in, its click points move for a moment -> `modal` again before a mouse click (`modal --press` needs no point)
+- save window: a Save ends a match the program started -> only when the person asks for a save; then pass `save: true`
 - battle starts PAUSED behind Battle Objectives -> Begin (959,723), then `resume`
 - battle map: we start in a corner (minimap: camera box at its edge) -> the enemy is toward the centre; Scout on auto-explore first
 - War Party battle: no city, ~13 units (slingers, horse archers, light horse, Scout); kill 25 enemy units in 15:00. Its enemy sits ~75 tiles from our corner
