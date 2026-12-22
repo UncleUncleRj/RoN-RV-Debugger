@@ -284,7 +284,7 @@ Citizens 18: 15 gathering, 2 building, 1 idle
 Washington: Farms 6 of 10 (#14 15 16 20 21 22) | Wood 4 of 5 (#23 24 25 26) | building Temple #2040 (#30 31)
 Boston: Mine 5 of 5 (#33 34 35 36 37)
 idle: #12 at (24, 58), nearest free work: Farm #2011 in Washington
-army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 ...) | 4 Bowmen inside Fort #2050
+army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 ...) | 4 Bowmen inside Fort #2050 (#60 61 62 63)
 ```
 
 The report has the same without the ids of those at work, only the counts; idle ones keep theirs *(my call)*. The full
