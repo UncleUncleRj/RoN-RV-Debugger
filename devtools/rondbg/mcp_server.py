@@ -13,9 +13,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
+import codedeps  # noqa: E402
 import mcp_tools  # noqa: E402
 import rondbg  # noqa: E402
 from common import VERSION  # noqa: E402  app mode
+from toolargs import check_args, clean as _clean  # noqa: E402,F401  _clean: the name the tests use
 
 DEFAULT_PROTOCOL = '2025-06-18'
 SERVER_INFO = {'name': 'rvdbg', 'version': VERSION}     # app mode
@@ -26,6 +28,14 @@ INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and 
                 'set and call need allow_write=true. stop ends the game. Lines starting "MESSAGE FROM THE USER" '
                 '(or "THE USER ENDED/RESTARTED") are what the user did in the RoN-RV-Debugger window: act on '
                 'them, answer with reply.')
+CODE_INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '
+                     'headless: its own window is hidden, so you see it only through look, while the user watches '
+                     'it in the RoN-RV-Debugger window. Five tools: api_reference, run_code, look, reply, status. '
+                     'Read api_reference first: it lists the functions a TypeScript program sent with run_code '
+                     'calls (start the game with game.start, play with order.*, read with units.*). Coordinates are '
+                     'the game\'s client pixels as in the picture. Input is refused in multiplayer. Lines starting '
+                     '"MESSAGE FROM THE USER" (or "THE USER ENDED/RESTARTED") are what the user did in the '
+                     'RoN-RV-Debugger window: act on them, answer with reply.')
 FRAME_WIDTH = 1280
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
@@ -33,9 +43,26 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
 _daemon_checked = False
 
 
+def _toolset():
+    """'classic' (every tool) when RVDBG_TOOLS=classic or Code Mode's dependencies are missing, else 'code'."""
+    if os.environ.get('RVDBG_TOOLS') == 'classic':
+        return 'classic'
+    try:
+        ok, why = codedeps.status()
+    except Exception as e:          # a broken V8 library raises more than ImportError
+        ok, why = False, '%s: %s' % (type(e).__name__, e)
+    if not ok:
+        log('Code Mode is off, the classic tools are listed: ' + why)
+        return 'classic'
+    return 'code'
+
+
 def log(*a):
     """One line to stderr (stdout carries only JSON-RPC)."""
     print('rvdbg-mcp:', *a, file=sys.stderr, flush=True)    # app mode
+
+
+TOOLSET = _toolset()
 
 
 # -- daemon calls ----------------------------------------------------------------------------------
@@ -98,61 +125,17 @@ def _caption(rep):
     return '\n'.join([text] + list(rep.get('messages') or []))
 
 
-# -- argument checks -------------------------------------------------------------------------------
-_TYPES = {
-    'string': lambda v: isinstance(v, str),
-    'integer': lambda v: isinstance(v, int) and not isinstance(v, bool)
-    or isinstance(v, float) and v.is_integer(),
-    'number': lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    'boolean': lambda v: isinstance(v, bool),
-    'array': lambda v: isinstance(v, list),
-    'object': lambda v: isinstance(v, dict),
-}
+def _listed_names(toolset):
+    """The names tools/list shows for a toolset."""
+    return {t['name'] for t in mcp_tools.listing(toolset)}
 
 
-def _check_value(name, v, spec):
-    """None, or why v does not fit its property's schema (type, enum, array items)."""
-    t = spec.get('type')
-    if t and not _TYPES[t](v):
-        return '%s must be %s %s' % (name, 'an' if t[0] in 'aeiou' else 'a', t)
-    if 'enum' in spec and v not in spec['enum']:
-        return '%s must be one of %s' % (name, ', '.join(json.dumps(x) for x in spec['enum']))
-    if t == 'array' and 'items' in spec:
-        for i, x in enumerate(v):
-            err = _check_value('%s[%d]' % (name, i), x, spec['items'])
-            if err:
-                return err
-    return None
-
-
-def check_args(tool, args):
-    """None, or the reason the arguments do not fit the tool's schema (returned to the agent as isError)."""
-    schema = tool['inputSchema']
-    props = schema.get('properties', {})
-    for k in schema.get('required', []):
-        if k not in args:
-            return 'missing required argument: ' + k
-    for k, v in args.items():
-        if k not in props:
-            return 'unknown argument: %s (allowed: %s)' % (k, ', '.join(props) or 'none')
-        err = _check_value(k, v, props[k])
-        if err:
-            return err
-    one_of = tool.get('one_of')
-    if one_of and not any(args.get(k) not in (None, '') for k in one_of):
-        return 'give one of: ' + ', '.join(one_of)
-    return None
-
-
-def _clean(tool, args):
-    """Integer-valued floats (1.0) to ints for integer properties."""
-    props = tool['inputSchema'].get('properties', {})
-    out = {}
-    for k, v in args.items():
-        if props.get(k, {}).get('type') == 'integer' and isinstance(v, float):
-            v = int(v)
-        out[k] = v
-    return out
+def _tool(name):
+    """The tool of this name in the toolset the server lists, or None."""
+    tool = mcp_tools.BY_NAME.get(name)
+    if tool is None or name not in _listed_names(TOOLSET):
+        return None
+    return tool
 
 
 # -- tools/call ------------------------------------------------------------------------------------
@@ -160,7 +143,7 @@ def call_tool(name, args):
     """One tools/call -> its result: content items and isError. screenshot adds the frame as a picture; look
     with a zoom, width or quality sends the picture file the daemon's look op wrote; the other tools on the frame
     op (look, frame) send the frame with a caption."""
-    tool = mcp_tools.BY_NAME.get(name)
+    tool = _tool(name)
     if tool is None:
         raise KeyError(name)
     err = check_args(tool, args)
@@ -237,11 +220,11 @@ def handle(msg):
         ver = params.get('protocolVersion')
         return _result(rid, {'protocolVersion': ver if isinstance(ver, str) else DEFAULT_PROTOCOL,
                              'capabilities': {'tools': {}}, 'serverInfo': dict(SERVER_INFO),
-                             'instructions': INSTRUCTIONS})
+                             'instructions': CODE_INSTRUCTIONS if TOOLSET == 'code' else INSTRUCTIONS})
     if method == 'ping':
         return _result(rid, {})
     if method == 'tools/list':
-        return _result(rid, {'tools': mcp_tools.listing()})
+        return _result(rid, {'tools': mcp_tools.listing(TOOLSET)})
     if method == 'tools/call':
         name = params.get('name')
         args = params.get('arguments')
@@ -249,7 +232,7 @@ def handle(msg):
             args = {}
         if not isinstance(name, str) or not isinstance(args, dict):
             return _error(rid, INVALID_PARAMS, 'tools/call needs a name and an arguments object')
-        if name not in mcp_tools.BY_NAME:
+        if _tool(name) is None:
             return _error(rid, INVALID_PARAMS, 'unknown tool: ' + name)
         try:
             return _result(rid, call_tool(name, args))

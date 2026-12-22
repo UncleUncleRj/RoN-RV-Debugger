@@ -140,7 +140,11 @@ _ROWS = (
                     # chat: Wire/Hybrid the command, LMH the keys (op_chat); group: names for your own ids
                     'chat', 'notices', 'group',
                     'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
-                    'debug_status')),                 # the window's debug status (no game call)
+                    'debug_status',                   # the window's debug status (no game call)
+                    # Code Mode: each API call a program makes is checked on its own (codeops.py)
+                    'run_code', 'api_reference',
+                    # seed sweeps: a start, its reads and its cancel (sweepops.py)
+                    'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel')),
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
@@ -279,7 +283,11 @@ YOU_ALLOWED = frozenset((
     'atlas', 'sym', 'members', 'find_class', 'info',
     # the session
     # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
-    'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status'))
+    'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status',
+    # Code Mode: a program's API calls meet this gate one by one (codeops.py)
+    'run_code', 'api_reference',
+    # a seed sweep's reads (its start is refused: it starts battles)
+    'sweep_status', 'sweep_result'))
 
 
 def you_refusal(op, args=None):

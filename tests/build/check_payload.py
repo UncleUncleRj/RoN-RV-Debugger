@@ -5,7 +5,8 @@
 Defaults: build\\payload and build\\payload.zip under the repository. It checks:
 - the layout: the files the exe's runtime needs are there, and engine\\tests, __pycache__ and *.pyc are not;
 - engine\\version.txt equals <Version> in the csproj;
-- every file of the repository's notices\\ is in the payload's notices\\;
+- every file of the repository's notices\\ is in the payload's notices\\, and so are the notices the build takes
+  from the packages it ships (BUILT_NOTICES);
 - the payload's own python.exe: it is Python PYTHON_VERSION, imports frida FRIDA_VERSION from Lib\\site-packages,
   and compiles every .py file of the engine (nothing is written: the sources are compiled in memory);
 - the zip holds exactly the folder's files, with the same bytes, and payload.build is the start of its SHA-256.
@@ -42,12 +43,17 @@ NEEDED = [
     'engine/game.py',
     'engine/hooks/state.js',
     'engine/capture/build/rondbg_cap.dll',
+    'engine/vendor/pdb_types.py',
+    'engine/vendor/typescript.js',
     'engine/version.txt',
     'ui/index.html',
     'ui/vendor/xterm/xterm.js',
     'agent/manifest.json',
     'agent/CLAUDE.md',
 ]
+
+# Notices the payload build copies from the packages that ship (tools/payload.py build), beside the repository's own notices folder.
+BUILT_NOTICES = ['frida-LICENSE.txt', 'mini-racer.txt', 'typescript.txt', 'typescript-ThirdPartyNoticeText.txt']
 
 # Run by the payload's own python.exe: prints the versions, then one line per engine file that does not compile.
 PROBE = r'''
@@ -105,9 +111,9 @@ def check_layout(payload, version, problems):
     pth = payload / 'python' / 'python314._pth'
     if pth.exists() and 'Lib\\site-packages' not in pth.read_text(encoding='utf-8').splitlines():
         problems.append('python314._pth does not list Lib\\site-packages')
-    for notice in sorted((REPO / 'notices').iterdir()):
-        if not (payload / 'notices' / notice.name).is_file():
-            problems.append('missing notice: notices\\%s' % notice.name)
+    for name in sorted({n.name for n in (REPO / 'notices').iterdir()} | set(BUILT_NOTICES)):
+        if not (payload / 'notices' / name).is_file():
+            problems.append('missing notice: notices\\%s' % name)
     print('layout: %d files, %.1f MB' % (len(files), sum(p.stat().st_size for p in files.values()) / 1e6))
     return files
 

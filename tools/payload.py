@@ -1,20 +1,21 @@
 r"""Assemble the payload that RoN-RV-Debugger.exe carries and unpacks at its first start.
 
     python -P -E tools/payload.py [--root DIR] [--out DIR] [--zip FILE] [--cache DIR] [--version V]
-                                  [--python-zip FILE] [--frida-wheel FILE] [--no-verify]
+                                  [--python-zip FILE] [--frida-wheel FILE]
+                                  [--mini-racer-wheel FILE] [--typescript-tgz FILE] [--no-verify]
 
 <out> (emptied first) gets:
-  python\    Python's Windows embeddable package, with frida in Lib\site-packages
+  python\    Python's Windows embeddable package, with frida and mini-racer in Lib\site-packages
   engine\    the engine, from devtools\rondbg (rondbg), without tests\, viewer\, dist\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
-             plus version.txt
+             plus version.txt and vendor\typescript.js (the TypeScript compiler)
   ui\        the window's page
   agent\     the workspace template, dot-folders included
-  notices\   the third-party licence texts; frida's comes from the wheel that ships
+  notices\   the third-party licence texts; those of frida, mini-racer and TypeScript come from the files that ship
 --zip also writes a deterministic zip of <out> and, beside it, <zip stem>.build: the first 12 hex
 characters of the zip's SHA-256, which is the build id.
 
-The embeddable zip comes from python.org and the frida wheel through pip; both are pinned by SHA-256 and
-kept in --cache. Standard library only. Exit 0 with one summary line, or 1 with one error: line.
+The embeddable zip comes from python.org, the frida and mini-racer wheels through pip and the TypeScript
+package from the npm registry; all are pinned by SHA-256 and kept in --cache. Standard library only. Exit 0 with one summary line, or 1 with one error: line.
 """
 import argparse
 import hashlib
@@ -23,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -42,6 +44,21 @@ PYTHON_ZIP_SHA256 = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f
 FRIDA_VERSION = '17.27.4'
 FRIDA_WHEEL = 'frida-%s-cp37-abi3-win_amd64.whl' % FRIDA_VERSION
 FRIDA_WHEEL_SHA256 = '9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69'
+
+# mini-racer's wheel for 64-bit Windows (V8 for Python; one wheel for every Python 3). The SHA-256 is the
+# value PyPI publishes for this file. Its module is py_mini_racer.
+MINI_RACER_VERSION = '0.14.1'
+MINI_RACER_WHEEL = 'mini_racer-%s-py3-none-win_amd64.whl' % MINI_RACER_VERSION
+MINI_RACER_WHEEL_SHA256 = '4abd58c62c9955988dbc0cbf5a798914334fe570d2b192f8890bec20135ab6d1'
+
+# The TypeScript compiler as the npm registry serves it; the engine runs package/lib/typescript.js in V8.
+# The SHA-256 is that of the registry's tarball.
+TYPESCRIPT_VERSION = '5.9.3'
+TYPESCRIPT_TGZ = 'typescript-%s.tgz' % TYPESCRIPT_VERSION
+TYPESCRIPT_TGZ_URL = 'https://registry.npmjs.org/typescript/-/' + TYPESCRIPT_TGZ
+TYPESCRIPT_TGZ_SHA256 = '10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3'
+TYPESCRIPT_FILES = {'package/lib/typescript.js': 'typescript.js', 'package/LICENSE.txt': 'LICENSE.txt',
+                    'package/ThirdPartyNoticeText.txt': 'ThirdPartyNoticeText.txt'}
 
 CSPROJ = Path('src') / 'RoNRVDebugger' / 'RoNRVDebugger.csproj'
 ENGINE_SOURCE = Path('devtools') / 'rondbg'     # the engine is rondbg; in the payload its folder is engine\
@@ -134,27 +151,49 @@ def download_python(folder):
     return part, PYTHON_URL
 
 
-def download_frida(folder):
+def download_wheel(folder, name, project, version):
+    """pip download of one pinned win_amd64 wheel into folder; returns (the .part file, where it came from)."""
     pip_dir = Path(tempfile.mkdtemp(prefix='pip-', dir=folder))
     try:
-        log('downloading %s with pip' % FRIDA_WHEEL)
-        p = subprocess.run([sys.executable, '-P', '-E', '-m', 'pip', 'download', 'frida==' + FRIDA_VERSION,
+        log('downloading %s with pip' % name)
+        p = subprocess.run([sys.executable, '-P', '-E', '-m', 'pip', 'download', '%s==%s' % (project, version),
                             '--only-binary=:all:', '--platform', 'win_amd64',
                             '--python-version', '.'.join(PYTHON_VERSION.split('.')[:2]), '--no-deps',
                             '--disable-pip-version-check', '-d', str(pip_dir)],
                            capture_output=True, text=True, errors='replace')
         if p.returncode != 0:
             last = (p.stderr.strip() or p.stdout.strip() or 'no output').splitlines()[-1]
-            raise PayloadError('pip download frida==%s failed (exit %d): %s' % (FRIDA_VERSION, p.returncode, last))
-        got = pip_dir / FRIDA_WHEEL
+            raise PayloadError('pip download %s==%s failed (exit %d): %s' % (project, version, p.returncode, last))
+        got = pip_dir / name
         if not got.is_file():
             raise PayloadError('pip download gave %s, not %s'
-                               % (', '.join(sorted(f.name for f in pip_dir.iterdir())) or 'nothing', FRIDA_WHEEL))
-        part = folder / (FRIDA_WHEEL + '.part')
+                               % (', '.join(sorted(f.name for f in pip_dir.iterdir())) or 'nothing', name))
+        part = folder / (name + '.part')
         got.replace(part)
-        return part, FRIDA_WHEEL + ' from PyPI'
+        return part, name + ' from PyPI'
     finally:
         shutil.rmtree(pip_dir, ignore_errors=True)
+
+
+def download_frida(folder):
+    return download_wheel(folder, FRIDA_WHEEL, 'frida', FRIDA_VERSION)
+
+
+def download_mini_racer(folder):
+    return download_wheel(folder, MINI_RACER_WHEEL, 'mini-racer', MINI_RACER_VERSION)
+
+
+def download_typescript(folder):
+    part = folder / (TYPESCRIPT_TGZ + '.part')
+    log('downloading %s' % TYPESCRIPT_TGZ_URL)
+    request = urllib.request.Request(TYPESCRIPT_TGZ_URL, headers={'User-Agent': USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as r, open(part, 'wb') as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise PayloadError('download of %s failed: %s' % (TYPESCRIPT_TGZ_URL, e))
+    return part, TYPESCRIPT_TGZ_URL
 
 
 def get_input(given, cached, expected, verify, download):
@@ -193,22 +232,47 @@ def add_site_packages(python):
     pths[0].write_bytes(('\r\n'.join(lines) + '\r\n').encode('utf-8'))
 
 
-def install_wheel(wheel, site):
-    """Extract the wheel's modules into site; return its licence text, or None. *.dist-info is not installed."""
+def install_wheel(wheel, site, package='frida'):
+    """Extract the wheel's modules into site; return its licence text, or None. *.dist-info is not installed.
+
+    A wheel with Root-Is-Purelib false keeps its modules under <name>.data\\purelib\\; they land in site too.
+    """
     licences = []
     with zipfile.ZipFile(wheel) as z:
         for info in z.infolist():
             if info.is_dir():
                 continue
-            if info.filename.split('/', 1)[0].endswith('.dist-info'):
+            top, _, rest = info.filename.partition('/')
+            if top.endswith('.dist-info'):
                 base = info.filename.rsplit('/', 1)[-1].upper()
                 if '/licenses/' in info.filename or base.startswith(('LICENSE', 'LICENCE', 'COPYING')):
                     licences.append((info.filename, z.read(info)))
                 continue
-            z.extract(info, site)
-    if not (site / 'frida' / '__init__.py').is_file():
-        raise PayloadError('%s holds no frida package' % wheel)
+            if top.endswith('.data'):
+                kind, _, rest = rest.partition('/')
+                if kind not in ('purelib', 'platlib'):
+                    continue
+            else:
+                rest = info.filename
+            target = (site / rest).resolve()
+            if not target.is_relative_to(site.resolve()):
+                raise PayloadError('%s holds an unsafe path: %s' % (wheel, info.filename))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(z.read(info))
+    if not (site / package / '__init__.py').is_file():
+        raise PayloadError('%s holds no %s package' % (wheel, package))
     return b'\n\n'.join(text for _, text in sorted(licences)) or None
+
+
+def extract_typescript(tgz, folder):
+    """Extract the compiler, its licence and its third-party notices from the npm tarball into folder, under the
+    names in TYPESCRIPT_FILES."""
+    with tarfile.open(tgz) as t:
+        for member, name in TYPESCRIPT_FILES.items():
+            f = t.extractfile(member)
+            if f is None:
+                raise PayloadError('%s holds no %s' % (tgz, member))
+            (folder / name).write_bytes(f.read())
 
 
 def skip_caches(folder, names):
@@ -216,12 +280,14 @@ def skip_caches(folder, names):
 
 
 def engine_filter(engine):
-    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL."""
+    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL, and from vendor\\ only pdb_types.py (app mode's rise.pdb reader) and typescript.js (the payload's own site-packages holds mini-racer)."""
     def ignore(folder, names):
         skip = skip_caches(folder, names)
         rel = Path(folder).relative_to(engine).parts
         if rel == ():
             skip |= {'tests', 'viewer', 'dist'} & set(names)
+        elif rel == ('vendor',):
+            skip |= set(names) - {'pdb_types.py', 'typescript.js'}
         elif rel == ('capture',):
             skip |= set(names) - {'build'}
         elif rel == ('capture', 'build'):
@@ -230,7 +296,7 @@ def engine_filter(engine):
     return ignore
 
 
-def build(root, out, python_zip, wheel, version):
+def build(root, out, python_zip, wheel, mini_racer, typescript, version):
     empty(out)
     python = out / 'python'
     with zipfile.ZipFile(python_zip) as z:
@@ -239,12 +305,23 @@ def build(root, out, python_zip, wheel, version):
     site = python / SITE_PACKAGES
     site.mkdir(parents=True, exist_ok=True)
     licence = install_wheel(wheel, site)
+    mini_racer_licence = install_wheel(mini_racer, site, 'py_mini_racer')
     shutil.copytree(root / ENGINE_SOURCE, out / 'engine', ignore=engine_filter(root / ENGINE_SOURCE))
     (out / 'engine' / 'version.txt').write_bytes(version.encode('ascii'))
     for name in ('ui', 'agent', 'notices'):
         shutil.copytree(root / name, out / name, ignore=skip_caches)
     if licence:
         (out / 'notices' / 'frida-LICENSE.txt').write_bytes(licence)
+    if mini_racer_licence:
+        (out / 'notices' / 'mini-racer.txt').write_bytes(mini_racer_licence)
+    with tempfile.TemporaryDirectory(prefix='typescript-') as unpacked:
+        extract_typescript(typescript, Path(unpacked))
+        vendor = out / 'engine' / 'vendor'
+        vendor.mkdir(exist_ok=True)
+        shutil.copyfile(Path(unpacked) / 'typescript.js', vendor / 'typescript.js')
+        shutil.copyfile(Path(unpacked) / 'LICENSE.txt', out / 'notices' / 'typescript.txt')
+        shutil.copyfile(Path(unpacked) / 'ThirdPartyNoticeText.txt',
+                        out / 'notices' / 'typescript-ThirdPartyNoticeText.txt')
 
 
 def write_zip(out, zip_path):
@@ -280,6 +357,8 @@ def main(argv=None):
     ap.add_argument('--version', help='the version for engine\\version.txt (default: <Version> in the csproj)')
     ap.add_argument('--python-zip', help='this embeddable zip instead of the download')
     ap.add_argument('--frida-wheel', help='this frida wheel instead of the download')
+    ap.add_argument('--mini-racer-wheel', help='this mini-racer wheel instead of the download')
+    ap.add_argument('--typescript-tgz', help='this TypeScript tarball instead of the download')
     ap.add_argument('--no-verify', action='store_true', help='skip the SHA-256 pins (tests only)')
     try:
         a = ap.parse_args(argv)
@@ -296,14 +375,18 @@ def main(argv=None):
             log('warning: --no-verify: the SHA-256 pins are not checked (for tests only)')
         python_zip = get_input(a.python_zip, cache / PYTHON_ZIP, PYTHON_ZIP_SHA256, verify, download_python)
         wheel = get_input(a.frida_wheel, cache / FRIDA_WHEEL, FRIDA_WHEEL_SHA256, verify, download_frida)
-        build(root, out, python_zip, wheel, version)
+        mini_racer = get_input(a.mini_racer_wheel, cache / MINI_RACER_WHEEL, MINI_RACER_WHEEL_SHA256, verify,
+                               download_mini_racer)
+        typescript = get_input(a.typescript_tgz, cache / TYPESCRIPT_TGZ, TYPESCRIPT_TGZ_SHA256, verify,
+                               download_typescript)
+        build(root, out, python_zip, wheel, mini_racer, typescript, version)
         files = [p for p in out.rglob('*') if p.is_file()]
         summary = 'payload %s: %d files, %.1f MB' % (out, len(files), sum(p.stat().st_size for p in files) / 1e6)
         if a.zip:
             zip_path = Path(os.path.abspath(a.zip))
             build_id = write_zip(out, zip_path)
             summary += '; zip %s: %.1f MB, build %s' % (zip_path, zip_path.stat().st_size / 1e6, build_id)
-    except (PayloadError, OSError, zipfile.BadZipFile) as e:
+    except (PayloadError, OSError, zipfile.BadZipFile, tarfile.TarError) as e:
         print('error: %s' % e, file=sys.stderr)
         return 1
     print(summary)

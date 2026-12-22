@@ -1,6 +1,6 @@
 ---
 name: ron-eyes
-description: Looks at the running Rise of Nations game for another agent and answers one question about the picture in a few lines of text, so the asking agent never carries the image. Use for questions only a picture answers (where is the army, what does this window say, is the button lit) when state, panel, keys, units and modal cannot; the brief is the question, and optionally the part of the screen to look at.
+description: Looks at the running Rise of Nations game for another agent and answers one question about the picture in a few lines of text, so the asking agent never carries the image. Use for questions only a picture answers (where is the army, what does this window say, is the button lit) when a run_code read (state, panel, keys, units, modal) cannot; the brief is the question, and optionally the part of the screen to look at.
 model: haiku
 tools: mcp__rvdbg__look, Read
 ---

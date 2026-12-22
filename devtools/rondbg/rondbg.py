@@ -433,6 +433,12 @@ def build_parser():
     a.add_argument('--matches', type=int, default=3, help='how many matches to show (default 3)')
     a = sub.add_parser('atlas', help='search the Engine Atlas (page#section, evidence, text)')
     a.add_argument('query')
+    a = sub.add_parser('run', help='run a Code Mode program from a file: TypeScript, the body of an async function '
+                       'whose return value is the result (api-reference lists the functions)')
+    a.add_argument('file')
+    a.add_argument('--timeout', type=int, default=60000, metavar='MS',
+                   help="the program's time limit in milliseconds (default 60000)")
+    sub.add_parser('api-reference', help='the Code Mode API: TypeScript declarations, one function per tool')
     a = sub.add_parser('eval', help='one script expression, checked against the Atlas script-function table')
     a.add_argument('expr')
     a.add_argument('--allow-sim', action='store_true', help='allow functions that change the game')
@@ -705,6 +711,16 @@ def to_request(ns):
         return 'info', {'name': ' '.join(ns.name), 'max': min(ns.matches, 10)}, 60
     if c == 'atlas':
         return 'atlas', {'query': ns.query, 'max': min(ns.max, 10)}, 60
+    if c == 'run':
+        try:
+            with open(ns.file, encoding='utf-8-sig') as f:
+                code = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            raise SystemExit('error: cannot read %s: %s' % (ns.file, e))
+        ns.max = max(ns.max, 1000)         # lines printed: the result is capped by the engine (resultcap.py)
+        return 'run_code', {'code': code, 'timeout_ms': ns.timeout}, ns.timeout / 1000 + 30
+    if c == 'api-reference':
+        return 'api_reference', {}, 30
     if c == 'eval':
         return 'eval', {'expr': ns.expr, 'allow_sim': ns.allow_sim}, 60
     if c == 'state':

@@ -7,6 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
+import codedeps  # noqa: E402
 import mcp_server  # noqa: E402
 import mcp_tools  # noqa: E402
 
@@ -29,7 +30,7 @@ class FakeDaemon:
         return rep(args) if callable(rep) else rep
 
 
-class McpTest(unittest.TestCase):
+class DaemonCase(unittest.TestCase):
     def patched(self, replies):
         fake = FakeDaemon(replies)
         p1 = mock.patch.object(mcp_server.rondbg, 'request', fake)
@@ -39,6 +40,13 @@ class McpTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         return fake
+
+
+class McpTest(DaemonCase):
+    def setUp(self):
+        p = mock.patch.object(mcp_server, 'TOOLSET', 'classic')       # these tests drive the classic tools
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_initialize(self):
         rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
@@ -195,6 +203,86 @@ class McpTest(unittest.TestCase):
         with mock.patch.object(sys, 'stderr', io.StringIO()):
             mcp_server.main(io.StringIO('{not json\n'), out)
         self.assertEqual(json.loads(out.getvalue())['error']['code'], -32700)
+
+
+def list_names():
+    rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
+    return [t['name'] for t in rep['result']['tools']]
+
+
+class ToolsetTest(unittest.TestCase):
+    def toolset(self, env, deps_ok=True):
+        with mock.patch.dict(mcp_server.os.environ, env, clear=False), \
+                mock.patch.object(codedeps, 'status', return_value=(deps_ok, '' if deps_ok else 'missing')):
+            if 'RVDBG_TOOLS' not in env:
+                mcp_server.os.environ.pop('RVDBG_TOOLS', None)
+            return mcp_server._toolset()
+
+    def test_code_mode_lists_five(self):
+        self.assertEqual(self.toolset({}), 'code')
+        with mock.patch.object(mcp_server, 'TOOLSET', 'code'):
+            self.assertEqual(list_names(), list(mcp_tools.CODE_VISIBLE))
+
+    def test_classic_lists_all(self):
+        self.assertEqual(self.toolset({'RVDBG_TOOLS': 'classic'}), 'classic')
+        with mock.patch.object(mcp_server, 'TOOLSET', 'classic'):
+            names = list_names()
+        self.assertEqual(len(names), 66)
+        self.assertNotIn('run_code', names)
+        self.assertNotIn('api_reference', names)
+
+    def test_classic_when_deps_missing(self):
+        self.assertEqual(self.toolset({}, deps_ok=False), 'classic')
+
+    def test_classic_when_deps_probe_raises(self):
+        with mock.patch.dict(mcp_server.os.environ, {}, clear=False), \
+                mock.patch.object(codedeps, 'status', side_effect=OSError('bad dll')), \
+                mock.patch.object(mcp_server, 'log') as log:
+            mcp_server.os.environ.pop('RVDBG_TOOLS', None)
+            self.assertEqual(mcp_server._toolset(), 'classic')
+        self.assertIn('bad dll', log.call_args[0][0])
+
+    def test_listing_size(self):
+        self.assertLess(len(json.dumps(mcp_tools.listing('code'))), 5000)
+
+
+class CodeModeCallTest(DaemonCase):
+    def setUp(self):
+        p = mock.patch.object(mcp_server, 'TOOLSET', 'code')
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_run_code_forwards(self):
+        fake = self.patched({'run_code': {'ok': True, 'data': {'lines': ['42']}}})
+        rep = call('run_code', {'code': 'return 42', 'timeout_ms': 60000})['result']
+        self.assertFalse(rep['isError'])
+        op, args, timeout = fake.sent[0]
+        self.assertEqual((op, args['code'], args['timeout_ms'], timeout), ('run_code', 'return 42', 60000, 90))
+
+    def test_run_code_default_timeout(self):
+        fake = self.patched({'run_code': {'ok': True, 'data': {'lines': ['1']}}})
+        call('run_code', {'code': 'return 1'})
+        self.assertEqual(fake.sent[0][2], 90)
+
+    def test_api_reference_forwards(self):
+        fake = self.patched({'api_reference': {'ok': True, 'data': {'lines': ['declare namespace game {}']}}})
+        call('api_reference')
+        self.assertEqual(fake.sent[0][0], 'api_reference')
+
+    def test_code_mode_refuses_hidden_tool(self):
+        rep = call('click', {'x': 1, 'y': 2})
+        self.assertEqual(rep['error']['message'], 'unknown tool: click')
+
+    def test_visible_tools_still_callable(self):
+        self.patched({'status': {'ok': True, 'data': {'lines': ['daemon']}}})
+        self.assertFalse(call('status')['result']['isError'])
+
+    def test_instructions_name_five_tools(self):
+        rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
+        text = rep['result']['instructions']
+        for name in mcp_tools.CODE_VISIBLE:
+            self.assertIn(name, text)
+        self.assertIn('api_reference first', text)
 
 
 if __name__ == '__main__':

@@ -45,6 +45,22 @@ public class SessionFilesTests
         Assert.False(File.Exists(Path.Combine(claude, "kickstart.txt.tmp")));
     }
 
+    [Theory]
+    [InlineData("code")]
+    [InlineData("classic")]
+    public void Mcp_config_carries_the_toolset(string tools)
+    {
+        using var dir = new TempDir();
+        string templates = SessionTemplates.Make(dir.Folder("agent"));
+        string home = dir.PathOf("home");
+
+        SessionFiles.Render(templates, home, Values with { Tools = tools }, resume: false);
+
+        JsonElement mcp = TestJson.Parse(File.ReadAllText(Path.Combine(home, "claude", "mcp.json")));
+        JsonElement env = mcp.GetProperty("mcpServers").GetProperty("rvdbg").GetProperty("env");
+        Assert.Equal(tools, env.GetProperty("RVDBG_TOOLS").GetString());
+    }
+
     [Fact]
     public void Resume_writes_the_resume_prompt()
     {

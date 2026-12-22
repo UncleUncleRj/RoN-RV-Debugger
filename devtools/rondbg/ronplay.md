@@ -5,6 +5,7 @@ User msgs = orders/preferences, not corrections; `!` only when user says "wrong"
 Gameplay only (no engine internals). One line each; edit a line rather than add a twin.
 `(web)` = from strategy guides, unproven here: a match that confirms one drops its `?`; one that fails gets `!`.
 Every hotkey, by what must be selected: ronkeys.md (beside this file). Look a key up there, never guess.
+Commands are in CLI form (`order attack --ids 31 --target 2:15`, `key . --shift`): in a run_code program each is the API function of that name, the options as fields (`order.order({verb: "attack", ids: "31", target: "2:15"})`, `input.key({key: ".", shift: true})`, `input.modal({press: "ok"})`, `game.events({wait: 8})`; api_reference names each one's namespace); `look` and `reply` are tools.
 
 ## start
 - match frozen at 0:00 -> starts paused; `--unpause` or console `go`

@@ -17,7 +17,7 @@ from framebuf import AUDIO_STATES, AudioReader, FrameReader, audio_error_text, e
 from rules import HAND_OPS
 
 LOGGED = {'console', 'set', 'call', 'start', 'stop', 'attach', 'unpause', 'eval', 'watch', 'restart', 'pause',
-          'resume', 'step'}                                                                   # recorded by handle
+          'resume', 'step', 'run_code'}                                                       # recorded by handle
 SELF_LOGGED = {'move', 'click', 'drag', 'wheel', 'key', 'type', 'screenshot', 'order',
                'diplomacy', 'campaign'}                                                       # record their own
 

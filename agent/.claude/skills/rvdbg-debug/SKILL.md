@@ -1,9 +1,11 @@
 ---
 name: rvdbg-debug
-description: Use when something in Rise of Nations or RON Revived looks wrong and you need evidence - logs and the events tool, run folders, RON Revived and plugin loader files, reading game memory by rise.pdb names, tracing, counting or watching game functions and fields, the Engine Atlas, and reproducing a bug with restart.
+description: Use when something in Rise of Nations or RON Revived looks wrong and you need evidence - logs and events, run folders, RON Revived and plugin loader files, reading game memory by rise.pdb names, tracing, counting or watching game functions and fields, the Engine Atlas, and reproducing a bug with restart.
 ---
 
 # Debugging with rvdbg
+
+Calls below are API functions written as `name(argument=value)`: in a `run_code` program `trace(fn="X", n=20)` is `await debug.trace({fn: "X", n: 20})` (skill `rvdbg-play`, "Code Mode"); `look`, `reply` and `status` are tools. A probe is one program: set it up, let it run, `return` the numbers.
 
 The game's own behaviour outranks any note, source or guess. Name a root cause only when a run showed it; otherwise call it a hypothesis and add one focused probe. Never claim a runtime result from source or an old log. (rule from rondbg's developers)
 
@@ -29,9 +31,9 @@ Each start makes one: `<state>\runs\<run>`, where `<state>` is the `RVDBG_STATE`
 - `shots\` (kept screenshots), `original-*.ini` (the person's settings before the run), `game-logs\` (with `start(logs=true)`: the new `Logs\` files, `gamelog.txt` and `SyncLog *.txt`).
 The settings files RoN-RV-Debugger writes (`rise2.ini`, `autostart.ini`, `rise.ini`) are restored byte for byte after the game.
 
-## Engine tools
+## Engine functions
 They read the game by the names in the game's own symbol files (`sbl\rise.pdb`, `sbl\rise_z.map`).
-| Need | Tool |
+| Need | Function |
 |---|---|
 | How a subsystem works, addresses, fields | `atlas(query="...")` (the Engine Atlas) |
 | A script value, a function's signature checked | `eval(expr="population(1)")` |
@@ -43,6 +45,13 @@ They read the game by the names in the game's own symbol files (`sbl\rise.pdb`, 
 | Who writes (or reads) a field | `watch(path="game.frame", kind="write", seconds=3)` (a hardware watchpoint) |
 | A developer-console line | `console(line="...")` |
 | Change memory or call a game function (ask first) | `set(path=, value=, allow_write=true)`, `call(fn=, values=[...], allow_write=true)` |
+
+A count probe, one program:
+
+```ts
+const r = await debug.count({fns: ["Scene::render", "Game::do_frame"], seconds: 5});
+return {frames: r.frames, counts: r.counts};
+```
 
 Paths: `root ( .member | ->member | [index] )*`, where root is a data symbol from the map (`game`, `turn_control`, `MiscAccess::console_win`, `player_profile`), `va:0xE37EC0[:Type]` (an address in the stock exe, rebased on the running one) or `@0x12345678[:Type]` (a live address). A `.` through a pointer follows it. `members`, `find_class`, `sym` and `atlas` need no game.
 

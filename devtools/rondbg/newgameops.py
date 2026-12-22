@@ -1,7 +1,7 @@
 """The named starts: a Conquer the World campaign, a New Battle, a Random Quick Match, the Main Menu."""
 import time
 
-from daemonutil import _lifecycle, _log
+from daemonutil import _ends_sweep, _lifecycle, _log
 from startops import PLAYERS
 
 
@@ -16,6 +16,7 @@ class NewGameOps:
         return {'nations': ['Random'] + sorted(n for n in names if n), 'lines': ['Random, ' + ', '.join(
             sorted(n for n in names if n))]}
 
+    @_ends_sweep
     @_lifecycle
     def op_ctw(self, nation='Americans', timeout=60, player='agent', recording=True, steam=True):
         """A new Conquer the World campaign as `nation` for the agent (_ctw_agent), or, with player 'you', the game
@@ -153,6 +154,7 @@ class NewGameOps:
         return dict(cat, lines=['%d setup options, %d nations, %d players by default' % (
             len(cat['lists']), len(cat['nations']) - 1, len(cat['players']))])
 
+    @_ends_sweep
     @_lifecycle
     def op_battle(self, setup, player='agent', recording=True, steam=True):
         """Close any running game and start a new match with the setup from the viewer's New Battle window
@@ -193,6 +195,7 @@ class NewGameOps:
         out['battle'] = summary
         return out
 
+    @_ends_sweep
     @_lifecycle
     def op_quick_match(self, seed=None, player='agent', recording=True, steam=True):
         """Close any running game and start a Random Quick Match: 2 to 8 players on random nations, fixed teams,
@@ -210,6 +213,7 @@ class NewGameOps:
         return out
 
     # -- Start the Game (Main Menu) ------------------------------------------------------------------
+    @_ends_sweep
     @_lifecycle
     def op_menu(self, player='agent', recording=True, steam=True):
         """Close any running game and start the game at its main menu (steam: SteamAPI_Init runs). For the agent: headless,

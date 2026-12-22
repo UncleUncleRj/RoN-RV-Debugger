@@ -1,0 +1,113 @@
+"""CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
+API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch), so the You gate and
+the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
+the API's declarations. While a seed sweep runs, api_call holds every call but the reads, memory.* and sweep.*
+(sweepops.py)."""
+import codeapi
+import codedeps
+import mcp_tools
+import memoryapi
+import resultcap
+import sandbox
+import sweepapi
+import toon
+from toolargs import check_args, clean
+
+FRAMES_PER_S = 15       # the game's simulation frames per second of game time
+MAX_TIMEOUT_MS = 600000 # a program's longest limit, 10 minutes
+
+
+def _game_time_line(f0, f1):
+    """The game time a program took, from the frame counter before and after it."""
+    if f0 is None and f1 is None:
+        return 'game time: no game running'
+    if f0 is None:
+        return 'game time: the game started during the program (frame %d now)' % f1
+    if f1 is None:
+        return 'game time: the game stopped during the program'
+    n = f1 - f0
+    if n < 0:       # the frame counter starts again with each game
+        return 'game time: the game restarted during the program (frame %d now)' % f1
+    return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
+
+
+class CodeOps:
+    # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: (ops, args) -> the value the program gets
+    EXTRA_CALLS = {**memoryapi.CALLS, **sweepapi.CALLS}
+
+    def op_api_reference(self):
+        """The API as TypeScript declarations, grouped by namespace (codeapi.reference)."""
+        ok, why = codedeps.status()
+        if not ok:
+            raise RuntimeError(why)
+        return {'lines': [codeapi.reference()]}
+
+    def op_run_code(self, code, timeout_ms=60000, args=None):
+        """Run one program; one at a time, and not while a call of the last one still runs. -> lines (the value as
+        TOON or the error, the program's log, the game time it took, the limit when it stopped there), value and
+        error."""
+        ok, why = codedeps.status()
+        if not ok:
+            raise RuntimeError(why)
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError('run_code needs the program text (code)')
+        if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) or timeout_ms < 1:
+            raise ValueError('timeout_ms must be a whole number of milliseconds, at least 1')
+        if timeout_ms > MAX_TIMEOUT_MS:
+            raise ValueError('timeout_ms must be at most %d (10 minutes)' % MAX_TIMEOUT_MS)
+        if not self._code_lock.acquire(blocking=False):
+            raise RuntimeError('a program is still running (%s); wait for it' % (self._code_call or 'between calls'))
+        try:
+            left = sandbox.pending()
+            if left:
+                raise RuntimeError("the last program's %s is still finishing; try again in a moment" % left)
+            # the program's calls run on the sandbox's threads; this request's own state (source, mode, flags) is
+            # kept whatever they do, for run_code's own after_op
+            saved = dict(vars(self._tl))
+            f0 = self._frame_now()
+            try:
+                res = sandbox.run(code, self.api_call, timeout_ms=timeout_ms, args=args)
+            finally:
+                vars(self._tl).clear()
+                vars(self._tl).update(saved)
+            f1 = self._frame_now()
+        finally:
+            self._code_lock.release()
+        text = 'error: ' + res.error if res.error else toon.encode(res.value)
+        lines = resultcap.cap(text, res.logs).splitlines() + [_game_time_line(f0, f1)]
+        if res.timed_out:
+            lines.append('stopped at the %d ms limit' % timeout_ms)
+        return {'lines': lines, 'value': res.value, 'error': res.error}
+
+    def api_call(self, path, args, source='mcp'):
+        """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}. source:
+        who makes it, 'mcp' for the agent's programs, 'sweep' for a seed sweep's own collect program, which a
+        running sweep does not hold (SweepOps._sweep_holds)."""
+        if source != 'sweep':
+            held = self._sweep_holds(path)
+            if held:
+                return {'e': held}
+        handler = self.EXTRA_CALLS.get(path)
+        if handler is not None:
+            self.source = source        # this call's own thread: the handler can tell who asks
+            try:
+                return {'v': handler(self, args)}
+            except (KeyError, RuntimeError, ValueError, TypeError) as e:
+                return {'e': str(e.args[0] if isinstance(e, KeyError) and e.args else e)}
+        name = codeapi.tool_of(path)
+        if name is None:
+            return {'e': 'no such function: %s' % path}
+        if not isinstance(args, dict):
+            return {'e': '%s takes one object of arguments' % path}
+        tool = mcp_tools.BY_NAME[name]
+        err = check_args(tool, args)
+        if err:
+            return {'e': err}
+        self._code_call = path
+        try:
+            rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source=source)})
+        finally:
+            self._code_call = None
+        if rep.get('ok'):
+            return {'v': rep.get('data')}
+        return {'e': rep.get('error') or '%s failed' % path}

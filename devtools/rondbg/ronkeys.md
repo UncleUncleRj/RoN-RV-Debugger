@@ -1,7 +1,8 @@
 # ronkeys: every RoN hotkey (EE, stock game, this profile)
 Line: `KEY | ROW | what the hotkey screen calls it`. A key works only in its section's menu and with its
 section's selection (a Temple, units, a Citizen): the same key means other things elsewhere.
-Press with `rondbg key <KEY>` (modifiers: `--ctrl --shift --alt`); `key --command ROW` when its table works.
+Press with `input.key({key: "KEY"})` in a run_code program (modifiers: `ctrl`, `shift`, `alt`), or
+`input.key({command: "ROW"})` when its table works.
 Build-menu keys need the build menu open (Citizen selected, then B). "(default X)" = this PC's profile changed it.
 415 rows with a key; 46 rows have none (not listed); 10 differ from the game's defaults.
 Unbound by this profile: DIPLO (default F9); ZOOM_IN2 (default Num3); ZOOM_OUT2 (default Num9); CYCLE_PATRIOT (default ]); CYCLE_SENATE (default [).

@@ -1,9 +1,9 @@
 # ronkeys: every RoN hotkey (EE, stock game)
 Line: `KEY | ROW | what the hotkey screen calls it`. A key works only in its section's menu and with its
 section's selection (a Temple, units, a Citizen): the same key means other things elsewhere.
-Press with the `key` tool (`key`, plus `ctrl`, `shift`, `alt`), or by row with `command` = ROW when its table works.
+Press with `input.key({key: "KEY"})` in a run_code program (plus `ctrl`, `shift`, `alt`), or by row with `input.key({command: "ROW"})` when its table works.
 Build-menu keys need the build menu open (Citizen selected, then B).
-Read from one player's profile: "(default X)" marks a key that profile had changed, and X is the game's default. Your profile may differ: `keys WORD` lists the running game's own rows, and `key` with `command` presses whatever key your profile has.
+Read from one player's profile: "(default X)" marks a key that profile had changed, and X is the game's default. Your profile may differ: `input.keys({word: "WORD"})` lists the running game's own rows, and `input.key({command: "ROW"})` presses whatever key your profile has.
 415 rows with a key; 46 rows have none (not listed); 10 differ from the game's defaults.
 Unbound in that profile: DIPLO (default F9); ZOOM_IN2 (default Num3); ZOOM_OUT2 (default Num9); CYCLE_PATRIOT (default ]); CYCLE_SENATE (default [).
 Stock keys only; RON Revived's own keys are in revived.md.

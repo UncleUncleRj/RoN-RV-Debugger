@@ -8,12 +8,14 @@ App mode (the host runs it): the host owns its lifetime, so there is no idle exi
 for the port file, and a TCP request without it is refused. At start it puts back the settings a killed
 program left (the restore marker of a game that has ended).
 
-Daemon is the core: its state, the dispatch of requests (handle) and what every reply to the agent carries. Its
-ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
+Daemon is the core: its state, the dispatch of requests (handle, dispatch) and what every reply to the agent carries.
+Its ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
 typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
-and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops.
+and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops, and Code
+Mode's codeops (run_code: a program whose API calls come back through dispatch) and sweepops (seed sweeps: one
+battle over many map seeds, a background job).
 """
 import hmac
 import json
@@ -66,6 +68,9 @@ from orderops import OrderOps  # noqa: E402
 from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
+from codeops import CodeOps  # noqa: E402
+from sweepops import SweepOps  # noqa: E402
+import routines  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
@@ -97,7 +102,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
              UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
-             CampaignOps, BoardOps, PlayCheckOps):
+             CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -168,6 +173,11 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._ev_pending = []       # raw events the Recorder's tick drained, waiting for the agent's `events`
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
+        self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
+        self._code_call = None      # the API path the running program's call is on, for the refusal of another
+        self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
+        self._sweep = None          # the seed sweep running now, or the last one (sweepops._Job)
+        self._sweeps = {}           # every sweep of this engine run by id
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
         # app mode: the agent's Claude Code session (its hooks name the transcript): model and tokens for the window,
         # counted from the program's start
@@ -200,8 +210,11 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return done
 
     def should_idle_exit(self, now):
-        """True once IDLE_S seconds passed without a request. Never in app mode: the host owns the lifetime."""
+        """True once IDLE_S seconds passed without a request. Never in app mode: the host owns the lifetime, nor while
+        a seed sweep runs: its runs are requests that never pass through handle."""
         if appmode.APP:     # app mode
+            return False
+        if self._sweep is not None and not self._sweep.done.is_set():
             return False
         return now - self.last > IDLE_S
 
@@ -238,19 +251,33 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
 
     # -- dispatch -------------------------------------------------------------------------------
     def handle(self, req):
-        """One request {id, op, args}: op_<op> runs if the You gate and the switches let it (mode_of), then the
-        action log, the event and Game text hooks follow, and a reply to the agent carries its messages. -> the
-        reply {id, ok, data | error}."""
+        """One request {id, op, args}: dispatch, then a reply to the agent carries its messages (add_messages). A
+        request refused before its op ran carries none. -> the reply {id, ok, data | error[, messages]}."""
+        rep, source = self._dispatch(req)
+        if source is None:
+            return rep
+        return self.add_messages((req.get('op') or '').replace('-', '_'), rep, source)
+
+    def dispatch(self, req):
+        """One request {id, op, args} without the reply's messages: op_<op> runs if the You gate and the switches let
+        it (mode_of), then the action log, the event and Game text hooks follow. An op that makes calls of its own
+        sends each through here, so the person's messages are added once, to its own reply. -> the reply
+        {id, ok, data | error}."""
+        return self._dispatch(req)[0]
+
+    def _dispatch(self, req):
+        """dispatch's work. -> (the reply, the request's source), the source None when the op did not run (an
+        unknown op, the daemon exiting, a refusal)."""
         self.last = time.time()
         rid = req.get('id')
         op = (req.get('op') or '').replace('-', '_')
         fn = getattr(self, 'op_' + op, None)
         if fn is None:
-            return {'id': rid, 'ok': False, 'error': 'unknown op %r' % req.get('op')}
+            return {'id': rid, 'ok': False, 'error': 'unknown op %r' % req.get('op')}, None
         if self.exiting:
             # a request that reached a daemon on its way out (a "start" right after "shutdown")
             # would start a game that the exit then stops
-            return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}
+            return {'id': rid, 'ok': False, 'error': 'the daemon is exiting; run the command again'}, None
         args = dict(req.get('args') or {})
         mode = 'run'
         self._tl.recheck = None                          # (op, args): a long op re-reads the switches (_limit_now)
@@ -268,7 +295,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             # the hook's. RVDBG_YOU_DEV=1: the builder's live checks only (docs/developers.md)
             why = you_refusal(op, args)
             if why:
-                return {'id': rid, 'ok': False, 'error': why}
+                return {'id': rid, 'ok': False, 'error': why}, None
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
             # the switches limit the agent; the person's own viewer buttons (pause, speed, start) are not the agent,
             # nor is Claude Code's hook telling the window what the agent does
@@ -279,12 +306,12 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             unbuilt = (mode == 'filtered' and op not in FILTER_BUILT) or (mode == 'limited' and op not in LIMITS_BUILT)
             if mode == 'refused' or unbuilt:
                 return {'id': rid, 'ok': False, 'error': refusal(op, self.play_mode, self.sight, mode, args,
-                                                                 on_map=self._tl.on_map)}
+                                                                 on_map=self._tl.on_map)}, None
             self._tl.recheck = (op, args)
             if by_hand(op, args, self.play_mode, self._tl.playing):
                 self._tl.by_hand = str(hand_why).strip() if hand_why not in (None, '') else 'no reason given'
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
-        self.source = args.pop('_source', 'cli')        # 'mcp' from the MCP adapter; kept for the action log
+        source = self.source = args.pop('_source', 'cli')   # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
         t0 = time.time()
         try:
@@ -311,7 +338,15 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             self._gametext_sync()       # a new game process: the Game text hooks go on (once per process)
         except Exception:
             pass
-        if self.source in AGENT_SOURCES and op not in ('shutdown',):
+        return rep, source
+
+    def add_messages(self, op, rep, source=None):
+        """A reply to the agent (source in AGENT_SOURCES; None: this thread's request's) gets what it has not seen:
+        the game's lines for the player, the board digest, the play check, the person's messages and the reminders
+        of those not answered, the end of a seed sweep, the handover line. -> rep, with 'messages' when there are any."""
+        if source is None:
+            source = self.source
+        if source in AGENT_SOURCES and op not in ('shutdown',):
             # what the game told the player since the last reply, then what the person wrote in the viewer
             lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []
             if op not in ('board', 'notices'):
@@ -326,6 +361,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
                 fresh = {m['id'] for m in unread + list((rep.get('data') or {}).get('messages') or [])}
                 lines += reminder_lines(self.inbox.remind(skip=fresh))
             lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
+            lines += self._sweep_lines()             # a seed sweep that ended: once
             lines += self._handover_lines()          # a player whose context grew large hands over to a fresh one
             if lines:
                 rep['messages'] = lines

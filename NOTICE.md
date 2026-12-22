@@ -29,6 +29,28 @@ and that folder ships in the payload too.
   `9958304b63ee29fc27a67513a29b8f68e448f5e0aa6730f6bc20ac5594d44f69` as PyPI publishes it. Code:
   https://github.com/frida/frida.
 
+## mini-racer 0.14.1, with V8 and ICU
+
+- **Licence:** ISC (mini-racer); V8 under its BSD licence; ICU's data under the Unicode License V3.
+- **Where:** payload `python\Lib\site-packages\py_mini_racer\`: Code Mode's JavaScript sandbox, with V8
+  linked into `mini_racer.dll` and ICU's `icudtl.dat` beside it.
+- **Text:** `notices\mini-racer.txt`, the wheel's own licence file, which the payload build copies from the
+  wheel that ships; `notices\v8.txt` and `notices\icu.txt`.
+- **Source:** https://pypi.org/project/mini-racer/0.14.1/, the wheel
+  `mini_racer-0.14.1-py3-none-win_amd64.whl`, SHA-256
+  `4abd58c62c9955988dbc0cbf5a798914334fe570d2b192f8890bec20135ab6d1` as PyPI publishes it.
+
+## TypeScript 5.9.3
+
+- **Licence:** Apache License 2.0, with the third-party notices the package carries.
+- **Where:** payload `engine\vendor\typescript.js`, the compiler that turns Code Mode's programs into
+  JavaScript.
+- **Text:** `notices\typescript.txt` (the package's `LICENSE.txt`) and
+  `notices\typescript-ThirdPartyNoticeText.txt` (its `ThirdPartyNoticeText.txt`), both copied unchanged from
+  the tarball that ships.
+- **Source:** https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz, SHA-256
+  `10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3` as the npm registry serves it.
+
 ## Microsoft Edge WebView2 SDK 1.0.4314.35
 
 - **Licence:** the SDK's own licence, a BSD-style licence from Microsoft Corporation.

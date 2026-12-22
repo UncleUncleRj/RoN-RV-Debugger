@@ -1,6 +1,7 @@
 """modal --press: on Play-by-Wire and Hybrid a button is pressed by the engine (modalops.py _press,
 hooks/deferred-calls.js); any other control is clicked, which Play-by-Wire refuses during a match; Play-by-LMH
 clicks."""
+import contextlib
 import struct
 import sys
 import types
@@ -205,6 +206,34 @@ class PressTest(unittest.TestCase):
     def test_multiplayer_needs_online_mode(self):
         with self.assertRaises(RuntimeError):
             self.press(FakeGame(mp=True), 'OK', 'hybrid')
+
+    @contextlib.contextmanager
+    def loadwin(self):
+        # the Save Game window: its Save button is the XML name "save"
+        save = dict(recs()[0], name='save', text='Save')
+        with mock.patch.object(windows, 'controls', lambda g, root: [save]), \
+                mock.patch.object(windows, '_class', lambda ctx, p: 'LoadWin'):
+            yield
+
+    def test_loadwin_save_has_no_engine_press(self):
+        for play in ('hybrid', 'wire'):
+            g = FakeGame()
+            with self.loadwin(), self.assertRaises(RuntimeError) as e:
+                self.press(g, 'Save', play)
+            self.assertEqual(str(e.exception),
+                             "'Save' in LoadWin has no engine press: a Save in a match the engine started ends the "
+                             "match after the save is written (a mouse Save too); to try it anyway, press it with "
+                             "the mouse in Hybrid (click 10,10)"
+                             + (', and only the person switches to Hybrid' if play == 'wire' else ''))
+            self.assertEqual(g.jobs, [])
+            self.assertEqual(self.clicks, [])
+
+    def test_loadwin_save_on_lmh_is_clicked(self):
+        g = FakeGame()
+        with self.loadwin():
+            self.press(g, 'Save', 'lmh')
+        self.assertEqual(self.clicks, [(10, 10)])
+        self.assertEqual(g.jobs, [])
 
 
 class PressableTest(unittest.TestCase):

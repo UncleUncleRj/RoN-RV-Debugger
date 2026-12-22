@@ -232,6 +232,36 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
 
+    def test_nested_dispatch_keeps_messages(self):
+        d = Daemon(sym=S, types=P)
+        d.inbox.post('Build a farm')
+        rep = d.dispatch({'op': 'status', 'args': {'_source': 'mcp'}})
+        self.assertTrue(rep['ok'])
+        self.assertNotIn('messages', rep)
+        self.assertEqual([m['text'] for m in d.inbox.unread()], ['Build a farm'])
+        rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        self.assertTrue(any('Build a farm' in line for line in rep['messages']))
+        self.assertEqual(d.inbox.unread(), [])
+
+    def test_refused_request_carries_no_messages(self):
+        d = Daemon(sym=S, types=P)
+        d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        d.inbox.post('Build a farm')
+        rep = d.handle({'op': 'frobnicate', 'args': {'_source': 'mcp'}})
+        self.assertNotIn('messages', rep)
+        self.assertEqual(len(d.inbox.unread()), 1)
+
+    def test_source_is_per_thread(self):
+        import threading
+        d = Daemon(sym=S, types=P)
+        d.source = 'viewer'
+        seen = []
+        t = threading.Thread(target=lambda: seen.append(d.source))
+        t.start()
+        t.join()
+        self.assertEqual(seen, ['cli'])
+        self.assertEqual(d.source, 'viewer')
+
     def test_unknown_op(self):
         rep = Daemon(sym=S, types=P).handle({'op': 'frobnicate'})
         self.assertFalse(rep['ok'])

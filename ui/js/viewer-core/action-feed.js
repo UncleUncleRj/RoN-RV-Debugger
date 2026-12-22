@@ -33,7 +33,7 @@ function describeArgs(op, a) {
 export const OP_NAMES = {click: 'Click', move: 'Move', drag: 'Drag', wheel: 'Scroll', key: 'Key', type: 'Type',
   look: 'Agent is looking at the game', screenshot: 'Agent kept a picture', console: 'Console',
   restart: 'Restarted the match', ctw: 'Started a new Conquer the World campaign', stop: 'Stopped the game', start: 'Started the game', pause: 'Paused',
-  resume: 'Resumed', step: 'Ran a step'};
+  resume: 'Resumed', step: 'Ran a step', seed_sweep: 'Seed sweep'};
 const QUIET_ARGS = {look: true, screenshot: true};   // a sentence of their own: no arguments, no file names
 
 // The conversation: the person's messages and the agent's replies
