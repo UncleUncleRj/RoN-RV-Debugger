@@ -39,6 +39,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - attack refused "not at war" -> the match is at peace (peace rules): build up; attack-move later, or wait for war
 - `order attack` says "not in sight" / "nothing there that you can see" -> scout first, or attack-move to the tile (`order attack X Y --ids ...`, `army attack-to X Y`)
 - ! `--ids` before x y ate the tile numbers as ids -> x y first (`order move 40 50 --ids 1 2`), or end the ids with `--` (`--ids 1 2 -- 40 50`)
+- `train` with type Citizen refused ("#2000 does not make Citizen", seen in a Gunpowder start as Koreans) -> `order use --ids <city id> --button "train type 51"` (the name `options` prints), then endless on
 
 ## online (multiplayer)
 - both players need the same RON Revived version, the same gameplay settings in ron_camera.ini and the same plugins in the same order, else "Out of Sync" on turn 6
