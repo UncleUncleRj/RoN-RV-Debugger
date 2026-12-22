@@ -18,6 +18,7 @@ WORLD_PER_TILE = 192
 O_FLAGS, O_OWNER, O_X, O_Y, O_TYPE, O_HP, O_DAMAGE = 0x08, 0x09, 0x10, 0x14, 0x18, 0x20, 0x24
 O_QUEUED = 0x82                     # BuildData::queued: the length of a building's queue
 O_CITY = 0x72                       # BuildData::city: the index of the city the building belongs to (rise.pdb)
+O_ROOM = 0x80                       # BuildData::gather_max: the gatherers it has room for, a signed byte
 ORDERS = {'move': 'unit_move_order', 'attack-to': 'unit_attack_to_order', 'patrol': 'unit_patrol_order',
           'explore': 'unit_explore_order'}
 
@@ -31,7 +32,8 @@ def player_units(g, who, type_name, military_mask=None, mil_first=50, strict=Fal
 def player_buildings(g, who, type_name, queue=False, strict=False):
     """The same for player who's live buildings (cities and wonders too): ids 2000 to [objects + 0x184 + 4 who] - 1
     (Atlas objects.html#object-table); military is False. queue: also 'queued', the queue length
-    (BuildData::queued, +0x82): for your own buildings only (another player's queue is not shown to a player).
+    (BuildData::queued, +0x82), 'city', 'built' and 'room' for gatherers: for your own buildings only (another
+    player's queue is not shown to a player).
     strict: as player_units."""
     out = _objects(g, who, 0x184, FIRST_BUILDING_ID, type_name, strict=strict)
     if queue:
@@ -56,6 +58,12 @@ def player_buildings(g, who, type_name, queue=False, strict=False):
                 if strict:
                     raise
                 b['city'] = None
+            try:
+                b['room'] = struct.unpack('<b', g.read(p + O_ROOM, 1))[0]
+            except Exception:
+                if strict:
+                    raise
+                b['room'] = None
             b['built'] = built(g, p, strict)
         out = [b for b in out if b not in gone]
     return out

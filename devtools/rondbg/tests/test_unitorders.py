@@ -1,0 +1,126 @@
+"""unitorders: each unit's order list from the game's memory."""
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _test_state  # noqa: F401,E402  (the tests' own state)
+import unitorders as uo  # noqa: E402
+from _order_fixtures import S  # noqa: E402
+import units  # noqa: E402
+
+OBJS, ARR = 0x2000000, 0x2100000
+VTABLE = {known[0]: va for va, known in uo.ORDERS.items()}
+# each OrderIndex as its class is named
+NAMES = {uo.MOVE_TO: 'MOVE', uo.ATTACK_TO: 'ATTACKTO', uo.EXPLORE_TO: 'EXPLORETO', uo.FLEE_TO: 'FLEETO',
+         uo.PATROL: 'PATROL', uo.BUILD_AT: 'BUILD', uo.GATHER: 'GATHER', uo.BOARD_SHIP: 'BOARD',
+         uo.AWAIT_BOARD: 'AWAITBOARD', uo.ATTACK: 'ATTACK', uo.FOLLOW: 'FOLLOW', uo.GUARD: 'GUARD',
+         uo.REPAIR: 'REPAIR', uo.CAST_SPELL: 'CAST', uo.TRADE_ROUTE: 'TRADE', uo.STRAFE: 'STRAFE',
+         uo.AIR_PATROL: 'AIRPATROL', uo.CHANGE_FORM: 'FORM', uo.GROUP_MOVE: 'GROUPMOVE',
+         uo.GROUP_ATTACK: 'GROUPATTACK', uo.GROUP_ATTACK_TO: 'GROUPATTACKTO', uo.GROUP_PATROL: 'GROUPPATROL',
+         uo.ATTACK_GROUND: 'ATTACKGROUND', uo.AIR_ATTACK_GROUND: 'AIRATTACKGROUND', uo.SPECIAL_ANIM: 'SPECIALANIM',
+         uo.GARRISON: 'GARRISON', uo.THINK: 'THINK'}
+
+
+class Memory:
+    """A game at its stock base: a read of anything not written fails."""
+    base = 0x400000
+
+    def __init__(self):
+        self.bytes = {}
+        self.put(units.OBJECTS_REF, 'I', OBJS)
+        self.put(OBJS + 0x14, 'I', ARR)
+
+    def put(self, addr, fmt, *values):
+        for i, b in enumerate(struct.pack('<' + fmt, *values)):
+            self.bytes[addr + i] = b
+
+    def read(self, addr, n):
+        span = range(addr, addr + n)
+        if any(a not in self.bytes for a in span):
+            raise MemoryError('cannot read 0x%X' % addr)
+        return bytes(self.bytes[a] for a in span)
+
+    def unit(self, oid, *orders, inside=-1, inside_who=0):
+        """A unit of player 0 whose orders are given in the order it carries them out: (index, flags, words), words
+        {offset in the order's object: value}. The ring's head is the last; each node's prev is the next one done."""
+        p = 0x3000000 + 0x10000 * oid
+        self.put(ARR + 4 * oid, 'I', p)
+        self.put(p, '%dx' % 0xE4)
+        self.put(p + 8, 'BB', 1, 0)
+        self.put(p + 0x82, 'h', inside)
+        self.put(p + 0xB4, 'B', inside_who)
+        nodes = [p + 0x1000 + 0x20 * n for n in range(len(orders))]
+        self.put(p + 0xD8, 'iI', len(orders), nodes[-1] if nodes else 0)
+        for n, (index, flags, words) in enumerate(orders):
+            vtable = VTABLE.get(index, 0x00ABCDEF)
+            known = uo.ORDERS.get(vtable)
+            obj = p + 0x2000 + 0x100 * n
+            at = obj + (known[1] if known else 0x40)        # the list holds the UnitOrder, after the object
+            self.put(nodes[n], 'III', nodes[n - 1], nodes[(n + 1) % len(nodes)], at)
+            self.put(at, 'IB', vtable, flags)
+            for off, value in words.items():
+                self.put(obj + off, 'i', value)
+        return p
+
+
+class AddressTest(unittest.TestCase):
+    """The vtables against the shipped symbols."""
+    def test_each_vtable_is_its_order_classs(self):
+        for va, known in uo.ORDERS.items():
+            name = S.name_at(va)
+            self.assertEqual(name.split('::')[0].replace('Order', '').upper(), NAMES[known[0]], hex(va))
+
+
+class ReadTest(unittest.TestCase):
+    def test_orders_under_way_first(self):
+        g = Memory()
+        g.unit(3, (uo.MOVE_TO, 0, {4: 2112, 8: 4224}), (uo.GATHER, 0, {8: 2001, 0xC: 0}),
+               (uo.BUILD_AT, 0, {8: 2040, 0xC: 2}))
+        got = uo.read(g, 0, [3])[3]
+        self.assertEqual((got['on_map'], got['inside'], got['count']), (True, -1, 3))
+        self.assertEqual(got['chain'], [
+            {'index': uo.MOVE_TO, 'walk': True, 'target': None, 'point': (2112, 4224)},
+            {'index': uo.GATHER, 'walk': False, 'target': (1, 2001), 'point': None},
+            {'index': uo.BUILD_AT, 'walk': False, 'target': (3, 2040), 'point': None}])
+
+    def test_a_move_somebody_gave_is_no_walk_and_a_guard_has_both(self):
+        g = Memory()
+        g.unit(1, (uo.MOVE_TO, 4, {4: 192, 8: 192}))
+        g.unit(2, (uo.GUARD, 0, {8: -1, 0xC: -1, 0x1C: 384, 0x20: 576}))
+        got = uo.read(g, 0, [1, 2])
+        self.assertFalse(got[1]['chain'][0]['walk'])
+        self.assertEqual(got[2]['chain'][0], {'index': uo.GUARD, 'walk': False, 'target': None, 'point': (384, 576)})
+
+    def test_no_order_inside_and_an_unknown_class(self):
+        g = Memory()
+        g.unit(1, inside=2050, inside_who=2)
+        g.unit(2, (99, 0, {}))
+        got = uo.read(g, 0, [1, 2])
+        self.assertEqual((got[1]['on_map'], got[1]['inside'], got[1]['inside_who'], got[1]['chain']),
+                         (False, 2050, 3, []))
+        self.assertEqual(got[2]['chain'], [uo.UNKNOWN])
+
+    def test_a_gone_unit_is_none_and_an_unread_one_an_error(self):
+        g = Memory()
+        g.put(ARR + 4, 'I', 0)
+        p = g.unit(2, (uo.GATHER, 0, {8: 2001, 0xC: 0}))
+        g.unit(3)
+        g.put(ARR + 4 * 3 + 0, 'I', g.unit(3))
+        g.put(0x3000000 + 0x10000 * 3 + 8, 'BB', 0, 0)          # the slot's object is not in use
+        self.assertEqual(uo.read(g, 0, [1, 3]), {1: None, 3: None})
+        for lost in (p + 0x2000 + 8, p + 0x1000 + 4, p + 0xD8):
+            kept = g.bytes.pop(lost)
+            with self.assertRaises(MemoryError):
+                uo.read(g, 0, [2])
+            g.bytes[lost] = kept
+
+    def test_every_order_class_has_its_own_index(self):
+        self.assertEqual(sorted(k[0] for k in uo.ORDERS.values()),
+                         sorted(set(range(1, 28))))
+
+
+if __name__ == '__main__':
+    unittest.main()

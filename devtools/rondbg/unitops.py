@@ -1,12 +1,21 @@
-"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work) and `seen`.
+"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work), `roster` (what each
+of yours does, roster.py) and `seen`.
 
 The objects come from the game's object table (units.py). Another player's objects are checked with the game's own
 sight test (sight.py, one job): on In sight only those your player sees now are shown; on Engine all of them, the
 rest under lines marked [engine].
 """
+import threading
+import types
+
+import roster
 import sight
+import unitorders
+import unitwatch
 from leaderdata import MIL_FIRST
 from typeops import TYPE_NAME, TYPE_SHOWN
+
+_WATCHING = threading.Lock()        # the match's unitwatch.Watch is made once
 
 
 class UnitOps:
@@ -120,6 +129,42 @@ class UnitOps:
             w = got.get(str(b['id']))
             if w:
                 b['working'] = tuple(w)
+
+    # -- what each unit does (roster.py) --------------------------------------------------------------
+    def _unit_orders(self, g, me, ids):
+        """unitorders.read for your (me, from 1) units."""
+        return unitorders.read(g, me - 1, ids)
+
+    def _work_units(self, g, me, found, buildings):
+        """`found` (your units, as _units_of lists them) with what each does (roster.describe); one that is gone is
+        left out. buildings: yours (_own_buildings)."""
+        reads = self._unit_orders(g, me, [u['id'] for u in found]) if found else {}
+        own = {b['id']: b for b in buildings}
+        return [dict(u, **roster.describe(u['type_index'], reads[u['id']], me, own))
+                for u in found if reads[u['id']]]
+
+    def _stamp_units(self, g, key, units, frame, died=()):
+        """`since` and `born` on your units, by the watch of the match `key` (unitwatch.Watch.stamp)."""
+        with _WATCHING:
+            kept = getattr(self, '_watch', None)
+            if not kept or kept[0] != key:
+                kept = self._watch = (key, unitwatch.Watch())
+        kept[1].stamp(units, frame / 15.0, frame, lambda t: self._type_from(g, t), died)
+
+    def op_roster(self, city=None, job=None, id=None):
+        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit."""
+        import planview
+        game, status = planview.playing(self)
+        with planview.direct(game) as g:
+            me = self._me(g)
+            frame = int(status.get('frame') or 0)
+            buildings = self._own_buildings(g, me, strict=True)
+            units = self._work_units(g, me, self._units_of(g, me, strict=True), buildings)
+            _world, cities = self._site_world(g, me)
+            self._stamp_units(g, self._match_key(g), units, frame)
+        view = types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
+                                     cities=planview.own_cities(cities, me), enemies=[])
+        return {'lines': roster.lines(view, city=city, job=job, id=id) or ['you have no units']}
 
     def _idle_flags(self, g, me, ids):
         """{id: idle} for your (me, from 1) units: units.idle_flags."""

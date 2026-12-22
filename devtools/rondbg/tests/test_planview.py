@@ -15,6 +15,7 @@ from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
 import playcheck  # noqa: E402
 import sitereads  # noqa: E402
 import tiles  # noqa: E402
+import unitorders  # noqa: E402
 
 ME = 1
 E = events.entry
@@ -71,6 +72,15 @@ class Game:
     truths = ()
 
 
+def under_way(*chain, inside=-1):
+    """What unitorders.read gives for a unit with these orders."""
+    return {'on_map': inside < 0, 'inside': inside, 'inside_who': 1, 'count': len(chain), 'chain': list(chain)}
+
+
+def order(index, target=None):
+    return {'index': index, 'walk': False, 'target': target, 'point': None}
+
+
 class World:
     def __init__(self, me):
         self.me = me
@@ -79,7 +89,7 @@ class World:
         return who == 2
 
     def state(self, name, oid, strict=False):
-        return True if name == 'alive' else 2000 if oid == 2 else -1
+        return True
 
 
 class Case(unittest.TestCase):
@@ -90,11 +100,12 @@ class Case(unittest.TestCase):
         nothing = mock.patch.object(dumpwriter, 'Reader', side_effect=OSError('no such process'))
         nothing.start()
         self.addCleanup(nothing.stop)
-        self.sites, self.done, self.winners, self.targets = {}, [], {}, {}
+        self.sites, self.done, self.winners = {}, [], {}
+        moving = under_way(order(unitorders.MOVE_TO), order(unitorders.MOVE_TO))
+        self.reads = {1: under_way(), 2: under_way(*moving['chain'], inside=2000), 3: moving}
         for name, fn in dict(unbuilt=lambda g, who: [dict(s) for s in self.sites.get(who, [])],
                              finished=lambda g: list(self.done),
-                             has_wonder=lambda g, who, t: self.winners[t] == who,
-                             build_targets=lambda g, me, ids: {i: self.targets.get(i) for i in ids}).items():
+                             has_wonder=lambda g, who, t: self.winners[t] == who).items():
             p = mock.patch.object(sitereads, name, fn)
             p.start()
             self.addCleanup(p.stop)
@@ -108,8 +119,8 @@ class Case(unittest.TestCase):
             _buildings_of=lambda s, g, who, strict=False: [],
             _own_buildings=lambda s, g, me, strict=False: [{'id': 2000, 'type': 'Barracks', 'type_index': 0x1AB, 'x': 28, 'y': 28,
                                               'hp': 100, 'max_hp': 200, 'city': 0, 'built': True, 'queued': 1}],
-            _idle_flags=lambda s, g, me, ids: {i: i == 1 for i in ids},
-            _order_reads=lambda s, g, me, jobs: [{'id': i, 'orders': 0 if i == 1 else 2} for i in jobs[0]['sent']],
+            _unit_orders=lambda s, g, me, ids: {i: self.reads[i] for i in ids},
+            _type_from=lambda s, g, t: None,
             _order_world=lambda s, g, me, insight: World(me),
             _site_world=lambda s, g, me: ({'tiles_x': 100, 'tiles_y': 100}, [dict(c) for c in self.cities]),
             _play_check_goods=lambda s, g, me, w, filtered, why=None: [{'x': 33, 'y': 33, 'type': 'Silk'}],
@@ -223,14 +234,32 @@ class ViewTest(Case):
         self.assertEqual(self.reader.read().cities, [])
 
     def test_dead_unit_between_reads(self):
-        with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: None if i == 2 else False
-                                                                           for i in ids}), \
-                mock.patch.object(World, 'state', lambda s, name, oid, strict=False: None if oid == 2 else -1
-                                  if name == 'inside' else True):
-            self.assertEqual([u['id'] for u in self.reader.read().units], [1, 3])
-        with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: None for i in ids}):
+        self.reads[2] = None
+        self.assertEqual([u['id'] for u in self.reader.read().units], [1, 3])
+        with mock.patch.object(Daemon, '_unit_orders', side_effect=MemoryError('cannot read 0x1234')):
             with self.assertRaises(planview.ViewError):
                 self.reader.read()
+
+    def test_what_each_unit_does(self):
+        self.reads[1] = under_way(order(unitorders.BUILD_AT, (1, 2000)))
+        u = {x['id']: x for x in self.reader.read().units}
+        self.assertEqual((u[1]['job'], u[1]['at'], u[1]['target'], u[1]['builds']), ('build', 2000, (1, 2000), (1, 2000)))
+        self.assertEqual((u[2]['job'], u[2]['at'], u[3]['job'], u[3]['builds']), ('inside', 2000, 'move', None))
+        self.assertEqual(u[1]['since'], 60.0)
+        born = {i: x['born'] for i, x in u.items()}
+        self.assertEqual(len(set(born.values())), 3)
+        self.g.rpc.frame = 1050
+        again = {x['id']: x for x in self.reader.read().units}
+        self.assertEqual({i: x['born'] for i, x in again.items()}, born)
+        self.assertEqual(again[1]['since'], 60.0)
+
+    def test_a_death_told_between_two_reads_makes_a_new_unit(self):
+        first = {x['id']: x['born'] for x in self.reader.read().units}
+        self.g.rpc.frame = 930
+        self.g.rpc.drains = [{'events': [E('died', 915, 0, id=1, x=1, y=1, type=0x32, seen=1)], 'dropped': 0}]
+        now = {x['id']: x['born'] for x in self.reader.read().units}
+        self.assertNotEqual(now[1], first[1])
+        self.assertEqual(now[3], first[3])
 
     def test_read_failure_raises_one_error(self):
         def fails(words):
@@ -441,6 +470,7 @@ def game_memory():
         m.put(p + 0x10, 'II', units.POS_XOR ^ 1920, units.POS_XOR ^ 1920)
         m.put(p + 0x18, 'I', PTYPES[t])
         m.put(p + 0x20, 'ii', 100, 0)
+    m.put(BUILDING + 0x80, 'b', 5)                   # gather_max
     for p in (UNIT, UNIT + 0x200, ENEMY):
         m.put(p + 0x82, 'h', -1)
     m.put(BUILDING + 0x72, 'h', 0)
@@ -454,8 +484,8 @@ class MemoryCase(Case):
     """The daemon's own object reads over fake memory."""
 
     def setUp(self):
-        real = {k: getattr(Daemon, k) for k in ('_units_of', '_own_buildings', '_buildings_of', '_idle_flags',
-                                                 '_order_reads', '_order_world')}
+        real = {k: getattr(Daemon, k) for k in ('_units_of', '_own_buildings', '_buildings_of', '_unit_orders',
+                                                 '_type_from', '_order_world')}
         super().setUp()
         self.m = game_memory()
         self.g.base, self.g.read, self.g.ctx, self.g.sym = 0x400000, self.m.read, lambda: None, None
@@ -487,17 +517,27 @@ class MemoryCase(Case):
     def test_reads_the_objects(self):
         v = self.reader.read()
         self.assertEqual([u['id'] for u in v.units], [1, 2])
-        self.assertEqual((v.buildings[0]['queued'], v.buildings[0]['city'], v.buildings[0]['built']), (2, 0, True))
+        self.assertEqual((v.buildings[0]['queued'], v.buildings[0]['city'], v.buildings[0]['built'],
+                          v.buildings[0]['room']), (2, 0, True, 5))
+        self.assertEqual([u['job'] for u in v.units], ['idle', 'idle'])
         self.assertEqual([(e['who'], e['id']) for e in v.enemies], [(2, 1)])
+
+    def test_the_roster_op(self):
+        got = self.d.op_roster()['lines']
+        self.assertEqual(got, ['Citizens 2: 2 idle', 'idle: #1 at (10, 10), no free work | #2 at (10, 10), no free work'])
+        self.assertEqual(len(self.d.op_roster(id=2)['lines']), 1)
+        self.g.rpc.playing = False
+        with self.assertRaises(planview.ViewError):
+            self.d.op_roster()
 
     def test_unread_queue_city_and_built(self):
         self.fails(BUILDING + 0x82)
         self.fails(BUILDING + 0x72)
         self.fails(VT + 0x4C)
+        self.fails(BUILDING + 0x80)
 
     def test_unread_inside(self):
-        with mock.patch.object(Daemon, '_idle_flags', lambda s, g, me, ids: {i: False for i in ids}):
-            self.fails(UNIT + 0x82)
+        self.fails(UNIT + 0x82)
 
     def test_unread_object_and_list(self):
         self.fails(UNIT)                            # one object of the table
@@ -508,14 +548,27 @@ class MemoryCase(Case):
     def test_unread_order_list(self):
         self.fails(UNIT + 0xD8)
 
+    def test_unreadable_order_raises_view_error(self):
+        node, at, vtable = UNIT + 0x100, UNIT + 0x180, 0x00B49C1C           # a GatherOrder's
+        self.m.put(UNIT + 0xD8, 'iI', 1, node)
+        self.m.put(node, 'III', node, node, at)
+        self.m.put(at, 'IB', vtable, 0)
+        self.m.put(at - 0x2C + 8, 'ii', 2000, 0)
+        u = self.reader.read().units[0]
+        self.assertEqual((u['job'], u['at'], u['idle'], u['orders']), ('gather', 2000, False, 1))
+        for lost in (node + 4, node + 8, at, at - 0x2C + 8):
+            self.fails(lost)
+
     def test_unread_diplomacy(self):
         self.fails(LEADERS_VA + 0x78)
 
     def test_a_gone_object_is_skipped(self):
-        def dies(s, g, me, ids, strict=False):
+        real = Daemon._unit_orders
+
+        def dies(s, g, me, ids):
             self.m.put(UNIT + 0x208, 'BB', 0, 0)        # unit 2's slot is free now
-            return {1: True, 2: None}
-        with mock.patch.object(Daemon, '_idle_flags', dies):
+            return real(s, g, me, ids)
+        with mock.patch.object(Daemon, '_unit_orders', dies):
             self.assertEqual([u['id'] for u in self.reader.read().units], [1])
 
     def test_a_building_gone_between_the_table_and_its_queue(self):
@@ -598,16 +651,6 @@ class WonderTest(Case):
     def test_an_unread_winner(self):
         self.done = [0x20E]                 # has_wonder raises KeyError
         self.assertEqual(self.reader.read().built_wonders, {0x20E: None})
-
-    def test_what_a_citizen_builds(self):
-        self.targets = {2: (1, 2031)}
-        u = {x['id']: x for x in self.reader.read().units}
-        self.assertEqual((u[1]['builds'], u[2]['builds'], u[3]['builds']), (None, (1, 2031), None))
-
-    def test_an_unread_build_order_fails_the_view(self):
-        with mock.patch.object(sitereads, 'build_targets', lambda g, me, ids: {}):
-            with self.assertRaises(planview.ViewError):
-                self.reader.read()
 
 
 class AllySiteTest(Case):

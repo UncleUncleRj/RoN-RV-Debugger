@@ -53,7 +53,7 @@ class ModeRuleTest(unittest.TestCase):
         self.row('campaign', ('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), {'verb': 'move'})
 
     def test_reads(self):
-        for op in ('state', 'units', 'seen', 'tile'):
+        for op in ('state', 'units', 'roster', 'seen', 'tile'):
             self.row(op, ('filtered', 'run', 'filtered', 'run', 'refused', 'run'))
         self.row('units', ('filtered', 'run', 'filtered', 'run', 'refused', 'run'), {'enemies': True})
 

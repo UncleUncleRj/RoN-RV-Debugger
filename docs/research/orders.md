@@ -158,9 +158,27 @@ Read from the code (static; `sitereads.py`); not yet run.
   players, the price paid back (`Object::disband(1)`); `disband` of one's own site pays back the part not built.
 - **Builders**: each pass `Wall::do_construct` `0x006434D0` divides a builder's share by (byte `+0x64` + 1) and
   counts it up, so n builders work at `1 + 1/2 + ... + 1/n`.
-- **What a unit builds**: in its order list (`UnitData +0xD8` length, `+0xDC` head; node `+0` next, `+8`
-  `UnitOrder *`) an order whose vtable is `BuildOrder`'s `0x00B4834C` or `RepairOrder`'s `0x00B47F74`; its
-  `TargetOrder` starts `0x18` before it: `+8` ox, `+0xC` whom (leader index).
+
+## A unit's order list
+
+Read from the code (static; `unitorders.py`); not yet run.
+
+- **The list** (`UnitData +0xC8` `OrderList`): `+0xD8` length, `+0xDC` head node; node `+0` next, `+4` prev, `+8`
+  `UnitOrder *`. A ring: `LinkListBase::add` `0x0046D5A0` makes the new node the head, behind `head->prev`, which is
+  the order under way; the walk goes on through prev and ends at the head (`UnitData::get_action` `0x00608450`).
+- **The way to the work** is its own order: `Unit::do_gather` puts a `MoveOrder` in front of its `GatherOrder`
+  (`add_move_order` at `0x005EF45D`, not appended). `get_action` skips move orders (`UnitOrder::is_move`, vtable
+  `+0x14`) whose flags (order `+4`) lack bit `0x4`, and `CHANGE_FORM`, unless it is the last one.
+- **Kinds**: `get_type` (vtable `+0x10`) returns the `OrderIndex`; each class has its own vtable for `UnitOrder`
+  (`unitorders.ORDERS`, `0x00B47628` to `0x00B4A12C`). The list holds the `UnitOrder`, a virtual base at the end of
+  the object: the object starts `sizeof - 8` before it (Build `0x18`, Gather `0x2C`, Move `0x54`).
+- **Target** (`TargetOrder`): `+8` ox (-1 none), `+0xC` whom (leader index). **Points**, world units, not xored:
+  `MoveOrder +4/+8`, `AttackGroundOrder +4/+8`, `GuardOrder +0x1C/+0x20`.
+- **Inside**: `UnitData +0x82` holds the container's id (-1, bit 15, on the map), `+0xB4` its leader. Citizens in an
+  Oil Platform and Scholars in a University count as gathering by being inside (`BuildData::num_gatherers`
+  `0x00630450`). What a building gathers: `BuildTypeData::get_good` `0x0063BD50` (types `0x1A1` to `0x1A6`); its
+  room: `BuildData::gather_max` `+0x80`.
+- **A type's line**: `TypeData +0x3C` `from`, the type before it.
 
 ## Building a group without the selection
 

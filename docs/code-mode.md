@@ -100,7 +100,7 @@ in exactly one):
 | Namespace | Tools |
 |---|---|
 | `game` | start, stop, restart, menu, ctw, quick_match, state, wait, pause, resume, unpause, step, options, playcheck, notices, events, inbox, screenshot |
-| `units` | units, board, cities, sites, tile, seen, info |
+| `units` | units, roster, board, cities, sites, tile, seen, info |
 | `order` | order, army, group, diplomacy, campaign, can |
 | `input` | key, keys, click, move, drag, wheel, type, modal, panel, camera |
 | `debug` | get, dump, set, call, eval, console, watch, trace, count, results, hooks, unhook, log, members, find_class, sym, mark, frame data |

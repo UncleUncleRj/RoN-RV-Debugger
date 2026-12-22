@@ -227,7 +227,7 @@ class ToolsetTest(unittest.TestCase):
         self.assertEqual(self.toolset({'RVDBG_TOOLS': 'classic'}), 'classic')
         with mock.patch.object(mcp_server, 'TOOLSET', 'classic'):
             names = list_names()
-        self.assertEqual(len(names), 67)
+        self.assertEqual(len(names), 68)
         self.assertNotIn('run_code', names)
         self.assertNotIn('api_reference', names)
 

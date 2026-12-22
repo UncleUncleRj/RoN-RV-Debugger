@@ -16,6 +16,7 @@ from units import OBJECTS_REF
 # unittypes, buildtypes, techtypes, goodtypes, spelltypes, itemtypes, govtypes, bonustypes
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
 TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
+TYPE_FROM = 0x3C            # TypeData::from: the type index before this one in its line, -1 for none
 
 
 class TypeOps:
@@ -123,6 +124,30 @@ class TypeOps:
         raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
             sorted({min(ns, key=len) for _, ns in part})[:12])))
 
+    def _type_ptr(self, g, index):
+        """The Type * of a type index, 0 for none; the reads' errors pass."""
+        for table in TYPE_TABLES:
+            length, _size, _inc, lst = struct.unpack_from('<iihxxI', g.read(table - 0x400000 + g.base + 4, 0x10))
+            if lst and 0 <= index < length:
+                t = struct.unpack('<I', g.read(lst + 4 * index, 4))[0]
+                if t:
+                    return t
+        return 0
+
+    def _type_from(self, g, index):
+        """The type before this one in its line (TypeData::from), None for the first; MemoryError when unreadable.
+        Read once per game process."""
+        cache = getattr(self, '_types_from', None)
+        if not cache or cache[0] != g.pid:
+            cache = self._types_from = (g.pid, {})
+        if index not in cache[1]:
+            t = self._type_ptr(g, index)
+            if not t:
+                raise MemoryError('the type %d cannot be read' % index)
+            before = struct.unpack('<i', g.read(t + TYPE_FROM, 4))[0]
+            cache[1][index] = before if before >= 0 else None
+        return cache[1][index]
+
     def type_name(self, g, index, shown=True):
         """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one
         (shown=False: the internal one). Cached per game by (index, shown)."""
@@ -135,13 +160,7 @@ class TypeOps:
         from paths import string_text
         name = None
         try:
-            t = 0
-            for table in TYPE_TABLES:
-                length, _size, _inc, lst = struct.unpack_from('<iihxxI', g.read(table - 0x400000 + g.base + 4, 0x10))
-                if lst and 0 <= index < length:
-                    t = struct.unpack('<I', g.read(lst + 4 * index, 4))[0]
-                    if t:
-                        break
+            t = self._type_ptr(g, index)
             if t:
                 ctx = g.ctx()
                 name = (string_text(ctx, t + TYPE_SHOWN) if shown else '') or string_text(ctx, t + TYPE_NAME) or None

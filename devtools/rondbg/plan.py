@@ -41,10 +41,12 @@ class View:                     # one read of the match: what it holds is read, 
     pop: int
     pop_cap: int
     techs: dict                 # line name -> level
-    units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders}; also inside
-                                # (garrisoned), gathers (a resource), group (the named group it is in) and builds
-                                # ((player, id) of the site its orders build or repair, else None)
-    buildings: list             # {id, type, type_index, x, y, city, built, queued, hp}
+    units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders (their number), inside,
+                                # group (the named group it is in)} and what it does (roster.describe): job, at (your
+                                # building or None), target ((player, id)), goal (a tile), gathers (a resource),
+                                # builds (the site its orders build or repair); since (game seconds) and born (the
+                                # engine's own number of the unit: a reused id has another)
+    buildings: list             # {id, type, type_index, x, y, city, built, queued, room (for gatherers), hp}
     cities: list                # {index, name, tx, ty, radius}
     goods: list
     caravan_max: int | None     # None while unknown

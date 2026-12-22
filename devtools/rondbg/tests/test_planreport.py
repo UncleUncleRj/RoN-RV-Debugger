@@ -11,7 +11,9 @@ import plan  # noqa: E402
 import planreport  # noqa: E402
 from plan import Said  # noqa: E402
 import planrace  # noqa: E402
+import roster  # noqa: E402
 from test_plan import event, house, unit, view  # noqa: E402
+import test_roster  # noqa: E402
 
 
 def order(number, text, state='waiting', why=''):
@@ -150,7 +152,10 @@ class ReportTest(Base):
             'blocked (3 spots tried)\n'
             'rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running\n'
             'built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12\n'
-            'idle: Citizens 14 15; Scout 0; Barracks #2016 (nothing queued)')
+            'Citizens 2: 2 idle\n'
+            'idle: #14 at (10, 10), no free work | #15 at (10, 10), no free work\n'
+            'army 6: 1 Scout near Washington, standing (#0) | 5 Hoplites near Washington, busy otherwise\n'
+            'nothing queued: Barracks #2016')
 
     def test_reports_join(self):
         told, ident = [], 0
@@ -264,15 +269,20 @@ class ReportTest(Base):
             self.assertNotIn(absent, out)
 
     def test_idle_lists(self):
-        units = [unit(1), unit(2, idle=False), unit(3, type='Hoplites'), unit(4, type='Hoplites'),
-                 unit(5, type='Bowmen', group='guard'), unit(6, type='Scholar', military=False), unit(7, type='Hoplites', inside=True)]
+        units = [unit(1), unit(2, idle=False, job='move', goal=(5, 5)), unit(3, type='Hoplites'),
+                 unit(4, type='Hoplites'), unit(5, type='Bowmen', group='guard'),
+                 unit(6, type='Scholar', military=False), unit(7, type='Hoplites', idle=False, job='inside')]
         buildings = [house(2001), house(2002, queued=2), house(2003, built=False), house(2004, 'Library'),
                      house(2005, 'Stable', queued=None), house(2006, 'Dock'), dict(house(2007, 'Sea Yard'), type_index=0x1B2),
                      house(2008, 'Anchorage')]
         out = self.text(view(t=60, units=units, buildings=buildings))
-        self.assertIn('\nidle: Citizen 1; Hoplites 3 4; Barracks #2001 (nothing queued); Dock #2006 (nothing queued); '
-                      'Sea Yard #2007 (nothing queued); Anchorage #2008 (nothing queued)',
-                      out)
+        self.assertEqual(out.split('\n')[2:], [
+            'Citizens 2: 1 moving, 1 idle',
+            'Washington: moving to (5, 5) (1)',
+            'idle: #1 at (10, 10), no free work | Scholar #6 at (10, 10)',
+            'army 4: 2 Hoplites near Washington, standing (#3 4) | 1 Bowmen near Washington, standing (#5) | '
+            '1 Hoplites inside',
+            'nothing queued: Barracks #2001, Dock #2006, Sea Yard #2007, Anchorage #2008'])
 
     def test_limit_counts_what_it_cuts(self):
         self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'site blocked (3 spots tried)')
@@ -323,7 +333,9 @@ class ReportTest(Base):
                      'the builders died\n',
                      'cities: Washington (20, 20)\n',
                      'buildings: Farm #2011 #2012 (unfinished); Barracks #2016\n',
-                     'units: Citizens 14 15; Hoplites 20'):
+                     'Citizens 2: 1 busy otherwise, 1 idle\n',
+                     'Washington: busy otherwise (#15)\n', 'idle: #14 at (10, 10), no free work\n',
+                     'army 1: 1 Hoplites near Washington, standing (#20)'):
             self.assertIn(part, out)
         after = self.rep.text(6, v, self.book)
         self.assertIn('lost: Citizen #12', after)               # the full report does not take the events
@@ -343,8 +355,29 @@ class ReportTest(Base):
         self.assertLessEqual(len(out), planreport.FULL_LIMIT)
         self.assertGreater(len(out), planreport.FULL_LIMIT - 100)
         left = int(re.search(r'\((\d+) more left out\)$', out).group(1))
-        units = next(line for line in out.split('\n') if line.startswith('units: '))
-        self.assertEqual(units.split()[2:], [str(i) for i in range(2000 - left)])
+        idle = next(line for line in out.split('\n') if line.startswith('idle: '))
+        self.assertEqual(re.findall(r'#(\d+)', idle), [str(i) for i in range(2000 - left)])
+
+    def test_counts_without_ids_in_the_report(self):
+        units, buildings = test_roster.town()
+        v = test_roster.view(units, buildings, t=60)
+        out = self.text(v)
+        for line in roster.lines(v, ids=False):
+            self.assertIn(line, out.split('\n'))
+        full = self.rep.full(2, v, self.book, [])
+        for line in test_roster.EXAMPLE:
+            self.assertIn(line, full.split('\n'))
+
+    def test_the_roster_gives_way_before_orders_results(self):
+        units, buildings = test_roster.town()
+        self.book.orders = [order(i, 'Barracks in Washington', 'done') for i in range(1, 36)]
+        out = self.text(test_roster.view(units, buildings, t=60))
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        for i in range(1, 36):
+            self.assertIn('%d done: Barracks' % i, out)
+        self.assertIn('more left out', out)
+        self.assertNotIn('Hoplites near Boston', out)             # what is at work is cut first
+        self.assertIn('idle: #12 at (24, 58)', out)
 
 
 if __name__ == '__main__':

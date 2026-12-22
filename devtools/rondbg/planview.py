@@ -20,12 +20,31 @@ import dumpwriter
 import events
 import sight
 import sitereads
-from ordertables import CITIZENS
 from plan import View, ViewError
 
 SLOW_S = 5.0            # cities, goods and the caravan maximum are read at most this often
 BUFFERED = 4000         # drained events kept for the next View
 REASON = 200            # characters of a ViewError's reason
+
+
+def own_cities(cities, me):
+    """Your cities of daemon._site_world's, by their index, as a View holds them."""
+    return [{k: c[k] for k in ('index', 'name', 'tx', 'ty', 'radius')}
+            for c in sorted(cities, key=lambda c: c['index']) if c['who'] == me - 1]
+
+
+@contextlib.contextmanager
+def direct(g):
+    """g reading its memory through a process handle of its own while inside; g itself when none can be opened."""
+    try:
+        reader = dumpwriter.Reader(g.pid)
+    except OSError:
+        yield g
+        return
+    try:
+        yield _DirectGame(g, reader)
+    finally:
+        reader.close()
 
 
 @contextlib.contextmanager
@@ -153,8 +172,8 @@ class ViewReader:
         row = next((r for r in rows if r.get('player') == me), None)
         if row is None or row.get('pop') is None or row.get('pop_cap') is None:
             raise ViewError('your player record cannot be read')
-        units = self._units(g, me, filtered)
         buildings = [self._building(b) for b in d._own_buildings(g, me, strict=True)]
+        units = self._units(g, me, buildings)
         enemies = self._enemies(g, me, rows, filtered)
         nations = {r['player']: r['nation'] for r in rows if r.get('nation')}
         # after the buildings: a site gone from them is not yet told apart if its winner is read before
@@ -171,6 +190,8 @@ class ViewReader:
         if filtered_now(d) and not filtered:
             raise ViewError('Matrix Vision was switched off during the read')
         news = self._events(g, me, key, filtered, int(end.get('frame') or 0), batch)
+        d._stamp_units(g, key, units, frame, [(e['id'], e['frame']) for e in news
+                                              if e['kind'] in ('died', 'swapped') and e['who'] == me - 1])
         with self._buffer_lock:
             while batch and self._buffer and self._buffer[0][0] <= batch[-1][0]:
                 self._buffer.popleft()
@@ -196,40 +217,24 @@ class ViewReader:
         if why:
             raise ViewError('the sight could not be read: %s' % why[0])
         got = {'world': world, 'goods': goods, 'caravan_max': d._caravan_max(g, me),
-               'cities': [{k: c[k] for k in ('index', 'name', 'tx', 'ty', 'radius')}
-                          for c in sorted(cities, key=lambda c: c['index']) if c['who'] == me - 1]}
+               'cities': own_cities(cities, me)}
         self._slow = (wanted, self.now(), got)
         return got
 
-    def _units(self, g, me, filtered):
-        """Your units; one that is gone by the time it is asked about is left out."""
+    def _units(self, g, me, buildings):
+        """Your units and what each does; one that is gone by the time it is asked about is left out."""
         d = self.d
         found = d._units_of(g, me, strict=True)
-        if not found:
-            return []
-        ids = [u['id'] for u in found]
-        idle = d._idle_flags(g, me, ids)
-        orders = {r['id']: r.get('orders') for r in d._order_reads(g, me, [{'kind': 'unit', 'sent': ids}])}
-        world = d._order_world(g, me, filtered)
         groups = {i: name for name, members in list(d._group_store(g).items()) for i in list(members)}
-        busy = [u['id'] for u in found if u['type_index'] in CITIZENS and orders.get(u['id'])]
-        builds = sitereads.build_targets(g, me, busy) if busy else {}
-        out = []
-        for u in found:
-            i = u['id']
-            inside = world.state('inside', i, strict=True)     # the container's id, -1 in none; None: gone
-            if inside is not None and idle.get(i) is not None and i in orders and (i in builds or i not in busy):
-                out.append({'id': i, 'type': u['type'], 'type_index': u['type_index'], 'x': u['x'], 'y': u['y'],
-                            'military': u['military'], 'hurt': u['hp'] < u['max_hp'], 'idle': idle[i],
-                            'orders': orders[i], 'inside': inside >= 0, 'gathers': None, 'group': groups.get(i),
-                            'builds': builds.get(i)})
-            elif world.state('alive', i, strict=True):
-                raise ViewError('unit #%d cannot be read' % i)
-        return out
+        keys = ('id', 'type', 'type_index', 'x', 'y', 'military', 'idle', 'orders', 'inside', 'job', 'at', 'target',
+                'goal', 'gathers', 'builds')
+        return [dict({k: u[k] for k in keys}, hurt=u['hp'] < u['max_hp'], group=groups.get(u['id']))
+                for u in d._work_units(g, me, found, buildings)]
 
     @staticmethod
     def _building(b):
-        out = {k: b.get(k) for k in ('id', 'type', 'type_index', 'x', 'y', 'city', 'built', 'queued', 'hp', 'max_hp')}
+        out = {k: b.get(k) for k in ('id', 'type', 'type_index', 'x', 'y', 'city', 'built', 'queued', 'room', 'hp',
+                                     'max_hp')}
         out['hurt'] = b['hp'] < b['max_hp']
         return out
 

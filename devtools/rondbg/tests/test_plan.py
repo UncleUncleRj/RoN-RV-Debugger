@@ -15,7 +15,8 @@ RICH = {'food': 500, 'timber': 500, 'wealth': 500, 'knowledge': 500, 'metal': 50
 
 def unit(oid, x=10, y=10, type='Citizen', idle=True, **more):
     return dict({'id': oid, 'type': type, 'type_index': 0, 'x': x, 'y': y, 'military': type != 'Citizen',
-                 'hurt': False, 'idle': idle, 'orders': 0}, **more)
+                 'hurt': False, 'idle': idle, 'orders': 0, 'job': 'idle' if idle else 'other', 'at': None,
+                 'target': None, 'goal': None, 'gathers': None}, **more)
 
 
 def house(oid, type='Barracks', x=30, y=30, built=True, queued=0):

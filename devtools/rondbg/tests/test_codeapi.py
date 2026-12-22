@@ -17,6 +17,12 @@ class CodeApiTest(unittest.TestCase):
         self.assertEqual(len(named), len(set(named)))
         self.assertEqual(set(named), set(mcp_tools.BY_NAME))
 
+    def test_the_roster_is_a_units_function(self):
+        self.assertEqual(codeapi.function_of('roster'), 'units.roster')
+        d = codeapi.declarations()
+        for part in ('function roster(args?: {', 'city?: string;', 'job?: string;', 'id?: number;'):
+            self.assertIn(part, d)
+
     def test_declaration_of_click(self):
         d = codeapi.declarations()
         self.assertIn('function click(args: {', d)

@@ -212,6 +212,11 @@ def build_parser():
     a.add_argument('--enemies', action='store_true', help="every other player's units too: with Matrix Vision off only "
                    'those your player sees now; with Matrix Vision on all, the unseen under a line marked [engine]')
     a.add_argument('--idle', action='store_true', help='only your idle Citizens, and the button that sends them to work')
+    a = sub.add_parser('roster', help='what each of your units does and where, grouped; with a filter a line each')
+    a.add_argument('--city', help='your city, by name')
+    a.add_argument('--job', help='gather, build, repair, move, attack, guard, inside, other, idle, a resource, or '
+                   'farms, wood, mine')
+    a.add_argument('--id', type=int, help='one unit of yours')
     a = sub.add_parser('group', help='your forces as named groups for @NAME in ids: --ids alone names a new group for '
                        'its make-up (infantry-1); no name and no ids: list them')
     a.add_argument('name', nargs='?')
@@ -558,6 +563,8 @@ def to_request(ns):
                                             ('jump', ns.jump)) if v is not None and v is not False}, timeout
     if c == 'units':
         return 'units', {'who': ns.who, 'enemies': ns.enemies, 'max': ns.max, 'idle': ns.idle}, timeout
+    if c == 'roster':
+        return 'roster', {k: v for k, v in (('city', ns.city), ('job', ns.job), ('id', ns.id)) if v is not None}, timeout
     if c == 'group':
         args = {k: v for k, v in (('name', ns.name), ('ids', _ids(ns.ids)), ('rename', ns.rename)) if v is not None}
         for flag in ('drop', 'add'):

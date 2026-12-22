@@ -1,5 +1,5 @@
 """sitereads: what the game holds about wonders and building sites: the unfinished wonders its Wonders page lists
-(StatWin::setup_entries shows every player's, seen or not), the finished ones, and the site a unit's orders build.
+(StatWin::setup_entries shows every player's, seen or not) and the finished ones.
 
 Pure reads, and two const functions of the game run by its 'call' job. Players are numbered from 1. Every read that
 fails raises (MemoryError, or RuntimeError for a game that holds something else than expected). Engine facts:
@@ -9,7 +9,7 @@ import struct
 
 from addrs import GAMEC_REF, LEADER_BYTES, LEADERS_VA
 from dwords import i32, u32
-from units import O_FLAGS, O_ORDERS, O_TYPE, OBJECTS_REF
+from units import O_FLAGS, O_TYPE, OBJECTS_REF
 
 UNBUILT_WONDERS = 0x00E39C00        # unbuilt_wonders: LIST_BYTES a player; +4 the count, +0x10 the entries, 4 bytes
 LIST_BYTES = 0x1C                   # each: int16 object id (-1 none), int8 owner
@@ -21,10 +21,6 @@ WORK = 0x48                         # WallData: the construction done
 CONSTRUCT_TIME = 0x18C              # the vtable slot of construct_time(int): the construction needed
 CONSTRUCT_TIMES = (0x0062D5C0, 0x00642D90)      # BuildData::construct_time, WallData::construct_time
 HAS_WONDER = 0x006EBC10             # LeaderData::has_wonder(TypeIndex): bit 0 = a building of yours is it
-BUILD_ORDERS = (0x00B4834C, 0x00B47F74)         # BuildOrder, RepairOrder: `vftable'{for UnitOrder}
-TARGET_ORDER = 0x18                 # an order list holds the UnitOrder; its TargetOrder lies this far before it
-ORDER_OX, ORDER_WHOM = 0x8, 0xC     # TargetOrder::ox, ::whom (the leader index)
-ORDERS_MOST = 8                     # of a unit's order list
 CALL_MS = 10000
 
 
@@ -96,33 +92,3 @@ def has_wonder(g, who, type_index):
     """Whether player who owns a finished building of this wonder."""
     leader = _live(g, LEADERS_VA + (who - 1) * LEADER_BYTES)
     return bool(_call(g, HAS_WONDER, leader, type_index) & 1)
-
-
-def build_targets(g, who, ids):
-    """{unit id: (player, building id) of the site its orders build or repair, or None}; a unit whose orders cannot
-    be read is left out."""
-    vtables = tuple(_live(g, va) for va in BUILD_ORDERS)
-    out = {}
-    try:
-        pointers = _pointers(g, who)
-    except MemoryError:
-        return out
-    for i in ids:
-        try:
-            p = _u32(g, pointers + 4 * i)
-            if not p:
-                continue
-            count, node = struct.unpack('<iI', g.read(p + O_ORDERS - 4, 8))
-            found = None
-            for _ in range(min(max(count, 0), ORDERS_MOST)):
-                if not node or found:
-                    break
-                order = _u32(g, node + 8)
-                if order and _u32(g, order) in vtables:
-                    target = order - TARGET_ORDER
-                    found = _i32(g, target + ORDER_WHOM) + 1, _i32(g, target + ORDER_OX)
-                node = _u32(g, node)
-            out[i] = found
-        except MemoryError:
-            continue
-    return out

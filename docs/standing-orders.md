@@ -154,12 +154,15 @@ kept back: 180 food for Medieval Age (rule research)
 orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site blocked (3 spots tried)
 rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
 built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12
-idle: Citizens 14 15; Scout 0; Barracks #2016 (nothing queued)
+Citizens 2: 2 idle
+idle: #14 at (44, 61), no free work | #15 at (45, 61), no free work
+army 6: 1 Scout near Boston, standing (#0) | 5 Hoplites near Washington, guarding
+nothing queued: Barracks #2016
 ```
 
 - First its number, the time it covers and why it came early if it did, then one line of state, the claims (section 6), what changed in the list since the last report,
-  the rules with something to say, what was built, trained, researched and lost, and what stands idle (Citizens, military
-  units outside a group's task, production buildings with an empty queue), with ids.
+  the rules with something to say, what was built, trained, researched and lost, the roster ("Who does what"), and the
+  production buildings with an empty queue.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
 - Each report starts where the last one ended, so nothing is told twice or left out.
 - It is made from what the runner already has: publishing reads nothing from the game.

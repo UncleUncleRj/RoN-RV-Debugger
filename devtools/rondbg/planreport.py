@@ -14,15 +14,17 @@ import math
 import re
 
 import planrace
+import roster
 from board import gametime
 from ordertables import RES_NAMES
-from playcheck import CITIZEN, PRODUCTION
+from playcheck import PRODUCTION
 
 LIMIT = 1500                # characters of a report
 FULL_LIMIT = 6000           # and of a full one
 REASONS = (60, 30, 0)       # a failed order's reason is cut to these, in turn, when nothing else is left to cut
 WHY_CAP = 200               # the cause of an early report is cut to this: its line is never cut to fit
 SETTING = 60                # a rule's setting longer than this is not written out
+SHOWN_IDS = 20              # of a group of standing units in a report; the roster and a full report give all
 OPEN = ('waiting', 'under way')
 DOCKS = {0x1B0: 'Dock', 0x1B1: 'Anchorage', 0x1B2: 'Shipyard'}     # by TypeData index or shown name
 
@@ -96,12 +98,6 @@ def _render(head, lines, limit):
     return text
 
 
-def _plural(name, n):
-    if n == 1 or name.endswith(('s', 'men', 'ry')):
-        return name
-    return name + ('es' if name.endswith('x') else 's')
-
-
 def _by_type(things):
     """{type: [thing]} in the order the types first appear."""
     out = {}
@@ -110,21 +106,10 @@ def _by_type(things):
     return out
 
 
-def _is_citizen(u):
-    return u.get('type_index') in CITIZEN or u.get('type') in CITIZEN.values()
-
-
 def _produces(b):
     """Whether a building makes units for the army or the sea, so that an empty queue is worth telling."""
     return b.get('type_index') in PRODUCTION or b.get('type') in PRODUCTION.values() or \
         b.get('type_index') in DOCKS or b.get('type') in DOCKS.values()
-
-
-def _idle(view):
-    """(idle Citizens, idle military units outside a named group)."""
-    idle = [u for u in view.units if u.get('idle') and not u.get('inside')]
-    return ([u for u in idle if _is_citizen(u)],
-            [u for u in idle if u.get('military') and not u.get('group') and not _is_citizen(u)])
 
 
 def _state_line(view):
@@ -135,7 +120,8 @@ def _state_line(view):
             res.append('%s %d%s' % (r, math.floor(have), '' if rate is None else ' (%+d)' % round(rate)))
     cities = len(view.cities)
     return '%s %s Age | %s | pop %d/%d, %d idle | %d %s | army %d' % (
-        gametime(view.t), view.age, ' '.join(res), view.pop, view.pop_cap, len(_idle(view)[0]), cities,
+        gametime(view.t), view.age, ' '.join(res), view.pop, view.pop_cap,
+        sum(bool(u.get('idle')) and roster.is_citizen(u) for u in view.units), cities,
         'city' if cities == 1 else 'cities', sum(bool(u.get('military')) for u in view.units))
 
 
@@ -167,10 +153,12 @@ def _setting(key, value):
     return '%s %s' % (key, text if len(text) <= SETTING else '...')
 
 
-def _unit_ids(units, rank):
-    """One group for each type: 'Citizens 14 15'."""
-    return [(_plural(name, len(them)) + ' ', ' ', [_Piece(str(u['id']), rank) for u in them])
-            for name, them in _by_type(units).items()]
+def _roster_lines(view, ids, work, rest, most=None):
+    """The roster's lines (roster.parts). work: the rank of what tells of units at work, rest: of the others; the
+    first are cut first."""
+    return [('', ' | ', [(head, ' | ', [_Piece(text, rest if idle or not head else work, quiet=not idle)
+                                        for text, idle in pieces])])
+            for head, pieces in roster.parts(view, ids, most)]
 
 
 def _building_ids(buildings, rank):
@@ -230,7 +218,8 @@ class Reporter:
                                            ', early: %s' % why if why else ''), _state_line(view)]
         lines = self._remark_lines() + self._race_lines(view) + [
                                         _line('kept back: ', _claims(book, 5)), self._order_changes(book),
-                                        self._rule_changes(book), self._event_line(), self._idle_line(view)]
+                                        self._rule_changes(book), self._event_line(),
+                                        *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
         out = _render(head, lines, LIMIT)
@@ -276,7 +265,7 @@ class Reporter:
                 counts = {}
                 for _, name, _ in events:
                     counts[name] = counts.get(name, 0) + 1
-                texts = ['%d %s' % (n, _plural(name, n)) for name, n in counts.items()]
+                texts = ['%d %s' % (n, roster.plural(name, n)) for name, n in counts.items()]
             elif head == 'researched':
                 texts = [name for _, name, _ in events]
             else:
@@ -285,12 +274,10 @@ class Reporter:
         return '', ' | ', groups
 
     @staticmethod
-    def _idle_line(view):
-        citizens, military = _idle(view)
-        groups = _unit_ids(citizens, 0) + _unit_ids(military, 0)
-        groups += [('', '', [_Piece('%s #%d (nothing queued)' % (b['type'], b['id']), 0)]) for b in view.buildings
-                   if _produces(b) and b.get('built') is not False and b.get('queued') == 0]
-        return 'idle: ', '; ', groups
+    def _unqueued_line(view):
+        return _line('nothing queued: ', [_Piece('%s #%d' % (b['type'], b['id']), 0) for b in view.buildings
+                                          if _produces(b) and b.get('built') is not False and b.get('queued') == 0],
+                     ', ')
 
     def full(self, number, view, book, changed):
         """Everything as it stands, after a handshake or a resync. changed: what the resync's check found. The events
@@ -320,5 +307,5 @@ class Reporter:
                  _line('orders: ', [_order_piece(o, 4) for o in orders] or [_Piece('none', 6)]),
                  _line('cities: ', [_Piece('%s (%s, %s)' % (c['name'], c['tx'], c['ty']), 2) for c in view.cities]),
                  ('buildings: ', '; ', _building_ids(view.buildings, 1)),
-                 ('units: ', '; ', _unit_ids(view.units, 0))]
+                 *_roster_lines(view, True, 0, 0)]
         return _render(head, lines, FULL_LIMIT)

@@ -1,4 +1,4 @@
-"""sitereads: the unbuilt wonders, the finished ones and what a unit's orders build, read from the game's memory."""
+"""sitereads: the unbuilt wonders, the finished ones, read from the game's memory."""
 import struct
 import unittest
 
@@ -68,7 +68,6 @@ class AddressTest(unittest.TestCase):
         self.assertEqual(S.name_at(sitereads.HAS_WONDER), 'LeaderData::has_wonder')
         self.assertEqual([S.name_at(v) for v in sitereads.CONSTRUCT_TIMES],
                          ['BuildData::construct_time', 'WallData::construct_time'])
-        self.assertEqual([S.name_at(v).split('::')[0] for v in sitereads.BUILD_ORDERS], ['BuildOrder', 'RepairOrder'])
 
 
 class SiteReadsTest(unittest.TestCase):
@@ -103,22 +102,6 @@ class SiteReadsTest(unittest.TestCase):
                          (0x006EBC10, [hex(live(sitereads.LEADERS_VA + sitereads.LEADER_BYTES)), 0x20E]))
         g.ret = '2'                     # granted without the building
         self.assertFalse(sitereads.has_wonder(g, 2, 0x20E))
-
-    def test_the_site_a_units_orders_build(self):
-        g = Game()
-        for oid, vtables in ((1, [0x00B48850, 0x00B4834C]), (2, [0x00B47F74]), (3, [0x00B48850])):
-            p = 0x60000 + 0x1000 * oid
-            g.thing(p, 0, oid, 0x32)
-            g.u32(p + 0xD8, len(vtables))
-            g.u32(p + 0xDC, p + 0x400)
-            for n, vt in enumerate(vtables):
-                node, order = p + 0x400 + 0x10 * n, p + 0x800 + 0x40 * n
-                g.u32(node, node + 0x10)
-                g.u32(node + 8, order)
-                g.u32(order, live(vt))
-                g.u32(order - 0x10, 2031 + oid)         # TargetOrder::ox
-                g.u32(order - 0x0C, 0)                  # ::whom
-        self.assertEqual(sitereads.build_targets(g, 1, [1, 2, 3, 4]), {1: (1, 2032), 2: (1, 2033), 3: None})
 
 
 if __name__ == '__main__':

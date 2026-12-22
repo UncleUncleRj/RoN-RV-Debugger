@@ -20,7 +20,7 @@ NAMESPACES = {
     'game': ('start', 'stop', 'restart', 'menu', 'ctw', 'quick_match', 'state', 'wait', 'pause', 'resume',
              'unpause', 'step', 'options', 'playcheck', 'notices', 'events', 'inbox', 'screenshot', 'mark',
              'chat', 'view'),
-    'units': ('units', 'board', 'cities', 'sites', 'tile', 'seen', 'info', 'group'),
+    'units': ('units', 'roster', 'board', 'cities', 'sites', 'tile', 'seen', 'info', 'group'),
     'order': ('order', 'army', 'diplomacy', 'campaign', 'can'),
     'input': ('key', 'click', 'move', 'drag', 'wheel', 'type', 'modal', 'panel', 'camera', 'keys', 'input_test'),
     'debug': ('get', 'dump', 'set', 'call', 'eval', 'console', 'watch', 'trace', 'count', 'results', 'hooks',

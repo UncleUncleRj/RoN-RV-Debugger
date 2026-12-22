@@ -163,6 +163,14 @@ TOOLS = [
                              'enemies': _b('Every other player too.', default=False),
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
+    {'name': 'roster', 'op': 'roster', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the idle '
+                    'ones with the nearest free work, the army by place and task. With city, job or id: a line for '
+                    'each unit.' + READS,
+     'inputSchema': _schema({'city': _s('Your city, by name.'),
+                             'job': _s('gather, build, repair, move, attack, guard, inside, other or idle; or food, '
+                                       'timber, metal, knowledge, oil; or farms, wood, mine.'),
+                             'id': _i('One unit of yours.')})},
     {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Your forces as named groups, one per task, as a person keeps control groups. ids alone saves a '
                     'new group named for its make-up (infantry-1, cavalry-1, support-1, artillery-1, mixed-army-1, '
