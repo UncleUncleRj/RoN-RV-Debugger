@@ -104,8 +104,9 @@ nothing that hangs can also silence the alarm:
 Why one call that sleeps and then hands the report over: an agent has no clock and cannot wake itself, and waking first
 and fetching after would cost one more turn each time.
 
-**What is kept.** Reports not handed over yet, and the last 20, in memory. Each one's text also goes into the run's
-timeline, which the Recorder writes anyway, so a match can be reviewed afterwards; nothing reads it back *(my call)*. If the
+**What is kept.** Reports not handed over yet, and the last 20, in memory only: `plan` is the channel between the agent
+and the engine, not a record. The match's recording stays as it is (user): every order the engine sends, from the list
+or a rule, goes into it as the agent's orders do today, marked with its order number or rule. If the
 engine itself is restarted, its memory is gone, rules and orders with it: the `OUT OF SYNC` line says so, and the agent
 sends its rules again with the resync.
 
