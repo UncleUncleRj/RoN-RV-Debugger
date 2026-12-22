@@ -42,7 +42,7 @@ from ordertables import (ABOUT_DIST, ADVANCE_DIST, ATTACK, ATTACK_TO, AUTO_EXPLO
                          VALIDATE_DISBAND, VALIDATE_SPELL, VERBS, VERIFY_TRADE)
 from ordertargets import (check_attackable, form_index, checked_object_target, own_any, own_objects, stance_index,
                           checked_target, checked_tile, checked_type, angle_units, project, signed32, world_xy)
-from orderwords import HIDDEN
+from orderwords import HIDDEN, UNREAD
 from units import FIRST_BUILDING_ID
 
 # Names other modules and the tests read as orders.<name>; they live in the files named.
@@ -188,14 +188,17 @@ def _plan_site(v, me, ids, missing, args, world):
     who, oid = target
     if oid < FIRST_BUILDING_ID:
         raise ValueError('%s: the target must be a building' % v)
-    if who != me and not world.is_ally(who):
+    ally = who == me or world.is_ally(who)
+    if ally is None:
+        raise ValueError('%s: whether player %d is your ally %s' % (v, who, UNREAD))
+    if not ally:
         raise ValueError('%s: player %d is not your ally: Citizens build only your own or an ally\'s buildings' % (
             v, who))
     done = world.built(who, oid)
     if done:
         raise ValueError('%s: #%d is already finished; use repair' % (v, oid))
     if done is None:
-        raise ValueError('%s: whether #%d is finished cannot be read' % (v, oid))
+        raise ValueError('%s: whether #%d is finished %s' % (v, oid, UNREAD))
     ids, notes = _builders_of(v, me, ids, world)
     jobs = _jobs(v, SPECS['repair'], ids, [oid, who - 1, QUEUE_NEW, BUILD_AT], [], target, missing=missing)
     if notes:
@@ -285,12 +288,24 @@ def _plan_more(v, spec, me, args, world, q):
         # validate_disband refuses more than one building at a time: each building is its own command
         extra = {'validate': VALIDATE_DISBAND, 'validate_args': [], 'validate_refusal': 'disband_invalid',
                  'read': 'alive' if unit else 'building_queue'}
+        # unfinished: the undo of a build, which cancels a site and must never raze what has been finished
+        cancel = args.get('unfinished')
         if unit:
+            if cancel:
+                raise ValueError('disband: a cancel names a construction site, not units')
             return _with_keys(_jobs(v, spec, ids, [1], [], missing=missing), **extra)
         jobs = []
         for b in ids:
-            jobs += _with_keys(_jobs(v, spec, [b], [1], [], missing=missing if not jobs else ()), independent=True,
-                               **extra)
+            checks = []
+            if cancel:
+                done = world.built(me, b)
+                if done is None:
+                    raise ValueError('disband: whether #%d is finished %s' % (b, UNREAD))
+                if done:
+                    raise ValueError('disband: #%d is finished: the cancel was not sent (a disband would raze it)' % b)
+                checks = [{'check': 'unfinished', 'id': b}]
+            jobs += _with_keys(_jobs(v, spec, [b], [1], checks, missing=missing if not jobs else ()),
+                               independent=True, **extra)
         return jobs
     if v in ('alarm', 'all-clear'):
         if unit:

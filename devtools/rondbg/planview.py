@@ -89,6 +89,7 @@ class ViewReader:
         self._lost_seen = (daemon._events_lost, 0)
         self._slow = None                           # (key, read at, {world, cities, goods, caravan_max})
         self._winners = {}                          # (match key, wonder type) -> (read at, who finished it)
+        self._places = {}                           # (match key, player, id) -> the tile a named site was seen at
         self._direct = None                         # (game, its dumpwriter.Reader or None when it will not open)
         daemon._event_taps.append(self._tap)
 
@@ -126,17 +127,18 @@ class ViewReader:
                 self._buffer.popleft()
                 self._overflow += 1
 
-    def read(self):
+    def read(self, sites=()):
+        """sites: (player, id) of others' sites to read into View.ally_sites (plan.Book.sites)."""
         with self._lock:
             try:
                 with one_error():
-                    return self._read()
+                    return self._read(sites)
             finally:
                 game = self.d.game
                 if self._direct and (game is not self._direct[0] or not game.alive()):
                     self._close_direct()            # the handle goes with its process
 
-    def _read(self):
+    def _read(self, sites):
         d = self.d
         game, status = playing(d)
         g = self._direct_game(game)
@@ -158,15 +160,19 @@ class ViewReader:
         # after the buildings: a site gone from them is not yet told apart if its winner is read before
         wonders = self._wonders(g, me, rows, filtered)
         built = self._built_wonders(g, key, rows)
+        allies = self._ally_sites(g, me, key, rows, slow['world'], sites, filtered)
+        # taken before the status: an event tapped after it can be from past its frame, and waits for the next read
+        with self._buffer_lock:
+            batch = list(self._buffer)
         # the reads above are one View only if they all saw the same match under the same switch
         end = g.rpc.status()
         if d.game is not game or not end.get('playing') or d._match_key(g) != key:
             raise ViewError('the match ended during the read')
         if filtered_now(d) and not filtered:
             raise ViewError('Matrix Vision was switched off during the read')
-        news, serial = self._events(g, me, key, filtered, int(end.get('frame') or 0))
+        news = self._events(g, me, key, filtered, int(end.get('frame') or 0), batch)
         with self._buffer_lock:
-            while self._buffer and self._buffer[0][0] <= serial:
+            while batch and self._buffer and self._buffer[0][0] <= batch[-1][0]:
                 self._buffer.popleft()
         lost = (d._events_lost, self._overflow)
         self.lost_events, self._lost_seen = lost != self._lost_seen, lost
@@ -175,7 +181,7 @@ class ViewReader:
                     pop=row['pop'], pop_cap=row['pop_cap'], techs=dict(row['techs']), units=units,
                     buildings=buildings, cities=[dict(c) for c in slow['cities']],
                     goods=[dict(x) for x in slow['goods']], caravan_max=slow['caravan_max'], enemies=enemies,
-                    events=news, wonders=wonders, built_wonders=built, nations=nations)
+                    events=news, wonders=wonders, built_wonders=built, nations=nations, ally_sites=allies)
 
     def _slow_reads(self, g, me, key, filtered):
         d = self.d
@@ -277,11 +283,42 @@ class ViewReader:
             out[t] = kept[1]
         return out
 
-    def _events(self, g, me, key, filtered, frame):
-        """(the buffered events of this match as the player may know them, the last serial looked at). One from past
-        `frame`, the match's own, is left over from the match before."""
-        with self._buffer_lock:
-            batch = list(self._buffer)
+    def _ally_sites(self, g, me, key, rows, world, sites, filtered):
+        """View.ally_sites for the sites named, under the order tool's sight test: one out of sight, or not read
+        whole, is left out. With Matrix Vision off a site is gone only when the tile it was seen at is in sight and
+        it is not there."""
+        d = self.d
+        players = {r.get('player') for r in rows} - {me}
+        wanted = [(who, oid) for who, oid in dict.fromkeys(sites) if who in players]
+        if not wanted:
+            return {}
+        theirs = {(who, b['id']): b for who in {w for w, _ in wanted} for b in d._buildings_of(g, who, strict=True)}
+        there = [k for k in wanted if k in theirs]
+        places = {k: self._places[(key,) + k] for k in wanted if k not in theirs and (key,) + k in self._places}
+        seen, now = {}, {}
+        if filtered:
+            seen, _explored, now, err = sight.check_all(g, me, there, tiles=list(places.values()),
+                                                        bounds=(world['tiles_x'], world['tiles_y']))
+            if err:
+                raise ViewError('the sight could not be read: %s' % err)
+        order_world = d._order_world(g, me, filtered)
+        out = {}
+        for k in wanted:
+            b = theirs.get(k)
+            if b is None:
+                if not filtered or now.get(places.get(k)):
+                    out[k] = None
+            elif not filtered or seen.get(k):
+                self._places[(key,) + k] = int(b['x']), int(b['y'])
+                done = order_world.built(*k)
+                if done is not None:
+                    out[k] = {'type': b['type'], 'type_index': b['type_index'], 'x': b['x'], 'y': b['y'],
+                              'built': done}
+        return out
+
+    def _events(self, g, me, key, filtered, frame, batch):
+        """The buffered events `batch` of this match as the player may know them. One from past `frame`, the match's
+        own, is left over from the match before."""
         out = []
         for _serial, of, record in batch:
             e = events._parse(record) if of == key else None
@@ -291,7 +328,7 @@ class ViewReader:
                 e = events.known(e, me)
             if e is not None:
                 out.append(dict(e, name=self._event_name(g, e)))
-        return out, batch[-1][0] if batch else 0
+        return out
 
     def _event_name(self, g, e):
         """The type's name; a technology as a report says it ('Science 2', an age or a tech off the Library lines by

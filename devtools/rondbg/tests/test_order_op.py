@@ -156,6 +156,17 @@ class OpOrderTest(unittest.TestCase):
         self.assertEqual(g2.altered, [])
 
 
+class CancelTest(unittest.TestCase):
+    def test_the_undo_of_a_build_passes_unfinished_on(self):
+        g = FakeGame()
+        d = daemon(g)
+        self.addCleanup(lambda: [p.stop() for p in d._patches])
+        with self.assertRaises(ValueError) as e:
+            d.op_order('disband', ids='2000', unfinished=True)         # finished: a disband would raze it
+        self.assertIn('is finished', str(e.exception))
+        self.assertEqual(g.jobs, [])
+
+
 class InterfaceTest(unittest.TestCase):
     """The order and army tools' MCP schema and CLI arguments."""
     def test_mcp_and_cli(self):
@@ -228,6 +239,10 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(r['poor']['stock'], [120, 300, 0, 0, 0, 0])
         self.assertIn(['cost', 0x7900, 0, 0, -1, -1, 0, 1, -1], r['poorCalls'])
         self.assertIn('short 15f', orders.refusal('pay', 'Citizen', None, r['poor']))
+        # an undone build's cancel: sent on a construction site, never on a finished building
+        self.assertTrue(r['cancelSite']['accepted'], r['cancelSite'])
+        self.assertEqual(r['cancelDone']['refused'], 'finished')
+        self.assertIn('finished', orders.refusal('finished'))
         # the city limit, as Options::picked_spot checks it: a city type at the limit is refused; the exempt type
         # (the Forbidden City) and a type whose +0x64 is not is_city are not checked; under the limit it passes
         self.assertEqual(r['city']['refused'], 'city_limit')

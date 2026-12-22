@@ -22,7 +22,7 @@ import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
 from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
-                       read_entry, verb_of)
+                       read_entry, target_of, verb_of)
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
@@ -56,6 +56,9 @@ class View:                     # one read of the match: what it holds is read, 
                                                     # for another player's site you do not see
     built_wonders: dict = field(default_factory=dict)   # wonder type -> who finished it, None when unread
     nations: dict = field(default_factory=dict)     # player -> nation
+    # the sites of others that orders name (Book.sites): (player, id) -> {type, type_index, x, y, built}, None when
+    # seen to be gone; absent: not known
+    ally_sites: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -221,6 +224,12 @@ class Book:
 
     def _find(self, number):
         return next((o for o in self.orders if o.number == number), None)
+
+    def sites(self):
+        """(player, id) of the sites that open orders name as PLAYER:ID, for the next View to read."""
+        named = (target_of(o.args, None) for o in self.orders if o.state in ('waiting', 'under way') and
+                 verb_of(o.args) == 'build' and o.args.get('target') is not None)
+        return list(dict.fromkeys(site for site in named if site[0] is not None))
 
     def take_notes(self):
         notes, self._notes = self._notes, []
@@ -404,6 +413,7 @@ class Book:
         ask = _TickAsk(ask, self._spots)
         self.claims = []
         self._picked, self._researching = {}, set()
+        plansites.see(self.orders, view)
         if self.held:
             for o in self.orders:
                 o.clock = None
@@ -425,7 +435,7 @@ class Book:
             text = 'undo of order %d' % number
             if tr.units:
                 sends.append(Send(number, Want({'verb': 'halt', 'ids': sorted(tr.units)}, {}, text), True))
-            if tr.kind == 'build':
+            if tr.kind == 'build' and not tr.joined:        # joined Citizens: the site is not this order's
                 cancel = plansites.cancel_site(number, tr, view, buildings, self._used_sites)
                 if cancel:
                     sends.append(Send(number, Want(cancel[0], {}, cancel[1]), True))
@@ -441,11 +451,14 @@ class Book:
         return sends
 
     def _start(self, o, view, ask, have, taken, sends):
-        if view.built_wonders and verb_of(o.args) == 'build' and o.args.get('type') is not None:
-            try:
-                lost = planstates.race_lost(view, ask.resolve(o.args['type'], 'build'), o.args['type'], False)
-            except ViewError:
-                lost = ''
+        if view.built_wonders and verb_of(o.args) == 'build':
+            index, name = o.index, o.site_name              # of the site it joins
+            if o.args.get('type') is not None:
+                try:
+                    index, name = ask.resolve(o.args['type'], 'build'), o.args['type']
+                except ViewError:
+                    index = None
+            lost = planstates.race_lost(view, index, name)
             if lost:
                 return self._end(o, 'failed', lost)
         if o.after is not None:

@@ -12,6 +12,7 @@ from ordertables import RES_LETTERS, RES_NAMES, RETRY_S
 HIDDEN = 'target %s: nothing there that you can see (dead, gone, or not in sight)'
 
 # the job's refusal codes -> one line ({t}: the type's name, {o}: the object)
+UNREAD = 'cannot be read now'        # ends a refusal that the next try may not give
 REFUSED = {
     'not_accepted': 'the game takes no orders now (CommandManager::check_accept_issue said no: a replay, or not '
                     'connected online)',
@@ -31,6 +32,7 @@ REFUSED = {
     'spell_invalid': '{t}: the game would not cast it now (GroupOut::validate_spell said no, as on a click: the '
                      "target's kind, side or place; the game's reason is in its message log)",
     'size_mismatch': 'the package grew by a size no layout explains, so the order is not called sent',
+    'finished': 'the building is finished, or that cannot be read: the cancel was not sent (a disband would raze it)',
     'disband_invalid': 'the game would not disband this (GroupOut::validate_disband said no, as on a click: one '
                        'building at a time, a City Center with buildings left, a raze already under way, or a '
                        "building that cannot be razed now; the game's reason is in its message log)",

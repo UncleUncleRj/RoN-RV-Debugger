@@ -179,6 +179,23 @@ class ViewTest(Case):
         self.assertEqual(self.reader.read().events, [])                        # each once
         self.assertEqual(len(self.d._events_take(self.g)['events']), 5)        # the agent's are all there
 
+    def test_an_event_that_arrives_during_the_read_comes_with_the_next(self):
+        status, calls = self.g.rpc.status, []
+        key = mock.patch.object(Daemon, '_match_key', lambda s, g: 'm')     # it asks the status itself, under a lock
+        key.start()
+        self.addCleanup(key.stop)
+
+        def late():
+            calls.append(1)
+            got = status()                  # sampled before the event below is tapped
+            if len(calls) == 2:
+                self.d._event_taps[0]([E('died', 901, 0, id=1, x=1, y=1, type=0x32, seen=1)])
+            return got
+        with mock.patch.object(self.g.rpc, 'status', late):
+            self.assertEqual(self.reader.read().events, [])
+        self.g.rpc.frame = 902
+        self.assertEqual([e['frame'] for e in self.reader.read().events], [901])
+
     def test_events_wait_for_a_view_that_reads(self):
         self.g.rpc.drains = [{'events': [E('died', 890, 0, id=1, x=1, y=1, type=0x32, seen=1)], 'dropped': 2}]
         self.g.fail = 'sees'
@@ -591,6 +608,55 @@ class WonderTest(Case):
         with mock.patch.object(sitereads, 'build_targets', lambda g, me, ids: {}):
             with self.assertRaises(planview.ViewError):
                 self.reader.read()
+
+
+class AllySiteTest(Case):
+    """The sites of others that orders name: read under the order tool's sight test."""
+    def setUp(self):
+        super().setUp()
+        self.theirs, self.finished, self.tiles = [dict(unit(2040, 40, 40), type='Barracks', type_index=0x1AB)], False, []
+        test = self
+
+        class Sites(World):
+            def built(self, who, oid):
+                return test.finished
+        for name, fn in dict(_order_world=lambda s, g, me, insight: Sites(me),
+                             _buildings_of=lambda s, g, who, strict=False: [dict(b) for b in test.theirs]
+                             if who == 3 else []).items():
+            p = mock.patch.object(Daemon, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+        def looked(g, me, objects=(), tiles=(), bounds=None, timing=None):
+            seen = {(w, o): (w - 1, o) in g.seen for w, o in objects}       # by the leader index, as Game.seen
+            return seen, {}, {t: t in test.tiles for t in tiles}, None
+        p = mock.patch.object(planview.sight, 'check_all', looked)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def read(self):
+        return self.reader.read(sites=[(None, 2000), (1, 2000), (3, 2040)]).ally_sites
+
+    def test_seen(self):
+        self.g.seen = {(2, 2040)}
+        self.assertEqual(self.read(), {(3, 2040): {'type': 'Barracks', 'type_index': 0x1AB, 'x': 40, 'y': 40,
+                                                   'built': False}})
+        self.finished = None                        # unread: not a fact
+        self.assertEqual(self.read(), {})
+
+    def test_unseen_is_unknown_and_gone_needs_its_tile_in_sight(self):
+        self.assertEqual(self.read(), {})           # never seen
+        self.g.seen = {(2, 2040)}
+        self.read()
+        self.g.seen = set()
+        self.assertEqual(self.read(), {})           # out of sight
+        self.theirs = []
+        self.assertEqual(self.read(), {})           # nothing tells it is gone
+        self.tiles = [(40, 40)]
+        self.assertEqual(self.read(), {(3, 2040): None})
+
+    def test_gone_with_matrix_vision(self):
+        self.d.sight, self.theirs = 'engine', []
+        self.assertEqual(self.read(), {(3, 2040): None})
 
 
 class UnknownTest(Case):

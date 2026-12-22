@@ -153,13 +153,15 @@ class OrderOps:
         return out
 
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
-                 queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None):
+                 queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None,
+                 unfinished=False):
         """One order as the game's own player command (CommandManager::issue_*, the same bytes a click sends), on the
         game thread, without the selection, the camera or the interface mode (solo, a move, attack or patrol of
         military units then starts the camera follow: _follow_order). ids: your units or buildings (as units
         prints them; PLAYER:ID for another's, which is refused). target: an id of yours or PLAYER:ID. x, y: a tile.
         type: a unit, building or tech name. Refused in one line, before anything is sent, when a player could not
-        give it. Online it waits for the turn the command lands in. The run is not marked altered."""
+        give it. unfinished: a disband that cancels only a construction site. Online it waits for the turn the command
+        lands in. The run is not marked altered."""
         import orders
         g = self._game()
         st = g.rpc.status()
@@ -171,7 +173,8 @@ class OrderOps:
         insight = getattr(self, 'sight', 'insight') != 'engine'      # fail closed: unknown counts as In sight
         world = self._order_world(g, me, insight)
         args = {'ids': ids, 'x': x, 'y': y, 'target': target, 'type': type, 'count': count, 'stance': stance,
-                'slot': slot, 'queue': queue, 'siege': siege, 'on': on, 'off': off, 'angle': angle}
+                'slot': slot, 'queue': queue, 'siege': siege, 'on': on, 'off': off, 'angle': angle,
+                'unfinished': unfinished}
         pre, stock0 = [], None
         if str(verb or '').strip().lower() in ('signal', 'rename'):          # diplomacy.ORDER_VERBS: leader commands
             return self._leader_order(g, st, me, str(verb).strip().lower(), args, world, name)

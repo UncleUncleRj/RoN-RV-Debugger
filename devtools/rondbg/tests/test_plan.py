@@ -451,11 +451,6 @@ class SiteTest(Base):
         self.assertEqual(self.tick(view(units=[unit(1)], buildings=[site(built=True)])), [])
         self.assertEqual((a.why, b.why), ('#2031 is already finished; use repair', '#2099 is gone'))
 
-    def test_an_allys_site_is_done_once_the_game_took_the_order(self):
-        o, = self.add({'verb': 'build', 'target': '2:2040', 'count': 2})
-        sends = self.start(view(units=[unit(1), unit(2)]))
-        self.assertEqual((sends[0].want.args['ids'], o.state), ([1, 2], 'done'))
-
     def test_join_takes_no_type_or_tile(self):
         refused_ = self.book.change(orders=[join(type='Farm'), join(x=1, y=1), join(city='0')])
         self.assertEqual(len(refused_), 3)
@@ -478,6 +473,7 @@ class SiteTest(Base):
         sends = self.tick(v)
         self.assertEqual([(s.want.args['verb'], s.want.args['ids'], s.undo) for s in sends],
                          [('halt', [1], True), ('disband', [2031], True)])
+        self.assertTrue(sends[1].want.args['unfinished'])     # never a raze
         for s in sends:
             self.book.answered(s, ok(s.want.args['ids'], 'the engine: #2031 removed'), v)
         self.assertEqual(self.book.take_notes(),
@@ -519,7 +515,7 @@ class SiteTest(Base):
         self.start(view(units=[unit(1)]))
         v = wonder_view(t=1, done=3, units=[unit(1)])
         self.tick(v)
-        self.assertEqual(o.why, 'another nation finished Pyramids first; its price came back')
+        self.assertEqual(o.why, 'another nation finished Pyramids first')              # nothing was placed
 
     def test_your_other_site_of_it_finished(self):
         o = self.wonder()
@@ -538,7 +534,7 @@ class SiteTest(Base):
         v = wonder_view(done=2, units=[unit(1), unit(2)])
         self.assertEqual([s.owner for s in self.tick(v)], [1])
         for o in (b, c):
-            self.assertEqual((o.state, o.why), ('failed', 'the Greeks finished Pyramids first; its price came back'))
+            self.assertEqual((o.state, o.why), ('failed', 'the Greeks finished Pyramids first'))
 
     def test_an_order_for_a_wonder_you_have_fails(self):
         o, = self.add({'verb': 'build', 'type': 'Pyramids', 'x': 20, 'y': 20})
@@ -549,6 +545,145 @@ class SiteTest(Base):
         o = self.wonder()
         self.tick(wonder_view(t=2, units=[unit(1)]))
         self.assertEqual((o.state, o.why), ('failed', 'the building was lost'))
+
+
+class WordingAndUndoTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.ask.types['Pyramids'] = PYRAMIDS
+        self.ask.prices['Pyramids'] = {'food': 100}
+
+    wonder = SiteTest.wonder
+
+    def test_an_unread_winner_is_not_called_another_nation(self):
+        o = self.wonder()
+        v = wonder_view(t=2, units=[unit(1)])
+        v.built_wonders = {PYRAMIDS: None}
+        self.tick(v)
+        self.assertEqual(o.why, 'Pyramids was finished first; its price came back')
+        self.book = plan.Book({})
+        o, = self.add({'verb': 'build', 'type': 'Pyramids', 'x': 20, 'y': 20})
+        self.tick(v)
+        self.assertEqual(o.why, 'Pyramids was finished first')
+
+    def again(self):
+        self.book = plan.Book({})
+        return self.wonder()
+
+    def test_a_join_that_waits_names_the_race(self):
+        a, b = self.add(move([5]), join(after=1))
+        self.start(view(units=[unit(5), unit(2)], buildings=[site()]))        # b waits, its site in view
+        self.assertEqual(b.why, 'after order 1')
+        self.tick(wonder_view(t=60, done=2, units=[unit(5, 50, 50), unit(2)]))
+        self.assertEqual((b.state, b.why), ('failed', 'the Greeks finished Pyramids first'))
+
+    def test_a_join_that_found_no_citizen_names_the_race(self):
+        self.book.held = True
+        o, = self.add(join())
+        self.tick(view(buildings=[site()]))             # held: still seen
+        self.book.held = False
+        self.tick(wonder_view(t=1, done=2))
+        self.assertEqual(o.why, 'the Greeks finished Pyramids first')
+
+    def test_undo_on_joined_citizens_only_halts(self):
+        o, = self.add(join(count=1))
+        self.start(view(units=[unit(2)], buildings=[site()]))
+        self.book.change(drop=[o.number], undo=True)
+        sends = self.tick(view(t=1, units=[builder(2)], buildings=[site()]))
+        self.assertEqual([s.want.args['verb'] for s in sends], ['halt'])
+
+    def test_undo_on_a_join_on_its_way_only_halts(self):
+        o, = self.add(join(count=1))
+        v = view(units=[unit(2)], buildings=[site()])
+        send, = self.tick(v)
+        self.book.change(drop=[o.number], undo=True)
+        self.book.answered(send, ok([2]), v)
+        self.assertEqual([s.want.args['verb'] for s in self.tick(v)], ['halt'])
+
+    def test_undo_leaves_what_else_has_the_id_by_then(self):
+        other = dict(site(), type='Farm', type_index=7)
+        for now in (other, site(x=60, y=60)):
+            o = self.again()
+            self.book.change(hold=True)
+            self.book.change(drop=[o.number], undo=True)
+            self.assertEqual(self.tick(view(t=2, units=[builder(1)], buildings=[now])), [])
+            self.book.change(hold=False)
+            sends = self.tick(view(t=3, units=[builder(1)], buildings=[now]))
+            self.assertEqual([s.want.args['verb'] for s in sends], ['halt'])
+
+
+ALLY = (2, 2040)
+
+
+def ally(t=0.0, state=False, units=(), **kw):
+    """A view with the ally's site #2040: state False unfinished, True finished, None gone, 'unseen' not known."""
+    v = wonder_view(t=t, units=units, **kw)
+    if state != 'unseen':
+        v.ally_sites = {ALLY: None if state is None else {'type': 'Fort', 'type_index': 9, 'x': 40, 'y': 40,
+                                                          'built': state}}
+    return v
+
+
+def helper(oid=1):
+    return unit(oid, 39, 40, idle=False, builds=ALLY)
+
+
+class AllySiteTest(Base):
+    """Citizens to an ally's site: followed until it is finished."""
+    def joined(self, **more):
+        o, = self.add(dict({'verb': 'build', 'target': '2:2040'}, **more))
+        self.assertEqual(self.book.sites(), [ALLY])
+        sends = self.start(ally(units=[unit(1, 39, 39), unit(2, 90, 90)]))
+        return o, sends
+
+    def test_done_when_finished_and_the_nearest_go(self):
+        o, sends = self.joined()
+        self.assertEqual((sends[0].want.args['ids'], o.state), ([1], 'under way'))
+        self.assertIn(1, self.book._taken(1.0))              # a rule may not pull them off
+        self.tick(ally(t=1, units=[helper()]))
+        self.assertEqual(o.state, 'under way')
+        self.tick(ally(t=2, state=True, units=[helper()]))
+        self.assertEqual((o.state, self.book.sites()), ('done', []))
+
+    def test_failed_when_gone(self):
+        o, _ = self.joined()
+        self.tick(ally(t=1, state=None, units=[unit(1)]))
+        self.assertEqual((o.state, o.why), ('failed', 'the building was lost'))
+
+    def test_a_site_not_seen_is_no_fact_until_nobody_builds_it(self):
+        o, _ = self.joined()
+        self.tick(ally(t=1, state='unseen', units=[helper()]))
+        self.tick(ally(t=40, state='unseen', units=[helper()]))
+        self.assertEqual(o.state, 'under way')
+        self.tick(ally(t=41, state='unseen', units=[unit(1)]))
+        self.tick(ally(t=70, state='unseen', units=[unit(1)]))
+        self.assertEqual(o.state, 'under way')
+        self.tick(ally(t=71, state='unseen', units=[unit(1)]))
+        self.assertEqual((o.state, o.why), ('failed', 'no Citizen builds #2040 any more, and it is not seen'))
+
+    def test_builders_dead_and_undo(self):
+        o, _ = self.joined()
+        self.tick(ally(t=1))
+        self.assertEqual(o.why, 'the builders died')
+        self.book = plan.Book({})
+        o, _ = self.joined()
+        self.book.change(drop=[o.number], undo=True)
+        self.assertEqual([s.want.args['verb'] for s in self.tick(ally(t=1, units=[helper()]))], ['halt'])
+
+    def test_finished_or_gone_before_the_send(self):
+        for state, why in ((True, '#2040 is already finished; use repair'), (None, '#2040 is gone')):
+            self.book = plan.Book({})
+            o, = self.add({'verb': 'build', 'target': '2:2040'})
+            self.assertEqual(self.tick(ally(state=state, units=[unit(1)])), [])
+            self.assertEqual(o.why, why)
+
+    def test_an_unread_alliance_is_tried_again(self):
+        o, = self.add({'verb': 'build', 'target': '2:2040'})
+        v = ally(units=[unit(1)])
+        send, = self.tick(v)
+        self.book.answered(send, no('build: whether player 2 is your ally ' + orderwords.UNREAD), v)
+        self.assertEqual(o.state, 'waiting')
+        self.assertEqual(len(self.tick(v)), 1)
 
 
 class LostBuildingAtTheSendTest(Base):

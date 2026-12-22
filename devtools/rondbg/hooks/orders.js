@@ -130,6 +130,13 @@ function orderCheck(a, c, ptrs) {
     const n = orderFn(va(a.fn.num_gatherers), 'int', ['pointer', 'int', 'int'])(b, 0, 0);
     return n >= b.add(0x80).readS8() ? 'full' : null;          // BuildData::gather_max
   }
+  if (c.check === 'unfinished') {
+    // an undone build's cancel: a disband razes a finished building. WallData::is_active: flags +8 bit 4
+    const p = orderObject(a, a.who, c.id);
+    if (p === null) return 'target_gone';
+    const isActive = p.readPointer().add(0x4C).readPointer();
+    return orderNamed(isActive, a.active_fns || []) && (p.add(8).readU8() & 4) === 0 ? null : 'finished';
+  }
   // the target checks the click makes (docs/research/wire-units.md, selection trap 2)
   if (c.check === 'peace') {
     // attack ground: Options::picked_spot 0x22 and GroupOut::issue_attack_ground refuse the ground of a player you

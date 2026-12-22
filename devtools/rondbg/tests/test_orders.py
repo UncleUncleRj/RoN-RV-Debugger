@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 from daemon import Daemon  # noqa: E402
 import orders  # noqa: E402
+import orderwords  # noqa: E402
 from _order_fixtures import ME, P, S, FakeWorld, obj, world  # noqa: E402
 
 
@@ -90,6 +91,27 @@ class SiteTest(unittest.TestCase):
         with self.assertRaises(ValueError) as e:
             orders.plan('build', ME, {'ids': '3', 'target': 1}, self.sites())
         self.assertIn('building', str(e.exception))
+
+
+    def test_an_unread_alliance_is_not_a_refusal_of_it(self):
+        w = self.sites(seen={(2, 2003)})
+        w.is_ally = lambda who: None
+        with self.assertRaises(ValueError) as e:
+            orders.plan('build', ME, {'ids': '3', 'target': '2:2003'}, w)
+        self.assertIn('is your ally ' + orderwords.UNREAD, str(e.exception))
+        self.assertNotIn('not your ally', str(e.exception))
+
+    def test_an_undos_disband_never_razes(self):
+        jobs = orders.plan('disband', ME, {'ids': '2002', 'unfinished': True}, self.sites())
+        self.assertEqual(jobs[0]['checks'], [{'check': 'unfinished', 'id': 2002}])
+        w = self.sites()
+        for built, words in ((True, 'is finished'), (None, orderwords.UNREAD)):
+            w.built = lambda who, oid: built
+            with self.assertRaises(ValueError) as e:
+                orders.plan('disband', ME, {'ids': '2002', 'unfinished': True}, w)
+            self.assertIn(words, str(e.exception))
+        # your own disband razes as before
+        self.assertEqual(orders.plan('disband', ME, {'ids': '2004'}, self.sites())[0]['checks'], [])
 
 
 class PlanTest(unittest.TestCase):
@@ -177,6 +199,8 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(gw.is_enemy(2))                    # peace both ways (1)
         self.assertFalse(gw.is_enemy(4))                    # yourself
         self.assertEqual([gw.is_ally(w) for w in (3, 1, 2, 4)], [True, False, False, False])
+        G.read = lambda self, addr, n: (_ for _ in ()).throw(MemoryError('unread'))
+        self.assertEqual((gw.is_ally(3), gw.is_enemy(3)), (None, False))
 
     def test_own_only_targets_ask_no_sight(self):
         w = world()

@@ -5,15 +5,16 @@ Part of the plan book (plan.py).
 import math
 
 from ordertables import VERBS_ALL
-from orderwords import QUEUE_WHY, REFUSED, WHY
+from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
 
 WITHIN_S = 120.0                # game seconds an order may wait to start
 
-RETRY = {'pay', 'can_queue', 'package_full', 'unfinished', 'pop_cap'}
+RETRY = {'pay', 'can_queue', 'package_full', 'unfinished', 'pop_cap', 'unread'}
 NONE_OFFERS = 'no building offers it yet'
 PASSING = (WHY['pay'], WHY['full'])      # a building refusing for one of these still offers the thing
 _UNFINISHED = WHY['building'].split('the building ')[1]
 _WORDS = (                      # the first kind whose words are in the text
+    ('unread', (UNREAD,)),
     ('unfinished', (_UNFINISHED,)),
     ('can_queue', (REFUSED['can_queue'].split('{')[0], QUEUE_WHY[2], WHY['full'])),
     ('pay', (REFUSED['pay'].split('{')[0], WHY['pay'], QUEUE_WHY[5])),

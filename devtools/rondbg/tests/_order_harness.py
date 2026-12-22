@@ -183,6 +183,13 @@ out.why = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [20
 out.whyPoor = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [2001], fn_va: 0x941BE0,
   args: [0x41, 1], len: 9, budget: 20, checks: [{check: 'pay', type: 0x41}, {check: 'can_queue', type: 0x41}],
   active_fns: [0x472350], queue_fail_va: 0xCAB3A4}));
+// an undone build's cancel: only a building still unfinished
+for (const [key, id] of [['cancelSite', 2001], ['cancelDone', 2002]]) {
+  size = 0; put16(0xE8FF98, 0);
+  out[key] = orderRun(Object.assign({}, A, {kind: 'building', group: true, ids: [id], fn_va: 0x941A20, args: [0, 0], len: 9,
+    budget: 20, checks: [{check: 'unfinished', id: id}], active_fns: [0x472350]}));
+}
+size = 0; put16(0xE8FF98, 0);
 put32(0x6100, 0x50000); put32(0x6200, 0x50000);
 calls.splice(0);
 out.gatherFull = orderRun(Object.assign({}, A, {kind: 'unit', group: true, ids: [1], fn_va: 0x941A20,

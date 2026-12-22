@@ -7,7 +7,7 @@ import math
 import planpick
 import planstates
 from ordertables import RES_NAMES
-from planwords import target_of
+from planwords import target_of, verb_of
 
 
 def builders(view, tile, taken):
@@ -30,21 +30,38 @@ def joiners(view, site, spot, count, taken):
     return [u['id'] for u in free[:count]]
 
 
+def _named_site(args, view):
+    """((player, id), known, the site) of a build with a target. known False: nothing is known of it; known and no
+    site: it is gone."""
+    key = target_of(args, view.me)
+    if key[0] == view.me:
+        return key, True, next((b for b in view.buildings if b['id'] == key[1]), None)
+    return key, key in view.ally_sites, view.ally_sites.get(key)
+
+
+def see(orders, view):
+    """Keep the type of the site each waiting join order names while it is in view: a race lost later is then told
+    by the wonder's name."""
+    for o in orders:
+        if o.state == 'waiting' and verb_of(o.args) == 'build' and o.args.get('target') is not None:
+            site = _named_site(o.args, view)[2]
+            if site:
+                o.index, o.site_name = site.get('type_index'), site['type']
+
+
 def join(o, args, view, taken):
     """plan.Book's preparing of a build with a target, Citizens to a site already there: (args, cost, why it cannot
     go yet). o: the order; taken: unit ids it may not have."""
-    who, oid = target_of(args, view.me)
-    site = None
-    if who == view.me:              # an ally's buildings are not in a View: the order tool checks those
-        site = next((b for b in view.buildings if b['id'] == oid), None)
+    key, known, site = _named_site(args, view)
+    if known:                       # else the order tool checks it
         if site is None:
-            raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % oid)
+            raise planpick.Failed(planstates.race_lost(view, o.index, o.site_name) or '#%d is gone' % key[1])
         if site.get('built') is not False:
-            raise planpick.Failed('#%d is already finished; use repair' % oid)
+            raise planpick.Failed('#%d is already finished; use repair' % key[1])
         o.index, o.site_name = site.get('type_index'), site['type']
     if not args.get('ids'):
         spot = (site['x'], site['y']) if site else None
-        args['ids'] = joiners(view, (who, oid), spot, int(args.get('count') or 1), taken)
+        args['ids'] = joiners(view, key, spot, int(args.get('count') or 1), taken)
         if not args['ids']:
             return args, {}, 'no Citizen free'
     return args, {}, ''
@@ -55,12 +72,13 @@ def cancel_site(number, tr, view, buildings, used):
     unfinished; None when there is nothing to cancel. buildings: id -> building."""
     planstates.find_site(tr, view, used)
     site = buildings.get(tr.site)
-    if not site or site.get('built') is not False:
+    # the id may be another building's by now: the game gives a gone one's number again
+    if not site or site.get('built') is not False or not planstates.is_site(tr, site):
         return None
     percent = next((w['percent'] for w in view.wonders if w['who'] == view.me and w['id'] == tr.site), None)
     if percent is None:
         how = 'cancelled, the part not built is paid back'
     else:
         how = 'cancelled at %d%%, the %d%% not built is paid back' % (percent, 100 - percent)
-    return ({'verb': 'disband', 'ids': [tr.site]},
+    return ({'verb': 'disband', 'ids': [tr.site], 'unfinished': True},
             'order %d dropped: %s #%d %s' % (number, site['type'], tr.site, how))

@@ -61,38 +61,34 @@ class GameWorld:
             raise RuntimeError('there is no map yet (no match is loaded)')
         return w['tiles_x'], w['tiles_y']
 
-    def is_enemy(self, who, strict=False):
-        """LeaderData::is_enemy by pure reads (Atlas diplomacy.html): at war when either side's diplos word
-        (leader +0x74 + 4 * other) is 0 (DIPLO_WAR). Unreadable: not an enemy (no attack is sent); strict: the
-        read's error."""
+    def _diplos(self, who):
+        """(your diplos word (leader +0x74 + 4 * other) for player who, theirs for you); () when who is yourself or
+        no player. The reads' errors pass."""
         import struct
         from common import to_live
         a, b = self.me - 1, int(who) - 1
         if a == b or not 0 <= b < 8:
-            return False
+            return ()
+        return tuple(struct.unpack('<i', self.g.read(to_live(LEADERS_VA + x * LEADER_BYTES + 0x74 + 4 * y,
+                                                             self.g.base), 4))[0] for x, y in ((a, b), (b, a)))
+
+    def is_enemy(self, who, strict=False):
+        """LeaderData::is_enemy by pure reads (Atlas diplomacy.html): at war when either side's diplos word is 0
+        (DIPLO_WAR). Unreadable: not an enemy (no attack is sent); strict: the read's error."""
         try:
-            mine = struct.unpack('<i', self.g.read(to_live(LEADERS_VA + a * LEADER_BYTES + 0x74 + 4 * b,
-                                                           self.g.base), 4))[0]
-            theirs = struct.unpack('<i', self.g.read(to_live(LEADERS_VA + b * LEADER_BYTES + 0x74 + 4 * a,
-                                                             self.g.base), 4))[0]
+            return 0 in self._diplos(who)
         except Exception:
             if strict:
                 raise
             return False
-        return mine == 0 or theirs == 0
 
     def is_ally(self, who):
-        """Allied both ways: each side's diplos word for the other is 2, as Unit::do_repair asks. Unreadable: no."""
-        import struct
-        from common import to_live
-        a, b = self.me - 1, int(who) - 1
-        if a == b or not 0 <= b < 8:
-            return False
+        """Allied both ways: each side's diplos word for the other is 2, as Unit::do_repair asks. None when that
+        cannot be read."""
         try:
-            return all(struct.unpack('<i', self.g.read(to_live(LEADERS_VA + x * LEADER_BYTES + 0x74 + 4 * y,
-                                                               self.g.base), 4))[0] == 2 for x, y in ((a, b), (b, a)))
+            return self._diplos(who) == (2, 2)
         except Exception:
-            return False
+            return None
 
     def built(self, who, oid):
         """Whether player who's building oid is finished (units.built); None when it cannot be read."""
