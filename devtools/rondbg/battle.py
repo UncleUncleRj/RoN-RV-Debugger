@@ -130,10 +130,21 @@ def _split(v):
     return [x.strip() for x in v.split(',')] if v else []
 
 
+def _folder_nations():
+    """The nation list the game folder's last run wrote (nationlist), or None."""
+    try:
+        import nationlist
+        from common import GAME
+        return nationlist.lookup(GAME)
+    except Exception:
+        return None
+
+
 def catalog(data=None, nations=None):
     """{'lists': {key: [names]}, 'defaults': {key: name}, 'players': [...], 'nations': [...], 'seed': n}.
     data: autostart.ini's bytes (None reads the file); nations: the game's nation names (ctw.nation_names)."""
     from settings import get_ini
+    read_file = data is None
     if data is None:
         try:
             from common import USER_DIR
@@ -147,8 +158,10 @@ def catalog(data=None, nations=None):
         if names:
             lists[k] = names
     if nations is None:
-        # the game's own list, uncapped (a mod's nations past the stock 24 play in a battle, not in CtW)
-        nations = _split(get_ini(data, 'OPTIONS', 'PLAYER#_TRIBE')) if data else []
+        # the game's own list, uncapped (a mod's nations past the stock 24 play in a battle): the one its last
+        # run wrote for this game folder (nationlist), else the file's
+        nations = (_folder_nations() if read_file else None) or \
+            (_split(get_ini(data, 'OPTIONS', 'PLAYER#_TRIBE')) if data else [])
         if len([n for n in nations if n and n.lower() != 'random']) < 2:
             import ctw
             nations = list(ctw.TRIBES)

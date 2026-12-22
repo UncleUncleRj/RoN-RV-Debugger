@@ -126,6 +126,7 @@ class Backup:
     def __init__(self, folder, marker, store):
         self.folder, self.marker, self.store = Path(folder), Path(marker), Path(store)
         self.run = None
+        self.written = {}                   # {file: the bytes write() last put there}
 
     def set_pid(self, pid):
         """Write the game's pid into this run's marker (refused when the marker is another run's)."""
@@ -224,6 +225,19 @@ class Backup:
     def write(self, name, data):
         """Write a file of the backed-up folder."""
         (self.folder / name).write_bytes(data)
+        self.written[name] = bytes(data)
+
+    def ours(self, name):
+        """The bytes this run left in a file before the game ran: what write() put there, else the backed-up
+        original (None when the file did not exist). The file differs from them once the game rewrote it."""
+        if name in self.written:
+            return self.written[name]
+        try:
+            info = json.loads(self.marker.read_text(encoding='utf-8'))
+            src = (info.get('files') or {}).get(name)
+            return Path(src).read_bytes() if src else None
+        except (OSError, ValueError):
+            return None
 
 
 # -- coexistence with rondbg (one way: rondbg cannot see this engine) --------------------------------
