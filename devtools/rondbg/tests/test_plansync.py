@@ -102,12 +102,50 @@ class DeskTest(unittest.TestCase):
         self.clock.wall += 6
         self.assertTrue(self.take()['line'].endswith('from 1:00 (the game does not answer)'))
 
-    def test_no_stamp_is_given_time(self):
+    def test_no_stamp_is_given_time_from_the_first_wait(self):
+        self.clock.wall += 100
+        self.assertEqual(self.take(), {'kind': 'pending'})
         self.clock.wall += 4
         self.assertEqual(self.take(), {'kind': 'pending'})
         self.clock.wall += 2
         self.assertEqual(self.take()['line'],
                          'OUT OF SYNC: report 1 was due at 1:00; none yet (the runner stopped)')
+        self.desk.reset('a new match')
+        self.clock.wall += 100
+        self.take()
+        self.assertEqual(self.take(), {'kind': 'pending'})
+
+    def test_no_stamp_goes_late_across_short_waits(self):
+        self.clock.wall += 100
+        self.clock.step = 0.5
+        start = self.clock.wall
+        for _ in range(10):
+            got = self.desk.collect(2, never)
+            if got['kind'] != 'pending':
+                break
+        self.assertEqual(got['kind'], 'late')
+        self.assertTrue(5 < self.clock.wall - start < 9, self.clock.wall - start)
+
+    def stamps(self, seconds, *args):
+        for _ in range(seconds):
+            self.clock.wall += 1
+            self.desk.stamp(*args)
+
+    def test_lasting_trouble_is_out_of_sync(self):
+        self.desk.set_every(60, 0)
+        self.stamps(5, 45, False, 'the game does not answer')
+        self.assertEqual(self.take(), {'kind': 'pending'})
+        self.stamps(2, 45, False, 'the game does not answer')
+        self.assertEqual(self.take(), {
+            'kind': 'late',
+            'line': 'OUT OF SYNC: report 1 was due at 1:00; none yet (the game does not answer)'})
+
+    def test_a_good_stamp_clears_the_trouble(self):
+        self.desk.set_every(60, 0)
+        self.stamps(4, 45, False, 'the game does not answer')
+        self.stamps(1, 45, False)
+        self.stamps(4, 45, False, 'the game does not answer')
+        self.assertEqual(self.take(), {'kind': 'pending'})
 
     def test_stale_is_found_while_asleep(self):
         desk = plansync.Desk()

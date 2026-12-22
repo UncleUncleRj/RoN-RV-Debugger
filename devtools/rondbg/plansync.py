@@ -13,7 +13,7 @@ from board import gametime
 EVERY = 60.0            # game seconds between reports until the agent says otherwise
 EVERY_MIN, EVERY_MAX = 10, 300
 KEEP = 20               # reports kept until they are handed over
-STALE_S = 5.0           # wall seconds after which a stamp says the runner or the game has stopped
+STALE_S = 5.0           # wall seconds of silence, or of unbroken trouble, that mean out of sync
 LATE_S = 3.0            # game seconds past the sync time a report may take
 TICK_S = 0.1            # a sleeping collect looks again this often: a stopped runner wakes nobody
 
@@ -36,7 +36,8 @@ class Desk:
         self._last_t = None
         self._waiting = collections.deque(maxlen=KEEP)      # (number, text) not handed over
         self._stamp = None                  # (wall, t, trouble)
-        self._since = self._clock()
+        self._waited = None                 # wall time of the first collect: a new runner has from then to stamp
+        self._troubled = None               # wall time the unbroken trouble began
 
     def _schedule(self, t):
         self.next_due = (t // self._every + 1) * self._every
@@ -70,7 +71,12 @@ class Desk:
         with self._cond:
             if not self._scheduled:
                 self._schedule(t)
-            self._stamp = (self._clock(), t, trouble)
+            wall = self._clock()
+            if not trouble:
+                self._troubled = None
+            elif self._troubled is None:
+                self._troubled = wall
+            self._stamp = (wall, t, trouble)
             self._cond.notify_all()
 
     def reset(self, reason):
@@ -87,9 +93,14 @@ class Desk:
             return self.collect(0, lambda: False)
 
     def collect(self, wait_s, stop):
-        """Sleep until there is something to tell, for at most wait_s. Only a report is marked as handed over."""
+        """Sleep until there is something to tell, for at most wait_s. Only a report is marked as handed over.
+        `stop` is called with the lock held, so it must be cheap and take no locks.
+        """
         with self._cond:
-            end = self._clock() + wait_s
+            start = self._clock()
+            if self._waited is None:
+                self._waited = start
+            end = start + wait_s
             while not stop():
                 if self._reset_line is not None:
                     line, self._reset_line = self._reset_line, None
@@ -109,10 +120,12 @@ class Desk:
 
     def _late(self):
         """The OUT OF SYNC line when the report is missing, else None."""
-        wall, t, trouble = self._stamp or (self._since, None, None)
-        if self._clock() - wall > STALE_S:
+        wall, t, trouble = self._stamp or (self._waited, None, None)
+        now = self._clock()
+        if now - wall > STALE_S:
             trouble = trouble or 'the runner stopped'
-        elif t is None or t <= self.next_due + LATE_S:
+        elif ((self._troubled is None or now - self._troubled <= STALE_S)
+              and (t is None or t <= self.next_due + LATE_S)):
             return None
         line = 'OUT OF SYNC: report %d was due at %s; ' % (self.number + 1, gametime(self.next_due))
         line += 'the last is %d, from %s' % (self.number, gametime(self._last_t)) if self.number else 'none yet'
