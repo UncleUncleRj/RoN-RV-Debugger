@@ -73,6 +73,7 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 | `rules` | Rules to add or change, each `{rule, ...its settings}`. Same name: the new settings replace the old. |
 | `orders` | Orders to add at the end of the list (section 5). |
 | `drop` | Names of rules and numbers of orders to remove (`["caravans", 4]`); `"orders"` empties the list. |
+| `undo` | `true`: dropped orders under way are also taken back in the game (below, "Dropping and holding"). |
 | `first` | Order numbers to move to the front. |
 | `hold` | `true`: the engine carries out nothing until `false`. |
 | `wait` | Game seconds to sleep before the report, default 60, at most 300; 0 reports at once. |
@@ -108,7 +109,7 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | Field | Meaning |
 |---|---|
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
-| `within` | Give up after this many game seconds, default 120. Time spent waiting on `after` does not count. |
+| `within` | Give up when it has not started after this many game seconds, default 120. Time spent waiting on `after`, and time on hold, does not count. |
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
@@ -132,16 +133,34 @@ then fails with "the game did nothing, reason not known".
 | `garrison` | the units are inside |
 | others | the engine's own outcome line says it took effect |
 
+`within` ends only the waiting. Once under way, an order ends by being done or by failing, however long it takes, with
+one limit: a `move`, `attack` or `garrison` whose units have not come closer to the target for 30 game seconds fails with
+"stopped short at (x, y)" *(my call)*.
+
 An order under way fails when what carries it out is gone: the builders died, the building was lost, the research was
 cancelled. `build` without `ids` takes 1 to 2 idle Citizens, else the nearest ones gathering what is most plentiful
 *(my call)*.
+
+**When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
+builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
+sent again, so the list cannot undo a fight order. The book knows because every order passes through it: `op_order` and
+`op_army` report the ids they were sent for. If only some of the units were taken, the order goes on with the rest. An
+order that still waits keeps its named units and takes them when it starts. A direct order to a building only adds to its
+queue and replaces nothing.
+
+**Dropping and holding** *(my calls)*. `drop` forgets the order and leaves the game as it is: what is queued or building
+goes on. With `undo: true` the engine also halts the units that still carry it out, and takes its units or research out of
+the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued. A
+building already started stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
 
 ## 6. The rules
 
 ### How rules, the list and direct orders share the match
 
 - **Resources.** The first claim is the list's, from the top; then the rules', in the order the agent sent them. An
-  order that cannot be paid yet claims its price, and nothing later may spend it. A rule claims only if it saves
+  order claims its price only when money is the one thing it waits for; one that also waits on `after`, the population
+  limit, a full queue or an unfinished building claims nothing, so a `train` stuck at the limit cannot starve the
+  Military research that raises it. What is claimed, nothing later may spend. A rule claims only if it saves
   (`research` and `pop-cap` do; the others buy when what is left covers it). `keep: {food: 100}` on the rule `budget`
   holds back an amount from all rules, but not from the list. An expired order gives its claim back.
 - **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
@@ -229,6 +248,13 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 - **Costs come from the engine** (`info`'s price now), and "available" from the game's own button checks, never from a table.
 - `sandbox.pending()` counts every unfinished call. A custom rule's calls must not block the agent's `run_code`, so the
   count is kept per owner.
+- **Attacks have two sources.** The event hook (`take_damage`) wakes the agent first. As a backstop the view compares
+  the health of the player's own units and buildings with the second before: a loss with no event counts as an attack too,
+  except a building under construction and attrition in enemy land (the agent hears of attrition once a minute). One live
+  test of the hook with script damage saw no event (`events.py`), so the hook is not trusted alone.
+- **The camera.** With the agent asleep the engine shows the action, about every 8 s, in single player: a fight first, then
+  the army on the move, then the latest building or unit made; never a Scout. The agent's own `input.camera`, the person's
+  own scrolling and an army being followed keep it still for 20 s. Orders sent by rules do not start the camera follow.
 - **Life.** The book belongs to one match. A new match, a restart or a loaded save starts an empty one. It survives a
   handover, and the agent's session ending: the rules play on until the match ends or the person holds them.
 - Online, the runner follows the board scanner's limit on game-thread time and slows down when it is over.
@@ -265,9 +291,10 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 - **Without a game:** each rule against small made-up views, its stuck reasons included; claims (list before rules, a
   saving rule, an expired order); every order state; the wakes and their spacing; the report's size; a custom rule that
-  loops, throws, or calls something it may not; the switches refusing the runner.
+  loops, throws, or calls something it may not; the switches refusing the runner; a direct order
+  taking a list order's units; drop with and without `undo`; an attack seen only by lost health.
 - **Live, in a stock mirror:** each rule seen acting once; an attack wakes the agent within 3 s; a message from the person
-  within 1 s; a handover keeps the rules; Hold stops everything; a Market's gather point and a Merchant.
+  within 1 s; a handover keeps the rules; Hold stops new orders; the camera stays with the action; a Market's gather point and a Merchant.
 - **Measured, on Haiku**, 10 game minutes of the same setup on the same 3 seeds: 1.2.2 with only the model fix, then 1.3.0.
 
 | Measure | Target |
