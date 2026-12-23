@@ -742,6 +742,23 @@ class PersonTest(Case):
         self.assertFalse(self.book.held)
         self.assertIn('your own hold', self.told()[-1][1])
 
+    def test_the_person_makes_the_agents_hold_theirs(self):
+        self.shake(hold=True)
+        self.press(True)
+        self.assertEqual((self.status()['held'], self.status()['by_person']), (True, True))
+        self.assertIn('refused: hold: the person holds the orders; only the person can release them',
+                      self.plan(hold=False, orders=[self.MOVE]))
+        self.at(1)
+        self.assertEqual(self.sent(), [])
+
+    def test_the_match_ending_wakes_the_feed(self):
+        self.shake()
+        self.at(5)
+        self.g.rpc.now['playing'] = False
+        self.d._plan.step()
+        self.assertEqual([r['args']['why'] for r in list(self.d.hub.recent) if r.get('op') == 'plan_wake'],
+                         ['the match is over'])
+
     def test_status(self):
         self.assertIsNone(self.status())
         self.shake(rules=[{'rule': 'budget', 'keep': {'food': 50}}], orders=[self.MOVE, {'verb': 'halt', 'ids': [2]}])
@@ -766,6 +783,52 @@ class PersonTest(Case):
         self.plan()
         self.at(60)                                 # a report at its sync time wakes nobody early
         self.assertEqual(len(wakes), 1)
+
+
+class FeedTest(Case):
+    """One row in the action log for each thing the runner sends, whichever path ran it."""
+
+    def rows(self):
+        return [r for r in list(self.d.hub.recent) if r.get('type') == 'action']
+
+    def send(self, **args):
+        before = len(self.rows())
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(args, {}, '')))
+        return reply, self.rows()[before:]
+
+    def test_explore_by_script_is_recorded(self):
+        self.shake()
+        self.patch(Daemon, 'op_eval', lambda d, *a, **k: {})
+        self.patch(Daemon, '_limit_me', lambda d, g, what: 1)
+        reply, rows = self.send(army=True, order='explore', x=5, y=6, ids=[1])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual([(r['op'], r['source'], r['args']['order'], r['args']['plan']) for r in rows],
+                         [('army', 'plan', 'explore', 'order 1')])
+
+    def test_a_refused_army_order_is_recorded(self):
+        self.shake()
+        reply, rows = self.send(army=True, order='move', x=5, y=6, type='Nonexistent')
+        self.assertFalse(reply['ok'])
+        self.assertEqual([(r['op'], r['args']['plan']) for r in rows], [('army', 'order 1')])
+        self.assertIn('no units of yours match', rows[0]['result']['error'])
+
+    def test_an_army_move_is_one_row(self):
+        self.shake()
+        reply, rows = self.send(army=True, order='move', x=5, y=6, ids=[1])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual([(r['op'], r['args']['verb']) for r in rows], [('order', 'move')])
+
+    def test_a_refused_order_is_one_row_of_its_match(self):
+        self.shake()
+        reply, rows = self.send(verb='dance', ids=[1])
+        self.assertFalse(reply['ok'])
+        self.assertEqual([(r['op'], r['args']['plan_match']) for r in rows], [('order', str(self.d._plan.key))])
+
+    def test_outside_a_plan_the_log_stays(self):
+        rep = self.d._dispatch({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 6, 'type': 'Nonexistent',
+                                                       '_source': 'mcp'}})[0]
+        self.assertFalse(rep['ok'])
+        self.assertEqual(self.rows(), [])
 
 
 class SwitchTest(Case):

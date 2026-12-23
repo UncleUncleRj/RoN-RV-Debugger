@@ -100,7 +100,7 @@ export function startViewer(host) {
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
     placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
     acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'), feed: $('feed'),
-    standing: $('standing'), standingCount: $('standingCount'), standingNote: $('standingNote'), planHold: $('planHold'),
+    standing: $('standing'), standingCount: $('standingCount'), standingNote: $('standingNote'), planHold: $('planHold'), planGo: $('planGo'),
     end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
     newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
     talkHint: $('talkHint'),

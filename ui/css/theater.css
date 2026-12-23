@@ -46,12 +46,14 @@
   user-select: text; -webkit-user-select: text;     /* the stage under it takes no selection */
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.feed[data-overlay]:has(.acts:empty) { display: none; }
+/* nothing to show: no rows, and no standing orders, whose Hold must stay in reach */
+.feed[data-overlay]:has(.acts:empty):not(:has(.standing:not([hidden]))) { display: none; }
 .feed[data-overlay] .feed-head { display: none; padding: 7px 12px 5px; font-size: 14px; }
 .feed[data-overlay] .feed-head .head-about { display: none; }
 .feed[data-overlay] .empty { display: none; }
-.feed[data-overlay] .standing { padding: 4px 10px; border-bottom: 0;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.95), 0 0 9px rgb(0 0 0 / 0.75); }
+/* the line keeps its own glass at rest: it has a button to find over any terrain */
+.feed[data-overlay] .standing { padding: 6px 10px; border-bottom: 0; border-radius: 8px; background: var(--glass); }
+.feed[data-overlay] .standing[data-held="1"] { background: linear-gradient(var(--honey-soft), var(--honey-soft)), var(--glass); }
 .feed[data-overlay] .acts { overflow: hidden; padding: 0 0 4px; scrollbar-gutter: stable; }
 .feed[data-overlay] .acts:focus-visible { outline: none; }
 .feed[data-overlay] .act {

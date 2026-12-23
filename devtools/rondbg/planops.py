@@ -476,6 +476,7 @@ class PlanOps:
         op = 'army' if args.pop('army', None) else 'order'
         self._tl.plan_owner = send.want.text if send.undo else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
+        self._tl.plan_match, self._tl.plan_recorded = str(self._plan.key), False     # for the action log's row
         try:
             rep, source = self._dispatch({'op': op, 'args': dict(args, _source=SOURCE)})
         finally:

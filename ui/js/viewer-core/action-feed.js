@@ -72,12 +72,14 @@ function addSaid(ev) {
 
 // What the engine sends by itself from the standing orders (source 'plan'), marked with the rule or order it is for,
 // and why it woke the agent. Repeats are one row while they come close together, so an order the game refuses every
-// second does not fill the feed: a row takes them for JOIN_S seconds from its first, then the next one starts a row.
+// second does not fill the feed: a row takes them for JOIN_S seconds from its first, then the next one starts a row,
+// as a row of another match does. A refused row says how often it was tried, never what was made.
 const JOIN_S = 60;
 const runs = new Map();       // what a row stands for -> {li, line, res, count, since}
 
+const planVerb = (a) => String(a.verb || a.order || 'order');     // an army order names its verb `order`
 function planText(a, n) {
-  const verb = String(a.verb || 'order');
+  const verb = planVerb(a);
   if (verb === 'train') return n > 1 ? n + ' ' + a.type : String(a.type);
   const what = a.type ? verb + ' ' + a.type : a.target != null ? verb + ' ' + a.target : verb;
   return n > 1 ? what + ' ×' + n : what;
@@ -87,8 +89,8 @@ function addPlanned(ev, op) {
   const a = ev.args || {};
   const wake = op === 'plan_wake';
   const err = (ev.result || {}).error || ev.error;
-  const key = wake ? null : JSON.stringify([a.plan, a.verb, a.type, a.target, !!err]);
-  const step = !wake && a.verb === 'train' ? Number(a.count) || 1 : 1;
+  const key = wake ? null : JSON.stringify([a.plan_match, a.plan, planVerb(a), a.type, a.target, !!err]);
+  const step = !err && a.verb === 'train' ? Number(a.count) || 1 : 1;        // refused: tries, not units
   let run = key && runs.get(key);
   if (!run || !run.li.isConnected || !(ev.t - run.since <= JOIN_S)) {
     const li = h('li', 'act');
@@ -110,7 +112,11 @@ function addPlanned(ev, op) {
   }
   run.count += step;
   if (wake) run.line.replaceChildren(h('span', 'op', 'Woke the agent:'), ' ', h('span', 'args', clip(a.why, 300)));
-  else run.line.replaceChildren(h('span', 'op', (a.plan || 'plan') + ':'), ' ', h('span', 'args', planText(a, run.count)));
+  else {
+    const what = !err ? planText(a, run.count) : planText(a, a.verb === 'train' ? Number(a.count) || 1 : 1) +
+      (run.count > 1 ? ', refused ' + run.count + ' times' : '');
+    run.line.replaceChildren(h('span', 'op', (a.plan || 'plan') + ':'), ' ', h('span', 'args', what));
+  }
   if (!err) return;
   if (!run.res) {
     run.li.classList.add('err');
