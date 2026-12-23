@@ -107,15 +107,14 @@ class TypeOps:
                 raise ValueError('type %s is not a %s type (0x%X..0x%X)' % (s, kind, lo, hi))
             return i
         want = s.lower()
-        exact, part = [], []
+        exact = self._types_by_name(g, lo, hi).get(want)
+        if exact is not None:
+            return exact
+        part = []
         for i in range(lo, hi + 1):
             names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
-            if any(n.lower() == want for n in names):
-                exact.append(i)
-            elif any(want in n.lower() for n in names):
+            if any(want in n.lower() for n in names):
                 part.append((i, names))
-        if exact:
-            return exact[0]
         if kind == 'tech':
             shown = self._tech_by_shown(g, s, lo, hi)
             if shown is not None:
@@ -126,6 +125,22 @@ class TypeOps:
             raise ValueError('no %s type named %r' % (kind, s))
         raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
             sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def _types_by_name(self, g, lo, hi):
+        """{name in lower case: the first of the types lo..hi that has it, shown or internal}. Made once per game
+        process, as type_name keeps the names."""
+        cache = getattr(self, '_name_types', None)
+        if not cache or cache[0] != g.pid:
+            cache = self._name_types = (g.pid, {})
+        if (lo, hi) not in cache[1]:
+            found = {}
+            for i in range(lo, hi + 1):
+                for shown in (True, False):
+                    name = self.type_name(g, i, shown=shown)
+                    if name:
+                        found.setdefault(name.lower(), i)
+            cache[1][lo, hi] = found
+        return cache[1][lo, hi]
 
     def _type_ptr(self, g, index):
         """The Type * of a type index, 0 for none; the reads' errors pass."""

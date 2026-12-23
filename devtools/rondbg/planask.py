@@ -2,7 +2,13 @@
 
 Used from the runner's thread while the agent's calls run on others, so GameAsk has its own lock. Every failure comes
 out as ViewError, except a technology's state, which is None when unread.
+
+A tick asks many questions and holds the lock direct orders wait for, and each call of the game's script takes about
+half a millisecond, so tick() lets them all go by the view just read, and the game's memory is read with a process
+handle (planview.direct).
 """
+import contextlib
+import math
 import struct
 import threading
 import time
@@ -13,7 +19,7 @@ import ordertables
 import playcheck
 import tiles
 from plan import Ask, ViewError
-from planview import one_error, playing
+from planview import direct, one_error, playing
 from unitwatch import UPGRADES_MOST
 
 ASK_S = 5.0             # an answer is kept this long
@@ -22,8 +28,8 @@ KIND_OF = {'build': 'building', 'train': 'unit', 'research': 'tech'}     # the k
 
 
 class GameAsk(Ask):
-    """plan.Ask against the running game. Answers are kept ASK_S seconds (a technology's state for one game frame);
-    forget(ids) after an order to those buildings."""
+    """plan.Ask against the running game. Answers are kept ASK_S seconds (a technology's state for one game frame, a
+    name's type for the match when nothing in it can change that); forget(ids) after an order to those buildings."""
 
     def __init__(self, daemon, now=time.monotonic):
         self.d, self.now = daemon, now
@@ -31,6 +37,18 @@ class GameAsk(Ask):
         self._kept = {}                 # (question, argument...) -> (until, answer)
         self._states = {}               # technology name -> (frame, state)
         self._match = None
+        self._tick = None               # (match key, frame, your player) while a tick asks
+
+    @contextlib.contextmanager
+    def tick(self, view, key):
+        """Every question inside is of the match `key` at `view`, which was just read from it: the game is not asked
+        again what match plays, at what frame and who you are. A match that ends meanwhile is seen before an order
+        leaves and at the next view."""
+        self._tick = key, view.frame, view.me
+        try:
+            yield
+        finally:
+            self._tick = None
 
     def forget(self, ids=()):
         """After an order: what these buildings offer, what things cost and what is being researched may differ."""
@@ -41,21 +59,31 @@ class GameAsk(Ask):
 
     def _now_playing(self):
         """(game, frame); a new match starts with nothing kept."""
-        g, status = playing(self.d)
-        key = self.d._match_key(g)
+        tick = self._tick
+        if tick:
+            g, (key, frame, _me) = self.d._game(), tick
+        else:
+            g, status = playing(self.d)
+            key, frame = self.d._match_key(g), int(status.get('frame') or 0)
         if key != self._match:
             self._match, self._kept, self._states = key, {}, {}
-        return g, int(status.get('frame') or 0)
+        return g, frame
 
-    def _ask(self, question, read):
-        """read(g), kept ASK_S seconds under `question`."""
+    def _me(self, g):
+        tick = self._tick
+        return tick[2] if tick else self.d._me(g)
+
+    def _ask(self, question, read, lasting=lambda g, answer: False):
+        """read(g), kept under `question`: ASK_S seconds, or for the match when lasting(g, answer)."""
         with self._lock, one_error():
             g, _frame = self._now_playing()
             kept = self._kept.get(question)
             if kept and self.now() < kept[0]:
                 return kept[1]
-            answer = read(g)
-            self._kept[question] = (self.now() + ASK_S, answer)
+            with direct(g) as near:
+                answer = read(near)
+                until = math.inf if lasting(near, answer) else self.now() + ASK_S
+            self._kept[question] = (until, answer)
             return answer
 
     def queueable(self, building_id):
@@ -67,7 +95,7 @@ class GameAsk(Ask):
         d = self.d
         if building_id < ordertables.FIRST_BUILDING_ID:
             return []
-        me = d._me(g)
+        me = self._me(g)
         groups = d._options_job(g, me, [{'ids': [building_id], 'buildings': True}]).get('groups')
         if not groups:
             raise ViewError('the buttons of building #%d cannot be read' % building_id)
@@ -91,7 +119,7 @@ class GameAsk(Ask):
     def _market(self, g, building_id):
         """The Market buttons for one lot, with the price the panel shows on each."""
         d = self.d
-        me = d._me(g)
+        me = self._me(g)
         groups = d._options_job(g, me, [{'ids': [building_id], 'buildings': True}]).get('groups')
         if not groups:
             raise ViewError('the buttons of building #%d cannot be read' % building_id)
@@ -109,7 +137,7 @@ class GameAsk(Ask):
     def _menu(self, g):
         """The build menu of one of your Citizens (all pages): ok unless the button is dimmed or you cannot pay."""
         d = self.d
-        me = d._me(g)
+        me = self._me(g)
         citizens = d._citizen_ids(g, me)
         if not citizens:
             return []
@@ -156,7 +184,15 @@ class GameAsk(Ask):
                 return self.d.order_type_index(g, name, KIND_OF[verb])      # as op_order looks it up
             except ValueError:
                 return None
-        return self._ask(('resolve', str(name).strip().lower(), verb), read)
+
+        def lasting(g, index):
+            # the names of the types stay as they are; a technology is also found by the name it has in your age now,
+            # and one not found may be a read that failed
+            if index is None:
+                return False
+            return verb != 'research' or str(name).strip().lower() in {
+                (self.d.type_name(g, index, shown=shown) or '').lower() for shown in (True, False)}
+        return self._ask(('resolve', str(name).strip().lower(), verb), read, lasting)
 
     def tech_line(self, type_index):
         def read(g):
@@ -165,7 +201,7 @@ class GameAsk(Ask):
                 raise ViewError('the technologies cannot be read')
             line = techs.line_of(self.d._tech_base(g, type_index) or '')
             return (line[0], line[2]) if line else None
-        return self._ask(('tech_line', type_index), read)
+        return self._ask(('tech_line', type_index), read, lambda g, line: True)     # the game's data
 
     def line(self, type_index):
         # a nation's own unit is of the line it replaces, whatever its own line starts with
@@ -206,7 +242,8 @@ class GameAsk(Ask):
             kept = self._states.get(name)
             if kept and kept[0] == frame:
                 return kept[1]
-            state = self._research(g, name)
+            with direct(g) as near:
+                state = self._research(near, name)
             self._states[name] = (frame, state)
             return state
 
@@ -215,7 +252,7 @@ class GameAsk(Ask):
         d = self.d
         try:
             t = d.order_type_index(g, name, 'tech')
-            me = d._me(g)
+            me = self._me(g)
             leader = hex(ordertables.LEADERS_VA + (me - 1) * ordertables.LEADER_BYTES - 0x400000 + g.base)
 
             def ask(fn, *extra):
@@ -241,7 +278,7 @@ class GameAsk(Ask):
             btype = d.order_type_index(g, name, 'building')
         except ValueError:
             return None
-        me = d._me(g)
+        me = self._me(g)
         world, cities = d._site_world(g, me)
         own = [c for c in cities if c['who'] == me - 1]
         city = next((c for c in own if c['index'] == city_index), None)

@@ -39,7 +39,7 @@ def event(kind, id=-1, who=0, type=-1, name='', b=-1):
             'seen': 1, 'me': 0, 'name': name}
 
 
-class Ask:
+class Ask(plan.Ask):
     def __init__(self, prices=None, spots=((20, 20),), queue=None):
         self.prices = prices or {}
         self.techs = {}                 # name -> what research() says

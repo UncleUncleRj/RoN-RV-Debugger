@@ -18,6 +18,7 @@ view.saving what rules after it keep back. A rule may be a planrule.Rule, which 
 agent wrote (plancustom.CustomRule) comes to change() ready made, in the place of its entry, and lives as long as it is
 on; it ends itself with RuleOff.
 """
+import contextlib
 import math
 from dataclasses import dataclass, field, replace
 
@@ -149,6 +150,10 @@ class Order:
 
 class Ask:
     """What the book and the rules may ask of the game beyond the View."""
+
+    def tick(self, view, key):
+        """A context in which every question is of this View of the match `key`: one just read."""
+        return contextlib.nullcontext()
 
     def queueable(self, building_id):
         """[{name, type, kind, ok, why, cost}] for one of your buildings. kind: 'unit', 'tech' or 'upgrade' (the

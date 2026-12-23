@@ -212,7 +212,7 @@ class Runner:
         return view
 
     def _tick(self, view):
-        with self.lock:
+        with self.lock, self.ask.tick(view, self.key):
             lost = self.reader.lost_events
             if lost:
                 self.reporter.remark('some events were lost, so what was built, trained or lost may be missing; every '
@@ -276,7 +276,7 @@ class Runner:
 
     def _take_in(self, view):
         """What the view brings into the report and the wakes; after the answers of the step's sends."""
-        with self.lock:
+        with self.lock, self.ask.tick(view, self.key):
             self.view = view
             self.reporter.note(view, self.book)
             found = self.watch.see(view, self.book)
@@ -389,8 +389,9 @@ class Runner:
             self.ask = planask.GameAsk(self.d)
             view = self._read()
             with self.lock:
-                self.book.tick(view, self.ask, barred=True)
-                changed = self.book.resync(view, self.ask)
+                with self.ask.tick(view, self.key):
+                    self.book.tick(view, self.ask, barred=True)
+                    changed = self.book.resync(view, self.ask)
                 self._trouble, self._check = None, False
                 self._take_in(view)
             self.desk.stamp(view.t, view.paused)
