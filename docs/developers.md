@@ -8,7 +8,7 @@ engine. The design is in `docs/design.md`; `README.md` is for the people who get
 | Folder | What |
 |---|---|
 | `src/RoNRVDebugger/` | the C# host: the window (WebView2), the loopback server, the engine process, the terminal (ConPTY), setup |
-| `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`). Its game side is `ui/js/view.js` with `ui/js/viewer-app/`, on the viewer core `ui/js/viewer-core/`, which rondbg's own page (`devtools/rondbg/viewer/`) shares |
+| `ui/` | the window's page (HTML, CSS, JavaScript; `vendor/xterm/`). Its game side is `ui/js/view.js` with `ui/js/viewer-app/`, on the viewer core `ui/js/viewer-core/`. `rondbg view` shows the same page in a browser ("The page in a browser" below) |
 | `devtools/rondbg/` | the engine, which is rondbg: one module for the app (installed as `engine\`) and for rondbg run on its own (Python, Frida with its script in `hooks/`, the capture DLL's source in `capture/`) |
 | `devtools/unit-stress/`, `devtools/game-mirror/` | developer tools that drive rondbg: unit-ceiling stress runs, a copy of the game folder |
 | `agent/` | the template for the agent's workspace (CLAUDE.md, notes, skills, agents, settings) |
@@ -92,7 +92,7 @@ Outputs (all git-ignored):
 | `build\publish\` | `dotnet publish`'s output, the exe alone |
 | `build\logs\` | the test suites' and the publish's output |
 | `build\ui-check\` | the UI check's screenshots |
-| `build\viewer-check\` | the standalone viewer check's snapshots and screenshots |
+| `build\viewer-check\` | the browser page check's screenshots |
 | `dist\<version>\RoN-Debugger.exe` | the program |
 | `.cache\` | the downloaded Python zip and frida wheel |
 
@@ -190,10 +190,20 @@ The UI's test parts and stylesheets are split by job. `tests\ui\fake_backend.py`
 a page's world, the WebSocket, the engine's and the host's routes). `tests\ui\ui-check.mjs` is the UI check's
 runner; each scenario's behaviour checks are in `tests\ui\checks\<scenario>.mjs`, and `tests\ui\lib\` holds
 the Edge driver (`edge.mjs`), the screens' expected regions (`screens.mjs`) and the shared probes (`probes.mjs`).
-The two stylesheets are hubs of `@import` lines: `ui\styles.css` over `ui\css\*.css` and the standalone
-viewer's `devtools\rondbg\viewer\view.css` over `viewer\css\*.css`. The order of the imports is the cascade
-order, so `overrides.css` (the app) and `reduced-motion.css` (the viewer) stay last; `ui\fonts.css` sits in
+The stylesheet `ui\styles.css` is a hub of `@import` lines over `ui\css\*.css`. The order of the imports is the
+cascade order, so `overrides.css` and `standalone.css` stay last; `ui\fonts.css` sits in
 `ui\`, not `ui\css\`, so that its `url("fonts/...")` resolves to `ui\fonts\`.
+
+### The page in a browser
+
+`rondbg view` opens the app's own interface in a browser: there is one interface, so a change to `ui/` reaches
+both. The engine serves the files of `ui/` (`devtools/rondbg/apppage.py`), with `index.html` in the mode
+`standalone`, and answers the few host routes the page needs without the program
+(`devtools/rondbg/hostroutes.py`: what it is, the page's choices, opening its folders). What needs the program
+carries `data-app-only` in `index.html` and is hidden there (`ui/css/standalone.css`): Claude Code's terminal, the
+setup, updates, the mark keys and the program's settings. What only the browser has carries `data-browser-only`. An
+open tab reloads by itself when a file of `ui/` changes. A new control that calls a `/host/*` route needs one of the
+two: the route in `hostroutes.py`, or `data-app-only`.
 
 ## The person's lessons
 
@@ -225,7 +235,7 @@ working counts, merged events, income per minute and `wait seconds`, You play, a
 | pull | `python -P -E tests\build\test_pull_lessons.py` | the lessons pull and the shared merge cases (`notes_merge_cases.json`, which the host's `NotesMergeTests` run too) |
 | host | `dotnet test tests\RoNRVDebugger.Tests` | settings, guard, single instance, runtime and unpacking, engine process, Claude Code launch, workspace writer, the mark and severe mark hot keys, the host routes (`/host/open` incident guard included) |
 | UI | `node tests\ui\ui-check.mjs http://127.0.0.1:<port> build\ui-check` with `tests\ui\fake_backend.py --port <port>` running (`build.ps1` picks a free port) | headless Edge loads every screen and saves screenshots at 1600 and 1100 px; it checks where the regions sit (the panel under the game viewer, beside the setup; the side's share of the width; the picture in the middle of its box), the panel (tabs, ``Ctrl+` ``, maximize, its top edge) and the Guide (a frame per region, no tag over another) |
-| viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the standalone viewer page in headless Edge: the demo at `/demo` (its fakes, with the CSP bypassed) and the real page at `/` from the real `viewer.py` over a scripted fake daemon, with the page's and the server's clocks frozen; each step's DOM, feeds, controls, focus, event listeners and requests must equal `tests\ui\viewer-golden.json`. After an intended change to the viewer page, run it with `--update` to rewrite the golden and commit it with the change. `--app <fake backend url>` adds the app's page (`tests\ui\fake_backend.py`) and `--compare <earlier out dir>` compares inline styles, element boxes, screenshots and the app's page with an earlier run |
+| viewer | `node tests\ui\viewer-check.mjs http://127.0.0.1:<port> build\viewer-check --control http://127.0.0.1:<control port>` with `tests\ui\viewer_backend.py --port <port> --control-port <control port>` running (`build.ps1` picks free ports) | the page in a browser, in headless Edge, from the real `viewer.py` over a scripted fake daemon: the program's parts are gone, everything else is there and works (a match, Talk to Agent, Game output, Settings, New battle, theater mode), the choices are kept, an open tab reloads, and no console error |
 
 `tools\ptest.py` runs the engine suite in six worker processes, in about 1.5 minutes instead of 3.5: each process
 pays the first symbol load (about 12 s) once, and the five start tests that wait out timeouts run beside the rest.
@@ -247,11 +257,11 @@ Restart, End, CtW, picture and sound, the Claude Code panel) are done by hand on
 The engine is rondbg: one module in `devtools/rondbg/` serves both:
 
 - **The app** (`RVDBG_APP=1`, set by the host): everything under the host's state folder; the window
-  serves the page. The payload copies `devtools\rondbg\` to `engine\` without `tests\`, `viewer\` or `dist\`.
+  serves the page. The payload copies `devtools\rondbg\` to `engine\` without `tests\` or `dist\`.
 - **rondbg on its own** (Claude Code's `rondbg` MCP server, `rondbg.py` on the command line): its state in
   `%LOCALAPPDATA%\rondbg\state` (`RVDBG_STATE` overrides), run folders in the RoN workspace's
   `decomp\ron-ee-6674863f\runs` when rondbg sits inside one (`RVDBG_RUNS` overrides; with `RVDBG_STATE`
-  they stay in that state folder), and its own viewer page from `viewer\` (`view` opens it).
+  they stay in that state folder), and the page from `ui\` (`view` opens it in a browser).
 
 Both share the daemon mutex `Local\rvdbg-daemon` (the engine slot), so only one of them drives the game at a
 time. The app takes the slot back (`devtools/rondbg/slot.py`): when a standalone rondbg holds it,

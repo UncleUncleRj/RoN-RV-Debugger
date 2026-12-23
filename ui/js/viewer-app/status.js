@@ -171,7 +171,13 @@ export function renderLink() {
   el.link.dataset.kind = kind;
 }
 
+let pageVersion = null;       // the page's files as the first status named them (a browser tab: apppage.version)
 export function onStatus(st) {
+  // the page's files changed under an open browser tab: load them, instead of running the old script
+  if (st && st.page) {
+    if (!pageVersion) pageVersion = st.page;
+    else if (st.page !== pageVersion) { location.reload(); return; }
+  }
   S.status = st;
   S.lastStatus = Date.now();
   if (host.onAgentUsage) host.onAgentUsage(st ? st.agent_usage : null);    // the agent pane's model and tokens

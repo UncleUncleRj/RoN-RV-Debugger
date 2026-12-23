@@ -1,14 +1,14 @@
-// What a page supplies to the viewer core: each page (the standalone viewer, the app's window) calls definePage()
-// once at boot, before any init; a hook it leaves out takes the default in brackets. The core reads everything
-// through `page` and the wrappers below.
+// What the page (../view.js) supplies to the viewer core: it calls definePage() once at boot, before any init; a
+// hook it leaves out takes the default in brackets. The core reads everything through `page` and the wrappers
+// below.
 //
-// Page functions, each page's own version:
+// Page functions:
 //   renderStatus, renderPicState, renderLink, renderButtons, say(text, kind), setNewMenu(open), toggleTheater,
 //   layoutPage, buildTile(n), fillTile(t, p), battleCatalog(force), savedSetup(cat), renderBattle, saveMuted(v)
 // Requests: api(path, q) -> the URL of an engine route; streamSrc(n) -> the picture stream's URL.
 // Texts: words.answered, words.controlFailed, words.pressFailed, words.postTimeout, words.soundBlocked,
 //   words.soundOn, words.popupShown (null: a pop-up's `shown` is not reported); classes.rulesLegend.
-// Hooks (default in brackets; every page supplies the ones without one):
+// Hooks (default in brackets; the page supplies the ones without one):
 //   savedNation() -> the CtW nation to start with          engineOff() -> true when no engine runs [false]
 //   retryWanted() -> retry the picture after an error      pictureWanted() -> show the picture again when visible
 //   soundYields() -> a hidden page stops its sound         soundOff() -> no sound stream now
@@ -18,8 +18,6 @@
 //   messageLine(li, a, mine), checkAnswer(who, a, mine, ev), trackMessage(st, a), holdWait(kind), afterControl(),
 //   ruleChanged(key), beforeOpenBattle(), beforeOpenCtw() [none]
 //   focusCtw() -> focus in the opened CtW window [the nation list]     talkText(value) -> the text to send [value]
-//   demo.audio(), demo.blocked(), demo.meterOn(), demo.resume(), demo.fullscreen(), demo.forceFsFallback() [false];
-//   demo.startMeter(), demo.stopMeter() [none]: the demo page's fakes (devtools/rondbg/viewer/demo.js)
 import {el} from './state.js';
 
 const none = () => {};
@@ -44,16 +42,11 @@ const DEFAULTS = {
   focusCtw: () => el.ctwNation.focus(),
   talkText: (value) => value,
 };
-const DEMO_DEFAULTS = {
-  audio: no, blocked: no, meterOn: no, startMeter: none, stopMeter: none, resume: no, fullscreen: no,
-  forceFsFallback: no,
-};
 
 export const page = {};
 
 export function definePage(hooks) {
   Object.assign(page, DEFAULTS, hooks);
-  page.demo = Object.assign({}, DEMO_DEFAULTS, hooks.demo);
 }
 
 export function renderStatus(...args) { return page.renderStatus(...args); }

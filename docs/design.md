@@ -786,7 +786,7 @@ build.ps1            one command: capture DLL, payload, publish
   it. The window and `status` show it.
 - **Code layout (0.9.0; owner: "this is a huge revision, it will be 0.9.0").** The code is arranged by job
   with the same features: one C# type per file, the engine's daemon split into op mixins and its Frida
-  script into `hooks/*.js`, both viewers on one core (`ui/js/viewer-core/`), the stylesheets and UI checks
+  script into `hooks/*.js`, the viewer on one core (`ui/js/viewer-core/`), the stylesheets and UI checks
   split by job, one copy of each helper, and comments that say what and why. `docs/developers.md` maps it.
 - **Notices.** `NOTICE.md` lists the third-party licenses, and the exe carries them (About).
 

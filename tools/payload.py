@@ -7,7 +7,7 @@ r"""Assemble the payload that RoN-Debugger.exe carries and unpacks at its first 
 
 <out> (emptied first) gets:
   python\    Python's Windows embeddable package, with frida and mini-racer in Lib\site-packages
-  engine\    the engine, from devtools\rondbg (rondbg), without tests\, viewer\, dist\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
+  engine\    the engine, from devtools\rondbg (rondbg), without tests\, dist\, __pycache__\ and *.pyc; from capture\ only build\rondbg_cap.dll;
              plus version.txt, vendor\typescript.js (the TypeScript compiler) and vendor\atlas-index.json
              (the Engine Atlas's index, which the engine reads when the public Atlas cannot be reached)
   ui\        the window's page
@@ -286,12 +286,12 @@ def skip_caches(folder, names):
 
 
 def engine_filter(engine):
-    """copytree's ignore for the engine: no tests\\, viewer\\ (standalone rondbg's page), dist\\, caches or capture sources; only the built capture DLL, and from vendor\\ only pdb_types.py (app mode's rise.pdb reader) and typescript.js (the payload's own site-packages holds mini-racer)."""
+    """copytree's ignore for the engine: no tests\\, dist\\, caches or capture sources; only the built capture DLL, and from vendor\\ only pdb_types.py (app mode's rise.pdb reader) and typescript.js (the payload's own site-packages holds mini-racer)."""
     def ignore(folder, names):
         skip = skip_caches(folder, names)
         rel = Path(folder).relative_to(engine).parts
         if rel == ():
-            skip |= {'tests', 'viewer', 'dist'} & set(names)
+            skip |= {'tests', 'dist'} & set(names)
         elif rel == ('vendor',):
             skip |= set(names) - {'pdb_types.py', 'typescript.js'}
         elif rel == ('capture',):

@@ -7,8 +7,8 @@ tab needs. The page acts only through the POST routes: a screenshot, a message f
 End game / Restart game / Start a New Game buttons (a battle from the setup window, or a Conquer the World
 campaign) and the play controls on the picture (pause and speed, solo matches only).
 
-Standalone (no RVDBG_APP) it serves its own page: viewer/ (STATIC, the demo at /demo) and the viewer core it
-shares with the RoN-RV-Debugger window, ui/js/viewer-core (CORE_DIR, at /viewer-core/).
+Standalone (no RVDBG_APP) it also serves the page, the RoN-RV-Debugger window's own interface (apppage.py), and the
+few host routes the page needs without the program (hostroutes.py).
 
 App mode: the RoN-RV-Debugger host's proxy is the only client. RVDBG_HTTP_PORT names the port (0 picks a free
 one; the port file tells the host which), and every request must carry the host's secret as X-Rvdbg-Secret
@@ -17,7 +17,6 @@ one; the port file tells the host which), and every request must carry the host'
 import hmac
 import json
 import queue
-import re
 import secrets
 import struct
 import threading
@@ -29,63 +28,12 @@ from urllib.parse import parse_qs, urlsplit
 from rules import CAPTIONS
 
 import appmode  # app mode
+import apppage
+import hostroutes
 
 DEFAULT_PORT = 5185
-PAGE_DIR = Path(__file__).resolve().parent / 'viewer'
-# view.css @imports these parts, in this order; each is served like the rest of the page
-VIEW_CSS = ('css/base.css', 'css/status-bar.css', 'css/layout.css', 'css/picture-controls.css',
-            'css/overlay.css', 'css/feeds.css', 'css/talk.css', 'css/players.css', 'css/narrow.css',
-            'css/windows.css', 'css/reduced-motion.css')
-# app mode: the RoN-RV-Debugger window serves the page; the standalone page's addresses answer 404 with this
-# error. Standalone rondbg (no RVDBG_APP) serves its own page from viewer\ (STATIC, page_file).
-OLD_PAGE = ('/', '/index.html', '/view.js', '/view.css', '/demo',
-            '/markup.js', '/layout.js', '/status.js', '/events.js', '/players.js', '/controls.js', '/windows.js',
-            '/messages.js', '/demo.js', '/storage.js', '/demo-fakes.js', '/demo-open.js',
-            *('/' + name for name in VIEW_CSS))
-OLD_PAGE_ERROR = {'error': 'the RoN-RV-Debugger window serves the page'}
-STATIC = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
-          '/view.js': ('view.js', 'text/javascript; charset=utf-8'), '/view.css': ('view.css', 'text/css; charset=utf-8'),
-          '/demo': ('demo.html', 'text/html; charset=utf-8'),
-          # the standalone page's own modules beside view.js
-          '/markup.js': ('markup.js', 'text/javascript; charset=utf-8'),
-          '/layout.js': ('layout.js', 'text/javascript; charset=utf-8'),
-          '/status.js': ('status.js', 'text/javascript; charset=utf-8'),
-          '/events.js': ('events.js', 'text/javascript; charset=utf-8'),
-          '/players.js': ('players.js', 'text/javascript; charset=utf-8'),
-          '/controls.js': ('controls.js', 'text/javascript; charset=utf-8'),
-          '/windows.js': ('windows.js', 'text/javascript; charset=utf-8'),
-          '/messages.js': ('messages.js', 'text/javascript; charset=utf-8'),
-          '/demo.js': ('demo.js', 'text/javascript; charset=utf-8'),
-          '/storage.js': ('storage.js', 'text/javascript; charset=utf-8'),
-          '/demo-fakes.js': ('demo-fakes.js', 'text/javascript; charset=utf-8'),
-          '/demo-open.js': ('demo-open.js', 'text/javascript; charset=utf-8'),
-          **{'/' + name: (name, 'text/css; charset=utf-8') for name in VIEW_CSS}}
-# The viewer core both viewer pages load (ES modules): <repo>/ui/js/viewer-core, which the standalone page imports
-# as /viewer-core/<name>.js. Only a path: nothing here reads it in app mode, where the engine sits in the payload and
-# this path points above it.
-CORE_DIR = Path(__file__).resolve().parents[2] / 'ui' / 'js' / 'viewer-core'
-CORE_PREFIX = '/viewer-core/'
-CORE_NAME = re.compile(r'^[a-z][a-z0-9-]*\.js$')
-
-
-def old_page(path):
-    """True for an address of the standalone page (its files and the core's), which app mode answers with a 404."""
-    return path in OLD_PAGE or path.startswith(CORE_PREFIX)
-
-
-def page_file(path):
-    """(file, content type) the standalone page serves at path, or None: a STATIC path, or a core module whose
-    name is plain (no folder, no other extension) and which exists in CORE_DIR itself."""
-    if path in STATIC:
-        name, ctype = STATIC[path]
-        return PAGE_DIR / name, ctype
-    if path.startswith(CORE_PREFIX):
-        name = path[len(CORE_PREFIX):]
-        if CORE_NAME.fullmatch(name):
-            file = CORE_DIR / name
-            if file.resolve().parent == CORE_DIR.resolve() and file.is_file():
-                return file, 'text/javascript; charset=utf-8'
-    return None
+# app mode: the RoN-RV-Debugger window serves the page, and the page's address here answers 404 with this error
+NO_PAGE = {'error': 'the RoN-RV-Debugger window serves the page'}
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
        '/api/front', '/api/flags', '/api/aftermatch', '/api/plan')
@@ -95,31 +43,9 @@ STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the start
 PLAYERS = ('agent', 'you')
 MAX_BODY = 8192
 DRAIN_MAX = 1 << 20     # a too-large body up to this size is read before the 413, so the client sees the answer
-
-
-def page_version():
-    """Changes when the page's files change: an open tab reloads itself when it sees a new one.
-
-    Outside app mode it also covers the standalone page's modules (sorted by name), the core's (sorted) and
-    view.css's parts (VIEW_CSS, in import order); in app mode only the first three, so its value there stays the
-    same and nothing outside the engine's folder is read."""
-    files = [PAGE_DIR / name for name in ('index.html', 'view.js', 'view.css')]
-    if not appmode.APP:
-        files += [PAGE_DIR / name for name in sorted({name for name, _ in STATIC.values()
-                                                      if name.endswith('.js') and name != 'view.js'})]
-        files += sorted(CORE_DIR.glob('*.js'))
-        files += [PAGE_DIR / name for name in VIEW_CSS]
-    parts = []
-    for path in files:
-        try:
-            st = path.stat()
-            parts.append('%d.%d' % (st.st_mtime_ns, st.st_size))
-        except OSError:
-            parts.append('-')
-    return '/'.join(parts)
 BOUNDARY = 'frame'
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+       "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 LOOPBACK_NAMES = ('127.0.0.1', 'localhost')
 EVENTS = ('status', 'action', 'log', 'popup', 'message-read', 'message-answered',     # sent without 'type'
           'aftermatch')       # the after-battle report (aftermatch.py), once a match has ended
@@ -363,7 +289,7 @@ class ViewerServer:
                 # You play: who plays, the game's recording, the Main Menu start's Play lock, the You card
                 'player': getattr(d, 'player', 'agent'), 'recording': bool(getattr(d, 'recording', True)),
                 'play_locked': self._play_locked(d), 'you': self._you_card(d),
-                'page': page_version(), 'agent_usage': agent_usage,
+                'page': apppage.version(), 'engine_started': getattr(self, 'started', None), 'agent_usage': agent_usage,
                 'unread': len(d.inbox.unread()) if getattr(d, 'inbox', None) else 0}
 
     @staticmethod
@@ -442,15 +368,16 @@ class _Handler(BaseHTTPRequestHandler):
         # a page from an older rondbg, which had an access token, asks for "stream.mjpg&r=N": the part after '&'
         # is its cache-buster, so such a tab keeps working
         path = urlsplit(self.path).path.split('&', 1)[0]
-        if old_page(path) and appmode.APP:      # app mode: the window serves the page
-            return self._json(404, OLD_PAGE_ERROR)
-        found = page_file(path)
-        if found:                               # standalone rondbg: its own page
+        if appmode.APP and path in apppage.INDEX:       # app mode: the window serves the page
+            return self._json(404, NO_PAGE)
+        if not appmode.APP and path.startswith(hostroutes.PREFIX):
+            return self._json(*hostroutes.get(path)) if self._check(api=True) else None
+        file = None if appmode.APP or path in API else apppage.find(path)
+        if file:
             if self._check(api=False) is None:
                 return
-            file, ctype = found
             try:
-                body = file.read_bytes()
+                ctype, body = apppage.read(file)
             except OSError:
                 return self._send(404, 'text/plain', b'the viewer page is missing\n')
             return self._send(200, ctype, body)
@@ -486,21 +413,48 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, {'error': str(e)})
         self._send(405, 'text/plain', b'POST only\n')
 
-    def do_POST(self):
-        path = urlsplit(self.path).path
+    def _body(self):
+        """(length, bytes) of the request's body, read before any answer: answering a refused request at once made
+        Windows reset the connection while the client was still writing, so the client saw a connection error
+        instead of the 404, 403 or 413. Length -1: no number. None: the client went away."""
         try:
             n = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             n = -1
-        # read the body before any answer: answering a refused request at once made Windows reset the
-        # connection while the client was still writing, so the client saw a connection error instead of the
-        # 404, 403 or 413 (test_refusals failed about one run in three)
-        body = b''
-        if 0 < n <= DRAIN_MAX:
-            try:
-                body = self.rfile.read(n)
-            except OSError:
-                return
+        try:
+            return n, self.rfile.read(n) if 0 < n <= DRAIN_MAX else b''
+        except OSError:
+            return None
+
+    def _host_write(self, method, path):
+        """A POST or PUT of the page's host routes (hostroutes.py), standalone only."""
+        got = self._body()
+        if got is None or self._check(api=True) is None:
+            return
+        n, body = got
+        if n < 0 or n > hostroutes.PREFS_MAX:
+            return self._json(413, {'error': 'request too large'})
+        try:
+            obj = json.loads(body.decode('utf-8') or 'null')
+        except ValueError:
+            obj = None
+        self._json(*hostroutes.write(method, path, obj))
+
+    def do_PUT(self):
+        path = urlsplit(self.path).path
+        if not appmode.APP and path.startswith(hostroutes.PREFIX):
+            return self._host_write('PUT', path)
+        if self._body() is not None:
+            self._send(404, 'text/plain', b'not found\n')
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        if not appmode.APP and path.startswith(hostroutes.PREFIX):
+            return self._host_write('POST', path)
+        got = self._body()
+        if got is None:
+            return
+        n, body = got
         if path not in POSTS:
             return self._send(404, 'text/plain', b'not found\n')
         if self._check(api=True) is None:

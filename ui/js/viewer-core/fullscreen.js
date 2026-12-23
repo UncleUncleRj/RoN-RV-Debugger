@@ -59,7 +59,7 @@ export async function toggleFullscreen() {
   }
   const req = el.screen.requestFullscreen || el.screen.webkitRequestFullscreen;
   const canNative = req && document.fullscreenEnabled !== false &&
-    (!navigator.userActivation || navigator.userActivation.isActive) && !page.demo.forceFsFallback();
+    (!navigator.userActivation || navigator.userActivation.isActive);
   if (canNative) {
     fsPending = true;
     try {
@@ -77,7 +77,6 @@ export async function toggleFullscreen() {
 }
 
 export function initFullscreen() {
-  fsFallback = page.demo.fullscreen();
   el.fs.addEventListener('click', () => { toggleFullscreen(); });
   document.addEventListener('fullscreenchange', () => {
     if (!nativeFsElement() && fsFallback) fsFallback = false;

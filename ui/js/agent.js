@@ -11,6 +11,7 @@
 // event), the panel does not open by itself: a honey marker on its tab strip stays until the wait ends or the
 // person opens it. In theater mode and full screen a chip on the picture shows the state, and a wait brings up a
 // banner that opens it.
+// Without the program (hasTerminal false: the page in a browser) the panel is Game output alone.
 import {prefs, request, why} from './api.js';
 
 // the Notification kinds that wait for the person, and how the pane names them
@@ -39,7 +40,7 @@ const ABOUT = {
   output: "The game's own debug messages, and the pop-ups it showed.",
 };
 
-export function startAgent({initial, viewer, onClaude}) {
+export function startAgent({initial, viewer, onClaude, hasTerminal = true}) {
   const $ = (id) => document.getElementById(id);
   const el = {
     pane: $('agent-pane'), lamp: $('agentLamp'), state: $('agentState'), toggle: $('paneToggle'), body: $('paneBody'),
@@ -373,6 +374,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.toggle.addEventListener('click', () => setCollapsed(!el.pane.dataset.collapsed));
   function setTab(tab, save = true) {
     if (tab !== 'output') tab = 'claude';
+    if (!hasTerminal) tab = 'output';
     el.pane.dataset.tab = tab;
     for (const b of [el.tabClaude, el.tabOutput]) {
       const on = b.dataset.tab === tab;
@@ -396,6 +398,7 @@ export function startAgent({initial, viewer, onClaude}) {
   el.tabClaude.parentElement.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
     e.preventDefault();
+    if (!hasTerminal) return;
     const next = el.pane.dataset.tab === 'claude' ? el.tabOutput : el.tabClaude;
     setTab(next.dataset.tab);
     next.focus();
@@ -417,6 +420,7 @@ export function startAgent({initial, viewer, onClaude}) {
   }
   // the keyboard goes to Claude Code, or, with no session on the screen, to the panel's first button (Start)
   function focusClaude() {
+    if (!hasTerminal) { el.tabOutput.focus(); return; }
     if (term && !el.term.dataset.blank) { term.focus(); return; }
     const b = [...el.body.querySelectorAll('.pane-empty:not([hidden]) button')].find((x) => !x.disabled);
     if (b) b.focus();
@@ -435,7 +439,7 @@ export function startAgent({initial, viewer, onClaude}) {
     e.stopPropagation();
     if (document.querySelector('dialog[open]')) return;
     const inPanel = el.pane.contains(document.activeElement);
-    if (!paneState.inSetup && inPanel && !el.pane.dataset.collapsed && el.pane.dataset.tab === 'claude' &&
+    if (!paneState.inSetup && inPanel && !el.pane.dataset.collapsed && (el.pane.dataset.tab === 'claude' || !hasTerminal) &&
         !viewer.isImmersive()) {
       setCollapsed(true);
       document.activeElement.blur();
@@ -732,7 +736,8 @@ export function startAgent({initial, viewer, onClaude}) {
   setCollapsed(true, false);
   applyHeight(undefined, false);
   render();
-  makeTerm().then(connect);
+  if (hasTerminal) makeTerm().then(connect);
+  else gotHello();
 
   return {
     helloSeen,

@@ -6,6 +6,8 @@
 // panel) in agent.js, and ? (the Guide, which shows by itself the first time the game screen opens) in guide.js.
 // Opened by hand, the program first asks which model the agent uses (model-ask.js); a newer release shows in the
 // header, to apply and restart or to open its page (update-notice.js).
+// The page also runs in a browser without the program (mode "standalone", served by the engine for rondbg view): no
+// setup, terminal, updates, mark keys or host events there, and the engine always runs when the page does.
 import {prefs, request, hostEvents, openFolder, why} from './api.js';
 import {startViewer} from './view.js';
 import {startAgent} from './agent.js';
@@ -25,10 +27,13 @@ function waitAtMost(promise, ms) {
   return Promise.race([promise, new Promise((ok) => setTimeout(ok, ms))]);
 }
 
+const isStandalone = () => document.documentElement.dataset.mode === 'standalone';
+
 async function main() {
   const [infoR, settingsR] = await Promise.all([
     request('GET', '/host/info', undefined, 10000).catch((e) => ({ok: false, status: 0, data: {error: e.message}})),
-    request('GET', '/host/settings', undefined, 10000).catch(() => ({ok: false, data: null})),
+    isStandalone() ? {ok: false, data: null}
+      : request('GET', '/host/settings', undefined, 10000).catch(() => ({ok: false, data: null})),
     prefs.load(),
   ]);
   if (!infoR.ok || !infoR.data) {
@@ -41,6 +46,7 @@ async function main() {
   let info = infoR.data;
   let settings = settingsR.ok && settingsR.data ? settingsR.data : {};
   if (info.mode) document.documentElement.dataset.mode = info.mode;
+  const standalone = isStandalone();
 
   let agent = null, setup = null;
   const viewer = startViewer({
@@ -50,9 +56,10 @@ async function main() {
     // (and Please wait over the picture until the engine has the new game going)
     onGameStarting: (kind, player) => {
       viewer.holdWait(kind);
-      if (player === 'you') return;
+      if (player === 'you' || standalone) return;
       if (agent && settings.startAgentWithGame !== false) agent.startWithGame();
     },
+    markKeys: !standalone,
     markKeyDefault: infoR.data && infoR.data.markKey,
     severeKeyDefault: infoR.data && infoR.data.severeKey,
     onLayout: () => { if (agent) agent.onLayout(); },
@@ -61,6 +68,7 @@ async function main() {
   agent = startAgent({
     initial: info.agent,
     viewer,
+    hasTerminal: !standalone,
     onClaude: (c) => { if (setup) setup.onClaude(c); },
   });
 
@@ -148,7 +156,8 @@ async function main() {
   });
 
   // ---- the host's events -----------------------------------------------------------------------------------
-  hostEvents((evt) => {
+  // (a browser keeps six connections to one site: a tab without the program's events needs one less)
+  if (!standalone) hostEvents((evt) => {
     if (evt.type === 'engine') applyEngine(evt);
     else if (evt.type === 'agent') { agent.setState(evt); setup.onAgentState(evt); }
     else if (evt.type === 'setup') setup.onEvent(evt);

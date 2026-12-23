@@ -1,4 +1,4 @@
-// Parts of the status line both pages' renderStatus use: staleness, one fact, the state badge and the exe badge.
+// Parts of the status line renderStatus uses: staleness, one fact, the state badge and the exe badge.
 import {el, S, STALE_MS} from './state.js';
 import {h} from './format.js';
 
