@@ -53,7 +53,7 @@ for another's. x, y: tile. type: a name. queue true: after what they do now.
 Rarer verbs (fields: order.order in api_reference): %(rare)s.
 An army order is {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
 On any order: after (a number or "last": starts when that one is done), within (game seconds to start, else it fails; \
-default %(within)d).
+without it: waits up to 600 s for its price, %(within)d s for anything else).
 Example: orders [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
 take, in place of ids: {count, job, city, type, near}, all optional: units by description, idle first. job: as \
 the report has it (idle, wood, farms, mine ...); city, near: your city names.
@@ -69,7 +69,8 @@ _CUSTOM = ('- %s (name, every=%d, why, code or routine): your own TypeScript, re
 
 
 def _rule_line(name, rule):
-    """One rule of the pack in a line: its settings with their defaults, then what it does."""
+    """One rule of the pack in a line: its settings with their defaults, then what it does: the first line of its
+    function's docstring, which is a whole sentence for that."""
     required = getattr(rule, 'required', ())
     settings = ', '.join('%s (must be set)' % key if key in required else
                          key if value is None else '%s=%s' % (key, _short(value))

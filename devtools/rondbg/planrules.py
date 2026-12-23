@@ -181,8 +181,9 @@ def _buy(ask_price, funds, first):
 
 
 def trade(view, ask, cfg, memo):
-    """One lot at a time at the Market: buys what stands below `buy_below`, else sells the largest surplus over
-    `sell_above`. What orders, claims and the budget speak for is not there to sell or to pay with."""
+    """{resource: amount} each: at the Market buys what is below `buy_below`, else sells what is over `sell_above`.
+    One lot at a time, the largest surplus first. What orders, claims and the budget speak for is not there to sell or
+    to pay with."""
     _trade_replies(view, memo)
     refused, firsts = memo['refused'], memo.setdefault('first', {})
     spare = {r: v - view.saving.get(r, 0) for r, v in free(view).items()}

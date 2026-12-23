@@ -61,8 +61,8 @@ def _targets(mix, to):
 
 
 def army(view, ask, cfg, memo):
-    """Trains to `to` in the proportions of `mix`, counting what lives and what is queued; new units join `group` and
-    gather at `rally`."""
+    """Trains to `to` in the proportions of `mix` {unit: share}; new units join `group` and gather at `rally` [x, y].
+    What lives and what is queued counts."""
     _replies(view, memo)
     train_replies(view, memo, lambda name: any(u['type'] == name for u in view.units))
     roots = {name: _root_of(ask, name) for name in cfg['mix']}

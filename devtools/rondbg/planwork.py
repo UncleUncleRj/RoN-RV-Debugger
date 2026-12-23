@@ -79,7 +79,8 @@ class _Jobs:
                                             order.index(GATHERERS[t][0])))
 
     def danger(self, x, y):
-        """Whether an enemy soldier you can see is close to the tile."""
+        """Whether an enemy soldier you can see is close to the tile. Not planshared.near_enemy: fields go on beside
+        an enemy's Citizens and buildings."""
         return any(math.dist((x, y), e) <= ENEMY_NEAR for e in self.enemies)
 
     def place(self, kind, at, home):
@@ -142,8 +143,8 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
 
 
 def work(view, ask, cfg, memo):
-    """Sends each idle Citizen to a free place at a farm, camp or mine, by share; with none free anywhere, builds
-    the next one in a city's circle, one a tick. A working Citizen is left alone."""
+    """Sends idle Citizens to free places at farms, camps and mines, by share; none free: builds one more.
+    That one goes up in a city's circle, one a tick. A working Citizen is left alone."""
     _work_replies(view, memo)
     jobs, funds = _Jobs(view, memo['refused']), free(view)
     city_map = roster.city_map(view)
