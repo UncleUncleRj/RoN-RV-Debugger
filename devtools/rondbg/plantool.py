@@ -18,7 +18,7 @@ _GROUPS = (
                         ('guard', '{target}'), ('garrison', '{target}'), ('halt', ''),
                         ('stance', '{stance: %s}' % '/'.join(COMBAT_STANCES)))),
     ("Citizens' work", (('gather', '{target} or {x, y}'),
-                        ('build', '{type, city} or {type, x, y} or {target} (sends Citizens to a site already there), '
+                        ('build', '{type, city} or {type, city, count} or {type, x, y} or {target} (sends Citizens to a site already there), '
                                   'no ids needed'),
                         ('repair', '{target}'),
                         ('pause-build', '{target} (keeps the site)'),
@@ -34,34 +34,35 @@ GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
 
 _TEXT = '''\
 Your turn: standing orders the engine carries out, and the next report.
-Once per player and match: plan({handshake: {every: 60}}). Each turn: your changes, or plan({}); it sleeps \
-until the next report.
+Once per player and match: plan({handshake: {every: 60}}). Each turn: ALL orders for the next minutes, or plan({}); \
+it sleeps until the next report.
 
 Answers:
 - refused: not in; went in: those are. Comes at once: send only the corrected ones, or plan({}) to sleep.
 - no report yet: plan({}) again.
 - NO HANDSHAKE, HANDSHAKE ENDED (rules and orders gone): handshake.
 - HANDSHAKE: without "ready": clear its reason, handshake again.
-- a message for you: reply; resend changes only if it says nothing went in.
+- a message for you: reply; resend only if it says nothing went in.
 - OUT OF SYNC: plan({resync: true}), check the full report first.
 
-Arguments, all optional:
+Arguments:
 - handshake {every}: game seconds between reports, 10 to 300. sync {every}: change it.
 - rules [{rule, ...settings}]: add or replace. orders [order, ...]: add to the list (1, 2 ...).
 - drop [rule names, order numbers, or "orders" for all]; undo true: also undone in the game.
 - first [order numbers]: to the front. hold true: send nothing until false.
 - now true: the report at once. resync true: read anew, full report.
 
-An order is {verb, ids or take, ...}. ids: from the report, [12, 14]. target: an id of yours, or "PLAYER:ID" \
-for another's. x, y: tile. type: a name. queue true: after what they do now.
+An order is {verb, ids or take, ...}. ids: from the report. target: an id of yours, or "PLAYER:ID" \
+for another's. x, y: tile. queue true: after what they do now.
 %(groups)s
 Rarer verbs (fields: order.order in api_reference): %(rare)s.
 Army: {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
 On any order: after (a number or "last": once it is done), within (game seconds to start, else it fails; \
 without it: waits up to %(pay)d s for its price, %(within)d s for anything else). \
 The engine collects what its price lacks.
-Example: [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
-take, for ids: {count, job, city, type, near}, all optional, idle units first. job: from the report (idle, wood, \
+E.g. [{verb: "build", type: "Farm", city: "Boston", count: 5}, \
+{verb: "build", type: "Market", city: "Boston", after: "last"}]
+take, for ids: {count, job, city, type, near}, idle units first. job: from the report (idle, wood, \
 farms, mine ...); city, near: your cities.
 
 Rules:

@@ -13,6 +13,14 @@ class Failed(Exception):
     """An order that cannot start, ever."""
 
 
+STANDS = 'it stands already'
+ALREADY = (STANDS, WHY['researched'])           # what There says: done with nothing sent
+
+
+class There(Exception):
+    """What the order asks for is there already: the order is done. str() is what the report says of it."""
+
+
 def price(ask, args, verb):
     cost = ask.price(args.get('type'), verb)
     if cost is None:               # no cost is known: it must not go out as if it were free
@@ -85,7 +93,7 @@ def find_building(o, args, view, ask, picked, researching):
         if state == 'under way' or (state == 'done' and o.note):
             return None, {}, ''
         if state == 'done':
-            raise Failed('%s: %s' % (args.get('type'), WHY['researched']))
+            raise There(WHY['researched'])
     else:
         count = int(args.get('count') or 1) - o.got
         if o.got:
@@ -156,5 +164,7 @@ def cannot_queue(args, ids, view, whys):
         return WHY['building']
     for final in (WHY['avail'], WHY['researched']):
         if all(w == final for w in whys.values()):
+            if final == WHY['researched']:
+                raise There(final)
             raise Failed('%s: %s' % (args.get('type'), final))
     return WHY['full'] if all(w == WHY['full'] for w in whys.values()) else ''

@@ -19,6 +19,7 @@ QUEUED = 2              # units waiting in one building at most
 # JOB_TIME 156 and a tenth more for each one made before; the unit of that number is not known, and even read as
 # seconds with nine made before it is 296
 STALL_S = 300.0
+SHOWN_NEAR = 2          # tiles a new building may stand from where it was sent: less than to its neighbour
 SITE_S = 30.0           # game seconds a building sent for may take to show
 SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
 UNSHOWN = 2             # sent for and never seen this often in a row: the game ignores the type
@@ -268,20 +269,21 @@ def no_maker(view, ask, memo, name, line):
 
 
 def shown(view, memo):
-    """memo['sites']: (type name, city index) -> (game time, tile) of the builds the game took and does not show yet.
+    """memo['sites']: (type name, city index, more) -> (game time, tile) of the builds the game took and does not show yet.
     One that shows is let go. One that never does was ignored: UNSHOWN times in a row leaves the type out. One whose
     city is lost says nothing about the game."""
-    sites, unshown = memo.setdefault('sites', {}), memo.setdefault('unshown', {})
+    sites, unshown, counted = memo.setdefault('sites', {}), memo.setdefault('unshown', {}), set()
     cities = {c['index'] for c in view.cities}
     for key, (at, tile) in list(sites.items()):
-        name, city = key
+        name, city = key[:2]
         if city in cities:
-            if any(b['type'] == name and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SITE_NEAR
+            if any(b['type'] == name and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SHOWN_NEAR
                    for b in view.buildings):
                 unshown.pop(name, None)
             elif view.t - at < SITE_S:
                 continue
-            else:
+            elif (name, at) not in counted:                 # those sent for together count once
+                counted.add((name, at))
                 unshown[name] = unshown.get(name, 0) + 1    # its Citizen may have died on the way: once is not proof
                 if unshown[name] >= UNSHOWN:
                     ignored(memo, name, any(b['type'] == name for b in view.buildings))

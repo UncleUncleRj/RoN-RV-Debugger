@@ -145,7 +145,9 @@ class GameAsk(Ask):
         return [dict(m) for m in self._ask(('menu',), self._menu)]
 
     def _menu(self, g):
-        """The build menu of one of your Citizens (all pages): ok unless the button is dimmed or you cannot pay."""
+        """The build menu of one of your Citizens (all pages): ok unless the button is dimmed or you cannot pay. The
+        game dims what is locked or at its limit in the city, never for money: so dimmed is said first, or a locked
+        building would read as offered whenever money is short."""
         d = self.d
         me = self._me(g)
         citizens = d._citizen_ids(g, me)
@@ -165,7 +167,7 @@ class GameAsk(Ask):
             if stock is None:
                 raise ViewError('your stock cannot be read')
             short = any(c > s for c, s in zip(cost, stock))
-            why = 'pay' if short else 'other' if o['disabled'] else None
+            why = 'other' if o['disabled'] else 'pay' if short else None
             out.append({'name': o['name'], 'type': o['type'], 'ok': why is None,
                         'why': buttons.WHY[why] if why else None, 'cost': buttons.cost_dict(cost) or {}})
         return out

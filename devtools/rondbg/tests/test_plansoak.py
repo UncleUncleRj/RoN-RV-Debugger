@@ -90,7 +90,8 @@ class Match:
                 kind = BUILD_TYPES[args['type']]
                 self.buildings[site] = house(site, kind, args['x'], args['y'], built=False, room=ROOM[kind])
                 self.sites[site] = BUILD_S
-            self.units[args['ids'][0]].update(idle=False, job='build', builds=(1, site))
+            for i in args['ids']:
+                self.units[i].update(idle=False, job='build', builds=(1, site))
         else:
             what, resource = args['button'].split()
             sign = 1 if what == 'buy' else -1

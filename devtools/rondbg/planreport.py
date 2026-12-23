@@ -15,6 +15,7 @@ import re
 from dataclasses import replace
 
 import planpause
+import planpick
 import planrace
 import roster
 from board import gametime
@@ -153,7 +154,7 @@ def _order_key(o):
 def _order_piece(o, rank):
     failed = o.state == 'failed'
     return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if failed else rank,
-                  '' if o.state == 'done' else o.why, failed=failed)
+                  '' if o.state == 'done' and o.why not in planpick.ALREADY else o.why, failed=failed)
 
 
 def _rule_key(said):

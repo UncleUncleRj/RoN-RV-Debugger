@@ -18,6 +18,7 @@ UNIVERSITY = roster.UNIVERSITY
 CARAVANS = ('Caravan', 'Armed Caravan')
 MERCHANTS = ('Merchant', 'Armed Merchant', 'Fur Trapper')
 
+IDLE_MOST = 3           # Citizens idle with nothing found for them: no more are trained until there is
 LOT = 100               # what one press of a Market's button sells or buys
 BUY_CAP = 2             # no more buying once a lot costs over this many times what it first cost
 TRADE_EVERY_S = 10.0    # game seconds between trades, so the price does not crash
@@ -31,7 +32,8 @@ def _of(view, table):
 
 # -- citizens, scholars, caravans -----------------------------------------------------------------------------------------
 def citizens(view, ask, cfg, memo):
-    """Trains Citizens at the City Centers up to `to`, spread over them."""
+    """Trains Citizens at the City Centers up to `to`, spread over them; waits while 3 are idle."""
+    idle = sum(roster.is_citizen(u) and u['idle'] and not u.get('taken') and not u.get('inside') for u in view.units)
     alive = sum(roster.is_citizen(u) for u in view.units)
     train_replies(view, memo, lambda name: alive)
     centers = sorted(built(view, *CITY_CENTERS), key=lambda b: (b['queued'], b['id']))
@@ -43,6 +45,8 @@ def citizens(view, ask, cfg, memo):
         why = absent(view, ask, memo, why, *CITY_CENTERS, research=False) if why else why
     elif missing > 0 and view.pop >= view.pop_cap:
         why = POP_FULL
+    elif idle >= IDLE_MOST:
+        why = Wait('idle Citizens need places first')
     else:
         room = min(missing, view.pop_cap - view.pop)
         for b in centers:
@@ -263,7 +267,7 @@ def _trade_bounds(settings):
 RULES = {
     'citizens': Rule(citizens, {'to': 30}, kinds={'to': number}),
     'work': Rule(work, {'share': {'food': 3, 'timber': 3, 'metal': 2}, 'farms': 5, 'camps': 2},
-                 kinds={'share': share, 'farms': number, 'camps': number}),
+                 saves=True, kinds={'share': share, 'farms': number, 'camps': number}),
     'scholars': Rule(scholars, {'per': 7}, kinds={'per': number}),
     'caravans': Rule(caravans),
     'merchants': Rule(merchants),

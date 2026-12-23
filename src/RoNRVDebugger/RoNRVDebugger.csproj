@@ -14,7 +14,7 @@
     <Authors>RoN-RV-Debugger</Authors>
     <RootNamespace>RoNRVDebugger</RootNamespace>
     <!-- The one place the version is set; the engine gets it as RVDBG_VERSION. -->
-    <Version>1.3.1</Version>
+    <Version>1.3.2</Version>
     <ApplicationIcon>mark.ico</ApplicationIcon>
     <!-- The Web SDK defaults to Server GC, which a desktop program does not need. -->
     <ServerGarbageCollector>false</ServerGarbageCollector>

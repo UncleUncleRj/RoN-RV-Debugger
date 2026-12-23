@@ -165,7 +165,7 @@ class Hands:
         if soon or view.t - self._filled.get(r, -math.inf) < SETTLE_S:
             return
         cfg = {**RULES['work'].settings, **turn.settings('work'), 'share': {r: 1}}
-        found, _why = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, ANY, None)
+        found, _why, _poor = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, ANY, None)
         if not found or not self._free_hands(turn, held, r)[0]:
             return
         name, city, tile, cost = found

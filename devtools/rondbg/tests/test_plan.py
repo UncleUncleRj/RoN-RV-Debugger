@@ -1745,11 +1745,11 @@ class FindBuildingTest(Base):
         self.assertEqual(len(self.tick(view(buildings=[house(2001)]))), 1)
         self.assertEqual(o.why, '')
 
-    def test_already_researched_fails_at_once(self):
+    def test_already_researched_is_done_at_once(self):
         self.ask.techs['Written Word'] = 'done'
         o = self.research()
         self.assertEqual(self.tick(view()), [])
-        self.assertEqual((o.state, o.why), ('failed', 'Written Word: already researched'))
+        self.assertEqual((o.state, o.why), ('done', 'already researched'))
 
     def test_research_under_way_elsewhere_is_this_order_under_way(self):
         self.ask.techs['Written Word'] = 'under way'

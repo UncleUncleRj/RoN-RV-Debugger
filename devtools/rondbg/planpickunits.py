@@ -115,7 +115,7 @@ def pick(view, near, count, take, held, short, kind=None, inside=False, site=Non
     ordered += [u for u in found if u not in ordered]
     want = upto if count is None else count
     if count is None and few:
-        ordered, want = idle or ordered, few
+        ordered, want = (idle, few) if idle else (ordered, min(few, BUILDERS))      # working ones are not drawn off for more
     chosen = ordered[:want]
     words = _words(city_map, chosen)
     if count and chosen and len(chosen) < count:
@@ -178,10 +178,10 @@ def _gathered_at(view, args, target):
     return next((b for b in view.buildings if b['id'] == found), None)
 
 
-def choose(view, args, take, held, short, spot=None):
+def choose(view, args, take, held, short, spot=None, crew=BUILDERS):
     """(ids, words) for an order that names no units, or ([], why none fits). args: the order's (op_order's, or
     op_army's with army=True), a build's site already a tile. take: read_take's, None for a build without ids.
-    spot: the target's tile when the view does not hold it."""
+    spot: the target's tile when the view does not hold it. crew: the Citizens a build takes that names no number."""
     army = bool(args.get('army'))
     verb = str(args.get('order' if army else 'verb')).lower()
     target = target_of(args, view.me)
@@ -206,7 +206,7 @@ def choose(view, args, take, held, short, spot=None):
         upto = 1
     if not army and verb == 'build':
         count = count or int(args.get('count') or 0) or (1 if target else None)
-        few = BUILDERS
+        few = crew
     how = dict(kind=kind, inside=verb == 'come-out', few=few, upto=upto, at=at,
                site=target if verb in ('build', 'repair') else None)
     near = _origin(view, args, target) or spot

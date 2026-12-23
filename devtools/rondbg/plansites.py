@@ -12,6 +12,10 @@ from planwords import SITE_VERBS, target_of, verb_of
 LINES = (('Stable', 'Auto Plant'), ('Siege Factory', 'Factory'), ('Dock', 'Anchorage', 'Shipyard'),
          ('Tower', 'Keep', 'Stockade', 'Bunker'), ('Fort', 'Castle', 'Fortress', 'Redoubt'))
 ONE_A_NATION = ('Senate',)
+# BUILD_FLAGS j in the game's buildingrules.xml: a city takes one
+ONE_A_CITY = ('University', 'Granary', 'Lumber Mill', 'Smelter', 'Refinery', 'Library', 'Market', 'Temple', 'Senate')
+RAMP = 0.15             # a type costs more with each one you have: the most reckoned for one sent just before
+CREW = {0x1A1: 1, 0x1A2: 4, 0x1A3: 4}   # type -> the Citizens its site takes: they gather there once it stands
 
 
 def line(name):
@@ -84,6 +88,20 @@ def join(o, args, view):
     if site.get('built') is not False:
         raise planpick.Failed('#%d is already finished; use repair' % key[1])
     return site['x'], site['y']
+
+
+def ramped(cost, sent):
+    """What one more building costs after `sent` others of the type at the same moment, which its price does not count."""
+    return {r: math.ceil(v * (1 + RAMP * sent)) for r, v in cost.items()} if sent else cost
+
+
+def standing(view, index, city):
+    """For a build the city has no spot for: why it waits when one of the type is going up there; planpick.There when
+    one stands. '' otherwise, and for the types a city takes several of."""
+    here = [b for b in view.buildings if b['type_index'] == index and b['type'] in ONE_A_CITY and home(view, b) == city]
+    if any(b['built'] is not False for b in here):
+        raise planpick.There(planpick.STANDS)
+    return '#%d is going up there' % here[0]['id'] if here else ''
 
 
 def percent_of(view, site):

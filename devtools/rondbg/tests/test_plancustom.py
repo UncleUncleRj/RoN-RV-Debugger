@@ -418,6 +418,14 @@ class RuleTest(unittest.TestCase):
         got = self.orders(build, build)
         self.assertEqual([(a['x'], a['y'], a['ids']) for a in got], [(20, 20, [3]), (24, 24, [4])])
 
+    def test_what_stands_already_is_not_an_error(self):
+        self.ask.prices['Library'], self.ask.types['Library'], self.ask.spots = {'timber': 60}, 0x1B3, []
+        library = dict(house(2001), type='Library', type_index=0x1B3, city=0)
+        self.view = replace(self.view, units=[unit(3)], buildings=[library])
+        got = self.orders('{verb: "build", type: "Library", city: "Washington"}')
+        self.assertEqual((got, self.said().stuck), ([], ''))
+        self.assertIn('stands already', self.said().word)
+
     def test_a_blocked_site_is_not_tried_again(self):
         self.view = replace(self.view, units=[unit(3)])
         self.ask.spots = [(20, 20), (24, 24)]

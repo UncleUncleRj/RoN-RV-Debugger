@@ -102,7 +102,7 @@ class GuideExamplesTest(test_planops.Case):
     def test_the_opening_of_the_soak_is_the_guides(self):
         first = next(args for where, args in examples() if where.startswith('.claude/agents/ron-player.md') and
                      'handshake' in args)
-        self.assertEqual(test_plansoak_all.START, first['rules'])
+        self.assertEqual((test_plansoak_all.START, test_plansoak_all.FIRST), (first['rules'], first['orders']))
 
     def test_the_orders_have_the_fields_their_verb_needs(self):
         shown = test_mcp.PlanToolTest().shown()         # checked against the engine there

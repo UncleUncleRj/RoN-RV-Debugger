@@ -9,6 +9,7 @@ from planclaims import LIBRARY
 from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
                       waits, worse)
 from planshared import offers, open_queues
+from orderwords import WHY
 from planwords import PASSING
 from planwatch import SENATE
 
@@ -47,14 +48,16 @@ def _too_long(view, memo, name, cost, funds, most):
 def _candidates(view, ask, order, ages):
     """([(entry, buildings, is a line)], the names of `order` there are none of, the next age's name) in the order of
     preference: the age, the technologies named, then the next of each line, the lowest level first (ties by the order
-    given)."""
+    given). A Library shows every level of a line, the researched and the locked ones too: the next is the lowest that is
+    not researched."""
     found = offers(view, ask, leave_out=(SENATE,))
     library = {}                                    # line -> (level, entry, buildings)
     for entry, buildings in found:
         if entry['kind'] == 'tech' and buildings[0]['type'] == LIBRARY:
             line = ask.tech_line(entry['type'])
-            if line:
-                library[line[0].lower()] = line[1], entry, buildings
+            word = line and line[0].lower()
+            if line and entry['why'] != WHY['researched'] and (word not in library or line[1] < library[word][0]):
+                library[word] = line[1], entry, buildings
     out = []
     if ages and 'age' in library:
         out.append((library['age'][1], library['age'][2], False))
