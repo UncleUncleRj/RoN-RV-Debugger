@@ -8,9 +8,10 @@ import math
 import planpickunits
 import playcheck
 from plan import SPOTS, Want
-from planrule import RETRY_S, Rule, dead, free, ignored, number, short_of, spend
-from planrules import _offered
-from planshared import SENT_S, hear, near_enemy, paused, said, waits
+from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, coming, dead, free, heard, number, paused, said,
+                      short_of, shown, spend, waits, worked_on, worse)
+from planwork import _offered
+from planshared import SENT_S, near_enemy
 
 # what a city wants one of, in the order it gets them; a line name stands for the whole line
 DEFAULT = ('Market', 'Temple', 'Library', 'University', 'Granary', 'Lumber Mill', 'Smelter', 'Barracks', 'Stable',
@@ -24,9 +25,6 @@ OUTSIDE = tuple(playcheck.PRODUCTION.values())                  # unit productio
 HELPS = {helper: name for name, helper in playcheck.GATHER.values()}    # 'Granary' -> 'Farm'
 GATHERERS = tuple(playcheck.GATHER)                             # their sites are the rule `work`'s
 BUILDERS = 2
-SITE_S = 30.0           # game seconds a building sent for may take to show
-SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
-UNSHOWN = 2             # sent for and never seen this often: the game ignores the type
 REPAIRERS = 2           # Citizens on repairs at most
 
 
@@ -49,35 +47,33 @@ def _is(ask, b, names):
 
 def _sites(view, memo):
     """Works the answers to the last builds and what has shown since into memo. memo['aimed']: tile -> (type, city)
-    of what was sent; memo['sites']: (type, city) -> (game time, tile) of those taken and not shown yet;
-    memo['tiles']: (type, city) -> the tiles refused."""
+    of what was sent; memo['sites']: planrule.shown; memo['tiles']: (type, city) -> the tiles refused;
+    memo['placed']: (type, tile) of the builds the game took."""
     aimed, sites = memo.setdefault('aimed', {}), memo.setdefault('sites', {})
-    tiles = memo.setdefault('tiles', {})
+    tiles, placed = memo.setdefault('tiles', {}), memo.setdefault('placed', set())
     for want, kind in memo.get('replies', ()):
         if want.args.get('verb') != 'build':
+            continue
+        if want.args.get('target') is not None:                 # a Citizen to a site left alone
+            heard(memo, view.t, ('join', want.args['target']), want.text, kind)
             continue
         tile = want.args['x'], want.args['y']
         key = aimed.pop(tile, None)
         if key is None:
             continue
-        hear(memo, view.t, want, kind, key, 'the game refuses %s in %s' % (key[0], _city_name(view, key[1])), key[0],
-             have=any(b['type'] == key[0] for b in view.buildings))
+        heard(memo, view.t, key, '%s in %s' % (key[0], _city_name(view, key[1])), kind, key[0],
+              have=any(b['type'] == key[0] for b in view.buildings))
         if kind == 'ok':
             sites[key] = view.t, tile
+            placed.add((key[0], tile))
         elif kind in ('blocked', 'final'):
             tiles.setdefault(key, []).append(tile)
-    unshown = memo.setdefault('unshown', {})
-    for key, (at, tile) in list(sites.items()):
-        if any(b['type'] == key[0] and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SITE_NEAR
-               for b in view.buildings):
-            unshown.pop(key[0], None)
-        elif view.t - at < SITE_S:
-            continue
-        else:
-            unshown[key[0]] = unshown.get(key[0], 0) + 1    # its Citizen may have died on the way: once is not proof
-            if unshown[key[0]] >= UNSHOWN:
-                ignored(memo, key[0], any(b['type'] == key[0] for b in view.buildings))
-        del sites[key]
+    shown(view, memo)
+
+
+def _placed(memo, b):
+    return any(name == b['type'] and max(abs(b['x'] - x), abs(b['y'] - y)) <= SITE_NEAR
+               for name, (x, y) in memo['placed'])
 
 
 def _city_name(view, index):
@@ -104,28 +100,52 @@ def _put_up(view, ask, memo, cities, wanted, asked):
     unknown = [] if cities == 'all' else [n for n in cities
                                           if str(n).lower() not in {c['name'].lower() for c in view.cities}]
     funds, live, wants, why, word = free(view), set(), [], '', ''
+    on = worked_on(view)
+    later = Wait if memo['sites'] or coming(view) else str          # a build under way: the rest follows it
+    # the types whose sites this rule waits for: what it wants and the ordinary ones, not a Wonder or a Fort
+    ordinary = {n for line, _per in wanted for n in line} | set(DEFAULT) | set(_line('Tower'))
     if unknown:
         word = why = 'no city of yours is named %s' % ', '.join(unknown)
     held = {u['id'] for u in view.units if u.get('taken') or near_enemy(view, u['x'], u['y'])}
     for city in mine:
         index = city['index']
         here = [b for b in view.buildings if _home(view, b) == index]
-        busy = any(b['built'] is False and b['type_index'] not in GATHERERS for b in here)
+        sites = [b for b in here if b['built'] is False and b['type_index'] not in GATHERERS and
+                 (_is(ask, b, ordinary) or _placed(memo, b))]
+        # a site nobody builds is helped, not waited for; one of an order of the list is that order's
+        left = [b for b in sites if b['id'] not in on and b['id'] not in view.listed_sites and
+                not near_enemy(view, b['x'], b['y'])]
+        busy = bool(left) or any(b['id'] in on for b in sites)
         # after a refusal here, not the next thing at once either
-        busy = busy or any(k[1] == index and view.t - at < RETRY_S for k, (at, _w) in memo.get('standing', {}).items())
+        busy = busy or any(k[0] != 'join' and k[1] == index and view.t - at < RETRY_S
+                           for k, at in memo.get('refused', {}).items())
         sent = False
-        for line, per in wanted:
+        if left:
+            site = min(left, key=lambda b: b['id'])
+            key = 'join', site['id']
+            live.add(key)
+            if not waits(memo, view.t, key):
+                ids, _words = planpickunits.pick(view, (site['x'], site['y']), 1, {}, held, set(), kind='citizen')
+                if ids:
+                    held.update(ids)
+                    wants.append(Want({'verb': 'build', 'ids': ids, 'target': site['id']}, {},
+                                      'a Citizen to %s #%d' % (site['type'], site['id'])))
+                    sent = True
+                else:
+                    why = worse(why, later('no Citizen free'))
+        # what was refused is tried again before anything else: a refusal not tried again would stand for good
+        for line, per in sorted(wanted, key=lambda w: not any((n, index) in memo.get('refused', {}) for n in w[0])):
             where = view.buildings if line[0] in ONE_A_NATION else here
             have = sum(_is(ask, b, line) for b in where)
-            coming = [k for k in memo['sites'] if k[0] in line and (line[0] in ONE_A_NATION or k[1] == index)]
-            if have + len(coming) >= per:
+            sent_for = [k for k in memo['sites'] if k[0] in line and (line[0] in ONE_A_NATION or k[1] == index)]
+            if have + len(sent_for) >= per:
                 continue
             if line[0] in HELPS and not any(b['type'] == HELPS[line[0]] for b in here):
                 continue
             name = next((n for n in line if ask.resolve(n, 'build') is not None and _offered(ask, n)), None)
             if name is None:
                 if asked:
-                    why = why or 'the game does not offer %s now' % line[0]
+                    why = worse(why, later('the game does not offer %s now' % line[0]))
                 continue
             key = name, index
             if dead(memo, name):
@@ -134,29 +154,29 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             tried = memo['tiles'].get(key, [])
             if len(tried) >= SPOTS:
                 continue
-            if busy or sent or coming or waits(memo, view.t, key):
+            if busy or sent or sent_for or waits(memo, view.t, key):
                 continue
             cost = ask.price(name, 'build')
             if cost is None:
-                why = why or 'the price of %s cannot be read' % name
+                why = worse(why, 'the price of %s cannot be read' % name)
                 break
             if short_of(funds, cost):
-                why = why or short_of(funds, cost)          # the later ones wait their turn
+                why = worse(why, short_of(funds, cost))     # the later ones wait their turn
                 break
             tile = _spot(view, ask, name, index, tried)
             if tile is None:
-                why = why or 'no site for %s in %s' % (name, city['name'])
+                why = worse(why, 'no site for %s in %s' % (name, city['name']))
                 continue
             ids, _words = planpickunits.pick(view, tile, None, {}, held, set(), kind='citizen', few=BUILDERS)
             if not ids:
-                why = why or 'no Citizen free'
+                why = worse(why, later('no Citizen free'))
                 break
             held.update(ids)
             spend(funds, cost)
             memo['aimed'][tile] = key
             wants.append(Want({'verb': 'build', 'ids': ids, 'type': name, 'x': tile[0], 'y': tile[1]}, cost, name))
             sent = True
-    return said(view, memo, wants, word, why, live)
+    return said(view, memo, wants, word, why, live=live.__contains__)
 
 
 def buildings(view, ask, cfg, memo):
@@ -174,7 +194,7 @@ def repair(view, ask, cfg, memo):
     """Idle Citizens, at most REPAIRERS in all, repair damaged buildings with no enemy near."""
     going = memo.setdefault('going', {})            # unit -> game time it was sent
     for want, kind in memo.get('replies', ()):
-        hear(memo, view.t, want, kind, want.args['target'], 'the game refuses a repair of %s' % want.text)
+        heard(memo, view.t, want.args['target'], 'a repair of %s' % want.text, kind)
         if kind == 'ok':
             going.update((u, view.t) for u in want.args['ids'])
     damaged = sorted((b for b in view.buildings if b['built'] is not False and b['hurt'] and
@@ -197,12 +217,16 @@ def repair(view, ask, cfg, memo):
             held.update(ids)
             wants.append(Want({'verb': 'repair', 'ids': ids, 'target': b['id']}, {}, '%s #%d' % (b['type'], b['id'])))
     word = '%d damaged' % len(damaged) if damaged else ''
-    return said(view, memo, wants, word, '', {b['id'] for b in damaged})
+    return said(view, memo, wants, word, '', live={b['id'] for b in damaged}.__contains__)
 
 
 def _known(name):
     """A building name as this module writes it, None for an unknown one."""
     return next((n for n in NAMES if n.lower() == str(name).strip().lower()), None)
+
+
+def _puts_up(settings):
+    return {n for t in settings.get('types') or DEFAULT for n in _line(_known(t))}
 
 
 def _types(setting, value):
@@ -226,7 +250,8 @@ def _per(setting, value):
 
 
 RULES = {
-    'buildings': Rule(buildings, {'types': None, 'cities': 'all'}, kinds={'types': _types, 'cities': _cities}),
-    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}),
+    'buildings': Rule(buildings, {'types': None, 'cities': 'all'}, kinds={'types': _types, 'cities': _cities},
+                      puts_up=_puts_up),
+    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}, puts_up=lambda settings: _line('Tower')),
     'repair': Rule(repair),
 }

@@ -5,8 +5,9 @@ A technology is bought at the price its button shows. `research` and `pop-cap` s
 yet, and the Book keeps that money back.
 """
 from plan import Want
-from planrule import Rule, dead, free, number, short_of, spend
-from planshared import hear, offers, open_queues, paused, said, waits
+from planrule import (POP_FULL, Rule, Wait, dead, free, heard, lack, number, paused, said, short_of, spend,
+                      waits, worse)
+from planshared import offers, open_queues
 from planwords import PASSING
 from planwatch import SENATE
 
@@ -26,7 +27,7 @@ def _verb(entry, building):
 def _replies(view, memo):
     for want, kind in memo.get('replies', ()):
         name = want.text
-        hear(memo, view.t, want, kind, name, 'the game refuses %s' % name, name)
+        heard(memo, view.t, name, name, kind, name)
         if kind == 'ok' and name in memo.get('lines', ()):
             memo['going'] = name
 
@@ -71,6 +72,11 @@ def _candidates(view, ask, order, ages):
     return out + [c for _level, _place, c in sorted(lines, key=lambda x: x[:2])], unknown
 
 
+def _taken(view, entry):
+    """Whether the list or another rule has claimed, sent or is researching it."""
+    return entry['name'] in view.claimed or entry['type'] in view.claimed
+
+
 def _buy_one(view, ask, memo, order, ages):
     """The next technology of `order`: (wants, word, why it cannot, the names still tried for)."""
     _replies(view, memo)
@@ -79,16 +85,21 @@ def _buy_one(view, ask, memo, order, ages):
     live = {entry['name'] for entry, _b, _line in candidates}
     if not candidates:
         finished = any(b['type'] == LIBRARY and b['built'] is not False for b in view.buildings)
-        return [], why, why or ('' if finished else 'no finished Library'), live
+        missing = '' if finished else lack(view, 'no finished Library', LIBRARY)
+        return [], why, why or missing, live
     going = memo.get('going')
     going = going if going and (ask.research(going) == 'under way' or waits(memo, view.t, going)) else None
     memo.setdefault('lines', set()).update(entry['name'] for entry, _b, is_line in candidates if is_line)
     funds, held, busy = free(view), None, ''
-    refusals = memo.setdefault('standing', {})
+    refusals = memo.setdefault('refused', {})
     # what was never refused first, then the one refused longest ago
-    for entry, buildings, is_line in sorted(candidates, key=lambda c: refusals.get(c[0]['name'], (-1,))[0]):
+    for entry, buildings, is_line in sorted(candidates, key=lambda c: refusals.get(c[0]['name'], -1)):
         name = entry['name']
-        if dead(memo, name) or ask.research(name) in ('done', 'under way'):
+        state = None if dead(memo, name) else ask.research(name)
+        if dead(memo, name) or state == 'done':
+            continue
+        if state == 'under way' or _taken(view, entry):
+            busy = busy or '%s under way' % name
             continue
         if is_line and going:
             busy = busy or '%s under way' % going
@@ -96,7 +107,7 @@ def _buy_one(view, ask, memo, order, ages):
         if paused(memo, view.t) or waits(memo, view.t, name):
             continue
         if not entry['ok'] and entry['why'] not in PASSING:
-            why = why or '%s: %s' % (name, entry['why'])
+            why = worse(why, '%s: %s' % (name, entry['why']))
             continue
         room = open_queues(view, {}, buildings)
         if not room:
@@ -104,7 +115,7 @@ def _buy_one(view, ask, memo, order, ages):
             continue
         cost = entry['cost']
         if not cost:
-            why = why or 'the price of %s cannot be read' % name
+            why = worse(why, 'the price of %s cannot be read' % name)
             continue
         short = short_of(funds, cost)
         want = Want(_verb(entry, room[0]), cost, name)
@@ -119,29 +130,32 @@ def _buy_one(view, ask, memo, order, ages):
             return [want], '%s ahead of %s (%s)' % (name, held[0], held[1]), '', live
         return [want], 'saving for %s' % name if short else '', '', live
     if held:
-        why = '%s: %s' % held
+        why = Wait('%s: %s' % held)
+    if busy and not unknown:
+        why = Wait(busy)        # with something under way, what else is not to be had now may follow
     return [], busy or why, why, live
 
 
 def research(view, ask, cfg, memo):
     """One technology at a time: the next age as soon as it is offered, else the next of `order`."""
     wants, word, why, live = _buy_one(view, ask, memo, cfg['order'], cfg['ages'])
-    return said(view, memo, wants, word, why, live, saves=True)
+    return said(view, memo, wants, word, why, saves=True, live=live.__contains__)
 
 
 def pop_cap(view, ask, cfg, memo):
     """Military research when the population is within `margin` of the limit."""
     if view.pop_cap - view.pop > cfg['margin']:
         _replies(view, memo)
-        return said(view, memo, [], '', '', set())
+        return said(view, memo, [], '', '', live=lambda key: False)
     bought = memo.get('bought')                     # (name, the limit) as it was bought
     wants, word, why, live = _buy_one(view, ask, memo, ['military'], False)
     if bought and ask.research(bought[0]) == 'done' and view.pop_cap <= bought[1]:
         most = "the population limit is at the match's maximum"
-        return said(view, memo, [], most, '', set())
+        full = most if view.pop >= view.pop_cap else ''                 # nothing raises it
+        return said(view, memo, [], most, full, live=lambda key: False)
     if wants:
         memo['bought'] = wants[0].text, view.pop_cap
-    return said(view, memo, wants, word, why, live, saves=True)
+    return said(view, memo, wants, word, why, saves=True, live=live.__contains__)
 
 
 def upgrades(view, ask, cfg, memo):
@@ -154,7 +168,7 @@ def upgrades(view, ask, cfg, memo):
     funds, used, wants, why = free(view), set(), [], ''
     for entry, buildings in found:
         name = entry['name']
-        if dead(memo, name) or any(w.text == name for w in wants):
+        if dead(memo, name) or _taken(view, entry) or any(w.text == name for w in wants):
             continue
         if paused(memo, view.t) or waits(memo, view.t, name):
             continue
@@ -162,17 +176,17 @@ def upgrades(view, ask, cfg, memo):
             continue
         room = [b for b in open_queues(view, {}, buildings) if b['id'] not in used]
         if not room:
-            why = why or 'the queues are full'
+            why = worse(why, Wait('the queues are full'))
             continue
         cost = entry['cost']
         short = short_of(funds, cost) if cost else 'the price of %s cannot be read' % name
         if short:
-            why = why or short
+            why = worse(why, short)
             continue
         spend(funds, cost)
         used.add(room[0]['id'])
         wants.append(Want(_verb(entry, room[0]), cost, name))
-    return said(view, memo, wants, '' if wants else why, why, live)
+    return said(view, memo, wants, '' if wants else why, why, live=live.__contains__)
 
 
 def _order(setting, value):

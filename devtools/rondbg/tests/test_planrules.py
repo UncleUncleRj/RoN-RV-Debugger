@@ -136,6 +136,13 @@ class Base(unittest.TestCase):
     def sends(self, run):
         return [t for t, said in run if said.wants]
 
+    def waits_after(self, name, at, **settings):
+        """The word, with no stuck text, once the same view has stood 30 game seconds."""
+        self.run_rule(name, at(0.0), **settings)
+        late = self.run_rule(name, at(30.0), **settings)
+        self.assertEqual((late.wants, late.stuck), ([], ''))
+        return late.word
+
     def first_stuck(self, run):
         return next(((t, said.stuck) for t, said in run if said.stuck), None)
 
@@ -196,7 +203,7 @@ class CitizensTest(Base):
 
     def test_short_of_food_counting_what_is_spoken_for(self):
         at = lambda t: view(t=t, buildings=[center()], treasury={'food': 100}, spoken={'food': 70})    # noqa: E731
-        self.assertEqual(self.stuck_after('citizens', at), 'short of food')
+        self.assertEqual(self.waits_after('citizens', at), '0 of 30, short of food')
 
     def test_waits_for_a_price(self):
         del self.ask.prices['Citizen']
@@ -312,7 +319,7 @@ class WorkTest(Base):
 
     def test_short_for_the_next_one(self):
         at = lambda t: view(t=t, units=[unit(1)], treasury={'timber': 10})      # noqa: E731
-        self.assertEqual(self.stuck_after('work', at), 'short of timber')
+        self.assertEqual(self.waits_after('work', at), 'short of timber')
 
     def test_farm_is_dropped_when_the_game_ignores_it(self):
         v = view(units=[unit(1)])
@@ -363,7 +370,7 @@ class WorkTest(Base):
         self.assertEqual(other.wants[0].args['type'], "Woodcutter's Camp")
         self.reply(other, 'ok')
         self.run_rule('work', view(t=2, units=[unit(3)]))
-        self.assertEqual(self.memo['refusing'], set())
+        self.assertEqual(self.memo['refusing'], {})
 
     def test_a_dropped_type_is_no_longer_refused(self):
         for t in (0, 10):
@@ -371,6 +378,18 @@ class WorkTest(Base):
             self.reply(said, 'nothing')
         run = [self.run_rule('work', view(t=t, units=[unit(2)])) for t in range(20, 70, 5)]
         self.assertNotIn('the game refuses Farm', {said.stuck for said in run})
+
+    def test_a_site_nobody_builds_or_will_does_not_silence_the_word(self):
+        full = [house(2000 + i, FARM, room=0) for i in range(5)]
+        full += [house(2010 + i, CAMP, room=0) for i in range(2)]
+        left = house(2020, MINE, 75, 75, city=1, built=False, room=4)      # in the enemy's reach: nobody is sent
+        foe = {'who': 2, 'id': 9, 'type': 'Hoplites', 'type_index': 0x60, 'x': 75, 'y': 75, 'military': True}
+        self.ask.spots = {}
+        def at(t):
+            v = view(t=t, units=[unit(1)], buildings=full + [left], cities=2)
+            v.enemies.append(foe)
+            return v
+        self.assertEqual(self.stuck_after('work', at), 'no free place and no site for another')
 
     def test_waiting_for_a_site_is_not_stuck(self):
         self.ask.spots = {}
@@ -538,7 +557,7 @@ class MerchantsTest(Base):
 
     def test_no_gather_point_without_the_money(self):
         at = lambda t: view(t=t, buildings=[house(2001, MARKET)], goods=[SILK], treasury={'timber': 5})   # noqa: E731
-        self.assertEqual(self.stuck_after('merchants', at), 'short of timber, wealth')
+        self.assertEqual(self.waits_after('merchants', at), '0 of 1, short of timber, wealth')
 
     def test_silent_without_resources(self):
         said = self.run_rule('merchants', view(buildings=[house(2001, MARKET)]))
@@ -575,7 +594,7 @@ class TradeTest(Base):
         for kept in ({'spoken': {'wealth': 101}}, {'saving': {'wealth': 101}}):
             self.memo = {}
             at = lambda t: view(t=t, buildings=v.buildings, treasury=v.treasury, **kept)     # noqa: E731
-            self.assertEqual(self.stuck_after('trade', at, **self.SET), 'short of wealth')
+            self.assertEqual(self.waits_after('trade', at, **self.SET), 'short of wealth')
 
     def test_a_price_grown_too_high_stops_the_buying(self):
         self.ask.cost['food'] = 100

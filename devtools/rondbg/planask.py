@@ -171,7 +171,10 @@ class GameAsk(Ask):
         def read(g):
             first = type_index
             for _ in range(UPGRADES_MOST):
-                before = self.d._type_from(g, first)
+                # a nation's own unit is of the line it replaces, whatever its own line starts with
+                before = self.d._type_graft(g, first)
+                if before is None:
+                    before = self.d._type_from(g, first)
                 if before is None:
                     break
                 first = before

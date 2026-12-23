@@ -9,7 +9,8 @@ import math
 import playcheck
 import roster
 from plan import Said, Want
-from planrule import QUEUED, RETRY_S, Rule, amounts, built, free, number, said, stuck, train, train_replies, unmoved
+from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, amounts, built, free, lack, number, said, stuck, train,
+                      train_replies, unmoved, worse)
 from planwork import share, work
 
 CITY_CENTERS = (0x19E, 0x19F, 0x1A0)        # Small, Large and Major City
@@ -39,15 +40,16 @@ def citizens(view, ask, cfg, memo):
     if not centers:
         missing = cfg['to'] - alive
         why = 'no finished City Center' if missing > 0 else ''
+        why = lack(view, why, *CITY_CENTERS) if why else why
     elif missing > 0 and view.pop >= view.pop_cap:
-        why = 'population limit'
+        why = POP_FULL
     else:
         room = min(missing, view.pop_cap - view.pop)
         for b in centers:
             if len(wants) >= room or b['queued'] >= QUEUED:
                 continue
             want, no = train(view, ask, memo, funds, b['id'], ('Citizen',))
-            why = why or no
+            why = worse(why, no)
             if want:
                 wants.append(want)
     return said(view, memo, wants, '%d of %d' % (alive, cfg['to']) if missing > 0 else '', why)
@@ -62,6 +64,8 @@ def scholars(view, ask, cfg, memo):
     train_replies(view, memo, lambda name: inside)
     unis = built(view, UNIVERSITY)
     wants, why, funds = [], '' if unis else 'no finished University', free(view)
+    if why:
+        why = lack(view, why, 'University')
     places = {b['id']: min(cfg['per'], b['room'] or cfg['per']) for b in unis}
     held = {b['id']: inside.get(b['id'], 0) + b['queued'] for b in unis}
     room = view.pop_cap - view.pop
@@ -70,10 +74,10 @@ def scholars(view, ask, cfg, memo):
         if b['queued'] >= QUEUED:
             continue
         if len(wants) >= room:
-            why = why or 'population limit'
+            why = worse(why, POP_FULL)
             break
         want, no = train(view, ask, memo, funds, b['id'], ('Scholar',))
-        why = why or no
+        why = worse(why, no)
         if want:
             wants.append(want)
     word = '%d of %d' % (sum(inside.values()), sum(places.values())) if lacking else ''
@@ -86,20 +90,20 @@ def caravans(view, ask, cfg, memo):
     train_replies(view, memo, lambda name: out)
     markets = sorted(built(view, *playcheck.MARKET), key=lambda b: (b['queued'], b['id']))
     cap = view.caravan_max
-    coming = out + sum(b['queued'] for b in markets)
+    filled = out + sum(b['queued'] for b in markets)
     wants, why, funds = [], '', free(view)
     stalled = unmoved(memo, view.t, (tuple(sorted(b['queued'] for b in markets)), out))
     if cap is None:
         why = 'the caravan maximum cannot be read'
-    elif out < cap <= coming:
+    elif out < cap <= filled:
         why = 'the Market queue is busy' if stalled else ''
-    elif coming < cap and not markets:
-        why = 'no finished Market'
-    elif coming < cap and view.pop >= view.pop_cap:
-        why = 'population limit'
-    elif coming < cap and markets[0]['queued'] >= QUEUED:
+    elif filled < cap and not markets:
+        why = lack(view, 'no finished Market', 'Market')
+    elif filled < cap and view.pop >= view.pop_cap:
+        why = POP_FULL
+    elif filled < cap and markets[0]['queued'] >= QUEUED:
         why = 'the Market queue is full' if stalled else ''
-    elif coming < cap:
+    elif filled < cap:
         want, why = train(view, ask, memo, funds, markets[0]['id'], CARAVANS)
         wants = [want] if want else []
     return said(view, memo, wants, '%d of %d' % (out, cap) if cap and out < cap else '', why)
@@ -129,9 +133,9 @@ def merchants(view, ask, cfg, memo):
     wanted = open_goods and len(mine) < len(view.goods)
     stalled = unmoved(memo, view.t, (tuple(b['queued'] for b in markets), len(mine)))
     if wanted and not markets:
-        why = 'no finished Market'
+        why = lack(view, 'no finished Market', 'Market')
     elif wanted and view.pop >= view.pop_cap:
-        why = 'population limit'
+        why = POP_FULL
     elif wanted:
         # a new gather point would move the aim of what a Market has queued, and any of that may be a Merchant
         empty = [b for b in markets if not b['queued']]
@@ -170,7 +174,7 @@ def _buy(ask_price, funds, first):
     if price > BUY_CAP * first:
         return None, 'buying %s costs over twice its first price'
     if price > funds['wealth']:
-        return None, 'short of wealth'
+        return None, Wait('short of wealth')
     if not ask_price['ok']:
         return None, 'the Market does not buy %s now'
     return {'wealth': price}, ''
@@ -189,7 +193,7 @@ def trade(view, ask, cfg, memo):
     markets = sorted(b['id'] for b in built(view, *playcheck.MARKET))
     deals, whys = [], []
     if (short or surplus) and not markets:
-        whys = ['no finished Market']
+        whys = [lack(view, 'no finished Market', 'Market')]
     elif short or surplus:
         prices = ask.market(markets[0])
         for _, r in short:
@@ -209,7 +213,9 @@ def trade(view, ask, cfg, memo):
                 deals.append(('sell ' + r, {r: LOT}))
             else:
                 whys.append('the Market does not sell %s now' % r)
-    why = '' if deals else next(iter(whys), '')
+    why = ''
+    for one in () if deals else whys:
+        why = worse(why, one)
     if deals and all(button in refused for button, _ in deals):
         why = 'the game refuses to %s' % deals[0][0]        # it stays so through the next tries
     wants = []
@@ -220,6 +226,8 @@ def trade(view, ask, cfg, memo):
             memo['traded'] = view.t
             wants = [Want({'verb': 'use', 'ids': markets[:1], 'button': button}, cost, button)]
             break
+    if isinstance(why, Wait):
+        return said(view, memo, wants, '', why)
     return Said(wants, stuck=stuck(memo, view.t, why))
 
 

@@ -1,67 +1,12 @@
-"""planshared: what the pack's building, technology and unit rules share beyond planrule.py: what a rule remembers
-of its sends (refusals, what is just on its way, types the game ignores), the queues it has filled, what finished
-buildings offer, and the enemy a worker is kept from.
+"""planshared: what the pack's building, technology and unit rules share beyond planrule.py: the queues they have
+filled, what finished buildings offer, and the enemy a worker is kept from.
 
-Pure, as planrule.py. A refusal pauses that try; one that stands becomes the rule's stuck word, and only an `ok` for
-the same try takes it back, so sending again does not start the stuck time over.
+Pure, as planrule.py.
 """
-from plan import Said
-from planrule import QUEUED, RETRY_S, dead_word, ignored, stuck
+from planrule import QUEUED, SENT_S
 from planwords import ViewError
 
-SENT_S = 5.0            # game seconds the game may take to show what it took
 NEAR_ENEMY = 10         # tiles: no worker is sent this near an enemy in sight
-
-
-# -- sends and their answers ----------------------------------------------------------------------------------------------
-def hear(memo, t, want, kind, key, words, name=None, have=False):
-    """One answer to a send. key: what was tried; words: 'the game refuses ...' for it; name: the type that is
-    left out once the game has done nothing about it twice in a row, RETRY_S apart, unless you have one (have)."""
-    if kind == 'held':
-        return
-    refused = memo.setdefault('standing', {})
-    if kind == 'ok':
-        refused.pop(key, None)
-        memo.setdefault('sent', {})[key] = t
-        if name is not None:
-            memo.setdefault('nothing', {}).pop(name, None)
-        return
-    refused[key] = t, words
-    if kind == 'nothing' and name is not None:
-        count, at = memo.setdefault('nothing', {}).get(name, (0, None))
-        if at is None or t - at >= RETRY_S:
-            memo['nothing'][name] = count + 1, t
-            if count:
-                ignored(memo, name, have)
-
-
-def refused(memo, t, key):
-    """True for RETRY_S after `key` was refused."""
-    at = memo.get('standing', {}).get(key)
-    return bool(at) and t - at[0] < RETRY_S
-
-
-def waits(memo, t, key):
-    """True while `key` was refused lately, or taken so lately that the game may not show it yet."""
-    if refused(memo, t, key):
-        return True
-    return t - memo.get('sent', {}).get(key, -SENT_S) < SENT_S
-
-
-def paused(memo, t):
-    """True for RETRY_S after any refusal: for rules that would else try the next thing the game refuses at once."""
-    return any(t - at < RETRY_S for at, _words in memo.get('standing', {}).values())
-
-
-def said(view, memo, wants, word, why, live, saves=False):
-    """A Said. live: the keys still tried for; a refusal of anything else is forgotten. why: what keeps the rule
-    from acting when nothing is wanted; a standing refusal counts also while it is tried again."""
-    standing = memo.setdefault('standing', {})
-    for key in [k for k in standing if k not in live]:
-        del standing[key]
-    refusal = max(standing.values(), default=(0, ''))[1]
-    text = '; '.join(filter(None, (word, dead_word(memo))))
-    return Said(wants, text, stuck(memo, view.t, refusal or ('' if wants else why)), saves=saves)
 
 
 # -- queues ---------------------------------------------------------------------------------------------------------------

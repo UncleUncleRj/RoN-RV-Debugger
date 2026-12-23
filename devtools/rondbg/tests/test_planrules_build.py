@@ -76,10 +76,55 @@ class BuildingsTest(Base):
         self.assertEqual(said.wants[0].args['type'], 'Lumber Mill')
 
     def test_one_at_a_time_a_city(self):
-        v = view(units=[unit(1), unit(2, x=80, y=80)], cities=2,
+        builder = unit(3, idle=False, job='build', builds=(1, 2005))
+        v = view(units=[unit(1), unit(2, x=80, y=80), builder], cities=2,
                  buildings=town() + [house(2005, 'Market', built=False), house(2100, 'Small City', 80, 80, city=1)])
         said = self.run_rule('buildings', v)
         self.assertEqual([(a['type'], a['x']) for a in self.args(said)], [('Market', 82)])
+
+    def test_a_city_short_of_money_while_another_builds_is_not_stuck(self):
+        second = house(2100, 'Small City', 80, 80, city=1)
+        site = house(2005, 'Market', 22, 22, built=False)
+        builder = unit(2, idle=False, job='build', builds=(1, 2005))
+        v = lambda t: view(t=t, units=[unit(1, x=80, y=80), builder], cities=2, treasury={'timber': 0},   # noqa: E731
+                           buildings=[CITY, second, site])
+        self.run_rule('buildings', v(0.0))
+        late = self.run_rule('buildings', v(40.0))
+        self.assertEqual((late.stuck, late.word), ('', 'short of timber'))
+
+    def test_a_site_nobody_builds_gets_a_citizen_and_does_not_block(self):
+        left = house(2005, 'Market', 22, 22, built=False)
+        said = self.run_rule('buildings', view(units=[unit(1)], buildings=town() + [left]))
+        self.assertEqual(self.args(said)[0], {'verb': 'build', 'ids': [1], 'target': 2005})
+        self.reply(said, 'ok')
+        builder = unit(1, idle=False, job='build', builds=(1, 2005))
+        said = self.run_rule('buildings', view(t=10, units=[builder, unit(2)], buildings=town() + [left]))
+        self.assertEqual(said.wants, [])
+
+    def test_the_agents_wonder_neither_blocks_nor_is_joined(self):
+        wonder = house(2005, 'Temple', 22, 22, built=False)
+        wonder.update(type='Pyramids', type_index=0x200)
+        said = self.run_rule('buildings', view(units=[unit(1)], buildings=town() + [wonder]), types=['Market'])
+        self.assertEqual(said.wants[0].args['type'], 'Market')
+        builder = unit(2, idle=False, job='build', builds=(1, 2005))
+        said = self.run_rule('buildings', view(t=40, units=[unit(1), builder], buildings=town() + [wonder]),
+                             types=['Market'])
+        self.assertEqual(said.wants[0].args['type'], 'Market')
+
+    def test_the_lists_own_site_is_not_joined(self):
+        left = house(2005, 'Market', 22, 22, built=False)
+        said = self.run_rule('buildings', view(units=[unit(1)], buildings=town() + [left], listed_sites={2005}),
+                             types=['Market'])
+        self.assertEqual(said.wants, [])
+
+    def test_sites_lost_with_their_city_do_not_drop_the_type(self):
+        both = [CITY, house(2100, 'Small City', 80, 80, city=1)]
+        v = view(units=[unit(1), unit(2, x=80, y=80)], cities=2, buildings=both)
+        for t in (0.0, 1.0):
+            said = self.run_rule('buildings', view(t=t, units=v.units, cities=2, buildings=both), types=['Market'])
+            self.reply(said, 'ok')
+        said = self.run_rule('buildings', view(t=40, units=v.units, cities=0, buildings=[]), types=['Market'])
+        self.assertNotIn('ignores', said.word)
 
     def test_one_senate_for_the_nation(self):
         v = view(units=[unit(1)], cities=2,
@@ -96,7 +141,8 @@ class BuildingsTest(Base):
     def test_waits_for_the_money(self):
         at = lambda t: view(t=t, units=[unit(1)], buildings=town(), treasury={'timber': 10})     # noqa: E731
         self.assertEqual(self.run_rule('buildings', at(0.0)).wants, [])
-        self.assertEqual(self.run_rule('buildings', at(30.0)).stuck, 'short of timber')
+        late = self.run_rule('buildings', at(30.0))
+        self.assertEqual((late.stuck, late.word), ('', 'short of timber'))
 
     def test_no_worker_near_an_enemy(self):
         v = view(units=[unit(1)], buildings=town(), enemies=[enemy(24, 24)])
@@ -182,6 +228,15 @@ class RepairTest(Base):
         sent, said = self.play('repair', at, 60, 'final')
         self.assertLessEqual(len(sent), 7)
         self.assertEqual(said.stuck, 'the game refuses a repair of Temple #2002')
+
+
+class NoWorkerTest(Base):
+    def test_damage_with_no_free_citizen_is_a_word(self):
+        v = lambda t: view(t=t, units=[unit(1, idle=False, job='gather', at=1)],       # noqa: E731
+                           buildings=[house(2002, 'Temple', hp=20)])
+        self.run_rule('repair', v(0.0))
+        late = self.run_rule('repair', v(40.0))
+        self.assertEqual((late.stuck, late.word), ('', '1 damaged'))
 
 
 class BookTest(BookBase):

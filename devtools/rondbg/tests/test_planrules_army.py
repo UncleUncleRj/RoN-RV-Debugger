@@ -1,7 +1,7 @@
 """planrules_army.py: army and scout over a small hand-made View, and through the Book."""
 import unittest
 
-from _pack_fixtures import Base, BookBase, house, offer, unit, view
+from _pack_fixtures import UNITS, Base, BookBase, house, offer, unit, view
 
 BARRACKS = house(2000, 'Barracks', 36, 20)
 MIX = {'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 6}
@@ -59,6 +59,33 @@ class ArmyTest(ArmyBase):
         units = [unit(1, 'Bowmen'), unit(2, 'Hoplites')]
         self.assertEqual(self.train(view(units=units, buildings=[BARRACKS])), [(2000, 'Phalanx')])
 
+    def test_a_nations_own_unit_stands_for_the_one_it_replaces(self):
+        self.ask.offers['Barracks'][0] = offer('Umpakati', 'unit')
+        units = [unit(1, 'Bowmen'), unit(2, 'Umpakati')]
+        self.assertEqual(self.train(view(units=units, buildings=[BARRACKS])), [(2000, 'Umpakati')])
+
+    def test_one_training_and_no_money_for_the_next_is_not_stuck(self):
+        v = lambda t: view(t=t, buildings=[house(2000, 'Barracks', queued=1)], treasury={'food': 0})   # noqa: E731
+        self.run_rule('army', v(0.0), **MIX)
+        late = self.run_rule('army', v(40.0), **MIX)
+        self.assertEqual(late.stuck, '')
+        self.assertIn('short of food', late.word)
+
+    def test_a_building_going_up_is_one_that_is_coming(self):
+        site = house(2000, 'Barracks', built=False)
+        builder = unit(1, idle=False, job='build', builds=(1, 2000))
+        v = lambda t: view(t=t, units=[builder], buildings=[site])       # noqa: E731
+        self.run_rule('army', v(0.0), **MIX)
+        late = self.run_rule('army', v(40.0), **MIX)
+        self.assertEqual(late.stuck, '')
+        self.assertIn('no building offers Hoplites now', late.word)
+
+    def test_the_population_limit_that_is_being_raised_is_not_stuck(self):
+        v = lambda t: view(t=t, buildings=[BARRACKS], pop=50, pop_raised=True)      # noqa: E731
+        self.run_rule('army', v(0.0), **MIX)
+        late = self.run_rule('army', v(40.0), **MIX)
+        self.assertEqual((late.stuck, late.word), ('', '0 of 6, population limit'))
+
     def test_rally_is_set_once_a_building(self):
         said = self.run_rule('army', view(buildings=[BARRACKS]), rally=[50, 40], **MIX)
         self.assertEqual(self.args(said)[0], {'verb': 'rally', 'ids': [2000], 'x': 50, 'y': 40})
@@ -107,6 +134,14 @@ class ScoutTest(ArmyBase):
         said = self.run_rule('scout', view(t=30, units=explorer, buildings=[BARRACKS]))
         self.assertEqual([a['verb'] for a in self.args(said)], ['auto-explore'])
 
+    def test_a_nations_own_scout_is_a_scout(self):
+        said = self.run_rule('scout', view(units=[unit(7, 'Takohs')], buildings=[BARRACKS]))
+        self.assertEqual([a['verb'] for a in self.args(said)], ['auto-explore'])
+
+    def test_none_while_the_list_trains_one(self):
+        said = self.run_rule('scout', view(buildings=[BARRACKS], training={UNITS['Explorer']}))
+        self.assertEqual((said.wants, said.stuck), ([], ''))
+
     def test_auto_explore_once_a_scout(self):
         v = lambda t, oid: view(t=t, units=[unit(oid, 'Scout')])       # noqa: E731
         said = self.run_rule('scout', v(0, 7))
@@ -124,6 +159,20 @@ class ScoutTest(ArmyBase):
 
 
 class BookTest(BookBase):
+    def test_auto_explore_that_is_on_already_counts_as_done(self):
+        self.book.change(rules=[{'rule': 'scout'}])
+        v = lambda t: view(t=t, units=[unit(7, 'Scout')])       # noqa: E731
+        self.assertEqual(len(self.tick(v(0), 'refused: auto explore already on: 7')), 1)
+        for t in (11, 40, 80):
+            self.assertEqual(self.tick(v(t)), [])
+        self.assertEqual(self.book.said['scout'].stuck, '')
+
+    def test_the_lists_scout_counts_as_queued(self):
+        self.ask.offers = {'Barracks': [offer('Scout', 'unit')]}
+        self.book.change(orders=[{'verb': 'train', 'type': 'Scout'}], rules=[{'rule': 'scout'}])
+        self.assertEqual(len(self.tick(view(buildings=[BARRACKS]))), 1)
+        self.assertEqual(self.tick(view(t=1, buildings=[house(2000, 'Barracks', 36, 20, queued=1)])), [])
+
     def test_two_rules_over_several_ticks(self):
         self.ask.offers = {'Barracks': [offer('Hoplites', 'unit'), offer('Scout', 'unit')]}
         self.book.change(rules=[{'rule': 'scout'}, {'rule': 'army', 'mix': {'Hoplites': 1}, 'to': 2}])

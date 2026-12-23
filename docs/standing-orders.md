@@ -366,13 +366,22 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
   lets the next that can be bought now go first.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
-  barracks' queue toward `to` with no type.
+  barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
+- A nation's own unit counts for the one it replaces ("Hoplites" trains the nation's replacement); an order of the
+  list still needs the unit's own name.
+- A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
+  order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
+- A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
 - A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
 - No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
-A rule with nothing to do is silent. One that wants to act and cannot for 30 game seconds is **stuck** and says why.
+A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
+put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming, no spot,
+types the game ignores, or a population limit that no rule or order raises. All else is only a word in the report
+(short of money or resources, a full or moving queue, a build of the rule's own under way, a thing not there yet while
+anything else of the rule goes on), so that a sleeping agent is not woken by every opening.
 
 ## 7. Rules the agent writes
 

@@ -5,8 +5,9 @@ moves a unit: `army` sets gather points and fills the named group, `scout` switc
 """
 from groupops import GroupOps
 from plan import Want
-from planrule import Rule, free, number, train, train_replies
-from planshared import hear, offers, open_queues, queue_sent, queued, refused, said, waits
+from planrule import (POP_FULL, Rule, Wait, free, heard, no_maker, number, said, train, train_replies, waits,
+                      worse)
+from planshared import offers, open_queues, queue_sent, queued
 
 
 def _roots(ask, units):
@@ -25,28 +26,26 @@ def _offered_units(view, ask):
     return {ask.root(e['type']): (e['name'], b) for e, b in offers(view, ask) if e['kind'] == 'unit'}
 
 
-def _replies(view, ask, memo):
-    """The answers to the last sends: what went into a queue, what was refused."""
+def _replies(view, memo):
+    """The answers to the last sends: what went into a queue, and what became of the rest (train: train_replies)."""
     for want, kind in memo.get('replies', ()):
         args = want.args
         verb = args.get('verb') or args.get('op')
         if verb == 'train':
-            name = args['type']
-            hear(memo, view.t, want, kind, name, 'the game refuses %s' % name)
             if kind == 'ok':
-                queue_sent(memo, view.t, args['ids'][0], name)
+                queue_sent(memo, view.t, args['ids'][0], args['type'])
         elif verb == 'rally':
             key = 'rally', args['ids'][0]
-            hear(memo, view.t, want, kind, key, 'the game refuses the gather point of #%d' % args['ids'][0])
+            heard(memo, view.t, key, 'the gather point of #%d' % args['ids'][0], kind)
             if kind == 'ok':
                 memo.setdefault('rallied', {})[args['ids'][0]] = args['x'], args['y']
         elif verb == 'group':
-            hear(memo, view.t, want, kind, 'group', 'the game refuses the group %s' % args['name'])
+            heard(memo, view.t, 'group', 'the group %s' % args['name'], kind)
             if kind == 'ok':
                 memo.setdefault('joined', set()).update(memo.pop('joining', ()))
         elif verb == 'auto-explore':
             key = 'explore', args['ids'][0]
-            hear(memo, view.t, want, kind, key, 'the game refuses auto-explore for #%d' % args['ids'][0])
+            heard(memo, view.t, key, 'auto-explore for #%d' % args['ids'][0], kind)
             if kind == 'ok':
                 memo.setdefault('explored', set()).add(args['ids'][0])
 
@@ -64,7 +63,7 @@ def _targets(mix, to):
 def army(view, ask, cfg, memo):
     """Trains to `to` in the proportions of `mix`, counting what lives and what is queued; new units join `group` and
     gather at `rally`."""
-    _replies(view, ask, memo)
+    _replies(view, memo)
     train_replies(view, memo, lambda name: any(u['type'] == name for u in view.units))
     roots = {name: _root_of(ask, name) for name in cfg['mix']}
     unknown = [name for name, root in roots.items() if root is None]
@@ -85,15 +84,16 @@ def army(view, ask, cfg, memo):
     others = sum(max(b['queued'] - len(mine.get(b['id'], ())), 0) for b in makers.values())
     total = sum(have.values()) + others
     wants, funds = [], free(view)
-    live = set(lines) | {name for name, _b in offered.values()}
-    live |= _rally(view, cfg, memo, makers, wants) | _join(view, cfg, memo, members, wants)
+    names = {name for name, _b in offered.values()}         # a train refusal is kept by (building, name)
+    keys = _rally(view, cfg, memo, makers, wants) | _join(view, cfg, memo, members, wants)
     why = 'no unit type named %s' % ', '.join(unknown) if unknown else ''
     missing = [name for name, root in lines.items() if root not in offered]
     if missing:
-        why = why or 'no building offers %s now' % missing[0]
+        none = 'no building offers %s now' % missing[0]
+        why = worse(why, Wait(none) if mine else no_maker(view, none))     # with the army training, it may yet follow
     lacking = cfg['to'] - total
     if lacking > 0 and view.pop >= view.pop_cap:
-        why = why or 'population limit'
+        why = worse(why, POP_FULL)
     targets = _targets({n: cfg['mix'][n] for n in lines}, cfg['to']) if lines else {}
     open_names = [n for n in lines if lines[n] in offered]
     room, used, full = min(lacking, view.pop_cap - view.pop), set(), False
@@ -104,13 +104,13 @@ def army(view, ask, cfg, memo):
         name = min(short, key=lambda n: (have[n] / targets[n], -cfg['mix'][n]))
         unit_name, buildings = offered[lines[name]]
         free_queues = [b for b in open_queues(view, mine, buildings) if b['id'] not in used]
-        if not free_queues or refused(memo, view.t, unit_name):
-            full = full or not free_queues
+        if not free_queues:
+            full = True
             open_names.remove(name)
             continue
         want, no = train(view, ask, memo, funds, free_queues[0]['id'], (unit_name,))
         if want is None:
-            why = why or no
+            why = worse(why, no)
             if no.startswith('short of'):
                 break                               # the others wait, or the proportions go
             open_names.remove(name)
@@ -122,10 +122,11 @@ def army(view, ask, cfg, memo):
     word = ''
     if lacking > 0 or why:
         word = '%d of %d' % (sum(m is not None for m in members.values()), cfg['to'])
-        note = why or ('the queues are full' if full else '')
+        why = why or (Wait('the queues are full') if full else '')
+        note = why
         if note and not wants:
             word += ', ' + note
-    return said(view, memo, wants, word, why, live)
+    return said(view, memo, wants, word, why, live=lambda key: key in keys or key[1] in names)
 
 
 def _rally(view, cfg, memo, makers, wants):
@@ -158,37 +159,38 @@ def _join(view, cfg, memo, members, wants):
 
 def scout(view, ask, cfg, memo):
     """Keeps one Scout on auto-explore: trains one when none lives or is queued."""
-    _replies(view, ask, memo)
+    _replies(view, memo)
     train_replies(view, memo, lambda name: any(u['type'] == name for u in view.units))
     root = _root_of(ask, 'Scout')
     root_of = _roots(ask, view.units)
     scouts = [u for u in view.units if root_of[u['type_index']] == root]
     explored = memo.setdefault('explored', set())
-    wants, why, funds, live = [], '', free(view), set()
+    wants, why, funds, keys, names = [], '', free(view), set(), set()
     for u in scouts:
         key = 'explore', u['id']
         if u['id'] not in explored and not u.get('taken'):
-            live.add(key)
+            keys.add(key)
             if not waits(memo, view.t, key):
                 wants.append(Want({'verb': 'auto-explore', 'ids': [u['id']], 'on': True}, {},
                                   'auto-explore #%d' % u['id']))
     mine = queued(memo, view)
-    if not scouts and not any(_root_of(ask, n) == root for names in mine.values() for n in names):
+    ordered = [_root_of(ask, n) for names in mine.values() for n in names] + [ask.root(i) for i in view.training]
+    if not scouts and root not in ordered:
         found = _offered_units(view, ask).get(root)
         if not found:
-            why = 'no building offers Scout now'
+            why = no_maker(view, 'no building offers Scout now')
         else:
             name, buildings = found
-            live.add(name)
+            names.add(name)
             room = open_queues(view, mine, buildings)
             if view.pop >= view.pop_cap:
-                why = 'population limit'
+                why = POP_FULL
             elif not room:
-                why = 'the queues are full'
-            elif not waits(memo, view.t, name):
+                why = Wait('the queues are full')
+            else:
                 want, why = train(view, ask, memo, funds, room[0]['id'], (name,))
                 wants += [want] if want else []
-    return said(view, memo, wants, why, why, live)
+    return said(view, memo, wants, why, why, live=lambda key: key in keys or key[1] in names)
 
 
 def _mix(setting, value):

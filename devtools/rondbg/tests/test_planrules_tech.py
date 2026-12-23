@@ -3,6 +3,9 @@ import unittest
 
 from _pack_fixtures import Base, BookBase, house, offer, unit, view
 
+import plan  # noqa: E402
+import planrules  # noqa: E402
+
 LIBRARY = house(2000, 'Library')
 LINES = ('Written Word', 'Barter', 'City State', 'The Art of War')
 
@@ -59,6 +62,21 @@ class ResearchTest(TechBase):
         self.ask.states['Classical Age'] = 'under way'
         self.assertEqual(self.next_research(view(t=20, buildings=[LIBRARY])), ['Written Word'])
 
+    def test_a_research_under_way_is_not_stuck(self):
+        self.ask.offers['Library'] = [offer('Written Word', ok=False, why='being researched'),
+                                      offer('Classical Age', ok=False, why='not available to you yet')]
+        self.ask.states['Written Word'] = 'under way'
+        v = lambda t: view(t=t, buildings=[LIBRARY])       # noqa: E731
+        self.run_rule('research', v(0.0))
+        late = self.run_rule('research', v(60.0))
+        self.assertEqual((late.stuck, late.word), ('', 'Written Word under way'))
+
+    def test_a_library_going_up_is_one_that_is_coming(self):
+        site = house(2000, 'Library', built=False)
+        v = lambda t: view(t=t, buildings=[site], units=[unit(1, idle=False, job='build', builds=(1, 2000))])  # noqa
+        self.run_rule('research', v(0.0))
+        self.assertEqual(self.run_rule('research', v(40.0)).stuck, '')
+
     def test_saves_for_what_it_cannot_pay_yet(self):
         self.ask.offers['Library'] = [offer(n, ok=False, why='too few resources', cost={'food': 90}) for n in LINES]
         v = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 40})
@@ -82,7 +100,8 @@ class ResearchTest(TechBase):
         self.ask.offers['Library'] = [offer('Written Word', ok=False, why='too few resources', cost={'knowledge': 9})]
         v = lambda t: view(t=t, buildings=[LIBRARY], treasury={'knowledge': 0}, per_min={'knowledge': 0})  # noqa: E731
         self.assertEqual(self.next_research(v(0.0)), [])
-        self.assertEqual(self.run_rule('research', v(30.0)).stuck, 'Written Word: short of knowledge')
+        late = self.run_rule('research', v(30.0))
+        self.assertEqual((late.stuck, late.word), ('', 'Written Word: short of knowledge'))
 
     def test_what_cannot_be_bought_says_why(self):
         self.ask.offers['Library'] = [offer('Classical Age', ok=False, why='cannot be queued now')]
@@ -132,6 +151,12 @@ class UpgradesTest(Base):
             {'verb': 'use', 'ids': [2005], 'button': 'upgrade to Phalanx'}])
         self.assertEqual(said.wake, '')
 
+    def test_queues_that_are_full_are_a_word(self):
+        full = [house(2005, 'Barracks', queued=2)]
+        self.run_rule('upgrades', view(buildings=full))
+        late = self.run_rule('upgrades', view(t=40, buildings=full))
+        self.assertEqual((late.stuck, late.word), ('', 'the queues are full'))
+
     def test_skip_and_unfinished(self):
         v = view(buildings=[house(2001, 'Temple'), house(2005, 'Barracks', built=False)])
         said = self.run_rule('upgrades', v, skip=['religion'])
@@ -172,9 +197,51 @@ class PopCapTest(TechBase):
         said = self.run_rule('pop-cap', view(t=60, buildings=[LIBRARY], pop=50))
         self.assertEqual(said.wants, [])
         self.assertEqual(said.word, "the population limit is at the match's maximum")
+        said = self.run_rule('pop-cap', view(t=100, buildings=[LIBRARY], pop=50))
+        self.assertEqual(said.stuck, "the population limit is at the match's maximum")     # nothing raises it
 
 
 class BookTest(BookBase):
+    def test_research_and_pop_cap_buy_and_save_for_one_technology_once(self):
+        lines = ('Written Word', 'The Art of War')
+        for order in ([{'rule': 'research', 'order': ['military']}, {'rule': 'pop-cap', 'margin': 60}],
+                      [{'rule': 'pop-cap', 'margin': 60}, {'rule': 'research', 'order': ['military']}]):
+            with self.subTest(order=order[0]['rule']):
+                self.setUp()
+                self.ask.offers = {'Library': [offer(n) for n in lines]}
+                self.book.change(rules=order)
+                self.assertEqual([a['type'] for a in self.tick(view(buildings=[LIBRARY]))], ['The Art of War'])
+                self.ask.states['The Art of War'] = 'under way'
+                self.assertEqual(self.tick(view(t=1, buildings=[LIBRARY])), [])
+                self.setUp()
+                self.ask.offers = {'Library': [offer(n, ok=False, why='too few resources') for n in lines]}
+                self.book.change(rules=order)
+                for t in range(3):
+                    self.assertEqual(self.tick(view(t=t, buildings=[LIBRARY], treasury={'food': 0},
+                                                    per_min={'food': 90})), [])
+                    self.assertEqual([c[1] for c in self.book.claims], [{'food': 60}])
+
+    def test_the_lists_research_counts_as_under_way(self):
+        self.ask.offers = {'Library': [offer('The Art of War')]}
+        self.book.change(orders=[{'verb': 'research', 'type': 'The Art of War'}], rules=[{'rule': 'research'}])
+        self.assertEqual(len(self.tick(view(buildings=[LIBRARY]))), 1)
+
+    def test_the_book_tells_a_rule_whether_the_limit_is_being_raised(self):
+        seen = []
+        def look(v, ask, cfg, memo):
+            seen.append(v.pop_raised)
+            return plan.Said()
+        for rules, orders, want in (([], [], False), ([{'rule': 'pop-cap'}], [], True),
+                                    ([{'rule': 'research'}], [], True),
+                                    ([{'rule': 'research', 'order': ['science']}], [], False),
+                                    ([], [{'verb': 'research', 'type': 'The Art of War'}], True)):
+            book = plan.Book(dict(planrules.all_rules(), look=look))
+            book.change(rules=rules + [{'rule': 'look'}], orders=orders)
+            self.ask.offers = {'Library': [offer('The Art of War')]}
+            self.ask.prices['The Art of War'] = {'food': 60}
+            book.tick(self.ask.see(view(buildings=[LIBRARY])), self.ask)
+            self.assertEqual(seen[-1], want, (rules, orders))
+
     def test_research_saving_holds_back_buildings(self):
         self.ask.offers = {'Library': [offer('Written Word', ok=False, why='too few resources',
                                              cost={'timber': 120})]}

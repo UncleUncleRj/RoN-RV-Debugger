@@ -1,6 +1,6 @@
 """planrule: what every rule of the pack is made of: the Rule type and its settings' check, and what rules share:
-what may be spent, the answers to the last sends, types the game ignores, the order for one more unit, and when a
-rule is stuck.
+what may be spent, the answers to the last sends, types the game ignores, sites sent for, the order for one more
+unit, and when a rule is stuck.
 
 A rule is fn(view, ask, settings, memo) -> plan.Said, the settings filled (docs/standing-orders.md, section 6).
 """
@@ -8,8 +8,10 @@ import math
 from dataclasses import dataclass, field
 
 import planpick
+import playcheck
 from ordertables import RES_NAMES
 from plan import Said, Want
+from planclaims import SENT_S
 
 STUCK_S = 30.0          # game seconds a rule wants to act and cannot before it says so
 RETRY_S = 10.0          # game seconds before a refused order is sent again
@@ -18,6 +20,14 @@ QUEUED = 2              # units waiting in one building at most
 # JOB_TIME 156 and a tenth more for each one made before; the unit of that number is not known, and even read as
 # seconds with nine made before it is 296
 STALL_S = 300.0
+SITE_S = 30.0           # game seconds a building sent for may take to show
+SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
+UNSHOWN = 2             # sent for and never seen this often in a row: the game ignores the type
+POP_FULL = 'population limit'
+
+
+class Wait(str):
+    """Why nothing goes out that passes by itself: a word of the report, never a stuck text (said)."""
 
 
 @dataclass
@@ -28,6 +38,7 @@ class Rule:
     saves: bool = False                             # keeps back what it cannot pay yet
     kinds: dict = field(default_factory=dict)       # setting -> check(name, value) -> value
     whole: object = None                            # check(settings) of the settings together
+    puts_up: object = None                          # puts_up(settings): the building names it will put up
 
     @property
     def name(self):
@@ -79,12 +90,19 @@ def free(view):
 def short_of(funds, cost):
     """'short of food' for what funds cannot cover (no amounts: the text must not move), '' when they cover it."""
     lack = [r for r in RES_NAMES if cost.get(r, 0) > max(funds.get(r, 0), 0)]
-    return 'short of ' + ', '.join(lack) if lack else ''
+    return Wait('short of ' + ', '.join(lack)) if lack else ''
 
 
 def spend(funds, cost):
     for r, v in cost.items():
         funds[r] = funds.get(r, 0) - v
+
+
+def worse(why, more):
+    """The reason to keep of two: the first that the agent must see to, else the first."""
+    if not why or isinstance(why, Wait) and more and not isinstance(more, Wait):
+        return more
+    return why
 
 
 def stuck(memo, t, why):
@@ -135,44 +153,144 @@ def dead_word(memo):
     return '; '.join('%s: the game ignores it, left out for this match' % n for n in sorted(memo.get('dead', ())))
 
 
-# -- a rule's buildings and answer ----------------------------------------------------------------------------------------
+# -- sends and their answers ----------------------------------------------------------------------------------------------
+# memo['refused']: what was tried -> game time it was refused; memo['refusing']: what 'the game refuses ...' ends with
+# -> what was tried, until an 'ok' for the same takes it back, so sending again does not start the stuck time over
+def heard(memo, t, key, what, kind, name=None, have=False, at=None):
+    """One answer to a send of `key`. name: the type that is left out once the game has done nothing about it twice
+    (nothing), unless you have one (have). at: when it was sent. 'held' says nothing: it was never sent."""
+    if kind == 'held':
+        return
+    refused, refusing = memo.setdefault('refused', {}), memo.setdefault('refusing', {})
+    if kind == 'ok':
+        refused.pop(key, None)
+        refusing.pop(what, None)
+        memo.setdefault('sent', {})[key] = t
+        if name is not None:
+            worked(memo, name)
+        return
+    at = t if at is None else at
+    refused[key], refusing[what] = at, key
+    if kind == 'nothing' and name is not None:
+        nothing(memo, name, have, at)
+
+
+def refused_lately(memo, t, key):
+    """True for RETRY_S after `key` was refused."""
+    at = memo.get('refused', {}).get(key)
+    return at is not None and t - at < RETRY_S
+
+
+def waits(memo, t, key):
+    """True while `key` was refused lately, or taken so lately that the game may not show it yet."""
+    return refused_lately(memo, t, key) or t - memo.get('sent', {}).get(key, -SENT_S) < SENT_S
+
+
+def paused(memo, t):
+    """True for RETRY_S after any refusal: for rules that would else try the next thing the game refuses at once."""
+    return any(t - at < RETRY_S for at in memo.get('refused', {}).values())
+
+
+def keep(memo, live):
+    """Forget the refusals of what is not tried for any more: live(key) says what is."""
+    for what, key in list(memo.get('refusing', {}).items()):
+        if not live(key):
+            del memo['refusing'][what]
+    for key in [k for k in memo.get('refused', {}) if not live(k)]:
+        del memo['refused'][key]
+
+
+# -- buildings, and those sent for ----------------------------------------------------------------------------------------
 def built(view, *types):
     """Your finished buildings of these types."""
     return [b for b in view.buildings if b['type_index'] in types and b['built'] is not False]
 
 
-def said(view, memo, wants, word, why):
-    """A Said: stuck when nothing is wanted and why says so, or when what is wanted was refused and no 'ok' has
-    come since. A type left out for the match is the whole word."""
+def worked_on(view):
+    """The ids of the sites some unit of yours is building."""
+    return {u['builds'][1] for u in view.units if u.get('builds') and u['builds'][0] == view.me}
+
+
+def coming(view, *types):
+    """Whether a building of these types (names or type indices; none given: any but a gathering one) is going up
+    with a builder on it: what only it could do is then on its way."""
+    on = worked_on(view)
+    return any(b['built'] is False and b['id'] in on and
+               (b['type_index'] in types or b['type'] in types if types else b['type_index'] not in playcheck.GATHER)
+               for b in view.buildings)
+
+
+def lack(view, why, *names):
+    """why, the word for a building that is not there: a Wait when one of these names (City Centers: type indices) is
+    going up, or a rule or an order of the list will put it up."""
+    return Wait(why) if coming(view, *names) or view.planned.intersection(names) else why
+
+
+def no_maker(view, why):
+    """why, the word for a unit no building offers: a Wait when a building is going up, or one that makes units is
+    still to be put up."""
+    missing = view.planned.intersection(playcheck.PRODUCTION.values()) - {b['type'] for b in view.buildings}
+    return Wait(why) if coming(view) or missing else why
+
+
+def shown(view, memo):
+    """memo['sites']: (type name, city index) -> (game time, tile) of the builds the game took and does not show yet.
+    One that shows is let go. One that never does was ignored: UNSHOWN times in a row leaves the type out. One whose
+    city is lost says nothing about the game."""
+    sites, unshown = memo.setdefault('sites', {}), memo.setdefault('unshown', {})
+    cities = {c['index'] for c in view.cities}
+    for key, (at, tile) in list(sites.items()):
+        name, city = key
+        if city in cities:
+            if any(b['type'] == name and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SITE_NEAR
+                   for b in view.buildings):
+                unshown.pop(name, None)
+            elif view.t - at < SITE_S:
+                continue
+            else:
+                unshown[name] = unshown.get(name, 0) + 1    # its Citizen may have died on the way: once is not proof
+                if unshown[name] >= UNSHOWN:
+                    ignored(memo, name, any(b['type'] == name for b in view.buildings))
+        del sites[key]
+
+
+# -- the answer -----------------------------------------------------------------------------------------------------------
+def said(view, memo, wants, word, why, saves=False, live=None):
+    """A Said, and the one place that tells a stuck text from a word. Stuck is only what the agent must decide or put
+    right; a Wait (short of money, a full or moving queue, a build of the rule's own under way, what is not there yet
+    while something else goes on) and a population limit that is being raised are words. What was refused and has had
+    no 'ok' since is stuck however the rest stands. A type left out for the match is the whole word. live(key): what
+    is still tried for, for a rule that keeps refusals by key; without it they all go once nothing is asked for."""
+    if why == POP_FULL and view.pop_raised:
+        why = Wait(why)
+    if live:
+        keep(memo, live)
+    waiting, why = (why, '') if isinstance(why, Wait) else ('', why)
     refusing = memo.get('refusing')
     if refusing:
-        refusing.difference_update(memo.get('dead', ()))        # a dropped type is not asked for any more
-    if wants:
-        why = refusal(min(refusing)) if refusing else ''
+        for name in memo.get('dead', ()):       # a dropped type is not asked for any more
+            refusing.pop(name, None)
+    if refusing and (live or wants or waiting):
+        why = refusal(min(refusing))
+    elif wants:
+        why = ''
     elif not why and refusing:
         refusing.clear()                # nothing left to ask for
-    return Said(wants, dead_word(memo) or word, stuck(memo, view.t, why))
+    if waiting and waiting not in word:
+        word = ', '.join(filter(None, (word, waiting)))
+    return Said(wants, dead_word(memo) or word, stuck(memo, view.t, why), saves=saves)
 
 
 # -- one more unit --------------------------------------------------------------------------------------------------------
 def train_replies(view, memo, has):
     """Work the answers to the last train sends into memo. has(name): whether you have a unit of the type. Every
-    answer but 'ok' and 'held' (never sent: it says nothing about the game) is a refusal: that building is not asked
-    again for RETRY_S, and memo['refusing'] holds the name until an 'ok'."""
-    refusing = memo.setdefault('refusing', set())
+    answer but 'ok' and 'held' is a refusal: that building is not asked again for RETRY_S (heard)."""
     for want, kind in memo.get('replies', ()):
         if want.args.get('verb') != 'train':
             continue
-        name, building = want.args['type'], want.args['ids'][0]
-        if kind == 'ok':
-            refusing.discard(name)
-            worked(memo, name)
-        elif kind != 'held':
-            at = memo.get('sent', {}).get((building, name), view.t)
-            memo.setdefault('refused', {})[building, name] = at
-            refusing.add(name)
-            if kind == 'nothing':
-                nothing(memo, name, has(name), at)
+        name = want.args['type']
+        key = want.args['ids'][0], name
+        heard(memo, view.t, key, name, kind, name, has(name), at=memo.get('sent', {}).get(key, view.t))
 
 
 def train(view, ask, memo, funds, building, names):
@@ -186,7 +304,7 @@ def train(view, ask, memo, funds, building, names):
         return None, '' if dead(memo, names[0]) else 'no building offers %s now' % names[0]
     if dead(memo, name):
         return None, ''
-    if view.t - memo.get('refused', {}).get((building, name), -math.inf) < RETRY_S:
+    if refused_lately(memo, view.t, (building, name)):
         return None, refusal(name)
     if not entry['ok'] and entry['why'] != planpick.WHY['pay']:
         return None, '%s: %s' % (name, entry['why'])

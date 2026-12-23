@@ -9,6 +9,7 @@ import re
 import struct
 
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
+from ordertables import UNIT_FIRST, UNIT_LAST
 from units import OBJECTS_REF
 
 # Engine Atlas facts for type names (nations.html#names-icons):
@@ -17,6 +18,7 @@ from units import OBJECTS_REF
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
 TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
 TYPE_FROM = 0x3C            # TypeData::from: the type index before this one in its line, -1 for none
+TYPE_GRAFT = 0x25C          # ObjectTypeData::graft: the generic unit a nation's own one replaces
 
 
 class TypeOps:
@@ -146,6 +148,20 @@ class TypeOps:
                 raise MemoryError('the type %d cannot be read' % index)
             before = struct.unpack('<i', g.read(t + TYPE_FROM, 4))[0]
             cache[1][index] = before if before >= 0 else None
+        return cache[1][index]
+
+    def _type_graft(self, g, index):
+        """The generic unit a nation's own unit replaces (ObjectTypeData::graft), None for any other unit type;
+        MemoryError when unreadable. Read once per game process."""
+        cache = getattr(self, '_types_graft', None)
+        if not cache or cache[0] != g.pid:
+            cache = self._types_graft = (g.pid, {})
+        if index not in cache[1]:
+            t = self._type_ptr(g, index)
+            if not t:
+                raise MemoryError('the type %d cannot be read' % index)
+            graft = struct.unpack('<i', g.read(t + TYPE_GRAFT, 4))[0]
+            cache[1][index] = graft if UNIT_FIRST <= graft <= UNIT_LAST and graft != index else None
         return cache[1][index]
 
     def type_name(self, g, index, shown=True):

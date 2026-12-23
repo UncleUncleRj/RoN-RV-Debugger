@@ -15,14 +15,16 @@ BUILDINGS = {'Small City': 0x19E, 'Farm': 0x1A1, "Woodcutter's Camp": 0x1A2, 'Mi
              'Auto Plant': 0x1AD, 'Siege Factory': 0x1AE, 'Factory': 0x1AF, 'Library': 0x1B3, 'Market': 0x1B4,
              'Temple': 0x1B5, 'Senate': 0x1B6, 'Tower': 0x1B7, 'Keep': 0x1B8}
 UNITS = {'Citizen': 0x32, 'Scout': 0x45, 'Explorer': 0x47, 'Hoplites': 0x84, 'Phalanx': 0x85, 'Bowmen': 0xAA,
-         'Archers': 0xAB, 'Horse Archer': 0xBB}
-ROOTS = {0x47: 0x45, 0x85: 0x84, 0xAB: 0xAA}
+         'Archers': 0xAB, 'Horse Archer': 0xBB, 'Umpakati': 0x180, 'Takohs': 0x181}
+ROOTS = {0x47: 0x45, 0x85: 0x84, 0xAB: 0xAA, 0x181: 0x45}      # Takohs stand in for the Scout
 # name -> (type, line, level)
 TECHS = {'Classical Age': (600, 'Age', 1), 'Written Word': (610, 'Science', 1), 'Mathematics': (611, 'Science', 2),
          'Barter': (620, 'Commerce', 1), 'City State': (630, 'Civic', 1), 'The Art of War': (640, 'Military', 1),
          'Mercenaries': (641, 'Military', 2), 'Religion': (700, None, 0), 'Taxation': (701, None, 0),
          'Herbal Lore': (702, None, 0), 'Despotism': (800, None, 0)}
 MILITARY_UNITS = ('Hoplites', 'Phalanx', 'Bowmen', 'Archers', 'Horse Archer', 'Scout', 'Explorer')
+UNIQUE = {0x180: 0x84}                  # Umpakati: a unit of one nation, in place of Hoplites
+ROOTS.update(UNIQUE)
 
 
 def unit(oid, type='Citizen', x=20, y=20, idle=True, **more):

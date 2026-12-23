@@ -125,6 +125,7 @@ class SoakTest(unittest.TestCase):
         builds = len(match.buildings) - 4
         most = {'citizens': 13, 'scholars': 7, 'caravans': 3, 'merchants': 4, 'work': 30 + builds, 'trade': 61}
         for name, useful in most.items():
+            self.assertGreater(sends[name], 0, name)
             self.assertLessEqual(sends[name], useful + refused[name], name)
 
 
