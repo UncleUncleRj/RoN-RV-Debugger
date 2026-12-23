@@ -80,6 +80,14 @@ class ArmyTest(ArmyBase):
         self.assertEqual(late.stuck, '')
         self.assertIn('no building offers Hoplites now', late.word)
 
+    def test_a_unit_not_offered_yet_waits_for_research(self):
+        self.ask.buildable.remove('Barracks')
+        v = lambda t: view(t=t, opening=True)                      # noqa: E731
+        self.run_rule('army', v(0.0), **MIX)
+        late = self.run_rule('army', v(40.0), **MIX)
+        self.assertEqual(late.stuck, '')
+        self.assertIn('waits for research', late.word)
+
     def test_the_population_limit_that_is_being_raised_is_not_stuck(self):
         v = lambda t: view(t=t, buildings=[BARRACKS], pop=50, pop_raised=True)      # noqa: E731
         self.run_rule('army', v(0.0), **MIX)
@@ -195,6 +203,180 @@ class StuckForGoodTest(BookBase):
         self.book.change(rules=[{'rule': 'pop-cap'}, {'rule': 'army', 'mix': {'Hoplites': 1}}])
         got = self.stuck(buildings=[BARRACKS, house(1000, 'Library')], pop=50, treasury={'food': 0})
         self.assertEqual(got, {})
+
+
+class WhenItIsSaidTest(BookBase):
+    """When a thing that is not there reads as stuck, with `research` on and always short of money for more."""
+    LIBRARY = house(1000, 'Library')
+    ARMY = {'rule': 'army', 'mix': {'Hoplites': 1}, 'to': 3}
+    RIDERS = {'rule': 'army', 'mix': {'Horse Archer': 1}, 'to': 3}
+
+    def setUp(self):
+        super().setUp()
+        self.ask.offers = {'Library': [offer('Written Word', cost={'food': 9999})],
+                           'Barracks': [offer('Hoplites', 'unit')], 'Stable': []}
+        self.t = 0
+
+    def on(self, *rules, orders=()):
+        self.book.change(rules=[{'rule': 'research'}, *rules], orders=list(orders))
+
+    def until(self, end, buildings=(), kind='ok', **more):
+        """Runs to game second `end` against a view that stands still: {rule: the stuck text} then."""
+        while self.t <= end:
+            self.tick(view(t=self.t, units=[unit(i) for i in range(1, 5)], buildings=[self.LIBRARY, *buildings], **more),
+                      kind)
+            self.t += 1
+        return {n: s.stuck for n, s in self.book.said.items() if s.stuck}
+
+    def said_at(self, second, name, text, *buildings, **more):
+        """The text comes at `second` and not one before, and then stands."""
+        self.assertEqual(self.until(second - 1, buildings, **more), {})
+        self.assertEqual(self.until(second + 1, buildings, **more), {name: text})
+        self.assertEqual(self.until(second + 200, buildings, **more), {name: text})
+
+    def test_a_barracks_you_could_build_and_nobody_does(self):
+        for rules in ([self.ARMY], [self.ARMY, {'rule': 'buildings', 'types': ['Temple']}]):
+            with self.subTest(rules=len(rules)):
+                self.setUp()
+                self.on(*rules)
+                self.said_at(30, 'army', 'no building offers Hoplites now', house(3000, 'Temple'))
+
+    def test_a_barracks_that_is_no_help_to_a_unit_of_the_stable(self):
+        self.on(self.RIDERS)
+        self.said_at(30, 'army', 'no building offers Horse Archer now', BARRACKS)
+
+    def test_a_scout_with_nothing_that_offers_it(self):
+        self.on({'rule': 'scout'})
+        self.said_at(30, 'scout', 'no building offers Scout now')
+
+    def test_a_barracks_that_a_rule_or_an_order_will_put_up(self):
+        for rules, orders in (([{'rule': 'buildings', 'types': ['Barracks']}], []),
+                              ([], [{'verb': 'build', 'type': 'Barracks', 'x': 36, 'y': 20, 'within': 9999}])):
+            with self.subTest(orders=len(orders)):
+                self.setUp()
+                self.ask.prices['Barracks'] = {'timber': 9999}
+                self.on(self.ARMY, *rules, orders=orders)
+                self.assertNotIn('army', self.until(100))
+
+    def test_a_barracks_not_offered_yet(self):
+        self.ask.buildable.remove('Barracks')
+        self.on(self.ARMY)
+        self.assertEqual(self.until(20), {})
+        self.assertIn('waits for research', self.book.said['army'].word)
+        self.said_at(600, 'army', 'no building offers Hoplites now')
+
+    def test_a_building_that_stands_and_never_offers_the_unit(self):
+        self.on(self.RIDERS)
+        self.said_at(600, 'army', 'no building offers Horse Archer now', house(2001, 'Stable'))
+
+    def test_a_later_building_of_the_line_stands_for_the_first(self):
+        self.on(self.RIDERS)
+        self.said_at(600, 'army', 'no building offers Horse Archer now', house(2001, 'Auto Plant'))
+        self.setUp()
+        self.ask.buildable.remove('Stable')             # the Auto Plant is what is offered now
+        self.on(self.RIDERS)
+        self.said_at(30, 'army', 'no building offers Horse Archer now', BARRACKS)
+
+    def test_a_scout_the_barracks_never_offers(self):
+        self.on({'rule': 'scout'})
+        self.said_at(600, 'scout', 'no building offers Scout now', BARRACKS)
+
+    def test_a_unit_shown_but_not_available(self):
+        self.ask.offers['Barracks'] = [offer('Hoplites', 'unit', ok=False, why='not available to you yet')]
+        self.on(self.ARMY)
+        self.said_at(600, 'army', 'Hoplites: not available to you yet', BARRACKS)
+
+    def test_other_rules_buildings_have_the_same_limits(self):
+        self.on({'rule': 'scholars'})
+        self.said_at(30, 'scholars', 'no finished University')
+        self.setUp()
+        self.ask.buildable.remove('University')
+        self.on({'rule': 'scholars'}, {'rule': 'buildings', 'types': ['University']})
+        self.assertEqual(self.until(599), {})
+        self.assertEqual(self.until(601), {'scholars': 'no finished University',
+                                           'buildings': 'the game does not offer University now'})
+
+    def test_what_a_training_army_still_misses_is_said(self):
+        """Losses keep the Barracks busy for good: the Stable nobody builds must not be hidden by that."""
+        self.on({'rule': 'army', 'mix': {'Hoplites': 1, 'Horse Archer': 1}, 'to': 8})
+        first = None
+        for t in range(200):
+            self.tick(view(t=t, units=[unit(1)], buildings=[self.LIBRARY, house(2000, 'Barracks', 36, 20,
+                                                                                queued=t // 7 % 2)]))
+            first = t if first is None and self.book.said['army'].stuck else first
+            if first is not None:
+                self.assertEqual(self.book.said['army'].stuck, 'no building offers Horse Archer now')
+        self.assertEqual(first, 30)
+
+    def test_an_army_that_is_complete_misses_no_building(self):
+        self.on(dict(self.ARMY, mix={'Hoplites': 1, 'Horse Archer': 1}, to=4))
+        for units, want in ((['Hoplites'] * 2 + ['Horse Archer'] * 2, ''), (['Hoplites'] * 4, ''),
+                            (['Hoplites'] + ['Horse Archer'] * 2, ''),
+                            (['Hoplites'] * 2 + ['Horse Archer'], 'no building offers Horse Archer now')):
+            with self.subTest(units=units):
+                for _ in range(40):
+                    self.t += 1
+                    self.tick(view(t=self.t, units=[unit(i + 1, n) for i, n in enumerate(units)], treasury={'food': 0},
+                                   buildings=[self.LIBRARY, BARRACKS]))
+                self.assertEqual(self.book.said['army'].stuck, want)
+
+    def test_a_barracks_lost_after_a_normal_opening(self):
+        self.on(self.ARMY)
+        self.assertEqual(self.until(479, [house(2000, 'Barracks', 36, 20, queued=2)]), {})
+        self.said_at(510, 'army', 'no building offers Hoplites now')
+
+    def test_the_wait_starts_over_once_the_thing_was_there(self):
+        self.ask.buildable.remove('Barracks')
+        self.on(self.ARMY)
+        self.assertEqual(self.until(400), {})
+        self.assertEqual(self.until(410, [BARRACKS]), {})
+        self.said_at(1011, 'army', 'no building offers Hoplites now')
+
+    def test_a_hold_does_not_count(self):
+        self.ask.buildable.remove('Barracks')
+        self.on(self.ARMY)
+        self.assertEqual(self.until(300), {})
+        self.book.change(hold=True)
+        self.until(1300)
+        self.book.change(hold=False)
+        self.assertEqual(self.until(1500), {})
+        self.assertEqual(self.until(1601), {'army': 'no building offers Hoplites now'})
+
+    def test_research_that_pauses_does_not_start_the_wait_over(self):
+        self.ask.buildable.remove('Barracks')
+        self.on(self.ARMY)
+        self.assertEqual(self.until(400), {})
+        library, self.ask.offers['Library'] = self.ask.offers['Library'], []
+        self.assertEqual(self.until(410), {})
+        self.ask.offers['Library'] = library
+        self.said_at(600, 'army', 'no building offers Hoplites now')
+
+    def test_the_last_city_lost_does_not_wait_for_research(self):
+        self.ask.buildable = []
+        self.on({'rule': 'citizens'})
+        self.said_at(30, 'citizens', 'no finished City Center')
+
+    def test_the_population_limit_behind_an_age_never_paid(self):
+        self.ask.offers['Library'] = [offer('The Art of War', ok=False, why='not available to you yet'),
+                                      offer('Classical Age', ok=False, why='too few resources', cost={'food': 9999})]
+        self.on(self.ARMY)
+        self.said_at(600, 'army', 'population limit', BARRACKS, pop=50)
+
+    def test_a_population_limit_that_was_raised_is_a_new_one(self):
+        self.ask.offers['Library'] = [offer('The Art of War', ok=False, why='too few resources', cost={'food': 9999})]
+        self.on(self.ARMY)
+        self.assertEqual(self.until(500, [BARRACKS], pop=50), {})
+        self.assertEqual(self.until(1000, [BARRACKS], pop=75, pop_cap=75), {})
+
+    def test_said_to_the_agent_once(self):
+        import planwatch
+        self.ask.buildable.remove('Barracks')
+        self.on(self.ARMY)
+        watch, wakes = planwatch.Watch(), []
+        for end in range(1200):
+            self.until(end)
+            wakes += [(end, w.text) for w in watch._rules(self.book)]
+        self.assertEqual(wakes, [(600, 'rule army stuck: no building offers Hoplites now')])
 
 
 class ListOrderTest(BookBase):

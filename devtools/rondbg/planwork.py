@@ -8,7 +8,7 @@ import planpick
 import planpickunits
 import roster
 from plan import Want
-from planrule import (RETRY_S, Wait, amounts, coming, dead, free, nothing, refusal, said, short_of, shown, spend,
+from planrule import (RETRY_S, Wait, absent, amounts, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
                       worked, worked_on, worse)
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
@@ -53,13 +53,6 @@ def _work_replies(view, memo):
             if kind == 'nothing' and name:
                 nothing(memo, name, have(name), at)
     shown(view, memo)
-
-
-def _offered(ask, name):
-    """Whether the Citizens' build menu lets you put one up now, money apart."""
-    index = ask.resolve(name, 'build')
-    return any((m['type'] == index or m['name'].lower() == name.lower()) and m['why'] != planpick.WHY['other']
-               for m in ask.menu())
 
 
 class _Jobs:
@@ -111,8 +104,8 @@ def _unattended(view, jobs):
 def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
     """((type name, city index, tile, cost), '') of the next gathering building, or (None, why there is none)."""
     cities = sorted((c['index'] for c in view.cities), key=lambda i: (i != home, i))
-    why = ''
-    later = Wait if memo['sites'] or coming(view) else str          # what is not offered yet may follow from that
+    why, on = '', worked_on(view)
+    going = memo['sites'] or any(b['built'] is False and b['id'] in on for b in view.buildings)
     for kind in jobs.wanted(cfg['share']):
         name = GATHERERS[kind][1]
         if dead(memo, name):
@@ -126,8 +119,9 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
                 continue
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
-            if not _offered(ask, name):
-                why = worse(why, later('the game does not offer %s now' % name))
+            if not offered(ask, name):
+                no = absent(view, ask, memo, 'the game does not offer %s now' % name, name)
+                why = worse(why, Wait(no) if going else no)         # with a building going up, work goes on
                 break
             cost = ask.price(name, 'build')
             if cost is None:
@@ -141,7 +135,7 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
                 why = worse(why, 'an enemy is near')
             elif tile:
                 return (name, city, tile, cost), ''
-    on = worked_on(view)                        # while one is going up, places are coming
+    # while one is going up, places are coming
     if not why and not memo['sites'] and not any(b['built'] is False and b['id'] in on for b in jobs.buildings):
         why = 'no free place and no site for another'
     return None, why

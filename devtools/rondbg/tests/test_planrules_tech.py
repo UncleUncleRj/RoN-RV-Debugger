@@ -249,6 +249,44 @@ class BookTest(BookBase):
                 book.tick(self.ask.see(view(buildings=[LIBRARY])), self.ask)
                 self.assertFalse(seen[-1], (rules, orders))
 
+    def seen(self, field, rules, offers, orders=()):
+        """What the rules' view holds in `field`, a second into a match with a Library and these offers."""
+        out = []
+        def look(v, ask, cfg, memo):
+            out.append(getattr(v, field))
+            return plan.Said()
+        book = plan.Book(dict(planrules.all_rules(), look=look))
+        book.change(rules=rules + [{'rule': 'look'}], orders=list(orders))
+        self.ask.offers = {'Library': offers}
+        book.tick(self.ask.see(view(buildings=[LIBRARY], treasury={'food': 0})), self.ask)
+        return out[-1]
+
+    def test_opening_while_research_has_something_to_buy(self):
+        research = [{'rule': 'research'}]
+        unpaid = [offer('Barter', ok=False, why='too few resources')]
+        locked = [offer('Barter', ok=False, why='not available to you yet')]
+        self.assertTrue(self.seen('opening', research, unpaid))
+        self.assertTrue(self.seen('opening', research, [offer('Barter', ok=False, why='being researched')]))
+        self.assertFalse(self.seen('opening', research, locked))        # it goes nowhere
+        self.assertFalse(self.seen('opening', research, []))            # it is through
+        self.assertFalse(self.seen('opening', [], unpaid))              # nothing researches
+
+    def test_research_that_is_stuck_opens_nothing(self):
+        self.book.change(rules=[{'rule': 'research'}, {'rule': 'scholars'}])
+        self.ask.offers = {'Library': [offer('Barter', ok=False, why='cannot be queued now')]}
+        for t in range(80):
+            self.tick(view(t=t, buildings=[LIBRARY]))
+        self.assertEqual(self.book.said['scholars'].stuck, 'no finished University')
+
+    def test_a_military_level_behind_an_age_on_its_way_is_being_raised(self):
+        locked = offer('The Art of War', ok=False, why='not available to you yet')
+        age = offer('Classical Age', ok=False, why='too few resources')
+        rules = [{'rule': 'pop-cap'}, {'rule': 'research'}]
+        self.assertTrue(self.seen('pop_raised', rules, [locked, age]))
+        self.assertFalse(self.seen('pop_raised', [{'rule': 'pop-cap'}], [locked, age]))         # nothing buys the age
+        self.assertFalse(self.seen('pop_raised', [{'rule': 'pop-cap'}, {'rule': 'research', 'ages': False}],
+                                   [locked, age]))
+
     def test_research_saving_holds_back_buildings(self):
         self.ask.offers = {'Library': [offer('Written Word', ok=False, why='too few resources',
                                              cost={'timber': 120})]}

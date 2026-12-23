@@ -1,6 +1,7 @@
 """sandbox.py: running an agent's TypeScript program in V8 against the bridge."""
 import json
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -127,6 +128,47 @@ class SandboxTest(unittest.TestCase):
             time.sleep(0.05)
         self.assertIsNone(sandbox.pending())
 
+    def test_pending_is_kept_for_each_owner(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+
+        def stuck(path, args):
+            go.wait(5)
+            return {'v': 1}
+
+        rule = object()
+        sandbox.run('await units.units()', stuck, timeout_ms=100, owner=rule)
+        self.assertEqual((sandbox.pending(rule), sandbox.pending(), sandbox.pending(object())),
+                         ('units.units', None, None))
+        sandbox.run('await game.state()', stuck, timeout_ms=100)
+        self.assertEqual((sandbox.pending(rule), sandbox.pending()), ('units.units', 'game.state'))
+        go.set()
+        deadline = time.monotonic() + 3
+        while (sandbox.pending() or sandbox.pending(rule)) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual((sandbox.pending(rule), sandbox.pending()), (None, None))
+
+    def test_an_error_says_where_in_the_program(self):
+        for code, at in (
+                ('interface U {\n  id: number;\n}\nconst u: U = {id: 3};\nfor (const a of [1]) {\n  null.x;\n}',
+                 'line 6, col 8'),
+                ('await 0;\nconst f = async (n: number) => {\n  await 1;\n  throw new Error("q");\n};\nawait f(1);',
+                 'line 4, col 9'),
+                ('const n = nothing', 'line 1, col 11'),
+                ('type A = number;\nconst a: A = 1;\nlet b = 2; let b = 3;', 'line 3, col 16'),
+                ('const x = 1;\nawait game.state();', 'line 2, col 1'),
+                ('throw "text"', '')):
+            with self.subTest(code):
+                r = sandbox.run(code, lambda path, args: {'e': 'no game'})
+                self.assertTrue(r.error)
+                self.assertEqual(r.at, at)
+
+    def test_named_arguments_are_variables(self):
+        r = sandbox.run('return [view.t, memo]', answer, args={'view': {'t': 3}, 'memo': None}, names=('view', 'memo'))
+        self.assertEqual((r.value, r.error), ([3, None], None))
+        r = sandbox.run('return view.x.y', answer, args={'view': {}}, names=('view',))
+        self.assertEqual(r.at, 'line 1, col 15')
+
     def test_bridge_system_exit_is_an_error(self):
         def leaving(path, args):
             raise SystemExit(3)
@@ -191,6 +233,7 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(r.logs, ['go'])
         self.assertLess(r.ms, 500 + 3000)
         self.assertEqual(sandbox.abandoned(), before + 1)
+        self.assertEqual((sandbox.abandoned('code'), sandbox.abandoned(object())), (before + 1, 0))
         self.assertEqual(sandbox.run('return 5', answer).value, 5)
 
 

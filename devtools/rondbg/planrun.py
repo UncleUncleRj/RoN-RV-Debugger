@@ -70,6 +70,7 @@ class Runner:
         self._t, self._paused = 0.0, False      # the match's clock as the step sees it; for the holder of _stepping
         self._trouble = None                    # why the last step failed
         self._check = False                     # something was missed: hold every order against the next view
+        self._filtered = None                   # whether the last view was read with Matrix Vision off
         self._hold_told = ''
         self._modal = False
         self._outcome = None
@@ -138,8 +139,11 @@ class Runner:
         self._tell_modal(status)
         broke = ''
         if self.d._plan_blind():
+            self.book.forget_runs()             # what the agent's rules work out is on a view from before the switch
+            self._check = True                  # no events come meanwhile
             self._due_unread()
-        elif self.view is None or self._t != self.view.t or self._trouble or self._check:
+        elif self.view is None or self._t != self.view.t or self._trouble or self._check or \
+                self._filtered != planview.filtered_now(self.d):    # in a pause too: what is seen is another now
             view = self._read(status)
             for send in self._tick(view):
                 broke = self._send(send, view, broke)
@@ -205,19 +209,20 @@ class Runner:
     def _read(self, status=None):
         with self.lock:
             sites = self.book.sites()
+        self._filtered = planview.filtered_now(self.d)
         view = self.reader.read(sites=sites)
         slow = status is not None and status.get('mp') and self.reader.job_ms > ONLINE_JOB_MS
         self.interval = min(self.interval * 2, STEP_MAX_S) if slow else STEP_S
         return view
 
     def _tick(self, view):
-        with self.lock:
+        with self.lock, self.ask.tick(view, self.key):
             lost = self.reader.lost_events
             if lost:
                 self.reporter.remark('some events were lost, so what was built, trained or lost may be missing; every '
                                      'order was checked again')
             if lost or self._check:
-                self.book.tick(view, self.ask, barred=True)         # the events there are, before the check
+                self.book.tick(view, self.ask, barred=True, gap=True)       # the events there are, before the check
                 self.book.resync(view, self.ask)
                 view = replace(view, events=[])
                 self._check = False
@@ -275,7 +280,7 @@ class Runner:
 
     def _take_in(self, view):
         """What the view brings into the report and the wakes; after the answers of the step's sends."""
-        with self.lock:
+        with self.lock, self.ask.tick(view, self.key):
             self.view = view
             self.reporter.note(view, self.book)
             found = self.watch.see(view, self.book)
@@ -388,8 +393,9 @@ class Runner:
             self.ask = planask.GameAsk(self.d)
             view = self._read()
             with self.lock:
-                self.book.tick(view, self.ask, barred=True)
-                changed = self.book.resync(view, self.ask)
+                with self.ask.tick(view, self.key):
+                    self.book.tick(view, self.ask, barred=True, gap=True)
+                    changed = self.book.resync(view, self.ask)
                 self._trouble, self._check = None, False
                 self._take_in(view)
             self.desk.stamp(view.t, view.paused)

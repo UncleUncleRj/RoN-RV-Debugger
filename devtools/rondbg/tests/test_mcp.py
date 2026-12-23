@@ -629,8 +629,8 @@ class PlanToolTest(unittest.TestCase):
         self.assertLessEqual(len(bare), 3000)
         self.assertIn('no other rules yet', bare)
         full = plantool.description(self.fake_pack())                   # 15 rules with budget
-        self.assertLessEqual(len(full), 4500)
-        self.assertLessEqual(len(plantool.description()), 4500)
+        self.assertLessEqual(len(full), 4800)
+        self.assertLessEqual(len(plantool.description()), 4800)
         self.assertNotIn('no other rules yet', full)
         for name in self.SETTINGS:
             self.assertRegex(full, '\n- %s[ :]' % re.escape(name))
@@ -645,6 +645,17 @@ class PlanToolTest(unittest.TestCase):
         for start in self.ANSWERS:
             self.assertTrue(any(start in line for line in answers), start)
         self.assertIn('once per player and match', plantool.description({}).lower())
+
+    def test_it_says_when_plan_answers_at_once(self):
+        text = plantool.description({})
+        went, = [line for line in text.split('\n') if 'went in:' in line]
+        self.assertIn('at once', went)
+        self.assertIn('plan({}) to sleep', went)
+
+    def test_it_says_who_builds(self):
+        group, = [line for line in plantool.description({}).split('\n') if line.startswith("Citizens' work")]
+        self.assertIn('no ids needed', group)
+        self.assertIn('{target} (sends Citizens to a site already there)', group)
 
     def shown(self):
         """The description's order lines: {verb: the field sets it names}."""

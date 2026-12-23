@@ -9,7 +9,7 @@ import re
 import struct
 
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
-from ordertables import UNIT_FIRST, UNIT_LAST
+from ordertables import BUILD_FIRST, BUILD_LAST, UNIT_FIRST, UNIT_LAST
 from units import OBJECTS_REF
 
 # Engine Atlas facts for type names (nations.html#names-icons):
@@ -18,6 +18,7 @@ from units import OBJECTS_REF
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
 TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
 TYPE_FROM = 0x3C            # TypeData::from: the type index before this one in its line, -1 for none
+TYPE_WHERE = 0x40           # TypeData::where: the building type a unit is trained at (<WHERE> in unitrules.xml)
 TYPE_GRAFT = 0x25C          # ObjectTypeData::graft: the generic unit a nation's own one replaces
 
 
@@ -106,15 +107,14 @@ class TypeOps:
                 raise ValueError('type %s is not a %s type (0x%X..0x%X)' % (s, kind, lo, hi))
             return i
         want = s.lower()
-        exact, part = [], []
+        exact = self._types_by_name(g, lo, hi).get(want)
+        if exact is not None:
+            return exact
+        part = []
         for i in range(lo, hi + 1):
             names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
-            if any(n.lower() == want for n in names):
-                exact.append(i)
-            elif any(want in n.lower() for n in names):
+            if any(want in n.lower() for n in names):
                 part.append((i, names))
-        if exact:
-            return exact[0]
         if kind == 'tech':
             shown = self._tech_by_shown(g, s, lo, hi)
             if shown is not None:
@@ -125,6 +125,22 @@ class TypeOps:
             raise ValueError('no %s type named %r' % (kind, s))
         raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
             sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def _types_by_name(self, g, lo, hi):
+        """{name in lower case: the first of the types lo..hi that has it, shown or internal}. Made once per game
+        process, as type_name keeps the names."""
+        cache = getattr(self, '_name_types', None)
+        if not cache or cache[0] != g.pid:
+            cache = self._name_types = (g.pid, {})
+        if (lo, hi) not in cache[1]:
+            found = {}
+            for i in range(lo, hi + 1):
+                for shown in (True, False):
+                    name = self.type_name(g, i, shown=shown)
+                    if name:
+                        found.setdefault(name.lower(), i)
+            cache[1][lo, hi] = found
+        return cache[1][lo, hi]
 
     def _type_ptr(self, g, index):
         """The Type * of a type index, 0 for none; the reads' errors pass."""
@@ -163,6 +179,15 @@ class TypeOps:
             graft = struct.unpack('<i', g.read(t + TYPE_GRAFT, 4))[0]
             cache[1][index] = graft if UNIT_FIRST <= graft <= UNIT_LAST and graft != index else None
         return cache[1][index]
+
+    def _type_where(self, g, index):
+        """The building type a unit is trained at, the first of its line (TypeData::where), None when it is trained at
+        none; MemoryError when unreadable."""
+        t = self._type_ptr(g, index)
+        if not t:
+            raise MemoryError('the type %d cannot be read' % index)
+        where = struct.unpack('<i', g.read(t + TYPE_WHERE, 4))[0]
+        return where if BUILD_FIRST <= where <= BUILD_LAST else None
 
     def type_name(self, g, index, shown=True):
         """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one

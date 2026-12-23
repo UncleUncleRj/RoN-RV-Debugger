@@ -178,7 +178,7 @@ class HandshakeTest(Case):
         self.assertEqual(lines[:3], [
             'HANDSHAKE: ready. You are player 1, Agent Smith (Americans), team 1. Wire, Matrix Vision off',
             'sync every 60 s: the first report at 1:00',
-            "rules you can set: citizens work budget (settings: this tool's description)"])
+            "rules you can set: citizens work budget custom (settings: this tool's description)"])
         self.assertTrue(lines[3].startswith('FULL REPORT 1, 0:00'), lines[3])
         self.assertTrue(any(line.startswith('buildings: Barracks #2000') for line in lines), lines)
 
@@ -364,7 +364,7 @@ class SleepTest(Case):
         self.assertEqual(len(self.book.orders), 1)
         self.assertEqual(self.plan(orders=[{'verb': 'halt', 'ids': [2]}, {'verb': 'dance'}], drop='7', first=['1']), [
             'refused: drop: there is no open order 7', "refused: order entry 2 not added: unknown verb 'dance'",
-            'went in: order 2: halt'])
+            'went in: order 2: halt', planops.SLEEP_ON])
 
     def test_now_gives_the_report_at_once(self):
         self.shake()
@@ -941,8 +941,9 @@ class SwitchTest(Case):
                     t.join(2)
                     self.d.inbox.take()
                     self.assertEqual(got, [[('a newer plan call took over' if newer else 'a message for you') +
-                                            '; the runner is busy with the game: nothing of this call went in but the '
-                                            'hold' + ('' if newer else '; answer, then send it again')]])
+                                            ('; ' if newer else '; the runner is busy with the game: ') +
+                                            'nothing of this call went in but the hold' +
+                                            ('' if newer else '; answer, then send it again')]])
         end()
         self.assertEqual((self.book.held, self.book.orders), (True, []))
 
@@ -1000,6 +1001,36 @@ class SwitchTest(Case):
         self.d.play_mode = 'wire'
         self.at(71)
         self.assertEqual(self.reads, reads + 1)
+
+    def test_what_came_while_nothing_was_read_is_counted_when_it_is_again(self):
+        """Units trained in a time the switches keep the match from being read: their events never come."""
+        self.shake(orders=[{'verb': 'train', 'type': 'Hoplite', 'count': 2, 'ids': [2000]}])
+        self.at(1)
+        order = self.book.orders[0]
+        self.assertEqual(order.state, 'under way')
+        new = lambda i: unit(i, type='Hoplite')                # noqa: E731
+        self.at(5, units=self.view.units + [new(10)], events=[event('trained', 10, name='Hoplite', b=2000)])
+        self.d.play_mode = 'lmh'
+        self.at(30)
+        self.view = replace(self.view, units=self.view.units + [new(11)])
+        self.d.play_mode = 'wire'
+        self.at(60)
+        self.assertEqual((order.state, order.why), ('done', ''))
+
+    def test_matrix_vision_off_in_a_pause_reads_the_match_again(self):
+        self.d.sight = 'engine'
+        self.shake()
+        self.at(5)
+        self.g.rpc.now['paused'] = True
+        runner, reads = self.d._plan, self.reads
+        for _ in range(3):
+            runner.step()
+        self.assertEqual(self.reads, reads)
+        for n, sight in enumerate(('insight', 'engine'), 1):
+            self.d.sight = sight
+            for _ in range(3):
+                runner.step()
+            self.assertEqual(self.reads, reads + n)
 
     def test_you_play_refuses(self):
         self.shake(orders=[self.ORDER])

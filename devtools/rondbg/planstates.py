@@ -37,7 +37,8 @@ class Track:
     joined: bool = False        # sent to a site that was already there
     owner: int = None           # whose site, when not yours
     best: float = None
-    since: float = None
+    since: float = None         # a march: since when it has not come closer; a queue: since when it shows no sign
+    quiet: float = None         # since when nobody has been carrying it out (_given_up)
 
 
 def _matches(thing, tr, key='type_index', name_key='type'):
@@ -135,7 +136,7 @@ def begin(args, sent, view, index=None, into=None, site_name=''):
 
 def restart(tr, view):
     """The clocks (stopped short, cancelled, nothing built) start again from this view."""
-    tr.best, tr.since = None, None
+    tr.best, tr.since, tr.quiet = None, None, None
     if tr.kind in ('move', 'attack', 'garrison'):
         goal = _goal(tr, view)
         alive = [u for u in view.units if u['id'] in tr.units]
@@ -177,13 +178,24 @@ def judge(tr, view, ask=None, by_events=True, fresh=False, used=()):
         return _judge_build(tr, view, buildings, used)
     if tr.kind == 'train':
         rise = sum(1 for u in view.units if _matches(u, tr)) - tr.had
-        tr.have = tr.got if by_events and not fresh else max(tr.got, rise)
+        if fresh:                   # whose events never came: the events still to come count on from there
+            tr.got = max(tr.got, rise)
+        tr.have = tr.got if by_events else max(tr.got, rise)
         if tr.have >= tr.count:
             return 'done', ''
         return _judge_training(tr, view, buildings, fresh)
     if tr.kind == 'research':
         return _judge_research(tr, view, buildings, ask, fresh)
     return _judge_march(tr, view, buildings)
+
+
+def _given_up(tr, view, doing):
+    """Whether nobody has been carrying the order out for STOP_S; doing: whether somebody is now."""
+    if doing:
+        tr.quiet = None
+    elif tr.quiet is None:
+        tr.quiet = view.t
+    return not doing and view.t - tr.quiet >= STOP_S
 
 
 def _judge_ally(tr, view):
@@ -204,11 +216,7 @@ def _judge_ally(tr, view):
     building = any(u.get('builds') == key for u in view.units)
     if not building and not any(u['id'] in tr.units for u in view.units):
         return 'failed', 'the builders died'
-    if known or building:
-        tr.since = None
-    elif tr.since is None:
-        tr.since = view.t
-    elif view.t - tr.since >= STOP_S:
+    if _given_up(tr, view, known or building):
         return 'failed', 'no Citizen builds #%d any more, and it is not seen' % tr.site
     return None, ''
 
@@ -226,15 +234,11 @@ def _judge_build(tr, view, buildings, used):
             return 'failed', lost or LOST
     builders = [u for u in view.units if u['id'] in tr.units]
     # whoever else builds the same site carries the order on: another order's Citizens, or anyone's
-    if not builders and not (tr.site is not None and any(u.get('builds') == (view.me, tr.site) for u in view.units)):
+    others = tr.site is not None and any(u.get('builds') == (view.me, tr.site) for u in view.units)
+    if not builders and not others:
         return 'failed', 'the builders died'
-    if tr.site is None:
-        if not all(u.get('idle') for u in builders):
-            tr.since = None
-        elif tr.since is None:
-            tr.since = view.t
-        elif view.t - tr.since >= STOP_S:
-            return 'failed', 'nothing was built at (%d, %d)' % tr.goal
+    if _given_up(tr, view, others or not all(u.get('idle') for u in builders)):
+        return 'failed', 'nothing was built at (%d, %d)' % tr.goal if tr.site is None else 'left unfinished'
     return None, ''
 
 
@@ -273,14 +277,18 @@ def _judge_research(tr, view, buildings, ask, fresh):
     return None, ''
 
 
+def _target(tr, view):
+    """What the order is aimed at, while the view shows it."""
+    who, oid = tr.target
+    own = view.units + view.buildings if who == view.me else []
+    return next((t for t in own + [e for e in view.enemies if e['who'] == who] if t['id'] == oid), None)
+
+
 def _goal(tr, view):
     """Where the units are headed; a target's last seen tile."""
-    if tr.target:
-        who, oid = tr.target
-        own = view.units + view.buildings if who == view.me else []
-        for t in own + [e for e in view.enemies if e['who'] == who]:
-            if t['id'] == oid:
-                tr.goal = _spot(t)
+    seen = _target(tr, view) if tr.target else None
+    if seen:
+        tr.goal = _spot(seen)
     return tr.goal
 
 
@@ -292,6 +300,12 @@ def _judge_march(tr, view, buildings):
     alive = [u for u in view.units if u['id'] in tr.units]
     if not alive:
         return 'failed', 'the units died'
+    if tr.kind == 'attack':             # a target that went inside, sailed off or died unseen has no end to wait for
+        lost = _target(tr, view) is None and all(u.get('idle') for u in alive)
+        if _given_up(tr, view, not lost):
+            return 'failed', 'the target is out of sight'
+        if lost:
+            return None, ''
     goal = _goal(tr, view)
     if goal is None:
         return None, ''
@@ -304,6 +318,8 @@ def _judge_march(tr, view, buildings):
             return 'done', ''
         tr.since = view.t               # at the target and fighting it
         return None, ''
+    if any(u.get('job') == 'attack' and u.get('target') for u in alive):
+        tr.since = view.t               # fighting: from a distance, or on the way
     dist = sum(math.dist(_spot(u), goal) for u in alive) / len(alive)
     if tr.best is None or dist < tr.best - CLOSER:
         tr.best, tr.since = dist, view.t

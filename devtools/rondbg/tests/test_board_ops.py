@@ -74,6 +74,17 @@ class BoardOpsTest(unittest.TestCase):
         self.assertTrue(text.startswith('board around @attack-blue (110,98)'), text[:80])
         self.assertIn('[engine] T Tower 2:2010 (101,98) reach 10+', text)       # Matrix Vision on, not seen
 
+    def test_a_rules_look_leaves_the_agents_changes_alone(self):
+        """What changed is told since the agent's own last board, not since one a plan rule read."""
+        d = self.make()
+        self.ok(d, 'board')
+        self.foe_buildings.append(u(2011, 60, 60, TOWER, 'Tower', False))
+        rep = d._dispatch({'op': 'board', 'args': {'_source': 'plan'}})[0]
+        self.assertTrue(rep['ok'], rep)
+        for told in (True, False):
+            lines = [x for x in self.ok(d, 'board')['data']['lines'] if x.startswith('changes')]
+            self.assertEqual(any('Tower 2:2011' in x for x in lines), told, lines)
+
     def test_insight_switch_hides_engine_objects(self):
         d = self.make()
         d._board_scan(self.g)                                   # scanned with Matrix Vision on

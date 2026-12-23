@@ -25,6 +25,7 @@ TECHS = {'Classical Age': (600, 'Age', 1), 'Written Word': (610, 'Science', 1), 
 MILITARY_UNITS = ('Hoplites', 'Phalanx', 'Bowmen', 'Archers', 'Horse Archer', 'Scout', 'Explorer')
 UNIQUE = {0x180: 0x84}                  # Umpakati: a unit of one nation, in place of Hoplites
 ROOTS.update(UNIQUE)
+STABLE_UNITS = (0xBB,)                  # the first of a line trained at a Stable; the others at a Barracks
 
 
 def unit(oid, type='Citizen', x=20, y=20, idle=True, **more):
@@ -107,6 +108,9 @@ class Ask(plan.Ask):
 
     def root(self, type_index):
         return self.line(type_index)[-1]
+
+    def makers(self, type_index):
+        return tuple(BUILDINGS[n] for n in (('Stable', 'Auto Plant') if type_index in STABLE_UNITS else ('Barracks',)))
 
 
 class Base(unittest.TestCase):

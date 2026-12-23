@@ -288,7 +288,8 @@ class BoardOps:
             prev = last[1] if last and last[0] == mode else None
             r = board.render(objs, snap['me'], snap['enemies'], fs, snap['bounds'], around=center, radius=int(radius),
                              explored=explored, prev=prev, t=snap['t'], label=label)
-            st['render'] = (mode, r['state'])
+            if self.source != 'plan':       # a plan rule's look: the agent's next board still tells it what changed
+                st['render'] = (mode, r['state'])
         lines = list(r['lines'])
         if snap.get('err'):
             lines.append(sight.unreadable_line(snap['err'], mode != 'engine'))

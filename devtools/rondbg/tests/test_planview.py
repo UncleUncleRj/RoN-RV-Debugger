@@ -12,6 +12,7 @@ import planview  # noqa: E402
 import techlines  # noqa: E402
 import typeops  # noqa: E402
 import units  # noqa: E402
+from paths import Ctx  # noqa: E402
 from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
 import playcheck  # noqa: E402
 import sitereads  # noqa: E402
@@ -418,6 +419,29 @@ class AskTest(Case):
         with mock.patch.object(Daemon, '_type_ptr', lambda s, g, i: {0x90: 0x1000, 0x91: 0x2000, 0x86: 0x3000}[i]):
             self.assertEqual([self.d._type_graft(game, i) for i in (0x90, 0x91, 0x86)], [0x84, None, None])
 
+    def test_the_building_a_unit_is_trained_at(self):
+        words = {0x1000 + 0x40: 0x1AC, 0x2000 + 0x40: -1}
+        read = mock.Mock(side_effect=lambda a, n: struct.pack('<i', words[a]))
+        with mock.patch.object(Daemon, '_type_ptr', lambda s, g, i: {0x84: 0x1000, 0x91: 0x2000}[i]), \
+                mock.patch.object(Daemon, '_type_from', lambda s, g, t: {0x1AD: 0x1AC}.get(t)), \
+                mock.patch.object(self.g, 'read', read, create=True):
+            self.assertEqual([self.ask.makers(i) for i in (0x84, 0x91)], [(0x1AC, 0x1AD), ()])
+
+    def test_a_type_that_cannot_be_read_is_left_out(self):
+        def before(s, g, t):
+            if t in (0x1B0, 0x200, 0x86):
+                raise MemoryError('the type %d cannot be read' % t)
+            return {0x1AD: 0x1AC, 0x85: 0x86}.get(t)
+
+        def where(s, g, t):
+            if t == 0x91:
+                raise MemoryError('the type %d cannot be read' % t)
+            return 0x1AC
+        with mock.patch.object(Daemon, '_type_from', before), mock.patch.object(Daemon, '_type_where', where), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: None):
+            self.assertEqual([self.ask.makers(i) for i in (0x84, 0x91)], [(0x1AC, 0x1AD), ()])
+            self.assertEqual([self.ask.line(i) for i in (0x84, 0x85, 0x86)], [[0x84], [0x85, 0x86], [0x86]])
+
     def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
         names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}
         with mock.patch.object(Daemon, 'order_type_index', typeops.TypeOps.order_type_index), \
@@ -438,6 +462,79 @@ class AskTest(Case):
         self.g.fail = 'call'
         self.assertIsNone(self.ask.research('Mathematics'))
         self.assertIsNone(self.ask.research('Nothing'))
+
+    def counted(self):
+        """The game's status calls from here on, in a list."""
+        asked, real = [], self.g.rpc.status
+        p = mock.patch.object(self.g.rpc, 'status', lambda: asked.append(1) or real(), create=True)
+        p.start()
+        self.addCleanup(p.stop)
+        return asked
+
+    def test_a_tick_goes_by_the_view_it_was_given(self):
+        view, key = self.reader.read(), self.d._match_key(self.g)
+        asked = self.counted()
+        with self.ask.tick(view, key):
+            self.ask.queueable(2000)
+            for _ in range(3):
+                self.assertEqual((self.ask.resolve('Farm', 'build'), self.ask.research('Mathematics')), (0x1A5, 'open'))
+            self.assertEqual(asked, [])
+        self.ask.resolve('Farm', 'build')
+        self.assertTrue(asked)
+
+    def test_a_tick_that_breaks_off_leaves_the_questions_to_the_game(self):
+        view, key = self.reader.read(), self.d._match_key(self.g)
+        with self.assertRaises(KeyError), self.ask.tick(view, key):
+            raise KeyError('x')
+        self.g.rpc.playing = False
+        with self.assertRaises(planview.ViewError):
+            self.ask.resolve('Farm', 'build')
+
+    def looked_up(self, found):
+        """The names order_type_index is asked for from here on; found: name -> index."""
+        names = []
+
+        def look(s, g, name, kind):
+            names.append(name)
+            if name not in found:
+                raise ValueError('no type')
+            return found[name]
+        p = mock.patch.object(Daemon, 'order_type_index', look)
+        p.start()
+        self.addCleanup(p.stop)
+        return names
+
+    def test_a_types_name_is_looked_up_once_a_match(self):
+        names = self.looked_up({'Farm': 0x1A5, 'arch': 0x60, 'Mathematics': 600})
+        for _ in range(3):
+            self.assertEqual([self.ask.resolve(*q) for q in (('Farm', 'build'), ('arch', 'train'),
+                                                             ('Mathematics', 'research'))], [0x1A5, 0x60, 600])
+            self.ask.forget([2000])
+            self.clock[0] += 60
+        self.assertEqual(names, ['Farm', 'arch', 'Mathematics'])
+        self.g.rpc.frame = 15                   # a new match
+        self.ask.resolve('Farm', 'build')
+        self.assertEqual(names[3:], ['Farm'])
+
+    def test_what_an_age_or_a_failed_read_can_change_is_looked_up_again(self):
+        found = {'Thermodynamics': 600}         # not its own name: the game shows it so in some age
+        names = self.looked_up(found)
+        self.assertEqual([self.ask.resolve(n, 'research') for n in ('Thermodynamics', 'Farm')], [600, None])
+        self.clock[0] += planask.ASK_S + 0.1
+        found.update(Thermodynamics=601, Farm=602)
+        self.assertEqual([self.ask.resolve(n, 'research') for n in ('Thermodynamics', 'Farm')], [601, 602])
+        self.assertEqual(len(names), 4)
+
+    def test_the_memory_is_read_with_a_handle(self):
+        def never(addr, n):
+            raise AssertionError('read through Frida: 0x%X' % addr)
+        read = []
+        with mock.patch.object(dumpwriter, 'Reader', lambda pid: mock.Mock(side_effect=lambda a, n: read.append(a) or
+                                                                           bytes(n))), \
+                mock.patch.object(self.g, 'read', never), \
+                mock.patch.object(Daemon, '_citizen_ids', lambda s, g, me: [g.read(64, 4)[0] + 1]):
+            self.ask.menu()
+        self.assertEqual(read, [64])
 
     def test_site_outside_circle(self):
         inside = self.ask.site('Farm', 0)
@@ -546,7 +643,8 @@ class MemoryCase(Case):
                                                  '_type_from', '_order_world')}
         super().setUp()
         self.m = game_memory()
-        self.g.base, self.g.read, self.g.ctx, self.g.sym = 0x400000, self.m.read, lambda: None, None
+        self.g.base, self.g.read, self.g.sym = 0x400000, self.m.read, None
+        self.g.ctx = lambda: Ctx(None, None, self.g.read, self.g.base, 0)
         self.d.sight, self.d.sym = 'engine', FakeSym()
         self.named = []
         for name, fn in dict(real, _military_types=lambda s, g: [False] * 16 + [True],
@@ -651,6 +749,27 @@ class MemoryCase(Case):
         self.fails(OBJS + 0x15C)                    # the table's count
         self.fails(ENEMY)
         self.fails(PTYPES[0x32] + 4)
+
+    def test_what_a_queue_holds(self):
+        ask = planask.GameAsk(self.d, now=lambda: self.clock[0])
+        queue = 0x3100000
+
+        def line(*types, length=None, room=10):
+            self.m.put(BUILDING + 0x82, 'B', len(types) if length is None else length)
+            self.m.put(BUILDING + 0x88, 'iI', room, queue)
+            for i, t in enumerate(types):
+                self.m.put(queue + 0x14 * i, 'ih7h', 0, t, *[0] * 7)
+            return ask.in_queue(2000)
+        self.assertIsNone(line(0x32, length=2))                 # its second entry cannot be read
+        self.assertEqual(line(0x32, 0x32, 600), [0x32, 0x32, 600])
+        self.assertEqual(line(), [])
+        self.assertIsNone(line(0x32, length=11))                # more than it has room for
+        self.assertIsNone(line(0x32, room=0))
+        self.assertEqual(line(0x60), [0x60])                    # asked anew each time
+        self.assertIsNone(ask.in_queue(1))                      # a unit
+        self.assertIsNone(ask.in_queue(2001))                   # past the table
+        self.m.put(BUILDING + 9, 'B', 1)
+        self.assertIsNone(ask.in_queue(2000))                   # another player's now
 
     def test_unread_order_list(self):
         self.fails(UNIT + 0xD8)

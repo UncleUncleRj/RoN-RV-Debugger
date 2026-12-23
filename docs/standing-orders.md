@@ -191,7 +191,7 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | Field | Meaning |
 |---|---|
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
-| `within` | Give up when it has not started after this many game seconds, default 120. Time spent waiting on `after`, and time on hold, does not count. |
+| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. Time spent waiting on `after`, and time on hold, does not count. |
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
@@ -200,7 +200,9 @@ Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for 
 **Waiting, tried again** as the state changes: too few resources, the queue full, the building unfinished, the
 population limit, the turn's command package full. **Failed at once:** a refusal that time does not change (unknown
 name, not available, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
-tries the next spot, up to 3. An order the game drops without a word ("the engine: nothing") is tried once more,
+tries the next spot, up to 3; a unit-production building (Barracks, Stable, Siege Factory ...) goes just outside the
+city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word
+("the engine: nothing") is tried once more,
 then fails with "the game did nothing, reason not known".
 
 **Done** means the thing happened, not that it was sent:
@@ -217,7 +219,11 @@ then fails with "the game did nothing, reason not known".
 
 `within` ends only the waiting. Once under way, an order ends by being done or by failing, however long it takes, with
 one limit: a `move`, `attack` or `garrison` whose units have not come closer to the target for 30 game seconds fails with
-"stopped short at (x, y)" *(my call)*.
+"stopped short at (x, y)" *(my call)*. Units that fight count as under way, from a distance or on the way.
+
+An order that nobody carries out any more ends too, so that its units are free again: once all its units have stood
+idle for 30 game seconds, an `attack` whose target is not in sight fails with "the target is out of sight", and a `build`
+whose site nobody builds with "left unfinished".
 
 An order under way fails when what carries it out is gone: the builders died, the building was lost, the research was
 cancelled. `build` without `ids` takes 1 to 2 Citizens, chosen
@@ -267,7 +273,9 @@ queue and replaces nothing.
 
 **Dropping and holding** *(my calls)*. `drop` forgets the order and leaves the game as it is: what is queued or building
 goes on. With `undo: true` the engine also halts the units that still carry it out, and takes its units or research out of
-the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued. A
+the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued.
+Only entries of the order's own type go, the newest first. A queue that cannot be read, or holds fewer of them than the
+order still has there, is left alone, and the report says so. A
 building not finished is cancelled, for the price of the part not built; a finished one stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
 
 ### Who does what: the roster
@@ -367,12 +375,21 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   lets the next that can be bought now go first.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
   barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
+- A rule whose reads of the game fail does nothing that tick; after 30 game s on end its word is "does nothing: ..."
+  with the reason. That wakes nobody.
 - A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
   takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
   order learns the name once such a unit is offered or yours.
+- A building that is missing (for a unit: the one that trains it), that you could put up now, and that no builder, rule
+  or order is bringing, is stuck after the usual 30 game s, whatever is being researched.
+- A building not offered yet, or a unit that its standing building does not offer, is only the word "waits for
+  research" while research goes on (`research` on and not stuck, with something offered or under way, or an order or a
+  claim), for 10 game minutes at most: then it is stuck. A hold does not count, and the time starts over once the thing
+  was there. With no research going on it is stuck after 30 game s.
 - A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
   now; one left out or given up is not. The population limit is being raised only while a Military technology is under
-  way or claimed, or is on offer and a rule or order is after it.
+  way or claimed, or is on offer or behind an age and a rule or order is after it; the same limit reached for 10 game
+  minutes on end is stuck even so.
 - A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
   order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
 - A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
@@ -383,10 +400,11 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
 A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
-put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming, no spot,
-types the game ignores, or a population limit that no rule or order raises. All else is only a word in the report
-(short of money or resources, a full or moving queue, a build of the rule's own under way, a thing not there yet while
-anything else of the rule goes on), so that a sleeping agent is not woken by every opening.
+put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming (also while
+the rule gets other things done), no spot, types the game ignores, or a population limit that no rule or order raises.
+All else is only a word in the report (short of money or resources, a full or moving queue, a build of the rule's own
+under way, and for 10 game minutes what research may still bring), so that a sleeping agent is not woken by every
+opening.
 
 ## 7. Rules the agent writes
 
@@ -396,14 +414,31 @@ anything else of the rule goes on), so that a sleeping agent is not woken by eve
 ```
 
 - `code` is the body of a TypeScript function. It gets `view` (time, treasury, claims, own units, buildings, cities,
-  queues, idle Citizens, enemies the player may see) and `memo` (a small value it may keep between runs).
+  queues, idle Citizens, enemies the player may see) and `memo` (a small value it may keep between runs, at most 2,000
+  characters as JSON). `api_reference` has the types of both and of the answer (`declare namespace rule`).
 - **It returns what it wants; it does not send**: `{orders?: [...], wake?: "text", memo?}`. The orders pass through the
   list's checks and claims, in the rule's place in line. In the code, only the read functions of the API are available;
   any other call is refused.
+- At most 20 orders a run, without `after` and `within`. One that cannot go now is dropped and named in the report; the
+  next run returns it again if it is still wanted. One the engine cannot read, or for a type there is none of, fails the
+  run and nothing of it goes out; so does a place with only one of `x` and `y`, or with NaN. The trainings of one run
+  share the room under the population limit. The rule is stuck only on what the agent must put right (no building offers
+  the unit, a population limit that nothing raises, a refusal of the game), once a second run finds the same, not when
+  short of money or with a full queue.
+- The same `wake` text wakes once while the runs keep giving it.
 - Every `every` game seconds (default 10, at least 5), with at most 2 s of wall time and 64 MB for a run.
-- **Checked when sent:** it is compiled and run once without sending anything, and the reply shows the orders it would
-  have given or its error. A rule that fails the check is not kept.
-- Three failed runs in a row switch it off and wake the agent with the error.
+- **A run goes on beside the runner**, on the view of the tick that started it, and a later tick takes its answer in. So it
+  delays no report, wake or other rule. A rule has one run at a time and skips its turn while one is not back. The answer
+  is thrown away when the rule was dropped or replaced, the match ended, or a hold or a switch stopped the orders since.
+- **Checked when sent:** it is compiled and run once without sending anything, and the reply, which comes at once, shows
+  the orders it would have given or its error, with line and column. A rule that fails the check is not kept. Several in
+  one call are tried for about 3 s together; those left are refused, to be sent again. The trial sees `busy` units and
+  `claimed` resources as a tick does, before the other changes of the same call. The reply ends with how to sleep on;
+  with `now: true` the report follows instead. When a newer call came during the trial, or the match ended, nothing of
+  the call goes in but its hold.
+- Code that cannot be stopped keeps a processor core busy. While that of a rule still runs, no new rule goes in.
+- Three failed runs in a row switch it off and wake the agent with the error. Sent again, it starts anew.
+- `drop` takes its `name`; the same `name` again replaces it.
 - At most 5 at a time. `why` is required and goes in the action log: reasons that repeat show which rule to add to the
   pack next.
 - `routine: "name"` in place of `code` uses a saved routine, so a rule that worked can be used again in another match.
@@ -439,6 +474,11 @@ anything else of the rule goes on), so that a sleeping agent is not woken by eve
 - One order leaves at a time; the agent's direct order goes before the runner's next one.
 - **Events.** Each event is handed out once today. The runner gets its own copy where the drains meet
   (`_events_take`, `_you_events`), so `game.events` loses nothing.
+- **What a tick asks.** Direct orders wait while a tick asks the game, so its questions go by the view just read, not by
+  the game's status each time; a name's type is looked up once a match, and memory is read with a process handle.
+- After a time in which nothing was read (the switches forbade it, the game did not answer, events were lost) every order
+  is checked against the next view, and no clock runs on from before it. When Matrix Vision is switched, the match is
+  read again, in a pause too.
 - **Costs come from the engine** (`info`'s price now), and "available" from the game's own button checks, never from a table.
 - `sandbox.pending()` counts every unfinished call. A custom rule's calls must not block the agent's `run_code`, so the
   count is kept per owner.

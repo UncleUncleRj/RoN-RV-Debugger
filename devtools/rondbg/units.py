@@ -17,6 +17,9 @@ POS_XOR = 0x63637                   # object +0x10 / +0x14: the position in worl
 WORLD_PER_TILE = 192
 O_FLAGS, O_OWNER, O_X, O_Y, O_TYPE, O_HP, O_DAMAGE = 0x08, 0x09, 0x10, 0x14, 0x18, 0x20, 0x24
 O_QUEUED = 0x82                     # BuildData::queued: the length of a building's queue
+O_QUEUE_ROOM, O_QUEUE = 0x88, 0x8C      # BuildData::build_queue: BuildQueueData::queue_size, how many entries it
+                                        # has room for, and queue, the list of QueueItem, the front first
+Q_BYTES, Q_TYPE = 0x14, 0x4         # QueueItem: its size, and the type index (a short) of the unit or technology
 O_CITY = 0x72                       # BuildData::city: the index of the city the building belongs to (rise.pdb)
 O_ROOM = 0x80                       # BuildData::gather_max: the gatherers it has room for, a signed byte
 ORDERS = {'move': 'unit_move_order', 'attack-to': 'unit_attack_to_order', 'patrol': 'unit_patrol_order',
@@ -67,6 +70,28 @@ def player_buildings(g, who, type_name, queue=False, strict=False):
             b['built'] = built(g, p, strict)
         out = [b for b in out if b not in gone]
     return out
+
+
+def queue_types(g, who, building_id):
+    """The type indices in the queue of player who's building, the front first, as BuildData::get_queue reads them;
+    None when it is not a live building of theirs or the queue does not hold together. MemoryError when it cannot be
+    read."""
+    if building_id < FIRST_BUILDING_ID:
+        return None
+    objs = _u32(g.read(OBJECTS_REF - 0x400000 + g.base, 4))
+    if building_id >= _i32(g.read(objs + 0x184 + 4 * who, 4)):
+        return None
+    p = _u32(g.read(_u32(g.read(objs + 0x14 + 0x1C * who, 4)) + 4 * building_id, 4))
+    if not _holds(g, p, who):
+        return None
+    n = g.read(p + O_QUEUED, 1)[0]
+    room, entries = _i32(g.read(p + O_QUEUE_ROOM, 4)), _u32(g.read(p + O_QUEUE, 4))
+    if n > room or n and not entries:
+        return None
+    raw = g.read(entries, n * Q_BYTES) if n else b''
+    if g.read(p + O_QUEUED, 1)[0] != n:         # the game runs on while it is read
+        return None
+    return [struct.unpack_from('<h', raw, i * Q_BYTES + Q_TYPE)[0] for i in range(n)]
 
 
 def _holds(g, p, who):

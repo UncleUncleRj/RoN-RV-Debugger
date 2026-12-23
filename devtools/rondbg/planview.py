@@ -86,6 +86,10 @@ class _DirectGame:
     def __getattr__(self, name):
         return getattr(self._game, name)
 
+    def ctx(self):
+        """The game's paths.Ctx with these reads."""
+        return self._game.ctx()._replace(read=self.read)
+
     def read(self, addr, n):
         data = self._reader(addr, n)
         if data is None:

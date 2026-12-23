@@ -9,7 +9,7 @@ import math
 import playcheck
 import roster
 from plan import Said, Want
-from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, amounts, built, free, lack, number, said, stuck, train,
+from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, absent, amounts, built, free, number, said, stuck, train,
                       train_replies, unmoved, worse)
 from planwork import share, work
 
@@ -40,7 +40,7 @@ def citizens(view, ask, cfg, memo):
     if not centers:
         missing = cfg['to'] - alive
         why = 'no finished City Center' if missing > 0 else ''
-        why = lack(view, why, *CITY_CENTERS) if why else why
+        why = absent(view, ask, memo, why, *CITY_CENTERS, research=False) if why else why
     elif missing > 0 and view.pop >= view.pop_cap:
         why = POP_FULL
     else:
@@ -65,7 +65,7 @@ def scholars(view, ask, cfg, memo):
     unis = built(view, UNIVERSITY)
     wants, why, funds = [], '' if unis else 'no finished University', free(view)
     if why:
-        why = lack(view, why, 'University')
+        why = absent(view, ask, memo, why, 'University')
     places = {b['id']: min(cfg['per'], b['room'] or cfg['per']) for b in unis}
     held = {b['id']: inside.get(b['id'], 0) + b['queued'] for b in unis}
     room = view.pop_cap - view.pop
@@ -98,7 +98,7 @@ def caravans(view, ask, cfg, memo):
     elif out < cap <= filled:
         why = 'the Market queue is busy' if stalled else ''
     elif filled < cap and not markets:
-        why = lack(view, 'no finished Market', 'Market')
+        why = absent(view, ask, memo, 'no finished Market', 'Market')
     elif filled < cap and view.pop >= view.pop_cap:
         why = POP_FULL
     elif filled < cap and markets[0]['queued'] >= QUEUED:
@@ -133,7 +133,7 @@ def merchants(view, ask, cfg, memo):
     wanted = open_goods and len(mine) < len(view.goods)
     stalled = unmoved(memo, view.t, (tuple(b['queued'] for b in markets), len(mine)))
     if wanted and not markets:
-        why = lack(view, 'no finished Market', 'Market')
+        why = absent(view, ask, memo, 'no finished Market', 'Market')
     elif wanted and view.pop >= view.pop_cap:
         why = POP_FULL
     elif wanted:
@@ -193,7 +193,7 @@ def trade(view, ask, cfg, memo):
     markets = sorted(b['id'] for b in built(view, *playcheck.MARKET))
     deals, whys = [], []
     if (short or surplus) and not markets:
-        whys = [lack(view, 'no finished Market', 'Market')]
+        whys = [absent(view, ask, memo, 'no finished Market', 'Market')]
     elif short or surplus:
         prices = ask.market(markets[0])
         for _, r in short:

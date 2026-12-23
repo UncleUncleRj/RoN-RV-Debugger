@@ -243,6 +243,17 @@ class NoWorkerTest(Base):
 
 
 class TurnTest(BookBase):
+    def test_one_refusal_is_quiet_while_its_retry_waits_for_money_or_a_citizen(self):
+        for case, more in (('money', {'treasury': {'timber': 0}}), ('citizen', {'units': []})):
+            with self.subTest(case):
+                self.setUp()
+                self.book.change(rules=[{'rule': 'buildings', 'types': ['Market']}])
+                self.assertEqual(len(self.tick(view(units=[unit(1)], buildings=town()), 'cannot pay for it')), 1)
+                for t in range(1, 90):
+                    self.tick(view(**dict({'units': [unit(1)]}, t=t, buildings=town(), **more))
+                              if case == 'money' else view(t=t, buildings=town(), units=[]))
+                self.assertEqual(self.book.said['buildings'].stuck, 'no Citizen free' if case == 'citizen' else '')
+
     def test_after_a_refusal_the_next_building_gets_its_turn(self):
         self.book.change(rules=[{'rule': 'buildings', 'types': ['Market', 'Temple', 'Library']}])
         sent = []
