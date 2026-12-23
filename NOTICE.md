@@ -108,3 +108,11 @@ and that folder ships in the payload too.
   shape.
 - **Text:** `notices\zig-LICENSE.txt`, Zig's licence, from the `ziglang` 0.17.1 package that builds the DLL.
 - **Source:** https://ziglang.org
+
+## Play handbook (`strategy.md`), from the Rise of Nations Wiki
+
+- **Licence:** Creative Commons Attribution-ShareAlike (CC BY-SA), https://www.fandom.com/licensing. The file
+  `strategy.md` stays under it; it is not covered by the Mozilla Public License.
+- **Where:** the agent's files, which the exe writes into the agent's folder.
+- **Changes:** text by the wiki's contributors, shortened, reworded, and corrected with the game's own data.
+- **Source:** https://riseofnations.fandom.com.

@@ -32,7 +32,7 @@ SAMPLE = {
 SKILLS = ('rvdbg-play', 'rvdbg-online', 'rvdbg-debug', 'rvdbg-report')
 AGENTS = {'ron-player': 'inherit', 'ron-eyes': 'haiku'}  # the player runs on the program's model
 RULES = ('rules/play.md', 'rules/report.md', 'rules/review.md', 'rules/incident.md')   # read on demand, named in CLAUDE.md's "Read when" table
-OWNED = ('CLAUDE.md', 'ronkeys.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
+OWNED = ('CLAUDE.md', 'ronkeys.md', 'strategy.md', 'revived.md', '.claude/settings.json', 'rvdbg.cmd', '.mcp.json') + RULES \
     + tuple('.claude/skills/%s/SKILL.md' % s for s in SKILLS) \
     + tuple('.claude/agents/%s.md' % a for a in AGENTS)
 SEEDED = ('reports/README.md',)
@@ -183,9 +183,10 @@ class PackTest(unittest.TestCase):
         # It loads on every turn; what is needed only at times goes into a rules/ file it names.
         self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 8_000)
 
-    def test_the_player_guide_under_8k(self):
-        # Every turn of a match re-reads it.
-        self.assertLess(len(read(AGENT / '.claude' / 'agents' / 'ron-player.md')), 8_000)
+    def test_the_player_guide_under_7500(self):
+        # Every turn of a match re-reads it; its front matter (the tool list) is settings, not text the agent reads.
+        guide = read(AGENT / '.claude' / 'agents' / 'ron-player.md').split('---\n', 2)[2]
+        self.assertLess(len(guide), 7_500)
 
     def test_claude_md_covers_the_outline(self):
         text = read(AGENT / 'CLAUDE.md')

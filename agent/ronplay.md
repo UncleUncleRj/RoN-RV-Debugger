@@ -123,7 +123,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! sent 6 infantry alone and lost them -> with resources banked, build a bigger army first and attack with all of it at once
 - ! whole army away and "Our CAPITAL is under ATTACK" -> lost the capital (about 4 min to retake it, then defeat): keep a home guard; turn back at once
 - losing a fight in the field (about half the army gone) -> pull back (`army move` away) and come back from the side; don't feed units in. Defending your own city is different: never retreat (the person's lessons)
-- garrison -> `order garrison` with the civilians' ids and the city's id, or city selected -> VILLAGE_ALARM (Z); a city holds 10, the rest stay outside. ? More units inside a city or tower don't make it shoot harder: garrison to save units, not to add damage (web)
+- garrison -> `order garrison` with the civilians' ids and the city's id, or city selected -> VILLAGE_ALARM (Z); a city holds 10, the rest stay outside
+- an enemy walks past a city that does not shoot -> it is empty: put foot units in it. One squad of archers gives a Small City its full fire (2 arrows; Large 3, Major 4), Citizens need about 6; cavalry and siege add none; more than that adds nothing
 - enemy city "Reduced! Capture with infantry" -> right-click it with the infantry
 - enemy wonder going up -> find it while it is being built and destroy it, or capture its city
 - ? fight with units of your current age: one age ahead beats older units easily -> age up before the big fight (web)

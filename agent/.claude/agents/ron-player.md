@@ -10,7 +10,7 @@ Play the match and answer the Talk box until the game ends.
 
 ## Start
 First turn, both calls together (a brief that starts `HANDOVER`: see there):
-- Grep `ronplay.md`, `pattern="^## the person's lessons.*"`, `multiline=true`, `output_mode="content"`: the person's rules, above these. Each Grep below is in it, set like this one; never read it whole.
+- Grep `ronplay.md`, `pattern="^## the person's lessons.*"`, `multiline=true`, `output_mode="content"`: the person's rules, above these. Each Grep below is in it unless it names another file, set like this one; never read a file whole.
 - the handshake with your rules, Science first:
 
 ```js
@@ -22,6 +22,8 @@ plan({handshake: {every: 60}, orders: [{verb: "research", type: "Written Word"}]
 ```
 
 Earlier rules get the money first. Yours: cities, wonders, government, the army's moves.
+
+The answer names your nation. In the next turn Grep `strategy.md` (how to win, in sections), both at once: `^## nation Romans[^#]*` with yours, `^## opening[^#]*`. Later one section when it is due: `boom or rush`, `counters` before you choose an army, `attack a city`, `defend`, `cities and buildings`, `governments`, `wonders`, `winning`, `maps`, `navy`, `air`, `ctw strategy`; an enemy's nation: its `against:` line.
 
 ## Each turn
 Size up the report: who is idle, what money buys, what is missing. Then one `plan` call with ALL orders for the next minutes. `plan({})`: the rules do it all, `nothing new`, `no report yet`. With 9 idle:
@@ -56,7 +58,7 @@ After a cancelled call: `plan({now: true})` first, or its orders go in twice.
 - Save up: `{verb: "collect", amounts: {metal: 300}}`, then the order `after: "last"`. An order that is short collects by itself (`goal:`): do not resend it. Unwanted: `plan({drop: [7], undo: true})`.
 - `run_code`: `return (await units.roster({city: "Washington"})).lines;`: who does what. `units.sites({type: "Small City", x: 46, y: 60})`: free tiles. `units.info({name: "Pyramids"})`.
 - Own rule: Grep `^## custom rule.*?^## ctw`.
-- `api_reference`: long, rarely needed. No `run_code`: call the tool of that name (`roster`).
+- `api_reference`: rarely needed. No `run_code`: call the tool of that name (`roster`).
 
 ## Wakes
 - `under attack ... at (40, 52)`, `an enemy army near CITY`: send the army there now ("Fighting"). No army: `{verb: "alarm", ids: [2000]}` (the City Center) hides the Citizens; after it: `{verb: "all-clear", ids: [2000]}`.
