@@ -141,7 +141,8 @@ class Match(Ask):
             if self.repairs[oid][0] <= 0:
                 self.buildings[oid].update(hp=100, hurt=False)
                 for i in self.repairs.pop(oid)[1]:
-                    self.units[i].update(idle=True, job='idle')
+                    if i in self.units:
+                        self.units[i].update(idle=True, job='idle', builds=None)
         if self.lost < len(LOSE_AT) and self.t >= LOSE_AT[self.lost]:
             gone = next((i for i, u in self.units.items() if u['builds']), None)
             if gone:
@@ -186,9 +187,10 @@ class Match(Ask):
                 self.units[i].update(idle=False, job='gather', at=args['target'],
                                      gathers=GATHERERS.get(self.buildings[args['target']]['type']))
         elif verb == 'repair':
-            self.repairs[args['target']] = [REPAIR_S, args['ids']]
+            _left, there = self.repairs.get(args['target'], (0, []))
+            self.repairs[args['target']] = [REPAIR_S, there + args['ids']]
             for i in args['ids']:
-                self.units[i].update(idle=False, job='repair')
+                self.units[i].update(idle=False, job='repair', builds=(1, args['target']))
         elif verb == 'group':
             for i in args['ids']:
                 self.units[i]['group'] = args['name']
@@ -240,10 +242,11 @@ def play(match, rules, seconds, orders=()):
 
 
 # what the guide starts a match with (agent/.claude/agents/ron-player.md, "Start")
-START = [{'rule': 'work'}, {'rule': 'cities'}, {'rule': 'citizens', 'to': 15}, {'rule': 'scout'}, {'rule': 'pop-cap'},
+START = [{'rule': 'defend'}, {'rule': 'focus'}, {'rule': 'builders'}, {'rule': 'recover'}, {'rule': 'repair'},
+         {'rule': 'work'}, {'rule': 'cities'}, {'rule': 'citizens', 'to': 15}, {'rule': 'scout'}, {'rule': 'pop-cap'},
          {'rule': 'research'}, {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
-         {'rule': 'towers'}, {'rule': 'repair'},
-         {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 12, 'group': 'army'}]
+         {'rule': 'towers'},
+         {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'group': 'army'}]
 FIRST = [{'verb': 'research', 'type': 'Written Word'}]
 NEEDS = {'Market': 'Barter', 'University': 'Classical Age', 'Barracks': 'The Art of War'}      # the game's own
 

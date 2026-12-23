@@ -3,14 +3,18 @@
 Both `buildings` and `towers` put up what a city lacks: one building at a time a city, more while Citizens are idle. A
 tile the game refuses is left out and another tried; after plan.SPOTS of them that type is given up in that city.
 """
+import math
+from dataclasses import replace
+
 import planpause
 import planpickunits
 import playcheck
 import roster
 from plan import SPOTS, Want
-from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, absent, coming, dead, free, heard, number, offered, paused, said,
-                      short_of, shown, spend, waits, worked_on, worse)
-from planshared import SENT_S, near_enemy
+from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, absent, coming, dead, free, heard, number, offered, said, short_of,
+                      shown, spend, waits, worked_on, worse)
+from planrules import CITY_CENTERS
+from planshared import SENT_S, near_enemy, threatened
 from plansites import LINES, ONE_A_NATION, home as _home, line as _line
 
 # what a city wants one of, in the order it gets them; a line name stands for the whole line
@@ -23,7 +27,10 @@ HELPS = {helper: name for name, helper in playcheck.GATHER.values()}    # 'Grana
 GATHERERS = tuple(playcheck.GATHER)                             # their sites are the rule `work`'s
 BUILDERS = 2
 SITES_MOST = 3          # buildings going up in a city at once, while there are idle Citizens for them
-REPAIRERS = 2           # Citizens on repairs at most; repair() tells the agent the number
+REPAIRERS = 2           # Citizens on repairs at most while there are no builders; a City Center's apart
+CENTER_REPAIRERS = 4    # Citizens who repair a City Center; repair() tells the agent the number
+WORN = 0.75             # below this share of its health a building is worth a Citizen who gathers
+CALLED_FROM = 30        # tiles from which one who gathers is called to repair
 
 
 def _is(ask, b, names):
@@ -88,9 +95,16 @@ def _spot(view, ask, name, city, skip):
 
 
 def _at_once(view, held):
-    """How many buildings may go up in a city now: one, and one more for each pair of idle Citizens."""
-    idle = sum(bool(u['idle']) and u['id'] not in held and roster.is_citizen(u) and not u.get('inside') for u in view.units)
-    return min(1 + idle // BUILDERS, SITES_MOST)
+    """How many buildings may go up in a city now: one, and one more for each pair of builders, or with the rule
+    `builders` off of idle Citizens, who are free."""
+    free_ones = sum(bool(u['idle']) and u['id'] not in held and roster.is_citizen(u) and not u.get('inside') and
+                    (not view.builders or u['id'] in view.builders) for u in view.units)
+    return min(1 + free_ones // BUILDERS, SITES_MOST)
+
+
+def _nobody(view, later):
+    """Why no Citizen builds: the builders come by themselves; without them, `later` (a Wait or a str) as it is."""
+    return Wait('the builders are busy') if view.builders else later('no Citizen free')
 
 
 def _in_turn(memo, city, wanted):
@@ -147,14 +161,15 @@ def _put_up(view, ask, memo, cities, wanted, asked, rule):
             key = 'join', site['id']
             live.add(key)
             if not waits(memo, view.t, key):
-                ids, _words = planpickunits.pick(view, (site['x'], site['y']), 1, {}, held, set(view.sought), kind='citizen')
+                ids, _words = planpickunits.pick(view, (site['x'], site['y']), 1, {}, held, set(view.sought), kind='citizen',
+                                                 builds=True)
                 if ids:
                     held.update(ids)
                     wants.append(Want({'verb': 'build', 'ids': ids, 'target': site['id']}, {},
                                       'a Citizen to %s #%d' % (site['type'], site['id'])))
                     sent = True
                 else:
-                    why = worse(why, later('no Citizen free'))
+                    why = worse(why, _nobody(view, later))
         for line, per in _in_turn(memo, index, wanted):
             where = view.buildings if line[0] in ONE_A_NATION else here
             have = sum(_is(ask, b, line) for b in where)
@@ -195,9 +210,10 @@ def _put_up(view, ask, memo, cities, wanted, asked, rule):
             if tile is None:
                 why = worse(why, 'no site for %s in %s' % (name, city['name']))
                 continue
-            ids, _words = planpickunits.pick(view, tile, None, {}, held, set(view.sought), kind='citizen', few=BUILDERS)
+            ids, _words = planpickunits.pick(view, tile, None, {}, held, set(view.sought), kind='citizen', few=BUILDERS,
+                                             builds=True)
             if not ids:
-                why = worse(why, later('no Citizen free'))
+                why = worse(why, _nobody(view, later))
                 occupied.add(index)
                 break
             held.update(ids)
@@ -224,31 +240,57 @@ def towers(view, ask, cfg, memo):
     return _put_up(view, ask, memo, 'all', [(_line('Tower'), cfg['per'])], False, 'towers')
 
 
+def _repairing(view, going):
+    """{building: how many repair it}, those just sent (going: Citizen -> (the building, when)) counted."""
+    own = {b['id'] for b in view.buildings if b['built'] is not False}
+    at = {u['id']: u['builds'][1] for u in view.units
+          if u.get('builds') and u['builds'][0] == view.me and u['builds'][1] in own}
+    at = {**{u: b for u, (b, _when) in going.items()}, **at}
+    return {b: sum(x == b for x in at.values()) for b in at.values()}
+
+
+def _hands(view, b, held, count):
+    """Up to `count` Citizens to repair b: builders and idle ones; for a City Center, and with the rule `builders` off for
+    whatever has lost much, those who gather near it too: a city that falls has no more farms."""
+    ids, _words = planpickunits.pick(view, (b['x'], b['y']), count, {}, held | {
+        u['id'] for u in view.units if not u['idle'] and u['id'] not in view.builders}, set(view.sought),
+        kind='citizen', builds=True)
+    center = b['type_index'] in CITY_CENTERS
+    if len(ids) < count and (center or not view.builders and not ids and b['hp'] < WORN * b['max_hp']):
+        more, _words = planpickunits.pick(replace(view, builders={}), (b['x'], b['y']), None, {}, held | set(ids) | {
+            u['id'] for u in view.units if math.dist((u['x'], u['y']), (b['x'], b['y'])) > CALLED_FROM},
+            set(view.sought), kind='citizen', upto=count - len(ids) if center else 1)
+        ids += more
+    return ids
+
+
 def repair(view, ask, cfg, memo):
-    """Up to 2 idle Citizens repair damaged buildings with no enemy near."""
-    going = memo.setdefault('going', {})            # unit -> game time it was sent
+    """Repairs damaged buildings once no enemy soldier is near, City Centers first.
+    Up to 4 Citizens repair a City Center: builders, idle Citizens, and those who gather near it too."""
+    going = memo.setdefault('going', {})            # Citizen -> (the building it was sent to repair, when)
     for want, kind in memo.get('replies', ()):
         heard(memo, view.t, want.args['target'], 'a repair of %s' % want.text, kind)
         if kind == 'ok':
-            going.update((u, view.t) for u in want.args['ids'])
+            going.update((u, (want.args['target'], view.t)) for u in want.args['ids'])
+    for u in [u for u, (_b, at) in going.items() if view.t - at >= SENT_S]:
+        del going[u]
     damaged = sorted((b for b in view.buildings if b['built'] is not False and b['hurt'] and
-                      not near_enemy(view, b['x'], b['y'])), key=lambda b: (b['hp'] / b['max_hp'], b['id']))
-    own = {b['id'] for b in view.buildings if b['built'] is not False}
-    at_it = {u['id'] for u in view.units if u['job'] == 'repair' or
-             (u.get('builds') and u['builds'][0] == view.me and u['builds'][1] in own)}
-    for u, at in list(going.items()):
-        if view.t - at >= SENT_S:
-            del going[u]
-    at_it |= set(going)
-    held = {u['id'] for u in view.units if u.get('taken') or not u['idle'] or u['id'] in going or
-            near_enemy(view, u['x'], u['y'])}
+                      not threatened(view, b['x'], b['y'])),
+                     key=lambda b: (b['type_index'] not in CITY_CENTERS, b['hp'] / b['max_hp'], b['id']))
+    on = _repairing(view, going)
+    # with no builders few are called away; with them, as many as are free
+    room = REPAIRERS - sum(on.values()) if not view.builders else len(view.builders)
+    held = {u['id'] for u in view.units if u.get('taken') or u['id'] in going or threatened(view, u['x'], u['y'])}
     wants = []
-    if not paused(memo, view.t):
-        for b in damaged[:max(REPAIRERS - len(at_it), 0)]:
-            ids, _words = planpickunits.pick(view, (b['x'], b['y']), 1, {}, held, set(view.sought), kind='citizen')
-            if not ids:
-                break
+    for b in damaged:
+        center = b['type_index'] in CITY_CENTERS
+        count = (CENTER_REPAIRERS if center else 1) - on.get(b['id'], 0)
+        if count <= 0 or not center and room <= 0 or waits(memo, view.t, b['id']):
+            continue
+        ids = _hands(view, b, held, count)
+        if ids:
             held.update(ids)
+            room -= len(ids)
             wants.append(Want({'verb': 'repair', 'ids': ids, 'target': b['id']}, {}, '%s #%d' % (b['type'], b['id'])))
     word = '%d damaged' % len(damaged) if damaged else ''
     return said(view, memo, wants, word, '', live={b['id'] for b in damaged}.__contains__)

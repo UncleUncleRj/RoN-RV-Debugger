@@ -200,6 +200,11 @@ class OrderOps(TakeOps):
                 'slot': slot, 'queue': queue, 'siege': siege, 'on': on, 'off': off, 'angle': angle,
                 'unfinished': unfinished}
         pre, stock0 = [], None
+        if str(verb or '').strip().lower() == 'build' and type is not None:
+            now = self._menu_name(g, me, type)
+            if now:
+                pre.append('%s is %s here' % (type, now))
+                type = args['type'] = now
         if str(verb or '').strip().lower() in ('signal', 'rename'):          # diplomacy.ORDER_VERBS: leader commands
             return self._leader_order(g, st, me, str(verb).strip().lower(), args, world, name)
         if str(verb or '').strip().lower() == 'build' and target is None and x is None and y is None and \

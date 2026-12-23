@@ -4,6 +4,7 @@ list.
 Pure: each reads a plan.View, asks a plan.Ask and answers a plan.Said. planrule.py holds what rules share; the Book
 (plan.py) holds what they may not take or spend. Behaviour: docs/standing-orders.md, section 6.
 """
+import collections
 import math
 
 import playcheck
@@ -11,13 +12,15 @@ import roster
 from plan import Said, Want
 from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, absent, amounts, built, free, number, said, stuck, train,
                       train_replies, unmoved, worse)
-from planwork import share, work
+from planshared import threatened
+from planwork import GATHERERS, share, work
 
 CITY_CENTERS = (0x19E, 0x19F, 0x1A0)        # Small, Large and Major City
 UNIVERSITY = roster.UNIVERSITY
 CARAVANS = ('Caravan', 'Armed Caravan')
 MERCHANTS = ('Merchant', 'Armed Merchant', 'Fur Trapper')
 
+STAFF = 4               # Citizens a city with places for them has at least
 IDLE_MOST = 3           # Citizens idle with nothing found for them: no more are trained until there is
 LOT = 100               # what one press of a Market's button sells or buys
 BUY_CAP = 2             # no more buying once a lot costs over this many times what it first cost
@@ -32,15 +35,22 @@ def _of(view, table):
 
 # -- citizens, scholars, caravans -----------------------------------------------------------------------------------------
 def citizens(view, ask, cfg, memo):
-    """Trains Citizens at the City Centers up to `to`, spread over them; waits while 3 are idle."""
-    idle = sum(roster.is_citizen(u) and u['idle'] and not u.get('taken') and not u.get('inside') for u in view.units)
+    """Trains Citizens up to `to`, builders on top; waits while 3 are idle.
+    A city that has lost its Citizens gets new ones first, over `to` as well."""
+    idle = sum(roster.is_citizen(u) and u['idle'] and not u.get('taken') and not u.get('inside') and
+               u['id'] not in view.builders for u in view.units)
     alive = sum(roster.is_citizen(u) for u in view.units)
     train_replies(view, memo, lambda name: alive)
-    centers = sorted(built(view, *CITY_CENTERS), key=lambda b: (b['queued'], b['id']))
-    missing = cfg['to'] - alive - sum(b['queued'] for b in centers)
+    empty = _deserted(view)
+    centers = sorted(built(view, *CITY_CENTERS), key=lambda b: (-empty.get(b['city'], 0) + b['queued'], b['queued'], b['id']))
+    calm = [b for b in centers if not threatened(view, b['x'], b['y'])]
+    centers = calm or centers                   # one just trained beside an enemy is a Citizen lost
+    to = cfg['to'] + view.crew_per * len(view.cities)
+    queued = sum(b['queued'] for b in built(view, *CITY_CENTERS))
+    missing = max(to - alive, sum(empty.values())) - queued
     wants, why, funds = [], '', free(view)
     if not centers:
-        missing = cfg['to'] - alive
+        missing = to - alive
         why = 'no finished City Center' if missing > 0 else ''
         why = absent(view, ask, memo, why, *CITY_CENTERS, research=False) if why else why
     elif missing > 0 and view.pop >= view.pop_cap:
@@ -56,11 +66,29 @@ def citizens(view, ask, cfg, memo):
             why = worse(why, no)
             if want:
                 wants.append(want)
-    return said(view, memo, wants, '%d of %d' % (alive, cfg['to']) if missing > 0 else '', why)
+    word = '%d of %d' % (alive, max(to, alive + missing)) if missing > 0 else ''
+    return said(view, memo, wants, word, why)
+
+
+def _deserted(view):
+    """{city index: how many Citizens it lacks} of the cities with free places to gather at, or damage, and fewer than
+    STAFF Citizens near: what an attack leaves behind."""
+    city_map, there, places = roster.city_map(view), collections.Counter(), collections.Counter()
+    for u in view.units:
+        if roster.is_citizen(u):
+            there[city_map.near(u)] += 1
+    for b in view.buildings:
+        if b['built'] is False:
+            continue
+        if b['type_index'] in GATHERERS:
+            places[b['city']] += b['room'] or 0
+        places[b['city']] += bool(b.get('hurt'))
+    return {c['index']: lacks for c in view.cities if not threatened(view, c['tx'], c['ty'])
+            for lacks in [min(places[c['index']], STAFF) - there[c['index']]] if lacks > 0}
 
 
 def scholars(view, ask, cfg, memo):
-    """Fills each University up to `per`, the queued ones counted."""
+    """Fills each University up to `per`."""
     inside = {}
     for u in view.units:
         if u['type'] == 'Scholar' and u['at'] is not None:
@@ -89,7 +117,8 @@ def scholars(view, ask, cfg, memo):
 
 
 def caravans(view, ask, cfg, memo):
-    """Keeps Caravans at the HUD's maximum. What a Market has queued counts as one: it may be."""
+    """Keeps Caravans at the HUD's maximum.
+    What a Market has queued counts as one: it may be."""
     out = len(_of(view, playcheck.CARAVAN))
     train_replies(view, memo, lambda name: out)
     markets = sorted(built(view, *playcheck.MARKET), key=lambda b: (b['queued'], b['id']))
@@ -128,7 +157,7 @@ def _send_to(market, good):
 
 
 def merchants(view, ask, cfg, memo):
-    """One Merchant for each rare resource in your territory that you know of, one at a time."""
+    """One Merchant for each rare resource you know of in your territory."""
     mine = _of(view, playcheck.MERCHANT)
     train_replies(view, memo, lambda name: mine)
     open_goods = [g for g in view.goods if not _served(g, mine)]
@@ -279,11 +308,15 @@ RULES = {
 
 def all_rules():
     """Every rule of the pack: name -> Rule."""
-    import planrules_army     # here: the other files of the pack may take what they share from this one
+    import plancrews     # here: the other files of the pack may take what they share from this one
+    import planrules_army
     import planrules_build
     import planrules_city
+    import planrules_fight
+    import planrules_recover
     import planrules_tech
-    return {**RULES, **planrules_build.RULES, **planrules_city.RULES, **planrules_tech.RULES, **planrules_army.RULES}
+    return {**RULES, **plancrews.RULES, **planrules_build.RULES, **planrules_recover.RULES, **planrules_city.RULES,
+            **planrules_tech.RULES, **planrules_army.RULES, **planrules_fight.RULES}
 
 
 def check(name, settings):

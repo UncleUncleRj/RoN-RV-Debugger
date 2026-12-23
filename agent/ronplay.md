@@ -123,6 +123,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? rare resource in view (white salt patch, `tile px py` shows "goods X"): Hybrid: `camera` there, click the Merchant (it is selectable at its pixel), right-click the goods; panel Pack goes dimmed = deploying
 
 ## defend
+- `defend` on: it gathers, trains, hunts and rings the alarm by itself; give its soldiers no orders. It wants more than you have near -> `@army` there at once, the attack elsewhere waits
+- "Fort" is not in the building's menu -> the nation's Fort has its own name (Fortress, Castle ...): order `Fort`, the engine finds the one offered
 - ! sent 6 infantry alone and lost them -> with resources banked, build a bigger army first and attack with all of it at once
 - ! whole army away and "Our CAPITAL is under ATTACK" -> lost the capital (about 4 min to retake it, then defeat): keep a home guard; turn back at once
 - losing a fight in the field (about half the army gone) -> pull back (`army move` away) and come back from the side; don't feed units in. Defending your own city is different: never retreat (the person's lessons)
@@ -170,7 +172,8 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 
 ## the person's lessons (their `learn` / `correction` messages, terse, in their words; newest last)
 - ! camera: don't follow a Scout around the map; keep the camera where the action is
-- ! never leave a Citizen idle (said more than once): an idle one must find something to do, so with no free place it helps at a building going up or puts up the next one; new Citizens go straight to work from the first second; after each batch, and each finished farm, camp or mine, send its builders to gather there and check for idlers
+- ! never leave a Citizen idle (said more than once), the city's 2 builders excepted: an idle one must find something to do, so with no free place it helps at a building going up or puts up the next one; new Citizens go straight to work from the first second; after each batch, and each finished farm, camp or mine, send its builders to gather there and check for idlers
+- ! 2 free Citizens a city are its builders (rule `builders`): they put up and repair everything there, so nobody is pulled off a farm, camp or mine for it, while new Citizens go on filling those. Cities full, or all builders idle, and a building or wonder is wanted elsewhere: they go as one large group, from task to task around the nation
 - ! use the endless queue in cities and Universities (Citizens, Scholars) so each unit is paid for as it starts, not all up front; if some never appeared, restart the queue
 - build several buildings at once with several Citizens; queue up buildings for each Citizen
 - ! spend, don't bank: put up more buildings in every city early (Temples/Churches, Markets, Libraries, Granaries, Towers ...); 1000+ of everything banked at 15:00 was far too slow -> every few minutes spend on Library techs, ages and buildings
@@ -189,7 +192,9 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - targets in every fight: their generals (and heroes) and Supply Wagons first (`order attack --ids ... --target PLAYER:ID`)
 - then, when attacking: their remaining soldiers, cavalry and tanks; when defending against an attack (to save a city): their artillery first, then the rest
 - invading a city, or on a CtW map with no player city, against little resistance -> kill the farms and Citizens you find along the way first
+- ! attacked: stop your plans and save yourself. Send the troops from the nearest Barracks, Stables and Auto Plants, find the attacking army and attack it until it is gone and the city is safe (rule `defend`)
 - ! defending a city: fight until every last man dies, never retreat from it
+- ! a city saved must not sit in flames: bring its Citizens back out or train new ones, repair its buildings, the City Center first, and fill its farms, camps and mines again (rules `recover`, `repair`, `citizens`)
 - garrison civilians (Citizens, Scholars) in the city or a tower while that city is under attack
 - with abundant resources build a wonder: one you can finish before the other civs and that helps you. ! Before starting one, check the GAME NOTICE "started a wonder" lines and pick one no rival has begun (the Pyramids were abandoned after the Greeks started them)
 - ! with a very small force taking a city, you must stay at the city center to attack it, but avoid its towers and forts as best you can (user)

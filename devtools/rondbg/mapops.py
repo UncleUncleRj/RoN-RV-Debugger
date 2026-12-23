@@ -116,7 +116,7 @@ class MapOps:
         if limit < 1:
             raise ValueError('sites: max is 1 or more')
         w, cities = self._site_world(g, me)
-        btype = self.build_type_index(g, type)
+        btype = self.build_type_index(g, self._menu_name(g, me, type) or type)
         tname = self.type_name(g, btype) or str(type)
         if btype == cityplan.CITY_TYPE and (x is None or y is None):
             return self._sites_for_city(g, w, me, [c for c in cities if c['who'] == me - 1], city, limit)

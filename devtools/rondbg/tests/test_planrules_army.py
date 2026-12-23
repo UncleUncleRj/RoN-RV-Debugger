@@ -1,7 +1,10 @@
 """planrules_army.py: army and scout over a small hand-made View, and through the Book."""
 import unittest
+from unittest import mock
 
-from _pack_fixtures import UNITS, Base, BookBase, house, offer, unit, view
+from _pack_fixtures import BUILDINGS, UNITS, Base, BookBase, house, offer, unit, view
+
+import plansites  # noqa: E402
 
 BARRACKS = house(2000, 'Barracks', 36, 20)
 MIX = {'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 6}
@@ -31,6 +34,11 @@ class ArmyTest(ArmyBase):
         self.assertEqual(self.train(view(units=full, buildings=[BARRACKS])), [])
         said = self.run_rule('army', view(buildings=[BARRACKS], pop=50), **MIX)
         self.assertEqual((said.wants, said.word), ([], '0 of 6, population limit'))
+
+    def test_without_to_it_grows_with_the_ages(self):
+        for age, to in ((0, 12), (1, 18), (6, 48)):
+            said = self.run_rule('army', view(buildings=[BARRACKS], pop=50, age_index=age), mix={'Hoplites': 1})
+            self.assertEqual(said.word, '0 of %d, population limit' % to)
 
     def test_counts_what_is_queued_and_at_most_two(self):
         barracks = lambda q: [house(2000, 'Barracks', queued=q)]       # noqa: E731
@@ -380,6 +388,21 @@ class WhenItIsSaidTest(BookBase):
 
 
 class ListOrderTest(BookBase):
+    def test_a_fort_by_its_first_name_is_built_as_what_the_menu_holds(self):
+        with mock.patch.dict(BUILDINGS, {'Fortress': 0x1BD}):
+            self.ask.buildable.append('Fortress')
+            self.ask.prices['Fortress'] = {'timber': 60}
+            self.book.change(orders=[{'verb': 'build', 'type': 'Fort', 'x': 22, 'y': 22}])
+            sent = self.tick(view(units=[unit(1)]))
+            self.assertEqual([(a['type'], a['ids']) for a in sent], [('Fortress', [1])])
+            self.assertIn('Fort (Fortress here)', self.book.orders[0].text)
+
+    def test_the_menus_name_for_a_building(self):
+        for name, menu, now in (('Fort', ['Fortress', 'Tower'], 'Fortress'), ('fort', ['Castle'], 'Castle'),
+                                ('Castle', ['Fort'], 'Fort'), ('Fort', ['Fort', 'Castle'], None),
+                                ('Fort', ['Tower'], None), ('Temple', ['Market'], None)):
+            self.assertEqual(plansites.in_menu(name, menu), now, (name, menu))
+
     def test_an_order_by_the_generic_name_trains_the_nations_own_unit(self):
         self.ask.offers = {'Barracks': [offer('Umpakati', 'unit')]}
         self.book.change(orders=[{'verb': 'train', 'type': 'Hoplites'}])

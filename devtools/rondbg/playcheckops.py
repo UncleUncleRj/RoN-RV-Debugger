@@ -13,6 +13,7 @@ part of the report. What a rule at work deals with is left out.
 import threading
 
 import playcheck
+import roster
 import sight
 from rules import mode_rule
 
@@ -75,6 +76,9 @@ class PlayCheckOps:
         own = [c for c in cities if c['who'] == me - 1]
         units = self._units_of(g, me)
         citizens = [u['id'] for u in units if u.get('type_index') in playcheck.CITIZEN]
+        # a builder with nothing to build is not idle (roster.ready)
+        builders = {i for name, ids in list(self._group_store(g).items()) if name.startswith(roster.BUILDERS) for i in list(ids)}
+        citizens = [i for i in citizens if i not in builders]
         flags = self._idle_flags(g, me, citizens) if citizens else {}
         return {'me': me, 'buildings': self._own_buildings(g, me), 'units': units, 'cities': own,
                 'goods': self._play_check_goods(g, me, w, filtered), 'idle': [i for i in citizens if flags.get(i)],

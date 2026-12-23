@@ -611,7 +611,7 @@ class PlanToolTest(unittest.TestCase):
                 'towers': {'per': 1}, 'repair': {},
                 'research': {'order': ['science', 'commerce', 'civic', 'military'], 'ages': True},
                 'upgrades': {'skip': None}, 'pop-cap': {'margin': 8},
-                'army': {'mix': None, 'to': 20, 'rally': None, 'group': None}, 'scout': {}}
+                'army': {'mix': None, 'to': None, 'rally': None, 'group': None}, 'scout': {}}
 
     def fake_pack(self):
         class Rule:
@@ -630,7 +630,7 @@ class PlanToolTest(unittest.TestCase):
         self.assertIn('no other rules yet', bare)
         full = plantool.description(self.fake_pack())                   # 15 rules with budget
         self.assertLessEqual(len(full), 4800)
-        self.assertLessEqual(len(plantool.description()), 4800)
+        self.assertLessEqual(len(plantool.description()), 5000)        # 20 rules with budget
         self.assertNotIn('no other rules yet', full)
         for name in self.SETTINGS:
             self.assertRegex(full, '\n- %s[ :]' % re.escape(name))

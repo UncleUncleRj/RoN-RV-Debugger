@@ -168,6 +168,8 @@ class UnitOps:
                 if self.game is not game or not g.rpc.status().get('playing') or self._match_key(g) != key:
                     raise planview.ViewError('the match ended during the read')
                 self._stamp_units(g, key, units, frame)
+                groups = {i: name for name, ids in list(self._group_store(g).items()) for i in list(ids)}
+                units = [dict(u, group=groups.get(u['id'])) for u in units]
         return types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
                                      cities=planview.own_cities(cities, me), enemies=[])
 

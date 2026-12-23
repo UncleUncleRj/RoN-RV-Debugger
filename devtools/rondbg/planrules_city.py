@@ -12,7 +12,7 @@ from planclaims import pay_s
 from planrule import Rule, Wait, dead, free, heard, said, short_of, shown, waits, worked_on
 from planshared import near_enemy
 
-BUILDERS = 4            # idle Citizens it takes; with none idle, planpickunits.BUILDERS from their work
+BUILDERS = 4            # builders or idle Citizens it takes; with neither, planpickunits.BUILDERS from their work
 SAVE_S = 30.0           # game seconds of income its price may be away to be kept back
 
 
@@ -41,7 +41,8 @@ def _replies(view, memo):
 
 def _hands(view, tile):
     held = {u['id'] for u in view.units if u.get('taken') or near_enemy(view, u['x'], u['y'])}
-    return planpickunits.pick(view, tile, None, {}, held, set(view.sought), kind='citizen', few=BUILDERS)[0]
+    return planpickunits.pick(view, tile, None, {}, held, set(view.sought), kind='citizen', few=BUILDERS,
+                              builds=True)[0]
 
 
 def _spot(view, ask, name, tiles):

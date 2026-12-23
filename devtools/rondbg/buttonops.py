@@ -5,6 +5,7 @@ them, then puts your own selection and panel back. `options` lists every button 
 pressed (by the name `order use` takes); `can` lists what a building can queue now.
 """
 import buttons
+import plansites
 
 
 class ButtonOps:
@@ -140,6 +141,18 @@ class ButtonOps:
             items.append({'type': t, 'name': self._queue_name(g, t, kind), 'kind': kind, 'button': e['name'],
                           'ok': why is None, 'why': why, 'cost': orders.cost_dict(e['check'].get('cost'))})
         return items
+
+    def _menu_name(self, g, me, name):
+        """What your Citizens' build menu calls the building `name` now, when it has moved on with its line (a Fort is
+        a Fortress in later ages: plansites.in_menu); None when it has not, or when the menu cannot be read. The menu
+        is asked for the buildings of such a line alone."""
+        citizens = self._citizen_ids(g, me) if len(plansites.line(str(name or '').strip().title())) > 1 else []
+        names = []
+        for page in (0, 1) if citizens else ():
+            groups = self._options_job(g, me, [{'ids': citizens[:1], 'buildings': False}], 1, page).get('groups') or [{}]
+            names += [self._button_name(g, e['type']) or self.type_name(g, e['type'])
+                      for e in groups[0].get('entries') or () if (e.get('type') or -1) >= 0]
+        return plansites.in_menu(name, [n for n in names if n]) if names else None
 
     def op_can(self, ids):
         """What each of your buildings (ids as units lists them) can queue now: its train, research and upgrade

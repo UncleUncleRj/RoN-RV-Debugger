@@ -159,4 +159,4 @@ def technologies(turn, memo):
 def gatherers(view, r):
     """Your Citizens who gather the resource at a building the goals can send them to and back from."""
     return [u for u in view.units if r in KIND_OF and u.get('gathers') == r and u['job'] == 'gather' and
-            not u.get('inside') and roster.is_citizen(u)]
+            not u.get('inside') and roster.is_citizen(u) and u['id'] not in view.builders]

@@ -30,6 +30,7 @@ SCHOLARS = (0x34, 0x35)
 # a building type that takes gatherers -> (the roster's word, the resource: BuildTypeData::get_good)
 GATHER_KINDS = {0x1A1: ('Farms', 'food'), 0x1A2: ('Wood', 'timber'), 0x1A3: ('Mine', 'metal'),
                 UNIVERSITY: ('University', 'knowledge'), 0x1A5: ('Oil', 'oil'), PLATFORM: ('Oil', 'oil')}
+BUILDERS = 'builders'       # what the names of the builders' groups start with
 NEAR_GOAL = 5               # tiles: units whose goals are this close move together
 WORLD_PER_TILE = 192
 
@@ -135,7 +136,7 @@ class _Map:
         """What the unit does, without the building it gathers at."""
         job, target, goal = u['job'], self.thing(u['target']), u['goal']
         if job == 'idle':
-            return 'standing'
+            return 'builders ready' if ready(u) else 'standing'
         if job == 'inside':
             return 'inside %s' % target if target else 'inside'
         if job == 'move':
@@ -180,12 +181,18 @@ def is_citizen(u):
     return u.get('type_index') in CITIZEN or u.get('type') in CITIZEN.values()
 
 
+def ready(u):
+    """Whether it is a builder (the rule `builders`, by its group) with nothing to build now: not an idle Citizen to
+    find work for."""
+    return u['job'] == 'idle' and (u.get('group') or '').startswith(BUILDERS)
+
+
 def _section(u):
     """'idle', 'army', 'work' (a Citizen, and anyone who gathers) or 'others'."""
     if u['military']:
         return 'army'
     if u['job'] == 'idle':
-        return 'idle'
+        return 'work' if ready(u) else 'idle'
     return 'work' if u['job'] == 'gather' or is_citizen(u) else 'others'
 
 
@@ -291,8 +298,9 @@ def parts(view, ids=True, most=None):
     found = groups(view)
     citizens = [u for u in view.units if is_citizen(u) and not u['military']]
     if citizens:
-        counts = ', '.join('%d %s' % (n, SAYS[job]) for job in SAYS
-                           for n in [sum(u['job'] == job for u in citizens)] if n)
+        jobs = ['ready' if ready(u) else u['job'] for u in citizens]
+        counts = ', '.join('%d %s' % (n, says) for job, says in [*SAYS.items(), ('ready', 'ready to build')]
+                           for n in [jobs.count(job)] if n)
         out.append(('', [('Citizens %d: %s' % (len(citizens), counts), False)]))
     work = {}
     for g in found:
@@ -352,7 +360,7 @@ def lines(view, ids=True, city=None, job=None, id=None, most=None):
         near = m.city_name(m.city_of(u))
         text = '#%d %s at (%d, %d)' % (u['id'], u['type'], u['x'], u['y'])
         text += '%s: %s' % (' near %s' % near if near else '', m.task(u))
-        if u['job'] == 'idle' and is_citizen(u):
+        if u['job'] == 'idle' and is_citizen(u) and not ready(u):
             text += ', %s' % m.nearest_free(u)
         if u.get('since') is not None:
             text += ', for %d s' % (view.t - u['since'])

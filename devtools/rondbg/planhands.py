@@ -96,9 +96,9 @@ class Hands:
         return planwork._Jobs(view, self.memo['refused'])
 
     def _held(self, view):
-        """Citizens not to be had now."""
+        """Citizens not to be had now, the builders among them."""
         resting = self.memo['resting']
-        return {u['id'] for u in view.units if u.get('taken') or view.t < resting.get(u['id'], 0)}
+        return {u['id'] for u in view.units if u.get('taken') or view.t < resting.get(u['id'], 0)} | set(view.builders)
 
     def _hand(self, turn, held, near, r):
         """The Citizen to send for resource r: the nearest idle one, else the nearest of those who can be spared, whose

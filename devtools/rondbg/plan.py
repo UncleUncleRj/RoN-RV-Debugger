@@ -27,7 +27,9 @@ from dataclasses import dataclass, field, replace
 import cityplan
 import playcheck
 import planborn
+
 import planclaims
+import planfight
 import plangoal
 import planpause
 import planneeds
@@ -50,6 +52,7 @@ BUDGET = 'budget'               # the rule that only holds money back from the o
 GROWTH = ('citizens', 'work', 'cities', 'buildings')
 SAVER = 'research'
 OWN_RULES = 5                   # rules the agent wrote, at most
+CREWS, GUARD = 'builders', 'defend'     # the rules whose units the others leave alone
 
 
 class RuleOff(Exception):
@@ -107,6 +110,9 @@ class View:                     # one read of the match: what it holds is read, 
     placed: set = field(default_factory=set)        # (type name, city index) of gathering buildings others sent for
     trades: dict = field(default_factory=dict)      # shared by all who trade: 'traded', the game time of the last lot,
                                                     # and 'first', what a lot of each resource cost at first
+    # what the rule `builders` (plancrews.py) tells the list and the other rules
+    builders: dict = field(default_factory=dict)    # the Citizens who only build and repair -> the index of their city
+    crew_per: int = 0                               # how many of them each city is to have, 0 with the rule off
 
 
 @dataclass
@@ -181,8 +187,9 @@ class Ask:
         return contextlib.nullcontext()
 
     def queueable(self, building_id):
-        """[{name, type, kind, ok, why, cost}] for one of your buildings. kind: 'unit', 'tech' or 'upgrade' (the
-        research of a line's next unit: its type is that unit's, and training it is not what it does)."""
+        """[{name, type, kind, button, ok, why, cost}] for one of your buildings. kind: 'unit', 'tech' or 'upgrade'
+        (the research of a line's next unit: its type is that unit's, and training it is not what it does). button:
+        what `use` calls it, which is not always made of the name."""
         raise NotImplementedError
 
     def in_queue(self, building_id):
@@ -287,6 +294,7 @@ class _TickAsk:
             return args, {}, why, None
         o = Order(0, args, describe(args), tried=[*tried, *planpause.passed_over(view, index)])
         planpick.own_unit(o, view, self)
+        plansites.own_building(o, self)
         return (*self._book._prepare(o, view, self, taken), o.into)
 
     def queueable(self, building_id):
@@ -580,8 +588,9 @@ class Book:
                 track.units -= ids
 
     def _taken(self, t):
-        """Units a rule or a take may not have, those named by an order that can start now among them."""
-        taken = {i for i, at in self._direct.items() if t - at < DIRECT_S}
+        """Units a rule or a take may not have, those named by an order that can start now and those who defend a city
+        among them."""
+        taken = {i for i, at in self._direct.items() if t - at < DIRECT_S} | self._guards()
         for o in self.orders:
             if o.pending:
                 taken |= o.named
@@ -590,6 +599,15 @@ class Book:
             if o.state == 'under way' and o.track:
                 taken |= o.track.units
         return taken
+
+    def _guards(self):
+        """The units that defend a city now (the rule GUARD): the list's orders wait for them."""
+        return planfight.guards(self.rule_memo(GUARD)) if GUARD in self.rules_on else set()
+
+    def _under_orders(self):
+        """{unit: (what an order of the list under way has it do, the tile it goes to)}, 'march' for an attack-move."""
+        return {i: ('march' if o.track.kind == 'move' and verb_of(o.args) != 'move' else o.track.kind, o.track.goal)
+                for o in self._under_way() for i in o.track.units}
 
     def _lacking(self, treasury):
         """Resources that an order which waits for money, or a rule's claim, still misses."""
@@ -710,6 +728,10 @@ class Book:
         ask = _TickAsk(ask, self)
         self.claims = []
         self._picked, self._researching, self._built = {}, set(), {}
+        if CREWS in self.rules_on:
+            per = {**self._rule(CREWS).settings, **self.rules_on[CREWS]}['per']
+            view = replace(view, builders=planpickunits.crews(self.rule_memo(CREWS), view),
+                           crew_per=0 if planpickunits.opening(view) else per)
         self._treasury, self._view = view.treasury, view
         plansites.see(self.orders, view)
         self._pauses.see(view)
@@ -721,7 +743,9 @@ class Book:
             return []
         have = {r: view.treasury.get(r, 0) for r in RES_NAMES}
         sends = self._take_back(view, ask)
-        taken = self._taken(view.t)
+        self._run_rules(view, ask, have, self._taken(view.t), sends, first=True)
+        taken = self._taken(view.t) | {i for s in sends if isinstance(s.owner, str) for i in ids_of(s.want.args) or ()
+                                       if i < FIRST_BUILDING_ID}
         planreserve.hold(self.orders, have)
         for o in list(self.orders):
             if verb_of(o.args) == COLLECT:
@@ -890,7 +914,10 @@ class Book:
         try:
             planneeds.name_level(o, self.orders, ask)
             planpick.own_unit(o, view, ask)
+            plansites.own_building(o, ask)
             reason, o.opening = planneeds.lacking(o, self.orders, self._techs.wanted(view.t), ask)
+            if not reason and self._guards().intersection(ids_of(o.args) or ()):
+                reason = 'its units defend a city'
             args, cost, reason = (o.args, {}, reason) if reason else self._prepare(o, view, ask, taken)
         except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
@@ -1054,18 +1081,23 @@ class Book:
         if ids:
             o.took = words
             return ''
-        return words if take is not None else 'no Citizen free'
+        return words if take is not None else 'the builders are busy' if view.builders else 'no Citizen free'
 
-    def _run_rules(self, view, ask, have, taken, sends):
+    def _run_rules(self, view, ask, have, taken, sends, first=False):
+        """The rules' turn. first: those that go before the list, else the others."""
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
         units = {u['id'] for u in view.units}
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         later_techs, now = dict(self._techs.kept), set()
         listed = self._listed(self.orders, view, ask)
         loose = collections.Counter(self.goals.loose())
+        under_orders = self._under_orders()
         for name, settings in list(self.rules_on.items()):
-            if name == BUDGET:
+            rule = self._rule(name)
+            if name == BUDGET or getattr(rule, 'first', False) != first:
                 continue
+            steers = getattr(rule, 'steers', False)
+            held = self._not_to_move(view.t, sends) if steers or getattr(rule, 'takes', False) else taken
             memo = self._memo.setdefault(name, {})
             later.pop(name, None)
             later_techs.pop(name, None)
@@ -1073,12 +1105,13 @@ class Book:
             for _who, cost in (claim for claims in later.values() for claim in claims):
                 saving.update((r, saving.get(r, 0) + v) for r, v in cost.items())
             more = loose if name in GROWTH else {}
-            seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
+            seen = replace(view, units=[dict(u, taken=u['id'] in held, ordered=under_orders.get(u['id']))
+                                        if u['id'] in held or u['id'] in under_orders else u for u in view.units],
                            spoken={r: view.treasury.get(r, 0) - have[r] - more.get(r, 0) + keep.get(r, 0) for r in have},
                            cancelled=planpause.cancelled(view, name), saving=saving,
                            **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
             try:
-                said = self._rule(name)(seen, ask, settings, memo)
+                said = rule(seen, ask, settings, memo)
             except ViewError as e:          # skipped this tick: it stays on, with its replies and what it kept back
                 if view.t - memo.setdefault('unread', view.t) >= planclaims.STUCK_S:
                     self.said[name] = replace(self.said.get(name, Said()), word='does nothing: %s' % e)
@@ -1092,6 +1125,8 @@ class Book:
                 why = str(e) if isinstance(e, RuleOff) else '%s: %s' % (type(e).__name__, e)
                 self._wakes.append('rule %s switched off: %s' % (name, why))
                 continue
+            if name == CREWS:                   # those just found are builders for the rules after it
+                view = replace(view, builders=planpickunits.crews(memo, view))
             memo.pop('replies', None)
             memo.pop('unread', None)            # game time of the first of the ticks skipped in a row
             kept = self._kept_claims[name] = []
@@ -1100,11 +1135,11 @@ class Book:
             if said.wake:
                 self._wakes.append(said.wake)
             for want in said.wants:
-                ids = ids_of(want.args)
+                ids = None if want.args.get('op') == 'group' else ids_of(want.args)     # a name is no order
                 if planpause.joins(want.args, view.me) in view.paused_sites:
                     continue
-                if ids and taken.intersection(ids):
-                    ids = [i for i in ids if i not in taken]
+                if ids and held.intersection(ids):
+                    ids = [i for i in ids if i not in held]
                     if not ids:
                         continue
                     want = replace(want, args=dict(want.args, ids=ids))
@@ -1126,13 +1161,21 @@ class Book:
                         _spend(have, want.cost)
                     continue
                 _spend(have, want.cost)
-                taken.update(units.intersection(ids or ()))
+                if not steers:
+                    taken.update(units.intersection(ids or ()))
                 if tile:
                     self._rule_spots[tile] = view.t
                 if tech:
                     now.add(tech)
                     self._techs.sent[tech] = view.t
                 sends.append(Send(name, want))
+
+    def _not_to_move(self, t, sends):
+        """The units that a rule which may take or steer an order's leaves alone: those the agent ordered itself just
+        now, and those with an order on its way."""
+        held = {i for i, at in self._direct.items() if t - at < DIRECT_S}
+        held |= {i for o in self.orders if o.pending for i in o.named}
+        return held | {i for s in sends for i in ids_of(s.want.args) or () if s.want.args.get('op') != 'group'}
 
     def _far_off(self, view, want, have):
         """Whether what a rule saves up for is more than its last seconds of income away; once in them it stays there
@@ -1219,6 +1262,8 @@ class Book:
                 return self.goals.heard(send.owner, send.want, kind)
             if kind == 'ok':
                 self.goals.leave(ids_of(args) or ())
+                if getattr(self._rule(send.owner), 'takes', False) and args.get('op') != 'group':
+                    self._take(set(ids_of(args) or ()), 'the rule %s' % send.owner)
             if send.owner in self.rules_on:
                 self._memo.setdefault(send.owner, {}).setdefault('replies', []).append((send.want, kind))
             return

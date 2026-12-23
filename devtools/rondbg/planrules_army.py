@@ -2,12 +2,16 @@
 
 A unit name stands for its whole line (Ask.root), so "Hoplites" keeps meaning what they are upgraded to. Neither rule
 moves a unit: `army` sets gather points and fills the named group, `scout` switches auto-explore on once.
+planrules_fight.py is what sends soldiers.
 """
 from groupops import GroupOps
 from plan import Want
 from planrule import (POP_FULL, Rule, Wait, free, heard, no_maker, number, said, train, train_replies, waits,
                       worse)
 from planshared import offers, open_queues, queue_sent, queued
+
+
+FIRST_AGE, EACH_AGE = 12, 6     # soldiers in the first age, and more with each age, when no number is given
 
 
 def _roots(ask, units):
@@ -62,7 +66,9 @@ def _targets(mix, to):
 
 def army(view, ask, cfg, memo):
     """Trains to `to` in the proportions of `mix` {unit: share}; new units join `group` and gather at `rally` [x, y].
-    What lives and what is queued counts."""
+    What lives and what is queued counts. Without `to` the army grows with the ages: 12, and 6 more in each."""
+    if cfg['to'] is None:
+        cfg = dict(cfg, to=FIRST_AGE + EACH_AGE * view.age_index)
     _replies(view, memo)
     train_replies(view, memo, lambda name: any(u['type'] == name for u in view.units))
     roots = {name: _root_of(ask, name) for name in cfg['mix']}
@@ -220,7 +226,7 @@ def _group(setting, value):
 
 
 RULES = {
-    'army': Rule(army, {'mix': None, 'to': 20, 'rally': None, 'group': None}, required=('mix',),
+    'army': Rule(army, {'mix': None, 'to': None, 'rally': None, 'group': None}, required=('mix',),
                  kinds={'mix': _mix, 'to': _to, 'rally': _rally_point, 'group': _group}),
     'scout': Rule(scout),
 }

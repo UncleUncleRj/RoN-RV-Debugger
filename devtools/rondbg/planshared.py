@@ -3,10 +3,12 @@ filled, what finished buildings offer, and the enemy a worker is kept from.
 
 Pure, as planrule.py.
 """
+from board import SCOUTS
 from planrule import QUEUED, SENT_S
 from planwords import ViewError
 
 NEAR_ENEMY = 10         # tiles: no worker is sent this near an enemy in sight
+AIR = 8                 # the unit category of aircraft (board.CAT_WORDS)
 
 
 # -- queues ---------------------------------------------------------------------------------------------------------------
@@ -65,7 +67,20 @@ def offers(view, ask, leave_out=()):
     return out
 
 
+
+def slug(name):
+    """A city's name as part of a group's name."""
+    return ''.join(c if c.isalnum() and c.isascii() else '-' for c in name.lower()).strip('-') or 'city'
+
+
 # -- the enemy ------------------------------------------------------------------------------------------------------------
+def threatened(view, x, y):
+    """Whether an enemy that could kill a worker there is near the tile: a soldier or an armed building. Aircraft do
+    not count: they come and go, and work would never go on."""
+    return any(e['military'] and e.get('cat') != AIR and e['type'] not in SCOUTS and
+               max(abs(e['x'] - x), abs(e['y'] - y)) <= NEAR_ENEMY for e in view.enemies)
+
+
 def near_enemy(view, x, y):
     """Whether an enemy the player can see is near the tile."""
     return any(max(abs(e['x'] - x), abs(e['y'] - y)) <= NEAR_ENEMY for e in view.enemies)

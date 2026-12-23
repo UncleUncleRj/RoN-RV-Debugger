@@ -325,7 +325,7 @@ class AskTest(Case):
                                                                                    'entries': self.entries}]}),
             option_names=lambda s: {47: 'OPTION_TRAIN'},
             _queue_name=lambda s, g, t, kind: NAMES[t], _button_name=lambda s, g, t: NAMES.get(t),
-            _type_info=lambda s, g, p: {'xs': 3, 'ys': 3},
+            _type_info=lambda s, g, p: {'xs': 3, 'ys': 3, 'cat': 0},
             _prices=lambda s, g, types: {t: ([0, 60, 0, 0, 0, 0], [0] * 6) for t in types})
         for name, fn in patches.items():
             p = mock.patch.object(Daemon, name, fn)

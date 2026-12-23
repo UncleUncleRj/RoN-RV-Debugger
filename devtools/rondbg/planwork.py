@@ -297,7 +297,7 @@ def work(view, ask, cfg, memo):
             memo['resting'].update((i, view.t + SENT_S) for i in want.args.get('ids') or ())
     jobs, funds = _Jobs(view, memo['refused']), free(view)
     city_map = roster.city_map(view)
-    held = {u['id'] for u in view.units if u.get('taken') or not u['idle']}
+    held = {u['id'] for u in view.units if u.get('taken') or not u['idle'] or u['id'] in view.builders}
     units = {u['id']: u for u in view.units}
     waiting = memo.setdefault('waiting', {})            # Citizen -> since when no place was found for it
     paused = {i for i in units if i not in held and view.t < memo['resting'].get(i, 0)}

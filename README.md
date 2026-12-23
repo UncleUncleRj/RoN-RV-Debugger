@@ -134,8 +134,10 @@ off, and online it can't move your camera.
 ## How the agent plays: standing orders
 
 The agent doesn't press every button itself. At the start of a match it sets **rules** ("keep Citizens working",
-"train an army of 12") and a **list of orders** ("build a Market, then train a Merchant"). The program carries them
-out every second. When an order is short of resources, it collects them (trading at the Market, moving Citizens,
+"train an army") and a **list of orders** ("build a Market, then train a Merchant"). The program carries them
+out every second. Some rules matter most when things go wrong: an attack on a city calls the nearest soldiers at once
+and trains more until the attackers are gone, then the city gets its Citizens back and its buildings repaired. Two
+Citizens in each city are its builders, so the others keep gathering. When an order is short of resources, it collects them (trading at the Market, moving Citizens,
 buying the gathering technologies) and then sends the order by itself. The agent gets a report about once a game minute, and right away
 when something needs it: an attack, a lost city, an order that failed, a message from you. It works on
 Play-by-Wire and Hybrid, and stops when you press **Hold**.
