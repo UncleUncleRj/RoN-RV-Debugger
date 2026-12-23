@@ -303,14 +303,23 @@ wait: the engine sets itself the goal of getting them, and sends the order by it
   as it is then. What is spent meanwhile has to come in again, and what orders before it keep back does not count.
 - **Everything else goes on** (user): other orders, before it or after, go out when what is not kept back pays for them,
   and the rules work on.
+- **Growth is not stopped** (user). While a goal has more than 60 game seconds to go at the income seen, the rules
+  `citizens` and `work` (its farms, camps and mines) may spend what it is collecting, for an order as for a `collect`,
+  and so may the goal's own gathering buildings. In the last 60 s all of it is kept back, so that it ends; it stays so
+  until the time left passes 120 s. What a finished `collect` saved, and the price of an order that needs no goal,
+  growth may never spend.
 - **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for. When wealth
   is what is missing it sells what is over: a resource no goal seeks, of which 100 stay after the sale and after
   everything kept back. One lot in 10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not
-  over twice the first price.
+  over twice the first price. What a rule saves for and lacks (the next age under `research`) is not over, nor is it
+  for 60 s after: it is not sold, and its gatherers stay.
 - **Workers:** the free places for that resource are filled (farms for food, camps for timber, mines for metal): idle
   Citizens first, then gatherers of the resource there is most of that no goal seeks, at most half of those. With no
   free place, one more building at a time is put up as the rule `work` would, unless the income brings the rest within
-  60 s. Citizens it moved go back to a free place of what they gathered when the goal ends; with none for 30 s they stay.
+  60 s. Its price is kept back from the rules until it is there, and may come out of what later orders keep back
+  (`80 timber for a Mine, to collect metal`). No rule takes a builder from what a goal seeks while there are others.
+  Citizens it moved go back to a free place of what they gathered when the goal ends; with none for 30 s they stay.
+  A goal outlasts 10 s in which its order waits for something else, such as the population limit.
   For knowledge it fills the Universities, for wealth the Caravans, as those rules do. Nobody goes near an enemy soldier
   or to a paused site, and no building goes up where the agent cancelled one, as with the rule `work`. Builders,
   fighters and Citizens an order holds stay.
@@ -321,7 +330,7 @@ wait: the engine sets itself the goal of getting them, and sends the order by it
   one". Otherwise the 600 s, or the order's own `within`, still end it.
 - It works with every rule off, and does not send what a rule has already sent. A rule's own settings hold for it too
   (`trade`: `buy_below`; `upgrades`: `skip`; `scholars`: `per`). A hold stops it like everything else. A fault in it
-  switches it off and wakes the agent once; the orders then wait as they would without it.
+  switches it off and wakes the agent once; the Citizens it moved go back, and the orders wait as they would without it.
 - **The report** has one line, and it wakes nobody. "So far" is the stock now, so it can also go down:
   `goal: 220 metal for Barracks (order 8), 140 so far, about 1:10 | buying at the Market | 3 Citizens moved from wood`.
 
@@ -332,7 +341,8 @@ once, with no order that lacks anything, by the same means and with the same 10%
 - It is under way while it collects, and what it has is kept back from the rules as a waiting order's price is. Done
   when all of it is in stock at once, free of what orders before it keep back.
 - What it saved stays kept back for the next order with `after` it, until that one has gone out, so neither a rule nor
-  another order takes it in between; what that one leaves passes to the next with the same `after` *(my call)*:
+  another order takes it in between, whatever that one still lacks; what that one does not need passes to the next with
+  the same `after` *(my call)*. If a direct order spends it, it is gone, and the next order gets a goal like any other:
   `[{verb: "collect", amounts: {metal: 300}}, {verb: "build", type: "Barracks", city: "Boston", after: "last"}]`.
 - `within` is the time to be done in; when it is over the bare amounts will do, else it fails. Without it there is no
   limit while something can still come in. It fails early with the same "no way to get ...". `drop` ends it and frees
@@ -410,7 +420,8 @@ fewer than asked for, it sends those and says so; with none the order waits.
   order claims its price only when money is the one thing it waits for; one that also waits on `after`, the population
   limit, a full queue or an unfinished building claims nothing, so a `train` stuck at the limit cannot starve the
   Military research that raises it. What is claimed, nothing later may spend. A rule claims only if it saves
-  (`research` and `pop-cap` do; the others buy when what is left covers it). `keep: {food: 100}` on the rule `budget`
+  (`research` and `pop-cap` do; the others buy when what is left covers it). Growth may spend what a goal still collects
+  (section 5). `keep: {food: 100}` on the rule `budget`
   holds back an amount from all rules, but not from the list. An expired order gives its claim back.
 - **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
   last 30 game seconds. Rules that need workers take idle Citizens first.
@@ -544,7 +555,8 @@ opening.
   `planpick.py`, `planpickunits.py`, `plansites.py`, `planpause.py` (a building paused or cancelled), `planstray.py`
   (it stays paused), `planstates.py`, `planborn.py` and `planrace.py` as its parts.
   `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
-  `plancustom.py` section 7. Goals (section 5): `plangoals.py` says what is sought and for which order, `planmeans.py`
+  `plancustom.py` section 7. Goals (section 5): `plangoals.py` says what is sought and for which order, with `plangoal.py` for
+  one goal and the time it takes, `planmeans.py`
   how (Market, technologies, gatherers), `planhands.py` moves the Citizens and sends them back, `planways.py` finds that
   nothing can bring a resource, and `planreserve.py` keeps what a `collect` saved for the order after it. `planops.py`
   is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's runner and its thread, `planview.py` one
