@@ -8,6 +8,8 @@ from diplomacy import VERBS as DIPLOMACY_VERBS
 from rules import SIGHT_TOGGLE
 from campaign import VERBS as CAMPAIGN_VERBS, WAIT_MAX_S as CAMPAIGN_WAIT_MAX_S
 from orders import VERBS_ALL as ORDER_VERBS
+import planclient
+import plantool
 
 DEFAULT_TIMEOUT = 60
 
@@ -701,6 +703,11 @@ TOOLS = [
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'values': _strs('Arguments, in order.'),
                              'allow_write': WRITE}, ['fn', 'allow_write'])},
 
+    # -- standing orders ---------------------------------------------------------------------------
+    # the callers take its long sleep in slices (planclient.py); timeout: one slice's
+    {'name': 'plan', 'op': 'plan', 'timeout': planclient.ANSWER_S, 'description': plantool.description(),
+     'inputSchema': plantool.schema()},
+
     # -- Code Mode (the engine's run_code and api_reference ops) ------------------------------------
     {'name': 'api_reference', 'op': 'api_reference', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The functions a run_code program can call, as TypeScript declarations grouped by namespace. '
@@ -717,7 +724,7 @@ TOOLS = [
 
 # Code Mode runs these two; the others are the API's functions or visible MCP tools.
 CODE_TOOLS = ('api_reference', 'run_code')
-CODE_VISIBLE = ('api_reference', 'run_code', 'look', 'reply', 'status')
+CODE_VISIBLE = ('api_reference', 'run_code', 'plan', 'look', 'reply', 'status')
 
 BY_NAME = {t['name']: t for t in TOOLS}
 
@@ -732,7 +739,7 @@ def timeout_for(tool, args):
 
 
 def listing(mode='classic'):
-    """The tools/list entries (only the MCP fields): 'code' the five of CODE_VISIBLE, 'classic' every tool but
+    """The tools/list entries (only the MCP fields): 'code' those of CODE_VISIBLE, 'classic' every tool but
     the two that only Code Mode has."""
     if mode == 'code':
         tools = [BY_NAME[n] for n in CODE_VISIBLE]

@@ -164,7 +164,7 @@ RoN-Debugger.exe      C#, .NET 10, WinExe, self-contained single file
  |     '- Frida -> riseofnations.exe (headless) + the capture DLL
  '- child: Claude Code  the person's claude.exe in a ConPTY, working folder = the workspace
        '- MCP stdio server "rvdbg" (embedded Python) -> engine TCP port
-             five tools (Code Mode); run_code programs run inside the engine, in V8 (mini-racer)
+             six tools (Code Mode); run_code programs run inside the engine, in V8 (mini-racer)
 ```
 
 - **Start order.** The host starts first and serves the setup screens without the engine, because the
@@ -727,8 +727,8 @@ The conversion:
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
     Hybrid, a single-player one with Matrix Vision on, an online one with it off (a Main Menu start
     keeps Play on LMH until a battle starts); `restart` keeps the start's choice.
-- **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists five tools
-  instead of 66: `api_reference`, `run_code`, `look`, `reply` and `status`. Every other tool is a function of
+- **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists six tools
+  instead of one each: `api_reference`, `run_code`, `plan`, `look`, `reply` and `status`. Every other tool is a function of
   a TypeScript API that a program calls (`game.state()`, `order.order({...})`, `input.click({...})`), so one
   `run_code` does a whole piece of work and returns only what the program returns.
   - **The runner is in the engine** (`CodeOps.op_run_code`, `codeops.py`): the MCP server and `rondbg run

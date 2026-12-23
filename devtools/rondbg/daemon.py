@@ -179,6 +179,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._events_lost = 0       # events the ring dropped, over all drains
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
+        self._code_plan = None      # the running program's (planclient.PlanClient, when its limit is, answers)
         self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
         self._order_turns = orderturns.Turns()      # one order leaves at a time (order, army and the plan's)
         self._plan_init()

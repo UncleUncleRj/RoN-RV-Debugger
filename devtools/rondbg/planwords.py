@@ -98,12 +98,22 @@ def _number(value, whole=True):
     return int(number) if number.is_integer() else None
 
 
+def _bare(value):
+    """Ids as given, without the '#' the reports write them with."""
+    if isinstance(value, (list, tuple)):
+        return [_bare(v) for v in value]
+    return value.replace('#', '') if isinstance(value, str) else value
+
+
 def read_entry(entry):
     """(args, after, within, '') of one order entry, or (None, None, None, why it is refused)."""
     bad = lambda why: (None, None, None, why)          # noqa: E731
     if not isinstance(entry, dict):
         return bad('an order is an object')
     args = dict(entry)
+    for key in ('ids', 'target'):
+        if args.get(key) is not None:
+            args[key] = _bare(args[key])
     after, within = args.pop('after', None), args.pop('within', WITHIN_S)
     army = bool(args.get('army'))
     unknown = sorted(set(args) - (ARMY_KEYS if army else ORDER_KEYS))

@@ -262,7 +262,7 @@ app-mode differences sit in few places (`devtools/rondbg/appmode.py` and call si
 
 ### Code Mode and the classic tools
 
-The MCP server lists five tools (`api_reference`, `run_code`, `look`, `reply`, `status`); every other tool of
+The MCP server lists six tools (`api_reference`, `run_code`, `plan`, `look`, `reply`, `status`); every other tool of
 `mcp_tools.TOOLS` is a function of the TypeScript API (`codeapi.py`), and a tool added to the table appears there
 with no other change, in the namespace `codeapi.NAMESPACES` gives it (a test fails until it has one).
 `run_code` is the engine's op (`codeops.py`, the sandbox `sandbox.py`); `rondbg run FILE.ts [--timeout MS]` runs a

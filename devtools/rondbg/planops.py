@@ -33,7 +33,8 @@ SLEEP_S = 300.0         # wall seconds a call sleeps at most
 LOADING_S = 180.0       # and waits for a match that loads
 READING_S = 15.0        # and for one that plays but cannot be read yet
 LOOK_S = 0.25           # how often a handshake that waits looks again
-LOCK_S = 5.0            # a call waits this long at a time for what another one, or the runner, is doing
+LOCK_S = 5.0            # a call waits this long at a time for what another one, or the runner, is doing;
+                        # under planclient.ANSWER_S, so that the engine's own line comes
 NO_HANDSHAKE = 'NO HANDSHAKE: call plan({handshake: {every: 60}}) first'
 NEWER = 'a newer plan call took over'
 ENGINE_AGAIN = 'HANDSHAKE ENDED: the engine started again; ' + planrun.GONE
@@ -273,7 +274,7 @@ class PlanOps:
 
     def _plan_resync(self, runner, call, refused):
         try:
-            changed = runner.refresh()
+            changed = runner.refresh(LOCK_S)
             got = runner.full(changed, call.number) if changed is not None else None
         except ViewError as e:
             return self._plan_tell(['RESYNC: the match cannot be read: %s' % e], refused)
@@ -352,7 +353,7 @@ class PlanOps:
         if new:
             runner = planrun.Runner(self, key, plan_rules())
         try:
-            changed = runner.refresh()
+            changed = runner.refresh(LOCK_S)
         except ViewError as e:
             if new:
                 runner.end('')
