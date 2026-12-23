@@ -1,13 +1,14 @@
 """roster: what every own unit does and where: its job from its orders, the units grouped, and the lines of text.
 
-Pure: no daemon, no game, no clock. A view here is anything with t, me, units, buildings, cities and enemies as
-plan.View holds them; each unit carries what describe() gives, and since (unitwatch.py). Behaviour:
-docs/standing-orders.md, "Who does what: the roster".
+Pure: no daemon, no game, no clock. A view here is anything with t, me, units, buildings, cities, goods and enemies
+as plan.View holds them; each unit carries what describe() gives, since (unitwatch.py), and cat where it is known.
+Behaviour: docs/standing-orders.md, "Who does what: the roster".
 """
 import math
 
 import tiles
-from playcheck import CITIZEN
+from board import AIR, SCOUTS, SHIPS
+from playcheck import CITIZEN, is_merchant, served, worked_by
 from unitorders import (AIR_ATTACK_GROUND, AIR_PATROL, ATTACK, ATTACK_GROUND, ATTACK_TO, AWAIT_BOARD, BOARD_SHIP,
                         BUILD_AT, CAST_SPELL, CHANGE_FORM, EXPLORE_TO, FLEE_TO, FOLLOW, GARRISON, GATHER,
                         GROUP_ATTACK, GROUP_ATTACK_TO, GROUP_MOVE, GROUP_PATROL, GUARD, MOVE_TO, NONE, PATROL, REPAIR,
@@ -30,6 +31,8 @@ SCHOLARS = (0x34, 0x35)
 # a building type that takes gatherers -> (the roster's word, the resource: BuildTypeData::get_good)
 GATHER_KINDS = {0x1A1: ('Farms', 'food'), 0x1A2: ('Wood', 'timber'), 0x1A3: ('Mine', 'metal'),
                 UNIVERSITY: ('University', 'knowledge'), 0x1A5: ('Oil', 'oil'), PLATFORM: ('Oil', 'oil')}
+IDLE = ('Citizens', 'Merchants', 'Scouts', 'military', 'ships', 'aircraft', 'others')     # a line each, in this order
+IDLE_GROUPED = ('military', 'ships', 'aircraft')        # told by type and place; of the others each unit
 BUILDERS = 'builders'       # what the names of the builders' groups start with
 NEAR_GOAL = 5               # tiles: units whose goals are this close move together
 WORLD_PER_TILE = 192
@@ -136,7 +139,8 @@ class _Map:
         """What the unit does, without the building it gathers at."""
         job, target, goal = u['job'], self.thing(u['target']), u['goal']
         if job == 'idle':
-            return 'builders ready' if ready(u) else 'standing'
+            good = worked_by(u, self.view.goods)
+            return 'on %s' % good['type'] if good else 'builders ready' if ready(u) else 'standing'
         if job == 'inside':
             return 'inside %s' % target if target else 'inside'
         if job == 'move':
@@ -187,12 +191,30 @@ def ready(u):
     return u['job'] == 'idle' and (u.get('group') or '').startswith(BUILDERS)
 
 
-def _section(u):
-    """'idle', 'army', 'work' (a Citizen, and anyone who gathers) or 'others'."""
+def idle_class(u, goods):
+    """Which of IDLE an idle unit is told under. None for one that is not idle: a builder with nothing to build and a
+    Merchant set up on a rare resource have no order either."""
+    if u['job'] != 'idle' or ready(u) or worked_by(u, goods):
+        return None
+    if is_citizen(u):
+        return 'Citizens'
+    if is_merchant(u):
+        return 'Merchants'
+    if u['type'] in SCOUTS:
+        return 'Scouts'
+    if u.get('cat') == AIR:
+        return 'aircraft'
+    if u.get('cat') in SHIPS:
+        return 'ships'
+    return 'military' if u['military'] else 'others'
+
+
+def _section(u, idle):
+    """'idle' (idle: its idle_class), 'army', 'work' (a Citizen, and anyone who gathers) or 'others'."""
+    if idle:
+        return 'idle'
     if u['military']:
         return 'army'
-    if u['job'] == 'idle':
-        return 'work' if ready(u) else 'idle'
     return 'work' if u['job'] == 'gather' or is_citizen(u) else 'others'
 
 
@@ -212,19 +234,21 @@ def _work_key(m, u):
 
 def groups(view):
     """The units as the roster groups them: {section (work, idle, army, others), city (its name or None), job, type,
-    at, ids, hurt, word (a gathering building's, else None), text (without the ids)}, in the order of the lines."""
+    at, ids, hurt, word (a gathering building's, else None), idle (its idle_class), text (without the ids)}, in the
+    order of the lines."""
     m = _Map(view)
     found = {}                  # (section, sort key, what one group is) -> group
     order = {c['index']: n for n, c in enumerate(view.cities)}
     for u in view.units:
-        section = _section(u)
+        idle = idle_class(u, view.goods)
+        section = _section(u, idle)
         if section == 'work':
             city = m.city_of(u)
             sort, what = _work_key(m, u)
             key = (section, order.get(city, len(order)), sort, what)
         elif section == 'idle':
             city = m.near(u)
-            key = (section, u['id'])
+            key = (section, idle, u['type'], city) if idle in IDLE_GROUPED else (section, u['id'])
         else:
             city = None if u['job'] == 'inside' else m.near(u)
             kind = (u['type'], city, m.task(u) if u['job'] not in ('move', 'attack') or u['target'] else u['job'])
@@ -234,18 +258,23 @@ def groups(view):
             key = key or (section, kind, u['id'])
         g = found.get(key)
         if g is None:
-            g = found[key] = {'section': section, 'city': m.city_name(city), 'city_index': city, 'job': u['job'],
-                              'type': u['type'], 'at': u['at'], 'ids': [], 'hurt': 0, 'goal': u['goal'], 'first': u,
-                              'word': None}
+            g = found[key] = {'section': section, 'city': m.city_name(city), 'city_index': city,
+                              'job': 'other' if u['job'] == 'idle' and worked_by(u, view.goods) else u['job'],
+                              'idle': idle, 'type': u['type'], 'at': u['at'], 'ids': [], 'hurt': 0,
+                              'goal': u['goal'], 'first': u, 'word': None}
         g['ids'].append(u['id'])
         g['hurt'] += bool(u.get('hurt'))
     out = [found[k] for k in sorted(found, key=lambda k: k[1:3] if k[0] == 'work' else ())]
+    types = {}
     for g in out:
-        _describe_group(m, g)
+        types.setdefault(g['idle'], set()).add(g['type'])
+    for g in out:
+        _describe_group(m, g, g['idle'] == 'others' or len(types[g['idle']]) > 1)
     return out
 
 
-def _describe_group(m, g):
+def _describe_group(m, g, named):
+    """named: whether an idle unit's type is said, which the head of its line does not tell."""
     u, n = g.pop('first'), len(g['ids'])
     city = g.pop('city_index')
     if g['section'] == 'work' and u['job'] == 'inside':
@@ -257,16 +286,21 @@ def _describe_group(m, g):
             g['text'] = '%s %d of %d' % (g['word'], n, m.room(city if city in m.cities else None, g['word']))
         else:
             g['text'] = 'gathering' if u['job'] == 'gather' else m.task(u)
-    elif g['section'] == 'idle':
+    elif g['section'] == 'idle' and g['idle'] not in IDLE_GROUPED:
         where = '#%d at (%d, %d)' % (u['id'], u['x'], u['y'])
-        g['text'] = '%s, %s' % (where, m.nearest_free(u)) if is_citizen(u) else '%s %s' % (u['type'], where)
+        if g['idle'] == 'Citizens':
+            g['text'] = '%s, %s' % (where, m.nearest_free(u))
+        else:
+            g['text'] = '%s %s' % (u['type'], where) if named else where
     else:
         text = '%d %s' % (n, plural(u['type'], n))
         if g['city']:
             text += ' near %s' % g['city']
         if g['hurt']:
             text += ', %d hurt' % g['hurt']
-        g['text'] = text + (' ' if u['job'] == 'inside' else ', ') + m.task(u)
+        if g['section'] != 'idle':
+            text += (' ' if u['job'] == 'inside' else ', ') + m.task(u)
+        g['text'] = text
 
 
 def city_map(view):
@@ -283,12 +317,28 @@ def _ids(ids, most):
 
 def _entry(g, ids, most):
     """The group's text in a line. ids False: only idle units keep theirs, the rest are counted."""
-    if g['section'] == 'idle':
+    if g['section'] == 'idle' and g['idle'] not in IDLE_GROUPED:
         return g['text']
     if ids or g['job'] == 'idle':
         return '%s (%s)' % (g['text'], _ids(g['ids'], most))
     counted = g['word'] or g['section'] != 'work' or g['job'] == 'inside'
     return g['text'] if counted else '%s (%d)' % (g['text'], len(g['ids']))
+
+
+def _idle_parts(view, found, most=None):
+    """The idle lines of parts(), one for each class of IDLE that has any."""
+    out = []
+    for name in IDLE:
+        mine = [g for g in found if g['idle'] == name]
+        if not mine:
+            continue
+        texts = [_entry(g, True, most) for g in mine]
+        if name == 'Merchants':
+            merchants = [u for u in view.units if is_merchant(u)]
+            free = ['%s (%d, %d)' % (g['type'], g['x'], g['y']) for g in view.goods if not served(g, merchants)]
+            texts[-1] += '; free: ' + ', '.join(free) if free else ''
+        out.append(('idle %s %d: ' % (name, sum(len(g['ids']) for g in mine)), [(text, True) for text in texts]))
+    return out
 
 
 def parts(view, ids=True, most=None):
@@ -307,14 +357,13 @@ def parts(view, ids=True, most=None):
         if g['section'] == 'work':
             work.setdefault(g['city'], []).append((_entry(g, ids, most), False))
     out += [('%s: ' % (city or 'no city'), entries) for city, entries in work.items()]
-    idle = [(g['text'], True) for g in found if g['section'] == 'idle']
-    if idle:
-        out.append(('idle: ', idle))
-    for section, head in (('army', 'army %d: '), ('others', 'others %d: ')):
-        mine = [g for g in found if g['section'] == section]
-        if mine:
-            out.append((head % sum(len(g['ids']) for g in mine),
-                        [(_entry(g, ids, most), g['job'] == 'idle') for g in mine]))
+    out += _idle_parts(view, found, most)
+    army = sum(bool(u['military']) for u in view.units)
+    others = sum(len(g['ids']) for g in found if g['section'] == 'others')
+    for section, n in (('army', army), ('others', others)):
+        if n:
+            entries = [(_entry(g, ids, most), False) for g in found if g['section'] == section]
+            out.append(('%s %d: ' % (section, n), entries or [('all idle', False)]))
     return out
 
 
@@ -334,12 +383,19 @@ def does(u, word, own):
     return word in (u['job'], u['gathers'] or '') or bool(kind) and word == kind[0].lower()
 
 
+def _written(line_parts):
+    return [head + ' | '.join(text for text, _idle in pieces) for head, pieces in line_parts]
+
+
 def lines(view, ids=True, city=None, job=None, id=None, most=None):
-    """The roster's lines: the groups; with a city, a job or a unit's id a line for each unit. job: a job, a resource
-    or a gathering building's word (wood, mine). ids False: idle units keep their ids, the rest are counted. most:
-    the lines for single units, the rest of them counted. ValueError for a city, a job or an id there is none of."""
+    """The roster's lines: the groups; with a city, a job or a unit's id a line for each unit, with the job idle alone
+    the idle lines of the groups. job: a job, a resource or a gathering building's word (wood, mine). ids False: idle
+    units keep their ids, the rest are counted. most: the lines for single units, the rest of them counted. ValueError
+    for a city, a job or an id there is none of."""
     if city is None and job is None and id is None:
-        return [head + ' | '.join(text for text, _idle in pieces) for head, pieces in parts(view, ids)]
+        return _written(parts(view, ids))
+    if city is None and id is None and job_word(job) == 'idle':
+        return _written(_idle_parts(view, groups(view))) or ['no units']
     m = _Map(view)
     units = view.units
     if id is not None:
@@ -348,7 +404,7 @@ def lines(view, ids=True, city=None, job=None, id=None, most=None):
             raise ValueError('#%d is not a unit of yours' % int(id))
     if job is not None:
         word = job_word(job)
-        units = [u for u in units if does(u, word, m.own)]
+        units = [u for u in units if (idle_class(u, view.goods) if word == 'idle' else does(u, word, m.own))]
     if city is not None:
         want = str(city).strip().lower()
         index = next((c['index'] for c in view.cities if c['name'].lower() == want), None)
@@ -360,7 +416,7 @@ def lines(view, ids=True, city=None, job=None, id=None, most=None):
         near = m.city_name(m.city_of(u))
         text = '#%d %s at (%d, %d)' % (u['id'], u['type'], u['x'], u['y'])
         text += '%s: %s' % (' near %s' % near if near else '', m.task(u))
-        if u['job'] == 'idle' and is_citizen(u) and not ready(u):
+        if idle_class(u, view.goods) == 'Citizens':
             text += ', %s' % m.nearest_free(u)
         if u.get('since') is not None:
             text += ', for %d s' % (view.t - u['since'])

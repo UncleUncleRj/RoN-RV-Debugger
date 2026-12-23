@@ -22,8 +22,9 @@ PLAY CHECK at 3:00 (every 2 game minutes; playcheck shows it all): 2 rules broke
   first, in one line (reply --check "what you will do"; the person watches for it), then fix each:
 - C1 Barracks #2014 at (55, 48) stands inside Delhi's circle (radius 20): build the next one just outside, e.g.
   order build --type "Barracks" 73 41 --ids CITIZENS (tile 73 41 --build "Barracks" checks the spot)
-- C3 1 rare resource in your territory with no Merchant: Silk (60, 61); 0 Merchants. by mouse (Hybrid: --why):
-  Market #2040 selected -> its gather button -> right-click the resource, then train a Merchant; ...
+- C3 1 rare resource in your territory with no Merchant: Silk (60, 61); 0 Merchants. Send an idle Merchant
+  (units.roster({job: "idle"}) lists them): order.order({verb: "move", ids: "ID", x: 60, y: 61}); it sets itself up there.
+  None idle: set the rule `merchants`, or train one at Market #2040
 - remember R3: one of each building in every city (cities lists what each lacks); ...
 - remember R4: after each age-up press the upgrades at every building: ...
 ```
@@ -48,7 +49,7 @@ viewer: the block went only into its tool replies, so the person saw nothing.
   or another match drops the ask. The check's entry in the feed says "Waiting for the agent's answer", then
   "Answered", in the messages' own states. `--check` answers no message unless `--to` names it.
 - The agent's rules (rules/play.md rule 11, the rvdbg-play skill, the ron-player agent) say to answer first, then
-  fix each rule, C3's Merchants by the mouse route on Hybrid.
+  fix each rule, C3's Merchants by a `move` order to the resource's tile.
 
 ## The checked rules
 
@@ -56,7 +57,7 @@ viewer: the block went only into its tool replies, so the person saw nothing.
 |---|---|---|
 | C1 | unit-production buildings outside the city circles | a Barracks, Stable, Siege Factory, Factory, Auto Plant, Airbase or Missile Silo stands with its centre inside one of your cities' circles (vector_dist, as the game measures it). Docks are left out: they need the coast |
 | C2 | camps, mines and farms in a city | a Woodcutter's Camp, Mine or Farm belongs to no city (BuildData::city is -1) |
-| C3 | Merchants on rare resources | a rare resource in your territory (goods types 7 to 0x31, not on water; an oil patch is a goods object too, and Fish and Whales are fishing boats' work) has no Merchant of yours within 3 tiles. The fix depends on what you have (no Market, a Market still building) and on the Play switch (Wire: ask the person; Hybrid and LMH: the mouse route) |
+| C3 | Merchants on rare resources | a rare resource in your territory (goods types 7 to 0x31, not on water; an oil patch is a goods object too, and Fish and Whales are fishing boats' work) has no Merchant of yours within 3 tiles. The fix: a `move` order sends an idle Merchant to the resource's tile, where it sets itself up; with none idle, the rule `merchants` or one trained at a Market (build or finish it first). On LMH, which has no orders, a right-click on the resource sends it |
 | C4 | no idle Citizens | any Citizen is idle (the same test as `units --idle`) |
 | C5 | Caravans at the maximum | your Caravans are fewer than the HUD's maximum (n/max) and a Market is finished, or more than that maximum (0.7.16; before, only none at all with two cities) |
 

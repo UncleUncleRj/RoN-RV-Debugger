@@ -80,7 +80,10 @@ Anti-goals, which would make it a failure even if it works:
 - **Writing into the game folder.**
 - **Running Claude on someone's plan outside Claude Code's own interface.** Anthropic's terms do not
   let a third-party app offer claude.ai login or rate limits. The terminal panel keeps the person in
-  Claude Code itself, the way VS Code's built-in terminal does.
+  Claude Code itself, the way VS Code's built-in terminal does. The stand-alone players (the owner's
+  decision, 2026-12-23) stay inside it as well: each is Claude Code's own headless run (`claude -p`) on the
+  person's install and login, started by their main agent; the program offers no login and no model access
+  of its own.
 - **Changing the person's global Claude Code configuration without asking**, such as user-scope MCP
   servers or user settings. Everything goes in the workspace's project files.
 - **Clashing with a developer's own rondbg**, for example two engines writing the game's settings at
@@ -629,10 +632,35 @@ Documents\RoN-RV-Debugger\
     transcript drops (409 to about 250: attacks told again, answers, a sync right after an early report),
     the whole match comes to about half; the late game, where most of those replies were, was not played
     here.
-    What 75% would take: about 250 replies at 18k all told. That needs players that are not subagents of the
-    main session (their own small Claude Code runs: about 19k a reply and no main-agent turn per handover,
-    near 72% less) and a shorter fixed start (sheet and tool text, a few thousand tokens less: near 79%
-    less). Not built: it changes how the player runs, the owner's call.
+    What 75% takes: about 250 replies at 18k all told. Two more steps, the owner's decision of 2026-12-23,
+    both part of 1.5.0:
+    - **Stand-alone players.** The main agent starts `rvdbg.cmd play` once a match (`playercli.py`,
+      `playerrun.py`; `docs/developers.md`, "Stand-alone players"). Each player is a Claude Code run of its
+      own (`claude -p`) with the sheet as its system prompt, the engine's MCP server alone and no built-in
+      tool: nothing of the person's setup is in its context, and a handover costs the main agent no reply,
+      because the runner starts the fresh player. The `ron-player` subagent stays as the fallback.
+    - **A shorter fixed start.** These players get the six tools with short texts (`RVDBG_TOOLS=player`, 5.5k
+      characters against 9.0k; `api_reference({name: "plan"})` has the rest), no Read or Write
+      (`debug.incident` reads an incident and writes the guess), a shorter sheet, and a handshake that lists
+      the functions of normal play only.
+    - The handover of a stand-alone player comes at 20k (`HANDOVER_SOLO`): it is at about 12k after its
+      handshake and grows about 800 tokens a reply, and a handover costs only its own first two replies, so
+      a reply costs least, all told, with the limit between 17k and 21k. A player that plays on past it is
+      ended by its runner (`HANDOVER_SOLO_END`).
+    - The report tells idle units in a line for each class (Citizens, Merchants with the rare resources
+      still free, Scouts, military, ships, aircraft, others), so the player sees them without a read of its
+      own, and the rule `merchants` sends idle Merchants before it trains one.
+    Measured (2026-12-23, a stock mirror, Haiku, Dutch against one computer opponent, 28.9 game minutes,
+    four players): a player starts at 6.8k tokens, is at 12.0k to 12.9k after the handshake and grows about
+    800 a reply. By game time, against the 1.4.0 match: 0:00 to 6:24, 6 replies and 0.076M against 16 and
+    0.56M; 6:24 to 12:30, 9 replies and 0.156M against 20 and 0.77M; 12:30 to 28:54, 45 replies and 0.913M,
+    where 1.4.0 spent 3.17M in 83 replies to 30:00. All told 1.145M against about 4.3M for the same stretch:
+    73% less, with the main agent's part one reply for the whole match. That includes one player that took
+    the handover line for a stranger's order and grew from 20k to 36k; the runner's stop was added after it.
+    The nation was in the Industrial Age with 5 cities and 136 population at 29:06. The late game, where
+    1.4.0 spent two thirds of its tokens at ever larger contexts, was not played here: a whole match has
+    still to be compared, and since these players never grow past their limit, it should come out at or
+    under a quarter.
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

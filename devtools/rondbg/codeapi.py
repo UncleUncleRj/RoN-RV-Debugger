@@ -27,7 +27,7 @@ NAMESPACES = {
     'order': ('plan', 'order', 'army', 'diplomacy', 'campaign', 'can'),
     'input': ('key', 'click', 'move', 'drag', 'wheel', 'type', 'modal', 'panel', 'camera', 'keys', 'input_test'),
     'debug': ('get', 'dump', 'set', 'call', 'eval', 'console', 'watch', 'trace', 'count', 'results', 'hooks',
-              'unhook', 'log', 'members', 'find_class', 'sym', 'probe'),
+              'unhook', 'log', 'incident', 'members', 'find_class', 'sym', 'probe'),
     'atlas': ('atlas',),
 }
 
@@ -215,6 +215,7 @@ SHORT = {
     'hooks': 'active hooks',
     'unhook': 'remove a hook, or all',
     'log': "the game's debug output",
+    'incident': "a severe problem's files; guess: write yours",
     'members': 'a class layout',
     'find_class': 'classes by regex',
     'sym': 'a symbol by name or regex',
@@ -366,18 +367,24 @@ def _index_line(tool_name):
 
 # What a player of a match does not call: games are started and stopped for it, the record is the person's.
 _NOT_PLAY = ('start', 'stop', 'menu', 'ctw', 'quick_match', 'screenshot', 'mark', 'view', 'step', 'input_test')
+# What it seldom calls, so its line is read on request and not carried through every turn: `plan` is its tool and
+# tells what these reads give; the mouse and keys are for the steps no order can do.
+_SELDOM = ('plan', 'wait', 'unpause', 'playcheck', 'notices', 'events',
+           'key', 'click', 'move', 'drag', 'wheel', 'type', 'panel', 'keys')
 _PLAY_SPACES = ('game', 'units', 'order', 'input')
-_PLAY_REST = 'More (starting games, debug.*, atlas, memory.*, sweep.*, your own rule): api_reference().\n'
+_PLAY_REST = ('More: the mouse and keys (api_reference({name: "input"})), game.wait, events, notices, playcheck, '
+              'debug.*, atlas, memory.*, your own rule: api_reference().\n')
 
 
 def index(play=False):
     """Every function in one short line (its path, its arguments, `?` when optional, what it gives), a block per
-    namespace, then the rules a program must know. play: only what the player of a match calls, and a line that
-    says where the rest is."""
+    namespace, then the rules a program must know. play: only what the player of a match calls often, and a line
+    that says where the rest is."""
     if not play:
         blocks = [''.join(map(_index_line, names)) for names in NAMESPACES.values()]
         return '\n'.join(blocks + [_INDEX_EXTRA + _INDEX_RULES]).rstrip()
-    blocks = [''.join(_index_line(n) for n in NAMESPACES[ns] if n not in _NOT_PLAY) for ns in _PLAY_SPACES]
+    blocks = [''.join(_index_line(n) for n in NAMESPACES[ns] if n not in _NOT_PLAY + _SELDOM)
+              for ns in _PLAY_SPACES]
     return '\n'.join(blocks + [_PLAY_REST + _INDEX_RULES]).rstrip()
 
 

@@ -20,10 +20,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 import guides  # noqa: E402
 import planclient  # noqa: E402
+import playercli  # noqa: E402
 from common import HERE, PORT_FILE, TMP  # noqa: E402
 from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
 from campaign import VERBS as CAMPAIGN_VERBS  # noqa: E402
 from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
+from rules import HOOK_OPS  # noqa: E402
 
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
@@ -395,6 +397,12 @@ def build_parser():
     a.add_argument('--grep')
     a.add_argument('--tail', type=int, default=20)
     a.add_argument('--console', action='store_true')
+    a = sub.add_parser('incident', help="a severe problem's text files, or your guess written into its folder")
+    a.add_argument('n', nargs='?', type=int, help='its number (default the newest of this run)')
+    a.add_argument('--file', help='incident.txt (default), dump.txt, match-log.txt or guess.md')
+    a.add_argument('--find', help='only the lines that match: words or a regular expression')
+    a.add_argument('--chars', type=int, help='most characters (default 4000, at most 12000)')
+    a.add_argument('--guess', help='the guess to write as guess.md; - reads it from stdin')
     a = sub.add_parser('set', help='write a number to a state path (--allow-write)')
     a.add_argument('path')
     a.add_argument('value')
@@ -495,6 +503,14 @@ def build_parser():
     a.add_argument('--stdin', action='store_true',
                    help="read a Claude Code hook's event (JSON) from stdin: its notification_type (else "
                         "hook_event_name) and message")
+    a = sub.add_parser('play', help='run a match with stand-alone players, each a small Claude Code session of its own, '
+                       'a fresh one at each handover, until one ends with a report (printed)')
+    a.add_argument('--model', help='the Claude Code model the players run on')
+    a.add_argument('--brief', help='what the first player is told (default: stdin when it is not a terminal)')
+    a.add_argument('--folder', help='the folder with the agent pack (default: this one, else the engine\'s)')
+    a.add_argument('--stop', action='store_true', help='stop the running player and its runner')
+    a = sub.add_parser('tell', help='a message for the player, as if the person wrote it in the Talk box')
+    a.add_argument('text')
     return p
 
 
@@ -745,6 +761,11 @@ def to_request(ns):
         return 'unhook', {'id': ns.id}, timeout
     if c == 'log':
         return 'log', {'grep': ns.grep, 'tail': ns.tail, 'console': ns.console}, timeout
+    if c == 'incident':
+        ns.max = max(ns.max, 1000)         # lines printed: the text is cut by the engine (--chars)
+        guess = sys.stdin.read() if ns.guess == '-' else ns.guess
+        args = {'n': ns.n, 'file': ns.file, 'find': ns.find, 'max': ns.chars, 'guess': guess}
+        return 'incident', {k: v for k, v in args.items() if v is not None}, timeout
     if c == 'set':
         return 'set', {'path': ns.path, 'value': ns.value, 'allow_write': ns.allow_write}, timeout
     if c == 'call':
@@ -786,6 +807,8 @@ def to_request(ns):
             raise SystemExit('error: agent-event needs --kind or --stdin')
         return 'agent_event', dict({'kind': kind, 'message': message or '', '_source': 'hook'},
                                    **(hook_session(raw) if ns.stdin else {})), 10
+    if c == 'tell':             # the main agent passes the person's words on: not the agent's own request
+        return 'player_event', {'kind': 'tell', 'text': ns.text, '_source': 'hook'}, timeout
     if c == 'info':
         ns.max = max(ns.max, 120)          # lines printed: one entry is 10-25 lines, 'wonders' one per Wonder
         return 'info', {'name': ' '.join(ns.name), 'max': min(ns.matches, 10)}, 60
@@ -835,10 +858,12 @@ def main(argv=None):
     """Run one command: parse it, send it to the daemon, print the reply -> exit code (0 ok, 1 error)."""
     utf8_stdio()        # app mode: the agent reads this through a pipe (rvdbg.cmd inbox --wait)
     ns = build_parser().parse_args(argv)
+    if ns.cmd == 'play':        # runs here for as long as the match lasts, not in the engine
+        return playercli.main(ns, request, _daemon_pid)
     op, args, timeout = to_request(ns)
     if getattr(ns, 'why', None):
         args['why'] = ns.why          # Hybrid: why the mouse or keys (the Agent actions log's "by hand")
-    if op != 'agent_event':
+    if op not in HOOK_OPS:
         # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
         args.pop('_source', None)
     pid = _daemon_pid() if op == 'shutdown' else None

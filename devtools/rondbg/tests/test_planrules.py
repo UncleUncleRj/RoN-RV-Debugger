@@ -197,6 +197,20 @@ class CitizensTest(Base):
         done = self.run_rule('citizens', v, to=3)
         self.assertEqual((done.wants, done.word, done.stuck), ([], '', ''))
 
+    def test_all_trained_says_so_while_the_population_has_room(self):
+        men = [worker(i, 2001) for i in (1, 2, 3)]
+        v = view(units=men, buildings=[center(2000)])
+        self.assertEqual(self.run_rule('citizens', v, to=3).word, 'all 3 trained (`to` 3): a higher `to` trains more')
+        full = view(units=men, buildings=[center(2000)], pop=48, pop_cap=50)
+        self.assertEqual(self.run_rule('citizens', full, to=3).word, '')
+        crew = view(units=men, buildings=[center(2000, queued=1)], crew_per=1)
+        self.assertEqual(self.run_rule('citizens', crew, to=3).word, '')         # the builder is still in the queue
+        self.assertEqual(self.run_rule('citizens', crew, to=2).word, 'all 3 trained (`to` 2): a higher `to` trains more')
+
+    def test_all_trained_is_not_said_while_citizens_are_idle(self):
+        v = view(units=[unit(1), unit(2), unit(3)], buildings=[center(2000)])
+        self.assertNotIn('all 3 trained', self.run_rule('citizens', v, to=3).word)
+
     def test_population_limit(self):
         at = lambda t: view(t=t, buildings=[center()], pop=50, pop_cap=50)      # noqa: E731
         self.assertEqual(self.stuck_after('citizens', at), 'population limit')
@@ -552,8 +566,61 @@ class MerchantsTest(Base):
     def test_one_at_a_time_and_no_more_than_resources(self):
         busy = view(buildings=[house(2001, MARKET, queued=1)], goods=[SILK, SALT])
         self.assertEqual(self.run_rule('merchants', busy).wants, [])
-        lost = view(units=[unit(1, 'Merchant', x=5, y=5)], buildings=[house(2001, MARKET)], goods=[SILK])
+        lost = view(units=[unit(1, 'Merchant', x=5, y=5, idle=False, job='move')], buildings=[house(2001, MARKET)],
+                    goods=[SILK])
         self.assertEqual(self.run_rule('merchants', lost).wants, [])
+
+    HOME = [unit(1, 'Merchant', x=5, y=5), unit(2, 'Merchant', x=6, y=5)]       # the Dutch start with two
+    MOVES = [{'verb': 'move', 'ids': [2], 'x': 30, 'y': 30}, {'verb': 'move', 'ids': [1], 'x': 60, 'y': 61}]
+
+    def answer(self, said, kind='ok'):
+        self.memo['replies'] = [(want, kind) for want in said.wants]
+
+    def test_idle_merchants_are_sent_first_with_or_without_a_market(self):
+        for buildings in ([], [house(2001, MARKET, 20, 20)]):
+            self.memo = {}
+            said = self.run_rule('merchants', view(units=self.HOME, buildings=buildings, goods=[SILK, SALT]))
+            self.assertEqual(self.args(said), self.MOVES)
+            self.assertEqual((said.word, said.stuck), ('0 of 2', ''))
+
+    def test_a_merchant_just_sent_is_not_sent_again_nor_another_to_its_resource(self):
+        self.answer(self.run_rule('merchants', view(units=self.HOME[:1], goods=[SILK])))
+        said = self.run_rule('merchants', view(t=1, units=self.HOME, buildings=[house(2001, MARKET)], goods=[SILK]))
+        self.assertEqual((said.wants, said.word), ([], ''))
+        walks = dict(self.HOME[0], idle=False, job='move', goal=(60, 61))
+        said = self.run_rule('merchants', view(t=9, units=[walks, self.HOME[1]], goods=[SILK]))
+        self.assertEqual(said.wants, [])
+        there = dict(self.HOME[0], x=60, y=60)
+        self.assertEqual(self.run_rule('merchants', view(t=60, units=[there, self.HOME[1]], goods=[SILK])).wants, [])
+
+    def test_one_is_trained_for_what_the_idle_leave(self):
+        said = self.run_rule('merchants', view(units=self.HOME[:1], buildings=[house(2001, MARKET, 60, 60)],
+                                               goods=[SILK, SALT]))
+        self.assertEqual(self.args(said), [{'verb': 'move', 'ids': [1], 'x': 30, 'y': 30},
+                                           {'verb': 'rally', 'ids': [2001], 'x': 60, 'y': 61},
+                                           {'verb': 'train', 'ids': [2001], 'type': 'Merchant', 'count': 1}])
+
+    def test_one_the_agent_uses_is_left_and_counts(self):
+        used = dict(self.HOME[0], taken=True)
+        said = self.run_rule('merchants', view(units=[used], buildings=[house(2001, MARKET)], goods=[SILK]))
+        self.assertEqual(said.wants, [])
+
+    def test_a_refused_send_is_tried_again_after_a_while(self):
+        at = lambda t: view(t=t, units=self.HOME[:1], goods=[SILK])     # noqa: E731
+        self.answer(self.run_rule('merchants', at(0)), 'refused')
+        self.assertEqual(self.run_rule('merchants', at(5)).wants, [])
+        self.assertEqual(len(self.run_rule('merchants', at(15)).wants), 1)
+
+    def test_a_resource_no_merchant_gets_to_is_given_up_and_told(self):
+        sent, said = 0, None
+        for t in range(0, 100, 2):              # it takes each order and stands idle at home again
+            said = self.run_rule('merchants', view(t=t, units=self.HOME[:1], goods=[SILK]))
+            sent += len(said.wants)
+            self.answer(said)
+        self.assertEqual((sent, said.stuck), (planrules.TRIES, 'no Merchant gets to Silk (60, 61)'))
+        there = dict(self.HOME[0], x=60, y=61)      # once it stood there the count starts over
+        self.run_rule('merchants', view(t=101, units=[there], goods=[SILK]))
+        self.assertEqual(len(self.run_rule('merchants', view(t=110, units=self.HOME[:1], goods=[SILK])).wants), 1)
 
     def test_its_own_merchant_in_training_is_not_stuck(self):
         run = [self.run_rule('merchants', view(t=t, buildings=[house(2001, MARKET, queued=1)], goods=[SILK])).stuck

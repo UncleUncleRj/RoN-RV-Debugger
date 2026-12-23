@@ -15,7 +15,8 @@ share is in daemonutil), then the play ops: viewerops, lookops, inputops, interf
 typeops, needops, playerops, unitops, groupops, mapops, planops (the standing orders; before orderops, whose hooks it
 fills in), orderops, diplomacyops, buttonops and cameraops (their pure leader and setup-row arithmetic is in leaderdata), then
 campaign.py's CampaignOps, boardops and playcheckops, and Code Mode's codeops (run_code: a program whose API calls
-come back through dispatch) and sweepops (seed sweeps: one battle over many map seeds, a background job).
+come back through dispatch), sweepops (seed sweeps: one battle over many map seeds, a background job) and
+soloplayerops (the stand-alone players' runner).
 """
 import hmac
 import json
@@ -42,6 +43,7 @@ from newgameops import NewGameOps  # noqa: E402
 from controlops import ControlOps  # noqa: E402
 from eventops import EventOps  # noqa: E402
 from talkops import TalkOps  # noqa: E402
+from soloplayerops import SoloPlayerOps  # noqa: E402
 from allyops import AllyOps  # noqa: E402
 from recorderops import RecorderOps  # noqa: E402
 from sessioninfoops import SessionInfoOps  # noqa: E402
@@ -78,7 +80,7 @@ import routines  # noqa: E402
 import gametext  # noqa: E402
 import rpclink  # noqa: E402  the game's link: does it answer?
 import slot  # noqa: E402  app mode: the engine slot
-from rules import FILTER_BUILT, HAND_OPS, LIMITS_BUILT, by_hand, refusal, you_refusal  # noqa: E402
+from rules import FILTER_BUILT, HAND_OPS, HOOK_OPS, LIMITS_BUILT, by_hand, refusal, you_refusal  # noqa: E402
 from settings import Backup  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, reminder_lines  # noqa: E402
@@ -106,7 +108,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, NeedOps, PlayerOps,
              UnitOps, GroupOps, MapOps, CitySiteOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
-             CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
+             CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps, SoloPlayerOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
             self._recover_settings()    # app mode: first, so that nothing else failing at this start stops it
@@ -295,11 +297,11 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._tl.on_map = False                          # mode_of: the Conquer the World map is up (no battle)
         # Hybrid's reason for using the mouse or keys (why=): taken off before the op runs, kept in the action log
         hand_why = args.pop('why', None) if op in HAND_OPS + ('modal',) else None
-        trusted = args.get('_source') in ('viewer', 'host') or (args.get('_source') == 'hook' and op == 'agent_event')
+        trusted = args.get('_source') in ('viewer', 'host') or (args.get('_source') == 'hook' and op in HOOK_OPS)
         if not trusted and self.you_playing() and \
                 os.environ.get('RVDBG_YOU_DEV', '').strip() != '1':
             # You play: the person plays this game; the agent only reads and talks (rules.YOU_ALLOWED). The person's
-            # own buttons and the app itself are not the agent (Claude Code's hook only for agent_event). The agent's
+            # own buttons and the app itself are not the agent (the source 'hook' only for HOOK_OPS). The agent's
             # own routes cannot claim them: the MCP adapter overwrites _source with 'mcp', the CLI sends none but
             # the hook's. RVDBG_YOU_DEV=1: the builder's live checks only (docs/developers.md)
             why = you_refusal(op, args)
@@ -307,7 +309,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
                 return {'id': rid, 'ok': False, 'error': why}, None
         if args.get('_source') not in ('viewer', 'hook'):     # app mode: 'hook'
             # the switches limit the agent; the person's own viewer buttons (pause, speed, start) are not the agent,
-            # nor is Claude Code's hook telling the window what the agent does
+            # nor is Claude Code's hook telling the window what the agent does, nor the stand-alone players' runner
             mode = self.mode_of(op, args)
             # 'filtered' and 'limited' ops without a built filter or limits fail closed: on In sight nothing is let
             # through that has not been made to keep to what the player could see (FILTER_BUILT: sight.py filters
@@ -390,18 +392,19 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return gametext.notice_lines(entries)
 
     def _handover_lines(self):
-        """'HANDOVER: ...' once the playing ron-player's context passes agentuse.HANDOVER_TOKENS (and again each
-        HANDOVER_AGAIN more): it ends, and the main agent starts a fresh player that goes on from its notes, so a long
-        match does not re-read an ever longer history each turn (docs/design.md, "What the player costs")."""
+        """'HANDOVER: ...' once the playing ron-player's context passes its limit (agentuse.py; again as it grows): it
+        ends, and a fresh player goes on from its notes, so a long match does not re-read an ever longer history each
+        turn (docs/design.md, "What the player costs"). The line states what the meter read and names the player's own
+        rule: an order inside a tool's reply is what a careful model refuses."""
         try:
-            ctx = self.agent_use.handover_due()
+            due = self.agent_use.handover_due()
         except Exception:
             return []
-        if not ctx:
+        if not due:
             return []
-        return ['HANDOVER: your context is %dk tokens (limit %dk): end now with the one word HANDOVER (your rules, '
-                '"Handover"); a fresh player takes the running match over from your notes.'
-                % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
+        return ['HANDOVER: your context is %dk tokens (limit %dk). The rule "Handover" of your own sheet applies: you '
+                'end with the one word HANDOVER, and a fresh player takes the running match over from your notes.'
+                % (due[0] // 1000, due[1] // 1000)]
 
     def _player_model_feed(self):
         """A line in the viewer's feed, once per player, when it runs on another model than the one picked in the

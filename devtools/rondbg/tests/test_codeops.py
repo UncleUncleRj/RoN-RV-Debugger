@@ -85,6 +85,7 @@ class ApiReferenceTest(unittest.TestCase):
         wrong = self.ask(name='units.rooster')[0]
         self.assertIn('nearest: units.roster', wrong)
         self.assertIn('Namespaces: game, units, order, input, debug, atlas, memory, sweep, rule', wrong)
+        self.assertIn('function plan(', self.ask(name='order.plan')[0])     # 'plan' is the tool's text: test_mcp
         self.assertEqual(self.ask(name='look'), ['look is a tool of its own, not a function of a program'])
 
     def test_guide(self):

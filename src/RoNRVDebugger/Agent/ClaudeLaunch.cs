@@ -51,6 +51,8 @@ internal static class ClaudeLaunch
             ["RVDBG_APP"] = "1",
             ["RVDBG_STATE"] = options.State,
             ["RVDBG_VERSION"] = options.Version,
+            // The engine's play command starts each stand-alone player with this same Claude Code.
+            ["RVDBG_CLAUDE"] = options.ClaudePath,
             // Claude Code refuses to start inside another Claude Code session; a host started from one would pass it on.
             ["CLAUDECODE"] = ""
         };

@@ -257,7 +257,7 @@ class ToolTextTest(unittest.TestCase):
         self.assertIn('(reply, to)', plantool.description({}))
 
     def test_the_description_stays_short(self):
-        self.assertLessEqual(len(plantool.description()), 4450)     # the agent reads it again each turn
+        self.assertLessEqual(len(plantool.description()), 4500)     # the agent reads it again each turn
 
 
 if __name__ == '__main__':

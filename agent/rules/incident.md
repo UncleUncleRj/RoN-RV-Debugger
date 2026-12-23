@@ -3,6 +3,8 @@
 Read when a reply carries `SEVERE PROBLEM #n: <kind>: <text> at mm:ss; folder <path>; write your guess to guess.md there`. The debugger saved an incident folder for a severe problem: a crash, a freeze, the game's ERROR or FATAL report, a new RON Revived crash report, or a severe mark (the person's key or button, or your `mark(severe=true)` when they asked). Each problem is told once per session; a repeat only raises its count in `incident.txt`. The line asks no `reply`. (rule from RoN-RV-Debugger)
 
 ## Read, in this order
+With no Read tool (ron-player): `debug.incident({n: 3})` in a `run_code` program gives `incident.txt`, `file: "dump.txt"` or `"match-log.txt"` the others, `find` only the lines with a word.
+
 1. `incident.txt`: the kind, the text, the calling function, the game time and frame, the mode, who played, how often it was seen, and the state of every file (a skipped file says why; past the session's limit the folder holds `incident.txt` only: guess from it and the timeline).
 2. `dump.txt`: the threads and their stacks with function names, the objects they point at, the status line, the timeline's last lines. A crash has the exception first; an ERROR or FATAL report has the reporting thread's own stack first.
 3. `match-log.txt`: the match up to the problem, in sections: the timeline, the debug output, the game's log, the plugins' log lines.
@@ -12,7 +14,7 @@ Read when a reply carries `SEVERE PROBLEM #n: <kind>: <text> at mm:ss; folder <p
 The symbols and the engine documentation may help: `sym` (a function's name and address), `atlas` (how the engine works). `game.dmp` is for the person's developers: never open it.
 
 ## Write the guess
-Write **guess.md** in the incident folder with the Write tool (a shell write asks permission and stops the match), at most about 30 lines:
+Write **guess.md** in the incident folder with the Write tool (a shell write asks permission and stops the match), or with `debug.incident({n: 3, guess: "..."})`, at most about 30 lines:
 
 ```
 # Incident <n>: <kind>

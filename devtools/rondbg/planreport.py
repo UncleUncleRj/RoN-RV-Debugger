@@ -24,7 +24,7 @@ from board import gametime
 from ordertables import RES_NAMES
 from planclaims import OPEN
 from planwords import ids_of
-from playcheck import PRODUCTION
+from playcheck import PRODUCTION, is_merchant
 
 LIMIT = 1500                # characters of a report
 FULL_LIMIT = 6000           # and of a full one
@@ -56,6 +56,11 @@ def _shorten(why, cap):
         return why
     cut = why[:cap + 1].rpartition(' ')[0].rstrip()
     return cut + '...' if cut else ''
+
+
+def quiet_words(seconds):
+    """What the first line says of a report that was put off for quiet answers; '' for seconds 0."""
+    return ', quiet: every %d s until something happens or you give orders' % seconds if seconds else ''
 
 
 def _line(prefix, pieces, joiner=' | '):
@@ -179,9 +184,9 @@ def _roster_lines(view, ids, work, rest, most=None):
 
 
 def _roster_name(line):
-    """What `as before` calls a roster line: its city, or Citizens, idle, army, others."""
+    """What `as before` calls a roster line: its city, or Citizens, idle Citizens (and so on), army, others."""
     head = line[2][0][0].removesuffix(': ')
-    return re.sub(r'^(army|others) \d+$', r'\1', head) or 'Citizens'
+    return re.sub(r'^(army|others|idle \w+) \d+$', r'\1', head) or 'Citizens'
 
 
 def _building_ids(buildings, rank):
@@ -238,10 +243,11 @@ class Reporter:
         self._going = {o.number for o in book.orders if o.state == 'under way'}
 
     def _as_sent(self, view):
-        """The view with the Citizens just given work on their way: they are not idle ones to find work for."""
+        """The view with the Citizens and Merchants just given work on their way: they are not idle ones to find work
+        for."""
         return replace(view, units=[
-            dict(u, idle=False, job='move') if u['id'] in self._sent_off and u.get('idle') and roster.is_citizen(u)
-            else u for u in view.units])
+            dict(u, idle=False, job='move') if u['id'] in self._sent_off and u.get('idle') and
+            (roster.is_citizen(u) or is_merchant(u)) else u for u in view.units])
 
     def remark(self, line):
         """A line for the next report, text() or full(): events were lost, or the game was read incompletely."""
@@ -281,14 +287,16 @@ class Reporter:
     def _roster_told(self, told):
         self._roster = {name: whole for name, (whole, pieces) in told.items() if not any(p.gone for p in pieces)}
 
-    def text(self, number, view, book, why=''):
-        """The report from where the last one ended to this view. why: the cause of an early one."""
+    def text(self, number, view, book, why='', quiet=0):
+        """The report from where the last one ended to this view. why: the cause of an early one; quiet: the game seconds
+        since the last one when it was put off (plansync.Desk.quiet)."""
         since = view.t if self._since is None else self._since
         view = self._as_sent(view)
         if len(why) > WHY_CAP:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
-                                           ', early: %s' % why if why else ''), _state_line(view)]
+                                           ', early: %s' % why if why else quiet_words(quiet)),
+                _state_line(view)]
         roster_lines, told = self._roster_changes(view)
         lines = self._remark_lines() + self._race_lines(view, book) + [
                                         _line('kept back: ', _claims(book, 5)), _goal_line(book),

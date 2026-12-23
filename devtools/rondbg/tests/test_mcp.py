@@ -242,12 +242,32 @@ class ToolsetTest(unittest.TestCase):
         self.assertEqual(self.toolset({'RVDBG_TOOLS': 'classic'}), 'classic')
         with mock.patch.object(mcp_server, 'TOOLSET', 'classic'):
             names = list_names()
-        self.assertEqual(len(names), 70)
+        self.assertEqual(len(names), 71)
         self.assertNotIn('run_code', names)
         self.assertIn('api_reference', names)        # the play guides need no Code Mode
 
     def test_classic_when_deps_missing(self):
         self.assertEqual(self.toolset({}, deps_ok=False), 'classic')
+        self.assertEqual(self.toolset({'RVDBG_TOOLS': 'player'}, deps_ok=False), 'classic')
+
+    def test_instructions_name_every_tool(self):
+        with mock.patch.object(mcp_server, 'TOOLSET', 'code'):
+            rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
+        text = rep['result']['instructions']
+        for name in mcp_tools.CODE_VISIBLE:
+            self.assertIn(name, text)
+        self.assertNotIn('api_reference first', text)
+        for words in ('handshake gives their list', '(name)', '(guide, find)'):
+            self.assertIn(words, text)
+
+    def test_the_toolset_of_a_player(self):
+        self.assertEqual(self.toolset({'RVDBG_TOOLS': 'player'}), 'player')
+        self.assertEqual(self.toolset({'RVDBG_TOOLS': 'zzz'}), 'code')
+        with mock.patch.object(mcp_server, 'TOOLSET', 'player'):
+            self.assertEqual(list_names(), list(mcp_tools.CODE_VISIBLE))
+            r = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'})['result']
+        self.assertEqual(r['instructions'], mcp_server.PLAYER_INSTRUCTIONS)
+        self.assertIn('MESSAGE FROM THE USER', r['instructions'])
 
     def test_classic_when_deps_probe_raises(self):
         with mock.patch.dict(mcp_server.os.environ, {}, clear=False), \
@@ -262,9 +282,58 @@ class ToolsetTest(unittest.TestCase):
         self.assertLess(len(json.dumps(others)), 5000)
 
 
+class PlayerListingTest(unittest.TestCase):
+    """The short listing of a stand-alone player, which reads it again on every reply."""
+
+    def test_its_size(self):
+        size = sum(len(t['description']) + len(json.dumps(t['inputSchema'], ensure_ascii=False))
+                   for t in mcp_tools.listing('player'))
+        self.assertLessEqual(size, 5500)
+        self.assertLessEqual(len(mcp_server.PLAYER_INSTRUCTIONS), 300)
+
+    def test_it_takes_the_same_calls(self):
+        def calls(toolset):
+            return {t['name']: dict(t['inputSchema'], properties={
+                name: {k: v for k, v in spec.items() if k != 'description'}
+                for name, spec in t['inputSchema']['properties'].items()}) for t in mcp_tools.listing(toolset)}
+        self.assertEqual(calls('player'), calls('code'))
+
+    def test_every_short_text_has_its_place(self):
+        for name, (_description, texts) in mcp_tools.PLAYER_TEXT.items():
+            self.assertIn(name, mcp_tools.CODE_VISIBLE)
+            self.assertLessEqual(set(texts), set(mcp_tools.BY_NAME[name]['inputSchema']['properties']), name)
+
+    def test_the_other_listings_keep_the_long_texts(self):
+        mcp_tools.listing('player')
+        look = next(t for t in mcp_tools.listing('code') if t['name'] == 'look')
+        self.assertIn('Tokens follow pixels', look['inputSchema']['properties']['width']['description'])
+
+    def test_the_rules_are_left_to_api_reference(self):
+        import codeops
+        short = next(t['description'] for t in mcp_tools.listing('player') if t['name'] == 'plan')
+        self.assertIn('api_reference({name: "plan"})', short)
+        for deps in ((True, ''), (False, 'no V8')):         # the classic tools answer it too
+            with mock.patch.object(codedeps, 'status', return_value=deps):
+                full, = codeops.CodeOps().op_api_reference(name='plan')['lines']
+        for name in planops.plan_rules():
+            self.assertNotRegex(short, r'(?m)^- %s\b' % re.escape(name))
+            self.assertRegex(full, r'(?m)^- %s\b' % re.escape(name))
+        self.assertNotIn('Rarer verbs', short)
+        self.assertIn('Rarer verbs', full)
+
+    def test_the_short_text_keeps_the_rest_of_the_full_one(self):
+        short = plantool.description(short=True).split('\n')
+        full = plantool.description().split('\n')
+        self.assertEqual([line for line in short if line not in full], [plantool._SHORT_RULES])
+        for start in plantool.GROUP_NAMES + ('Answers', 'Army', 'On any order', 'take', 'Refused on Play-by-LMH.'):
+            self.assertTrue(any(line.startswith(start) for line in short), start)
+
+
 class CodeModeCallTest(DaemonCase):
+    TOOLSET = 'code'
+
     def setUp(self):
-        p = mock.patch.object(mcp_server, 'TOOLSET', 'code')
+        p = mock.patch.object(mcp_server, 'TOOLSET', self.TOOLSET)
         p.start()
         self.addCleanup(p.stop)
 
@@ -316,15 +385,6 @@ class CodeModeCallTest(DaemonCase):
         self.patched({'status': {'ok': True, 'data': {'lines': ['daemon']}}})
         self.assertFalse(call('status')['result']['isError'])
 
-    def test_instructions_name_every_tool(self):
-        rep = mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
-        text = rep['result']['instructions']
-        for name in mcp_tools.CODE_VISIBLE:
-            self.assertIn(name, text)
-        self.assertNotIn('api_reference first', text)
-        for words in ('handshake gives their list', '(name)', '(guide, find)'):
-            self.assertIn(words, text)
-
 
 def said(*lines, call=1):
     return {'ok': True, 'data': {'lines': list(lines), 'call': call}}
@@ -332,6 +392,11 @@ def said(*lines, call=1):
 
 def pending(call=1):
     return {'ok': True, 'data': {'pending': True, 'call': call}}
+
+
+class PlayerModeCallTest(CodeModeCallTest):
+    """The same calls with a player's listing."""
+    TOOLSET = 'player'
 
 
 class Daemon:

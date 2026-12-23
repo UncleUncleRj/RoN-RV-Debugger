@@ -186,12 +186,13 @@ class PackTest(unittest.TestCase):
 
     def test_the_player_guide_under_7700(self):
         # Every turn of a match re-reads it; its front matter (the tool list) is settings, not text the agent reads.
-        # It needs no file tool: what it reads and writes goes through `plan` and `api_reference`.
+        # It has no file tool, whose descriptions every turn would re-read too: what it reads and writes goes through
+        # the engine (`plan`, `api_reference`, `debug.incident`).
         text = read(AGENT / '.claude' / 'agents' / 'ron-player.md')
         guide = text.split('---\n', 2)[2]
         self.assertLess(len(guide), 7_700)
         tools = frontmatter(text)['tools'].split(', ')
-        self.assertEqual([t for t in tools if not t.startswith('mcp__rvdbg__')], ['Read', 'Write'])
+        self.assertEqual([t for t in tools if not t.startswith('mcp__rvdbg__')], [])
 
     def test_claude_md_covers_the_outline(self):
         text = read(AGENT / 'CLAUDE.md')

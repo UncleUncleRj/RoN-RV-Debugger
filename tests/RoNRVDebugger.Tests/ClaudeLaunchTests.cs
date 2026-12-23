@@ -160,6 +160,14 @@ public class ClaudeLaunchTests
     }
 
     [Fact]
+    public void Names_its_Claude_Code_for_the_stand_alone_players()
+    {
+        using var dir = new TempDir();
+        LaunchOptions options = Options(HomeWithPrompt(dir, "go"));
+        Assert.Equal(options.ClaudePath, ClaudeLaunch.Build(options).Env["RVDBG_CLAUDE"]);
+    }
+
+    [Fact]
     public void Clears_a_parent_Claude_Code_session_marker()
     {
         using var dir = new TempDir();

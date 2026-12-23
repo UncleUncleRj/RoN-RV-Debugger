@@ -192,8 +192,9 @@ class ReportTest(Base):
             'rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running\n'
             'built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12\n'
             'Citizens 2: 2 idle\n'
-            'idle: #14 at (10, 10), no free work | #15 at (10, 10), no free work\n'
-            'army 6: 1 Scout near Washington, standing (#0) | 5 Hoplites near Washington, busy otherwise\n'
+            'idle Citizens 2: #14 at (10, 10), no free work | #15 at (10, 10), no free work\n'
+            'idle Scouts 1: #0 at (10, 10)\n'
+            'army 6: 5 Hoplites near Washington, busy otherwise\n'
             'nothing queued: Barracks #2016')
 
     def test_reports_join(self):
@@ -323,9 +324,10 @@ class ReportTest(Base):
             'unfinished: Barracks #2003, nobody builds it',
             'Citizens 2: 1 moving, 1 idle',
             'Washington: moving to (5, 5) (1)',
-            'idle: #1 at (10, 10), no free work | Scholar #6 at (10, 10)',
-            'army 4: 2 Hoplites near Washington, standing (#3 4) | 1 Bowmen near Washington, standing (#5) | '
-            '1 Hoplites inside',
+            'idle Citizens 1: #1 at (10, 10), no free work',
+            'idle military 3: 2 Hoplites near Washington (#3 4) | 1 Bowmen near Washington (#5)',
+            'idle others 1: Scholar #6 at (10, 10)',
+            'army 4: 1 Hoplites inside',
             'nothing queued: Barracks #2001, Dock #2006, Sea Yard #2007, Anchorage #2008'])
 
     def test_citizens_just_given_work_are_not_idle(self):
@@ -341,13 +343,19 @@ class ReportTest(Base):
         self.assertIn('1 idle | 1 city', out[1])
         self.assertIn('Citizens 3: 2 moving, 1 idle', out)
         self.assertIn('Washington: moving (2)', out)
-        self.assertIn('idle: #3 at (10, 10), no free work', out)
+        self.assertIn('idle Citizens 1: #3 at (10, 10), no free work', out)
         # a rule that did not run since keeps its last answer: it gave nobody work this time
         self.assertIn('Citizens 3: 3 idle', self.text(view(t=61, units=[unit(1), unit(2), unit(3)]), 2))
         self.book.said = {'work': gather(1, 2, 3)}
         out = self.text(view(t=62, units=[unit(1), unit(2), unit(3)]), 3)
-        self.assertNotIn('idle:', out)
+        self.assertNotIn('idle Citizens', out)
         self.assertIn(' 0 idle | ', out)
+
+    def test_a_merchant_just_sent_is_not_idle(self):
+        self.book.rules_on = {'merchants': {}}
+        self.book.said = {'merchants': Said([plan.Want({'verb': 'move', 'ids': [1], 'x': 60, 'y': 61}, {}, 'Merchant')])}
+        out = self.text(view(t=60, units=[unit(1, type='Merchant'), unit(2, type='Merchant')]))
+        self.assertIn('\nidle Merchants 1: #2 at (10, 10)\n', out)
 
     def test_a_full_army_leaves_its_buildings_empty(self):
         towns = [house(2001), house(2005, 'Stable'), house(2006, 'Dock')]
@@ -411,8 +419,8 @@ class ReportTest(Base):
                      'cities: Washington (20, 20)\n',
                      'buildings: Farm #2011 #2012 (unfinished); Barracks #2016\n',
                      'Citizens 2: 1 busy otherwise, 1 idle\n',
-                     'Washington: busy otherwise (#15)\n', 'idle: #14 at (10, 10), no free work\n',
-                     'army 1: 1 Hoplites near Washington, standing (#20)'):
+                     'Washington: busy otherwise (#15)\n', 'idle Citizens 1: #14 at (10, 10), no free work\n',
+                     'idle military 1: 1 Hoplites near Washington (#20)\narmy 1: all idle'):
             self.assertIn(part, out)
         after = self.rep.text(6, v, self.book)
         self.assertIn('lost: Citizen #12', after)               # the full report does not take the events
@@ -432,7 +440,7 @@ class ReportTest(Base):
         self.assertLessEqual(len(out), planreport.FULL_LIMIT)
         self.assertGreater(len(out), planreport.FULL_LIMIT - 100)
         left = int(re.search(r'\((\d+) more left out\)$', out).group(1))
-        idle = next(line for line in out.split('\n') if line.startswith('idle: '))
+        idle = next(line for line in out.split('\n') if line.startswith('idle Citizens '))
         self.assertEqual(re.findall(r'#(\d+)', idle), [str(i) for i in range(2000 - left)])
 
     def test_counts_without_ids_in_the_report(self):
@@ -454,7 +462,7 @@ class ReportTest(Base):
             self.assertIn('%d done: Barracks' % i, out)
         self.assertIn('more left out', out)
         self.assertNotIn('Hoplites near Boston', out)             # what is at work is cut first
-        self.assertIn('idle: #12 at (24, 58)', out)
+        self.assertIn('idle Citizens 1: #12 at (24, 58)', out)
 
 
 class AsBeforeTest(Base):
@@ -475,7 +483,7 @@ class AsBeforeTest(Base):
             self.assertIn(line, first.split('\n'))
         for out in (second, third):
             self.assertLess(len(out), len(first))
-            self.assertEqual(self.last(out), 'as before: Citizens, Washington, Boston, idle, army')
+            self.assertEqual(self.last(out), 'as before: Citizens, Washington, Boston, idle Citizens, army')
             self.assertFalse(set(roster_lines) & set(out.split('\n')))
             self.assertIn('pop ', out.split('\n')[1])
 
@@ -486,7 +494,7 @@ class AsBeforeTest(Base):
         out = self.text(v, 2)
         self.assertIn('Boston: Mine 5 of 6', out.split('\n'))
         self.assertNotIn('\nWashington: ', out)
-        self.assertEqual(self.last(out), 'as before: Citizens, Washington, idle, army')
+        self.assertEqual(self.last(out), 'as before: Citizens, Washington, idle Citizens, army')
 
     def test_a_line_that_is_gone_is_not_named_and_comes_back_whole(self):
         v = self.town(60)
@@ -494,8 +502,8 @@ class AsBeforeTest(Base):
         busy = replace(self.town(120), units=[u for u in v.units if u['job'] != 'idle'])
         out = self.text(busy, 2)
         self.assertNotIn('idle', self.last(out))
-        self.assertNotIn('\nidle: ', out)
-        self.assertIn('\nidle: #12 at (24, 58)', self.text(self.town(180), 3))
+        self.assertNotIn('\nidle ', out)
+        self.assertIn('\nidle Citizens 1: #12 at (24, 58)', self.text(self.town(180), 3))
 
     def test_the_report_after_a_full_one_is_whole(self):
         self.text(self.town(60))
@@ -528,10 +536,17 @@ class AsBeforeTest(Base):
         for line in roster.lines(self.town(180), ids=False):
             self.assertIn(line, out.split('\n'))
 
+    def test_each_idle_class_is_a_line_of_its_own(self):
+        soldiers = [unit(3, type='Hoplites'), unit(4, type='Hoplites')]
+        self.text(view(t=60, units=[unit(1), *soldiers]))
+        out = self.text(view(t=120, units=[unit(1), soldiers[0], dict(soldiers[1], idle=False, job='guard')]), 2)
+        self.assertIn('\nidle military 1: 1 Hoplites near Washington (#3)\narmy 2: 1 Hoplites', out)
+        self.assertEqual(self.last(out), 'as before: Citizens, idle Citizens')
+
     def test_nothing_but_names_is_nothing_new(self):
         v = view(t=60, units=[unit(1)])
         self.assertNotIn('nothing new', self.text(v))
-        self.assertEqual(self.text(replace(v, t=120), 2).split('\n')[2:], ['as before: Citizens, idle', 'nothing new'])
+        self.assertEqual(self.text(replace(v, t=120), 2).split('\n')[2:], ['as before: Citizens, idle Citizens', 'nothing new'])
 
 
 if __name__ == '__main__':

@@ -280,6 +280,12 @@ with no other change, in the namespace `codeapi.NAMESPACES` gives it (a test fai
 program from the command line and `rondbg api-reference` prints the reference (`--name` one function in full, `--guide` and `--find` read the guides). The design is
 `docs/code-mode.md`.
 
+`RVDBG_TOOLS=player` lists the same six tools, with the same arguments, in fewer words: a player reads its listing again
+on every reply. `mcp_tools.PLAYER_TEXT` holds the short texts beside the tools' own, `plantool.description(short=True)`
+that of `plan`, whose rules and rarer verbs `api_reference({name: "plan"})` gives in every toolset;
+`mcp_server.PLAYER_INSTRUCTIONS` is the server's short introduction. `test_mcp.PlayerListingTest` holds the caps (5,500 and
+300 characters). Without Code Mode's dependencies the classic tools are listed here too.
+
 `RVDBG_TOOLS=classic` makes the MCP server list every tool by itself instead. The app sets it from the `agentTools`
 setting (`code` or `classic`) through the workspace's `.mcp.json`; the server also falls back to the classic
 tools, with one line on stderr, when Code Mode's dependencies are missing (`codedeps.status()`).
@@ -380,7 +386,8 @@ Design `docs/you-play.md`.
   `rules.YOU_ALLOWED` (reads, talk with the person, `mark`); `chat`, `options` and `can` are out (they
   speak from the person's seat or swap their selection for a moment), and `modal` only reads
   (`you_refusal(op, args)` refuses `press`). Trusted sources: `_source` `viewer` and `host`, and `hook`
-  for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
+  for `rules.HOOK_OPS` (`agent_event`, `player_event`) only. The CLI sends no `_source` for any other op; the MCP
+  adapter overwrites it with `mcp`. The
   mark key sends `viewer` with `via: "key"`.
 - **The hooks** (`hooks/you-play.js`): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
   in memory at `Game::run`'s test `0x0058473A` by a probe-form hook, see Hooks inside a
@@ -435,6 +442,54 @@ Design `docs/you-play.md`.
   code, `shutdown` before the next start: any command (`restore` included) starts a daemon on the code
   of that moment.
 
+## Stand-alone players
+
+`rvdbg.cmd play --model M --brief "..."` plays a match with players that are Claude Code runs of their own instead of
+subagents of the main session: nothing of the main session's context (CLAUDE.md files, auto-memory, connectors) is in
+theirs, and a handover costs the main agent no reply. The main agent starts it once a match as a background command and
+reads the line it prints at the end. The `ron-player` subagent is the fallback.
+
+What runs: `claude -p` (`RVDBG_CLAUDE`, else the one on PATH) in the agent pack's folder, with the `ron-player` sheet as
+its system prompt, only the built-in tools the sheet names (`--tools ""` when it names none), the engine's MCP server
+alone, and the brief on stdin. The server's entry is the one in the pack's `.mcp.json`, else one that starts this
+engine's; it gets `RVDBG_TOOLS=player`, the short tool listing, unless the entry or the environment names something else
+than the default `code` (`classic`). An npm
+`claude.cmd` goes through `cmd.exe`; an argument that quotes do not protect there means no stand-alone player.
+
+| File | Job |
+|---|---|
+| `playercli.py` | the command: arguments in, the last line out |
+| `playerfiles.py` | what a run needs: the files below, the command line, the environment |
+| `playerrun.py` | one run (`Runner`), what ends it from outside (`Watch`), the loop over the runs (`play`) |
+| `playerslot.py` | one runner at a time, `--stop`, a killed runner's player ended |
+| `soloplayerops.py` | the op `player_event`: `started` names the run's session to the token meter (`agentuse.py`), `overdue` asks it whether that player ignores its handover, `tell` posts a message for the player |
+
+In `<state>\player\`:
+
+| File | What |
+|---|---|
+| `sheet.md`, `settings.json`, `mcp.json` | written before the first run |
+| `run.json` | `{pid, child, session, n, started}` while a runner lives |
+| `runs.log` | a line a run: time, number, session id, how it ended, turns |
+| `last.err` | the last run's stderr |
+
+When it ends, with the exit code:
+
+- **0**: a player's last words are anything but the one word `HANDOVER`: its report, printed. After `HANDOVER` the next
+  player starts at once.
+- **1**: a later run failed twice in a row (5 s between the tries); three runs in a row handed over in fewer than 4
+  turns; the engine was away for 30 s; or a player runs already.
+- **2**: the first run failed, or there is nothing to run with (no Claude Code, no sheet).
+- **3**, nothing printed: one of the shells above the command is gone, so nobody would read the report. All of them are
+  watched, not the nearest alone: that one is `rvdbg.cmd`'s own `cmd.exe`, which goes on when its caller is killed.
+
+The player's process tree ends with the runner in each case. A stand-alone player is asked to hand over at
+`HANDOVER_SOLO`, earlier than a subagent (`agentuse.py` says why). The engine's line states the meter's reading and
+names the sheet's rule; a model may still take it for a stranger's order in a tool reply and play on (one of four
+Haiku players did in a live match). The runner asks the engine every 10 s (`player_event` `overdue`): a player that
+has grown `HANDOVER_SOLO_END` since it was first asked is ended, `runs.log` says `handover, ended by the runner`, and
+the next player starts as after the word itself. The engine has that player's rules, orders and last notes.
+
 ## Debug sessions: how the pieces fit
 
 Design `docs/debug-sessions.md` (its "As built" section lists where the build differs).
@@ -449,11 +504,12 @@ Design `docs/debug-sessions.md` (its "As built" section lists where the build di
 | Module | What |
 |---|---|
 | `devtools/rondbg/incident.py` | `KINDS`, `key()` (kind, text without digits, where), `Book` (new or repeat, the caps: 20 incidents, 500 MB of dumps, 2 GB free), `Incident` (`files` states, `incident.txt` rewritten on each change, `report_stack`, the guess line) |
+| `devtools/rondbg/incidentfiles.py` | the folder as the agent uses it, through `debug.incident` (op and command `incident`): `pick` (by number, else the newest), `read` (`FILES` only, cut at a line end), `write_guess` (`guess.md`, then `incident.txt`'s guess line) |
 | `devtools/rondbg/installed.py` | `installed.txt`: `read_mod_status` (UTF-16 `mods\mod-status.txt`), `workshop_items` (Steam's `workshop\content\287450\`), `plugins` (each DLL, `load-order.txt` place, loaded or why not, from the loader's log), `versions`, `text`, `modlist_layout` (the `ModManager` / `ModPackage` offsets from `rise.pdb`) |
 | `devtools/rondbg/matchinfo.py` | `match.txt`: Match, Setup (every option, named by `battle.RULES`) and Players (who controls each seat); `failure(reason)` |
 | `devtools/rondbg/dumptext.py` | `dump.txt`: `Namer` (rise_z.map and the companion maps, `module!Func+0xN`), `find_objects`, `scan_frames` (fuzzy stack for a crashed thread), `compose` (Stack at the report, Exception, Threads, Plugin frames, Objects, Game state, Modules), `file_facts` |
 | `devtools/rondbg/dumpwriter.py` | `game.dmp` from outside the game: `write(pid, path, crash=, extra=)` (`MiniDumpWriteDump`, type `0x1160`; the 32-bit exception record read and passed as a 64-bit copy with `ClientPointers=FALSE`), `native_threads`, `native_modules`, `Reader` |
-| `devtools/rondbg/daemon.py` and its op mixins | `daemon.py` is the engine process: `Daemon` (its state, `handle`, what every reply to the agent carries, `_handover_lines`, `_recover_settings`) and the TCP server, port file, engine slot and idle watch. `Daemon` is built from one mixin per job (plain classes, no `__init__`, each op name defined once): `switchops.py` (the Play and Matrix Vision switches, `mode_of`), `statusops.py` (`status`, `debug_status`, the multiplayer debug mode), `startops.py` (start, attach, stop, restart, restore, shutdown, window), `newgameops.py` (Conquer the World, New Battle, Random Quick Match, Main Menu), `controlops.py` (the window's pause, speed and start buttons, the RoN: Revived switch), `eventops.py` (the event hooks, `events`), `talkops.py` (Game text, chat, inbox, reply, say), `allyops.py` (RON Revived's ally requests), `recorderops.py` (the session's Recorder, the after-battle report, marks, errors on screen), `sessioninfoops.py` (installed.txt, match.txt, the status line), `incidentops.py` (severe problems, dumps, caught crashes), `waitops.py` (`wait`), `hookops.py` (trace, count, hooks, unhook, results), `inspectops.py` (get, members, find_class, sym, console, log, set, call); then the play ops, one job each: `viewerops.py` (the request's thread-local `_tl` and `source`, the action log, the frame and audio readers, `view`), `lookops.py` (frame, look, screenshot), `inputops.py` (mouse and key input, pause, resume, step), `interfaceops.py` (panel, keys, the interface state), `modalops.py` (`modal` and the engine press), `sightops.py` (the In sight request limits, eval, watch), `infoops.py` (atlas, info), `typeops.py` (type and tech names), `needops.py` (the technologies a player lacks for a type, for trading or for one more city), `playerops.py` (`_seat`, `players`, state), `unitops.py` (units, seen), `groupops.py` (group, the match key), `mapops.py` (tile, sites, cities), `orderops.py` (order, army), `diplomacyops.py` (diplomacy, the ally requests, the leader commands), `buttonops.py` (options, can) and `cameraops.py` (camera and its follow), with `leaderdata.py` (the leader record's offsets and the pure arithmetic over it); then `CampaignOps`, `BoardOps`, `PlayCheckOps`. `daemonutil.py` holds `_log` and the `_lifecycle` lock decorator: no module imports `daemon`, which runs as `__main__` |
+| `devtools/rondbg/daemon.py` and its op mixins | `daemon.py` is the engine process: `Daemon` (its state, `handle`, what every reply to the agent carries, `_handover_lines`, `_recover_settings`) and the TCP server, port file, engine slot and idle watch. `Daemon` is built from one mixin per job (plain classes, no `__init__`, each op name defined once): `switchops.py` (the Play and Matrix Vision switches, `mode_of`), `statusops.py` (`status`, `debug_status`, the multiplayer debug mode), `startops.py` (start, attach, stop, restart, restore, shutdown, window), `newgameops.py` (Conquer the World, New Battle, Random Quick Match, Main Menu), `controlops.py` (the window's pause, speed and start buttons, the RoN: Revived switch), `eventops.py` (the event hooks, `events`), `talkops.py` (Game text, chat, inbox, reply, say), `allyops.py` (RON Revived's ally requests), `recorderops.py` (the session's Recorder, the after-battle report, marks, errors on screen), `sessioninfoops.py` (installed.txt, match.txt, the status line), `incidentops.py` (severe problems, dumps, caught crashes, the op `incident`), `waitops.py` (`wait`), `hookops.py` (trace, count, hooks, unhook, results), `inspectops.py` (get, members, find_class, sym, console, log, set, call); then the play ops, one job each: `viewerops.py` (the request's thread-local `_tl` and `source`, the action log, the frame and audio readers, `view`), `lookops.py` (frame, look, screenshot), `inputops.py` (mouse and key input, pause, resume, step), `interfaceops.py` (panel, keys, the interface state), `modalops.py` (`modal` and the engine press), `sightops.py` (the In sight request limits, eval, watch), `infoops.py` (atlas, info), `typeops.py` (type and tech names), `needops.py` (the technologies a player lacks for a type, for trading or for one more city), `playerops.py` (`_seat`, `players`, state), `unitops.py` (units, seen), `groupops.py` (group, the match key), `mapops.py` (tile, sites, cities), `orderops.py` (order, army), `diplomacyops.py` (diplomacy, the ally requests, the leader commands), `buttonops.py` (options, can) and `cameraops.py` (camera and its follow), with `leaderdata.py` (the leader record's offsets and the pure arithmetic over it); then `CampaignOps`, `BoardOps`, `PlayCheckOps`. `daemonutil.py` holds `_log` and the `_lifecycle` lock decorator: no module imports `daemon`, which runs as `__main__` |
 | `devtools/rondbg/playcheck.py`, `playcheckops.py` | the play check (`docs/play-check.md`): `playcheck.checks(world)` (rules C1-C5, pure), `Tracker` (every `CHECK_S` = 120 game s, buildings named once, reminders in turn), `report_lines`; `PlayCheckOps` (Daemon mixin) reads the world (`_site_world`, `_own_buildings` with BuildData::city, `_units_of`, `_idle_flags`, `tiles.goods_list`), serves `op_playcheck` and adds `_play_check_lines` to agent replies after the board digest; `_caravan_max` (the HUD's Caravan maximum, a thiscall `call` job), `_play_check_feed` (each block to the viewer's feed as a `play_check` action from `engine`, `ui/js/viewer-app/messages.js` `addCheck`), `_play_check_remind` / `_play_check_answer` (the block waits for `reply --check`) |
 | `devtools/rondbg/planops.py` and the other `plan*.py` | standing orders (`docs/standing-orders.md`). `PlanOps` (Daemon mixin): `op_plan` (the agent's turn: handshake, changes, the sleep until the report) and `op_plan_hold` (the person's Hold and Go on, `POST /api/plan {"hold": true \| false}`, source `viewer` only). The caller's side is `planclient.py` (it asks in slices, so an engine that does not answer is told too) and the tool's text is `plantool.py`, made from the rules and verbs in the code. `planrun.py`: the `Runner` of one match and its thread; it reads a `View` a second (`planview.py`, with `planpercent.py` for how far a site is; `planask.py` answers what a View does not hold), moves the camera (`plancamera.py`) and publishes reports (`planreport.py`) to `plansync.py`, which keeps them, holds the sync times and finds out of sync. Pure, tested without a game: `plan.py` (`Book`: the list, the rules, the claims, what to send) with `planwords.py` (reading an order, sorting refusals), `planpick.py` (which building), `planpickunits.py` (which units, `take`), `plansites.py`, `planpause.py` (`pause-build`, `cancel-build`, the report's `unfinished` line), `planstray.py` (a paused site stays paused), `planstates.py` (done or failed), `planborn.py` (a reused id is another unit), `planrace.py` (wonders); goals, which collect what an order lacks: `plangoals.py` and `plangoal.py` (what is sought), `planmeans.py` (Market, technologies, gatherers), `planhands.py` (Citizens moved and sent back), `planways.py` (nothing can bring it), `planreserve.py` (what a `collect` saved stays with the order after it); `planwatch.py` finds what wakes the agent and `planwakes.py` decides when to tell it. The pack of rules, pure too: `planrule.py` (`Rule`, its settings' check, and what all rules share), `planrules.py` (the pack's list and the economy rules), `planwork.py` (`work`), `planrules_build.py` (`buildings`, `towers`, `repair`), `planrules_city.py` (`cities`), `planrules_tech.py` (`research`, `upgrades`, `pop-cap`), `planrules_army.py` (`army`, `scout`), `planrules_fight.py` (`defend`, `focus`) with `planfight.py` (who is a soldier, whom to attack first), `plancrews.py` (`builders`), `planrules_recover.py` (`recover`), `planclaims.py` (what the list and other rules already have on the way) and `planshared.py` (what the building, technology and unit rules share) |
 | `devtools/rondbg/tests/test_plan_guides.py` | the agent's guides against the engine: each example `plan` call, order and rule in `agent/` goes through the real op; functions, arguments and wake texts named there exist |

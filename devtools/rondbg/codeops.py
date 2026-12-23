@@ -12,6 +12,7 @@ import guides as guidebook
 import mcp_tools
 import memoryapi
 import planclient
+import plantool
 import resultcap
 import sandbox
 import sweepapi
@@ -22,6 +23,7 @@ FRAMES_PER_S = 15       # the game's simulation frames per second of game time
 MAX_TIMEOUT_MS = 600000 # a program's longest limit, 10 minutes
 PLAN_MARGIN_S = 6.0     # order.plan returns this long before the program's limit, with no report if need be
 GUIDE_GROUPS = ('nation ', 'normal play, with ')      # the words many headings of the guides begin with
+TOOL_TEXT = 'plan'      # the name that api_reference answers with a tool's own text
 PLAN_LATE = ('no report yet: this program\'s time is nearly up; call order.plan({}) again, or give run_code a longer '
              'timeout_ms')
 
@@ -63,7 +65,10 @@ def _unseen(said, shown, limit=resultcap.LIMIT):
 
 
 def _function_lines(name):
-    """api_reference's answer to `name`."""
+    """api_reference's answer to `name`. 'plan' is the tool's full text, which a player's listing shortens;
+    'order.plan' is its declaration."""
+    if name == TOOL_TEXT:
+        return [plantool.description()]
     text = codeapi.declaration(name)
     if text:
         return [text]
@@ -112,14 +117,15 @@ class CodeOps:
     EXTRA_CALLS = {**memoryapi.CALLS, **sweepapi.CALLS}
 
     def op_api_reference(self, name=None, guide=None, find=None, guides=None):
-        """The API and the play guides in pieces. name: one function, a namespace or 'all' as TypeScript; guide: one
-        section of the agent's knowledge files; find: their lines that match; none of them: the API's index and the
-        guides' sections. guides: the folder of those files, from the caller (hidden from the agent)."""
+        """The API and the play guides in pieces. name: one function, a namespace or 'all' as TypeScript, or 'plan',
+        that tool's full text; guide: one section of the agent's knowledge files; find: their lines that match; none of
+        them: the API's index and the guides' sections. guides: the folder of those files, from the caller (hidden from
+        the agent)."""
         folder = guides or guidebook.folder()
         lines = []
         if name or not (guide or find):         # the guides are plain files: they need nothing of Code Mode
             ok, why = codedeps.status()
-            if not ok and name:
+            if not ok and name and name != TOOL_TEXT:
                 raise RuntimeError(why)
             lines += _function_lines(name) if name else ([codeapi.index()] if ok else []) + _guide_list(folder)
         if guide:

@@ -1,5 +1,6 @@
 """Small Win32 helpers (ctypes): windows of a process, CPU time, alive/kill, window placement."""
 import ctypes
+import subprocess
 import time
 from ctypes import wintypes
 
@@ -73,8 +74,13 @@ def _open(pid, access=PROCESS_QUERY_LIMITED_INFORMATION):
     return kernel32.OpenProcess(access, False, pid)
 
 
-def cpu_ms(pid):
-    """CPU time the process has used, kernel plus user, in ms; None when it cannot be read."""
+def _ticks(t):
+    """A FILETIME in its own unit, 100 ns."""
+    return t.dwHighDateTime << 32 | t.dwLowDateTime
+
+
+def _times(pid):
+    """(created, kernel, user) of the process in units of 100 ns, or None when they cannot be read."""
     h = _open(pid)
     if not h:
         return None
@@ -83,10 +89,21 @@ def cpu_ms(pid):
         if not kernel32.GetProcessTimes(h, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel),
                                         ctypes.byref(user)):
             return None
-        total = (kernel.dwHighDateTime << 32 | kernel.dwLowDateTime) + (user.dwHighDateTime << 32 | user.dwLowDateTime)
-        return total // 10000         # FILETIME counts 100 ns
+        return _ticks(created), _ticks(kernel), _ticks(user)
     finally:
         kernel32.CloseHandle(h)
+
+
+def cpu_ms(pid):
+    """CPU time the process has used, kernel plus user, in ms; None when it cannot be read."""
+    t = _times(pid)
+    return None if t is None else (t[1] + t[2]) // 10000
+
+
+def started_at(pid):
+    """When the process started, in Unix seconds; None when it cannot be read."""
+    t = _times(pid)
+    return None if t is None else t[0] / 1e7 - 11644473600       # a FILETIME counts from 1601
 
 
 def alive(pid):
@@ -121,11 +138,11 @@ kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.WaitForSingleObject.restype = wintypes.DWORD
 
 
-def ancestors(pid, depth=3):
-    """The parent, grandparent, ... of pid (up to depth), nearest first; stops where the chain ends."""
+def _parents():
+    """{pid: its parent's pid} of every process that runs; {} when Windows gives no list."""
     snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if not snap or snap == wintypes.HANDLE(-1).value:
-        return []
+        return {}
     parent = {}
     try:
         e = PROCESSENTRY32W()
@@ -136,10 +153,21 @@ def ancestors(pid, depth=3):
             ok = kernel32.Process32NextW(snap, ctypes.byref(e))
     finally:
         kernel32.CloseHandle(snap)
+    return parent
+
+
+def parent(pid):
+    """The pid that started process pid, which may have exited since; None when pid does not run."""
+    return _parents().get(pid)
+
+
+def ancestors(pid, depth=3):
+    """The parent, grandparent, ... of pid (up to depth), nearest first; stops where the chain ends."""
+    above = _parents()
     out = []
     while len(out) < depth:
-        pid = parent.get(pid)
-        if not pid or pid in out or pid not in parent:     # a parent that has exited is not in the list
+        pid = above.get(pid)
+        if not pid or pid in out or pid not in above:     # a parent that has exited is not in the list
             break
         out.append(pid)
     return out
@@ -210,6 +238,12 @@ def kill(pid):
         return bool(kernel32.TerminateProcess(h, 1))
     finally:
         kernel32.CloseHandle(h)
+
+
+def kill_tree(pid):
+    """End the process and every process below it at once (taskkill)."""
+    subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def post_close(hwnd):
@@ -316,7 +350,6 @@ BRAVE = (r'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe',
 def open_in_browser(url):
     """Open url as a new tab in Brave when it is installed, else in the default browser. Returns which."""
     import os
-    import subprocess
     local = os.path.join(os.environ.get('LOCALAPPDATA', ''), r'BraveSoftware\Brave-Browser\Application\brave.exe')
     for exe in BRAVE + (local,):
         if os.path.exists(exe):

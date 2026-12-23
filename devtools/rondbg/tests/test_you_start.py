@@ -363,7 +363,7 @@ class AgentRoutesTest(unittest.TestCase):
             mcp_server._request('click', {'x': 1, '_source': 'viewer'}, 5)
         self.assertEqual(sent[0]['_source'], 'mcp')
 
-    def test_hook_source_only_for_agent_event(self):
+    def test_hook_source_only_for_the_hook_ops(self):
         d = Daemon(sym=S, types=P)
         d.player = 'you'
         g = StartGame(tempfile.gettempdir())

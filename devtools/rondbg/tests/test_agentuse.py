@@ -1,10 +1,12 @@
 """agentuse.py: the agent session's model and tokens, read from Claude Code's transcripts as they grow."""
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -37,7 +39,8 @@ class NameTest(unittest.TestCase):
         self.assertIsNone(agentuse.reply_of({'type': 'assistant', 'message': {'id': 'm3', 'model': 'x'}}))
 
 
-class MeterTest(unittest.TestCase):
+class Transcripts(unittest.TestCase):
+    """A Meter over transcripts the tests write."""
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='agentuse-'))
         self.main = self.tmp / 'proj' / 'sess1.jsonl'
@@ -53,6 +56,15 @@ class MeterTest(unittest.TestCase):
         with open(path, 'ab') as fh:
             fh.write(('\n'.join(json.dumps(o) for o in objs) + end).encode('utf-8'))
 
+    def sub(self, name, kind, *objs):
+        d = self.main.with_suffix('') / 'subagents'
+        if kind is not None:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / (name + '.meta.json')).write_text(json.dumps({'agentType': kind}), encoding='utf-8')
+        self.write(d / (name + '.jsonl'), *objs)
+
+
+class MeterTest(Transcripts):
     def test_nothing_before_a_session(self):
         self.assertIsNone(self.m.summary())
         self.m.poll()
@@ -139,13 +151,6 @@ class MeterTest(unittest.TestCase):
         self.state.write_text('not json', encoding='utf-8')
         agentuse.Meter(self.state).load()                            # ignored
 
-    def sub(self, name, kind, *objs):
-        d = self.main.with_suffix('') / 'subagents'
-        if kind is not None:
-            d.mkdir(parents=True, exist_ok=True)
-            (d / (name + '.meta.json')).write_text(json.dumps({'agentType': kind}), encoding='utf-8')
-        self.write(d / (name + '.jsonl'), *objs)
-
     def test_a_player_past_the_limit_is_asked_to_hand_over_once_then_again_as_it_grows(self):
         self.m.set(str(self.main))
         self.write(self.main, reply('m1', cr=90000))                   # the main agent's context never counts
@@ -156,14 +161,14 @@ class MeterTest(unittest.TestCase):
         self.assertIsNone(self.m.handover_due(limit=50000, again=10000))
         self.sub('agent-p1', 'ron-player', reply('p2', inp=5, cw=1000, cr=50000))
         self.m.poll()
-        self.assertEqual(self.m.handover_due(limit=50000, again=10000), 51005)
+        self.assertEqual(self.m.handover_due(limit=50000, again=10000), (51005, 50000))
         self.assertIsNone(self.m.handover_due(limit=50000, again=10000))          # asked once
         self.sub('agent-p1', 'ron-player', reply('p3', cr=58000))
         self.m.poll()
         self.assertIsNone(self.m.handover_due(limit=50000, again=10000))          # grown less than 10k
         self.sub('agent-p1', 'ron-player', reply('p4', cr=61000))
         self.m.poll()
-        self.assertEqual(self.m.handover_due(limit=50000, again=10000), 61110)    # asked again
+        self.assertEqual(self.m.handover_due(limit=50000, again=10000), (61110, 50000))    # asked again
 
     def test_the_handover_limits(self):
         self.m.set(str(self.main))
@@ -173,7 +178,7 @@ class MeterTest(unittest.TestCase):
             self.sub('agent-p1', 'ron-player', reply('p%d' % n, inp=0, cw=0, cr=context))
             self.m.poll()
             asked.append(self.m.handover_due())
-        self.assertEqual(asked, [None, None, 30000, None, 36000])
+        self.assertEqual(asked, [None, None, (30000, 30000), None, (36000, 30000)])
 
     def play(self, main_model, player_model, kind='ron-player', name='agent-p1'):
         self.m.set(str(self.main))
@@ -203,7 +208,7 @@ class MeterTest(unittest.TestCase):
         self.m.set(str(self.main))
         self.sub('agent-p1', 'ron-player', reply('p1', cr=70000))
         self.m.poll()
-        self.assertEqual(self.m.handover_due(limit=50000), 70110)
+        self.assertEqual(self.m.handover_due(limit=50000), (70110, 50000))
         self.sub('agent-p2', 'ron-player', reply('q1', cr=25000))      # the new player replied last
         self.m.poll()
         self.assertEqual(self.m.player().path.stem, 'agent-p2')
@@ -211,6 +216,115 @@ class MeterTest(unittest.TestCase):
         self.sub('agent-p3', None, reply('r1', cr=99000))              # no meta file (yet): not a player
         self.m.poll()
         self.assertEqual(self.m.player().path.stem, 'agent-p2')
+
+
+SOLO = ['0f8fad5b-d9cb-469f-a165-7086772895%02d' % n for n in range(9)]
+
+
+class SoloPlayerTest(Transcripts):
+    """Stand-alone players: sessions of their own, beside the main session's transcript or in another folder."""
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(self.tmp / 'config')})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def solo(self, n, *objs, folder=None):
+        self.write((folder or self.main.parent) / (SOLO[n] + '.jsonl'), *objs)
+
+    def test_only_a_uuid_names_one(self):
+        for bad in (None, '', 'sess1', '..\\' + SOLO[0], SOLO[0] + '*', '{%s}' % SOLO[0]):
+            self.assertFalse(self.m.add_player(bad), bad)
+        self.assertTrue(self.m.add_player(SOLO[0].upper()))
+        self.assertEqual(self.m.players, [SOLO[0]])
+
+    def test_it_counts_as_a_helper_once_its_transcript_is_there(self):
+        self.m.set(str(self.main))
+        self.write(self.main, reply('m1', model='claude-haiku-5-5', inp=1, cw=0, cr=0, out=0))
+        self.m.add_player(SOLO[0])
+        self.m.poll()
+        self.assertIsNone(self.m.player())
+        self.solo(0, reply('s1', model='claude-sonnet-5-6', inp=1, cw=2, cr=3, out=4))
+        self.m.poll()
+        self.assertEqual(self.m.summary()['helpers'], {'total': 10, 'replies': 1, 'models': ['Sonnet 5.6']})
+        self.assertEqual((self.m.player().path.stem, self.m.player().context), (SOLO[0], 6))
+        self.assertEqual(self.m.model_mismatch(), ('Sonnet 5.6', 'Haiku 5.5'))
+
+    def test_its_handover_comes_earlier(self):
+        self.m.set(str(self.main))
+        self.m.add_player(SOLO[0])
+        asked = []
+        for n, context in enumerate((19900, 20000, 23900, 24000)):
+            self.solo(0, reply('s%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            asked.append(self.m.handover_due())
+        self.assertEqual(asked, [None, (20000, 20000), None, (24000, 20000)])
+        self.assertTrue(self.m.handover_asked())
+        self.m.add_player(SOLO[1])                                     # the fresh one
+        self.solo(1, reply('t1', inp=0, cw=0, cr=9000))
+        self.m.poll()
+        self.assertFalse(self.m.handover_asked())
+        self.sub('agent-p1', 'ron-player', reply('p1', inp=0, cw=0, cr=29000))     # a subagent keeps its own limit
+        self.m.poll()
+        self.assertIsNone(self.m.handover_due())
+
+    def test_one_that_plays_on_after_it_was_asked_is_overdue(self):
+        self.m.set(str(self.main))
+        self.m.add_player(SOLO[0])
+        seen = []
+        for n, context in enumerate((19000, 20500, 24600, 26400, 26500)):
+            self.solo(0, reply('s%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            self.m.handover_due()
+            seen.append(self.m.handover_overdue(SOLO[0].upper()))
+        self.assertEqual(seen, [False, False, False, False, True])     # asked at 20.5k, 6k more at 26.5k
+        self.assertFalse(self.m.handover_overdue(SOLO[1]))
+        self.assertFalse(self.m.handover_overdue(None))
+
+    def test_it_is_read_without_a_main_session_and_in_any_folder(self):
+        self.m.add_player(SOLO[0])
+        self.m.poll()                                                  # not even the projects folder is there
+        self.solo(0, reply('s1', cr=25000), folder=self.tmp / 'config' / 'projects' / 'C--x')
+        self.m.poll()
+        self.assertEqual(self.m.handover_due(), (25110, 20000))
+        self.assertIsNone(self.m.summary())
+
+    def test_a_new_main_session_keeps_it_and_counts_only_what_comes(self):
+        self.m.set(str(self.main))
+        self.m.add_player(SOLO[0])
+        self.sub('agent-p1', 'ron-player', reply('p1'))
+        self.solo(0, reply('s1', cr=20000))
+        self.m.poll()
+        self.solo(0, reply('s2', cr=21000))
+        self.m.poll()                                                  # the solo player replied last
+        self.m.set(str(self.main.with_name('sess2.jsonl')))
+        self.assertEqual((self.m.player().context, self.m.summary()['total']), (21110, 0))
+        self.solo(0, reply('s3', inp=0, cw=0, cr=22000, out=1))
+        self.m.poll()
+        self.assertEqual(self.m.summary()['helpers']['total'], 22001)
+        self.write(self.main.with_name('sess2') / 'subagents' / 'agent-q.jsonl', reply('q1'))
+        (self.main.with_name('sess2') / 'subagents' / 'agent-q.meta.json').write_text(
+            '{"agentType": "ron-player"}', encoding='utf-8')
+        self.m.poll()
+        self.assertEqual(self.m.player().path.stem, 'agent-q')         # whoever replied last is the player
+
+    def test_a_restarted_engine_finds_the_last_ones(self):
+        self.m.set(str(self.main), 'sess1')
+        for session in SOLO:
+            self.m.add_player(session)
+        self.m.set(str(self.main.with_name('sess2.jsonl')), 'sess2')   # keeps the players in the file
+        self.solo(8, reply('s1', inp=0, cw=0, cr=24500, out=0))
+        again = agentuse.Meter(self.state)
+        again.load()
+        self.assertEqual((again.players, again.session), (SOLO[-agentuse.SOLO_KEPT:], 'sess2'))
+        again.poll()
+        self.assertEqual((again.handover_due(), again.summary()['total']), ((24500, 20000), 24500))
+
+    def test_the_state_file_without_a_main_session(self):
+        self.m.add_player(SOLO[0])
+        again = agentuse.Meter(self.state)
+        again.load()
+        self.assertEqual((again.players, again.transcript), ([SOLO[0]], None))
 
 
 if __name__ == '__main__':

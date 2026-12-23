@@ -97,6 +97,28 @@ def _is(obj, table):
     return obj.get('type_index') in table or obj.get('type') in table.values()
 
 
+def is_merchant(unit):
+    return _is(unit, MERCHANT)
+
+
+def _near_good(good, x, y):
+    return max(abs(x - good['x']), abs(y - good['y'])) <= MERCHANT_NEAR
+
+
+def served(good, merchants):
+    """Whether a Merchant stands at the rare resource or walks to it (`goal`, where the units carry one)."""
+    spots = [(u['x'], u['y']) for u in merchants] + [u['goal'] for u in merchants if u.get('goal')]
+    return any(_near_good(good, x, y) for x, y in spots)
+
+
+def worked_by(unit, goods):
+    """The rare resource a Merchant stands at and so works, though the game shows it with no order; None for a Merchant
+    elsewhere and for any other unit."""
+    if not is_merchant(unit):
+        return None
+    return next((good for good in goods if _near_good(good, unit['x'], unit['y'])), None)
+
+
 def _gather_kind(b):
     """(building name, the helper that raises its gathering) for a camp, mine or farm; None for another building."""
     if b.get('type_index') in GATHER:
@@ -186,31 +208,16 @@ def checks(world):
                     'ever raises what it gathers: put the next one wholly inside a circle (sites "%s")' % (
                         b['type'], b['id'], int(b['x']), int(b['y']), kind[1], kind[0])})
     # C3: rare resources in your territory with no Merchant near
-    merchants = [u for u in units if _is(u, MERCHANT)]
-    free = [good for good in (world.get('goods') or [])
-            if not any(max(abs(m['x'] - good['x']), abs(m['y'] - good['y'])) <= MERCHANT_NEAR for m in merchants)]
+    merchants = [u for u in units if is_merchant(u)]
+    free = [good for good in (world.get('goods') or []) if not served(good, merchants)]
     if free:
-        markets = [b for b in buildings if _is(b, MARKET)]
-        ready = [b for b in markets if b.get('built') is not False]
         what = _more(free, lambda good: '%s (%d, %d)' % (((good.get('type') or 'rare resource'),) + _tile(good)))
-        if not markets:
-            fix = ('You have no Market: build one as soon as it is offered (units.cities() lists it), then send a '
-                   'Merchant to each')
-        elif not ready:
-            fix = 'Your Market #%d is still being built: finish it, then send a Merchant to each' % markets[0]['id']
-        elif world.get('play') == 'wire':
-            fix = ('An order cannot make a Merchant claim one, and Play-by-Wire has no mouse: ask the person (reply) '
-                   'to send Merchants from Market #%d' % ready[0]['id'])
-        else:
-            fix = ('By mouse (Hybrid: with why): Market #%d selected -> its gather button -> right-click the resource, '
-                   'then train a Merchant; it walks straight there (an order cannot make a Merchant claim one)'
-                   % ready[0]['id'])
         out.append({'rule': 'C3', 'key': ('C3',), 'once': False,
                     'short': '%s with no Merchant' % _more(free, lambda good: good.get('type') or 'a rare resource'),
                     'text':
                     '%d rare resource%s in your territory with no Merchant: %s; %d Merchant%s. %s' % (
                         len(free), '' if len(free) == 1 else 's', what, len(merchants),
-                        '' if len(merchants) == 1 else 's', fix)})
+                        '' if len(merchants) == 1 else 's', _merchant_fix(free[0], buildings, world.get('play')))})
     # C4: idle Citizens
     idle = list(world.get('idle') or [])
     if idle:
@@ -228,6 +235,24 @@ def checks(world):
     if c5:
         out.append(c5)
     return out
+
+
+def _merchant_fix(good, buildings, play):
+    """C3's fix: an idle Merchant goes to the resource and sets itself up there; with none idle, one is trained."""
+    markets = [b for b in buildings if _is(b, MARKET)]
+    ready = [b for b in markets if b.get('built') is not False]
+    if play == 'lmh':                   # it has no orders
+        send = 'Select an idle Merchant and right-click the resource: it sets itself up there.'
+    else:
+        send = ('Send an idle Merchant (units.roster({job: "idle"}) lists them): order.order({verb: "move", ids: "ID", '
+                'x: %d, y: %d}); it sets itself up there.' % _tile(good))
+    if not markets:
+        return send + ' None idle: build a Market as soon as it is offered (units.cities() lists it), then train one'
+    if not ready:
+        return send + ' None idle: finish Market #%d, then train one' % markets[0]['id']
+    if play == 'lmh':
+        return send + ' None idle: train one at Market #%d' % ready[0]['id']
+    return send + ' None idle: set the rule `merchants`, or train one at Market #%d' % ready[0]['id']
 
 
 def _caravans(world, units, buildings, cities):

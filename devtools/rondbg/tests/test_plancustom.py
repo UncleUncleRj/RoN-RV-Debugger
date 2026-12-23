@@ -504,7 +504,7 @@ class OpTest(test_planops.Case):
 
     def test_it_goes_in_with_the_handshake(self):
         lines = self.shake(rules=[self.custom()])
-        self.assertIn('rules you can set: budget custom (settings: this tool\'s description)', lines)
+        self.assertIn('rules you can set: budget custom (settings: api_reference({name: "plan"}))', lines)
         self.assertIn('rule pikes would now order: move to (50, 50)', lines)
         self.assertIn('pikes', self.book.rules_on)
 

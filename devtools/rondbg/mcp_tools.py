@@ -8,6 +8,8 @@ from diplomacy import VERBS as DIPLOMACY_VERBS
 from rules import SIGHT_TOGGLE
 from campaign import VERBS as CAMPAIGN_VERBS, WAIT_MAX_S as CAMPAIGN_WAIT_MAX_S
 from orders import VERBS_ALL as ORDER_VERBS
+from incidentfiles import (FILES as INCIDENT_FILES, GUESS_MAX as INCIDENT_GUESS_MAX, READ as INCIDENT_READ,
+                           READ_MAX as INCIDENT_READ_MAX)
 import planclient
 import plantool
 
@@ -169,9 +171,10 @@ TOOLS = [
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
     {'name': 'roster', 'op': 'roster', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the idle '
-                    'ones with the nearest free work, the army by place and task. With city, job or id: a line for '
-                    'each unit.' + READS,
+     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the army by '
+                    'place and task, and the idle by class: Citizens with the nearest free work, Merchants with the '
+                    'free rare resources, Scouts, military, ships, aircraft, others. With city, job or id: a line for '
+                    'each unit. Job idle alone: the idle lines.' + READS,
      'inputSchema': _schema({'city': _s('Your city, by name.'),
                              'job': _s('gather, build, repair, move, attack, guard, inside, other or idle; or food, '
                                        'timber, metal, knowledge, oil; or farms, wood, mine.'),
@@ -604,6 +607,15 @@ TOOLS = [
      'inputSchema': _schema({'grep': _s('Regex filter.'), 'tail': _i('Last N lines.', default=20),
                              'console': _b('Show console replies instead.', default=False)})},
 
+    {'name': 'incident', 'op': 'incident', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'A severe problem of this run (a SEVERE PROBLEM line): the text files of its folder, or with guess '
+                    'your guess written there as guess.md (it replaces an earlier one). No act in the game.',
+     'inputSchema': _schema({'n': _i('Its number; default the newest.'),
+                             'file': _s('Which file.', enum=list(INCIDENT_FILES), default=INCIDENT_FILES[0]),
+                             'find': _s('Only the lines that match: words or a regular expression, case ignored.'),
+                             'max': _i('Most characters, up to %d.' % INCIDENT_READ_MAX, default=INCIDENT_READ),
+                             'guess': _s('Your guess, at most %d characters.' % INCIDENT_GUESS_MAX)})},
+
     # -- memory and symbols ------------------------------------------------------------------------
     {'name': 'get', 'op': 'get', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Read a state path by rise.pdb names, e.g. "game.frame", "MiscAccess::console_win", '
@@ -725,6 +737,27 @@ TOOLS = [
                             ['code'])},
 ]
 
+# What a player's listing says in place of the texts above: tool -> (description, {argument: description}); what is not
+# here stays as it is. A player re-reads its listing on every reply, so these keep to what it needs in a match.
+PLAYER_TEXT = {
+    'api_reference': ('What run_code programs can call: every function in a line, or one in full (name). The play '
+                      'guides: a section (guide) or the lines that match (find).', {
+                          'name': '"units.roster", "units", "plan" or "all".',
+                          'guide': 'A section: "nation Romans", "keys".'}),
+    'run_code': ('Run a TypeScript program (an async function body) on the functions of api_reference; returns its '
+                 'return value: keep it small and flat.', {'timeout_ms': 'At most 600000.'}),
+    'plan': (plantool.description(short=True), {}),
+    'look': ('A picture of the game now, for what the state cannot answer.', {
+        'zoom': 'minimap, commands, selection, resources, top, play or "x,y,w,h".',
+        'width': 'Pixels wide; fewer cost fewer tokens.',
+        'quality': 'JPEG 1..100.'}),
+    'reply': ('Answer the person outside a plan call.', {
+        'text': 'Your answer.',
+        'to': 'Message number(s), "12,14"; empty: all read so far.',
+        'check': 'It answers the last PLAY CHECK.'}),
+    'status': ('Engine and game state.', {}),
+}
+
 # Code Mode runs these two; the others are the API's functions or visible MCP tools.
 CODE_TOOLS = ('api_reference', 'run_code')
 CODE_VISIBLE = ('api_reference', 'run_code', 'plan', 'look', 'reply', 'status')
@@ -741,11 +774,23 @@ def timeout_for(tool, args):
         return float(DEFAULT_TIMEOUT)
 
 
+def _for_player(tool):
+    """The tool with the texts of PLAYER_TEXT; its arguments and their types stay."""
+    description, texts = PLAYER_TEXT.get(tool['name'], (tool['description'], {}))
+    schema = tool['inputSchema']
+    props = {name: dict(spec, description=texts.get(name, spec['description']))
+             for name, spec in schema['properties'].items()}
+    return dict(tool, description=description, inputSchema=dict(schema, properties=props))
+
+
 def listing(mode='classic'):
-    """The tools/list entries (only the MCP fields): 'code' those of CODE_VISIBLE, 'classic' every tool but
-    run_code, which needs Code Mode; api_reference stays for the play guides it reads."""
-    if mode == 'code':
-        tools = [BY_NAME[n] for n in CODE_VISIBLE]
-    else:
+    """The tools/list entries (only the MCP fields): 'code' those of CODE_VISIBLE, 'player' the same with shorter
+    texts, 'classic' every tool but run_code, which needs Code Mode; api_reference stays for the play guides it
+    reads."""
+    if mode == 'classic':
         tools = [t for t in TOOLS if t['name'] != 'run_code']
+    else:
+        tools = [BY_NAME[n] for n in CODE_VISIBLE]
+        if mode == 'player':
+            tools = [_for_player(t) for t in tools]
     return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['inputSchema']} for t in tools]

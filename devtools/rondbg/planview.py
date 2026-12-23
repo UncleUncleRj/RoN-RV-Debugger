@@ -35,6 +35,15 @@ def own_cities(cities, me):
             for c in sorted(cities, key=lambda c: c['index']) if c['who'] == me - 1]
 
 
+def rare_goods(d, g, me, world, filtered):
+    """View.goods: the rare resources in your territory a Merchant can work, as you may know them."""
+    why = []
+    goods = d._play_check_goods(g, me, world, filtered, why=why)
+    if why:
+        raise ViewError('the sight could not be read: %s' % why[0])
+    return goods
+
+
 @contextlib.contextmanager
 def direct(g):
     """g reading its memory through a process handle of its own while inside; g itself when none can be opened."""
@@ -232,11 +241,7 @@ class ViewReader:
                 cache[2]['caravan_max'] = d._caravan_max(g, me)
             return cache[2]
         world, cities = d._site_world(g, me)
-        why = []
-        goods = d._play_check_goods(g, me, world, filtered, why=why)
-        if why:
-            raise ViewError('the sight could not be read: %s' % why[0])
-        got = {'world': world, 'goods': goods, 'caravan_max': d._caravan_max(g, me),
+        got = {'world': world, 'goods': rare_goods(d, g, me, world, filtered), 'caravan_max': d._caravan_max(g, me),
                'cities': own_cities(cities, me)}
         self._slow = (wanted, self.now(), got)
         return got

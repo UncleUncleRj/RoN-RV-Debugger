@@ -213,13 +213,15 @@ A cap per session (our numbers: 20 incidents and 500 MB of dumps; nothing more w
 ## The agent's guess
 
 - The engine tells whoever holds the inbox (the main agent, or `ron-player` while it plays) one line, a new inbox
-  kind that wakes the wait: `SEVERE PROBLEM #n: <kind>: <text> at mm:ss; folder <path>; write your guess to
-  guess.md there`.
+  kind that wakes the wait: `SEVERE PROBLEM #n: <kind>: <text> at mm:ss; folder <path>; read it with
+  debug.incident({n: n}), write your guess with debug.incident({n: n, guess: "..."}) (or as guess.md there)`.
 - The agent reads `incident.txt`, `dump.txt`, `match-log.txt` and the timeline around the time, opens a picture only when the
   text does not answer, may use the documentation tools (symbols, the Atlas), and writes `guess.md`: what happened,
   the most likely cause (the game itself, RON Revived, another plugin, a mod, the agent's own orders), how sure it
   is, and what to check next. Rules in a new `agent/rules/incident.md`, named in the core `CLAUDE.md`'s Read-when
   table (core stays under its 8 KB cap).
+- `debug.incident` (op `incident`) reads those text files and writes `guess.md`, so an agent without file tools, such
+  as a stand-alone player, does the same.
 - In a You game, writing `guess.md` is allowed: it is a file, not an action in the game; the agent says nothing in
   the game and tells the person in the Talk pane in one line. In an agent game, `ron-player` writes a short guess
   and plays on. **Our call.**

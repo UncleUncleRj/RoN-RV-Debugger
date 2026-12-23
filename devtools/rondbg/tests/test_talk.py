@@ -79,7 +79,8 @@ class InboxTest(unittest.TestCase):
         # docs/debug-sessions.md "The agent's guess": a severe problem's line wakes inbox --wait, reaches the agent as
         # it is (no viewer heading) and asks no answer
         text = ('SEVERE PROBLEM #1: error: Out of memory at 03:07; folder C:\\runs\\r\\incidents\\01-03.07-error; '
-                'write your guess to guess.md there')
+                'read it with debug.incident({n: 1}), write your guess with debug.incident({n: 1, guess: "..."}) (or as '
+                'guess.md there)')
         box = Inbox()
         threading.Timer(0.2, lambda: box.post(text, kind='severe', frame=2805)).start()
         t0 = time.time()
@@ -140,8 +141,9 @@ class SevereMarkTest(unittest.TestCase):
         self.assertRegex(text, r'dump\.txt +not made \(the game had ended\)')        # the dump came first
         self.assertIn('Guess: no agent guess yet', text)
         # the agent's message: after the files and the dump, in the reply that made it
-        self.assertIn('SEVERE PROBLEM #1: mark: severe mark: marked by the agent at 00:03; folder %s; write your '
-                      'guess to guess.md there' % inc.path, rep['messages'])
+        self.assertIn('SEVERE PROBLEM #1: mark: severe mark: marked by the agent at 00:03; folder %s; read it with '
+                      'debug.incident({n: 1}), write your guess with debug.incident({n: 1, guess: "..."}) (or as '
+                      'guess.md there)' % inc.path, rep['messages'])
         self.assertEqual(self.d.inbox.pending(), [])
         # the person's Severe mark button and the severe mark key; an ordinary mark stays ordinary
         self.d.handle({'op': 'mark', 'args': {'_source': 'viewer', 'severe': True}})

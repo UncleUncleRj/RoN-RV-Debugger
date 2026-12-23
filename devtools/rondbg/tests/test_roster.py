@@ -41,9 +41,9 @@ def man(oid, own, *chain, kind=CITIZEN, name='Citizen', x=20, y=40, military=Fal
     return u
 
 
-def view(units, buildings, t=100.0, cities=CITIES):
+def view(units, buildings, t=100.0, cities=CITIES, goods=()):
     return View(t=t, frame=int(t * 15), paused=False, me=1, age='Ancient', age_index=0, treasury={}, per_min={},
-                pop=0, pop_cap=0, techs={}, units=units, buildings=buildings, cities=cities, goods=[],
+                pop=0, pop_cap=0, techs={}, units=units, buildings=buildings, cities=cities, goods=list(goods),
                 caravan_max=None, enemies=[], events=[])
 
 
@@ -71,7 +71,7 @@ EXAMPLE = [
     'Citizens 18: 15 gathering, 2 building, 1 idle',
     'Washington: Farms 6 of 10 (#14 15 16 20 21 22) | Wood 4 of 5 (#23 24 25 26) | building Temple #2040 (#30 31)',
     'Boston: Mine 5 of 5 (#33 34 35 36 37)',
-    'idle: #12 at (24, 58), nearest free work: Farm #2011 in Washington',
+    'idle Citizens 1: #12 at (24, 58), nearest free work: Farm #2011 in Washington',
     'army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 52 53 54 55 56 57) | '
     '4 Bowmen inside Fort #2050 (#60 61 62 63)']
 
@@ -159,9 +159,9 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(got[0], EXAMPLE[0])
         standing = [man(i, {}, kind=HOPLITES, name='Hoplites', military=True) for i in range(1, 31)]
         head, pieces = roster.parts(view(standing, []), ids=False, most=20)[0]
-        self.assertEqual(head, 'army 30: ')
+        self.assertEqual(head, 'idle military 30: ')
         self.assertTrue(pieces[0][1])
-        self.assertTrue(pieces[0][0].startswith('30 Hoplites near Washington, standing (#1 2 3 '))
+        self.assertTrue(pieces[0][0].startswith('30 Hoplites near Washington (#1 2 3 '))
         self.assertTrue(pieces[0][0].endswith(' 20 ...)'), pieces[0][0])
 
     def test_the_sheltering_are_counted_and_their_ids_shown(self):
@@ -190,7 +190,7 @@ class LinesTest(unittest.TestCase):
         self.assertIn('Farm #2002 in Washington', said(29, 40, [near_other, own_far]))
         busy = man(2, {2002: own_far}, order(uo.GATHER, (1, 2002)))
         got = roster.lines(view([man(1, {}, x=29, y=40), busy], [near_other, own_far]))
-        self.assertEqual(got[-1], 'idle: #1 at (29, 40), nearest free work: Farm #2001 in Boston')
+        self.assertEqual(got[-1], 'idle Citizens 1: #1 at (29, 40), nearest free work: Farm #2001 in Boston')
         for none in ([], [house(2003, UNI, 'University', room=7)], [house(2004, FARM, 'Farm', room=1, built=False)],
                      [house(2005, FARM, 'Farm', room=0)]):
             self.assertTrue(said(20, 40, none).endswith('(20, 40), no free work'), none)
@@ -226,9 +226,10 @@ class LinesTest(unittest.TestCase):
                  hop(8, 20, 40, order(uo.GARRISON, (1, 2000))), hop(9, 20, 40, order(uo.ATTACK_TO, point=(0, 0)))]
         v = view(units, list(own.values()))
         v.enemies = [{'who': 2, 'id': 9, 'type': 'Barracks'}]
-        self.assertEqual(roster.lines(v, ids=False)[0].split(' | '), [
-            'army 9: 2 Hoplites near Washington, standing (#1 2)', '1 Hoplites near Boston, standing (#3)',
-            '2 Hoplites near Washington, moving to (60, 60)', '1 Hoplites near Washington, moving to (30, 30)',
+        got = roster.lines(v, ids=False)
+        self.assertEqual(got[0], 'idle military 3: 2 Hoplites near Washington (#1 2) | 1 Hoplites near Boston (#3)')
+        self.assertEqual(got[1].split(' | '), [
+            'army 9: 2 Hoplites near Washington, moving to (60, 60)', '1 Hoplites near Washington, moving to (30, 30)',
             '1 Hoplites near Washington, attacking Barracks #9', '1 Hoplites near Washington, moving into Fort #2000',
             '1 Hoplites near Washington, attacking toward (0, 0)'])
 
@@ -237,8 +238,76 @@ class LinesTest(unittest.TestCase):
                  man(2, {}, kind=0x3B, name='Merchant'),
                  man(3, {}, order(uo.MOVE_TO, point=(192, 192)))]
         self.assertEqual(roster.lines(view(units, [], cities=[])), [
-            'Citizens 1: 1 moving', 'no city: moving to (1, 1) (#3)', 'idle: Merchant #2 at (20, 40)',
+            'Citizens 1: 1 moving', 'no city: moving to (1, 1) (#3)', 'idle Merchants 1: #2 at (20, 40)',
             'others 1: 1 Caravan, busy otherwise (#1)'])
+
+
+SPICE = {'type': 'Spice', 'type_index': 20, 'x': 60.0, 'y': 61.0}
+COTTON = {'type': 'Cotton', 'type_index': 21, 'x': 70.0, 'y': 20.0}
+
+
+class IdleTest(unittest.TestCase):
+    """Every idle unit is told in the line of its class."""
+
+    def lines(self, units, goods=(), **kw):
+        return roster.lines(view(units, [], goods=goods), **kw)
+
+    def soldier(self, oid, name='Hoplites', *chain, cat=None, **more):
+        return dict(man(oid, {}, *chain, name=name, kind=HOPLITES, military=True, **more), cat=cat)
+
+    def test_a_line_for_each_class_in_order(self):
+        units = [man(6, {}, kind=SCHOLAR, name='Scholar', x=10, y=10),
+                 self.soldier(60, 'Biplane', cat=8), self.soldier(50, 'Trireme', cat=6), self.soldier(51, 'Trireme', cat=7),
+                 self.soldier(31, cat=0), self.soldier(32, cat=0, hurt=True), self.soldier(40, 'Bowmen'),
+                 self.soldier(9, 'Scout', cat=0, x=40, y=52),
+                 self.soldier(1, 'Armed Merchant', cat=4, x=18, y=21), self.soldier(2, 'Armed Merchant', x=18, y=22),
+                 man(12, {}, x=24, y=58)]
+        self.assertEqual(self.lines(units), [
+            'Citizens 1: 1 idle',
+            'idle Citizens 1: #12 at (24, 58), no free work',
+            'idle Merchants 2: #1 at (18, 21) | #2 at (18, 22)',
+            'idle Scouts 1: #9 at (40, 52)',
+            'idle military 3: 2 Hoplites near Washington, 1 hurt (#31 32) | 1 Bowmen near Washington (#40)',
+            'idle ships 2: 2 Triremes near Washington (#50 51)',
+            'idle aircraft 1: 1 Biplane near Washington (#60)',
+            'idle others 1: Scholar #6 at (10, 10)',
+            'army 9: all idle'])
+        self.assertEqual(self.lines(units, job='idle'), self.lines(units)[1:-1])
+
+    def test_an_unknown_category_is_military_or_others(self):
+        self.assertEqual(self.lines([self.soldier(50, 'Trireme', cat=-1), man(3, {}, name='Caravan', kind=0x3A)]), [
+            'idle military 1: 1 Trireme near Washington (#50)', 'idle others 1: Caravan #3 at (20, 40)', 'army 1: all idle'])
+
+    def test_types_are_named_where_a_class_has_more_than_one(self):
+        units = [self.soldier(1, 'Armed Merchant'), man(2, {}, name='Merchant', kind=0x3D)]
+        self.assertEqual(self.lines(units)[0], 'idle Merchants 2: Armed Merchant #1 at (20, 40) | Merchant #2 at (20, 40)')
+
+    def test_a_set_up_merchant_is_at_work(self):
+        units = [self.soldier(1, 'Armed Merchant', x=61, y=62), self.soldier(2, 'Armed Merchant')]
+        self.assertEqual(self.lines(units, [SPICE, COTTON]), [
+            'idle Merchants 1: #2 at (20, 40); free: Cotton (70, 20)',
+            'army 2: 1 Armed Merchant near Boston, on Spice (#1)'])
+        self.assertEqual(self.lines(units[:1], [SPICE], ids=False), ['army 1: 1 Armed Merchant near Boston, on Spice'])
+        self.assertEqual(self.lines(units[:1], [SPICE], job='idle'), ['no units'])
+        self.assertEqual(self.lines(units, [SPICE], city='Boston', job='idle'), ['no units'])
+        self.assertEqual(self.lines([man(3, {}, x=60, y=61)], [SPICE])[1][:15], 'idle Citizens 1')    # no Merchant
+
+    def test_the_free_resources_are_those_nobody_stands_at_or_walks_to(self):
+        idle = self.soldier(2, 'Armed Merchant')
+        walks = self.soldier(1, 'Armed Merchant', order(uo.MOVE_TO, point=(60 * 192, 60 * 192)))
+        self.assertEqual(self.lines([idle], [SPICE, COTTON])[0],
+                         'idle Merchants 1: #2 at (20, 40); free: Spice (60, 61), Cotton (70, 20)')
+        self.assertEqual(self.lines([idle, walks], [SPICE])[0], 'idle Merchants 1: #2 at (20, 40)')
+
+    def test_who_is_not_idle(self):
+        units = [dict(man(1, {}), group='builders-washington'), man(2, {}, inside=2050),
+                 self.soldier(3, 'Hoplites', order(uo.GUARD))]
+        self.assertFalse([line for line in self.lines(units) if line.startswith('idle')])
+
+    def test_the_army_line_leaves_out_its_idle(self):
+        units = [self.soldier(1), self.soldier(2, 'Hoplites', order(uo.GUARD))]
+        self.assertEqual(self.lines(units), ['idle military 1: 1 Hoplites near Washington (#1)',
+                                             'army 2: 1 Hoplites near Washington, guarding (#2)'])
 
 
 class WatchTest(unittest.TestCase):

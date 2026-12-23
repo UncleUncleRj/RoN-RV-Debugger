@@ -36,7 +36,7 @@ import sweep
 from boardops import ONLINE_JOB_MS
 from daemonutil import _log
 from plan import ViewError
-from planreport import WHY_CAP, Reporter
+from planreport import WHY_CAP, Reporter, quiet_words
 from planwords import ids_of
 from units import FIRST_BUILDING_ID
 
@@ -338,7 +338,7 @@ class Runner:
                 return
             if self.desk.due(view.t):
                 self._flush()
-                self.desk.publish(self._text(), view.t, False)
+                self.desk.publish(self._text(quiet=self.desk.quiet), view.t, False)
             elif not self.desk.unhanded:
                 why = self.wakes.ready(view.t)
                 if why:
@@ -352,15 +352,15 @@ class Runner:
         for text in self.wakes.flush(self.view.t):
             self.reporter.remark(text)
 
-    def _text(self, why=''):
-        return self.reporter.text(self.desk.number + 1, self.view, self.book, why)
+    def _text(self, why='', quiet=0):
+        return self.reporter.text(self.desk.number + 1, self.view, self.book, why, quiet)
 
     def _due_unread(self):
         """The report when the switches keep the match from being read: only that."""
         with self.lock:
             if self.desk.due(self._t):
-                self.desk.publish('REPORT %d: HOLD: %s; the match is not read and nothing is sent' % (
-                    self.desk.number + 1, self.holding()), self._t, False)
+                self.desk.publish('REPORT %d: HOLD: %s; the match is not read and nothing is sent%s' % (
+                    self.desk.number + 1, self.holding(), quiet_words(self.desk.quiet)), self._t, False)
 
     # -- for the op -----------------------------------------------------------------------------------------------
     def early(self, why='', call=None, wait_s=2.0):
