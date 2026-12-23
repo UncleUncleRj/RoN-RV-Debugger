@@ -226,8 +226,9 @@ class DaemonTest(unittest.TestCase):
         d.agent_use.handover_due = lambda: due.pop(0)
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertEqual([m for m in rep.get('messages', []) if m.startswith('HANDOVER')],
-                         ['HANDOVER: your context is 25k tokens (limit 24k): end now with the one word HANDOVER '
-                          '(your rules, "Handover"); a fresh player takes the running match over from your notes.'])
+                         ['HANDOVER: your context is 25k tokens (limit 24k). The rule "Handover" of your own sheet '
+                          'applies: you end with the one word HANDOVER, and a fresh player takes the running match '
+                          'over from your notes.'])
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
 

@@ -394,15 +394,16 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
     def _handover_lines(self):
         """'HANDOVER: ...' once the playing ron-player's context passes its limit (agentuse.py; again as it grows): it
         ends, and a fresh player goes on from its notes, so a long match does not re-read an ever longer history each
-        turn (docs/design.md, "What the player costs")."""
+        turn (docs/design.md, "What the player costs"). The line states what the meter read and names the player's own
+        rule: an order inside a tool's reply is what a careful model refuses."""
         try:
             due = self.agent_use.handover_due()
         except Exception:
             return []
         if not due:
             return []
-        return ['HANDOVER: your context is %dk tokens (limit %dk): end now with the one word HANDOVER (your rules, '
-                '"Handover"); a fresh player takes the running match over from your notes.'
+        return ['HANDOVER: your context is %dk tokens (limit %dk). The rule "Handover" of your own sheet applies: you '
+                'end with the one word HANDOVER, and a fresh player takes the running match over from your notes.'
                 % (due[0] // 1000, due[1] // 1000)]
 
     def _player_model_feed(self):

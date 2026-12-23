@@ -462,7 +462,7 @@ than the default `code` (`classic`). An npm
 | `playerfiles.py` | what a run needs: the files below, the command line, the environment |
 | `playerrun.py` | one run (`Runner`), what ends it from outside (`Watch`), the loop over the runs (`play`) |
 | `playerslot.py` | one runner at a time, `--stop`, a killed runner's player ended |
-| `soloplayerops.py` | the op `player_event`: `started` names the run's session to the token meter (`agentuse.py`), `tell` posts a message for the player |
+| `soloplayerops.py` | the op `player_event`: `started` names the run's session to the token meter (`agentuse.py`), `overdue` asks it whether that player ignores its handover, `tell` posts a message for the player |
 
 In `<state>\player\`:
 
@@ -484,7 +484,11 @@ When it ends, with the exit code:
   watched, not the nearest alone: that one is `rvdbg.cmd`'s own `cmd.exe`, which goes on when its caller is killed.
 
 The player's process tree ends with the runner in each case. A stand-alone player is asked to hand over at
-`HANDOVER_SOLO`, earlier than a subagent (`agentuse.py` says why).
+`HANDOVER_SOLO`, earlier than a subagent (`agentuse.py` says why). The engine's line states the meter's reading and
+names the sheet's rule; a model may still take it for a stranger's order in a tool reply and play on (one of four
+Haiku players did in a live match). The runner asks the engine every 10 s (`player_event` `overdue`): a player that
+has grown `HANDOVER_SOLO_END` since it was first asked is ended, `runs.log` says `handover, ended by the runner`, and
+the next player starts as after the word itself. The engine has that player's rules, orders and last notes.
 
 ## Debug sessions: how the pieces fit
 

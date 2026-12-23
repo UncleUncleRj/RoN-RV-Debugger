@@ -23,12 +23,12 @@ RUN_FILE = playerfiles.player_dir() / 'run.json'
 class PlayTest(unittest.TestCase):
     def setUp(self):
         self.sent, self.briefs, self.ends = [], [], [playerrun.Result('Won.', None, 9)]
-        self.prepared = []
+        self.prepared, self.reply = [], {'ok': True, 'data': {}}
         case = self
 
         class Runner:
-            def __init__(self, launch, slot, watch, started, folder):
-                self.started = started
+            def __init__(self, launch, slot, watch, started, folder, overdue):
+                self.started, case.overdue = started, overdue
 
             def __call__(self, brief, n):
                 case.assertTrue(RUN_FILE.exists())
@@ -42,7 +42,7 @@ class PlayTest(unittest.TestCase):
                 (playerfiles, 'pack_folder', lambda given: given or 'pack'),
                 (playerfiles, 'prepare', lambda folder, model: self.prepared.append((folder, model))),
                 (playerrun, 'Runner', Runner), (playercli, 'piped_brief', lambda: ''),
-                (rondbg, 'request', lambda *a: self.sent.append(a) or {'ok': True, 'data': {}})):
+                (rondbg, 'request', lambda *a: self.sent.append(a) or self.reply)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -61,6 +61,16 @@ class PlayTest(unittest.TestCase):
         self.assertEqual(self.sent[0][:2], ('player_event', {'kind': 'started', 'session': 'session-1',
                                                              '_source': 'hook'}))
         self.assertFalse(RUN_FILE.exists())
+
+    def test_the_runner_asks_the_engine_whether_a_player_ignores_its_handover(self):
+        self.run_cli('play', '--model', 'haiku')
+        self.assertFalse(self.overdue('session-1'))
+        self.assertEqual(self.sent[-1][:2], ('player_event', {'kind': 'overdue', 'session': 'session-1',
+                                                              '_source': 'hook'}))
+        self.reply = {'ok': True, 'data': {'overdue': True}}
+        self.assertTrue(self.overdue('session-1'))
+        self.reply = {'ok': False, 'error': 'no engine'}
+        self.assertFalse(self.overdue('session-1'))
 
     def test_the_brief_from_stdin_or_the_default(self):
         with mock.patch.object(playercli, 'piped_brief', lambda: 'from the pipe'):

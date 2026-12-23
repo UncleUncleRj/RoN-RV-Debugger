@@ -36,6 +36,12 @@ class PlayerEventTest(unittest.TestCase):
         self.assertNotIn('messages', rep)                               # the runner is not the agent: it takes none
         self.assertEqual(self.send(kind='tell', text=' ')['error'], 'an empty message')
 
+    def test_overdue_is_the_meters_word_on_that_player(self):
+        asked = []
+        self.d.agent_use.handover_overdue = lambda session: asked.append(session) or True
+        self.assertEqual(self.send(kind='overdue', session=SESSION)['data'], {'overdue': True})
+        self.assertEqual(asked, [SESSION])
+
     def test_another_kind_is_refused(self):
         self.assertIn('not \'gone\'', self.send(kind='gone')['error'])
 

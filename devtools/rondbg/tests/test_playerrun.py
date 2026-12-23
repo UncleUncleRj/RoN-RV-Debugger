@@ -119,11 +119,11 @@ class RunnerTest(unittest.TestCase):
         self.slot = types.SimpleNamespace(update=lambda *a: self.updates.append(a))
         self.check = lambda: None
 
-    def runner(self, code):
+    def runner(self, code, **more):
         launch = types.SimpleNamespace(folder=self.tmp, env=None,
                                        command=lambda session: [sys.executable, '-c', code, session])
         return playerrun.Runner(launch, self.slot, types.SimpleNamespace(check=lambda: self.check()),
-                                self.sessions.append, self.tmp)
+                                self.sessions.append, self.tmp, **more)
 
     def log(self):
         return (self.tmp / 'runs.log').read_text(encoding='utf-8')
@@ -158,6 +158,19 @@ class RunnerTest(unittest.TestCase):
             self.runner('import time; time.sleep(60)')('go', 1)
         self.assertFalse(winproc.alive(self.updates[0][0]))
         self.assertIn('stopped: the caller is gone', self.log())
+
+    def test_one_that_ignores_its_handover_is_ended_and_counts_as_handed_over(self):
+        for name, value in (('TICK_S', 0.1), ('OVERDUE_TICKS', 2)):
+            self.addCleanup(setattr, playerrun, name, getattr(playerrun, name))
+            setattr(playerrun, name, value)
+        asked = []
+        run = self.runner('import time; time.sleep(60)', overdue=lambda s: asked.append(s) or len(asked) == 2)
+        got = run('go', 3)
+        self.assertTrue(playerrun.is_handover(got.text))
+        self.assertEqual((got.reason, got.turns >= playerrun.QUICK_TURNS), (None, True))
+        self.assertEqual(asked, self.sessions * 2)
+        self.assertFalse(winproc.alive(self.updates[0][0]))
+        self.assertRegex(self.log(), r'run 3  \S+  handover, ended by the runner  turns')
 
 
 if __name__ == '__main__':

@@ -63,6 +63,17 @@ def _started(request):
     return tell
 
 
+def _overdue(request):
+    """Asks the engine whether a player ignores its handover. An engine that does not answer says no."""
+    def ask(session):
+        try:
+            rep = request('player_event', {'kind': 'overdue', 'session': session, '_source': 'hook'}, 10)
+        except (SystemExit, OSError, ValueError):
+            return False
+        return bool(rep.get('ok') and (rep.get('data') or {}).get('overdue'))
+    return ask
+
+
 def _play(ns, slot, request, engine_pid):
     """Prepare the players and run them -> the exit code."""
     try:
@@ -74,7 +85,8 @@ def _play(ns, slot, request, engine_pid):
     # every shell above, not the nearest alone: that one is rvdbg.cmd's own cmd.exe, which outlives the caller's
     parents = winproc.watch(winproc.ancestors(os.getpid()))
     watch = playerrun.Watch(parents, lambda: winproc.alive(engine_pid()))
-    run = playerrun.Runner(launch, slot, watch, _started(request), playerfiles.player_dir())
+    run = playerrun.Runner(launch, slot, watch, _started(request), playerfiles.player_dir(),
+                           overdue=_overdue(request))
     try:
         return playerrun.play(run, brief, _say)
     except playerrun.Stopped as e:

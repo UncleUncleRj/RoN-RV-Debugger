@@ -51,6 +51,9 @@ HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more:
 # between 17k and 21k; this one keeps a player for about 10 replies.
 HANDOVER_SOLO = 20_000
 HANDOVER_SOLO_AGAIN = 4_000
+# A model may take the engine's line for a stranger's words in a tool result and play on. One that has grown this
+# much since it was first asked has read the line twice: its runner ends it and starts the fresh player itself.
+HANDOVER_SOLO_END = 6_000
 SOLO_KEPT = 5                   # the newest stand-alone sessions looked for, and kept in the state file
 _UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.I)
 # KEYS -> the usage fields of a transcript line
@@ -140,6 +143,7 @@ class _File:
         self.other_model_told = False   # model_mismatch() has named this player
         self.seq = 0                # when its latest reply was read (the meter's count): the newest helper is highest
         self.told = None            # the context at which the engine last asked it to hand over
+        self.asked = None           # the context at which it was first asked
 
     def read_kind(self):
         """A helper's agent type from <name>.meta.json ('' when it names none), read once; None until it can be."""
@@ -363,7 +367,15 @@ class Meter:
             if f.told is not None and f.context < f.told + again:
                 return None
             f.told = f.context
+            f.asked = f.context if f.asked is None else f.asked
             return f.context, limit
+
+    def handover_overdue(self, session, end=HANDOVER_SOLO_END):
+        """Whether the stand-alone player of this session was asked to hand over and has grown end more since."""
+        session = str(session or '').strip().lower()
+        with self.lock:
+            return any(f.solo and f.path.stem.lower() == session and f.asked is not None and
+                       f.context >= f.asked + end for f in self.files.values())
 
     def handover_asked(self):
         """Whether the newest player was asked to hand over."""

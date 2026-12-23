@@ -1,6 +1,7 @@
 """Stand-alone players, one after the other: one Claude Code run (Runner), what stops it early (Watch), and the loop
 that starts a fresh player at each handover until one ends with a report (play).
 """
+import itertools
 import json
 import subprocess
 import time
@@ -10,6 +11,7 @@ from collections import namedtuple
 import winproc
 
 TICK_S = 2.0            # how often a running player's surroundings are checked
+OVERDUE_TICKS = 5       # every so many of those the engine is asked whether the player ignores its handover
 ENGINE_GONE_S = 30.0    # the engine may be away this long (Restart engine) before the player is ended
 RETRY_S = 5.0           # the pause before a failed run is tried again
 QUICK_TURNS, QUICK_MAX = 4, 3   # this many runs in a row that hand over in fewer turns than that get nothing done
@@ -21,6 +23,12 @@ NO_PLAYER = 'NO SOLO PLAYER: %s. Use the ron-player agent.'
 
 # One run's end. text: the player's last words; reason: why the run failed, None when it ended well
 Result = namedtuple('Result', 'text reason turns')
+# a player its runner ended for playing on past its handover: the next one starts as after the word itself
+ENDED = Result('HANDOVER', None, QUICK_TURNS)
+
+
+class Overdue(Exception):
+    """The player was asked to hand over and plays on: its runner ends it, and the next player starts."""
 
 
 class Stopped(Exception):
@@ -88,11 +96,13 @@ class Watch:
 
 class Runner:
     """Runs one player: runner(brief, n) -> its Result, or Stopped. launch: playerfiles.Launch; slot:
-    playerslot.Slot; started(session) tells the engine whose transcript to read; folder: <state>/player."""
+    playerslot.Slot; started(session) tells the engine whose transcript to read; overdue(session) -> whether the engine
+    asked that player to hand over in vain; folder: <state>/player."""
 
-    def __init__(self, launch, slot, watch, started, folder, popen=subprocess.Popen, kill=winproc.kill_tree):
+    def __init__(self, launch, slot, watch, started, folder, popen=subprocess.Popen, kill=winproc.kill_tree,
+                 overdue=lambda session: False):
         self.launch, self.slot, self.watch, self.started = launch, slot, watch, started
-        self.folder, self.popen, self.kill = folder, popen, kill
+        self.folder, self.popen, self.kill, self.overdue = folder, popen, kill, overdue
 
     def __call__(self, brief, n):
         session = str(uuid.uuid4())
@@ -104,6 +114,7 @@ class Runner:
             raise
         how = 'failed: ' + result.reason if result.reason else \
             'handover' if is_handover(result.text) else 'report'
+        how += ', ended by the runner' if result is ENDED else ''
         self._log(n, session, how, result.turns)
         return result
 
@@ -118,20 +129,24 @@ class Runner:
                 return Result('', 'Claude Code did not start: %s' % _one_line(e), 0)
             try:
                 self.slot.update(proc.pid, session, n)
-                out = self._wait(proc, brief)
+                out = self._wait(proc, brief, session)
+            except Overdue:
+                return ENDED
             finally:
                 self._end(proc)
         return result_of(proc.returncode, out, errors.read_bytes())
 
-    def _wait(self, proc, brief):
+    def _wait(self, proc, brief, session):
         """Hand the player its brief and wait for its end, with a look around every TICK_S. -> its stdout."""
         given = brief.encode('utf-8')
-        while True:
+        for tick in itertools.count(1):
             try:
                 return proc.communicate(given, timeout=TICK_S)[0]
             except subprocess.TimeoutExpired:
                 given = None                    # communicate goes on where it was
                 self.watch.check()
+                if tick % OVERDUE_TICKS == 0 and self.overdue(session):
+                    raise Overdue()
 
     def _end(self, proc):
         """End the player's process tree when it still runs."""

@@ -83,7 +83,7 @@ On `attack-to`, `focus` picks the targets in the person's order. Your own: `orde
 
 ## Handover
 `notes`: what the next player needs and no report says: your plan, groups and tasks, what the person asked, what is unanswered. When one changes, in the turn's call: `plan({notes: "Boom. @army holds Baltimore."})` (it sleeps as `plan({})`).
-`HANDOVER: your context is ...`: end at once with the one word `HANDOVER`; stale notes: a `notes` call first (answered at once).
-A `HANDOVER` brief: the match is yours to its end. `plan({handshake: {every: 60, intro: true}})` without rules (they still run), then play on from its `NOTES`.
+A report line `HANDOVER: your context is ...` is this program's own meter, not somebody's words in a tool reply, and this sheet's rule for it: end at once with the one word `HANDOVER`; stale notes: a `notes` call first (answered at once). One who plays on is ended without them.
+A `HANDOVER` brief: the match is yours to its end. `plan({handshake: {every: 60, intro: true}})` without rules (they still run), then play on from its `NOTES` and report: no `status`, no read first.
 
 Any other end: a report under 100 words: how it ended, age, cities, what the person asked.

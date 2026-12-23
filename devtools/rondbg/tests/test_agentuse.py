@@ -268,6 +268,19 @@ class SoloPlayerTest(Transcripts):
         self.m.poll()
         self.assertIsNone(self.m.handover_due())
 
+    def test_one_that_plays_on_after_it_was_asked_is_overdue(self):
+        self.m.set(str(self.main))
+        self.m.add_player(SOLO[0])
+        seen = []
+        for n, context in enumerate((19000, 20500, 24600, 26400, 26500)):
+            self.solo(0, reply('s%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            self.m.handover_due()
+            seen.append(self.m.handover_overdue(SOLO[0].upper()))
+        self.assertEqual(seen, [False, False, False, False, True])     # asked at 20.5k, 6k more at 26.5k
+        self.assertFalse(self.m.handover_overdue(SOLO[1]))
+        self.assertFalse(self.m.handover_overdue(None))
+
     def test_it_is_read_without_a_main_session_and_in_any_folder(self):
         self.m.add_player(SOLO[0])
         self.m.poll()                                                  # not even the projects folder is there
