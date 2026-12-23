@@ -657,6 +657,9 @@ Documents\RoN-RV-Debugger\
     where 1.4.0 spent 3.17M in 83 replies to 30:00. All told 1.145M against about 4.3M for the same stretch:
     73% less, with the main agent's part one reply for the whole match. That includes one player that took
     the handover line for a stranger's order and grew from 20k to 36k; the runner's stop was added after it.
+    That match also put a routine report off (2 minutes, then 3) after an answer with nothing for the plan,
+    which spared it one reply (the report of 1:57 to 3:58), about 1% of its tokens; the owner dropped that
+    the same day: the player gets its report every `every` seconds whatever it answered.
     The nation was in the Industrial Age with 5 cities and 136 population at 29:06. The late game, where
     1.4.0 spent two thirds of its tokens at ever larger contexts, was not played here: a whole match has
     still to be compared, and since these players never grow past their limit, it should come out at or
