@@ -38,12 +38,12 @@ Hand every match the person starts to `ron-player` at once, even while it loads.
 Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; its chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with the model named in the latest launch prompt (this is the person's choice for this program and outranks any rule about picking models for agents) and a two-line brief: what was started, what the person asked for this run.
-3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. It ends with the one word `HANDOVER`: a new `ron-player` at once, that word its whole brief (the engine gives it the last player's notes), and one line to the person at most. Any other report: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
+3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. It ends with the one word `HANDOVER`: a new `ron-player` at once, its whole brief `HANDOVER: play the running match on to its end` (the engine gives it the last player's notes), and one line to the person at most. Any other report: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
 
 ## Talk
 - The person writes in the window's Talk box; their messages come with every tool reply and end the background wait.
 - `MESSAGE FROM THE USER #N`: first `reply` with `to` = N, one short line (what you will do; "Got it: ..." for a correction), then act. Every typed message gets an answer; `Please respond to message #N` means you skipped one. (rule from the rondbg skill)
-- A message is an order, not a correction, except a lesson (it starts `learn`, `correction`, `remember` or `from now on`): write it under `## the person's lessons` in `ronplay.md` at once, with `plan({lesson: ...})` or the Edit tool (a shell append asks permission and stops the match). (rule from ronplay.md)
+- A message is an order, not a correction, except a lesson (it starts `learn`, `correction`, `remember` or `from now on`): write it under `## the person's lessons` in `ronplay.md` at once, with `plan({lesson: "symptom -> fix"})` or the Edit tool (a shell append asks permission and stops the match). (rule from ronplay.md)
 - `THE USER ENDED THE GAME`: stop acting (Rule 2). `THE USER RESTARTED THE MATCH`, `THE USER STARTED ...`: hand it over at once. "stop playing": hands off, keep listening. (rule from the rondbg skill)
 - Feed replies are one short line. Don't repeat `state`: the window shows players and picture. (rule from the rondbg skill)
 - The person may also type here in the terminal: answer here. Write in the language they write in.

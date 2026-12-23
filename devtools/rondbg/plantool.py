@@ -128,4 +128,4 @@ def schema():
         'check': _typed('boolean', 'It answers the last PLAY CHECK.'),
         'lesson': _typed('string', 'One line to keep for every match.'),
         'notes': _typed('string', 'What the next player of this match must know (%d characters, replaces the last); '
-                                  'alone: answers at once.' % planbrief.NOTES_MAX)}}
+                                  'put them in a turn\'s call.' % planbrief.NOTES_MAX)}}

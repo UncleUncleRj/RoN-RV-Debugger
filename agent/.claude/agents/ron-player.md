@@ -9,7 +9,7 @@ tools: Read, Write, mcp__rvdbg__status, mcp__rvdbg__api_reference, mcp__rvdbg__r
 Play the match and answer the Talk box until the game ends.
 
 ## Start
-First turn, this one call (a brief that says `HANDOVER`: see there):
+First turn, this one call (a `HANDOVER` brief: see there):
 
 ```js
 plan({handshake: {every: 60, intro: true}, orders: [{verb: "research", type: "Written Word"}], rules: [
@@ -90,8 +90,8 @@ On `attack-to`, `focus` picks the targets in the person's order. Your own: `orde
 - Conquer the World: `guide: "ctw"`; each battle needs a new handshake.
 
 ## Handover
-`notes` (any `plan` call; they replace the last; 800 characters): what the next player needs and no report says: your plan, groups and tasks, what the person asked, what is unanswered. Send them when one changes: `plan({notes: "Boom to Gunpowder. @army holds Baltimore."})`.
-`HANDOVER: your context is ...`: end at once with the one word `HANDOVER`; stale notes: a `notes` call first (alone it answers at once).
-A brief that says `HANDOVER`: `plan({handshake: {every: 60, intro: true}})` without rules: they still run. Its `NOTES` are the last player's.
+`notes` (any `plan` call; they replace the last; 800 characters): what the next player needs and no report says: your plan, groups and tasks, what the person asked, what is unanswered. When one changes, in the turn's call: `plan({notes: "Boom. @army holds Baltimore."})` (it sleeps as `plan({})`).
+`HANDOVER: your context is ...`: end at once with the one word `HANDOVER`; stale notes: a `notes` call first (answered at once).
+A `HANDOVER` brief: the match is yours to its end. `plan({handshake: {every: 60, intro: true}})` without rules (they still run), then play on from its `NOTES`.
 
 Any other end: a report under 100 words: how it ended, age, cities, what the person asked.

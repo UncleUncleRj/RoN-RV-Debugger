@@ -73,7 +73,7 @@ class ReplyTest(BriefCase):
 
     def test_a_bad_number_refuses_the_whole_call(self):
         self.shake()
-        for bad in ({'reply': 'yes', 'to': 99}, {'reply': 'yes', 'to': 'you'}, {'to': '1'}, {'check': True},
+        for bad in ({'reply': 'yes', 'to': 'you'}, {'to': '1'}, {'check': True},
                     {'reply': 'yes', 'check': True}):
             rep = self.handle(orders=[HALT], lesson='x', notes='y', **bad)
             self.assertFalse(rep['ok'], bad)
@@ -103,6 +103,16 @@ class ReplyTest(BriefCase):
         self.got = None
         self.assertEqual(self.plan(cont=True), lines)       # the lost answer once more
         self.assertEqual((len(self.replies()), len(self.kept)), (1, 1))
+
+    def test_a_number_of_no_message_refuses_no_turn(self):
+        self.shake()
+        self.say('more farms')
+        lines = self.plan(reply='Gems found', to='99', orders=[HALT], now=True)
+        self.assertEqual(lines[0], 'reply shown without a number: no message #99 from the user')
+        self.assertEqual((len(self.replies()), len(self.book.orders)), (1, 1))
+        self.assertNotIn('to', self.replies()[0])
+        with self.assertRaisesRegex(AssertionError, 'reply needs text|to and check'):
+            self.plan(to='99', now=True)
 
     def test_a_call_that_did_not_go_in_says_what_did(self):
         self.g.rpc.now.update(playing=False)
@@ -138,13 +148,22 @@ class LessonTest(BriefCase):
 class NotesTest(BriefCase):
     HEAD = 'NOTES from the player before you:'
 
-    def test_notes_alone_are_answered_at_once(self):
+    def test_notes_alone_are_a_turn(self):
         self.shake()
+        self.assertEqual(self.plan(notes='@army holds Boston'), 'pending')
+        self.assertIn('@army holds Boston', self.plan(handshake=INTRO))
+
+    def test_notes_alone_are_answered_at_once_when_asked_to_hand_over(self):
+        self.shake()
+        self.d.agent_use = mock.Mock(**{'handover_asked.return_value': True})
         self.assertEqual(self.plan(notes='@army holds Boston'), ['notes kept'])
         self.assertEqual(self.plan(notes='x', rules=[], orders=[]), ['notes kept'])
         self.assertEqual(self.plan(notes='x', orders=[HALT]), 'pending')
         self.assertEqual(self.plan(notes='x', sync={'every': 30}), 'pending')
+        self.assertEqual(self.plan(notes='x', reply='on it'), 'pending')
         self.assertEqual(self.plan(notes='  '), 'pending')
+        self.d.agent_use.handover_asked.side_effect = OSError('no transcript')
+        self.assertEqual(self.plan(notes='x'), 'pending')
 
     def test_the_next_player_gets_them(self):
         self.shake()
@@ -173,7 +192,7 @@ class NotesTest(BriefCase):
 
     def test_without_a_game(self):
         self.d.game = None
-        self.assertEqual(self.plan(notes='x'), ['notes not kept: there is no game'])
+        self.assertEqual(self.plan(notes='x')[0], 'notes not kept: there is no game')
 
 
 class IntroTest(BriefCase):

@@ -140,7 +140,7 @@ class PlanOps:
         front; hold: send nothing until false; sync {every}: other sync times. Then it sleeps until the next report;
         now: the report as it stands; resync: read everything anew and give the full report. reply, to, check: an
         answer to the person, as op_reply's text, to and check; a bad one refuses the whole call. lesson: a line for
-        the guide's lessons; notes: for the next player of this match, alone they are answered at once; handshake
+        the guide's lessons; notes: for the next player of this match, alone they are answered at once when it was asked to hand over; handshake
         {intro: true}: planbrief.blocks with its answer; guides: the folder of the agent's guides, from the MCP server.
         slice_s, cont, call, got: above."""
         if cont:
@@ -172,7 +172,8 @@ class PlanOps:
             self._plan_before = self._plan_call
             self._plan_call = call              # before settle: an older call takes nothing from here on
             self._plan_settle(got, call)
-            if _text(notes) and not (shake or call.asks() or sync is not None or now or resync):
+            alone = not (shake or call.asks() or sync is not None or now or resync or _text(reply))
+            if _text(notes) and alone and self._plan_handing_over():
                 call.answer = dict(self._plan_say(*told), call=call.number)
                 return dict(call.answer)
         answer = dict(self._plan_work(call, slice_s), call=call.number)
@@ -186,8 +187,7 @@ class PlanOps:
         answer to the person cannot be given as asked."""
         lines = []
         if _text(reply):
-            self.op_reply(reply, to, bool(check))
-            lines.append('reply shown')
+            lines.append(self._plan_reply(reply, to, check))
         elif check or to not in (None, '', []):
             raise ValueError('to and check go with reply, the text for the person')
         if _text(lesson):
@@ -199,6 +199,28 @@ class PlanOps:
             self._plan_keep_notes(self._match_key(g), notes)
             lines.append('notes kept')
         return lines
+
+    def _plan_reply(self, reply, to, check):
+        """Shows the answer to the person: its line. A `to` that names no message refuses no turn: the text is shown
+        without a number, and the line says so."""
+        try:
+            self.op_reply(reply, to, bool(check))
+            return 'reply shown'
+        except ValueError as e:
+            why = str(e)
+            if not why.startswith('no message #'):
+                raise
+        self.op_reply(reply, None, bool(check))
+        return 'reply shown without a number: %s' % why
+
+    def _plan_handing_over(self):
+        """Whether the playing agent was asked to hand over: only then notes alone are answered at once, so it can
+        end; at any other time a call with nothing but notes is a turn and sleeps until the report."""
+        meter = getattr(self, 'agent_use', None)
+        try:
+            return bool(meter is not None and meter.handover_asked())
+        except Exception:
+            return False
 
     def _plan_keep_notes(self, key, notes):
         self._plan_notes = key, _text(notes)[:planbrief.NOTES_MAX]

@@ -302,6 +302,11 @@ class Meter:
             f.told = f.context
             return f.context
 
+    def handover_asked(self):
+        """Whether the newest player was asked to hand over."""
+        f = self.player()
+        return f is not None and f.told is not None
+
     # -- the player's model --------------------------------------------------------------------------------------
     def model_mismatch(self):
         """(the player's model name, the main session's) when the newest player's latest reply ran on another family

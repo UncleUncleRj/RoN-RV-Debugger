@@ -86,13 +86,17 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 
 Every tool call makes the agent read its whole context once more, so what it says beside its orders goes in the same call:
 
-- `reply` goes in first, then `lesson`, then `notes`, then the rest of the call. A `to` that names no message of the person's,
-  or a `check` with no play check to answer, refuses the whole call before anything goes in.
+- `reply` goes in first, then `lesson`, then `notes`, then the rest of the call. A `check` with no play check to answer,
+  or a `to` that is no number, refuses the whole call before anything goes in. A `to` that names no message of the person's
+  refuses nothing: the text is shown without a number (`reply shown without a number: no message #11 from the user`), so a
+  slip costs no turn.
 - They go in once, before the call's first slice, whatever becomes of its orders. The answer begins with a line for each:
   `reply shown`; `lesson kept: ...` or `lesson not kept: WHY`; `notes kept` or `notes not kept: WHY`. When the orders did not
   go in, it says `nothing else of this call went in`.
 - `notes` belong to the match, not to its runner: a second handshake keeps them, another match has none. A call with `notes`
-  and no rules, orders or other request for the plan is answered at once instead of sleeping.
+  and nothing else is a turn like `plan({})` and sleeps until the report; only a player the engine asked to hand over
+  (`HANDOVER: ...`) is answered at once, so that it can end. (In a live match a third of a player's calls were notes alone,
+  each a reply that read its whole context for one line.)
 - The MCP server adds the hidden argument `guides`, the folder of the agent's guides, for `lesson` and `intro`: it runs in the
   agent's folder, the engine does not. Without it the engine looks for the folder itself (`guides.folder`).
 - The tool's description and its arguments' texts are read again each turn, so each fact stands in one of the two only: what an
@@ -122,7 +126,7 @@ starts with one call (`planbrief.py`):
 | `LESSONS (the person's rules, above yours):` | the lessons in `ronplay.md` |
 | `GUIDE nation Americans:` | the strategy guide's section on the player's nation |
 | `GUIDE opening:` | its section on the opening, while the match is younger than 5:00 |
-| `API for run_code (...):` | every function of Code Mode in a short line each |
+| `API for run_code (...):` | the play functions of Code Mode in a short line each; the rest with `api_reference()` |
 
 A block with nothing in it, or whose file cannot be read, is left out. The run's timeline gets the report without them.
 

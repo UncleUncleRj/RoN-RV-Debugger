@@ -59,7 +59,7 @@ return {frames: r.frames, counts: r.counts};
 ## Before a match
 - Read `rules/play.md` (the game rules) and `ronplay.md` (play tips); Grep your nation and the opening in `strategy.md` (rules/play.md, 9). Mid-game, when an action fails or does nothing, grep it before retrying.
 - Look keys up in `ronkeys.md` or with `keys(word="farm")`; never guess. In LMH research by hotkey, build with the mouse. (rule from the rondbg skill)
-- When you work out a mechanic or a fix, add one terse `symptom -> fix` line to `ronplay.md` with `plan({lesson: ...})` or the Edit tool, never a shell command, which asks permission and stops the match (gameplay only; no names, no paths). Mark it `!` only when the person says outright that you did something wrong, or the game shows a failure.
+- When you work out a mechanic or a fix, add one terse `symptom -> fix` line to `ronplay.md` with `plan({lesson: "symptom -> fix"})` or the Edit tool, never a shell command, which asks permission and stops the match (gameplay only; no names, no paths). Mark it `!` only when the person says outright that you did something wrong, or the game shows a failure.
 - A message that starts `learn`, `correction`, `remember` or `from now on` is a lesson: write it under `## the person's lessons` in `ronplay.md` (add that heading at the end if it is missing) before your next game action, a `correction` with `!`; `reply` that it is saved; follow it in every match after. Write every line at once, never at the end: the session can close first.
 
 ## Starting (only when the person asks; the window's Start does the same)
@@ -173,6 +173,6 @@ On Hybrid during a match add `why` to each call below (`click(x=, y=, why="the b
 ## The ron-player agent
 Matches the person starts are played by the `ron-player` agent, handed over the moment they start, while they still load (`status` has a `starting:` line then): CLAUDE.md, "Handing a match over". Play only a short check of a few inputs yourself.
 
-A report that is the one word `HANDOVER` (the engine asks a player whose context grew large to hand over, so a long match does not re-read an ever longer history each turn): start a new `ron-player` in the background at once, its brief that one word: the engine keeps the player's notes and gives them to the next one. No inbox wait, no rvdbg tool and no copy of anything in between; one short line to the person at most.
+A report that is the one word `HANDOVER` (the engine asks a player whose context grew large to hand over, so a long match does not re-read an ever longer history each turn): start a new `ron-player` in the background at once, its whole brief `HANDOVER: play the running match on to its end`: the engine keeps the player's notes and gives them to the next one. No inbox wait, no rvdbg tool and no copy of anything in between; one short line to the person at most.
 
 Any other report: start the background `./rvdbg.cmd inbox --wait 3600` again, then act on it: it handed over a request -> do it, then hand the match over again if the game is still on; it stopped with the game still running (an error, a full context) -> a new player with "continue the running match"; the person ended the game -> start nothing unless asked.
