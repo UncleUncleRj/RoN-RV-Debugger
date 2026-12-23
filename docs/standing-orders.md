@@ -201,7 +201,8 @@ Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for 
 population limit, the turn's command package full. **Failed at once:** a refusal that time does not change (unknown
 name, not available, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
 tries the next spot, up to 3; a unit-production building (Barracks, Stable, Siege Factory ...) goes just outside the
-city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word ("the engine: nothing") is tried once more,
+city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word
+("the engine: nothing") is tried once more,
 then fails with "the game did nothing, reason not known".
 
 **Done** means the thing happened, not that it was sent:
