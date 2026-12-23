@@ -136,6 +136,11 @@ def _claims(book, rank):
                    rank) for who, cost in book.claims]
 
 
+def _goal_line(book):
+    """What the engine collects for orders that lack only resources, and how."""
+    return _line('goal: ', [_Piece(text, 5) for text in book.goals.pieces()])
+
+
 def _order_key(o):
     """What makes an order news: its state, and why it stands there; a waiting order's amounts apart, though not
     which object it names (#2001)."""
@@ -212,7 +217,7 @@ class Reporter:
         fresh = [said.wants for name, said in book.said.items() if said.wants is not self._wants.get(name)]
         started = [o for o in book.orders if o.state == 'under way' and o.number not in self._going]
         self._sent_off = {i for wants in fresh for want in wants for i in ids_of(want.args) or ()}.union(
-            *(o.named for o in started))
+            book.goals.sent, *(o.named for o in started))
         self._wants = {name: said.wants for name, said in book.said.items()}
         self._going = {o.number for o in book.orders if o.state == 'under way'}
 
@@ -244,7 +249,8 @@ class Reporter:
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
                                            ', early: %s' % why if why else ''), _state_line(view)]
         lines = self._remark_lines() + self._race_lines(view) + [
-                                        _line('kept back: ', _claims(book, 5)), self._order_changes(book),
+                                        _line('kept back: ', _claims(book, 5)), _goal_line(book),
+                                        self._order_changes(book),
                                         self._rule_changes(book), self._event_line(),
                                         *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view, book)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
@@ -333,7 +339,7 @@ class Reporter:
         self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
         lines = self._remark_lines() + self._race_lines(view) + [
                  _line('changed: ', found),
-                 _line('kept back: ', _claims(book, 5)),
+                 _line('kept back: ', _claims(book, 5)), _goal_line(book),
                  _line('rules: ', rules or [_Piece('none', 6)]),
                  _line('orders: ', [_order_piece(o, 4) for o in orders] or [_Piece('none', 6)]),
                  _line('cities: ', [_Piece('%s (%s, %s)' % (c['name'], c['tx'], c['ty']), 2) for c in view.cities]),

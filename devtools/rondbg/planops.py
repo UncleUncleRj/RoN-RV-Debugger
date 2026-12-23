@@ -32,6 +32,7 @@ import routines
 from board import gametime
 from daemonutil import _log
 from plan import BUDGET, ViewError
+from planwords import GoalMean
 from rules import PLAY_MODES, SIGHT_MODES, mode_rule
 from units import FIRST_BUILDING_ID
 
@@ -589,6 +590,7 @@ class PlanOps:
         args = dict(send.want.args)
         op = args.pop('op', None) or ('army' if args.pop('army', None) else 'order')      # a rule's op: 'group'
         self._tl.plan_owner = send.want.text if send.undo else \
+            'goal, %s' % send.owner if isinstance(send.owner, GoalMean) else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
         self._tl.plan_match, self._tl.plan_recorded = str(key), False     # for the action log's row
         try:
