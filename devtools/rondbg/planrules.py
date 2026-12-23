@@ -266,7 +266,7 @@ def _trade_bounds(settings):
 
 RULES = {
     'citizens': Rule(citizens, {'to': 30}, kinds={'to': number}),
-    'work': Rule(work, {'share': {'food': 3, 'timber': 3, 'metal': 2}, 'farms': 5, 'camps': 3},
+    'work': Rule(work, {'share': {'food': 3, 'timber': 3, 'metal': 2}, 'farms': 5, 'camps': 2},
                  saves=True, kinds={'share': share, 'farms': number, 'camps': number}),
     'scholars': Rule(scholars, {'per': 7}, kinds={'per': number}),
     'caravans': Rule(caravans),

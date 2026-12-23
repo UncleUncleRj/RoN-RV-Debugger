@@ -605,7 +605,7 @@ class PlanToolTest(unittest.TestCase):
 
     # the pack of the design (docs/standing-orders.md, "The pack") with its settings; budget comes on top
     SETTINGS = {'citizens': {'to': 30}, 'work': {'share': {'food': 3, 'timber': 3, 'metal': 2}, 'farms': 5,
-                                                 'camps': 3},
+                                                 'camps': 2},
                 'scholars': {'per': 7}, 'caravans': {}, 'merchants': {},
                 'trade': {'sell_above': None, 'buy_below': None}, 'buildings': {'types': None, 'cities': None},
                 'towers': {'per': 1}, 'repair': {},

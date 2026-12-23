@@ -13,6 +13,10 @@ class Failed(Exception):
     """An order that cannot start, ever."""
 
 
+STANDS = 'it stands already'
+ALREADY = (STANDS, WHY['researched'])           # what There says: done with nothing sent
+
+
 class There(Exception):
     """What the order asks for is there already: the order is done. str() is what the report says of it."""
 
@@ -160,5 +164,7 @@ def cannot_queue(args, ids, view, whys):
         return WHY['building']
     for final in (WHY['avail'], WHY['researched']):
         if all(w == final for w in whys.values()):
+            if final == WHY['researched']:
+                raise There(final)
             raise Failed('%s: %s' % (args.get('type'), final))
     return WHY['full'] if all(w == WHY['full'] for w in whys.values()) else ''

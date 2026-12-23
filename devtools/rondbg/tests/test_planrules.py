@@ -315,9 +315,9 @@ class WorkTest(Base):
         v = view(units=[unit(1)], buildings=[house(2001, FARM, built=False, room=1)])
         self.assertEqual(self.args(self.run_rule('work', v)), [{'verb': 'build', 'ids': [1], 'target': 2001}])
 
-    def test_five_farms_and_three_camps_a_city(self):
+    def test_five_farms_and_two_camps_a_city(self):
         full = [house(2000 + i, FARM, room=0) for i in range(5)]
-        full += [house(2010 + i, CAMP, room=0) for i in range(3)]
+        full += [house(2010 + i, CAMP, room=0) for i in range(2)]
         said = self.run_rule('work', view(units=[unit(1)], buildings=full))
         self.assertEqual(said.wants[0].args['type'], 'Mine')
         self.ask.spots = {}
@@ -389,7 +389,7 @@ class WorkTest(Base):
 
     def test_a_site_nobody_builds_or_will_does_not_silence_the_word(self):
         full = [house(2000 + i, FARM, room=0) for i in range(5)]
-        full += [house(2010 + i, CAMP, room=0) for i in range(3)]
+        full += [house(2010 + i, CAMP, room=0) for i in range(2)]
         left = house(2020, MINE, 75, 75, city=1, built=False, room=4)      # in the enemy's reach: nobody is sent
         foe = {'who': 2, 'id': 9, 'type': 'Hoplites', 'type_index': 0x60, 'x': 75, 'y': 75, 'military': True}
         self.ask.spots = {}

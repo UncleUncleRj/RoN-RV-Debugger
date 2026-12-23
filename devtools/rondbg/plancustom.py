@@ -358,6 +358,8 @@ class CustomRule:
                 want, why, needs = self._want(args, text, view, ask, funds, taken, tried, room)
             except planpick.Failed as e:
                 want, why, needs = None, str(e), True
+            except planpick.There as e:             # nothing to send, and nothing to put right
+                want, why, needs = None, str(e), False
             except ViewError as e:
                 want, why, needs = None, str(e), False
             if want:

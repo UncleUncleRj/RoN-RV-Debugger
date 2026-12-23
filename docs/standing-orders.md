@@ -200,7 +200,7 @@ Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for 
 
 A `build` with `city` and `count: 5` goes in as five orders, up to 10; the next order's `after: "last"` waits for the
 fifth. With a tile, `count` is the number of Citizens. A `build` that names no Citizens takes up to 4 idle ones for a
-Woodcutter's Camp or a Mine, 1 for a Farm, else 1 to 2: who builds a gathering building works there next.
+Woodcutter's Camp or a Mine, 1 for a Farm, else 1 to 2; with nobody idle at most 2 who work: who builds a gathering building works there next.
 
 **States:** waiting, under way, done, failed, dropped.
 
@@ -447,7 +447,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | Rule | Settings (default) | What it does |
 |---|---|---|
 | `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. Waits while 3 are idle: they need places first. |
-| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (3 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
+| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |

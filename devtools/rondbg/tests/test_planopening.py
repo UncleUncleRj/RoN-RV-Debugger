@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import plan  # noqa: E402
 import planask  # noqa: E402
 import planpick  # noqa: E402
+import planreport  # noqa: E402
 import planrules  # noqa: E402
 from _opening_match import LINES, RealOpening  # noqa: E402
 from _pack_fixtures import Base, house, offer, unit, view  # noqa: E402
@@ -35,15 +36,17 @@ def play(match, seconds, orders=FIRST, rules=START):
 
 
 class OpeningTest(unittest.TestCase):
-    def test_the_first_eight_minutes(self):
+    def test_the_first_five_minutes(self):
         match = RealOpening()
         _book, stuck = play(match, 300)
         told = match.told()
         self.assertEqual(stuck, set())
-        self.assertLessEqual(match.idle_s, 150, told)           # a Citizen of fifteen idle for ten seconds each
+        citizens = [u for u in match.units.values() if u['type'] == 'Citizen']
+        self.assertLessEqual(sum(u['idle'] for u in citizens), 2, told)     # one city has places for thirteen
+        self.assertLessEqual(match.idle_s, 230, told)
         self.assertLessEqual(match.done_at.get('Written Word', 999), 75, told)
         camps = [b for b in match.buildings.values() if b['type'] == CAMP]
-        self.assertGreaterEqual(len(camps), 2, told)
+        self.assertEqual(len(camps), 2, told)
         self.assertGreaterEqual(match.gatherers('food') + match.gatherers('timber'), 12, told)
 
     def test_the_order_of_the_technologies(self):
@@ -63,6 +66,14 @@ class OpeningTest(unittest.TestCase):
         self.assertEqual([o.state for o in book.orders], ['under way'] * 6)
         self.assertEqual(sorted(b['type'] for b in match.buildings.values()), ['Farm'] * 5 + ['Small City', CAMP])
         self.assertEqual(sum(u['idle'] for u in match.units.values()), 0)
+
+    def test_a_queue_with_just_too_little_waits_for_the_rest(self):
+        match = RealOpening()               # five Farms are 40 to 56 timber, the real match refuses an unpaid one
+        match.units.update({i: unit(i) for i in range(5, 10)})
+        match.stock.update(timber=205)
+        book, _stuck = play(match, 2, orders=[{'verb': 'build', 'type': 'Farm', 'city': 'Washington', 'count': 5}], rules=[])
+        states = [o.state for o in book.orders]
+        self.assertEqual((states.count('under way'), states.count('waiting')), (4, 1))
 
 
 class LibraryTest(unittest.TestCase):
@@ -100,6 +111,26 @@ class CrewTest(Base):
         v = view(units=[busy, unit(2)], buildings=[house(2001, CAMP, built=False)], listed_sites={2001})
         self.assertNotIn('target', self.args(self.run_rule('work', v))[0])
 
+    def test_a_site_it_was_short_for_is_not_used_twice(self):
+        self.ask.prices[CAMP] = {'food': 50}
+        self.ask.offers.clear()
+        poor = dict(per_min={'food': 60}, share={'timber': 1})
+        share = poor.pop('share')
+        self.run_rule('work', view(t=0.0, units=[unit(1)], treasury={'food': 0}, **poor), share=share)
+        said = self.run_rule('work', view(t=1.0, units=[unit(1)], treasury={'food': 60}, **poor), share=share)
+        first = self.args(said)[0]
+        self.reply(said, 'ok')
+        said = self.run_rule('work', view(t=2.0, units=[unit(i) for i in range(1, 8)], treasury={'food': 500}, **poor),
+                             share=share)
+        tiles = [(a['x'], a['y']) for a in self.args(said) if a['verb'] == 'build' and 'x' in a]
+        self.assertTrue(tiles)
+        self.assertNotIn((first['x'], first['y']), tiles)
+
+    def test_two_sites_nobody_builds_get_one_citizen_each(self):
+        left = [house(2001, 'Farm', built=False), house(2002, 'Farm', 26, 26, built=False)]
+        said = self.run_rule('work', view(units=[unit(1), unit(2)], buildings=left))
+        self.assertEqual(sorted(a['target'] for a in self.args(said)), [2001, 2002])
+
     def test_the_price_of_the_places_that_are_missing_is_kept_back(self):
         self.ask.prices[CAMP] = {'food': 50}
         v = view(units=[unit(i) for i in range(3)], treasury={'food': 10, 'timber': 10}, per_min={'food': 60, 'timber': 60})
@@ -136,7 +167,21 @@ class OrderTest(Base):
             book.tick(self.ask.see(view(units=[unit(1)], buildings=[house(2001, 'Library', built=built),
                                                                     house(2002, 'Farm')])), self.ask)
             self.assertEqual([o.state for o in book.orders], [state, 'waiting'])        # a city takes several farms
-        self.assertEqual(book.orders[0].why, 'it stands already')
+        self.assertEqual(book.orders[0].why, planpick.STANDS)
+        self.assertIn(planpick.STANDS, planreport._order_piece(book.orders[0], 4).why)
+
+    def test_a_second_tower_is_never_there_already(self):
+        self.ask.spots = {}
+        book = self.book({'verb': 'build', 'type': 'Tower', 'city': 'Washington'})
+        book.tick(self.ask.see(view(units=[unit(1)], buildings=[house(2001, 'Tower')])), self.ask)
+        self.assertEqual(book.orders[0].state, 'waiting')
+
+    def test_working_citizens_are_not_drawn_off_in_a_crew(self):
+        for idle, crew in ((True, 4), (False, 2)):
+            book = self.book({'verb': 'build', 'type': CAMP, 'city': 'Washington'})
+            units = [unit(i, idle=idle, **({} if idle else {'job': 'gather', 'at': 2001})) for i in range(1, 7)]
+            sent, = book.tick(self.ask.see(view(units=units, buildings=[house(2001, 'Farm')])), self.ask)
+            self.assertEqual(len(sent.want.args['ids']), crew)
 
     def test_a_technology_you_have_is_done(self):
         self.ask.states['Written Word'], self.ask.prices['Written Word'] = 'done', {'timber': 80}

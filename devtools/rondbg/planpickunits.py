@@ -115,7 +115,7 @@ def pick(view, near, count, take, held, short, kind=None, inside=False, site=Non
     ordered += [u for u in found if u not in ordered]
     want = upto if count is None else count
     if count is None and few:
-        ordered, want = idle or ordered, few
+        ordered, want = (idle, few) if idle else (ordered, min(few, BUILDERS))      # working ones are not drawn off for more
     chosen = ordered[:want]
     words = _words(city_map, chosen)
     if count and chosen and len(chosen) < count:

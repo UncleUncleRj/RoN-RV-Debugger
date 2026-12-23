@@ -150,7 +150,12 @@ class RealOpening(Match):
         locked = args.get('verb') == 'build' and args.get('type') and self.shut(args['type'])
         assert not locked, '%s is not available to you' % args['type']
         before = set(self.buildings)
+        site = args.get('verb') == 'build' and args.get('type')
+        real = self.price(args['type'], 'build') if site else {}    # it rises with each one, also within the second
         super().carry_out(want)
+        for r in {**real, **(want.cost if site else {})}:
+            self.stock[r] += want.cost.get(r, 0) - real.get(r, 0)
+        assert min(self.stock.values()) >= 0, '%s is not paid: %s' % (args, self.stock)
         for i in set(self.buildings) - before:
             self.buildings[i]['room'] = ROOM.get(args['type'])
             self.sites[i] = SECONDS.get(args['type'], 30)

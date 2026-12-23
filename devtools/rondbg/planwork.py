@@ -13,7 +13,7 @@ from plan import Want
 from planrule import (RETRY_S, Wait, absent, amounts, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
                       worked, worked_on, worse)
 from planclaims import SENT_S
-from plansites import CREW
+from plansites import CREW, ramped
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
 # the gathering buildings `work` fills and builds: type -> (the resource, the name the order takes)
@@ -48,6 +48,7 @@ def _work_replies(view, memo):
             refusing.clear()                # work goes on
             if name:
                 worked(memo, name)
+                memo.setdefault('crews', {})[tile] = len(args.get('ids') or ())
                 if city is not None:
                     sites[name, city, tile] = view.t, tile
         elif kind != 'held':
@@ -133,10 +134,10 @@ class _Jobs:
         self.workers[GATHERERS[b['type_index']][0]] += 1
 
 
-def _unattended(view, jobs, kinds=tuple(GATHERERS)):
-    """A gathering building (of these types) under construction that no unit of yours builds."""
+def _unattended(view, jobs, kinds=tuple(GATHERERS), besides=()):
+    """A gathering building (of these types, not one of `besides`) under construction that no unit of yours builds."""
     busy = worked_on(view)
-    left_out = busy | jobs.refused | view.paused_sites
+    left_out = busy | jobs.refused | view.paused_sites | set(besides)
     return next((b for b in jobs.buildings if b['built'] is False and b['type_index'] in kinds and
                  b['id'] not in left_out and
                  not jobs.danger(b['x'], b['y'])), None)
@@ -180,12 +181,15 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home, up=()):
                 why = worse(why, 'the price of %s cannot be read' % name)
                 break
             # Citizens still need places, so of a site the agent cancelled only the tile is passed over
+            cost = ramped(cost, sum(n[0] == name for n in up))
             short = short_of(funds, cost)
-            at, tile = memo.setdefault('saved', {}).get((name, city), (-math.inf, None))
-            if not short or view.t - at >= TILE_S:
-                tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)) +
-                                cancelled_tiles(view, kind) + tuple(s[2] for s in sent))
-                memo['saved'][name, city] = view.t, tile
+            skip = tuple(k for k in jobs.refused if isinstance(k, tuple)) + cancelled_tiles(view, kind) + \
+                tuple(s[2] for s in sent)
+            at, tile = memo.setdefault('saved', {}).pop((name, city), (-math.inf, None))
+            if not short or view.t - at >= TILE_S or tile in skip:
+                at, tile = view.t, ask.site(name, city, skip=skip)
+            if short:                       # kept in mind only while it is saved for
+                memo['saved'][name, city] = at, tile
             if tile and jobs.danger(*tile):
                 why = worse(why, 'an enemy is near')
             elif tile and short:
@@ -212,10 +216,10 @@ def _to_build(view, ask, cfg, memo, jobs, funds, left):
     else to a new one while the money lasts: (wants, why no more, those to keep money back for)."""
     joins, new = {}, {}         # site id -> its new Citizens; (name, city, tile) -> (its Citizens, cost)
     # a camp or mine sent for that does not show yet: its other places are for the next Citizens
-    unseen = sum(CREW[KIND_BY[key[0]]] - 1 for key in memo['sites'])
+    unseen = sum(max(CREW[KIND_BY[key[0]]] - memo.get('crews', {}).get(tile, 1), 0)
+                 for key, (_at, tile) in memo['sites'].items())
     for u, home in left:
-        site = _unattended(view, jobs)
-        site = site if site and site['id'] not in joins else jobs.site((u['x'], u['y']))
+        site = _unattended(view, jobs, besides=joins) or jobs.site((u['x'], u['y']))
         roomy = next((n for n in new if len(new[n][0]) < CREW[KIND_BY[n[0]]]), None)
         if site:
             jobs.join(site)
@@ -256,7 +260,8 @@ def _to_save_for(view, funds, poor, idle):
 def _build_wants(joins, new):
     return [Want({'verb': 'build', 'ids': ids, 'target': site}, {},
                  '%s to #%d' % ('a Citizen' if len(ids) == 1 else '%d Citizens' % len(ids), site))
-            for site, ids in joins.items()] +         [Want({'verb': 'build', 'ids': ids, 'type': name, 'x': tile[0], 'y': tile[1]}, cost, name)
+            for site, ids in joins.items()] + \
+        [Want({'verb': 'build', 'ids': ids, 'type': name, 'x': tile[0], 'y': tile[1]}, cost, name)
          for (name, _city, tile), (ids, cost) in new.items()]
 
 
