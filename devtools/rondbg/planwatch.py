@@ -1,8 +1,9 @@
 """planwatch.py: what in a view should wake the agent (docs/standing-orders.md, "Waking the agent").
 
 Pure: Watch.see() holds each view and the book against the one before. The view has only what the player may know, so
-nothing else can wake. An attack is told by the event of the hit; as a backstop, health lost between two views with no
-event for it counts as one too. Lines worth telling that should not wake anybody are taken with remarks().
+nothing else can wake. An attack is told by the event of the hit; as a backstop, health lost between two views counts
+as one too when the next view brings no event for it either (the events of a view are drained before its health is
+read). Lines worth telling that should not wake anybody are taken with remarks().
 """
 import math
 
@@ -37,10 +38,11 @@ class Watch:
         self._stuck = {}                # rule -> why, as last seen
         self._health = {}               # unit or building -> (health, its maximum)
         self._hits = {}                 # victim's id -> game time an event last told a hit on it
+        self._doubts = []               # hits only the health told: the next view may bring their events
         self._attrition = None          # game time attrition was last told
         self._armies = {}               # city index -> game time an army was last seen near it
         self._started = set()           # (player, wonder type) known to have been started
-        self._lost = set()              # names of cities told as lost and still in the view
+        self._lost = set()              # indices of cities told as lost and still in the view
         self._asked = None              # game time the Senate was last asked
         self._offered = set()           # governments told as open to choose
         self._remarks = []
@@ -64,11 +66,12 @@ class Watch:
     # -- attacks --------------------------------------------------------------------------------------------------
     def _attacks(self, view):
         own = {x['id']: x for x in [*view.units, *view.buildings]}
-        hits, worn = [], []             # (victim or None, tile, attacking player or None, attacker's id)
+        hits, worn, told = [], [], set()    # (victim or None, tile, attacking player or None, attacker's id)
         for e in view.events:
             if e['kind'] != 'attacked' or e['who'] != view.me - 1:
                 continue
             self._hits[e['id']] = view.t
+            told.add(e['id'])
             unseen = e.get('by_unseen')
             if e['a'] == e['who'] and not unseen:
                 continue                            # your own fire
@@ -78,7 +81,8 @@ class Watch:
             self._attrition = view.t
             self._remarks.append('attrition: %d of your units lose%s health at (%d, %d)' % (
                 len(worn), 's' if len(worn) == 1 else '', *worn[0][1]))
-        hits += self._weakened(view)
+        hits += [h for h in self._doubts if h[0]['id'] not in told]
+        self._doubts = self._weakened(view)
         places = {}
         for hit in hits:
             places.setdefault(self._city_at(view, hit[1]) or ('' if hit[0] is None else self._kind(hit[0])),
@@ -105,7 +109,7 @@ class Watch:
         return next((c['name'] for c in view.cities if math.dist(tile, (c['tx'], c['ty'])) <= c['radius']), None)
 
     def _weakened(self, view):
-        """Hits no event told: health lost since the view before. Not on a site, whose health is its progress."""
+        """Hits no event told yet: health lost since the view before. Not on a site, whose health is its progress."""
         found, health = [], {}
         for x in [*view.units, *view.buildings]:
             if x.get('hp') is None or x.get('built') is False:
@@ -121,19 +125,20 @@ class Watch:
 
     # -- cities, the list and the rules ---------------------------------------------------------------------------
     def _cities(self, view, last):
-        """A city lost: told by its event, or by its being gone, whichever comes first (cities are read seldom)."""
-        names = {c['name'] for c in view.cities}
+        """A city lost: told by its event, or by its being gone, whichever comes first (cities are read seldom). By
+        its index: the name can change."""
+        there = {c['index'] for c in view.cities}
         wakes = []
         known = {c['index']: c['name'] for c in last.cities}
         for e in view.events:
             if e['kind'] == 'city' and e['b'] == view.me - 1 and e['a'] != e['b'] and e['id'] in known:
-                self._lost.add(known[e['id']])
+                self._lost.add(e['id'])
                 wakes.append(Wake('now', '%s was lost to the %s' % (known[e['id']], view.nations.get(e['a'] + 1) or
                                                                     'enemy')))
-        for name in known.values():
-            if name not in names and name not in self._lost:
+        for index, name in known.items():
+            if index not in there and index not in self._lost:
                 wakes.append(Wake('now', '%s was lost' % name))
-        self._lost &= names
+        self._lost &= there
         return wakes
 
     def _list(self, book):
@@ -171,7 +176,7 @@ class Watch:
         return wakes
 
     def _wonders(self, view, last, book, first):
-        """A rival that starts or completes a wonder. It wakes when you build it or have ordered it."""
+        """A rival that starts or completes a wonder, and whether you build it too."""
         wakes = []
 
         def tell(who, did, wonder, tense):
@@ -181,11 +186,12 @@ class Watch:
             number = next((o.number for o in book.orders if o.state in OPEN and verb_of(o.args) == 'build' and
                            (o.index == index or str(o.args.get('type')).lower() == name)), None)
             if any(w['who'] == view.me and w['type_index'] == index for w in [*view.wonders, *last.wonders]):
-                wakes.append(Wake('soon', '%s, which you %s building' % (text, tense)))
+                yours = '%s building' % tense
             elif number is not None:
-                wakes.append(Wake('soon', '%s, which you have ordered (order %d)' % (text, number)))
+                yours = 'have ordered (order %d)' % number
             else:
-                self._remarks.append(text)
+                yours = '%s not building' % tense
+            wakes.append(Wake('soon', '%s, which you %s' % (text, yours)))
 
         for w in view.wonders:
             key = w['who'], w['type_index']

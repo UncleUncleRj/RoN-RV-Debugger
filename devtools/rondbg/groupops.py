@@ -14,22 +14,24 @@ class GroupOps:
     _GROUPS_LOCK = threading.Lock()         # one thread at a time starts a new match's groups
 
     def _match_key(self, g):
-        """(pid, run, epoch): one match. The epoch rises when the frame goes back (a new battle in the same game
-        process and run, as Conquer the World starts them), so groups and the board never carry over. The frame is
-        read inside the lock: threads (the board's scanner, replies) then record frames in the order they read them,
-        and an older read that lands late is never taken for the frame going back."""
+        """(pid, run, epoch): one match. The epoch rises when the engine has set up another one in the same game
+        process and run (the script's count of Game::init calls: a loaded save, whose frame may be higher, and the
+        battles of Conquer the World) or when the frame goes back, so groups, the board and the plan never carry
+        over. Both are read inside the lock: threads (the board's scanner, replies) then record them in the order
+        they read them, and an older read that lands late is never taken for the frame going back."""
         base = (getattr(g, 'pid', None), str(getattr(g, 'run', None)))
         with self._MATCH_LOCK:
             try:
-                frame = int(g.rpc.status().get('frame') or 0)
+                status = g.rpc.status()
+                now = int(status.get('frame') or 0), int(status.get('matches') or 0)
             except Exception:
-                frame = None
+                now = None
             if getattr(self, '_match_base', None) != base:
-                self._match_base, self._match_epoch, self._match_frame = base, 0, None
-            elif frame is not None and self._match_frame is not None and frame < self._match_frame:
+                self._match_base, self._match_epoch, self._match_seen = base, 0, None
+            elif now and self._match_seen and (now[0] < self._match_seen[0] or now[1] > self._match_seen[1]):
                 self._match_epoch += 1
-            if frame is not None:
-                self._match_frame = frame
+            if now:
+                self._match_seen = now
             return base + (self._match_epoch,)
 
     def _group_store(self, g):

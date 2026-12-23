@@ -131,7 +131,9 @@ nothing that hangs can also silence the alarm:
 Why one call that sleeps and then hands the report over: an agent has no clock and cannot wake itself, and waking first
 and fetching after would cost one more turn each time.
 
-**What is kept.** The engine keeps the reports not handed over yet, and the last 20, in memory. The match's recording
+**What is kept.** The engine keeps the reports not handed over yet, and the last 20, in memory. A report whose call was
+cancelled on its way to the agent is given again with the next call, and so is the line that ends the handshake; one that
+arrived never is (`planops.py` says how the calls are numbered for it). The match's recording
 stays as it is (user): every order the engine sends, from the list or a rule, goes into it as the agent's orders do today,
 marked with its order number or rule. Each report's text, `OUT OF SYNC` lines included, also goes into the run's timeline
 with the time it was handed over (user), so a review can tell what the agent had been told from what it then did. The

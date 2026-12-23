@@ -17,6 +17,7 @@ const F = {};                          // engine functions
 const st = {                           // the job queue and waits, the pump's counters, the game's addresses
   queue: [], waits: [], draining: false, budgetMs: 2,
   lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
+  matches: 0, saving: 0,        // matches set up (new or loaded) since the script came in; saves being written now
   hooks: {}, capture: null, odsInW: {},
   frameAddr: null, playingAddr: null, mpAddr: null, mpMask: 0, autoAddr: null, consoleWinPtr: null,
   steamInit: null,      // what SteamAPI_Init returned (true: Steam running and signed in), null until it has run

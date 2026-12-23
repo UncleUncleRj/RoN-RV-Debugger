@@ -9,7 +9,7 @@ building sites: plansites.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all: direct() and change() may come in between, and ready() then says what of a Send may still
-leave.
+leave. hold() needs no lock.
 
 A rule is called as rule(view, ask, settings, memo) -> Said. memo is its own dict for the match; memo['replies']
 holds (want, kind) for what was answered since its last call, kind 'ok', what classify() says, or 'held' when it was
@@ -213,7 +213,7 @@ class Book:
         self.rules_on = {}              # name -> settings, in the order sent
         self.claims = []                # (who it is kept for, cost)
         self.said = {}                  # name -> its last Said
-        self.held = False
+        self.held_by_agent = False
         self.held_by_person = False
         self._number = 0
         self._sends = 0                 # sends of list orders so far
@@ -231,6 +231,18 @@ class Book:
         self._used_sites = set()        # buildings that are some build's
         self._rule_spots = {}           # tile a rule sent a build to -> game time
         self._treasury = {}             # the last tick's
+
+    @property
+    def held(self):
+        return self.held_by_agent or self.held_by_person
+
+    def hold(self, by_person=False):
+        """Nothing is sent from now on: tick() and ready() look at it. The one change that needs no lock: it is a
+        flag of its own for each side, so it counts at once while a tick asks a slow game."""
+        if by_person:
+            self.held_by_person = True
+        else:
+            self.held_by_agent = True
 
     def _rule(self, name):
         """The rule's function, or None when there is no such rule."""
@@ -259,11 +271,13 @@ class Book:
         refused = []
         if hold is not None:
             if hold:
-                self.held, self.held_by_person = True, self.held_by_person or by_person
+                self.hold(by_person)
             elif self.held_by_person and not by_person:
                 refused.append('hold: the person holds the orders; only the person can release them')
             else:
-                self.held = self.held_by_person = False
+                self.held_by_agent = False
+                if by_person:
+                    self.held_by_person = False
         for what in drop or ():
             refused += self._drop(what, undo)
         for entry in rules or ():
@@ -681,10 +695,10 @@ class Book:
         passed = self._passed.intersection(i for i in ids if i < FIRST_BUILDING_ID)
         if passed:
             left = [i for i in ids if i not in passed]
-        if send.undo:
-            why = 'its units were ordered directly' if passed and not left else ''
-        elif self.held:
+        if self.held:
             why = 'on hold'
+        elif send.undo:
+            why = 'its units were ordered directly' if passed and not left else ''
         elif isinstance(send.owner, str):
             why = 'the rule was dropped' if send.owner not in self.rules_on else \
                 'its units were ordered directly' if passed and not left else ''
@@ -761,6 +775,24 @@ class Book:
             self._end(o, 'failed', text)
         else:
             self._again(o, kind, text, args)
+
+    def unanswered(self, send, reply, why):
+        """answered() itself failed: the send is closed without it. An order the game may have taken ends here, for
+        it must not go out a second time."""
+        what = '%s, but its answer could not be worked in (%s)' % (
+            'it was not sent' if reply.get('held') else 'it was sent' if reply.get('ok') else 'it was refused', why)
+        if send.undo:
+            self._notes.append('%s: %s' % (send.want.text, what))
+        elif isinstance(send.owner, str):
+            if send.owner in self.rules_on:
+                self._memo.setdefault(send.owner, {}).setdefault('replies', []).append(
+                    (send.want, 'held' if reply.get('held') else 'ok' if reply.get('ok') else 'final'))
+        else:
+            o = self._find(send.owner)
+            if o is not None:
+                o.pending = False
+                if o.state in ('waiting', 'under way') and not reply.get('held'):
+                    self._end(o, 'failed', what)
 
     @staticmethod
     def _sent(data, args):

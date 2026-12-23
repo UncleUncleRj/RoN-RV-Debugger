@@ -77,6 +77,8 @@ AGENT_SYMBOLS = {
     'modal_idle': '?modal_idle@System@@SAXXZ',
     'do_frame': '?do_frame@Game@@QAEXXZ',
     'game_loop': '?loop@Game@@QAEHXZ',
+    'game_init': '?init@Game@@QAEHHHH@Z',        # sets up every match, a loaded save too: counted
+    'do_save': '?do_save@SaveGame@@UAEHPAVCloudFile@@@Z',   # writes a save, with Game::playing at 0 meanwhile
     'turn_control': 'turn_control',              # TurnControl object; +0x10 bit 0 = paused
     'game': '?game@@3VGame@@A',
     'console_win': '?console_win@MiscAccess@@2PAVConsoleWin@@A',

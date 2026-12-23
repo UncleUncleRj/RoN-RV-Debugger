@@ -27,6 +27,16 @@ class AgentPartsTest(unittest.TestCase):
         self.assertEqual(len(game.AGENT_PARTS), len(set(game.AGENT_PARTS)), game.AGENT_PARTS)
         self.assertEqual({p.stem for p in game.AGENT_DIR.glob('*.js')}, set(game.AGENT_PARTS))
 
+    def test_status_tells_a_new_match_and_a_save(self):
+        """What tells a loaded save from the match before it, and a save being written from the end of a match."""
+        import common
+        self.assertEqual(common.AGENT_SYMBOLS['game_init'], '?init@Game@@QAEHHHH@Z')
+        self.assertEqual(common.AGENT_SYMBOLS['do_save'], '?do_save@SaveGame@@UAEHPAVCloudFile@@@Z')
+        src = game.AGENT_SRC
+        self.assertIn('Interceptor.attach(va(v.game_init), { onEnter() { st.matches++; st.saving = 0; } })', src)
+        self.assertIn('Interceptor.attach(va(v.do_save), { onEnter() { st.saving++; }, onLeave() { st.saving--; } })', src)
+        self.assertIn('matches: st.matches, saving: st.saving > 0,', src)
+
     def test_each_part_is_plain_script_text(self):
         for name in game.AGENT_PARTS:
             with self.subTest(part=name):

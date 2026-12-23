@@ -15,7 +15,8 @@ thread that holds one of these takes only what stands below it:
   5. leaves               the desk's, GameAsk's and ViewReader's own locks, the match key's, the game's calls, the
                           Recorder's: none of them calls back into the plan
 So nobody may wait for a turn while holding Runner.lock, and the test a sleeping call gives the desk takes no lock.
-The runner never takes Daemon.life: a start or a stop does not wait for it, it finds the match gone.
+The runner never takes Daemon.life: a start or a stop does not wait for it, it finds the match gone. A hold waits for
+none of these (plan.Book.hold): it counts at once, also while a tick asks a slow game.
 
 The thread ends with its match or with the daemon (`exiting`), and is a daemon thread, so it never holds up the exit.
 """
@@ -57,11 +58,12 @@ class Runner:
         self.lock = threading.RLock()
         self.view = None                        # the last one read
         self.ended = None                       # the HANDSHAKE ENDED line, once the match is not this one any more
+        self.end_told = None                    # the last call that was answered with it
         self.thread = None
         self.kick = threading.Event()           # there is something to do now
         self.interval = STEP_S
         self._stepping = threading.Lock()
-        self._t, self._paused = 0.0, False      # the match's clock, as last seen
+        self._t, self._paused = 0.0, False      # the match's clock as the step sees it; for the holder of _stepping
         self._trouble = None                    # why the last step failed
         self._check = False                     # something was missed: hold every order against the next view
         self._hold_told = ''
@@ -71,6 +73,8 @@ class Runner:
     # -- the thread -----------------------------------------------------------------------------------------------
     def ensure(self):
         """The thread runs; started again when it had stopped."""
+        if self.thread and self.thread.is_alive():      # without the lock, which it may hold for long
+            return
         with self.lock:
             if self.stopping() or (self.thread and self.thread.is_alive()):
                 return
@@ -116,17 +120,20 @@ class Runner:
         status = self.glance()
         if status is None:
             return
+        self._clock(status)
         self._tell_hold()
         self._tell_modal(status)
+        broke = ''
         if self.d._plan_blind():
             self._due_unread()
         elif self.view is None or self._t != self.view.t or self._trouble or self._check:
             view = self._read(status)
-            sends = self._tick(view)
-            for send in sends:
-                self._send(send, view)
+            for send in self._tick(view):
+                broke = self._send(send, view, broke)
                 self._beat()
             self._take_in(view)
+        if broke:
+            raise ViewError(broke)
         self._trouble = None
         self._publish()
         self.desk.stamp(self._t, self._paused)
@@ -143,7 +150,8 @@ class Runner:
         self.desk.stamp(self._t, self._paused, why)
 
     def glance(self):
-        """The game's status when this match still plays; None when it does not: the plan has ended then."""
+        """The game's status when this match still plays; None when it does not: the plan has ended then. Any thread
+        may look: nothing of the runner's own is changed."""
         d = self.d
         if self.stopping():
             return None
@@ -158,16 +166,22 @@ class Runner:
         if key != self.key:
             return self.end(NEW_MATCH)
         if not status.get('playing'):
+            if status.get('saving'):
+                raise ViewError('the game writes a save')
             return self._over()
-        self._t, self._paused = int(status.get('frame') or 0) / 15.0, bool(status.get('paused'))
         return status
+
+    def _clock(self, status):
+        """The step's time; only whoever holds _stepping sets it."""
+        self._t, self._paused = int(status.get('frame') or 0) / 15.0, bool(status.get('paused'))
 
     def _over(self):
         """The match has ended: what was not handed over yet and a last report go out with the line."""
         with self.lock:
             if self.ended is None:
-                texts = self.desk.collect(0, lambda: False).get('texts', [])
+                texts = self.desk.drain()
                 if self.view is not None:
+                    self._flush()
                     texts.append(self.reporter.text(self.desk.number + 1, self.view, self.book, 'the match is over'))
                 self.end('\n'.join(texts + [MATCH_OVER]))
 
@@ -192,25 +206,51 @@ class Runner:
                 self._check = False
             return self.book.tick(view, self.ask, barred=view.paused or bool(self.d._plan_barred()))
 
-    def _send(self, send, view):
-        """One order out through the daemon's normal path, and its answer into the book."""
-        with self.d._order_turns.runner(self.stopping) as turn:
-            with self.lock:
-                now, why = self.book.ready(send)
-            if not turn or self.stopping():
-                why = 'the plan ended'
-            elif not why:
-                why = self.d._plan_barred() or self._moved_on()
-            try:
-                reply = {'ok': False, 'held': why} if why else self.d._plan_dispatch(now)
-            except Exception as e:              # the book hears of every send
-                _log('plan: a dispatch failed: %s: %s' % (type(e).__name__, e))
-                reply = {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
-            with self.lock:
-                self.book.answered(now or send, reply, view)
+    def _send(self, send, view, broke=''):
+        """One order out through the daemon's normal path, and its answer into the book, which hears of every send
+        whatever goes wrong here. broke: why the checks failed for a send before it; it is held then without asking
+        the game again. Returns that, or why they failed now, or ''."""
+        if broke:
+            self._answer(send, {'ok': False, 'held': broke}, view)
+            return broke
+        answered = False
+        try:
+            with self.d._order_turns.runner(self.stopping) as turn:
+                with self.lock:
+                    now, why = self.book.ready(send)
+                if not turn or self.stopping():
+                    why = 'the plan ended'
+                elif not why:
+                    why = self.d._plan_barred() or self._moved_on()
+                reply = {'ok': False, 'held': why} if why else self._dispatch(now)
+                answered = True
+                self._answer(now or send, reply, view)
+        except Exception as e:
+            broke = '%s: %s' % (type(e).__name__, e)
+            _log('plan: the checks before a send failed: %s' % broke)
+            if not answered:
+                self._answer(send, {'ok': False, 'held': broke}, view)
+            return broke
         houses = [i for i in ids_of(send.want.args) or () if i >= FIRST_BUILDING_ID]
         if houses and not why:
             self.ask.forget(houses)
+        return ''
+
+    def _dispatch(self, send):
+        try:
+            return self.d._plan_dispatch(send)
+        except Exception as e:
+            _log('plan: a dispatch failed: %s: %s' % (type(e).__name__, e))
+            return {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}
+
+    def _answer(self, send, reply, view):
+        with self.lock:
+            try:
+                self.book.answered(send, reply, view)
+            except Exception as e:
+                why = '%s: %s' % (type(e).__name__, e)
+                _log('plan: an answer could not be worked in: %s' % why)
+                self.book.unanswered(send, reply, why)
 
     def _moved_on(self):
         g = self.d.game
@@ -266,8 +306,7 @@ class Runner:
             if self.stopping() or view is None or self.d._plan_blind():
                 return
             if self.desk.due(view.t):
-                for text in self.wakes.flush(view.t):
-                    self.reporter.remark(text)
+                self._flush()
                 self.desk.publish(self._text(), view.t, False)
             elif not self.desk.unhanded:
                 why = self.wakes.ready(view.t)
@@ -275,6 +314,11 @@ class Runner:
                     if len(why) > WHY_CAP:      # the first line cuts it
                         self.reporter.remark(why)
                     self.desk.publish(self._text(why), view.t, True)
+
+    def _flush(self):
+        """What waited to wake the agent goes into the report being made: it does not wake for it again."""
+        for text in self.wakes.flush(self.view.t):
+            self.reporter.remark(text)
 
     def _text(self, why=''):
         return self.reporter.text(self.desk.number + 1, self.view, self.book, why)
@@ -287,16 +331,17 @@ class Runner:
                     self.desk.number + 1, self.holding()), self._t, False)
 
     # -- for the op -----------------------------------------------------------------------------------------------
-    def early(self, why='', wait_s=2.0):
-        """The report as it stands, published and handed over with any that wait: the desk's answer. None when there
-        is nothing to make it from or the runner is in the middle of something for longer than wait_s. The desk cannot
-        have a reset waiting here: only end() resets it, under this lock."""
+    def early(self, why='', call=None, wait_s=2.0):
+        """The report as it stands, published and handed over with any that wait to `call`: the desk's answer. None
+        when there is nothing to make it from or the runner is in the middle of something for longer than wait_s. The
+        desk cannot have a reset waiting here: only end() resets it, under this lock."""
         if not self.lock.acquire(timeout=wait_s):
             return None
         try:
             if self.ended is not None or self.view is None:
                 return None
-            return self.desk.now(self._text(why), self.view.t)
+            self._flush()
+            return self.desk.now(self._text(why), self.view.t, call)
         finally:
             self.lock.release()
 
@@ -306,8 +351,10 @@ class Runner:
         if not self._stepping.acquire(timeout=wait_s):
             raise ViewError('the runner still waits for the game')
         try:
-            if self.glance() is None:
+            status = self.glance()
+            if status is None:
                 return None
+            self._clock(status)
             if self.d._plan_blind():
                 raise ViewError(self.d._plan_barred())
             self.reader.forget()
@@ -329,16 +376,17 @@ class Runner:
         finally:
             self._stepping.release()
 
-    def full(self, changed, discard=False):
+    def full(self, changed, call=None, discard=False):
         """The full report, published and handed over with the reports that wait, or instead of them (discard). None
         when the plan has ended."""
         with self.lock:
             if self.ended is not None:
                 return None
-            if discard and self.desk.unhanded:
-                self.desk.collect(0, lambda: False)
+            if discard:
+                self.desk.drain()
             why = self._hold_told = self.holding()
             if why:
                 self.reporter.remark('HOLD: %s; nothing is sent' % why)
+            self._flush()
             text = self.reporter.full(self.desk.number + 1, self.view, self.book, changed)
-            return self.desk.now(text, self.view.t)
+            return self.desk.now(text, self.view.t, call)

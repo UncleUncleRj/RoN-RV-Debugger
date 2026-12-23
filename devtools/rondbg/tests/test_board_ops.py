@@ -171,6 +171,22 @@ class BoardOpsTest(unittest.TestCase):
         self.assertEqual(keys['late'], now)
         self.assertEqual(now[2], 0)                             # no new battle
 
+    def test_match_key_knows_a_loaded_save(self):
+        """A save with a higher frame than the match before it: the count of matches the engine set up rises."""
+        d = self.make()
+        now = {'mp': False, 'playing': True, 'frame': 100, 'paused': False, 'pumpCalls': 1, 'matches': 3}
+        self.g.rpc.status = lambda: dict(now)
+        d._group_store(self.g)['guard'] = {1}
+        first = d._match_key(self.g)
+        now.update(frame=101)
+        self.assertEqual(d._match_key(self.g), first)
+        now.update(frame=9000, matches=4)
+        second = d._match_key(self.g)
+        self.assertNotEqual(second, first)
+        self.assertEqual(d._group_store(self.g), {})
+        now.update(frame=20, matches=5)                         # both signs at once are one new match
+        self.assertEqual(d._match_key(self.g)[2], second[2] + 1)
+
     def test_digest_does_not_wait_for_a_running_scan(self):
         d = self.make(seen=[(FOE, 2010)])
         d._board_scan(self.g)                                   # a snapshot to answer from

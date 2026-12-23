@@ -162,6 +162,10 @@ rpc.exports = {
     keep.push(Interceptor.attach(va(v.game_loop), {
       onEnter() { st.loopCalls++; playRearm(); if (you.on) youLoop(); if (dl.q.length) dbglineDrain(); pump(); },
     }));
+    // Game::init sets up every match, new or loaded, before its first frame: the count tells one match from the
+    // next. The game clears `playing` while it writes a save, which looks like the end of the match otherwise.
+    keep.push(Interceptor.attach(va(v.game_init), { onEnter() { st.matches++; st.saving = 0; } }));
+    keep.push(Interceptor.attach(va(v.do_save), { onEnter() { st.saving++; }, onLeave() { st.saving--; } }));
     // waits on plain memory (frame, playing) are also checked from a timer, so they resolve even
     // when neither pump point is being called
     setInterval(() => { holdActive(); checkWaits(); if (you.on) youPoll(); }, 100);
@@ -394,6 +398,7 @@ rpc.exports = {
   status() {
     return {
       frame: frame(), playing: playing(), mp: isMp(), paused: isPaused(),
+      matches: st.matches, saving: st.saving > 0,
       speed: st.speedAddr ? st.speedAddr.readS32() : null,      // TurnControl::speed: 0 Very Slow .. 3 Fast
       automation: st.autoAddr ? st.autoAddr.readU8() : null,
       pumpAgeMs: st.lastPump ? Date.now() - st.lastPump : -1, pumpCalls: st.pumpCalls, loopCalls: st.loopCalls,

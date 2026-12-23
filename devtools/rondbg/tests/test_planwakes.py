@@ -103,20 +103,37 @@ class AttackTest(WatchCase):
             return view(t=t, units=[unit(1, 90, 90, hp=hp, max_hp=100, born=born)],
                         buildings=[dict(house(2005, 'Tower', 90, 80, built=built), hp=wall, max_hp=200)])
         self.assertEqual(self.see(at(0, 100)), [])
-        self.assertEqual(self.see(at(1, 90)), [('attack', '1 Citizen under attack (attacker not seen) at (90, 90)')])
-        self.assertEqual(self.see(at(2, 90, wall=150)), [('attack', 'Tower #2005 under attack (attacker not seen) at '
+        self.assertEqual(self.see(at(1, 90)), [])                           # its event may come with the next view
+        self.assertEqual(self.see(at(2, 90, wall=150)), [('attack', '1 Citizen under attack (attacker not seen) at '
+                                                                    '(90, 90)')])
+        self.assertEqual(self.see(at(3, 95, wall=160)), [('attack', 'Tower #2005 under attack (attacker not seen) at '
                                                                     '(90, 80)')])
-        self.assertEqual(self.see(at(3, 95, wall=160)), [])                 # healed, repaired
-        self.assertEqual(self.see(at(4, 40, wall=160, born=2)), [])         # another unit with its number
+        self.assertEqual(self.see(at(4, 40, wall=160, born=2)), [])         # healed, repaired; and another unit now
         self.assertEqual(self.see(at(5, 40, wall=100, built=False)), [])    # a site
         self.assertEqual(self.see(at(6, 40, wall=90, built=True)), [])      # it was one a second ago
+        self.assertEqual(self.see(at(7, 40, wall=90, built=True)), [])
+
+    def test_health_read_before_its_event_came(self):
+        """The events are drained first and the health is read later: the event of a hit in between is in the next
+        view, and says whether it was an attack."""
+        def at(t, hp, *events):
+            return view(t=t, units=[unit(1, 90, 90, hp=hp, max_hp=100)], events=events)
+        for name, late, told in (('attrition', dict(a=-1, b=-1), []), ('own fire', dict(a=0, b=2), []),
+                                 ('an enemy', dict(a=1, b=7), ['1 Citizen under attack (player 2) at (90, 90)'])):
+            with self.subTest(name):
+                self.watch = planwatch.Watch()
+                self.assertEqual(self.see(at(0, 100)), [])
+                self.assertEqual(self.see(at(1, 90)), [])
+                self.assertEqual([text for _kind, text in self.see(at(2, 90, self.hit(1, 90, 90, **late)))], told)
+                self.assertEqual(self.see(at(3, 90)), [])
 
     def test_a_hit_the_events_told_is_not_told_by_its_health_too(self):
         v = view(t=0, units=[unit(1, 90, 90, hp=100, max_hp=100)], events=[self.hit(1, 90, 90)])
         self.assertEqual(len(self.see(v)), 1)
         for t in (1, 5):                        # the hook tells one hit per victim in 5 s
             self.assertEqual(self.see(view(t=t, units=[unit(1, 90, 90, hp=90 - t, max_hp=100)])), [])
-        self.assertEqual(len(self.see(view(t=9, units=[unit(1, 90, 90, hp=50, max_hp=100)]))), 1)
+        self.assertEqual(self.see(view(t=9, units=[unit(1, 90, 90, hp=50, max_hp=100)])), [])
+        self.assertEqual(len(self.see(view(t=10, units=[unit(1, 90, 90, hp=50, max_hp=100)]))), 1)
 
 
 class ChangesTest(WatchCase):
@@ -131,6 +148,13 @@ class ChangesTest(WatchCase):
         self.assertEqual(self.see(view(t=2)), [])
         self.assertEqual(self.see(replace(view(t=3), cities=list(first.cities))), [])       # taken back
         self.assertEqual(self.see(view(t=4)), [('now', 'Boston was lost')])
+
+    def test_a_city_renamed_is_not_lost(self):
+        self.see(view())
+        renamed = view(t=1)
+        renamed.cities = [dict(c, name='New ' + c['name']) for c in renamed.cities]
+        self.assertEqual(self.see(renamed), [])
+        self.assertEqual(self.see(replace(view(t=2), cities=[])), [('now', 'New Washington was lost')])
 
     def test_an_age_and_a_new_city(self):
         self.assertEqual(self.see(view(techs={'civic': 1})), [])
@@ -212,10 +236,13 @@ class WonderTest(WatchCase):
         self.assertEqual(self.see(self.at(1, wonder(3, 1))),
                          [('soon', 'the Aztecs started Pyramids, which you have ordered (order 4)')])
 
-    def test_another_wonder_is_only_told(self):
+    def test_another_wonder_wakes_too(self):
         self.see(self.at(0))
-        self.assertEqual(self.see(self.at(1, wonder(3, 1))), [])
-        self.assertEqual(self.watch.remarks(), ['the Aztecs started Pyramids'])
+        self.assertEqual(self.see(self.at(1, wonder(3, 1))),
+                         [('soon', 'the Aztecs started Pyramids, which you are not building')])
+        self.assertEqual(self.see(self.at(2, w526=3)),
+                         [('soon', 'the Aztecs completed Pyramids, which you were not building')])
+        self.assertEqual(self.watch.remarks(), [])
 
     def test_a_rival_completes_one(self):
         both = wonder(1, 10, 2031), wonder(2, 99)

@@ -3,6 +3,9 @@
 The runner publishes a finished report at each sync time (game seconds) and stamps every second of wall time,
 on pause too. The agent's call sleeps in `collect`. A report that is not there in time means the two are out of
 sync: the stamp is old, or the game is past the sync time with nothing published. The clock gives wall seconds.
+
+A batch handed over is kept with the number of the call that took it, until settle() is told which answer came
+through last: one that was lost on its way waits again, in front of the newer ones.
 """
 import collections
 import threading
@@ -33,6 +36,7 @@ class Desk:
         self._clock = clock
         self._cond = threading.Condition()
         self._reset_line = None
+        self._out = None                    # (call, [(number, text)]): handed over, not known to have arrived
         self._start()
 
     def _start(self):
@@ -100,19 +104,41 @@ class Desk:
     def reset(self, reason):
         """A new match: nothing of the old one is handed over, and the next collect says why."""
         with self._cond:
-            self._start()
+            self._start()                   # a batch that may be lost stays: it had been handed over
             self._reset_line = reason
             self._cond.notify_all()
 
-    def now(self, text, t):
+    def now(self, text, t, call=None):
         """The report as it stands: published early and handed over with any that wait."""
         with self._cond:
             self.publish(text, t, True)
-            return self.collect(0, lambda: False)
+            return self.collect(0, lambda: False, call)
 
-    def collect(self, wait_s, stop):
-        """Sleep until there is something to tell, for at most wait_s. Only a report is marked as handed over.
-        `stop` is called with the lock held, so it must be cheap and take no locks.
+    def settle(self, got):
+        """The agent's next request came; got: the last call whose answer it has. A batch that went out with another
+        one waits again."""
+        with self._cond:
+            if self._out and self._out[0] != got:
+                self._waiting = collections.deque([*self._out[1], *self._waiting], maxlen=KEEP)
+                self._cond.notify_all()
+            self._out = None
+
+    def drain(self, call=None):
+        """The texts of the reports that wait, handed over with `call`; without one they are the caller's to tell."""
+        with self._cond:
+            return self._hand_over(call)[1]
+
+    def _hand_over(self, call):
+        batch = list(self._waiting)
+        self._waiting.clear()
+        if batch and call is not None:
+            self._out = call, batch
+        return [n for n, _text in batch], [text for _n, text in batch]
+
+    def collect(self, wait_s, stop, call=None):
+        """Sleep until there is something to tell, for at most wait_s. Only a report is marked as handed over, with
+        the number of the call that takes it. `stop` is called with the lock held, so it must be cheap and take no
+        locks.
         """
         with self._cond:
             start = self._clock()
@@ -124,8 +150,7 @@ class Desk:
                     line, self._reset_line = self._reset_line, None
                     return {'kind': 'reset', 'line': line}
                 if self._waiting:
-                    numbers, texts = map(list, zip(*self._waiting))
-                    self._waiting.clear()
+                    numbers, texts = self._hand_over(call)
                     return {'kind': 'report', 'numbers': numbers, 'texts': texts}
                 line = self._late()
                 if line:

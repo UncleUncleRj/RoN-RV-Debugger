@@ -225,6 +225,28 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.desk.next_due, 60)
         self.assertEqual(self.desk.publish('new', 60, False), 1)
 
+    def test_a_batch_is_kept_until_its_call_is_known_to_have_arrived(self):
+        for n in (1, 2):
+            self.desk.publish('r%d' % n, n, True)
+        self.assertEqual(self.desk.collect(0, never, 5)['texts'], ['r1', 'r2'])
+        self.assertEqual(self.desk.unhanded, 0)
+        self.desk.publish('r3', 3, True)
+        self.desk.settle(4)                                     # an older answer came through, that one did not
+        self.assertEqual(self.desk.collect(0, never, 6)['texts'], ['r1', 'r2', 'r3'])
+        self.desk.settle(6)
+        self.assertEqual(self.desk.collect(0, never, 7)['kind'], 'pending')
+        self.desk.settle(None)                                  # nothing was handed over since
+        self.assertEqual(self.desk.unhanded, 0)
+
+    def test_a_lost_batch_outlives_the_match(self):
+        self.desk.publish('r1', 1, True)
+        self.desk.collect(0, never, 5)
+        self.desk.reset('over')
+        self.desk.settle(None)
+        self.assertEqual(self.desk.drain(6), ['r1'])
+        self.desk.settle(6)
+        self.assertEqual(self.desk.drain(7), [])
+
     def test_bounds(self):
         for bad in (9.9, 301, 0, -60, float('nan')):
             with self.assertRaises(ValueError):

@@ -138,6 +138,40 @@ class ReadyTest(Base):
                 self.book.answered(s, {'ok': False, 'held': 'refused by Play-by-LMH: not yours'}, v)
         self.assertEqual((o.state, o.why), ('waiting', 'refused by Play-by-LMH: not yours'))
 
+    def test_a_hold_stops_everything_on_its_way(self):
+        o, = self.add(move([1]))
+        v = view(units=[unit(1)])
+        self.start(v, [1])
+        self.book.change(drop=[1], undo=True)
+        undo, = self.tick(v)
+        self.assertTrue(undo.undo)
+        self.book.hold()
+        self.assertEqual(self.book.ready(undo), (None, 'on hold'))
+        self.book.answered(undo, {'ok': False, 'held': 'on hold'}, v)
+        self.assertEqual(self.book.take_notes(), ['undo of order 1 was not sent: on hold'])
+
+    def test_each_side_has_its_own_hold(self):
+        self.book.hold()
+        self.book.hold(by_person=True)                      # as it comes in the middle of the agent's release
+        self.assertEqual(len(self.book.change(hold=False)), 1)
+        self.assertTrue(self.book.held)
+        self.book.change(hold=False, by_person=True)
+        self.assertFalse(self.book.held)
+
+    def test_a_send_whose_answer_could_not_be_worked_in(self):
+        o, kept = self.add(move([1]), move([2]))
+        v = view(units=[unit(1), unit(2)])
+        first, second = self.tick(v)
+        self.book.unanswered(first, {'ok': True}, 'KeyError')
+        self.book.unanswered(second, {'ok': False, 'held': 'on hold'}, 'KeyError')
+        self.assertEqual((o.state, o.why), ('failed', 'it was sent, but its answer could not be worked in (KeyError)'))
+        self.assertEqual((kept.state, kept.pending), ('waiting', False))
+        self.book.rules_on = {'work': {}}
+        self.book.unanswered(plan.Send('work', first.want), {'ok': True}, 'KeyError')
+        self.assertEqual(self.book._memo['work']['replies'], [(first.want, 'ok')])
+        self.book.unanswered(replace(first, undo=True), {'ok': True}, 'KeyError')
+        self.assertIn('could not be worked in', self.book.take_notes()[0])
+
     def test_odd_drops_are_refused(self):
         self.assertEqual(self.book.change(drop=[None, {'a': 1}], rules=[{'rule': ['x']}]),
                          ['drop: there is no open order None', "drop: there is no open order {'a': 1}",
@@ -589,18 +623,18 @@ class SiteTest(Base):
 
     def test_a_site_whose_number_went_to_another_is_gone(self):
         o, = self.add(join(after=None, ids=[1]))
-        self.book.held = True
+        self.book.hold()
         self.tick(view(units=[unit(1)], buildings=[site()]))
-        self.book.held = False
+        self.book.change(hold=False)
         other = dict(site(), type='Farm', type_index=1)
         self.assertEqual(self.tick(view(units=[unit(1)], buildings=[other])), [])
         self.assertEqual((o.state, o.why), ('failed', '#2031 is gone'))
 
     def test_a_waiting_join_whose_site_finished_says_so(self):
         o, = self.add(join(ids=[1]))
-        self.book.held = True
+        self.book.hold()
         self.tick(view(units=[unit(1)], buildings=[site()]))
-        self.book.held = False
+        self.book.change(hold=False)
         v = view(units=[unit(1)], buildings=[site(built=True)])
         v.built_wonders = {PYRAMIDS: 1}
         self.assertEqual(self.tick(v), [])
@@ -638,10 +672,10 @@ class WordingAndUndoTest(Base):
         self.assertEqual((b.state, b.why), ('failed', 'the Greeks finished Pyramids first'))
 
     def test_a_join_that_found_no_citizen_names_the_race(self):
-        self.book.held = True
+        self.book.hold()
         o, = self.add(join())
         self.tick(view(buildings=[site()]))             # held: still seen
-        self.book.held = False
+        self.book.change(hold=False)
         self.tick(wonder_view(t=1, done=2))
         self.assertEqual(o.why, 'the Greeks finished Pyramids first')
 

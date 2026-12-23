@@ -46,6 +46,7 @@ class Reader:
             raise ViewError(self.match.silent)
         v = replace(self.match.view, t=self.d.game.rpc.now['frame'] / 15.0, frame=self.d.game.rpc.now['frame'],
                     paused=self.d.game.rpc.now['paused'])
+        self.match.while_reading()
         self.match.view = replace(self.match.view, events=[])
         self.lost_events, self.match.lost = self.match.lost, False
         return v
@@ -78,7 +79,10 @@ class Case(unittest.TestCase):
         self.addCleanup(setattr, self.d, 'exiting', True)
         self.view = view(units=[unit(1, type='Hoplites'), unit(2, type='Hoplites'), unit(3)],
                          buildings=[house(2000)])
-        self.reads, self.silent, self.lost = 0, None, False
+        self.reads, self.silent, self.lost, self.logged = 0, None, False, []
+        self.while_reading = lambda: None
+        self.call = self.got = None
+        self.patch(planrun, '_log', self.logged.append)
         self.patch(planrun.planview, 'ViewReader', type('R', (Reader,), {'match': self}))
         self.patch(planrun.planask, 'GameAsk', FakeAsk)
         self.patch(planops, 'plan_rules', lambda: dict(self.pack))
@@ -91,11 +95,21 @@ class Case(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def plan(self, slice_s=0, **args):
-        """The op through the dispatch, as an MCP call sends it: its lines, or 'pending'."""
+    def plan(self, slice_s=0, arrives=True, **args):
+        """The op through the dispatch, as the MCP server sends it: a cont with the number of the pending call, and
+        `got`, the last call whose answer came through. Its lines, or 'pending'. arrives: this answer does."""
+        if args.get('cont'):
+            args.setdefault('call', self.call)
+        if self.got is not None:
+            args.setdefault('got', self.got)
         rep = self.d._dispatch({'op': 'plan', 'args': dict(args, slice_s=slice_s, _source='mcp')})[0]
         self.assertTrue(rep['ok'], rep)
-        return 'pending' if rep['data'].get('pending') else rep['data']['lines']
+        self.call = rep['data'].get('call')
+        if rep['data'].get('pending'):
+            return 'pending'
+        if arrives:
+            self.got = self.call
+        return rep['data']['lines']
 
     def shake(self, **args):
         lines = self.plan(handshake=FIRST, **args)
@@ -251,6 +265,53 @@ class MatchEndTest(Case):
         self.assertIn('lost: Citizen #3', '\n'.join(lines))
         self.assertEqual(lines[-1], 'HANDSHAKE ENDED: the match is over; the rules and orders are gone')
 
+    def test_a_message_as_the_match_ends(self):
+        """Unread news of the person's does not keep the end of the match from being told."""
+        for how, line in (({'playing': False}, planrun.MATCH_OVER), ({'frame': 3}, planrun.NEW_MATCH)):
+            for asleep in (True, False):
+                with self.subTest(line=line, asleep=asleep):
+                    self.g.rpc.now.update(playing=True, frame=0)
+                    self.shake()
+                    self.at(5)
+                    if asleep:
+                        self.assertEqual(self.plan(), 'pending')
+                    self.g.rpc.now.update(how)
+                    self.d._plan.step()
+                    self.d.inbox.post('again please')
+                    self.assertEqual(self.plan(cont=asleep)[-1], line)
+                    self.d.inbox.take()
+
+    def test_the_match_ends_while_a_message_is_answered(self):
+        self.shake()
+        self.at(5)
+        runner = self.d._plan
+        self.d.inbox.post('hello')
+
+        def early(*_args):
+            runner.end(planrun.NEW_MATCH)
+        with mock.patch.object(runner, 'early', early):
+            self.assertEqual(self.plan(), [planrun.NEW_MATCH])
+
+    def test_a_loaded_save_is_another_match(self):
+        """Its frame may be higher than the one before: the engine's count of matches set up tells."""
+        self.g.rpc.now['matches'] = 1
+        self.shake(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}])
+        self.at(100)
+        self.g.rpc.now['matches'] = 2
+        self.assertEqual(self.plan(), [planrun.NEW_MATCH])
+        self.shake()
+        self.assertEqual(self.book.orders, [])
+
+    def test_a_save_being_written_is_not_the_end(self):
+        """The game clears `playing` while it writes a save."""
+        self.shake(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}])
+        self.g.rpc.now.update(playing=False, saving=True)
+        self.at(1)
+        self.assertEqual(self.plan(), 'pending')
+        self.g.rpc.now.update(playing=True, saving=False)
+        self.at(2)
+        self.assertEqual(self.sent(), [[1]])
+
     def test_the_game_gone(self):
         self.shake()
         self.d.game = None
@@ -264,7 +325,7 @@ class SleepTest(Case):
         self.assertEqual(self.plan(), 'pending')
         self.at(60)
         self.assertTrue(self.plan(cont=True)[0].startswith('REPORT 2, 0:00 to 1:00'))
-        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(self.plan(), 'pending')
         self.assertEqual(self.d._plan.desk.next_due, 120)
 
     def test_changes_go_in_before_the_sleep_and_once(self):
@@ -300,10 +361,11 @@ class SleepTest(Case):
         self.at(5)
         self.assertEqual(self.plan(), 'pending')
         self.d.inbox.post('attack now')
-        rep = self.d.handle({'op': 'plan', 'args': {'cont': True, '_source': 'mcp'}})       # it would sleep 300 s
+        self.got = self.call
+        rep = self.d.handle({'op': 'plan', 'args': {'cont': True, 'call': self.call, '_source': 'mcp'}})   # 300 s
         self.assertEqual(self.why(rep['data']['lines']), 'a message for you')
         self.assertTrue(any('attack now' in line for line in rep['messages']))
-        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(self.plan(), 'pending')
 
     def test_pending_reply_keeps_messages(self):
         self.shake()
@@ -311,6 +373,32 @@ class SleepTest(Case):
         rep = self.d.add_messages('plan', {'ok': True, 'data': {'pending': True}}, 'mcp')
         self.assertNotIn('messages', rep)
         self.assertTrue(self.d.inbox.waiting())
+
+    def test_a_message_ends_the_handshakes_wait(self):
+        self.g.rpc.now.update(playing=False)
+        self.d.last_start = {'autostart': True}
+        self.assertEqual(self.plan(handshake=FIRST), 'pending')
+        self.d.inbox.post('hello')
+        rep = self.d.handle({'op': 'plan', 'args': {'handshake': FIRST, 'slice_s': 1, '_source': 'mcp'}})
+        self.assertIn('a message for you', rep['data'].get('lines', [''])[0])
+        self.assertIn('then send this same handshake again', rep['data']['lines'][0])
+        self.assertTrue(any('hello' in line for line in rep['messages']))
+        self.g.rpc.now.update(playing=True)
+        self.shake()
+
+    def test_a_look_during_a_step_leaves_its_time_alone(self):
+        """A call looks at the game while the runner reads: the step still stamps the time it read."""
+        self.shake()
+
+        def look():
+            self.g.rpc.now['frame'] = 64 * 15
+            self.while_reading = lambda: None
+            self.assertEqual(self.plan(sync={'every': 60}), 'pending')
+        self.at(58)
+        self.d._plan.desk.set_every(60, 0)
+        self.while_reading = look
+        self.at(59)
+        self.assertEqual(self.d._plan.desk._stamp[1], 59)
 
     def test_the_sleep_ends_after_300_s(self):
         self.shake()
@@ -337,6 +425,94 @@ class SleepTest(Case):
         self.d.recorder.handed_over.side_effect = OSError
         self.at(120)
         self.assertIn('REPORT 3', self.plan()[0])
+
+
+class LostAnswerTest(Case):
+    """An answer whose call was cancelled never reached the agent: what it told is told again, and only then."""
+
+    def heads(self, lines):
+        return [line.split(',')[0] for line in lines if line.startswith(('REPORT', 'FULL REPORT'))]
+
+    def test_a_lost_report_comes_with_the_next_call(self):
+        self.d.recorder = mock.Mock()
+        self.shake()
+        self.at(60)
+        self.assertEqual(self.heads(self.plan(arrives=False)), ['REPORT 2'])
+        self.assertEqual(self.heads(self.plan(arrives=False)), ['REPORT 2'])
+        self.at(120)
+        self.assertEqual(self.heads(self.plan(orders=[{'verb': 'halt', 'ids': [1]}])), ['REPORT 2', 'REPORT 3'])
+        self.assertEqual(self.plan(), 'pending')
+        self.assertEqual(len(self.book.orders), 1)
+        told = [c.args[0].split(',')[0] for c in self.d.recorder.handed_over.call_args_list]
+        self.assertEqual(told, ['FULL REPORT 1', 'REPORT 2', 'REPORT 3'])
+
+    def test_a_cont_gets_the_lost_answer_once_more(self):
+        self.shake()
+        self.assertEqual(self.plan(), 'pending')
+        self.at(60)
+        lost = self.plan(cont=True, arrives=False)
+        self.assertEqual(self.heads(lost), ['REPORT 2'])
+        self.assertEqual(self.plan(cont=True), lost)
+        self.assertEqual(self.plan(cont=True), ['call %d is answered; call plan({}) to sleep on' % self.got])
+        self.assertEqual(self.plan(), 'pending')
+
+    def test_a_cont_with_another_number_takes_nothing(self):
+        self.shake()
+        self.assertEqual(self.plan(), 'pending')
+        self.assertEqual(self.plan(), 'pending')
+        self.at(60)
+        now = self.call
+        self.assertEqual(self.plan(cont=True, call=now - 1), ['a newer plan call took over'])
+        for wrong in (now + 1, None, 'x'):
+            self.assertEqual(self.plan(cont=True, call=wrong), ['cont goes with the call number of the pending answer; '
+                                                                'call plan({}) to sleep on'])
+        self.assertEqual(self.d._plan.desk.unhanded, 1)
+        self.assertEqual(self.heads(self.plan(cont=True, call=now)), ['REPORT 2'])
+
+    def test_every_answer_names_its_call(self):
+        rep = self.d.handle({'op': 'plan', 'args': {'handshake': FIRST, '_source': 'mcp'}})['data']
+        self.assertEqual(rep['call'], 1)
+        rep = self.d.handle({'op': 'plan', 'args': {'slice_s': 0, '_source': 'mcp', 'got': 1}})['data']
+        self.assertEqual(rep, {'pending': True, 'call': 2})
+
+    def test_a_lost_end_is_told_again(self):
+        self.shake()
+        self.at(60)
+        self.assertEqual(self.heads(self.plan(arrives=False)), ['REPORT 2'])
+        self.g.rpc.now['playing'] = False
+        for _ in range(2):
+            lines = self.plan(arrives=False)
+            self.assertEqual((self.heads(lines), lines[-1]), (['REPORT 2', 'REPORT 3'], planrun.MATCH_OVER))
+        self.assertEqual(self.plan()[-1], planrun.MATCH_OVER)
+        self.assertEqual(self.plan(), [planops.NO_HANDSHAKE])
+
+    def test_a_lost_report_comes_with_the_end_the_runner_saw(self):
+        self.shake()
+        self.at(60)
+        self.plan(arrives=False)
+        self.g.rpc.now['playing'] = False
+        self.d._plan.step()
+        lines = self.plan()
+        self.assertEqual((self.heads(lines), lines[-1]), (['REPORT 2', 'REPORT 3'], planrun.MATCH_OVER))
+
+    def test_a_handshake_after_a_lost_end_says_why_too(self):
+        self.shake()
+        self.at(5)
+        self.g.rpc.now['playing'] = False
+        self.plan(arrives=False)
+        self.g.rpc.now.update(playing=True, frame=0)
+        lines = self.shake()
+        self.assertEqual(lines[3], planrun.MATCH_OVER)
+        self.assertEqual(self.heads(lines), ['FULL REPORT 1'])
+        self.at(60)
+        self.assertEqual(self.heads(self.plan()), ['REPORT 2'])
+
+    def test_a_full_report_stands_for_the_lost_ones(self):
+        self.shake()
+        self.at(60)
+        self.plan(arrives=False)
+        self.assertEqual(self.heads(self.shake()), ['FULL REPORT 3'])
+        self.assertEqual(self.plan(), 'pending')
 
 
 class WakeTest(Case):
@@ -402,8 +578,84 @@ class WakeTest(Case):
         self.assertNotIn('empty', ' '.join(self.plan()))
 
 
+    def test_what_a_report_told_does_not_wake_again(self):
+        """now, resync, a message: each report takes the held wakes with it."""
+        def hit(t):
+            self.at(t, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
+
+        def message():
+            self.d.inbox.post('hello')
+            lines = self.plan()
+            self.d.inbox.take()
+            return lines
+        self.shake()
+        for t, ask in ((60, lambda: self.plan(now=True)), (120, lambda: self.plan(resync=True)), (180, message)):
+            self.at(t)
+            self.plan()
+            hit(t + 5)
+            self.assertIn('under attack', self.early())
+            hit(t + 8)
+            self.assertIsNone(self.early())             # too soon for another: held
+            self.assertEqual(sum('under attack' in line for line in ask()), 1, t)
+            self.at(t + 20)
+            self.assertIsNone(self.early(), t)
+
+
 class SwitchTest(Case):
     ORDER = {'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}
+
+    def busy(self):
+        """Someone holds the runner's lock, as a tick does while the game is slow."""
+        inside, go = threading.Event(), threading.Event()
+
+        def hold():
+            with self.d._plan.lock:
+                inside.set()
+                go.wait(10)
+        t = threading.Thread(target=hold, daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(5))
+
+        def end():
+            go.set()
+            t.join(5)
+        self.addCleanup(end)
+        return end
+
+    def test_a_hold_does_not_wait_for_a_slow_game(self):
+        self.shake()
+        self.busy()
+        got = []
+        t = threading.Thread(target=lambda: got.append(self.plan(hold=True)), daemon=True)
+        t.start()
+        t.join(2)
+        self.assertEqual((got, self.book.held), (['pending'], True))
+
+    def test_other_changes_wait_and_go_in_with_a_later_slice(self):
+        self.patch(planops, 'LOCK_S', 0.01)
+        self.shake()
+        end = self.busy()
+        got = []
+        t = threading.Thread(target=lambda: got.append(self.plan(hold=True, orders=[self.ORDER])), daemon=True)
+        t.start()
+        t.join(2)
+        self.assertEqual((got, self.book.held, self.book.orders), (['pending'], True, []))
+        end()
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(len(self.book.orders), 1)
+
+    def test_a_hold_stops_what_the_tick_decided(self):
+        self.shake(orders=[self.ORDER])
+        real = self.book.tick
+
+        def tick(*args, **more):
+            sends = real(*args, **more)
+            self.book.hold()
+            return sends
+        self.book.tick = tick
+        self.at(1)
+        self.assertEqual((self.sent(), self.book.orders[0].state, self.book.orders[0].pending), ([], 'waiting', False))
 
     def test_switch_refusal_holds_and_recovers(self):
         self.d.sight = 'engine'
@@ -498,6 +750,47 @@ class SendTest(Case):
         with mock.patch.object(self.d, '_dispatch', side_effect=OSError('broken')):
             self.at(2)
         self.assertEqual([(o.state, o.why) for o in self.book.orders], [('failed', 'OSError: broken')] * 2)
+
+    def test_every_send_is_answered_when_a_check_fails(self):
+        """The checks before a send ask the game too. What fails there was not sent, and goes out later."""
+        for t, name in ((1, '_moved_on'), (11, 'ready'), (21, 'turn')):
+            with self.subTest(name):
+                self.shake(orders=self.MOVES)
+                self.at(t)
+                self.g.jobs.clear()
+                n = [o.number for o in self.book.orders][-2:]
+                self.plan(drop=n[:1], undo=True, orders=[dict(self.MOVES[0], ids=[3])])
+                broken = OSError('the game does not answer')
+                what = {'_moved_on': mock.patch.object(planrun.Runner, '_moved_on', side_effect=broken),
+                        'ready': mock.patch.object(self.book, 'ready', side_effect=broken),
+                        'turn': mock.patch.object(self.d._order_turns, 'runner', side_effect=broken)}[name]
+                with what:
+                    self.at(t + 1)
+                self.assertEqual((self.sent(), self.book.orders[-1].state, self.book.orders[-1].pending),
+                                 ([], 'waiting', False))
+                told = ' '.join(self.plan(now=True))
+                self.assertIn('undo of order %d was not sent' % n[0], told)
+                self.assertIn('could not be read for a while (OSError: the game does not answer)', told)
+                self.at(t + 2)
+                self.assertEqual((self.sent(), self.book.orders[-1].state), ([[3]], 'under way'))
+                self.plan(drop=['orders'])
+
+    def test_an_order_sent_never_goes_out_twice(self):
+        """The game took it, and working its answer into the book fails."""
+        self.shake(orders=self.MOVES)
+        real, broken = self.book._under, [True]
+
+        def under(*args):
+            if broken.pop() if broken else False:
+                raise ZeroDivisionError('a bug')
+            return real(*args)
+        self.book._under = under
+        self.at(1)
+        self.at(2)
+        self.at(3)
+        self.assertEqual(self.sent(), [[1], [2]])
+        self.assertEqual([(o.state, o.pending) for o in self.book.orders], [('failed', False), ('under way', False)])
+        self.assertIn('it was sent, but its answer could not be worked in', self.book.orders[0].why)
 
     def test_the_undo_of_a_dropped_order_is_sent_and_answered(self):
         self.shake(orders=self.MOVES)
@@ -740,7 +1033,6 @@ class ThreadTest(Case):
         self.assertFalse(thread.is_alive())
 
     def test_an_exception_does_not_end_it(self):
-        self.patch(planrun, '_log', lambda text: None)
         self.shake()
         runner = self.d._plan
         real, broken = self.book.tick, [3]
