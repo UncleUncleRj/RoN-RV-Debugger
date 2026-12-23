@@ -46,9 +46,10 @@ PLAYER = 'ron-player'           # the agent type that plays the matches
 # there is cheapest: sooner pays for more handovers, later for more history.
 HANDOVER_TOKENS = 30_000
 HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more: a line that was missed comes back soon
-# A stand-alone player's handover costs the main agent nothing, only about one reply of its own. With about 600 tokens
-# more on each reply it is cheapest near 8 to 15 replies; this limit keeps a player for about 15.
-HANDOVER_SOLO = 24_000
+# A stand-alone player's handover costs the main agent nothing, only about two replies of its own. It is at about
+# 12k after its handshake and grows about 800 tokens a reply, so a reply costs least, all told, with the limit
+# between 17k and 21k; this one keeps a player for about 10 replies.
+HANDOVER_SOLO = 20_000
 HANDOVER_SOLO_AGAIN = 4_000
 SOLO_KEPT = 5                   # the newest stand-alone sessions looked for, and kept in the state file
 _UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.I)

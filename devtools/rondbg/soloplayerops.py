@@ -11,6 +11,7 @@ class SoloPlayerOps:
         if kind == 'started':
             if not self.agent_use.add_player(session):
                 raise ValueError('started needs the session id of the player (a UUID)')
+            self.agent_use.start()      # outside the program nothing else starts the meter that asks for a handover
             return {}
         if kind == 'tell':
             rep = self.handle({'op': 'say', 'args': {'_source': 'viewer', 'text': text or ''}})

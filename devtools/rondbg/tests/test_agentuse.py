@@ -254,11 +254,11 @@ class SoloPlayerTest(Transcripts):
         self.m.set(str(self.main))
         self.m.add_player(SOLO[0])
         asked = []
-        for n, context in enumerate((23900, 24000, 27900, 28000)):
+        for n, context in enumerate((19900, 20000, 23900, 24000)):
             self.solo(0, reply('s%d' % n, inp=0, cw=0, cr=context))
             self.m.poll()
             asked.append(self.m.handover_due())
-        self.assertEqual(asked, [None, (24000, 24000), None, (28000, 24000)])
+        self.assertEqual(asked, [None, (20000, 20000), None, (24000, 20000)])
         self.assertTrue(self.m.handover_asked())
         self.m.add_player(SOLO[1])                                     # the fresh one
         self.solo(1, reply('t1', inp=0, cw=0, cr=9000))
@@ -273,7 +273,7 @@ class SoloPlayerTest(Transcripts):
         self.m.poll()                                                  # not even the projects folder is there
         self.solo(0, reply('s1', cr=25000), folder=self.tmp / 'config' / 'projects' / 'C--x')
         self.m.poll()
-        self.assertEqual(self.m.handover_due(), (25110, 24000))
+        self.assertEqual(self.m.handover_due(), (25110, 20000))
         self.assertIsNone(self.m.summary())
 
     def test_a_new_main_session_keeps_it_and_counts_only_what_comes(self):
@@ -305,7 +305,7 @@ class SoloPlayerTest(Transcripts):
         again.load()
         self.assertEqual((again.players, again.session), (SOLO[-agentuse.SOLO_KEPT:], 'sess2'))
         again.poll()
-        self.assertEqual((again.handover_due(), again.summary()['total']), ((24500, 24000), 24500))
+        self.assertEqual((again.handover_due(), again.summary()['total']), ((24500, 20000), 24500))
 
     def test_the_state_file_without_a_main_session(self):
         self.m.add_player(SOLO[0])
