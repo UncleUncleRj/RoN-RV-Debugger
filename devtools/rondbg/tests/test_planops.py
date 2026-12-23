@@ -364,7 +364,7 @@ class SleepTest(Case):
         self.assertEqual(len(self.book.orders), 1)
         self.assertEqual(self.plan(orders=[{'verb': 'halt', 'ids': [2]}, {'verb': 'dance'}], drop='7', first=['1']), [
             'refused: drop: there is no open order 7', "refused: order entry 2 not added: unknown verb 'dance'",
-            'went in: order 2: halt'])
+            'went in: order 2: halt', planops.SLEEP_ON])
 
     def test_now_gives_the_report_at_once(self):
         self.shake()
@@ -941,8 +941,9 @@ class SwitchTest(Case):
                     t.join(2)
                     self.d.inbox.take()
                     self.assertEqual(got, [[('a newer plan call took over' if newer else 'a message for you') +
-                                            '; the runner is busy with the game: nothing of this call went in but the '
-                                            'hold' + ('' if newer else '; answer, then send it again')]])
+                                            ('; ' if newer else '; the runner is busy with the game: ') +
+                                            'nothing of this call went in but the hold' +
+                                            ('' if newer else '; answer, then send it again')]])
         end()
         self.assertEqual((self.book.held, self.book.orders), (True, []))
 

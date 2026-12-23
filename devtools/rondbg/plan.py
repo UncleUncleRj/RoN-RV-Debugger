@@ -218,6 +218,7 @@ class _TickAsk:
         cost, why it cannot go yet apart from money, the buildings that will queue it). args None: nothing is to be
         sent. planpick.Failed: it cannot go at all. tried: tiles where a building was refused."""
         o = Order(0, args, describe(args), tried=list(tried))
+        planpick.own_unit(o, view, self)
         return (*self._book._prepare(o, view, self, taken), o.into)
 
     def queueable(self, building_id):
@@ -295,10 +296,11 @@ class Book:
             self.held_by_person = True
         else:
             self.held_by_agent = True
-        self._forget_runs()
+        self.forget_runs()
 
-    def _forget_runs(self):
-        """Nothing is sent now, so the match moves on without what the agent's rules are working out: it is not used."""
+    def forget_runs(self):
+        """Nothing is sent now, so the match moves on without what the agent's rules are working out: it is not used.
+        Takes no lock."""
         for rule in list(self._own.values()):
             rule.forget()
 
@@ -364,6 +366,15 @@ class Book:
     def is_on(self, rule):
         """Whether this rule of the agent's is on, and not another by its name."""
         return self._own.get(rule.name) is rule
+
+    def as_seen(self, view):
+        """The view as a rule of the agent's would get it in a tick now, after all the other rules: units that are
+        spoken for are marked, and so is the money. What that tick itself would send is not in it."""
+        taken, keep = self._taken(view.t), self.rules_on.get(BUDGET, {}).get('keep', {})
+        claims = [o.claim for o in self.orders if o.state == 'waiting' and o.claim]
+        claims += [cost for kept in self._kept_claims.values() for _who, cost in kept]
+        return replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
+                       spoken={r: keep.get(r, 0) + sum(cost.get(r, 0) for cost in claims) for r in RES_NAMES})
 
     def _clear_rule(self, name):
         """Nothing is left of what the rule said and knew."""
@@ -552,7 +563,7 @@ class Book:
         self._treasury = view.treasury
         plansites.see(self.orders, view)
         if self.held or barred:
-            self._forget_runs()
+            self.forget_runs()
             for o in self.orders:
                 o.clock = None
             return []

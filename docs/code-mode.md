@@ -143,10 +143,10 @@ in exactly one):
   Sucrase) by start-up time and payload size; the stripper must accept what `transpileModule` accepts for
   plain program bodies (type annotations, interfaces, `as`, generics, optional chaining).
 - **Concurrency.** One program at a time per engine, not counting the runs of plan rules the agent wrote
-  (`docs/standing-orders.md`, section 7), which go on beside it and never block it, nor it them; a second `run_code` while one runs is refused with a
-  line saying so. Sweeps hold their own slot and refuse `run_code` the way AGDevKit's sweeps refuse game calls,
-  except reads that cannot change the game (`game.state`, `game.inbox`, `game.notices`, `atlas`) and the
-  `memory.*` and `sweep.*` calls.
+  (`docs/standing-orders.md`, section 7), which go on beside it and never block it, nor it them; a second `run_code`
+  while one runs is refused with a line saying so. Sweeps hold their own slot and refuse `run_code` the way
+  AGDevKit's sweeps refuse game calls, except reads that cannot change the game (`game.state`, `game.inbox`,
+  `game.notices`, `atlas`) and the `memory.*` and `sweep.*` calls.
 - **Ending.** The time limit counts everything, ops included (a program that restarts the game sets
   `timeout_ms` to fit), at most 600000 ms. A program past its limit is stopped and its partial logs returned at
   once; an op it was waiting on finishes inside the engine (no half-sent input), and the next `run_code` is

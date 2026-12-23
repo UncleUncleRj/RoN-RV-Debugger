@@ -18,8 +18,10 @@ import codeapi  # noqa: E402
 import codedeps  # noqa: E402
 import mcp_tools  # noqa: E402
 import plan  # noqa: E402
+import planclaims  # noqa: E402
 import plancustom  # noqa: E402
 import planops  # noqa: E402
+import planrun  # noqa: E402
 import planwatch  # noqa: E402
 import sandbox  # noqa: E402
 from orderwords import WHY  # noqa: E402
@@ -468,7 +470,7 @@ class OpTest(test_planops.Case):
         self.assertEqual(mcp_tools.BY_NAME['plan']['op'], 'plan')
         self.shake()
         self.assertEqual(self.plan(rules=[self.custom()]),
-                         ['went in: rule pikes', 'rule pikes would now order: move to (50, 50)'])
+                         ['went in: rule pikes', 'rule pikes would now order: move to (50, 50)', planops.SLEEP_ON])
         self.assertEqual(self.sent(), [])                   # tried out, nothing sent
         self.at(1)
         self.assertEqual(self.sent(), [])
@@ -491,7 +493,7 @@ class OpTest(test_planops.Case):
         self.shake()
         for code, why in (('const a = 1;\nconst b: = 2;', 'line 2, col 10: '), ('const a = 1;\na.b.c;', 'line 2, col 5: TypeE'),
                           ('return {orders: [{verb: "dance"}]}', "order 1: unknown verb 'dance'")):
-            line, went = self.plan(rules=[self.custom(code), {'rule': 'budget', 'keep': {}}])
+            line, went, _then = self.plan(rules=[self.custom(code), {'rule': 'budget', 'keep': {}}])
             self.assertTrue(line.startswith('refused: rule pikes: ' + why), line)
             self.assertEqual(went, 'went in: rule budget')
         self.assertNotIn('pikes', self.book.rules_on)
@@ -503,7 +505,7 @@ class OpTest(test_planops.Case):
                            (self.custom(name='Pikes!'), 'name is a short name'), (self.custom(name='12'), 'name is a short'),
                            (self.custom(name='budget'), 'the name budget is taken'), (self.custom(speed=1), 'unknown setting'),
                            (self.custom(routine='x'), 'give code, or routine'), (self.custom(' '), 'code is the text')):
-            line, = self.plan(rules=[entry])
+            line, _then = self.plan(rules=[entry])
             self.assertTrue(line.startswith('refused: rule ') and why in line, line)
         self.assertEqual(self.book.rules_on, {})
 
@@ -515,7 +517,7 @@ class OpTest(test_planops.Case):
                          'rule pikes would now order: move to (50, 50)')
         self.assertEqual(self.book.rules_on['pikes']['routine'], 'keep-bridge')
         self.assertEqual(self.plan(rules=[self.custom(None, routine='none', name='two')]),
-                         ['refused: rule two: no saved routine named none'])
+                         ['refused: rule two: no saved routine named none', planops.SLEEP_ON])
 
     def test_its_reads_go_through_the_dispatch(self):
         """As the plan's own source, so the switches limit them; a call that acts never gets there."""
@@ -582,7 +584,7 @@ class OpTest(test_planops.Case):
         go.set()
         t.join(WAIT_S)
         self.d.api_call = real
-        self.assertEqual(got, [['went in: rule pikes', 'rule pikes would now order nothing']])
+        self.assertEqual(got, [['went in: rule pikes', 'rule pikes would now order nothing', planops.SLEEP_ON]])
 
     def test_run_code_not_blocked_by_rule(self):
         """Nor by one whose call still runs after its limit."""
@@ -622,19 +624,304 @@ class OpTest(test_planops.Case):
         self.patch(planops, 'TRY_S', 0.0)
         self.shake()
         self.assertEqual(self.plan(rules=[self.custom()]),
-                         ['refused: rule pikes: not tried: the rules before it took too long; send it again'])
+                         ['refused: rule pikes: not tried: the rules before it took too long; send it again', planops.SLEEP_ON])
 
     def test_a_sixth_is_refused_in_the_answer(self):
         self.shake()
         lines = self.plan(rules=[self.custom('return {}', name='r%d' % i) for i in range(6)])
         self.assertEqual(lines[0], 'refused: rule r5: at most 5 rules of your own at a time; drop one first')
         self.assertEqual(lines[1], 'went in: rule r0 | rule r1 | rule r2 | rule r3 | rule r4')
-        self.assertEqual(len(lines), 7)
+        self.assertEqual((len(lines), lines[-1]), (8, planops.SLEEP_ON))
 
     def test_a_missing_sandbox_is_said(self):
         self.shake()
         with mock.patch.object(codedeps, 'status', lambda: (False, 'the TypeScript compiler is missing')):
-            self.assertEqual(self.plan(rules=[self.custom()]), ['refused: rule pikes: the TypeScript compiler is missing'])
+            self.assertEqual(self.plan(rules=[self.custom()]), [
+                'refused: rule pikes: the TypeScript compiler is missing', planops.SLEEP_ON])
+
+    # -- what happens while it runs or is tried out ---------------------------------------------------------------
+    def test_an_answer_from_before_play_by_lmh_is_thrown_away(self):
+        """With Matrix Vision off the match is not read then, so no tick sees the switch."""
+        self.shake(rules=[self.custom()])
+        self.at(1)
+        self.over()
+        self.d.play_mode = 'lmh'
+        for t in (2, 100, 300):
+            self.at(t)
+        self.d.play_mode = 'wire'
+        self.at(301)
+        self.assertEqual(self.sent(), [])
+        self.over()
+        self.at(302)
+        self.assertEqual(self.sent(), [[1]])                # on what it sees now
+
+    def during_the_trial(self, meanwhile, **args):
+        """The lines of a call whose rule is being tried out while meanwhile() goes on."""
+        inside, go, got, real = threading.Event(), threading.Event(), [], self.d.api_call
+        self.addCleanup(go.set)
+
+        def call(path, args, source='mcp'):
+            inside.set()
+            go.wait(WAIT_S)
+            return {'v': None}
+        self.d.api_call = call
+        request = dict({'rules': [self.custom('await game.state(); ' + RETURN_MOVE)], 'slice_s': 0, '_source': 'mcp'}, **args)
+        t = threading.Thread(target=lambda: got.append(self.d._dispatch({'op': 'plan', 'args': request})[0]), daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(WAIT_S))
+        meanwhile()
+        go.set()
+        t.join(WAIT_S)
+        self.d.api_call = real
+        self.assertTrue(got and got[0]['ok'], got)
+        return got[0]['data']
+
+    def test_a_newer_call_during_the_trial_has_the_say(self):
+        self.shake(rules=[self.custom()])
+        data = self.during_the_trial(lambda: self.plan(drop='pikes'), hold=True)
+        self.assertEqual(data['lines'], ['a newer plan call took over; nothing of this call went in but the hold'])
+        self.assertEqual((self.book.rules_on, self.logged_rules()[1:]), ({}, []))
+
+    def test_a_newer_call_during_the_handshakes_trial_has_the_say(self):
+        data = self.during_the_trial(self.plan, handshake={'every': 60})
+        self.assertEqual(data['lines'], ['HANDSHAKE: a newer plan call took over'])
+        self.assertEqual(self.book.rules_on, {})
+
+    def test_a_newer_call_while_the_lock_is_waited_for_has_the_say(self):
+        self.shake()
+        self.patch(planops, 'LOOK_S', WAIT_S)
+        got, last, lock = [], self.d._plan_call, self.d._plan.lock
+        with lock:
+            t = threading.Thread(target=lambda: got.append(self.plan(1, orders=[{'verb': 'halt', 'ids': [1]}])), daemon=True)
+            t.start()
+            while self.d._plan_call is last:
+                time.sleep(0.001)
+            time.sleep(0.05)                                # it waits for the lock now
+            self.d._plan_call = planops._Call(99, False, None, {}, False, False)
+        t.join(WAIT_S)
+        self.assertEqual((got, self.book.orders), ([['a newer plan call took over; nothing of this call went in']], []))
+
+    def new_match(self):
+        self.g.rpc.now['frame'] = 30                        # a new battle in the same process
+
+    def test_a_new_match_during_the_trial_ends_the_plan(self):
+        self.shake()
+        self.at(500)
+        book = self.book
+        lines = self.during_the_trial(self.new_match)['lines']
+        self.assertEqual(lines, [planrun.NEW_MATCH])
+        self.assertEqual(book.rules_on, {})
+
+    def test_a_new_match_during_the_handshakes_trial(self):
+        """The changes, the hold with them, go to the match that plays when they go in."""
+        self.shake()
+        self.at(500)
+        book = self.book
+        data = self.during_the_trial(self.new_match, handshake={'every': 60}, hold=True)
+        self.assertTrue(data.get('pending'), data)
+        self.assertEqual(book.rules_on, {})
+        self.call = data['call']
+        lines = self.plan(cont=True)
+        self.assertIn('went in: rule pikes', lines)
+        self.assertIsNot(self.book, book)
+        self.assertEqual((list(self.book.rules_on), self.book.held), (['pikes'], True))
+
+    # -- the trial shows what the rule will do --------------------------------------------------------------------
+    def know(self, **types):
+        """Types the game knows, each offered by every building: Hoplites=(5, {'food': 60})."""
+        known = self.d._plan.ask
+        known.prices.update((name, price) for name, (_index, price) in types.items())
+        known.types.update((name, index) for name, (index, _price) in types.items())
+
+    def test_the_trial_checks_the_names(self):
+        self.shake()
+        self.know(Hoplites=(5, {}))
+        self.assertEqual(self.plan(rules=[self.custom('return {orders: [{verb: "train", type: "Hoplitess"}]}')])[0],
+                         'refused: rule pikes: order 1: no unit type is called Hoplitess')
+
+    def test_a_live_run_checks_the_names(self):
+        self.shake()
+        self.know(Hoplites=(5, {}))
+        self.plan(rules=[self.custom('return {orders: [{verb: "train", type: view.t > 0 ? "Hoplitess" : "Hoplites"}]}')])
+        self.run_at(1)
+        self.assertEqual(self.said().word, 'failed run 1 of 3: order 1: no unit type is called Hoplitess')
+
+    def test_the_trial_sees_busy_units_and_claims_as_a_tick_does(self):
+        self.shake(rules=[{'rule': 'budget', 'keep': {'food': 70}}])
+        self.know(Farm=(4, {'timber': 5000}))
+        self.plan(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}, {'verb': 'build', 'type': 'Farm', 'x': 9, 'y': 9}])
+        self.at(1)
+        code = 'return {wake: [...view.army.map(u => u.busy), view.claimed.food, view.claimed.timber].join(" ")}'
+        lines = self.plan(rules=[self.custom(code)])
+        self.assertIn('rule pikes would now wake you: true false 70 5000', [
+            line.replace('order: wake', 'wake') for line in lines])
+        self.run_at(2)
+        self.assertEqual(self.book._own['pikes']._woke, 'true false 70 5000')
+
+    # -- code that does not stop ----------------------------------------------------------------------------------
+    def leave(self, owner):
+        """A run of this owner's that did not stop and still runs."""
+        go = threading.Event()
+        t = threading.Thread(target=go.wait, args=(WAIT_S,), daemon=True)
+        t.start()
+        self.addCleanup(t.join, WAIT_S)         # after go.set: the next test must not find it
+        self.addCleanup(go.set)
+        with sandbox._abandoned_lock:
+            sandbox._abandoned.append((owner, t))
+        return go, t
+
+    def test_no_new_rule_while_code_of_an_old_one_still_runs(self):
+        self.shake()
+        go, t = self.leave(rule(RETURN_MOVE, 'old'))
+        line, _then = self.plan(rules=[self.custom()])
+        self.assertEqual(line, 'refused: rule pikes: not tried: the code of rule old did not stop and still runs; no rule of '
+                               'yours goes in while it does')
+        go.set()
+        t.join(WAIT_S)
+        self.assertEqual(self.plan(rules=[self.custom()])[0], 'went in: rule pikes')
+
+    def test_what_run_code_left_running_does_not_stop_a_rule(self):
+        self.shake()
+        self.leave('code')
+        self.assertEqual(self.plan(rules=[self.custom()])[0], 'went in: rule pikes')
+        self.run_at(1)
+        self.assertEqual((self.sent(), self.said().word), ([[1]], ''))
+
+    def test_a_rules_calls_are_not_the_programs(self):
+        """run_code's refusal names the call its own program makes."""
+        self.shake(rules=[self.custom('try { await units.tile({x: 1, y: 1}); } catch (e) {}')])
+        self.d._code_call = 'order.plan'
+        seen, real = [], self.d.dispatch
+
+        def dispatch(req):
+            seen.append(self.d._code_call)
+            return real(req)
+        with mock.patch.object(self.d, 'dispatch', dispatch):
+            self.at(1)
+            self.over()
+        self.assertEqual((seen, self.d._code_call), (['order.plan'], 'order.plan'))
+
+    # -- its orders, as they leave --------------------------------------------------------------------------------
+    def said(self, name='pikes'):
+        return self.book.said[name]
+
+    def run_at(self, t, **more):
+        self.at(t, **more)
+        self.over()
+        self.at(t + 1)
+
+    def caught(self, reply=lambda args: ok(args.get('ids') or [])):
+        """The arguments of each order the runner sends from now on, answered by reply()."""
+        out = []
+
+        def dispatch(send, key):
+            out.append(send.want.args)
+            return reply(send.want.args)
+        self.d._plan_dispatch = dispatch
+        return out
+
+    def test_the_population_limit_cuts_a_training(self):
+        self.shake()
+        self.know(Hoplites=(5, {'food': 1}))
+        self.plan(rules=[self.custom('return {orders: [{verb: "train", type: "Hoplites", count: 2}]}')])
+        out = self.caught()
+        self.run_at(1, pop=49, pop_cap=50)
+        self.assertEqual([(a['ids'], a['count']) for a in out], [([2000], 1)])
+
+    def test_the_orders_of_a_run_share_the_room_for_population(self):
+        self.view = replace(self.view, buildings=[house(2000), house(2001), house(2002)], pop=49, pop_cap=50)
+        self.shake()
+        self.know(Hoplites=(5, {'food': 1}))
+        out = self.caught()
+        train = '{verb: "train", type: "Hoplites"%s}'
+        self.plan(rules=[self.custom('return {orders: [%s]}' % ', '.join([train % ''] * 3))])
+        self.run_at(1)
+        self.assertEqual([a['count'] for a in out], [1])
+        self.assertEqual(self.said().word, 'Hoplites: population limit; Hoplites: population limit')
+        del out[:]
+        self.plan(rules=[self.custom('return {orders: [%s]}' % train % ', ids: [2000, 2001, 2002]')])
+        self.run_at(20)                                     # each building queues the count
+        self.assertEqual([(len(a['ids']), a['count']) for a in out], [(1, 1)])
+
+    def test_the_population_limit_is_stuck_unless_it_is_being_raised(self):
+        self.shake()
+        self.know(Hoplites=(5, {'food': 1}))
+        self.plan(rules=[self.custom('return {orders: [{verb: "train", type: "Hoplites"}]}')])
+        self.view = replace(self.view, pop=50, pop_cap=50)
+        for t in range(1, 50, 10):
+            self.run_at(t)
+        self.assertEqual(self.said().stuck, 'Hoplites: population limit')
+        with mock.patch.object(planclaims, '_raised', lambda *a: True):
+            for t in range(51, 100, 10):
+                self.run_at(t)
+        self.assertEqual((self.said().word, self.said().stuck), ('Hoplites: population limit', ''))
+
+    def test_a_lot_to_sell_is_paid_from_what_is_free(self):
+        self.shake(rules=[self.custom('return {orders: [{verb: "use", ids: [2000], button: "Sell Food"}]}')])
+        self.d._plan.ask.market = lambda building: {'sell food': {'price': 60, 'ok': True}}
+        out = self.caught()
+        self.run_at(1, treasury={'food': 90, 'wealth': 500})
+        self.assertEqual((out, self.said().word), ([], 'use: short of food'))
+        self.run_at(11, treasury={'food': 100, 'wealth': 0})
+        self.assertEqual([a['button'] for a in out], ['Sell Food'])
+
+    def test_stuck_takes_a_second_run_that_says_so(self):
+        """However long the first one stands."""
+        for refusing, text in ((False, 'Hoplites: no building offers it yet'), (True, 'the game refuses move to (50, 50)')):
+            with self.subTest(text):
+                self.setUp()
+                self.shake()
+                self.know(Hoplites=(5, {}))
+                self.d._plan.ask.queue = {2000: []}
+                if refusing:
+                    self.caught(lambda args: no('not your unit: 1'))
+                self.plan(rules=[self.custom(RETURN_MOVE if refusing else
+                                             'return {orders: [{verb: "train", type: "Hoplites"}]}', every=60)])
+                self.run_at(1)
+                self.at(3)
+                self.at(50)
+                self.assertEqual(self.said().stuck, '')
+                self.run_at(61)
+                self.assertEqual(self.said().stuck, text)
+
+    def test_a_nations_own_unit_goes_by_the_common_name(self):
+        self.shake()
+        known = self.d._plan.ask
+        known.types.update({'Hoplites': 5, 'Royal Hoplites': 6})
+        known.queue = {2000: [{'name': 'Royal Hoplites', 'type': 6, 'ok': True, 'why': '', 'kind': 'unit', 'cost': {}}]}
+        known.line = lambda index: [6, 5] if index == 6 else [index]
+        self.plan(rules=[self.custom('return {orders: [{verb: "train", type: "Hoplites"}]}')])
+        out = self.caught()
+        self.run_at(1)
+        self.assertEqual([a['type'] for a in out], ['Royal Hoplites'], self.said())
+
+    # -- what it is refused for -----------------------------------------------------------------------------------
+    def test_bad_values_are_refused(self):
+        self.shake()
+        for order, why in (('{verb: "halt", ids: ["\u00b2"]}', 'ids are ids of yours or @GROUP'),
+                           ('{verb: "move", ids: [1], x: 5}', 'x and y go together'),
+                           ('{verb: "move", ids: [1], x: NaN, y: 5}', 'x and y go together'),
+                           ('{verb: "move", ids: [1], x: 0 / 0, y: undefined + 1}', 'x and y go together'),
+                           ('{army: true, order: "move", x: NaN, y: 5}', 'x and y go together')):
+            line, = self.plan(rules=[self.custom('return {orders: [%s]}' % order)])[:1]
+            self.assertTrue(line.startswith('refused: rule pikes: order 1: ' + why), line)
+
+    def test_a_long_error_is_cut(self):
+        self.shake()
+        for code in ('throw new Error("x".repeat(5000))', 'return {orders: [{verb: "x".repeat(5000)}]}'):
+            line = self.plan(rules=[self.custom(code)])[0]
+            self.assertTrue(line.endswith('xxx...'), line[-40:])
+            self.assertLess(len(line), 400)
+
+    # -- the answer -----------------------------------------------------------------------------------------------
+    def test_now_gives_the_report_with_the_answer(self):
+        self.shake()
+        self.at(10)
+        lines = self.plan(rules=[self.custom()], orders=[{'verb': 'dance'}], now=True)
+        self.assertEqual(lines[:3], ["refused: order entry 1 not added: unknown verb 'dance'", 'went in: rule pikes',
+                                     'rule pikes would now order: move to (50, 50)'])
+        self.assertTrue(lines[3].startswith('REPORT 2, 0:00 to 0:10'), lines[3])
+        self.assertNotIn(planops.SLEEP_ON, lines)
 
 
 if __name__ == '__main__':

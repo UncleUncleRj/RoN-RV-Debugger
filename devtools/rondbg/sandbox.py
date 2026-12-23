@@ -18,8 +18,8 @@ and `abandoned()` counts such runs while they keep a processor core busy.
 
 A bridge call still running at the limit is left to finish in its own thread, and `pending()` names
 it until it does. Each run has an owner (run_code's programs 'code', a plan rule itself), and both counts are kept
-for each, so that nobody waits for what another left behind. Logs reach Python with each bridge call and at the end, so an abandoned run keeps
-the lines written up to its last call.
+for each, so that nobody waits for what another left behind. Logs reach Python with each bridge call and at the end,
+so an abandoned run keeps the lines written up to its last call.
 """
 import asyncio
 import json
@@ -265,11 +265,16 @@ def pending(owner='code'):
         return next((path for who, path in _pending.values() if who == owner), None)
 
 
-def abandoned(owner=None):
-    """How many abandoned runs are still running, of all owners or of this one."""
+def abandoned_owners():
+    """The owner of each abandoned run that is still running."""
     with _abandoned_lock:
         _abandoned[:] = [(who, t) for who, t in _abandoned if t.is_alive()]
-        return sum(owner is None or who == owner for who, _t in _abandoned)
+        return [who for who, _t in _abandoned]
+
+
+def abandoned(owner=None):
+    """How many abandoned runs are still running, of all owners or of this one."""
+    return sum(owner is None or who == owner for who in abandoned_owners())
 
 
 def _answer(bridge, path, args_json):

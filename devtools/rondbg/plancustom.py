@@ -37,6 +37,7 @@ FAILURES = 3                # failed runs in a row that switch the rule off
 ORDERS = 20                 # orders a run may return
 MEMO_CHARS = 2000           # of the memo as JSON
 WAKE_CHARS = 300
+ERROR_CHARS = 300           # of the text on a failed run
 TOLD = 3                    # orders that did not go out, named in the report
 BLOCKED_S = 120.0           # game seconds a tile where a building was refused is not tried again
 RESERVED = (KIND, BUDGET, 'orders')     # names that mean something else to `rules` and `drop`
@@ -48,7 +49,19 @@ READ_ONLY = frozenset(('game.state', 'game.options', 'units.units', 'units.citie
 
 
 class RunError(Exception):
-    """A run that failed; the text says why, and where in the agent's code."""
+    """A run that failed; the text, one line of at most ERROR_CHARS, says why, and where in the agent's code."""
+
+    def __init__(self, text):
+        super().__init__(_cut(' '.join(text.split()), ERROR_CHARS))
+
+
+def _cut(text, most):
+    return text if len(text) <= most else text[:most] + '...'
+
+
+def still_running():
+    """The name of a rule whose code did not stop at its limit and still runs, '' when there is none."""
+    return next((owner.name for owner in sandbox.abandoned_owners() if isinstance(owner, CustomRule)), '')
 
 
 # -- the entry ------------------------------------------------------------------------------------------------------------
@@ -103,7 +116,8 @@ def view_json(view):
              for u in view.units]
     return {
         't': view.t, 'me': view.me, 'age': view.age, 'age_index': view.age_index,
-        'treasury': dict(view.treasury), 'per_min': dict(view.per_min), 'claimed': {r: view.spoken.get(r, 0) for r in RES_NAMES},
+        'treasury': dict(view.treasury), 'per_min': dict(view.per_min),
+        'claimed': {r: view.spoken.get(r, 0) for r in RES_NAMES},
         'pop': view.pop, 'pop_cap': view.pop_cap, 'techs': dict(view.techs),
         'units': units,
         'army': [u for u in units if u['military']],
@@ -155,8 +169,7 @@ class Answer:
 
 
 def _short(value):
-    text = json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= 60 else text[:60] + '...'
+    return _cut(json.dumps(value, ensure_ascii=False), 60)
 
 
 def _order(number, entry):
@@ -164,15 +177,18 @@ def _order(number, entry):
     pick for the others without a look at whom the rules must leave alone."""
     def bad(why):
         return RunError('order %d: %s' % (number, why))
-    if isinstance(entry, dict) and any(entry.get(k) is not None for k in ('after', 'within')):
+    given = entry if isinstance(entry, dict) else {}
+    if any(given.get(k) is not None for k in ('after', 'within')):
         raise bad('after and within are for the list; return the order again at a later run')
+    if ('x' in given or 'y' in given) and None in (given.get('x'), given.get('y')):
+        raise bad('x and y go together, each a number (NaN comes out as null)')
     args, _after, _within, why = read_entry(entry)
     if why:
         raise bad(why)
     ids = args.get('ids')
     if ids is not None:
         words = [str(w) for w in (ids if isinstance(ids, list) else str(ids).replace(',', ' ').split())]
-        if not words or not all(w.isdigit() or re.fullmatch(r'@[\w-]+', w) for w in words):
+        if not words or not all(w.isdecimal() or re.fullmatch(r'@[\w-]+', w) for w in words):
             raise bad('ids are ids of yours or @GROUP, not %s' % _short(ids))
         args['ids'] = words
     elif args.get('army'):
@@ -223,6 +239,7 @@ class CustomRule:
         self._woke = ''                 # the wake text the last run gave
         self._word = self._needs = ''   # for the report; what the agent must put right
         self._refused = []              # orders the game refused, by their text
+        self._again = False             # the last run left something to put right as the one before it did
         self._blocked = {}              # tile where a building was refused -> game time
 
     # -- the code -------------------------------------------------------------------------------------------------
@@ -269,8 +286,12 @@ class CustomRule:
                 self._next = view.t
         if self._run is None and view.t >= self._next:
             self._begin(view)
-        needs = self._needs or (planrule.refusal(self._refused[0]) if self._refused else '')
-        return Said(wants, self._word, planrule.stuck(memo, view.t, needs), wake=wake)
+        stuck = planrule.stuck(memo, view.t, self._wrong())
+        return Said(wants, self._word, stuck if self._again else '', wake=wake)
+
+    def _wrong(self):
+        """What the agent must put right, '' for nothing."""
+        return self._needs or (planrule.refusal(self._refused[0]) if self._refused else '')
 
     def _begin(self, view):
         """A run on this view, unless something of the last one is still at work: then the rule skips its turn."""
@@ -282,7 +303,7 @@ class CustomRule:
 
     def _fail(self, why):
         self._failed += 1
-        self._needs, self._refused = '', []
+        self._needs, self._refused, self._again = '', [], False
         if self._failed >= FAILURES:
             raise RuleOff('%d failed runs in a row, the last: %s; send it again, put right, to start it anew' % (
                 self._failed, why))
@@ -299,14 +320,16 @@ class CustomRule:
         if error is not None:
             self._fail(error)
             return [], ''
-        self._failed = 0
+        self._failed, before = 0, self._wrong()
         if answer.keeps:
             self._memo = answer.memo
         wake = '' if answer.wake in ('', self._woke) else 'rule %s: %s' % (self.name, answer.wake)
         self._woke = answer.wake
         texts = {describe(args) for args in answer.orders}
         self._refused = [text for text in self._refused if text in texts]
-        return self._wants(answer.orders, view, ask), wake
+        wants = self._wants(answer.orders, view, ask)
+        self._again = bool(before and self._wrong())
+        return wants, wake
 
     def _hear(self, view, replies):
         """What became of the last sends."""
@@ -325,10 +348,11 @@ class CustomRule:
         returns them again if it still wants them; what only the agent can put right goes into _needs."""
         funds, taken = planrule.free(view), {u['id'] for u in view.units if u.get('taken')}
         tried, wants, notes, self._needs = list(self._blocked), [], [], ''
+        room = max(view.pop_cap - view.pop, 0)          # for units, less what this run's orders train
         for args in orders:
             text = describe(args)
             try:
-                want, why, needs = self._want(args, text, view, ask, funds, taken, tried)
+                want, why, needs = self._want(args, text, view, ask, funds, taken, tried, room)
             except planpick.Failed as e:
                 want, why, needs = None, str(e), True
             except ViewError as e:
@@ -336,7 +360,9 @@ class CustomRule:
             if want:
                 planrule.spend(funds, want.cost)
                 taken.update(i for i in ids_of(want.args) or () if i < FIRST_BUILDING_ID)
-                if verb_of(want.args) == 'build':
+                if verb_of(want.args) == 'train':
+                    room -= want.args['count'] * len(want.args['ids'])
+                elif verb_of(want.args) == 'build':
                     tried.append((want.args.get('x'), want.args.get('y')))
                 wants.append(want)
             elif why:
@@ -346,7 +372,7 @@ class CustomRule:
         self._word = '; '.join(notes[:TOLD]) + ('; %d more' % more if more > 0 else '')
         return wants
 
-    def _want(self, args, text, view, ask, funds, taken, tried):
+    def _want(self, args, text, view, ask, funds, taken, tried, room):
         """(Want, '', False), or (None, why it does not go now, whether that needs the agent)."""
         args = dict(args)
         if args.get('ids') is not None:
@@ -357,11 +383,12 @@ class CustomRule:
         args, cost, why, into = ask.prepare(args, view, taken, tried)
         if args is None:                        # it is being researched already
             return None, '', False
+        if why.startswith(planrule.POP_FULL) or not why and verb_of(args) == 'train' and not room:
+            return None, planrule.POP_FULL, not view.pop_raised
         if why:
-            needs = why.startswith('population limit') or why in (NONE_OFFERS, 'no free site')
-            return None, 'population limit' if why.startswith('population limit') else why, needs
+            return None, why, why in (NONE_OFFERS, 'no free site')
         if verb_of(args) == 'train':
-            args, cost = self._fit(args, into, view, ask)
+            args, cost = self._fit(args, into, view, ask, room)
             if args is None:
                 return None, WHY['full'], False
         elif verb_of(args) == 'use':
@@ -374,14 +401,15 @@ class CustomRule:
         return Want(args, cost, text), '', False
 
     @staticmethod
-    def _fit(args, into, view, ask):
-        """A training cut to what rules may queue: (its arguments, the cost), or (None, None) with no room."""
+    def _fit(args, into, view, ask, room):
+        """A training cut to what rules may queue and to the room for units (at least 1): (its arguments, the cost), or
+        (None, None) when the queues are full. Each building queues the count."""
         queued = {b['id']: b.get('queued') or 0 for b in view.buildings}
-        room = {b: planrule.QUEUED - queued.get(b, 0) - ask.picked.get(b, 0) for b in into or ()}
-        ids = [b for b, n in room.items() if n > 0]
+        places = {b: planrule.QUEUED - queued.get(b, 0) - ask.picked.get(b, 0) for b in into or ()}
+        ids = [b for b, n in places.items() if n > 0][:room]
         if not ids:
             return None, None
-        count = min([int(args.get('count') or 1), view.pop_cap - view.pop] + [room[b] for b in ids])
+        count = min([int(args.get('count') or 1), room // len(ids)] + [places[b] for b in ids])
         cost = {r: v * count * len(ids) for r, v in planpick.price(ask, args, 'train').items()}
         return dict(args, ids=ids, count=count), cost
 

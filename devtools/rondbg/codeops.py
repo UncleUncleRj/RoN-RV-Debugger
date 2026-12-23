@@ -1,8 +1,8 @@
 """CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
 API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch; order.plan, which
-sleeps, as planclient.py takes it), so the You gate and the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
-the API's declarations. While a seed sweep runs, api_call holds every call but the reads, memory.* and sweep.*
-(sweepops.py)."""
+sleeps, as planclient.py takes it), so the You gate and the switches check it on its own, and the person's messages go
+once, with run_code's own reply. api_reference gives the API's declarations. While a seed sweep runs, api_call holds
+every call but the reads, memory.* and sweep.* (sweepops.py)."""
 import json
 import time
 
@@ -38,14 +38,26 @@ def _game_time_line(f0, f1):
     return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
 
 
-def _unseen(answers, shown):
-    """The lines to add for order.plan's answers that `shown` (the program's value and log as they go out) lacks,
-    each whole and under its own head. A line counts as there as it is or as quoted text holds it."""
-    out = []
-    for answer in answers:
+def _unseen(said, shown, limit=resultcap.LIMIT):
+    """(the lines to add for order.plan's answers that `shown`, the program's value and log as they go out, lacks, the
+    `got` of each answer the agent then has, the newest first). said: (lines, got) of each. A line counts as there as
+    it is or as quoted text holds it. An answer is added whole and under its own head, the newest first in line for
+    the `limit` characters; those left out are counted."""
+    added, has, left_out = [], [], 0
+    for answer, number in reversed(said):
         if not all(line in shown or json.dumps(line, ensure_ascii=False)[1:-1] in shown for line in answer):
-            out += ['order.plan answered:'] + answer
-    return out
+            block = ['order.plan answered:'] + answer
+            size = sum(len(line) + 1 for line in block)
+            if size > limit:
+                left_out += 1
+                continue
+            limit -= size
+            added = block + added
+        has.append(number)
+    if left_out:
+        added.append('order.plan: %d of its answers left out, too long to add here; return or log what you need of them'
+                     % left_out)
+    return added, has
 
 
 class CodeOps:
@@ -62,8 +74,8 @@ class CodeOps:
     def op_run_code(self, code, timeout_ms=60000, args=None, got=None):
         """Run one program; one at a time, and not while a call of the last one still runs (a plan rule's run counts for
         neither). -> lines (the value as TOON or the error, the program's log, the game time it took, the limit when it
-        stopped there), value and error. got: as for the op plan, from the caller. What an order.plan was answered and the program neither returned
-        nor logged is added to the lines, so this reply holds every report; plan_got: what `got` is after them."""
+        stopped there), value and error. got: as for the op plan, from the caller. What an order.plan was answered and
+        the program neither returned nor logged is added to the lines (_unseen); plan_got: what `got` is after them."""
         ok, why = codedeps.status()
         if not ok:
             raise RuntimeError(why)
@@ -98,12 +110,13 @@ class CodeOps:
         text = 'error: ' + res.error if res.error else toon.encode(res.value)
         shown = resultcap.cap(text, res.logs)
         said = list(said)               # a call the program's limit left running adds nothing from here on
-        lines = shown.splitlines() + _unseen([answer for answer, _got in said], shown) + [_game_time_line(f0, f1)]
+        added, has = _unseen(said, shown)
+        lines = shown.splitlines() + added + [_game_time_line(f0, f1)]
         if res.timed_out:
             lines.append('stopped at the %d ms limit' % timeout_ms)
         out = {'lines': lines, 'value': res.value, 'error': res.error}
-        if said and said[-1][1] != got:
-            out['plan_got'] = said[-1][1]
+        if has and has[0] != got:
+            out['plan_got'] = has[0]
         return out
 
     def api_call(self, path, args, source='mcp'):

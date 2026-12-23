@@ -46,6 +46,7 @@ LOCK_S = 5.0            # a call waits this long at a time for what another one,
                         # under planclient.ANSWER_S, so that the engine's own line comes
 NO_HANDSHAKE = 'NO HANDSHAKE: call plan({handshake: {every: 60}}) first'
 NEWER = 'a newer plan call took over'
+SLEEP_ON = 'plan({}) to sleep until the next report'        # ends an answer that came without the sleep
 ENGINE_AGAIN = 'HANDSHAKE ENDED: the engine started again; ' + planrun.GONE
 
 
@@ -164,17 +165,19 @@ class PlanOps:
             pass                                # the runner sees it too, and the desk says so
         if runner.ended is None and not call.applied:
             end = time.monotonic() + LOCK_S
-            self._plan_own_rules(runner, call)
-            if slice_s is not None and time.monotonic() >= end:
+            tried = self._plan_own_rules(runner, call)
+            if tried and slice_s is not None and time.monotonic() >= end and not self._plan_passed(runner, call):
                 return {'pending': True}        # trying them out took this slice
             while True:
                 refused = self._plan_apply(runner, call, LOOK_S)
                 if refused is not None:
                     break
-                busy = 'the runner is busy with the game: nothing of this call went in' + (
-                    ' but the hold' if call.hold_in else '')
+                if runner.ended is not None:
+                    return self._plan_over(runner, call)
+                nothing = 'nothing of this call went in' + (' but the hold' if call.hold_in else '')
                 if self._plan_call is not call:
-                    return self._plan_say('%s; %s' % (NEWER, busy))
+                    return self._plan_say('%s; %s' % (NEWER, nothing))
+                busy = 'the runner is busy with the game: ' + nothing
                 if self.inbox.waiting():
                     return self._plan_say('a message for you; %s; answer, then send it again' % busy)
                 if self.exiting or time.monotonic() - call.began >= SLEEP_S:
@@ -186,10 +189,10 @@ class PlanOps:
             runner.kick.set()
             if call.resync:
                 return self._plan_resync(runner, call, refused)
-            if refused:                         # at once: the agent mends it, or sees what its own rule would do
-                return self._plan_say(*refused)
             if call.now:
-                return self._plan_early(runner, call, '')
+                return self._plan_early(runner, call, '', refused)
+            if refused:                         # at once: the agent mends it, or sees what its own rule would do
+                return self._plan_say(*refused, SLEEP_ON)
         return self._plan_sleep(runner, call, slice_s)
 
     def _plan_say(self, *lines):
@@ -215,14 +218,20 @@ class PlanOps:
             runner.book.hold()
             call.changes['hold'], call.hold_in = None, True
 
+    def _plan_passed(self, runner, call):
+        """Whether nothing of this call may go in any more: a newer one has the say, or the match is over. For
+        certain only with the runner's lock held."""
+        return self._plan_call is not call or runner.ended is not None
+
     def _plan_own_rules(self, runner, call):
         """The call's rules that the agent wrote, each checked and run once with nothing sent: a plancustom.CustomRule
         takes the place of its entry, or a line says why it is refused. On the call's own thread and with none of the
-        runner's locks held, for a run may take seconds."""
+        runner's locks held, for a run may take seconds: what went on meanwhile is for _plan_apply to see. Returns
+        whether there were any."""
         def own(entry):
             return isinstance(entry, dict) and entry.get('rule') == plancustom.KIND
         if not any(own(entry) for entry in call.changes['rules']):
-            return
+            return False
         self._plan_hold_now(runner, call)
         end, rules = time.monotonic() + TRY_S, []
         for entry in call.changes['rules']:
@@ -235,6 +244,11 @@ class PlanOps:
                 call.refused.append('rule %s: %s' % (entry.get('name') or plancustom.KIND,
                                                      e.args[0] if e.args else type(e).__name__))
         call.changes['rules'] = rules
+        try:
+            runner.glance()                     # a match that began meanwhile
+        except ViewError:
+            pass
+        return True
 
     def _plan_own_rule(self, runner, call, entry, end):
         def saved(name):
@@ -246,9 +260,20 @@ class PlanOps:
         ok, why = codedeps.status()
         if not ok:
             raise RuntimeError(why)
-        if time.monotonic() >= end:
+        left = end - time.monotonic()
+        if left <= 0:
             raise RuntimeError('not tried: the rules before it took too long; send it again')
-        orders = rule.dry_run(runner.view, runner.ask)
+        still = plancustom.still_running()
+        if still:                               # each one more could keep another processor core
+            raise RuntimeError('not tried: the code of rule %s did not stop and still runs; no rule of yours goes in '
+                               'while it does' % still)
+        if not runner.lock.acquire(timeout=left):
+            raise RuntimeError('not tried: the runner is busy with the game; send it again')
+        try:
+            view = runner.book.as_seen(runner.view)
+        finally:
+            runner.lock.release()
+        orders = rule.dry_run(view, runner.ask)
         call.tried[rule.name] = 'rule %s would now %s' % (rule.name, 'order: ' + ' | '.join(orders) if orders else
                                                           'order nothing')
         return rule
@@ -256,7 +281,8 @@ class PlanOps:
     def _plan_apply(self, runner, call, wait_s=LOCK_S):
         """Puts the call's changes in: the lines on what was refused and what went in, with what rules the agent wrote
         would order now; [] when nothing was refused and there is no such rule.
-        None when the runner's lock was not free for wait_s: only a hold is in then, for it needs no lock."""
+        None when they are not in, for the runner's lock was not free for wait_s or the call has been passed
+        (_plan_passed): only a hold is in then, for it needs no lock."""
         book, changes = runner.book, call.changes
         self._plan_hold_now(runner, call)
         if call.every is None and changes['hold'] is None and not call.refused and not any(
@@ -265,6 +291,8 @@ class PlanOps:
         if not runner.lock.acquire(timeout=wait_s):
             return None
         try:
+            if self._plan_passed(runner, call):
+                return None
             if call.every is not None:
                 runner.desk.set_every(call.every, runner.view.t)
             known = {o.number for o in book.orders}
@@ -315,14 +343,14 @@ class PlanOps:
                 gametime(runner.desk.next_due), gametime(runner.view.t), ' and paused' if runner.view.paused else ''))
         return {'pending': True}
 
-    def _plan_early(self, runner, call, why):
-        """The report as it stands, at once."""
+    def _plan_early(self, runner, call, why, head=()):
+        """The report as it stands, at once, after the lines of head."""
         got = runner.early(why, call.number)
         if got is not None:
-            return self._plan_took(got)
+            return self._plan_took(got, head)
         if runner.ended is not None:
             return self._plan_over(runner, call)
-        return self._plan_say('%sthe report has to wait: the runner is busy with the game' % (
+        return self._plan_say(*head, '%sthe report has to wait: the runner is busy with the game' % (
             why + '; ' if why else ''))
 
     def _plan_took(self, got, head=()):
@@ -428,11 +456,14 @@ class PlanOps:
         if new:
             self._plan_told.clear()
             runner.desk.set_every(plansync.EVERY, runner.view.t)
+            if call.hold_in:                    # it counted for a match that ended before the call was through
+                runner.book.hold()
         self._plan = runner
         self._plan_own_rules(runner, call)
         refused = self._plan_apply(runner, call)
         if refused is None:
-            raise _Wait('the runner is busy with the game')
+            raise _Wait(NEWER if self._plan_call is not call else 'a new match started' if runner.ended is not None else
+                        'the runner is busy with the game')
         call.shake, call.applied = False, True
         head = self._plan_intro(runner, new) + was
         got = runner.full(changed, call.number, discard=True)

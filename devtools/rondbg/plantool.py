@@ -16,11 +16,13 @@ _GROUPS = (
     ('Fight and move', (('move', '{x, y}'), ('attack', '{target} or {x, y}'), ('patrol', '{x, y}'),
                         ('guard', '{target}'), ('garrison', '{target}'), ('halt', ''),
                         ('stance', '{stance: %s}' % '/'.join(COMBAT_STANCES)))),
-    ("Citizens' work", (('gather', '{target} or {x, y}'), ('build', '{type, city} or {type, x, y} or {target}'),
+    ("Citizens' work", (('gather', '{target} or {x, y}'),
+                        ('build', '{type, city} or {type, x, y} or {target} (sends Citizens to a site already there), '
+                                  'no ids needed'),
                         ('repair', '{target}'))),
     ('Production, no ids', (('train', '{type, count}'), ('research', '{type}'))),
     ('Buildings', (('rally', '{x, y}'), ('eject', ''), ('unqueue', '{slot} (0 = front)'))),
-    ('Others', (('use', '{button} (a name options or game.options lists)'), ('disband', ''),
+    ('Others', (('use', '{button} (a name game.options lists)'), ('disband', ''),
                 ('come-out', ''))),
 )
 GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
@@ -31,19 +33,19 @@ Once per player and match: plan({handshake: {every: 60}}). Each turn: plan with 
 sleeps until the next report.
 
 Answers:
-- refused: not in; went in: those are. Send only the corrected ones, or plan({}).
+- refused: not in; went in: those are. Comes at once: send only the corrected ones, or plan({}) to sleep.
 - no report yet: plan({}) again.
-- NO HANDSHAKE, HANDSHAKE ENDED (new match: rules and orders are gone): handshake.
+- NO HANDSHAKE, HANDSHAKE ENDED (new match: rules and orders gone): handshake.
 - HANDSHAKE: without "ready": clear its reason, handshake again.
-- a message for you: reply to it; resend your changes only if it says nothing went in.
+- a message for you: reply; resend changes only if it says nothing went in.
 - OUT OF SYNC: plan({resync: true}), check the full report before sending more.
 
 Arguments, all optional:
 - handshake {every}: game seconds between reports, 10 to 300. sync {every}: change it.
-- rules [{rule, ...settings}]: add or replace standing rules. orders [order, ...]: add to the list (numbered 1, 2 ...).
-- drop [rule names, order numbers, or "orders" for all]; undo true: also take those orders back in the game.
+- rules [{rule, ...settings}]: add or replace rules. orders [order, ...]: add to the list (numbered 1, 2 ...).
+- drop [rule names, order numbers, or "orders" for all]; undo true: also take them back in the game.
 - first [order numbers]: serve these first. hold true: send nothing until false.
-- now true: the report at once. resync true: read the match anew, give the full report.
+- now true: the report at once. resync true: read anew, the full report.
 
 An order is {verb, ids or take, ...}. ids: as the report shows them, [12, 14]. target: an id of yours, or "PLAYER:ID" \
 for another's. x, y: tile. type: a name. queue true: after what they do now.
@@ -54,7 +56,7 @@ On any order: after (a number or "last": starts when that one is done), within (
 default %(within)d).
 Example: orders [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
 take, in place of ids: {count, job, city, type, near}, all optional: units by description, idle first. job: as \
-the report names them (idle, wood, farms, mine ...); city, near: your city names.
+the report has it (idle, wood, farms, mine ...); city, near: your city names.
 
 Rules:
 %(rules)s
@@ -62,8 +64,8 @@ Refused on Play-by-LMH.'''
 
 _BUDGET = '- %s (keep={resource: amount}): holds that much back from all other rules, not from your orders.' % BUDGET
 
-_CUSTOM = ('- %s (name, every=%d, why, code or routine): your own TypeScript, returns orders; how: api_reference, `rule`.' % (
-    plancustom.KIND, plancustom.EVERY_S))
+_CUSTOM = ('- %s (name, every=%d, why, code or routine): your own TypeScript, returns orders; how: api_reference, '
+           '`rule`.' % (plancustom.KIND, plancustom.EVERY_S))
 
 
 def _rule_line(name, rule):
@@ -90,7 +92,7 @@ def description(rules=None):
     rules = planops.plan_rules() if rules is None else rules
     lines = [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET, _CUSTOM]
     if not rules:
-        lines.append('There are no other rules yet: play with orders.')
+        lines.append('There are no other rules yet.')
     groups = '\n'.join('%s: %s' % (name, ' | '.join(('%s %s' % verb).rstrip() for verb in verbs))
                        for name, verbs in _GROUPS)
     shown = {verb for _name, verbs in _GROUPS for verb, _fields in verbs}

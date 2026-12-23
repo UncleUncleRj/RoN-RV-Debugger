@@ -138,6 +138,7 @@ class Runner:
         self._tell_modal(status)
         broke = ''
         if self.d._plan_blind():
+            self.book.forget_runs()             # what the agent's rules work out is on a view from before the switch
             self._due_unread()
         elif self.view is None or self._t != self.view.t or self._trouble or self._check:
             view = self._read(status)

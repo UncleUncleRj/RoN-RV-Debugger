@@ -403,8 +403,10 @@ anything else of the rule goes on), so that a sleeping agent is not woken by eve
   any other call is refused.
 - At most 20 orders a run, without `after` and `within`. One that cannot go now is dropped and named in the report; the
   next run returns it again if it is still wanted. One the engine cannot read, or for a type there is none of, fails the
-  run and nothing of it goes out. The rule is stuck only on what the agent must put right (no building offers the unit,
-  the population limit, a refusal of the game), not when short of money or with a full queue.
+  run and nothing of it goes out; so does a place with only one of `x` and `y`, or with NaN. The trainings of one run
+  share the room under the population limit. The rule is stuck only on what the agent must put right (no building offers
+  the unit, a population limit that nothing raises, a refusal of the game), once a second run finds the same, not when
+  short of money or with a full queue.
 - The same `wake` text wakes once while the runs keep giving it.
 - Every `every` game seconds (default 10, at least 5), with at most 2 s of wall time and 64 MB for a run.
 - **A run goes on beside the runner**, on the view of the tick that started it, and a later tick takes its answer in. So it
@@ -412,7 +414,11 @@ anything else of the rule goes on), so that a sleeping agent is not woken by eve
   is thrown away when the rule was dropped or replaced, the match ended, or a hold or a switch stopped the orders since.
 - **Checked when sent:** it is compiled and run once without sending anything, and the reply, which comes at once, shows
   the orders it would have given or its error, with line and column. A rule that fails the check is not kept. Several in
-  one call are tried for about 3 s together; those left are refused, to be sent again.
+  one call are tried for about 3 s together; those left are refused, to be sent again. The trial sees `busy` units and
+  `claimed` resources as a tick does, before the other changes of the same call. The reply ends with how to sleep on;
+  with `now: true` the report follows instead. When a newer call came during the trial, or the match ended, nothing of
+  the call goes in but its hold.
+- Code that cannot be stopped keeps a processor core busy. While that of a rule still runs, no new rule goes in.
 - Three failed runs in a row switch it off and wake the agent with the error. Sent again, it starts anew.
 - `drop` takes its `name`; the same `name` again replaces it.
 - At most 5 at a time. `why` is required and goes in the action log: reasons that repeat show which rule to add to the
