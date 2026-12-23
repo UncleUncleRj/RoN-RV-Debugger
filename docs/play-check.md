@@ -86,6 +86,28 @@ age-up (R2), one of each building per city (R3), the upgrades after each age-up 
 and Granary where they help (R7), Caravans at the maximum (R8), a Senate (R9). They are short forms of lines in
 `agent/ronplay.md`.
 
+## While a plan runs
+
+The agent sends standing orders (docs/standing-orders.md) and sleeps, so the plan's runner makes the check at the
+same times. A check with something broken wakes the agent within seconds, as one line in its report; the feed and the
+answer are as above, and replies carry no block of their own meanwhile. Without a plan, or when the switches bar the
+plan from giving orders, the block comes on the replies as before.
+
+A rule at work deals with its part, which the check then leaves out. A rule that is stuck or switched off, or orders
+that are held, leave it in. `game.playcheck()` always shows everything.
+
+| Rule of the plan | Left out |
+|---|---|
+| `buildings` | C1, R3, R7 |
+| `work` | C2, C4 |
+| `merchants` | C3 |
+| `caravans` | C5, R8 |
+| `research` | R2 |
+| `upgrades` | R4 |
+| `scholars` | R5 |
+
+R1 (spend), R6 (which asks for new cities too) and R9 (a government is the agent's choice) stay.
+
 ## The switches
 
 - **Matrix Vision off**: your own buildings, units and cities are always yours to read; rare resources count only

@@ -241,6 +241,30 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(tr.feed['why'], 'Play-by-LMH')
         self.assertIsNone(tr.ask)
 
+    def test_check_skips_what_a_rule_handles(self):
+        found = playcheck.checks(world(goods=[{'type': 'Silk', 'type_index': 11, 'x': 60.0, 'y': 61.0}], idle=[12],
+                                       caravan_max=2, buildings=[bld(2040, 0x1B4, 'Market', 45, 45)]))
+        self.assertEqual(rules_of(found), ['C3', 'C4', 'C5'])
+        for rule, gone in (('caravans', 'C5'), ('merchants', 'C3'), ('work', 'C4')):
+            tr = playcheck.Tracker()
+            tr.block(120, found, rules={rule})
+            self.assertEqual([i['rule'] for i in tr.feed['items']],
+                             [r for r in ('C3', 'C4', 'C5') if r != gone], rule)
+        tr = playcheck.Tracker()
+        lines = tr.block(120, found, rules={'caravans', 'merchants', 'work'})
+        self.assertIsNone(tr.ask)
+        self.assertEqual(tr.feed['items'], [])
+        self.assertNotIn('Merchants on rare resources', lines[0])
+
+    def test_reminders_a_rule_handles_are_left_out(self):
+        tr = playcheck.Tracker()
+        rules = {'research', 'buildings', 'upgrades', 'scholars', 'caravans'}
+        seen = set()
+        for k in range(len(playcheck.REMINDERS)):
+            seen |= {ln.split(':')[0].split()[-1] for ln in tr.block(120 * (k + 1), [], rules=rules)
+                     if ln.startswith('- remember')}
+        self.assertEqual(seen, {'R1', 'R6', 'R9'})
+
     def test_report_lists_every_rule(self):
         found = playcheck.checks(world(idle=[12]))
         lines = playcheck.report_lines(300, found, True)
@@ -297,6 +321,9 @@ class Ops(PlayCheckOps):
 
     def _match_key(self, g):
         return ('pid', 'run', 0)
+
+    def _plan_live(self):
+        return None
 
     def _me(self, g):
         return 1
@@ -386,6 +413,62 @@ class OpsTest(unittest.TestCase):
         ops = Ops(120 * 15, world())
         ops._play_check_lines()
         ops._match_key = lambda g: ('pid', 'run', 1)
+        self.assertIn('PLAY CHECK at 2:00', ops._play_check_lines()[0])
+
+
+class Book:
+    def __init__(self, rules, said=()):
+        self.rules_on, self.said = {r: {} for r in rules}, dict(said)
+
+
+class Runner:
+    def __init__(self, book, holding='', failing=False):
+        self.book, self.holding, self.failing = book, lambda: holding, failing
+
+
+class PlanTest(unittest.TestCase):
+    def ops(self, book, holding='', barred=''):
+        ops = Ops(120 * 15, world(idle=[12], caravan_max=2, buildings=[bld(2040, 0x1B4, 'Market', 45, 45)]))
+        ops.runner = Runner(book, holding)
+        ops._plan_live = lambda: ops.runner
+        ops._plan_barred = lambda: barred
+        return ops
+
+    def test_while_a_plan_runs_the_runner_makes_the_check(self):
+        ops = self.ops(Book(['caravans']))
+        self.assertEqual(ops._play_check_lines(), [])       # not on a reply: the runner tells it
+        line = ops._play_check_wake()
+        self.assertTrue(line.startswith('PLAY CHECK at 2:00: C4 1 idle Citizen'), line)
+        self.assertNotIn('C5', line)
+        self.assertIn('check=true', line)
+        self.assertEqual(ops.actions.recs[0][1], 'play_check')
+        self.assertIn('Please answer the play check at 2:00', ops._play_check_remind('plan')[0])
+        self.assertIsNone(ops._play_check_wake())           # once a check time
+
+    def test_a_check_that_holds_wakes_nobody(self):
+        ops = self.ops(Book(['caravans', 'work']))
+        self.assertIsNone(ops._play_check_wake())
+        self.assertEqual(ops.actions.recs[0][2]['items'], [])
+
+    def test_a_stuck_or_held_rule_deals_with_nothing(self):
+        class Said:
+            stuck = 'no food'
+        line = self.ops(Book(['caravans', 'work'], {'work': Said()}))._play_check_wake()
+        self.assertIn('C4', line)
+        self.assertNotIn('C5', line)
+        line = self.ops(Book(['caravans', 'work']), holding='the person holds the orders')._play_check_wake()
+        self.assertIn('C4', line)
+        self.assertIn('C5', line)
+
+    def test_a_failing_runner_leaves_the_check_on_the_replies(self):
+        ops = self.ops(Book(['work']))
+        ops.runner.failing = True
+        lines = ops._play_check_lines()
+        self.assertIn('PLAY CHECK at 2:00', lines[0])
+        self.assertTrue(any(ln.startswith('- C4') for ln in lines), lines)      # no rule is at work now
+
+    def test_a_barred_plan_leaves_the_check_on_the_replies(self):
+        ops = self.ops(Book(['work']), holding='Play-by-LMH allows no orders', barred='Play-by-LMH allows no orders')
         self.assertIn('PLAY CHECK at 2:00', ops._play_check_lines()[0])
 
 

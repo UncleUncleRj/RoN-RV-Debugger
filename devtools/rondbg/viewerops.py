@@ -157,15 +157,18 @@ class ViewerOps:
             args = dict(args or {}, by_hand=hand)
         owner = getattr(self._tl, 'plan_owner', None)   # the plan's runner: its order's number or the rule it is for
         if owner is not None:
-            args = dict(args or {}, plan=owner)
+            self._tl.plan_recorded = True
+            args = dict(args or {}, plan=owner, plan_match=self._tl.plan_match)
         return self.actions.record(self.source, op, args, result, (time.time() - t0) * 1000, frame)
 
     def after_op(self, op, args, data, error, t0):
         """Called by Daemon.handle: log console/memory/lifecycle commands, and failed actions (not lookups
-        that failed before any input, such as a hotkey name guessed wrong)."""
+        that failed before any input, such as a hotkey name guessed wrong). Whatever the plan's runner sends that
+        recorded no row of its own gets one here, so the person sees all of it."""
         if getattr(self._tl, 'quiet', False):
             return
-        if op in LOGGED or (error and op in SELF_LOGGED):
+        unrecorded = getattr(self._tl, 'plan_owner', None) is not None and not self._tl.plan_recorded
+        if op in LOGGED or (error and op in SELF_LOGGED) or unrecorded:
             if error:
                 result = {'error': error}
             else:

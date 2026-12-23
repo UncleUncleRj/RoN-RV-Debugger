@@ -9,6 +9,7 @@ import {audioBlocked, renderSoundBtn, stopAudioStream, syncAudioStream} from '..
 import {placePointer} from '../viewer-core/overlay.js';
 import {renderRoster} from '../viewer-core/players.js';
 import {renderTransport, speedNames} from '../viewer-core/transport.js';
+import {renderStanding} from '../viewer-core/standing-orders.js';
 import {battle} from '../viewer-core/setup-windows.js';
 import {host} from './host.js';
 import {renderKind, renderMods} from './game-kind.js';
@@ -151,6 +152,7 @@ export function renderStatus() {
   renderButtons();
   renderTransport();
   renderPlayMode();
+  renderStanding();
   renderLink();
 }
 export function renderLink() {

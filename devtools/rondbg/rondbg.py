@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
+import planclient  # noqa: E402
 from common import HERE, PORT_FILE, TMP  # noqa: E402
 from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
 from campaign import VERBS as CAMPAIGN_VERBS  # noqa: E402
@@ -26,6 +27,7 @@ from orders import VERBS_ALL as ORDER_VERBS  # noqa: E402
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
 NOT_RUNNING = ("RoN-RV-Debugger's engine is not running. Open RoN-RV-Debugger (or press Restart engine), "   # app mode
                "then try again.")
+PLAN_GOT = TMP / 'plan_got'     # which report `plan` printed last: each run of the CLI is a client of its own
 
 
 def _read_port_file():
@@ -75,12 +77,14 @@ def ensure_daemon(wait_s=60):
 
 
 def request(op, args, timeout=60):
-    """Send one op with its args to the daemon (one JSON line each way) -> the reply as a dict."""
+    """Send one op with its args to the daemon (one JSON line each way) -> the reply as a dict
+    (planclient.Unanswered when there is no daemon or it closed the connection); planclient.NoReply when it says
+    nothing in time."""
     if appmode.APP:     # app mode: the program owns the engine; a client never starts one
         info = _read_port_file()
         s = _connect(info=info) if info else None
         if s is None:
-            return {'ok': False, 'error': NOT_RUNNING}
+            return planclient.Unanswered(ok=False, error=NOT_RUNNING)
     else:
         s = ensure_daemon()
         info = _read_port_file() or {}
@@ -97,13 +101,14 @@ def request(op, args, timeout=60):
                 break
             buf += chunk
     except socket.timeout:
-        raise SystemExit('error: no reply within %d s (the daemon may still be working; try "status")' % timeout)
+        raise planclient.NoReply('error: no reply within %d s (the daemon may still be working; try "status")' % timeout)
     except OSError:         # app mode: a reset, the engine went away without an answer
         buf = b''
     finally:
         s.close()
     if not buf:
-        return {'ok': False, 'error': NOT_RUNNING if appmode.APP else 'the daemon closed the connection'}
+        return planclient.Unanswered(ok=False,
+                                     error=NOT_RUNNING if appmode.APP else 'the daemon closed the connection')
     return json.loads(buf.decode('utf-8'))
 
 
@@ -460,6 +465,9 @@ def build_parser():
     a.add_argument('file')
     a.add_argument('--timeout', type=int, default=60000, metavar='MS',
                    help="the program's time limit in milliseconds (default 60000)")
+    a = sub.add_parser('plan', help='standing orders and the next report: sleeps until it is ready')
+    a.add_argument('--json', dest='plan_args', default='{}', metavar='ARGS',
+                   help="the tool's arguments as a JSON object; - reads it from stdin (PowerShell eats the quotes)")
     sub.add_parser('api-reference', help='the Code Mode API: TypeScript declarations, one function per tool')
     a = sub.add_parser('eval', help='one script expression, checked against the Atlas script-function table')
     a.add_argument('expr')
@@ -523,6 +531,41 @@ def hook_session(raw):    # app mode
 def _ids(words):
     """--ids as given (nargs: '1 2', or '1,2', or both) -> one space-separated string, every id kept."""
     return ' '.join(w for word in words for w in str(word).replace(',', ' ').split()) if words else None
+
+
+def _plan_args(text):
+    """plan --json: the arguments object, checked as the MCP tool's are."""
+    import mcp_tools        # the tool table: only this command reads it
+    from toolargs import check_args, clean
+    if text == '-':
+        text = sys.stdin.read()
+    try:
+        args = json.loads(text.lstrip('\ufeff'))
+    except ValueError as e:
+        raise SystemExit('error: plan --json is not JSON: %s' % e)
+    tool = mcp_tools.BY_NAME['plan']
+    why = check_args(tool, args) if isinstance(args, dict) else 'plan --json takes a JSON object'
+    if why:
+        raise SystemExit('error: ' + why)
+    return clean(tool, args)
+
+
+def _plan(args):
+    """The op `plan` over all its slices -> (its reply, what to do once it is printed: keep `got` for the next
+    run)."""
+    try:
+        got = int(PLAN_GOT.read_text())
+    except (OSError, ValueError):
+        got = None
+    client = planclient.PlanClient(got)
+    rep, ticket = client.call(lambda a, t: request('plan', a, t), args)
+
+    def printed():
+        client.delivered(ticket)
+        if ticket is not None:
+            TMP.mkdir(parents=True, exist_ok=True)
+            PLAN_GOT.write_text('' if client.got is None else str(client.got))
+    return rep, printed
 
 
 def to_request(ns):
@@ -752,6 +795,9 @@ def to_request(ns):
             raise SystemExit('error: cannot read %s: %s' % (ns.file, e))
         ns.max = max(ns.max, 1000)         # lines printed: the result is capped by the engine (resultcap.py)
         return 'run_code', {'code': code, 'timeout_ms': ns.timeout}, ns.timeout / 1000 + 30
+    if c == 'plan':
+        ns.max = max(ns.max, 1000)         # lines printed: a report is bounded by the engine
+        return 'plan', _plan_args(ns.plan_args), planclient.ANSWER_S
     if c == 'api-reference':
         return 'api_reference', {}, 30
     if c == 'eval':
@@ -790,7 +836,7 @@ def main(argv=None):
         # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
         args.pop('_source', None)
     pid = _daemon_pid() if op == 'shutdown' else None
-    rep = request(op, args, timeout)
+    rep, printed = _plan(args) if op == 'plan' else (request(op, args, timeout), None)
     if pid and rep.get('ok'):
         # return only once it is gone: a command sent while it exits would reach it, not a new daemon
         import winproc
@@ -805,6 +851,9 @@ def main(argv=None):
     else:
         for line in format_reply(rep, ns.max):
             print(line)
+    if printed:
+        sys.stdout.flush()
+        printed()
     return 0 if rep.get('ok') else 1
 
 

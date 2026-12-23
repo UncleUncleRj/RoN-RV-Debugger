@@ -60,7 +60,7 @@ Except a You game (the person plays it; GAME NOTICE or the start message says Yo
 7. Root cause first: if unsure, call it a hypothesis and add one focused probe. Never claim a runtime result from source or old logs. (rule from rondbg's developers)
 
 ## Tools
-The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has five tools: `api_reference`, `run_code`, `look`, `reply`, `status`. Read `api_reference` once, before your first program: it names every function. One `run_code` program (TypeScript) per piece of work: read, decide, act, wait, return a few fields. Examples: skill `rvdbg-play`.
+The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has six tools: `api_reference`, `run_code`, `plan`, `look`, `reply`, `status`. `plan` is a match's turn. Read `api_reference` once, before your first program: it names every function. One `run_code` program (TypeScript) per piece of work: read, decide, act, wait, return a few fields. Examples: skill `rvdbg-play`.
 
 | For | Functions |
 |---|---|

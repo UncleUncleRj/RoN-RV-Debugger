@@ -88,9 +88,9 @@ def page_file(path):
     return None
 API = ('/stream.mjpg', '/audio.pcm', '/frame.jpg', '/events', '/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw',
        '/api/ctw-nations', '/api/battle-options', '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark',
-       '/api/front', '/api/flags', '/api/aftermatch')
+       '/api/front', '/api/flags', '/api/aftermatch', '/api/plan')
 POSTS = ('/api/screenshot', '/api/say', '/api/end', '/api/restart', '/api/ctw', '/api/playmode', '/api/knowledge',
-         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived')
+         '/api/battle', '/api/quick', '/api/control', '/api/menu', '/api/mark', '/api/front', '/api/revived', '/api/plan')
 STARTS = ('/api/ctw', '/api/battle', '/api/quick', '/api/menu')      # the starts that take who plays (You play)
 PLAYERS = ('agent', 'you')
 MAX_BODY = 8192
@@ -346,7 +346,12 @@ class ViewerServer:
             agent_usage = d.agent_use.summary() if getattr(d, 'agent_use', None) else None
         except Exception:
             agent_usage = None
-        return {'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
+        try:
+            # the standing orders' line above the feed (planops.py)
+            plan = d.plan_status() if hasattr(d, 'plan_status') else None
+        except Exception:
+            plan = None
+        return {'plan': plan, 'game': g, 'capture': cap, 'audio': aud, 'players': players, 'kind': kind, 'mods': mods_info, 'revived': revived, 'debug_mode': debug_mode, 'debug': debug,
                 'streams': d.streams, 'audio_streams': getattr(d, 'audio_streams', 0), 'url': self.url,
                 't': round(time.time(), 3),
                 'link': link,                # the game runs but does not answer the engine (rpclink.py)
@@ -526,6 +531,15 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, d.viewer_control(action))
             except Exception as e:
                 return self._json(200, {'error': str(e)})
+        if path == '/api/plan':             # the standing orders' Hold and Go on, the person's only
+            try:
+                hold = (json.loads(body.decode('utf-8') or '{}') or {}).get('hold')
+            except (ValueError, AttributeError):
+                hold = None
+            if not isinstance(hold, bool):
+                return self._json(400, {'error': 'the request must be JSON {"hold": true | false}'})
+            rep = d.handle({'op': 'plan_hold', 'args': {'_source': 'viewer', 'hold': hold}})
+            return self._json(200, rep.get('data') if rep.get('ok') else {'error': rep.get('error')})
         if path == '/api/playmode':
             try:
                 mode = (json.loads(body.decode('utf-8') or '{}') or {}).get('mode')

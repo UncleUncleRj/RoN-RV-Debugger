@@ -8,6 +8,7 @@ import {audioBlocked, renderSoundBtn, stopAudioStream, syncAudioStream} from './
 import {placePointer} from './viewer-core/overlay.js';
 import {renderRoster} from './viewer-core/players.js';
 import {renderTransport} from './viewer-core/transport.js';
+import {renderStanding} from './viewer-core/standing-orders.js';
 import {renderButtons, renderPlayMode, shotBusy} from './controls.js';
 import {demoMeter} from './demo.js';
 
@@ -106,6 +107,7 @@ export function renderStatus() {
   renderSoundBtn();
   renderButtons();
   renderTransport();
+  renderStanding();
   renderPlayMode();
   renderLink();
 }

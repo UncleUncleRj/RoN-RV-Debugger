@@ -23,6 +23,15 @@ class CodeApiTest(unittest.TestCase):
         for part in ('function roster(args?: {', 'city?: string;', 'job?: string;', 'id?: number;', 'max?: number;'):
             self.assertIn(part, d)
 
+    def test_plan_in_code_mode(self):
+        self.assertEqual(codeapi.function_of('plan'), 'order.plan')
+        d = codeapi.declarations()
+        for part in ('function plan(args?: {', 'rules?: Record<string, unknown>[];', 'drop?: unknown[];',
+                     'first?: number[];', 'handshake?: Record<string, unknown>;'):
+            self.assertIn(part, d)
+        self.assertIn('order.plan', codeapi.PREAMBLE)
+        self.assertIn('plan: (a) => __call("order.plan", a)', codeapi.prelude_js())
+
     def test_declaration_of_click(self):
         d = codeapi.declarations()
         self.assertIn('function click(args: {', d)

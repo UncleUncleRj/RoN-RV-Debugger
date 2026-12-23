@@ -58,12 +58,13 @@ Sandbox engine (our call, within A):
   working. Rejected.
 - Python programs instead of TypeScript: Python cannot be sandboxed safely in-process. Rejected.
 
-## 4. What the agent sees: five tools
+## 4. What the agent sees: six tools
 
 | Tool | Input | What it does |
 |---|---|---|
 | `api_reference` | none | The API as TypeScript declarations, grouped by namespace, with one line of help per function and the rules in section 6. Read at the start of a session. |
 | `run_code` | `code` (the body of an async function), `timeout_ms` (default 60000, at most 600000) | Runs the program; returns its value and log lines as TOON (section 7), then the person's messages and notices. |
+| `plan` | rules, orders and the handshake (`docs/standing-orders.md`) | The turn of a match: applies the changes, sleeps until the next report and gives it. Also `order.plan` in a program, where the sleep counts against `timeout_ms`, and an answer the program neither returns nor logs is added to `run_code`'s reply. |
 | `look` | `zoom`, `width`, `quality` as today | A fresh picture. Pictures stay a tool: a program's result is text. |
 | `reply` | `text`, `to`, `check` as today | Answers the person in the viewer. Kept as a tool so the habit "answer first, then act" stays one plain call. |
 | `status` | none | As today. Works with no game running. |
@@ -85,7 +86,7 @@ the version after.
 
 ### Built from the tool table
 
-Every tool in `mcp_tools.TOOLS` other than the five above becomes one API function, generated from its
+Every tool in `mcp_tools.TOOLS` other than those above (`plan` is both) becomes one API function, generated from its
 entry (name, description, `inputSchema`, `op`, `timeout`), so the API cannot drift from the engine:
 - the TypeScript declaration comes from the JSON Schema (string enums as unions, optional properties as
   `?`, the description as a doc comment);
@@ -101,7 +102,7 @@ in exactly one):
 |---|---|
 | `game` | start, stop, restart, menu, ctw, quick_match, state, wait, pause, resume, unpause, step, options, playcheck, notices, events, inbox, screenshot |
 | `units` | units, roster, board, cities, sites, tile, seen, info |
-| `order` | order, army, group, diplomacy, campaign, can |
+| `order` | plan, order, army, group, diplomacy, campaign, can |
 | `input` | key, keys, click, move, drag, wheel, type, modal, panel, camera |
 | `debug` | get, dump, set, call, eval, console, watch, trace, count, results, hooks, unhook, log, members, find_class, sym, mark, frame data |
 | `atlas` | atlas |

@@ -81,6 +81,11 @@ class ModeRuleTest(unittest.TestCase):
                    'say', 'wait', 'atlas', 'sym', 'members', 'find_class', 'chat'):
             self.row(op, ('run',) * 6)
 
+    def test_plan_runs_in_every_cell(self):
+        """It reads and keeps a list; each order it sends is checked on its own."""
+        for play, sight in MODE_CELLS:
+            self.assertEqual(mode_rule('plan', {}, play, sight), 'run', (play, sight))
+
     def test_dashes(self):
         self.row('find-class', ('run',) * 6)
 

@@ -13,7 +13,7 @@ from orderwords import HIDDEN
 from units import FIRST_BUILDING_ID
 
 
-_REF = re.compile(r'(?:(\d+)\s*:\s*)?(\d+)')
+_REF = re.compile(r'(?:#?(\d+)\s*:\s*)?#?(\d+)')     # '#' as the reports write an id
 
 
 def target_of(args, me):
