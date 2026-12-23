@@ -244,12 +244,24 @@ class GrowthTest(GoalBase):
                 got = [t for t in range(at + 60) if self.grown(t, stock, 200) == ['Citizen']]
                 self.assertEqual(got, list(range(at)))
 
-    def test_and_growth_does_not_begin_again_before_a_deadline(self):
-        self.start(dict(collect(food=500), within=300))
-        self.assertEqual(self.grown(0, 100, 200), ['Citizen'])
-        self.assertEqual(self.grown(200, 200, 200), [])                     # 105 s to go, 100 s are left
-        self.assertEqual(self.grown(201, 200, 900), [])
-        self.assertEqual(self.grown(202, 60, 200), [])
+    def due(self, order, *steps):
+        """What was made in each of the steps (t, food), at 200 food a minute."""
+        self.start(order)
+        self.book.goals._pace.per_min = lambda r, stated: 200.0
+        return [bool(self.grown(t, food, 200)) for t, food in steps]
+
+    def test_growth_begins_again_with_enough_time_in_hand(self):
+        """Seconds in hand: 165, 25, 59, 92, 61, 25."""
+        self.assertEqual(self.due(dict(collect(food=500), within=300), (0, 100), (140, 100), (141, 217), (142, 330),
+                                  (143, 230), (170, 200)), [True, False, False, True, True, False])
+
+    def test_the_engines_own_limit_counts_only_near_its_end(self):
+        """What it lacks takes 297 s."""
+        self.ask.prices['Barracks'] = {'food': 1000}
+        self.assertEqual(self.due(ORDER, (0, 100), (280, 100), (301, 100)), [True, True, False])
+        self.setUp()
+        self.ask.prices['Barracks'] = {'food': 1000}
+        self.assertEqual(self.due(dict(ORDER, within=320), (0, 100)), [False])
 
     def test_what_does_not_come_in_makes_no_deadline_near(self):
         """No metal comes at all: to keep the food back would not help."""
