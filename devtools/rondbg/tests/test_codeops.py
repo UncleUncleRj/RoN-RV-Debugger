@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import codedeps  # noqa: E402
+import resultcap  # noqa: E402
 import sandbox  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
@@ -15,6 +16,7 @@ from rules import MODE_TABLE, YOU_ALLOWED  # noqa: E402
 from test_daemon import FakeGame, P, S  # noqa: E402
 
 HAVE_V8 = codedeps.status()[0]
+LEFT_OUT = 'order.plan: %d of its answers left out, too long to add here; return or log what you need of them'
 
 
 def _wait_no_pending(limit_s=10):
@@ -256,6 +258,28 @@ class ProgramPlanTest(unittest.TestCase):
         lines = self.program('x')['lines']
         at = lines.index('order.plan answered:')
         self.assertEqual(lines[at + 1:at + 4], self.REPORT)
+
+    def answers(self, *sizes):
+        """A program that calls order.plan once for each size and drops the answers, of that many characters."""
+        self.replies = [{'ok': True, 'data': {'lines': ['REPORT %d' % n, chr(96 + n) * size], 'call': n}}
+                        for n, size in enumerate(sizes, 1)]
+        self.calls = lambda bridge: [bridge('order.plan', {}) for _size in sizes] and 'ok'
+        return self.program('x', got=0)
+
+    def test_added_reports_are_capped_and_the_newest_stay(self):
+        res = self.answers(5000, 5000, 5000, 5000)
+        text = '\n'.join(res['lines'])
+        self.assertLessEqual(len(text), resultcap.LIMIT + 200)
+        self.assertEqual([n for n in range(1, 5) if 'REPORT %d' % n in res['lines']], [3, 4])
+        self.assertIn(LEFT_OUT % 2, res['lines'])
+        self.assertEqual(res['plan_got'], 4)
+
+    def test_a_report_left_out_is_not_counted_as_received(self):
+        res = self.answers(100, resultcap.LIMIT)            # the last one alone is too long
+        self.assertNotIn('REPORT 2', res['lines'])
+        self.assertIn('REPORT 1', res['lines'])
+        self.assertIn(LEFT_OUT % 1, res['lines'])
+        self.assertEqual(res['plan_got'], 1)                # so the engine gives the second again
 
     def test_a_program_without_plan_says_nothing(self):
         self.replies = [{'ok': True, 'data': {}}]

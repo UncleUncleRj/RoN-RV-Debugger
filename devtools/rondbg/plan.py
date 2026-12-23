@@ -14,7 +14,9 @@ leave. hold() needs no lock.
 A rule is called as rule(view, ask, settings, memo) -> Said. memo is its own dict for the match; memo['replies']
 holds (want, kind) for what was answered since its last call, kind 'ok', what classify() says, or 'held' when it was
 never sent. Units a rule must leave alone carry 'taken' in its view; view.spoken is what it may not spend, and
-view.saving what rules after it keep back. A rule may be a planrule.Rule, which refuses unknown settings.
+view.saving what rules after it keep back. A rule may be a planrule.Rule, which refuses unknown settings. A rule the
+agent wrote (plancustom.CustomRule) comes to change() ready made, in the place of its entry, and lives as long as it is
+on; it ends itself with RuleOff.
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -34,6 +36,12 @@ from units import FIRST_BUILDING_ID
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
 BUDGET = 'budget'               # the rule that only holds money back from the others
+OWN_RULES = 5                   # rules the agent wrote, at most
+
+
+class RuleOff(Exception):
+    """A rule raises it to be switched off; the text says why, and wakes the agent."""
+
 
 @dataclass
 class View:                     # one read of the match: what it holds is read, or there is no View
@@ -194,16 +202,29 @@ class Ask:
 
 class _TickAsk:
     """An Ask for one tick: each building is asked once what it offers, and sites also skip the tiles builds have
-    claimed but the game does not show yet."""
+    claimed but the game does not show yet. A rule that writes its orders as the list does asks prepare()."""
 
-    def __init__(self, ask, claimed):
-        self._ask, self._claimed, self._offers = ask, claimed, {}
+    def __init__(self, ask, book):
+        self._ask, self._book, self._offers = ask, book, {}
 
     def __getattr__(self, name):
         return getattr(self._ask, name)
 
     def site(self, name, city_index, outside=False, skip=()):
-        return self._ask.site(name, city_index, outside, skip=tuple(skip) + tuple(self._claimed()))
+        return self._ask.site(name, city_index, outside, skip=tuple(skip) + tuple(self._book._spots()))
+
+    @property
+    def picked(self):
+        """Building id -> units and research sent to its queue in this tick."""
+        return self._book._picked
+
+    def prepare(self, args, view, taken, tried=()):
+        """An order as read_entry gives it, made ready as the list's are, but for nobody in `taken`: (args to send, their
+        cost, why it cannot go yet apart from money, the buildings that will queue it). args None: nothing is to be
+        sent. planpick.Failed: it cannot go at all. tried: tiles where a building was refused."""
+        o = Order(0, args, describe(args), tried=list(tried))
+        planpick.own_unit(o, view, self)
+        return (*self._book._prepare(o, view, self, taken), o.into)
 
     def queueable(self, building_id):
         if building_id not in self._offers:
@@ -244,6 +265,7 @@ def _city(view, city):
 class Book:
     def __init__(self, rules):
         self._rules = rules
+        self._own = {}                  # name -> a rule the agent wrote
         self.orders = []
         self.rules_on = {}              # name -> settings, in the order sent
         self.claims = []                # (who it is kept for, cost)
@@ -279,10 +301,17 @@ class Book:
             self.held_by_person = True
         else:
             self.held_by_agent = True
+        self.forget_runs()
+
+    def forget_runs(self):
+        """Nothing is sent now, so the match moves on without what the agent's rules are working out: it is not used.
+        Takes no lock."""
+        for rule in list(self._own.values()):
+            rule.forget()
 
     def _rule(self, name):
         """The rule's function, or None when there is no such rule."""
-        return self._rules.get(name)
+        return self._own.get(name) or self._rules.get(name)
 
     def _find(self, number):
         return next((o for o in self.orders if o.number == number), None)
@@ -332,7 +361,35 @@ class Book:
         self.orders = moved + [o for o in self.orders if o not in moved]
         return refused
 
+    def _add_own(self, rule):
+        if rule.name not in self._own and len(self._own) >= OWN_RULES:
+            return ['rule %s: at most %d rules of your own at a time; drop one first' % (rule.name, OWN_RULES)]
+        self._clear_rule(rule.name)
+        self._own[rule.name], self.rules_on[rule.name] = rule, rule.settings
+        return []
+
+    def is_on(self, rule):
+        """Whether this rule of the agent's is on, and not another by its name."""
+        return self._own.get(rule.name) is rule
+
+    def as_seen(self, view):
+        """The view as a rule of the agent's would get it in a tick now, after all the other rules: units that are
+        spoken for are marked, and so is the money. What that tick itself would send is not in it."""
+        taken, keep = self._taken(view.t), self.rules_on.get(BUDGET, {}).get('keep', {})
+        claims = [o.claim for o in self.orders if o.state == 'waiting' and o.claim]
+        claims += [cost for kept in self._kept_claims.values() for _who, cost in kept]
+        return replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
+                       spoken={r: keep.get(r, 0) + sum(cost.get(r, 0) for cost in claims) for r in RES_NAMES})
+
+    def _clear_rule(self, name):
+        """Nothing is left of what the rule said and knew."""
+        for kept in (self._own, self.said, self._memo, self._kept_claims):
+            kept.pop(name, None)
+        self._techs.forget(name)
+
     def _add_rule(self, entry):
+        if callable(entry):
+            return self._add_own(entry)
         settings = dict(entry) if isinstance(entry, dict) else {}
         name = settings.pop('rule', None)
         if name == BUDGET:
@@ -376,10 +433,7 @@ class Book:
             if what not in self.rules_on:
                 return ['drop: rule %s is not on' % what]
             del self.rules_on[what]
-            self.said.pop(what, None)
-            self._memo.pop(what, None)
-            self._kept_claims.pop(what, None)
-            self._techs.forget(what)
+            self._clear_rule(what)
             return []
         o = self._find(int(what)) if str(what).isdigit() else None
         if o is None or o.state not in ('waiting', 'under way'):
@@ -508,12 +562,13 @@ class Book:
         planborn.keep(self.orders, view)        # before anything is judged by the units
         self._judge(view, ask)
         self._rule_spots = {k: at for k, at in self._rule_spots.items() if view.t - at < planstates.STOP_S}
-        ask = _TickAsk(ask, self._spots)
+        ask = _TickAsk(ask, self)
         self.claims = []
         self._picked, self._researching = {}, set()
         self._treasury = view.treasury
         plansites.see(self.orders, view)
         if self.held or barred:
+            self.forget_runs()
             for o in self.orders:
                 o.clock = None
             return []
@@ -714,11 +769,9 @@ class Book:
                 continue
             except Exception as e:          # one broken rule must not stop the others
                 del self.rules_on[name]
-                self.said.pop(name, None)
-                self._memo.pop(name, None)
-                self._kept_claims.pop(name, None)
-                self._techs.forget(name)
-                self._wakes.append('rule %s switched off: %s: %s' % (name, type(e).__name__, e))
+                self._clear_rule(name)
+                why = str(e) if isinstance(e, RuleOff) else '%s: %s' % (type(e).__name__, e)
+                self._wakes.append('rule %s switched off: %s' % (name, why))
                 continue
             memo.pop('replies', None)
             memo.pop('unread', None)            # game time of the first of the ticks skipped in a row
