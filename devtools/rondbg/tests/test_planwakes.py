@@ -20,19 +20,66 @@ class WakesTest(unittest.TestCase):
     def setUp(self):
         self.wakes = planwakes.Wakes()
 
-    def test_an_attack_after_quiet_wakes_at_once_then_every_10_s(self):
+    def attack(self, t, size=2, place='Boston'):
+        """The cause of an early report right after this attack, or None."""
+        self.wakes.add('attack', '%s by %d at %d' % (place, size, t), t, key=place, size=size)
+        return self.wakes.ready(t)
+
+    def test_a_siege_wakes_at_once_then_once_a_minute(self):
         self.assertIsNone(self.wakes.ready(100))
-        self.wakes.add('attack', 'Washington under attack', 100)
-        self.assertEqual(self.wakes.ready(100), 'Washington under attack')
-        told = []
-        for t in range(101, 131):               # it goes on, a hit each second
-            self.wakes.add('attack', 'hit at %d' % t, t, key='Washington')
-            text = self.wakes.ready(t)
-            if text:
-                told.append((t, text))
-        self.assertEqual(told, [(110, 'hit at 110'), (120, 'hit at 120'), (130, 'hit at 130')])
-        self.wakes.add('attack', 'again', 161)
-        self.assertEqual(self.wakes.ready(161), 'again')
+        told = [t for t in range(100, 401) if self.attack(t)]       # a hit each second for five minutes
+        self.assertEqual(told, [100, 160, 220, 280, 340, 400])
+
+    def test_a_held_attack_wakes_when_its_minute_is_over(self):
+        self.assertTrue(self.attack(100))
+        self.attack(120)
+        self.attack(130)
+        self.assertIsNone(self.wakes.ready(159))
+        self.assertEqual(self.wakes.ready(160), 'Boston by 2 at 130')
+        self.assertIsNone(self.wakes.ready(300))
+
+    def test_another_place_wakes_at_once_and_takes_the_held_one_along(self):
+        self.assertTrue(self.attack(100))
+        self.assertIsNone(self.attack(105, place='Denver'))         # 10 s between any two
+        self.assertEqual(self.wakes.ready(110), 'Denver by 2 at 105')
+        self.assertIsNone(self.attack(115))
+        self.assertEqual(self.attack(120, place='Austin'), 'Boston by 2 at 115; Austin by 2 at 120')
+        self.assertIsNone(self.attack(179))                         # its minute counts from 120
+        self.assertTrue(self.attack(180))
+
+    def test_attackers_that_grew_a_lot_wake_at_once(self):
+        for told, few, many in ((2, 4, 5), (5, 9, 10), (0, 2, 3)):
+            with self.subTest(told):
+                self.setUp()
+                self.assertTrue(self.attack(100, told))
+                self.assertIsNone(self.attack(115, few))
+                self.assertEqual(self.attack(116, many), 'Boston by %d at 116' % many)
+                self.assertIsNone(self.attack(130, many))
+
+    def test_more_attackers_are_not_lost_to_a_smaller_hit_after_them(self):
+        self.assertTrue(self.attack(100, 2))
+        self.assertIsNone(self.attack(104, 8))
+        self.assertIsNone(self.attack(105, 1))
+        self.assertEqual(self.wakes.ready(110), 'Boston by 8 at 104')
+
+    def test_fewer_and_then_as_many_as_before_have_not_grown(self):
+        self.assertTrue(self.attack(100, 6))
+        self.assertTrue(self.attack(160, 1))
+        self.assertIsNone(self.attack(175, 6))
+
+    def test_a_report_that_goes_out_anyway_takes_a_held_attack(self):
+        self.assertTrue(self.attack(100))
+        self.assertIsNone(self.attack(115))
+        self.assertEqual(self.wakes.flush(120), ['Boston by 2 at 115'])
+        self.assertIsNone(self.attack(179))
+        self.assertTrue(self.attack(180))
+
+    def test_places_left_alone_are_forgotten(self):
+        for i in range(50):
+            self.attack(10 * i, place='Farm #%d' % i)
+        self.assertLess(len(self.wakes._places), 25)
+        self.assertTrue(self.attack(1000))
+        self.assertEqual(list(self.wakes._places), ['Boston'])
 
     def test_soon_wakes_gather_and_stay_apart(self):
         self.wakes.add('soon', 'a', 100)
@@ -76,6 +123,14 @@ class AttackTest(WatchCase):
                    for i in (7, 8)]
         v = view(t=5, units=[unit(1, 22, 21)], enemies=enemies, events=[self.hit(), self.hit(b=8)])
         self.assertEqual(self.see(v), [('attack', 'Washington under attack (2 Hoplites, seen) at (22, 21)')])
+
+    def test_the_size_is_the_attackers_seen(self):
+        enemies = [{'who': 2, 'id': i, 'type': 'Hoplites', 'type_index': 0, 'x': 23, 'y': 21, 'military': True}
+                   for i in (7, 8)]
+        hits = [self.hit(), self.hit(b=8), self.hit(b=8), self.hit(b=30)]
+        for seen, size in ((enemies, 2), ([], 0)):
+            wake, = planwatch.Watch().see(view(units=[unit(1, 22, 21)], enemies=seen, events=hits), self.book)
+            self.assertEqual(wake.size, size)
 
     def test_away_from_the_cities_the_victims_are_named(self):
         far = [unit(i, 90, 90, type='Bowmen') for i in (1, 2)] + [unit(3, 90, 90)]

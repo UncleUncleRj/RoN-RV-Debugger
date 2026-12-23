@@ -132,7 +132,7 @@ class PlayCheckOps:
         feed = self._playcheck[1].feed
         if not feed['items']:
             return None
-        return 'PLAY CHECK at %s: %s (game.playcheck() has the fixes; answer it with the reply tool, check=true)' % (
+        return 'PLAY CHECK at %s: %s (game.playcheck() has the fixes; answer it with reply, check=true)' % (
             feed['at'], '; '.join('%s %s' % (i['rule'], i['text']) for i in feed['items']))
 
     def _play_check_handled(self):

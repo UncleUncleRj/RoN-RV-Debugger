@@ -3,9 +3,12 @@
 A program run by run_code calls `game.start({...})`, `units.units()`, ...; each call goes to the tool of the
 same name through the sandbox's `__bridge`. The declarations (the agent's reference) and the JavaScript
 prelude (what the sandbox runs first) are both generated here from mcp_tools.TOOLS, so they cannot drift.
+The agent gets them in pieces: index(), every function in one short line, and declaration(name), one in full.
 """
+import difflib
 import json
 import re
+import textwrap
 
 import mcp_tools
 
@@ -149,6 +152,92 @@ declare namespace rule {
 # Declarations that are not tools: namespace -> TypeScript (each filled in by the module that runs it).
 EXTRA = {'memory': _MEMORY_TS, 'sweep': _SWEEP_TS, 'rule': RULE_TS}
 
+# What each function gives, in the few words of its index line; its path and arguments come from the tool table, and
+# a tool without an entry gets the start of its description.
+SHORT = {
+    'start': 'start the game; autostart: straight into a match',
+    'stop': 'stop the game, restore its settings',
+    'restart': 'the same match from the beginning',
+    'menu': 'start the game at its main menu (ends a running game)',
+    'ctw': 'new Conquer the World campaign (ends a running game)',
+    'quick_match': 'start a random match (ends a running game)',
+    'state': 'time, paused or not; each player: age, treasury, income, techs',
+    'wait': 'let game seconds pass (at most 120), or wait for frame, playing, menu',
+    'pause': 'pause the match',
+    'resume': 'let it run again',
+    'unpause': 'wait until it plays, then unpause',
+    'step': 'run a paused match some frames (15 = 1 s)',
+    'options': "your objects' buttons (upgrade, train, Market ...): cost or why not",
+    'playcheck': 'your match against the play rules',
+    'notices': "the game's latest messages",
+    'events': 'what happened (attacks, losses ...), told once',
+    'inbox': "the person's messages",
+    'screenshot': 'keep the picture as a file',
+    'mark': 'mark this moment in the record',
+    'chat': "say a line in the game's chat",
+    'view': 'where the person watches',
+    'units': 'units by type: tiles, ids, hurt; yours: buildings too',
+    'roster': 'what your units do, by city and job; idle ones with free work',
+    'board': 'text map: defences, cities, armies, your groups, distances',
+    'cities': 'your cities: buildings, what each lacks and where it fits',
+    'sites': 'free spots for a building, best first',
+    'tile': 'one tile: land, owner, objects; build: can it stand here',
+    'seen': "the other players' units and buildings",
+    'info': 'a unit, building, Wonder or tech: cost, stats, effects, counters',
+    'group': 'save, change, drop, list groups; then @NAME works as ids',
+    'plan': 'the plan tool in a program; sleeps within timeout_ms',
+    'order': 'one order by verb: move, attack, build, train, use ...',
+    'army': 'army to a tile; order: move, attack-to, patrol, explore',
+    'diplomacy': 'verb: show, war, propose, accept, reject, help, refuse ...',
+    'campaign': 'Conquer the World map; verb: show, map, move, fight, end ...',
+    'can': 'what buildings can train and research now: cost or why not',
+    'key': "press a key, or a command row's key (input.keys)",
+    'click': 'click at a pixel',
+    'move': 'move the mouse',
+    'drag': 'press, move, release (box-select)',
+    'wheel': 'turn the wheel, in notches',
+    'type': 'type into the focused box',
+    'modal': 'the open window as text; press: click a control',
+    'panel': 'the command panel as text: selection, buttons',
+    'camera': "move the person's view: tile, unit, follow: army, off, ids",
+    'keys': 'the hotkey rows',
+    'input_test': 'check the virtual input',
+    'get': 'read game memory by a path of names',
+    'dump': 'same as get',
+    'set': 'write a number; allow_write: true',
+    'call': 'call a game function; allow_write: true',
+    'eval': 'a script expression',
+    'console': 'a developer-console line',
+    'watch': 'the code that writes a location',
+    'trace': 'log calls of a function',
+    'count': 'count calls of functions',
+    'results': "calls start's trace recorded",
+    'hooks': 'active hooks',
+    'unhook': 'remove a hook, or all',
+    'log': "the game's debug output",
+    'members': 'a class layout',
+    'find_class': 'classes by regex',
+    'sym': 'a symbol by name or regex',
+    'probe': 'registers and memory at an instruction',
+    'atlas': 'search the engine documentation',
+}
+
+# The index lines of what is not a tool (EXTRA), then the rules a program must know (PREAMBLE has them all).
+_INDEX_EXTRA = '''\
+memory.routines.save({name, code, description?}), get({name}), list(), remove({name}), run({name, args?}): programs \
+kept across sessions; list them first. memory.notes.get({key}), set({key, value}): kept values
+sweep.start({setup, seeds?, count?, start?, minutes?, until_end?, load_only?, collect?}), status({id}), result({id}), \
+cancel({id}): one battle setup on many map seeds, in the background
+rule.View, rule.Answer: types for the code of your own plan rule; read name "rule" first
+
+'''
+_INDEX_RULES = '''\
+- Every function takes one object and resolves to data, its text in .lines: (await game.state()).lines. A refusal throws ApiError.
+- ids is one string: "31 32" or "@GROUP". x, y are tiles; in input.* pixels (camera: tiles).
+- Return small flat values (functions become null); console.log too. Calls run one at a time; the game runs on.
+- Strict mode, no eval or Function constructor; wait with sleep(ms), not setTimeout. look and reply are tools, not functions.
+'''
+
 _NAMESPACE_OF = {t: ns for ns, names in NAMESPACES.items() for t in names}
 _TS_TYPES = {'string': 'string', 'integer': 'number', 'number': 'number', 'boolean': 'boolean',
              'object': 'Record<string, unknown>'}
@@ -224,33 +313,95 @@ def _first_sentence(text):
     # "e.g." and "i.e." do not end a sentence.
     m = re.search(r'(?<!\be\.g)(?<!\bi\.e)[.!?](\s|$)', text)
     line = text[:m.start() + 1] if m else text
-    return ' '.join(line.split()).replace('*/', '* /')
+    return _comment(line)
 
 
-def _declare(tool):
+def _comment(text):
+    """text as one line that is safe inside a TypeScript comment."""
+    return ' '.join(text.split()).replace('*/', '* /')
+
+
+def _declare(tool, full=False):
+    """One tool's declaration. full: with its whole description and what each argument means; a tool the agent also
+    has as an MCP tool (plan) keeps the first sentence, for its own listing says the rest."""
     schema = tool['inputSchema']
     props = schema.get('properties', {})
     required = set(schema.get('required', []))
-    head = '  /** %s */\n' % _first_sentence(tool['description'])
+    whole = full and tool['name'] not in mcp_tools.CODE_VISIBLE
+    head = '  /** %s */\n' % (_comment if whole else _first_sentence)(tool['description'])
     if not props:
         return head + '  function %s(args?: {}): Promise<any>;\n' % tool['name']
     lines = ['    %s%s: %s;' % (k, '' if k in required else '?', _ts_type(v)) for k, v in props.items()]
+    if full:
+        lines = [line + ('  // ' + _comment(v['description']) if v.get('description') else '')
+                 for line, v in zip(lines, props.values())]
     opt = '' if required else '?'
     return head + '  function %s(args%s: {\n%s\n  }): Promise<any>;\n' % (tool['name'], opt, '\n'.join(lines))
 
 
+def _block(ns, names, full=False):
+    """The `declare namespace` block of these functions."""
+    return 'declare namespace %s {\n%s}\n' % (ns, ''.join(_declare(mcp_tools.BY_NAME[n], full) for n in names))
+
+
 def declarations():
     """TypeScript `declare namespace` blocks, one per namespace, one function per tool."""
-    out = []
-    for ns, names in NAMESPACES.items():
-        body = ''.join(_declare(mcp_tools.BY_NAME[n]) for n in names)
-        out.append('declare namespace %s {\n%s}\n' % (ns, body))
-    return '\n'.join(out)
+    return '\n'.join(_block(ns, names) for ns, names in NAMESPACES.items())
 
 
 def reference():
-    """What api_reference returns: the preamble, the generated declarations, then the extra ones."""
+    """The whole API: the preamble, the generated declarations, then the extra ones."""
     return '\n'.join([PREAMBLE, declarations()] + list(EXTRA.values()))
+
+
+def _index_line(tool_name):
+    """'units.roster({city?, job?}): what it gives'."""
+    tool = mcp_tools.BY_NAME[tool_name]
+    schema = tool['inputSchema']
+    required = schema.get('required', [])
+    names = ', '.join(k + ('' if k in required else '?') for k in schema.get('properties', {}))
+    gives = SHORT.get(tool_name) or textwrap.shorten(_first_sentence(tool['description']), 70, placeholder=' ...')
+    return '%s(%s): %s\n' % (function_of(tool_name), '{%s}' % names if names else '', gives)
+
+
+# What a player of a match does not call: games are started and stopped for it, the record is the person's.
+_NOT_PLAY = ('start', 'stop', 'menu', 'ctw', 'quick_match', 'screenshot', 'mark', 'view', 'step', 'input_test')
+_PLAY_SPACES = ('game', 'units', 'order', 'input')
+_PLAY_REST = 'More (starting games, debug.*, atlas, memory.*, sweep.*, your own rule): api_reference().\n'
+
+
+def index(play=False):
+    """Every function in one short line (its path, its arguments, `?` when optional, what it gives), a block per
+    namespace, then the rules a program must know. play: only what the player of a match calls, and a line that
+    says where the rest is."""
+    if not play:
+        blocks = [''.join(map(_index_line, names)) for names in NAMESPACES.values()]
+        return '\n'.join(blocks + [_INDEX_EXTRA + _INDEX_RULES]).rstrip()
+    blocks = [''.join(_index_line(n) for n in NAMESPACES[ns] if n not in _NOT_PLAY) for ns in _PLAY_SPACES]
+    return '\n'.join(blocks + [_PLAY_REST + _INDEX_RULES]).rstrip()
+
+
+def declaration(name):
+    """The TypeScript of one function ('units.roster', or 'roster') with what each argument means, of a whole namespace
+    ('units', 'memory', 'sweep', 'rule'), or of everything ('all'); None when there is no such name."""
+    name = str(name).strip().removesuffix('()')
+    if name == 'all':
+        return reference()
+    ns = name.partition('.')[0]
+    if ns in EXTRA:                 # memory.*, sweep.* and rule.* share their types: always the whole block
+        return EXTRA[ns]
+    if name in NAMESPACES:
+        return _block(name, NAMESPACES[name])
+    tool_name = tool_of(name) or (name if name in _NAMESPACE_OF else None)
+    return _block(_NAMESPACE_OF[tool_name], [tool_name], full=True) if tool_name else None
+
+
+def nearest(name):
+    """The paths of the functions a wrong name may have meant, the likeliest first; at most 5."""
+    word = str(name).strip().removesuffix('()').lower().rpartition('.')[2]
+    close = difflib.get_close_matches(word, _NAMESPACE_OF, n=5, cutoff=0.5)
+    close += [t for t in _NAMESPACE_OF if word and word in t and t not in close]
+    return [function_of(t) for t in close[:5]]
 
 
 def prelude_js():

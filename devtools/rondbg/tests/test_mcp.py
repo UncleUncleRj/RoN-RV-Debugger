@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import codedeps  # noqa: E402
+import guides  # noqa: E402
 import mcp_server  # noqa: E402
 import mcp_tools  # noqa: E402
 import orders  # noqa: E402
@@ -241,9 +242,9 @@ class ToolsetTest(unittest.TestCase):
         self.assertEqual(self.toolset({'RVDBG_TOOLS': 'classic'}), 'classic')
         with mock.patch.object(mcp_server, 'TOOLSET', 'classic'):
             names = list_names()
-        self.assertEqual(len(names), 69)
+        self.assertEqual(len(names), 70)
         self.assertNotIn('run_code', names)
-        self.assertNotIn('api_reference', names)
+        self.assertIn('api_reference', names)        # the play guides need no Code Mode
 
     def test_classic_when_deps_missing(self):
         self.assertEqual(self.toolset({}, deps_ok=False), 'classic')
@@ -280,9 +281,32 @@ class CodeModeCallTest(DaemonCase):
         self.assertEqual(fake.sent[0][2], 90)
 
     def test_api_reference_forwards(self):
-        fake = self.patched({'api_reference': {'ok': True, 'data': {'lines': ['declare namespace game {}']}}})
-        call('api_reference')
-        self.assertEqual(fake.sent[0][0], 'api_reference')
+        fake = self.patched({'api_reference': {'ok': True, 'data': {'lines': ['game.start()']}}})
+        with mock.patch.object(guides, 'folder', return_value='C:/agent'):
+            call('api_reference')
+            call('api_reference', {'name': 'units.roster', 'guide': 'keys', 'find': 'oil'})
+        self.assertEqual([(op, args) for op, args, _ in fake.sent], [
+            ('api_reference', {'guides': 'C:/agent', '_source': 'mcp'}),
+            ('api_reference', {'name': 'units.roster', 'guide': 'keys', 'find': 'oil', 'guides': 'C:/agent',
+                               '_source': 'mcp'})])
+
+    def test_the_guides_folder_is_not_the_agents(self):
+        fake = self.patched({})
+        for name in ('api_reference', 'plan'):
+            r = call(name, {'guides': 'C:/other'})['result']
+            self.assertTrue(r['isError'])
+            self.assertIn('unknown argument: guides', r['content'][0]['text'])
+        self.assertEqual(fake.sent, [])
+
+    def test_other_tools_get_no_guides_folder(self):
+        fake = self.patched({'status': {'ok': True, 'data': {'lines': ['daemon']}}})
+        call('status')
+        self.assertNotIn('guides', fake.sent[0][1])
+
+    def test_api_reference_costs_little_in_the_listing(self):
+        tool = mcp_tools.BY_NAME['api_reference']
+        self.assertLess(len(tool['description']), 400)
+        self.assertEqual(set(tool['inputSchema']['properties']), {'name', 'guide', 'find'})
 
     def test_code_mode_refuses_hidden_tool(self):
         rep = call('click', {'x': 1, 'y': 2})
@@ -297,7 +321,9 @@ class CodeModeCallTest(DaemonCase):
         text = rep['result']['instructions']
         for name in mcp_tools.CODE_VISIBLE:
             self.assertIn(name, text)
-        self.assertIn('api_reference first', text)
+        self.assertNotIn('api_reference first', text)
+        for words in ('handshake gives their list', '(name)', '(guide, find)'):
+            self.assertIn(words, text)
 
 
 def said(*lines, call=1):
@@ -352,6 +378,14 @@ class PlanCase(unittest.TestCase):
 
 
 class PlanSliceTest(PlanCase):
+    def test_every_slice_names_the_guides_folder(self):
+        fake = self.daemon(pending(4), said('REPORT 2, 1:00 to 2:00', call=4), said('ok', call=5))
+        with mock.patch.object(guides, 'folder', return_value='C:/agent'):
+            self.plan({'now': True})
+            self.plan()
+        self.assertEqual([r['guides'] for r in fake.sent], ['C:/agent'] * 3)
+        self.assertEqual((fake.sent[1]['cont'], fake.sent[1]['call'], fake.sent[2]['got']), (True, 4, 4))
+
     def test_slices_until_report(self):
         fake = self.daemon(pending(4), pending(4),
                            dict(said('REPORT 2, 1:00 to 2:00', call=4), messages=['MESSAGE FROM THE USER: hi']))
@@ -598,7 +632,7 @@ class PlanToolTest(unittest.TestCase):
             tools = {t['name']: t for t in mcp_tools.listing(toolset)}
             props = tools['plan']['inputSchema']['properties']
             self.assertEqual(set(props), {'rules', 'orders', 'drop', 'undo', 'first', 'hold', 'handshake', 'sync',
-                                          'now', 'resync'}, toolset)
+                                          'now', 'resync', 'reply', 'to', 'check', 'lesson', 'notes'}, toolset)
 
     ANSWERS = ('refused:', 'went in:', 'no report yet', 'NO HANDSHAKE', 'HANDSHAKE ENDED', 'a message for you',
                'OUT OF SYNC')

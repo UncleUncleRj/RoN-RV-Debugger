@@ -3,7 +3,9 @@
 Pure: no daemon, no game, no threads, no clock; every time is the view's game time. One Reporter serves one
 match: note() once for each view, then text() or full() on that view if it is wanted. What it has told it does
 not tell again: an event goes out in one text(), an order or a rule when its state changes (a full report counts
-for what it lists). Behaviour: docs/standing-orders.md, "The report" and "Resynchronizing".
+for what it lists). A line of the roster that stands word for word as the last text() wrote it is only named
+("as before: Washington, army"); after a full report each is written again, for a new player may have only that one.
+Behaviour: docs/standing-orders.md, "The report" and "Resynchronizing".
 
 A report is cut to its limit in whole pieces (an id, an order, a rule), and says how many it left out. The first
 two lines, the remarks and the failed orders stay; failed orders that alone are too long lose the ends of their
@@ -176,6 +178,12 @@ def _roster_lines(view, ids, work, rest, most=None):
             for head, pieces in roster.parts(view, ids, most)]
 
 
+def _roster_name(line):
+    """What `as before` calls a roster line: its city, or Citizens, idle, army, others."""
+    head = line[2][0][0].removesuffix(': ')
+    return re.sub(r'^(army|others) \d+$', r'\1', head) or 'Citizens'
+
+
 def _building_ids(buildings, rank):
     """One group for each type: 'Farm #2011 #2012 (unfinished)'."""
     return [(name + ' ', ' ', [_Piece('#%d%s' % (b['id'], ' (unfinished)' if b.get('built') is False else ''), rank)
@@ -194,6 +202,7 @@ class Reporter:
         self._sent_off = set()      # units given work since the view noted last was read
         self._helped = set()        # and the ids of the sites Citizens were sent to
         self._remarks = []          # lines about the reading itself and about what was undone, not yet told
+        self._roster = {}           # name -> the roster line as the reports since the last full one left it
         self.race = planrace.Race()     # its overtaken() is a wake
 
     def note(self, view, book):
@@ -252,6 +261,26 @@ class Reporter:
         return _line('unfinished: ', [_Piece(text, 2, quiet=True) for text in planpause.unfinished(
             view, book.paused_sites, self._helped)])
 
+    def _roster_changes(self, view):
+        """The roster's lines, those the agent has already read named in one. Also {name: (the line, the pieces that
+        tell it)}: what the limit cuts of them was not told (_roster_told)."""
+        lines, same, told = [], [], {}
+        before = _Piece('', None, quiet=True)
+        for line in _roster_lines(view, False, -1, 0, SHOWN_IDS):
+            name, (head, sep, pieces) = _roster_name(line), line[2][0]
+            whole = head + sep.join(map(str, pieces))
+            if self._roster.get(name) == whole:
+                same.append(name)
+                pieces = [before]
+            else:
+                lines.append(line)
+            told[name] = whole, pieces
+        before.text = ', '.join(same)
+        return lines + ([_line('as before: ', [before])] if same else []), told
+
+    def _roster_told(self, told):
+        self._roster = {name: whole for name, (whole, pieces) in told.items() if not any(p.gone for p in pieces)}
+
     def text(self, number, view, book, why=''):
         """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
@@ -260,14 +289,16 @@ class Reporter:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
                                            ', early: %s' % why if why else ''), _state_line(view)]
+        roster_lines, told = self._roster_changes(view)
         lines = self._remark_lines() + self._race_lines(view, book) + [
                                         _line('kept back: ', _claims(book, 5)), _goal_line(book),
                                         self._order_changes(book),
                                         self._rule_changes(book), self._event_line(), self._unfinished_line(view, book),
-                                        *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view, book)]
+                                        *roster_lines, self._unqueued_line(view, book)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
         out = _render(head, lines, LIMIT)
+        self._roster_told(told)
         return out if news else out + '\nnothing new'
 
     def _order_changes(self, book):
@@ -349,6 +380,7 @@ class Reporter:
             rules.append(_Piece(text, 3, 'stuck: %s' % stuck if stuck else word, ': '))
         self._orders = {o.number: _order_key(o) for o in book.orders}
         self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
+        self._roster = {}
         lines = self._remark_lines() + self._race_lines(view, book) + [
                  _line('changed: ', found),
                  _line('kept back: ', _claims(book, 5)), _goal_line(book),

@@ -34,38 +34,53 @@ class DeskTest(unittest.TestCase):
     def take(self):
         return self.desk.collect(0, never)
 
-    def test_times_are_multiples(self):
+    def test_times_count_from_the_agents_word(self):
         self.desk.set_every(60, 7)
-        self.assertEqual(self.desk.next_due, 60)
-        self.assertFalse(self.desk.due(59.9))
-        self.assertTrue(self.desk.due(60))
-        self.assertEqual(self.desk.publish('a', 61, False), 1)
-        self.assertEqual(self.desk.next_due, 120)
+        self.assertEqual(self.desk.next_due, 67)
+        self.assertFalse(self.desk.due(66.9))
+        self.assertTrue(self.desk.due(67))
+        self.assertEqual(self.desk.publish('a', 68, False), 1)
+        self.assertEqual(self.desk.next_due, 127)
         self.assertEqual(self.desk.number, 1)
+        self.desk.publish('late', 300, False)
+        self.assertEqual(self.desk.next_due, 307)
 
     def test_default_times_start_at_the_first_stamp(self):
         self.desk.stamp(130, False)
-        self.assertEqual(self.desk.next_due, 180)
-        self.desk.stamp(185, False)
-        self.assertEqual(self.desk.next_due, 180)
+        self.assertEqual(self.desk.next_due, 190)
+        self.desk.stamp(195, False)
+        self.assertEqual(self.desk.next_due, 190)
 
-    def test_early_keeps_the_times(self):
+    def test_an_early_report_puts_the_next_one_off(self):
         self.desk.set_every(60, 0)
-        self.desk.publish('attack', 31, True)
-        self.assertEqual(self.desk.next_due, 60)
+        self.desk.publish('at 3:00', 180, False)
+        self.assertEqual(self.desk.next_due, 240)
+        self.desk.publish('attack', 236, True)
+        self.assertEqual(self.desk.next_due, 296)
+        self.desk.publish('at 4:56', 296, False)
+        self.assertEqual(self.desk.next_due, 356)       # and not 5:00
+
+    def test_put_off_never_brings_the_next_one_nearer(self):
+        self.desk.set_every(60, 100)
+        self.desk.put_off(90)
+        self.assertEqual(self.desk.next_due, 160)
+        self.desk.put_off(110)
+        self.assertEqual(self.desk.next_due, 170)
 
     def test_a_run_of_early_ones_gives_no_late_line_and_the_regular_one_is_on_time(self):
         for every in (10, 60):
             with self.subTest(every):
                 self.setUp()
                 self.desk.set_every(every, 0)
-                for due in (every, 2 * every):
-                    for t in (due - 9, due - 5, due - 1, due - 0.1):
+                due = 0
+                for start in (0, 9 + every):
+                    for t in (start + 1, start + 5, start + 9):
                         self.desk.stamp(t, False)
                         self.assertFalse(self.desk.due(t))
                         self.desk.publish('early', t, True)
                         self.assertEqual(self.take()['kind'], 'report')
                         self.assertEqual(self.take()['kind'], 'pending')
+                        due = t + every
                         self.assertEqual(self.desk.next_due, due)
                     self.desk.stamp(due, False)
                     self.assertTrue(self.desk.due(due))
@@ -75,7 +90,7 @@ class DeskTest(unittest.TestCase):
     def test_now_publishes_early_and_collects(self):
         self.desk.set_every(60, 0)
         self.assertEqual(self.desk.now('a', 31), {'kind': 'report', 'numbers': [1], 'texts': ['a']})
-        self.assertEqual(self.desk.next_due, 60)
+        self.assertEqual(self.desk.next_due, 91)
 
     def test_two_missed_come_together(self):
         self.desk.set_every(60, 0)
@@ -240,8 +255,8 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.take(), {'kind': 'pending'})
         self.assertEqual(self.desk.number, 0)
         self.desk.stamp(1, False)
-        self.assertEqual(self.desk.next_due, 60)
-        self.assertEqual(self.desk.publish('new', 60, False), 1)
+        self.assertEqual(self.desk.next_due, 61)
+        self.assertEqual(self.desk.publish('new', 61, False), 1)
 
     def test_a_batch_is_kept_until_its_call_is_known_to_have_arrived(self):
         for n in (1, 2):

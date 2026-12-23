@@ -108,7 +108,7 @@ class Watch:
         nations = {view.nations.get(h[2]) or 'player %d' % h[2] for h in hits if h[2]}
         by = '%s, seen' % _count(seen.values()) if seen else ', '.join(sorted(nations)) or UNSEEN
         return Wake('attack', '%s under attack (%s) at (%d, %d)' % (what or 'your side', by, *hits[0][1]),
-                    ('attack', place))
+                    ('attack', place), size=len(seen))
 
     @staticmethod
     def _city_at(view, tile):

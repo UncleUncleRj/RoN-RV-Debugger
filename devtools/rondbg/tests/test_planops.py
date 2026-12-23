@@ -243,9 +243,9 @@ class HandshakeTest(Case):
         self.at(10)
         lines = self.plan(handshake={'every': 30})
         self.assertIs(self.d._plan, first)
-        self.assertEqual(lines[1], 'sync every 30 s: the next report at 0:30')
+        self.assertEqual(lines[1], 'sync every 30 s: the next report at 0:40')
         self.assertEqual((list(self.book.rules_on), len(self.book.orders)), (['budget'], 1))
-        self.assertEqual(self.plan(handshake={})[1], 'sync every 30 s: the next report at 0:30')
+        self.assertEqual(self.plan(handshake={})[1], 'sync every 30 s: the next report at 0:40')
 
     def test_bad_sync_times_change_nothing(self):
         for bad in ({'every': 5}, {'every': 'often'}, {'each': 60}, 60):
@@ -282,7 +282,7 @@ class MatchEndTest(Case):
             {'verb': 'halt', 'ids': [1]}])[0])
         lines = self.shake()
         self.assertEqual(self.book.orders, [])
-        self.assertEqual(lines[1], 'sync every 60 s: the first report at 1:00')
+        self.assertEqual(lines[1], 'sync every 60 s: the first report at 1:02')
 
     def test_the_match_over_gives_a_last_report(self):
         self.shake()
@@ -370,7 +370,7 @@ class SleepTest(Case):
         self.shake()
         self.at(10)
         self.assertTrue(self.plan(now=True)[0].startswith('REPORT 2, 0:00 to 0:10'))
-        self.assertEqual(self.d._plan.desk.next_due, 60)
+        self.assertEqual(self.d._plan.desk.next_due, 70)
 
     def test_resync_checks_the_orders(self):
         self.shake(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}])
@@ -557,7 +557,7 @@ class LostAnswerTest(Case):
         with self.subTest(args):
             old = self.d._dispatch({'op': 'plan', 'args': dict(args, slice_s=0, got=self.got, _source='mcp')})[0]
             self.assertEqual(old['data']['lines'], ['a newer plan call took over'])
-        self.at(60)
+        self.at(65)
         got.append(self.plan())
         return got
 
@@ -623,13 +623,13 @@ class WakeTest(Case):
         lines = self.plan()
         return None if lines == 'pending' else self.why(lines)
 
-    def test_an_attack_wakes_and_keeps_the_sync_times(self):
+    def test_an_attack_wakes_and_puts_the_sync_time_off(self):
         self.shake()
         self.at(31, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
         self.assertEqual(self.early(), '1 Hoplites under attack (player 2) at (10, 10)')
-        self.assertEqual(self.d._plan.desk.next_due, 60)
+        self.assertEqual(self.d._plan.desk.next_due, 91)
 
-    def test_early_reports_leave_the_regular_ones_on_time(self):
+    def test_a_regular_report_follows_an_early_one_by_the_sync_time(self):
         self.shake()
         hit = dict(event('attacked', id=1, b=7), a=1, x=10, y=10)
         told = []
@@ -639,13 +639,12 @@ class WakeTest(Case):
             if lines != 'pending':
                 self.assertNotIn('OUT OF SYNC', lines[0])
                 told.append((t, bool(self.why(lines))))
-        self.assertEqual([t for t, early in told if not early], [60, 120])
-        self.assertGreater(sum(early for _t, early in told), 6)
+        self.assertEqual(told, [(11, True), (71, False)])
 
     def test_an_unhanded_report_is_not_followed_by_another_early_one(self):
         self.shake()
-        for t in (10, 25, 40):
-            self.at(t, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
+        for t, x in ((10, 10), (25, 22), (40, 22)):         # in the open, then in Washington
+            self.at(t, events=[dict(event('attacked', id=1, b=7), a=1, x=x, y=x)])
         self.assertEqual(self.d._plan.desk.unhanded, 1)
         self.assertIn('under attack', self.early())
         self.at(41)
@@ -705,7 +704,7 @@ class WakeTest(Case):
             self.d.inbox.take()
             return lines
         self.shake()
-        for t, ask in ((60, lambda: self.plan(now=True)), (120, lambda: self.plan(resync=True)), (180, message)):
+        for t, ask in ((60, lambda: self.plan(now=True)), (180, lambda: self.plan(resync=True)), (300, message)):
             self.at(t)
             self.plan()
             hit(t + 5)

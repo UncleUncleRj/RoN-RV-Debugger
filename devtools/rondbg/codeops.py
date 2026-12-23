@@ -1,13 +1,14 @@
 """CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
 API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch; order.plan, which
 sleeps, as planclient.py takes it), so the You gate and the switches check it on its own, and the person's messages go
-once, with run_code's own reply. api_reference gives the API's declarations. While a seed sweep runs, api_call holds
-every call but the reads, memory.* and sweep.* (sweepops.py)."""
+once, with run_code's own reply. api_reference gives the API and the play guides (guides.py) in pieces. While a
+seed sweep runs, api_call holds every call but the reads, memory.* and sweep.* (sweepops.py)."""
 import json
 import time
 
 import codeapi
 import codedeps
+import guides as guidebook
 import mcp_tools
 import memoryapi
 import planclient
@@ -20,6 +21,7 @@ from toolargs import check_args, clean
 FRAMES_PER_S = 15       # the game's simulation frames per second of game time
 MAX_TIMEOUT_MS = 600000 # a program's longest limit, 10 minutes
 PLAN_MARGIN_S = 6.0     # order.plan returns this long before the program's limit, with no report if need be
+GUIDE_GROUPS = ('nation ', 'normal play, with ')      # the words many headings of the guides begin with
 PLAN_LATE = ('no report yet: this program\'s time is nearly up; call order.plan({}) again, or give run_code a longer '
              'timeout_ms')
 
@@ -60,16 +62,71 @@ def _unseen(said, shown, limit=resultcap.LIMIT):
     return added, has
 
 
+def _function_lines(name):
+    """api_reference's answer to `name`."""
+    text = codeapi.declaration(name)
+    if text:
+        return [text]
+    if name in codeapi.VISIBLE:
+        return ['%s is a tool of its own, not a function of a program' % name]
+    near = codeapi.nearest(name)
+    return ['no function %r%s. Namespaces: %s' % (name, '; nearest: ' + ', '.join(near) if near else '',
+                                                  ', '.join(list(codeapi.NAMESPACES) + list(codeapi.EXTRA)))]
+
+
+def _section_names(heads):
+    """A file's headings in one line; the words a group of them begins with (GUIDE_GROUPS) stand only at its first."""
+    out, last = [], None
+    for head in heads:
+        group = next((g for g in GUIDE_GROUPS if head.startswith(g)), None)
+        out.append(head[len(group):] if group and group == last else head)
+        last = group
+    return ' | '.join(out)
+
+
+def _guide_list(folder):
+    """The guide files with their sections, then how to get more."""
+    found = guidebook.sections(folder)
+    lines = ['', 'Guides: file: its sections'] if found else []
+    lines += ['%s: %s' % (file, _section_names(heads)) for file, heads in found.items()]
+    return lines + ['', 'More: api_reference({name: "units.roster"}) one function in full%s.' % (
+        '; ({guide: "nation Romans"}) one section, "strategy.md > defend" when two files have it, "ronplay.md" the lines '
+        'above its sections; ({find: "oil"}) the lines with a word' if found else '')]
+
+
+def _guide_lines(folder, name):
+    """api_reference's answer to `guide`: the section under its place, and where else the name fits as well."""
+    places = guidebook.places(folder, name)
+    if not places:
+        found = guidebook.sections(folder)
+        if not found:
+            return ['no guide files found (no ronplay.md)']
+        return ['no section %r. The sections:' % name] + ['%s: %s' % (file, _section_names(heads))
+                                                          for file, heads in found.items()]
+    same = [p for p in places[1:] if p.partition(' > ')[2] == places[0].partition(' > ')[2]]
+    return [places[0] + ':', guidebook.section(folder, name)] + ['also: ' + p for p in same]
+
+
 class CodeOps:
     # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: (ops, args) -> the value the program gets
     EXTRA_CALLS = {**memoryapi.CALLS, **sweepapi.CALLS}
 
-    def op_api_reference(self):
-        """The API as TypeScript declarations, grouped by namespace (codeapi.reference)."""
-        ok, why = codedeps.status()
-        if not ok:
-            raise RuntimeError(why)
-        return {'lines': [codeapi.reference()]}
+    def op_api_reference(self, name=None, guide=None, find=None, guides=None):
+        """The API and the play guides in pieces. name: one function, a namespace or 'all' as TypeScript; guide: one
+        section of the agent's knowledge files; find: their lines that match; none of them: the API's index and the
+        guides' sections. guides: the folder of those files, from the caller (hidden from the agent)."""
+        folder = guides or guidebook.folder()
+        lines = []
+        if name or not (guide or find):         # the guides are plain files: they need nothing of Code Mode
+            ok, why = codedeps.status()
+            if not ok and name:
+                raise RuntimeError(why)
+            lines += _function_lines(name) if name else ([codeapi.index()] if ok else []) + _guide_list(folder)
+        if guide:
+            lines += _guide_lines(folder, guide)
+        if find:
+            lines += guidebook.find(folder, find) or ['no line of the guides matches %r' % find]
+        return {'lines': lines}
 
     def op_run_code(self, code, timeout_ms=60000, args=None, got=None):
         """Run one program; one at a time, and not while a call of the last one still runs (a plan rule's run counts for

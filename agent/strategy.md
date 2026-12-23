@@ -1,5 +1,5 @@
 # strategy: how to win at Rise of Nations
-A handbook by section. Never read it whole: Grep one section, `pattern="^## counters[^#]*"`, `multiline=true`, `output_mode="content"`. A nation: `^## nation Romans[^#]*`.
+A handbook by section. Never read it whole: one section with `api_reference({guide: "counters"})`, a nation with `{guide: "nation Romans"}`, a word with `{find: "oil"}`. With Grep: `pattern="^## counters[^#]*"`, `multiline=true`, `output_mode="content"`.
 `?` = not checked against the game. The person's lessons and rules (ronplay.md) outrank everything here; costs and effects of one thing: `info`.
 Made from the Rise of Nations Wiki (riseofnations.fandom.com) by its contributors, shortened, reworded and corrected with the game's own data. This file is under the wiki's licence, CC BY-SA.
 

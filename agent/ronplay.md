@@ -1,6 +1,6 @@
 # ronplay: RoN play tips (agent's own, terse)
-Read before a match. Mid-game: action failed / did nothing / stuck -> grep here first.
-Add a line the moment a fix works, with the Edit tool (a shell append asks permission and stops the match). Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven, `(user)`=the person said it.
+Read before a match. Mid-game: action failed / did nothing / stuck -> search here first: `api_reference({find: "word"})`, or grep.
+Add a line the moment a fix works: `plan({lesson: "symptom -> fix"})`, or the Edit tool (a shell append asks permission and stops the match). Format: `symptom -> fix`. Tags: `!`=my mistake once, `?`=unproven, `(user)`=the person said it.
 User msgs = orders/preferences, not corrections; `!` only when user says "wrong" or game shows a failure.
 User msgs starting `learn` / `correction` / `remember` / `from now on` = lessons: write each under `## the person's lessons` at once.
 Gameplay only (no engine internals). One line each; edit a line rather than add a twin. A tip serves every Play position: no Wire/Hybrid/LMH tags.

@@ -595,6 +595,44 @@ Documents\RoN-RV-Debugger\
     tokens a reply and each handover costing ~200k (a few main-agent replies and the fresh player's start)
     is lowest near 40 to 50k; 50k keeps the gaps with no player (seconds while the next one starts) to
     about one every 3 minutes.
+    The token cut (1.5.0; the owner's goal: a match for a quarter of the tokens, every feature kept). A
+    65-minute match with 1.4.0 on Haiku cost 18.1M tokens: 409 player replies at a mean context of 38.5k
+    (16 players, each starting at 16k and reading the 26k-character reference), and 2.3M for the main
+    agent's two replies per handover. A reply costs its whole context, so the cut is fewer replies and less
+    context in each:
+    - One call starts a player. A handshake with `intro` brings the last player's notes, the person's
+      lessons, the guide sections on the nation and the opening, and the play functions in a line each
+      (`planbrief.py`, `guides.py`, `codeapi.index(play=True)`): 13k characters, about 5k tokens, in place of
+      the whole reference and several Greps.
+    - `reply`, `check`, `lesson` and `notes` ride on the turn's `plan` call, so an answer to the person, a
+      lesson or the notes cost no reply of their own. A call with only notes is a turn and sleeps; a `to`
+      that names no message refuses nothing.
+    - `api_reference` reads one function (`name`), one section of the guides (`guide`) or the lines with a
+      word (`find`), so the player needs no Grep or Edit: its tools are Read, Write and the engine's.
+    - A report names the roster lines that did not change (`as before: ...`) and leaves out the game notices
+      it tells itself.
+    - A place under attack wakes again only after 60 game seconds, or when the attackers doubled, and an
+      early report moves the next sync, so no report follows another within the minute.
+    - The handover comes at 30k (`HANDOVER_TOKENS`, again each 6k). The player ends with the one word, the
+      engine keeps its `notes` for the next one, and the main agent copies nothing: its brief for the new
+      player is one fixed line. Why 30k: a reply costs (the context after the handshake + 600 a reply since)
+      and a handover costs the main agent two replies (120k and more in the owner's setup with its plugins,
+      measured; less in a plain install), so a player is cheapest at about 21 replies there, which is 33k, and
+      at fewer where the main agent is smaller.
+    Measured (2026-12-23, a stock mirror, Haiku, a player run by itself with the pack's sheet): a player
+    starts at 11.2k tokens (Claude Code's own 2.9k, the sheet 3.2k, the engine's six tools 4.1k, Read and
+    Write 1.0k), is at 16.8k after the handshake and grows about 600 a reply. The same stretches of game
+    time cost a third to a half of the 1.4.0 match's: 0:00 to 6:24 about 0.19M against 0.56M, 6:24 to 12:30
+    about 0.30M to 0.39M against 0.77M. As a subagent in the owner's own setup each reply carries about 4.5k
+    more (their CLAUDE.md files and connectors), and the main agent still pays for each handover: a reply
+    there costs about 33k all told, against 44k in the 1.4.0 match. With the replies a replay of the 1.4.0
+    transcript drops (409 to about 250: attacks told again, answers, a sync right after an early report),
+    the whole match comes to about half; the late game, where most of those replies were, was not played
+    here.
+    What 75% would take: about 250 replies at 18k all told. That needs players that are not subagents of the
+    main session (their own small Claude Code runs: about 19k a reply and no main-agent turn per handover,
+    near 72% less) and a shorter fixed start (sheet and tool text, a few thousand tokens less: near 79%
+    less). Not built: it changes how the player runs, the owner's call.
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are
@@ -746,7 +784,7 @@ The conversion:
     `routines.py`, `memoryapi.py`) and `sweep` (seed sweeps, `sweep.py`, `sweepops.py`). A call runs the
     same argument checks as the MCP server and the same op through the daemon's request path with the
     agent's source, so every switch and refusal holds; a refusal throws `ApiError` with the tool's line.
-    `api_reference` returns the declarations with one help line each and the sandbox's rules.
+    `api_reference` returns one line per function, the sandbox's rules and the sections of the guides; `name` gives one declaration in full, `guide` and `find` read the guides (`guides.py`).
   - **Messages once per program.** `Daemon.handle` is split into the core (switches, the op, the action log)
     and the wrapper (notices, play check, inbox, reminders, handover): calls inside a program take the core
     only, and the wrapper runs once on the `run_code` reply.

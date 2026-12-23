@@ -277,7 +277,7 @@ The MCP server lists six tools (`api_reference`, `run_code`, `plan`, `look`, `re
 `mcp_tools.TOOLS` is a function of the TypeScript API (`codeapi.py`), and a tool added to the table appears there
 with no other change, in the namespace `codeapi.NAMESPACES` gives it (a test fails until it has one).
 `run_code` is the engine's op (`codeops.py`, the sandbox `sandbox.py`); `rondbg run FILE.ts [--timeout MS]` runs a
-program from the command line and `rondbg api-reference` prints the reference. The design is
+program from the command line and `rondbg api-reference` prints the reference (`--name` one function in full, `--guide` and `--find` read the guides). The design is
 `docs/code-mode.md`.
 
 `RVDBG_TOOLS=classic` makes the MCP server list every tool by itself instead. The app sets it from the `agentTools`

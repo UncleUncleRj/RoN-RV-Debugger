@@ -226,11 +226,31 @@ class DaemonTest(unittest.TestCase):
         d.agent_use.handover_due = lambda: due.pop(0)
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertEqual([m for m in rep.get('messages', []) if m.startswith('HANDOVER')],
-                         ['HANDOVER: your context is 52k tokens (limit 50k): finish the step under way, then end '
-                          'with your HANDOVER report (your rules, "Handover"); a fresh player takes the running '
-                          'match over from it.'])
+                         ['HANDOVER: your context is 52k tokens (limit 30k): end now with the one word HANDOVER '
+                          '(your rules, "Handover"); a fresh player takes the running match over from your notes.'])
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
+
+    def notices_on(self, op, live=True, blind=False, ok=True, failing=False):
+        """The notice lines of a reply to `op`, and what the `notices` tool still has."""
+        d = Daemon(sym=S, types=P)
+        d._plan_live = lambda: mock.Mock(failing=failing) if live else None
+        d._plan_blind = lambda: blind
+        d._play_check_lines = list
+        for text in ('Scholar created.', 'University: +25 Knowledge', 'EXPLORATION: +50 Food'):
+            d.notices.add('log', text)
+        rep = d.add_messages(op, {'ok': ok, 'data': {}} if ok else {'ok': False, 'error': 'no'}, 'mcp')
+        return [m.split(': ', 1)[1] for m in rep.get('messages', []) if m.startswith('GAME NOTICE')], \
+            [e['text'] for e in d.notices.recent(9)]
+
+    def test_a_plan_answer_leaves_out_what_its_report_tells(self):
+        every = ['Scholar created.', 'University: +25 Knowledge', 'EXPLORATION: +50 Food']
+        self.assertEqual(self.notices_on('plan'), (['EXPLORATION: +50 Food'], every))
+        self.assertEqual(self.notices_on('run_code'), (every, every))
+        self.assertEqual(self.notices_on('plan', live=False), (every, every))
+        self.assertEqual(self.notices_on('plan', blind=True), (every, every))       # no report reads the match
+        self.assertEqual(self.notices_on('plan', failing=True), (every, every))
+        self.assertEqual(self.notices_on('plan', ok=False), (every, every))
 
     def test_a_player_on_another_model_is_said_in_the_feed(self):
         d = Daemon(sym=S, types=P)

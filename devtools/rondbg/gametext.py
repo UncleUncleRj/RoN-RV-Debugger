@@ -11,6 +11,7 @@ joining). Every hook reads only; each line is one message {type: 'gametext', kin
 Notices are kept here and handed to the agent with its next reply (never waking `inbox --wait`); chat goes into the
 inbox as kind 'chat' (talk.py), which wakes the agent like the person's messages but asks for no answer.
 """
+import re
 import threading
 import time
 
@@ -69,6 +70,21 @@ LINE_SYMBOLS = {
 LINE_DURATION = -3
 LINE_PING = 0
 LINE_PREFIX = '[Debugger]'      # gamelines.LINE_PREFIX: our lines, never handed to the agent as notices
+# The log's and the centre's lines that a report of the standing orders tells itself (planreport.py: built, trained,
+# researched; an attack wakes it with who attacks and where). The texts are the game's own, whole; a building's bonus is
+# taken only for the buildings that give one, since ruins, plunder and caravans write the same form ("EXPLORATION: +50
+# Food") and no report has those.
+_NAME = r"(?:The )?[A-Z][\w'-]*(?: (?:[A-Z][\w'-]*|of|the|and|en))*"
+REPORT_KINDS = ('log', 'notice')
+REPORT_TELLS = {name: re.compile(pattern) for name, pattern in {
+    'trained': _NAME + r' created\.',                                   # Scholar created.
+    'built': _NAME + r' completed\.',                                   # University completed. (a Wonder's ends in !)
+    'bonus': r"(?:Farm|Woodcutter's Camp|Mine|Oil Well|University|Market|Temple|Dock|Anchorage|Shipyard)"
+             r': \+\d+ (?:Food|Timber|Wealth|Knowledge|Metal|Oil)',      # University: +25 Knowledge
+    'researched': _NAME + r'(?: Level \d+ \(' + _NAME + r'\))? research complete\.',
+                                                                        # Science Level 1 (Written Word) research ...
+    'attacked': r'Our city of [^!]+ is under attack by [^!]+!',
+}.items()}
 WINDOW_S = 30.0                 # Notices: the same line within this many seconds is counted, not kept again
 
 
@@ -150,6 +166,11 @@ def notice_lines(entries):
             line += ' (x%d in %d s)' % (e['count'], max(1, round(e['last'] - e['first'])))
         out.append(line)
     return out
+
+
+def report_tells(entry):
+    """Whether a report of the standing orders tells this notice entry in its own lines (REPORT_TELLS)."""
+    return entry.get('kind') in REPORT_KINDS and any(p.fullmatch(entry['text']) for p in REPORT_TELLS.values())
 
 
 def audience(bits, me, sender=None):

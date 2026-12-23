@@ -457,5 +457,82 @@ class ReportTest(Base):
         self.assertIn('idle: #12 at (24, 58)', out)
 
 
+class AsBeforeTest(Base):
+    """The roster lines that stand as the last report wrote them are named in one line."""
+
+    def town(self, t, **change):
+        units, buildings = test_roster.town()
+        return replace(test_roster.view(units, buildings, t=t), **change)
+
+    def last(self, out):
+        return next((line for line in out.split('\n') if line.startswith('as before: ')), '')
+
+    def test_three_reports_of_the_same_view(self):
+        first, second, third = (self.text(self.town(60 * n), n) for n in (1, 2, 3))
+        roster_lines = roster.lines(self.town(60), ids=False)
+        self.assertEqual(self.last(first), '')
+        for line in roster_lines:
+            self.assertIn(line, first.split('\n'))
+        for out in (second, third):
+            self.assertLess(len(out), len(first))
+            self.assertEqual(self.last(out), 'as before: Citizens, Washington, Boston, idle, army')
+            self.assertFalse(set(roster_lines) & set(out.split('\n')))
+            self.assertIn('pop ', out.split('\n')[1])
+
+    def test_only_the_city_that_changed_comes_back(self):
+        self.text(self.town(60))
+        v = self.town(120)
+        v = replace(v, buildings=[dict(b, room=6) if b['type'] == 'Mine' else b for b in v.buildings])
+        out = self.text(v, 2)
+        self.assertIn('Boston: Mine 5 of 6', out.split('\n'))
+        self.assertNotIn('\nWashington: ', out)
+        self.assertEqual(self.last(out), 'as before: Citizens, Washington, idle, army')
+
+    def test_a_line_that_is_gone_is_not_named_and_comes_back_whole(self):
+        v = self.town(60)
+        self.text(v)
+        busy = replace(self.town(120), units=[u for u in v.units if u['job'] != 'idle'])
+        out = self.text(busy, 2)
+        self.assertNotIn('idle', self.last(out))
+        self.assertNotIn('\nidle: ', out)
+        self.assertIn('\nidle: #12 at (24, 58)', self.text(self.town(180), 3))
+
+    def test_the_report_after_a_full_one_is_whole(self):
+        self.text(self.town(60))
+        self.rep.full(2, self.see(self.town(90)), self.book, [])
+        out = self.text(self.town(120), 3)
+        self.assertEqual(self.last(out), '')
+        for line in roster.lines(self.town(120), ids=False):
+            self.assertIn(line, out.split('\n'))
+        self.assertNotEqual(self.last(self.text(self.town(180), 4)), '')
+
+    def test_what_the_limit_cut_is_written_the_next_time(self):
+        self.book.orders = [order(i, 'Barracks in Washington', 'done') for i in range(1, 36)]
+        first = self.text(self.town(60))
+        self.assertIn('more left out', first)
+        self.assertNotIn('Hoplites near Boston', first)
+        second = self.text(self.town(120), 2)
+        self.assertIn('Hoplites near Boston', second)
+        self.assertNotIn('army', self.last(second))
+        self.assertIn('idle', self.last(second))
+        self.assertIn('army', self.last(self.text(self.town(180), 3)))
+
+    def test_when_the_names_do_not_fit_the_lines_are_written_the_next_time(self):
+        self.text(self.town(60))
+        self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'gone') for i in range(1, 201)]
+        out = self.text(self.town(120), 2)
+        self.assertLessEqual(len(out), planreport.LIMIT)
+        self.assertEqual(self.last(out), '')
+        self.assertRegex(out, r'\(\d+ more left out, \d+ of them failed orders\)$')
+        out = self.text(self.town(180), 3)
+        for line in roster.lines(self.town(180), ids=False):
+            self.assertIn(line, out.split('\n'))
+
+    def test_nothing_but_names_is_nothing_new(self):
+        v = view(t=60, units=[unit(1)])
+        self.assertNotIn('nothing new', self.text(v))
+        self.assertEqual(self.text(replace(v, t=120), 2).split('\n')[2:], ['as before: Citizens, idle', 'nothing new'])
+
+
 if __name__ == '__main__':
     unittest.main()

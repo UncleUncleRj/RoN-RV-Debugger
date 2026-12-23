@@ -1,8 +1,10 @@
 """The sync desk: published reports held in memory, the runner's stamp, the wait and the out-of-sync test.
 
 The runner publishes a finished report at each sync time (game seconds) and stamps every second of wall time,
-on pause too. The agent's call sleeps in `collect`. A report that is not there in time means the two are out of
-sync: the stamp is old, or the game is past the sync time with nothing published. The clock gives wall seconds.
+on pause too. The sync times are `every` apart and count from the agent's word; a report that goes out early puts the
+next one off, so that none follows another by less than `every`. The agent's call sleeps in `collect`. A report that
+is not there in time means the two are out of sync: the stamp is old, or the game is past the sync time with nothing
+published. The clock gives wall seconds.
 
 A batch handed over is kept with the number of the call that took it, until settle() is told which answer came
 through last: one that was lost on its way waits again, in front of the newer ones. Only the last call takes reports,
@@ -44,7 +46,7 @@ class Desk:
     def _start(self):
         """The state of a new match."""
         self._every = EVERY
-        self._scheduled = False             # the sync times count from the agent's word or the first stamp
+        self._scheduled = False             # whether the agent's word or a stamp has set next_due
         self.next_due = EVERY
         self.number = 0                     # the last report published
         self._last_t = None
@@ -53,15 +55,15 @@ class Desk:
         self._waited = None                 # wall time of the first collect: a new runner has from then to stamp
         self._troubled = None               # wall time the unbroken trouble began
 
-    def _schedule(self, t):
-        self.next_due = (t // self._every + 1) * self._every
+    def _count_from(self, t):
+        self.next_due = t + self._every
         self._scheduled = True
 
     def set_every(self, seconds, t):
         check_every(seconds)
         with self._cond:
             self._every = seconds
-            self._schedule(t)
+            self._count_from(t)
             self._cond.notify_all()
 
     @property
@@ -79,14 +81,21 @@ class Desk:
         with self._cond:
             return t >= self.next_due
 
+    def put_off(self, t):
+        """An early report goes out at t: the next sync time is `every` after it, or later when it was already."""
+        with self._cond:
+            self._count_from(max(t, self.next_due - self._every))
+
     def publish(self, text, t, early):
-        """Keep a finished report and wake the sleeper; an early one leaves the sync times where they are."""
+        """Keep a finished report and wake the sleeper; an early one puts the next sync time off."""
         with self._cond:
             self.number += 1
             self._last_t = t
             self._waiting.append((self.number, text))
-            if not early:
-                self._schedule(t)
+            if early:
+                self.put_off(t)
+            while self.next_due <= t:
+                self.next_due += self._every
             self._cond.notify_all()
             return self.number
 
@@ -94,7 +103,7 @@ class Desk:
         """The runner is alive at game time t. A pause needs no rule of its own: t stands still."""
         with self._cond:
             if not self._scheduled:
-                self._schedule(t)
+                self._count_from(t)
             wall = self._clock()
             if not trouble:
                 self._troubled = None
