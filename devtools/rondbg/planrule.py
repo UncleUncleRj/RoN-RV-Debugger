@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import planpick
 from ordertables import RES_NAMES
-from plan import Want
+from plan import Said, Want
 
 STUCK_S = 30.0          # game seconds a rule wants to act and cannot before it says so
 RETRY_S = 10.0          # game seconds before a refused order is sent again
@@ -92,6 +92,22 @@ def stuck(memo, t, why):
 
 
 # -- the answers, and types the game ignores ------------------------------------------------------------------------------
+def refusal(name):
+    return 'the game refuses %s' % name
+
+
+def nothing(memo, name, have, at):
+    """The game did nothing with a send for type `name` made at game time `at`. Twice in a row, RETRY_S apart or
+    more, is taken as ignored(): one time has passing causes (another unit left the queue, a late turn)."""
+    first = memo.setdefault('nothings', {}).setdefault(name, at)
+    if at - first >= RETRY_S:
+        ignored(memo, name, have)
+
+
+def worked(memo, name):
+    memo.get('nothings', {}).pop(name, None)
+
+
 def ignored(memo, name, have):
     """The game ignores type `name`: it is left out for the match, unless you have one, which shows that your
     nation can make it."""
@@ -107,33 +123,57 @@ def dead_word(memo):
     return '; '.join('%s: the game ignores it, left out for this match' % n for n in sorted(memo.get('dead', ())))
 
 
+# -- a rule's buildings and answer ----------------------------------------------------------------------------------------
+def built(view, *types):
+    """Your finished buildings of these types."""
+    return [b for b in view.buildings if b['type_index'] in types and b['built'] is not False]
+
+
+def said(view, memo, wants, word, why):
+    """A Said: stuck when nothing is wanted and why says so, or when what is wanted was refused and no 'ok' has
+    come since. A type left out for the match is the whole word."""
+    refusing = memo.get('refusing')
+    if wants:
+        why = refusal(min(refusing)) if refusing else ''
+    elif not why and refusing:
+        refusing.clear()                # nothing left to ask for
+    return Said(wants, dead_word(memo) or word, stuck(memo, view.t, why))
+
+
 # -- one more unit --------------------------------------------------------------------------------------------------------
 def train_replies(view, memo, has):
-    """Work the answers to the last train sends into memo. has(name): whether you have a unit of the type. A send
-    that never left ('held') says nothing about the game."""
+    """Work the answers to the last train sends into memo. has(name): whether you have a unit of the type. Every
+    answer but 'ok' and 'held' (never sent: it says nothing about the game) is a refusal: that building is not asked
+    again for RETRY_S, and memo['refusing'] holds the name until an 'ok'."""
+    refusing = memo.setdefault('refusing', set())
     for want, kind in memo.get('replies', ()):
         if want.args.get('verb') != 'train':
             continue
         name, building = want.args['type'], want.args['ids'][0]
-        if kind == 'nothing':
-            ignored(memo, name, has(name))
-        elif kind in ('final', 'blocked'):
-            memo.setdefault('refused', {})[building, name] = view.t
+        if kind == 'ok':
+            refusing.discard(name)
+            worked(memo, name)
+        elif kind != 'held':
+            at = memo.get('sent', {}).get((building, name), view.t)
+            memo.setdefault('refused', {})[building, name] = at
+            refusing.add(name)
+            if kind == 'nothing':
+                nothing(memo, name, has(name), at)
 
 
 def train(view, ask, memo, funds, building, names):
     """(Want for one more unit queued in `building`, '') or (None, why not). names: what the unit may be called
     there, the first the usual one."""
-    if dead(memo, names[0]):
-        return None, ''
     for name in names:
         entry = planpick.queue_entries({'verb': 'train', 'type': name}, [building], None, ask)[building]
         if entry:
             break
     else:
-        return None, 'no building offers %s now' % names[0]
+        return None, '' if dead(memo, names[0]) else 'no building offers %s now' % names[0]
+    if dead(memo, name):
+        return None, ''
     if view.t - memo.get('refused', {}).get((building, name), -math.inf) < RETRY_S:
-        return None, 'the game refuses %s' % name
+        return None, refusal(name)
     if not entry['ok'] and entry['why'] != planpick.WHY['pay']:
         return None, '%s: %s' % (name, entry['why'])
     cost = ask.price(name, 'train')
@@ -143,4 +183,5 @@ def train(view, ask, memo, funds, building, names):
     if why:
         return None, why
     spend(funds, cost)
+    memo.setdefault('sent', {})[building, name] = view.t
     return Want({'verb': 'train', 'ids': [building], 'type': name, 'count': 1}, cost, name), ''

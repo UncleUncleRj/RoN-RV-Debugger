@@ -12,9 +12,11 @@ from plan import View, Want  # noqa: E402
 CITY, FARM, CAMP, MINE, UNI, MARKET = 0x19E, 0x1A1, 0x1A2, 0x1A3, 0x1A4, 0x1B4
 NAMES = {CITY: 'Small City', FARM: 'Farm', CAMP: "Woodcutter's Camp", MINE: 'Mine', UNI: 'University',
          MARKET: 'Market'}
-UNIT_TYPES = {'Citizen': 0x32, 'Scholar': 0x34, 'Caravan': 0x3B, 'Merchant': 0x3D, 'Hoplites': 0x60}
+UNIT_TYPES = {'Citizen': 0x32, 'Scholar': 0x34, 'Caravan': 0x3B, 'Armed Caravan': 0x3C, 'Merchant': 0x3D,
+              'Hoplites': 0x60}
 BUILD_TYPES = {'Farm': FARM, "Woodcutter's Camp": CAMP, 'Mine': MINE}
 PRICES = {'Citizen': {'food': 40}, 'Scholar': {'wealth': 30}, 'Caravan': {'food': 10, 'timber': 30},
+          'Armed Caravan': {'food': 10, 'timber': 30},
           'Merchant': {'timber': 30, 'wealth': 10}, 'Farm': {'timber': 50}, "Woodcutter's Camp": {'timber': 60},
           'Mine': {'timber': 70}}
 
@@ -38,15 +40,19 @@ def center(oid=2000, x=20, y=20, city=0, **more):
     return house(oid, CITY, x, y, city, **more)
 
 
+def enemy(x, y, military=True):
+    return {'who': 2, 'id': 1, 'type': 'Hoplites', 'type_index': 0x60, 'x': x, 'y': y, 'military': military}
+
+
 def view(t=0.0, units=(), buildings=(), goods=(), caravan_max=None, pop=10, pop_cap=50, treasury=None, cities=1,
-         **more):
+         enemies=(), **more):
     rich = {r: 500 for r in ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')}
     places = [{'index': 0, 'name': 'Washington', 'tx': 20, 'ty': 20, 'radius': 12},
               {'index': 1, 'name': 'Boston', 'tx': 80, 'ty': 80, 'radius': 12}]
     return View(t=t, frame=int(t * 15), paused=False, me=1, age='Ancient', age_index=0,
                 treasury=dict(rich if treasury is None else treasury), per_min={}, pop=pop, pop_cap=pop_cap, techs={},
                 units=list(units), buildings=list(buildings), cities=places[:cities], goods=list(goods),
-                caravan_max=caravan_max, enemies=[], events=[], **more)
+                caravan_max=caravan_max, enemies=list(enemies), events=[], **more)
 
 
 class Ask(plan.Ask):
@@ -56,6 +62,9 @@ class Ask(plan.Ask):
         self.offers = {CITY: ['Citizen'], UNI: ['Scholar'], MARKET: ['Caravan', 'Merchant']}
         self.buildable = ['Farm', "Woodcutter's Camp", 'Mine']
         self.dimmed = []
+        self.cost = {}                  # resource -> wealth for one lot bought, 120 unless said
+        self.untraded = []              # buttons the Market shows dimmed
+        self.sites = []                 # (name, city, outside) asked of site()
         self.kinds = {}                 # building id -> type index, filled by the tests' views
 
     def see(self, v):
@@ -70,7 +79,12 @@ class Ask(plan.Ask):
         return [{'name': n, 'type': BUILD_TYPES[n], 'ok': n not in self.dimmed,
                  'why': 'cannot be queued now' if n in self.dimmed else None, 'cost': {}} for n in self.buildable]
 
+    def market(self, building_id):
+        return {'%s %s' % (verb, r): {'price': self.cost.get(r, 120), 'ok': '%s %s' % (verb, r) not in self.untraded}
+                for verb in ('buy', 'sell') for r in ('food', 'timber', 'metal', 'oil')}
+
     def site(self, name, city_index, outside=False, skip=()):
+        self.sites.append((name, city_index, outside))
         return next((s for s in self.spots.get(city_index, ()) if s not in skip), None)
 
     def price(self, name, verb):
@@ -105,6 +119,21 @@ class Base(unittest.TestCase):
     def reply(self, said, kind):
         self.memo['replies'] = [(w, kind) for w in said.wants]
 
+    def series(self, name, at, kind, seconds=60, **settings):
+        """Run once a second, every want answered with `kind`: [(t, Said)]."""
+        out = []
+        for t in range(seconds):
+            said = self.run_rule(name, at(float(t)), **settings)
+            self.reply(said, kind)
+            out.append((t, said))
+        return out
+
+    def sends(self, run):
+        return [t for t, said in run if said.wants]
+
+    def first_stuck(self, run):
+        return next(((t, said.stuck) for t, said in run if said.stuck), None)
+
 
 class CheckTest(unittest.TestCase):
     def test_the_pack_and_its_defaults(self):
@@ -121,6 +150,8 @@ class CheckTest(unittest.TestCase):
                 ('caravans', {'to': 3}, 'unknown setting to: caravans takes none'),
                 ('citizens', {'to': 'many'}, 'to is a whole number'),
                 ('work', {'share': {'wealth': 1}}, 'share is {resource: number} of food, timber, metal'),
+                ('work', {'share': {'food': 0}}, 'share needs a number above 0'),
+                ('work', {'share': {}}, 'share needs a number above 0'),
                 ('trade', {}, 'trade needs sell_above, buy_below'),
                 ('trade', {'sell_above': {'timber': 100}, 'buy_below': {'timber': 300}},
                  'timber: sell_above must not be below buy_below'),
@@ -170,13 +201,46 @@ class CitizensTest(Base):
     def test_no_city_center(self):
         self.assertEqual(self.stuck_after('citizens', lambda t: view(t=t)), 'no finished City Center')
 
-    def test_a_type_the_game_ignores_is_dropped(self):
-        v = view(buildings=[center()])
-        said = self.run_rule('citizens', v)
+    def test_a_type_the_game_ignores_twice_is_dropped(self):
+        run = self.series('citizens', lambda t: view(t=t, buildings=[center()]), 'nothing')
+        self.assertEqual(self.sends(run), [0, 10])
+        self.assertEqual(run[-1][1].word, 'Citizen: the game ignores it, left out for this match')
+        self.assertEqual(run[-1][1].stuck, '')
+
+    def test_one_nothing_drops_nothing_and_ok_starts_over(self):
+        at = lambda t: view(t=t, buildings=[center()])      # noqa: E731
+        for t, kind in ((0, 'nothing'), (10, 'ok'), (20, 'nothing'), (30, 'ok')):
+            said = self.run_rule('citizens', at(t))
+            self.assertEqual(len(said.wants), 1)
+            self.reply(said, kind)
+        self.assertEqual(len(self.run_rule('citizens', at(40)).wants), 1)
+
+    def test_two_buildings_ignored_in_one_tick_are_one_time(self):
+        at = lambda t: view(t=t, buildings=[center(2000), center(2001)])        # noqa: E731
+        said = self.run_rule('citizens', at(0))
         self.reply(said, 'nothing')
-        said = self.run_rule('citizens', v)
-        self.assertEqual((said.wants, said.stuck), ([], ''))
-        self.assertEqual(said.word, 'Citizen: the game ignores it, left out for this match')
+        self.assertEqual(len(self.run_rule('citizens', at(10)).wants), 2)
+
+    def test_a_type_you_own_is_paused_not_dropped(self):
+        run = self.series('citizens', lambda t: view(t=t, units=[unit(1)], buildings=[center()]), 'nothing')
+        self.assertEqual(self.sends(run), [0, 10, 20, 30, 40, 50])
+        self.assertEqual(self.first_stuck(run), (31, 'the game refuses Citizen'))
+        self.assertNotIn('left out', run[-1][1].word)
+
+    def test_every_refusal_pauses_and_a_lasting_one_is_stuck(self):
+        for kind in ('pay', 'pop_cap', 'can_queue', 'package_full', 'unfinished', 'final'):
+            self.memo = {}
+            run = self.series('citizens', lambda t: view(t=t, buildings=[center()]), kind)
+            self.assertEqual(self.sends(run), [0, 10, 20, 30, 40, 50], kind)
+            self.assertEqual(self.first_stuck(run), (31, 'the game refuses Citizen'), kind)
+            self.assertEqual({said.stuck for t, said in run if t > 31}, {'the game refuses Citizen'}, kind)
+
+    def test_an_ok_ends_the_refusal(self):
+        at = lambda t: view(t=t, buildings=[center()])      # noqa: E731
+        self.series('citizens', at, 'final', 41)
+        said = self.run_rule('citizens', at(50))
+        self.reply(said, 'ok')
+        self.assertEqual(self.run_rule('citizens', at(51)).stuck, '')
 
     def test_a_send_that_was_held_is_no_failure(self):
         v = view(buildings=[center()])
@@ -247,10 +311,11 @@ class WorkTest(Base):
 
     def test_farm_is_dropped_when_the_game_ignores_it(self):
         v = view(units=[unit(1)])
-        said = self.run_rule('work', v)
-        self.assertEqual(said.wants[0].args['type'], 'Farm')
-        self.reply(said, 'nothing')
-        said = self.run_rule('work', v)
+        for t in (0, 10):
+            said = self.run_rule('work', view(t=t, units=[unit(1)]))
+            self.assertEqual(said.wants[0].args['type'], 'Farm')
+            self.reply(said, 'nothing')
+        said = self.run_rule('work', view(t=20, units=[unit(1)]))
         self.assertEqual(said.wants[0].args['type'], "Woodcutter's Camp")
         self.assertEqual(said.word, 'Farm: the game ignores it, left out for this match')
 
@@ -268,14 +333,39 @@ class WorkTest(Base):
     def test_a_refused_tile_and_place_are_not_tried_again_at_once(self):
         said = self.run_rule('work', view(units=[unit(1)]))
         self.reply(said, 'blocked')
-        again = self.run_rule('work', view(t=1, units=[unit(1)]))
+        again = self.run_rule('work', view(t=11, units=[unit(1)]))
         self.assertNotEqual((again.wants[0].args['x'], again.wants[0].args['y']),
                             (said.wants[0].args['x'], said.wants[0].args['y']))
         farms = [house(2001, FARM, room=1), house(2002, FARM, 30, 30, room=1)]
-        said = self.run_rule('work', view(t=2, units=[unit(1)], buildings=farms))
+        said = self.run_rule('work', view(t=20, units=[unit(1)], buildings=farms))
         self.reply(said, 'final')
-        again = self.run_rule('work', view(t=3, units=[unit(1)], buildings=farms))
+        again = self.run_rule('work', view(t=21, units=[unit(2)], buildings=farms))
         self.assertEqual(again.wants[0].args['target'], 2002)
+
+    def test_a_lasting_refusal_is_paused_and_stuck(self):
+        for kind, at in (('pay', lambda t: view(t=t, units=[unit(1)])),
+                         ('final', lambda t: view(t=t, units=[unit(1)],
+                                                  buildings=[house(2000 + i, FARM, room=1) for i in range(1, 6)]))):
+            self.memo, self.ask.spots = {}, {0: [(20 + 4 * i, 20) for i in range(12)]}
+            run = self.series('work', at, kind)
+            self.assertLess(len(self.sends(run)), 20, kind)
+            self.assertTrue(all(run[t][1].stuck.startswith('the game refuses') for t in range(35, 60)), kind)
+
+    def test_the_new_build_is_asked_for_inside_the_circle(self):
+        self.run_rule('work', view(units=[unit(1)]))
+        self.assertEqual(self.ask.sites, [('Farm', 0, False)])
+
+    def test_no_citizen_is_sent_to_an_enemy(self):
+        farms = [house(2001, FARM, 22, 22, room=1), house(2002, FARM, 60, 60, room=1)]
+        said = self.run_rule('work', view(units=[unit(1)], buildings=farms, enemies=[enemy(24, 22)]))
+        self.assertEqual(said.wants[0].args['target'], 2002)
+        said = self.run_rule('work', view(units=[unit(1)], buildings=farms, enemies=[enemy(24, 22, False)]))
+        self.assertEqual(said.wants[0].args['target'], 2001)
+        site = [house(2001, FARM, 22, 22, built=False, room=1)]
+        at = lambda t: view(t=t, units=[unit(1)], buildings=site, enemies=[enemy(24, 22)])      # noqa: E731
+        self.ask.spots = {0: [(23, 23)]}
+        self.memo = {}
+        self.assertEqual(self.stuck_after('work', at), 'an enemy is near')
 
     def test_a_dimmed_button_is_not_sent(self):
         self.ask.dimmed = ['Farm']
@@ -305,6 +395,10 @@ class ScholarsTest(Base):
         said = self.run_rule('scholars', view(buildings=[house(2001, UNI, room=7, queued=1)]), per=1)
         self.assertEqual((said.wants, said.word, said.stuck), ([], '', ''))
 
+    def test_at_the_population_limit(self):
+        at = lambda t: view(t=t, buildings=[house(2001, UNI, room=7)], pop=50)      # noqa: E731
+        self.assertEqual(self.stuck_after('scholars', at), 'population limit')
+
     def test_no_university(self):
         self.assertEqual(self.stuck_after('scholars', lambda t: view(t=t)), 'no finished University')
 
@@ -325,6 +419,25 @@ class CaravansTest(Base):
         self.assertEqual(self.stuck_after('caravans', lambda t: view(t=t, buildings=[house(2001, MARKET)],
                                                                      caravan_max=1)),
                          'no building offers Caravan now')
+
+    def test_a_market_offering_only_the_other_name(self):
+        self.ask.offers[MARKET] = ['Armed Caravan']
+        at = lambda t: view(t=t, buildings=[house(2001, MARKET)], caravan_max=2)     # noqa: E731
+        self.assertEqual(self.args(self.run_rule('caravans', at(0)))[0]['type'], 'Armed Caravan')
+        self.memo = {}
+        run = self.series('caravans', at, 'nothing')
+        self.assertEqual(self.sends(run), [0, 10])
+        self.assertIn('Armed Caravan: the game ignores it', run[-1][1].word)
+
+    def test_at_the_population_limit(self):
+        at = lambda t: view(t=t, buildings=[house(2001, MARKET)], caravan_max=2, pop=50)     # noqa: E731
+        self.assertEqual(self.stuck_after('caravans', at), 'population limit')
+
+    def test_a_queue_that_blocks_is_told(self):
+        for queued, cap, words in ((2, 4, 'the Market queue is full'), (2, 2, 'the Market queue is busy')):
+            self.memo = {}
+            at = lambda t: view(t=t, buildings=[house(2001, MARKET, queued=queued)], caravan_max=cap)     # noqa: E731
+            self.assertEqual(self.stuck_after('caravans', at), words)
 
     def test_two_markets_together_stay_under_it(self):
         v = view(buildings=[house(2001, MARKET), house(2002, MARKET)], caravan_max=1)
@@ -361,10 +474,28 @@ class MerchantsTest(Base):
     def test_one_at_a_time_and_no_more_than_resources(self):
         busy = view(buildings=[house(2001, MARKET, queued=1)], goods=[SILK, SALT])
         self.assertEqual(self.run_rule('merchants', busy).wants, [])
-        two = view(buildings=[house(2001, MARKET, queued=1), house(2002, MARKET)], goods=[SILK, SALT])
-        self.assertEqual(self.run_rule('merchants', two).wants, [])
         lost = view(units=[unit(1, 'Merchant', x=5, y=5)], buildings=[house(2001, MARKET)], goods=[SILK])
         self.assertEqual(self.run_rule('merchants', lost).wants, [])
+
+    def test_a_busy_queue_is_told_once_stuck(self):
+        at = lambda t: view(t=t, buildings=[house(2001, MARKET, queued=1)], goods=[SILK])      # noqa: E731
+        self.assertEqual(self.stuck_after('merchants', at), 'the Market queue is busy')
+
+    def test_another_markets_queue_counts_as_one_merchant(self):
+        def at(goods):
+            return view(buildings=[house(2001, MARKET, queued=1), house(2002, MARKET)], goods=goods)
+        said = self.run_rule('merchants', at([SILK, SALT]))
+        self.assertEqual(said.wants[1].args['ids'], [2002])
+        self.memo = {}
+        self.assertEqual(self.run_rule('merchants', at([SILK])).wants, [])
+
+    def test_two_markets_do_not_aim_at_one_resource(self):
+        said = self.run_rule('merchants', view(buildings=[house(2001, MARKET), house(2002, MARKET, 90, 90)],
+                                               goods=[SILK, SALT]))
+        first = said.wants[1].args['ids'][0], (said.wants[0].args['x'], said.wants[0].args['y'])
+        busy = [house(i, MARKET, queued=int(i == first[0])) for i in (2001, 2002)]
+        later = self.run_rule('merchants', view(t=1, buildings=busy, goods=[SILK, SALT]))
+        self.assertNotEqual((later.wants[0].args['x'], later.wants[0].args['y']), first[1])
 
     def test_no_gather_point_without_the_money(self):
         at = lambda t: view(t=t, buildings=[house(2001, MARKET)], goods=[SILK], treasury={'timber': 5})   # noqa: E731
@@ -396,8 +527,32 @@ class TradeTest(Base):
 
     def test_buys_what_is_short(self):
         said = self.run_rule('trade', self.market(food=50), **self.SET)
-        self.assertEqual(said.wants, [Want({'verb': 'use', 'ids': [2001], 'button': 'buy food'}, {'wealth': 150},
+        self.assertEqual(said.wants, [Want({'verb': 'use', 'ids': [2001], 'button': 'buy food'}, {'wealth': 120},
                                            'buy food')])
+
+    def test_a_buy_leaves_claimed_wealth(self):
+        v = self.market(food=50)
+        self.ask.cost['food'] = 400
+        for kept in ({'spoken': {'wealth': 101}}, {'saving': {'wealth': 101}}):
+            self.memo = {}
+            at = lambda t: view(t=t, buildings=v.buildings, treasury=v.treasury, **kept)     # noqa: E731
+            self.assertEqual(self.stuck_after('trade', at, **self.SET), 'short of wealth')
+
+    def test_a_price_grown_too_high_stops_the_buying(self):
+        self.ask.cost['food'] = 100
+        self.assertEqual(len(self.run_rule('trade', self.market(food=50), **self.SET).wants), 1)
+        self.ask.cost['food'] = 200
+        self.assertEqual(len(self.run_rule('trade', self.market(t=10, food=50), **self.SET).wants), 1)
+        self.ask.cost['food'] = 201
+        said = self.run_rule('trade', self.market(t=20, food=50), **self.SET)
+        self.assertEqual((said.wants, said.stuck), ([], ''))
+        late = self.run_rule('trade', self.market(t=50, food=50), **self.SET)
+        self.assertEqual((late.wants, late.stuck), ([], 'buying food costs over twice its first price'))
+
+    def test_a_dimmed_trade_button(self):
+        self.ask.untraded = ['sell timber']
+        at = lambda t: self.market(t=t, timber=900)      # noqa: E731
+        self.assertEqual(self.stuck_after('trade', at, **self.SET), 'the Market does not sell timber now')
 
     def test_one_step_then_a_pause(self):
         self.assertEqual(len(self.run_rule('trade', self.market(timber=900), **self.SET).wants), 1)

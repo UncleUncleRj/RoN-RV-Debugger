@@ -152,6 +152,11 @@ class Ask:
         """{resource: amount} of the next one; None when the name is no one type for the verb."""
         raise NotImplementedError
 
+    def market(self, building_id):
+        """{button name ('buy food', 'sell timber'): {'price': the wealth for one lot, None when unread, 'ok':
+        whether it can be pressed}} of one of your Markets."""
+        raise NotImplementedError
+
     def research(self, name):
         """The technology's own state: 'done', 'under way' (in a queue of yours), 'open', or None when unread."""
         raise NotImplementedError

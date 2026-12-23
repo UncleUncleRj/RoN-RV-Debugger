@@ -35,7 +35,7 @@ class GameAsk(Ask):
         """After an order: what these buildings offer, what things cost and what is being researched may differ."""
         with self._lock:
             stale = {('queueable', i) for i in ids}
-            self._kept = {k: v for k, v in self._kept.items() if k not in stale and k[0] not in ('price', 'menu')}
+            self._kept = {k: v for k, v in self._kept.items() if k not in stale and k[0] not in ('price', 'menu', 'market')}
             self._states = {}
 
     def _now_playing(self):
@@ -82,6 +82,25 @@ class GameAsk(Ask):
             upgrades.append(e)
         items = d._queue_items(g, entries) + [dict(i, kind='upgrade') for i in d._queue_items(g, upgrades)]
         return [{k: i[k] for k in ('name', 'type', 'kind', 'ok', 'why', 'cost')} for i in items]
+
+    def market(self, building_id):
+        got = self._ask(('market', building_id), lambda g: self._market(g, building_id))
+        return {name: dict(v) for name, v in got.items()}
+
+    def _market(self, g, building_id):
+        """The Market buttons for one lot, with the price the panel shows on each."""
+        d = self.d
+        me = d._me(g)
+        groups = d._options_job(g, me, [{'ids': [building_id], 'buildings': True}]).get('groups')
+        if not groups:
+            raise ViewError('the buttons of building #%d cannot be read' % building_id)
+        out = {}
+        for e in [] if groups[0].get('dropped') else groups[0].get('entries') or []:
+            verb = buttons.LABELS.get(e['code'])
+            if verb in ('buy', 'sell') and 0 <= e.get('type', -1) < len(ordertables.RES_NAMES):
+                out['%s %s' % (verb, ordertables.RES_NAMES[e['type']])] = {'price': e.get('price'),
+                                                                          'ok': not e.get('disabled')}
+        return out
 
     def menu(self):
         return [dict(m) for m in self._ask(('menu',), self._menu)]
