@@ -153,7 +153,7 @@ class Goals:
             self._collect(turn)
             self._no_way(book, turn, seconds)
         self.sent = turn.gone
-        return replace(view, units=turn.view.units, buildings=turn.view.buildings, sought=turn.sought,
+        return replace(view, units=turn.view.units, buildings=turn.view.buildings, sought=turn.needs,
                        placed=self._hands.placed())
 
     def _see(self, orders, view, have):

@@ -82,7 +82,7 @@ class Ways:
         return '' if found['ok'] or found['price'] is None else 'the Market does not buy %s now' % r
 
     def _to_sell(self, r):
-        if r in self.turn.sought:
+        if r in self.turn.needs:
             return False
         rate = self.view.per_min.get(r)
         return rate is None or rate > 0 or self._funds[r] - planrules.LOT >= STAYS

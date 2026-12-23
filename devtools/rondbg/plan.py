@@ -89,7 +89,7 @@ class View:                     # one read of the match: what it holds is read, 
     planned: set = field(default_factory=set)       # building names a rule or an order of the list will put up
     opening: bool = False                           # research goes on, so what is not offered yet may follow
     # what the goals of the list (plangoals.py) tell the rules
-    sought: dict = field(default_factory=dict)      # resource -> how much of it they still miss, 0 when it is there
+    sought: dict = field(default_factory=dict)      # resource -> how much of it is still to come
     placed: set = field(default_factory=set)        # (type name, city index) of gathering buildings others sent for
     trades: dict = field(default_factory=dict)      # shared by all who trade: 'traded', the game time of the last lot,
                                                     # and 'first', what a lot of each resource cost at first

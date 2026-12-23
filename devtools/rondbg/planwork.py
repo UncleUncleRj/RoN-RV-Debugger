@@ -159,7 +159,6 @@ def work(view, ask, cfg, memo):
     That one goes up in a city's circle, one a tick. A working Citizen is left alone."""
     _work_replies(view, memo)
     jobs, funds = _Jobs(view, memo['refused']), free(view)
-    sought = [r for r, missing in view.sought.items() if missing > 0]       # a goal of the list comes before the shares
     city_map = roster.city_map(view)
     held = {u['id'] for u in view.units if u.get('taken') or not u['idle']}
     units = {u['id']: u for u in view.units}
@@ -173,7 +172,8 @@ def work(view, ask, cfg, memo):
         held.add(ids[0])
         u = units[ids[0]]
         at, home = (u['x'], u['y']), city_map.near(u)
-        place = next(filter(None, (jobs.place(k, at, home) for k in jobs.wanted(cfg['share'], sought))), None)
+        place = next(filter(None, (jobs.place(k, at, home) for k in jobs.wanted(cfg['share'], view.sought))),
+                     None)       # a goal of the list comes before the shares
         if place:
             jobs.take(place)
             wants.append(Want({'verb': 'gather', 'ids': ids, 'target': place['id']}, {},

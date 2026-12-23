@@ -29,8 +29,8 @@ class Turn:
         list. short: the resources any order of the list lacks. send(mean, want) books and sends one order."""
         self.ask, self.view, self._rules, self._send = ask, view, rules_on, send
         self.goals, self.short = goals, short
-        self.needs = _needs(goals)
-        self.sought = dict(self.needs, **{r: 0 for g in goals for r in g.margins if r not in self.needs})
+        self.needs = _needs(goals)              # what they seek: resource -> how much is still to come
+        self.wanted = {r for g in goals for r in g.margins}     # and all they have sought since they began
         self.gone = set()                       # units given work in this tick
         self.lot = ''                           # the Market's button pressed in it
 
@@ -114,7 +114,7 @@ def surplus(turn, spare):
     """The resources a lot of which can go, the one there is most of first. What the rule `trade` would buy back is not
     over."""
     back = turn.settings('trade').get('buy_below', {})
-    over = {r: spare[r] - planrules.LOT - max(STAYS, back.get(r, 0)) for r in planrules.TRADED if r not in turn.sought}
+    over = {r: spare[r] - planrules.LOT - max(STAYS, back.get(r, 0)) for r in planrules.TRADED if r not in turn.needs}
     return sorted((r for r, n in over.items() if n >= 0), key=lambda r: -over[r])
 
 
@@ -140,7 +140,7 @@ def technologies(turn, memo):
         return
     skip = {s.strip().lower() for s in turn.settings('upgrades').get('skip', ())}
     found = [(e, b) for e, b in offers(replace(view, buildings=helpers), turn.ask)
-             if e['kind'] == 'tech' and e['name'].lower() not in skip and not set(e['cost'] or ()) & set(turn.sought)]
+             if e['kind'] == 'tech' and e['name'].lower() not in skip and not set(e['cost'] or ()) & set(turn.needs)]
     turn.send('upgrades', buy_offers(view, memo, found)[0])
 
 

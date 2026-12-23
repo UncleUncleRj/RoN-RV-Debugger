@@ -117,7 +117,7 @@ class Hands:
         of them have gone."""
         view = turn.view
         there = {q: [u['id'] for u in gatherers(view, q) if u['id'] not in self.moved]
-                 for q in KIND_OF if q not in turn.sought and q not in turn.short}
+                 for q in KIND_OF if q not in turn.needs and q not in turn.short}
         most = max((q for q in there if there[q]), key=lambda q: view.treasury.get(q, 0), default=None)
         away = sum(m.was == most for m in self.moved.values())
         if most is None or away >= (len(there[most]) + away) // 2:
@@ -172,7 +172,7 @@ class Hands:
             if u is None or u.get('born') != m.born or u.get('taken') or \
                     u['job'] == 'gather' and u.get('gathers') not in (m.now, m.was):
                 del self.moved[i]                       # dead, or something else has it
-            elif m.now in turn.sought:
+            elif m.now in turn.wanted:
                 m.stranded = None
             elif u['job'] in planpickunits.WORKING or view.t < self.memo['resting'].get(i, 0):
                 continue                                # the building it is at is finished first
