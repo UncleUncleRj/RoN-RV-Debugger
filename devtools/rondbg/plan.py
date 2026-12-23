@@ -559,12 +559,16 @@ class Book:
         for o in running:
             self._judge_one(o, view, ask)
 
-    def tick(self, view, ask, barred=False):
+    def tick(self, view, ask, barred=False, gap=False):
         """[Send] for this view. The list comes first, from the top; then the rules, as the agent sent them. barred:
-        nothing may be sent now, as on hold: what is under way is judged, and the time does not count."""
+        nothing may be sent now, as on hold: what is under way is judged, and the time does not count. gap: something
+        was missed since the last view, so no clock may run on from it; resync() follows."""
         self._ask = ask
         self._passed = set()
         planborn.keep(self.orders, view)        # before anything is judged by the units
+        if gap:
+            for o in self._under_way():
+                planstates.restart(o.track, view)
         self._judge(view, ask)
         self._rule_spots = {k: at for k, at in self._rule_spots.items() if view.t - at < planstates.STOP_S}
         ask = _TickAsk(ask, self)

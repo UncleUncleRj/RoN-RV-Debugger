@@ -1002,6 +1002,36 @@ class SwitchTest(Case):
         self.at(71)
         self.assertEqual(self.reads, reads + 1)
 
+    def test_what_came_while_nothing_was_read_is_counted_when_it_is_again(self):
+        """Units trained in a time the switches keep the match from being read: their events never come."""
+        self.shake(orders=[{'verb': 'train', 'type': 'Hoplite', 'count': 2, 'ids': [2000]}])
+        self.at(1)
+        order = self.book.orders[0]
+        self.assertEqual(order.state, 'under way')
+        new = lambda i: unit(i, type='Hoplite')                # noqa: E731
+        self.at(5, units=self.view.units + [new(10)], events=[event('trained', 10, name='Hoplite', b=2000)])
+        self.d.play_mode = 'lmh'
+        self.at(30)
+        self.view = replace(self.view, units=self.view.units + [new(11)])
+        self.d.play_mode = 'wire'
+        self.at(60)
+        self.assertEqual((order.state, order.why), ('done', ''))
+
+    def test_matrix_vision_off_in_a_pause_reads_the_match_again(self):
+        self.d.sight = 'engine'
+        self.shake()
+        self.at(5)
+        self.g.rpc.now['paused'] = True
+        runner, reads = self.d._plan, self.reads
+        for _ in range(3):
+            runner.step()
+        self.assertEqual(self.reads, reads)
+        for n, sight in enumerate(('insight', 'engine'), 1):
+            self.d.sight = sight
+            for _ in range(3):
+                runner.step()
+            self.assertEqual(self.reads, reads + n)
+
     def test_you_play_refuses(self):
         self.shake(orders=[self.ORDER])
         self.d.player = 'you'
