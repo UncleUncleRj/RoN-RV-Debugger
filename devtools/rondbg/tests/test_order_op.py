@@ -118,6 +118,22 @@ class OpOrderTest(unittest.TestCase):
         self.assertNotIn('camera follows', ' '.join(rep['data']['lines']))
         self.assertIsNone(getattr(d, '_follow', None))
 
+    def test_explore_that_no_unit_took_fails(self):
+        d = self.make(FakeGame(), sight='engine')
+        gone = ['(1, 1,', '(1, 2,']
+
+        def script(line, **kw):
+            if any(words in line for words in gone):
+                raise RuntimeError('no such unit')
+        with mock.patch.object(d, 'op_eval', script):
+            rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1 2'}})
+            self.assertFalse(rep['ok'])
+            self.assertEqual(rep['error'], 'explore: no unit was ordered: 1 (no such unit), 2 (no such unit)')
+            gone.pop(0)
+            rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1 2'}})
+        self.assertEqual((rep['data']['ordered'], rep['data']['sent']), (1, [1]))
+        self.assertIn('failed: 2 (no such unit)', rep['data']['lines'][0])
+
     def test_a_game_gone_mid_call_is_one_line(self):
         import daemon
 

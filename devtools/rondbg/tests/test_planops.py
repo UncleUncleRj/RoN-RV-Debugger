@@ -822,7 +822,7 @@ class FeedTest(Case):
 
     def send(self, **args):
         before = len(self.rows())
-        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(args, {}, '')))
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(args, {}, '')), self.d._plan.key)
         return reply, self.rows()[before:]
 
     def test_explore_by_script_is_recorded(self):
@@ -834,12 +834,27 @@ class FeedTest(Case):
         self.assertEqual([(r['op'], r['source'], r['args']['order'], r['args']['plan']) for r in rows],
                          [('army', 'plan', 'explore', 'order 1')])
 
+    def test_an_explore_no_unit_took_is_a_failure(self):
+        self.shake(orders=[{'army': True, 'order': 'explore', 'x': 5, 'y': 6, 'ids': [1]}])
+        self.patch(Daemon, 'op_eval', mock.Mock(side_effect=RuntimeError('no such unit')))
+        self.patch(Daemon, '_limit_me', lambda d, g, what: 1)
+        self.at(1)
+        self.assertIn('no unit was ordered', self.rows()[-1]['result']['error'])
+        self.assertEqual((self.book.orders[0].state, self.book.orders[0].why),
+                         ('failed', 'explore: no unit was ordered: 1 (no such unit)'))
+
     def test_a_refused_army_order_is_recorded(self):
         self.shake()
         reply, rows = self.send(army=True, order='move', x=5, y=6, type='Nonexistent')
         self.assertFalse(reply['ok'])
         self.assertEqual([(r['op'], r['args']['plan']) for r in rows], [('army', 'order 1')])
         self.assertIn('no units of yours match', rows[0]['result']['error'])
+
+    def test_a_send_is_logged_for_its_own_match(self):
+        self.shake()
+        key, before, self.d._plan = self.d._plan.key, len(self.rows()), None      # another handshake is at work
+        self.d._plan_dispatch(planrun.plan.Send(1, Want({'verb': 'move', 'ids': [1], 'x': 5, 'y': 6}, {}, '')), key)
+        self.assertEqual([r['args']['plan_match'] for r in self.rows()[before:]], [str(key)])
 
     def test_an_army_move_is_one_row(self):
         self.shake()
@@ -992,7 +1007,7 @@ class SwitchTest(Case):
         self.at(1)
         self.assertEqual((self.sent(), self.book.orders[0].state), ([], 'waiting'))
         self.assertIn('HOLD: the person plays this game (You play); nothing is sent', self.plan(now=True))
-        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')))
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')), self.d._plan.key)
         self.assertIn('You play', reply['held'])
 
     def test_runner_source_is_not_trusted(self):
@@ -1093,9 +1108,9 @@ class SendTest(Case):
         self.shake(orders=self.MOVES)
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
+        def dispatch(d, send, key):
             self.book.change(drop=[2])
-            return real(d, send)
+            return real(d, send, key)
         with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
             self.at(1)
         self.assertEqual(self.sent(), [[1]])
@@ -1105,9 +1120,9 @@ class SendTest(Case):
         self.shake(orders=self.MOVES)
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
+        def dispatch(d, send, key):
             self.g.pid = 4
-            return real(d, send)
+            return real(d, send, key)
         with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
             self.at(1)
         self.assertEqual(self.sent(), [[1]])
@@ -1215,8 +1230,8 @@ class DirectTest(Case):
         first = [True]
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
-            reply = real(d, send)
+        def dispatch(d, send, key):
+            reply = real(d, send, key)
             if first.pop() if first else False:
                 self.book.direct({2}, 1)
             return reply

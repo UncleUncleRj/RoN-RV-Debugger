@@ -246,6 +246,15 @@ class DaemonTest(unittest.TestCase):
                          [('engine', 'player_model', {'text': line}, {'lines': [line]})])
         self.assertFalse([m for m in rep.get('messages', []) if 'player runs' in m])     # for the person only
 
+    def test_a_player_model_that_cannot_be_told_is_logged(self):
+        d = Daemon(sym=S, types=P)
+        d.agent_use.model_mismatch = mock.Mock(side_effect=OSError('no transcript'))
+        with mock.patch('daemon._log') as log:
+            rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
+        self.assertTrue(rep['ok'])
+        self.assertEqual([c.args[0] for c in log.call_args_list],
+                         ["the player's model could not be told: OSError: no transcript"])
+
     def test_nested_dispatch_keeps_messages(self):
         d = Daemon(sym=S, types=P)
         d.inbox.post('Build a farm')

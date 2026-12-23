@@ -340,7 +340,8 @@ internal sealed class SetupService
     private void Publish(object evt) => ctx.Events.Publish(evt);
 
     private static RenderValues Values(HostContext ctx, string workspace) =>
-        new(ctx.Runtime.Python, ctx.Runtime.Engine, ctx.StateDir, workspace, HostContext.Version, ctx.Settings.AgentTools);
+        new(ctx.Runtime.Python, ctx.Runtime.Engine, ctx.StateDir, workspace, HostContext.Version,
+            ClaudeLaunch.ModelAlias(ctx.Settings.AgentModel), ctx.Settings.AgentTools);
 
     private static void Log(string dir, WorkspaceReport report) => HostLog.Write(
         $"Workspace {dir}: {report.Written.Count} written, {report.Unchanged.Count} unchanged, {report.Kept.Count} kept" +

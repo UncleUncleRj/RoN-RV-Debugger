@@ -17,6 +17,7 @@ pick takes only what the View holds, so with Matrix Vision off it shows nothing 
 from cameraops import FOLLOW_MIN_TILES, SCOUT_TYPES
 from daemonutil import _log
 from planwatch import HIT_S
+from units import FIRST_BUILDING_ID
 
 EVERY_S = 8.0           # wall seconds between looks
 QUIET_S = 20.0          # still this long after somebody else moved the view
@@ -45,8 +46,9 @@ def _groups(spots):
 
 
 def _key(o):
-    """What tells a unit or building from the one that had its id before: a unit's born, a building's type."""
-    return o['id'], o['born'] if 'born' in o else o.get('type_index')
+    """What tells a unit or building from the one that had its id before: a unit's born, a building's tile (an
+    upgrade changes its type)."""
+    return o['id'], (o['x'], o['y']) if o['id'] >= FIRST_BUILDING_ID else o.get('born')
 
 
 def note(view, last):

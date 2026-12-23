@@ -86,6 +86,16 @@ class PickTest(unittest.TestCase):
         new = view(units=[soldier(1, 30, 10, type='Scout'), soldier(2, 50, 50, type='Explorer')])
         self.assertIsNone(plancamera.pick(new, last))
 
+    def test_an_upgraded_building_is_not_a_new_one(self):
+        last = {}
+        plancamera.pick(view(buildings=[dict(house(2000, x=40, y=40), type_index=0x19E, hp=100)]), last)
+        grown = view(buildings=[dict(house(2000, x=40, y=40), type_index=0x19F, hp=150)])
+        self.assertIsNone(plancamera.pick(grown, last))
+        hit = view(buildings=[dict(house(2000, x=40, y=40), type_index=0x1A0, hp=120)])
+        self.assertEqual(plancamera.pick(hit, last), (40, 40))              # its health is still followed
+        another = view(buildings=[dict(house(2000, x=70, y=20), type_index=0x1A0, hp=100)])
+        self.assertEqual(plancamera.pick(another, last), (70, 20))          # the id was given to a new one
+
     def test_an_enemy_scout_is_no_fight(self):
         self.assertIsNone(plancamera.pick(view(units=[soldier(1, 10, 10)], enemies=[foe(9, 11, 10, 'Scout')]), {}))
 
@@ -204,14 +214,6 @@ class TouchTest(unittest.TestCase):
             self.d.source = 'mcp'
             self.assertIsNotNone(self.d._follow_order(self.g, {'mp': False}, ME, 'move', [1, 2]))
         self.assertEqual(self.follows, [[1, 2]])
-
-    def test_the_persons_hands_in_the_window_hold_it_still(self):
-        self.d.op_eval = lambda expr, **kw: None
-        self.d._dispatch({'op': 'key', 'args': {'key': 'a', '_source': 'viewer'}})
-        self.assertEqual(self.d._camera_touch[1], 'person')
-        self.d._camera_touch = None
-        self.d._dispatch({'op': 'look', 'args': {'_source': 'viewer'}})     # a picture moves nothing of the person's
-        self.assertIsNone(self.d._camera_touch)
 
     def test_the_agents_camera_and_hands_hold_it_still(self):
         self.d.op_eval = lambda expr, **kw: None

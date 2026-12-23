@@ -471,13 +471,14 @@ class PlanOps:
         """Whether the switches keep the match from being read as well."""
         return mode_rule('units', {}, self.play_mode, self.sight) == 'refused'
 
-    def _plan_dispatch(self, send):
-        """A plan.Send through the daemon's normal path: its reply, with 'held' when the order did not run."""
+    def _plan_dispatch(self, send, key):
+        """A plan.Send through the daemon's normal path: its reply, with 'held' when the order did not run. key: the
+        match of the runner that sends it, whose plan a new handshake may be replacing."""
         args = dict(send.want.args)
         op = 'army' if args.pop('army', None) else 'order'
         self._tl.plan_owner = send.want.text if send.undo else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
-        self._tl.plan_match, self._tl.plan_recorded = str(self._plan.key), False     # for the action log's row
+        self._tl.plan_match, self._tl.plan_recorded = str(key), False     # for the action log's row
         try:
             rep, source = self._dispatch({'op': op, 'args': dict(args, _source=SOURCE)})
         finally:

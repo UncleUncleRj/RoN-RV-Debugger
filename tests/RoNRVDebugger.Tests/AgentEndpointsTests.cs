@@ -156,6 +156,24 @@ public class AgentEndpointsTests
         Assert.Equal(setup.Workspace, Frames.LineAfter(text, "CWD:"));
     }
 
+    /// <summary>The prompt that names the player's model gets the one picked in the window ("default" as its alias).</summary>
+    [Theory]
+    [InlineData("sonnet", "sonnet")]
+    [InlineData("default", "opus")]
+    public async Task Start_puts_the_picked_model_into_the_prompt(string setting, string named)
+    {
+        using var setup = new AgentSetup();
+        File.WriteAllText(setup.Dir.PathOf(@"agent\templates\kickstart.txt"), "Start ron-player with model {{MODEL}}.");
+        setup.Context.Settings.AgentModel = setting;
+        var hub = new TerminalHub(setup.Context.Events, () => "isolated");
+
+        (int status, _) = await AgentEndpoints.StartAgentAsync(setup.Context, hub, false, _ => setup.Claude);
+        await hub.StopAsync().WaitAsync(Wait);
+
+        Assert.Equal(200, status);
+        Assert.Equal($"Start ron-player with model {named}.", File.ReadAllText(Path.Combine(setup.Home, "claude", "kickstart.txt")));
+    }
+
     /// <summary>A host context over a temporary home with session templates, a workspace, and a fake claude.cmd.</summary>
     private sealed class AgentSetup : IDisposable
     {

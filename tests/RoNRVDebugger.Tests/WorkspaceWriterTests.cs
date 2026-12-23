@@ -197,7 +197,7 @@ public sealed class WorkspaceWriterTests
         string ws = Path.Combine(root, "RoN-RV-Debugger");
         string engine = Directory.CreateDirectory(Path.Combine(root, "Spiele Engine")).FullName;
         File.WriteAllText(Path.Combine(engine, "rondbg.py"), FakeRondbg);
-        var v = new RenderValues(FakeEngine.Python, engine, Path.Combine(root, "state"), ws, "0.1.0");
+        var v = new RenderValues(FakeEngine.Python, engine, Path.Combine(root, "state"), ws, "0.1.0", "haiku");
 
         WorkspaceWriter.Write(Template, ws, v);
         SessionFiles.Render(Template, Path.Combine(root, "home"), v, resume: false);
@@ -227,7 +227,7 @@ public sealed class WorkspaceWriterTests
         string ws = Path.Combine(root, "RoN-RV-Debugger"), state = Path.Combine(root, "state");
         string engine = Directory.CreateDirectory(Path.Combine(root, "engine 100%")).FullName;
         File.WriteAllText(Path.Combine(engine, "rondbg.py"), FakeRondbg);
-        var v = new RenderValues(FakeEngine.Python, engine, state, ws, "0.1.0");
+        var v = new RenderValues(FakeEngine.Python, engine, state, ws, "0.1.0", "haiku");
 
         WorkspaceWriter.Write(Template, ws, v);
 
@@ -294,7 +294,7 @@ public sealed class WorkspaceWriterTests
     }
 
     private static RenderValues Values(string root, string ws, string python = @"C:\Python314\python.exe") =>
-        new(python, Path.Combine(root, "engine"), Path.Combine(root, "state"), ws, "0.1.0");
+        new(python, Path.Combine(root, "engine"), Path.Combine(root, "state"), ws, "0.1.0", "haiku");
 
     private static string CopyTemplate(TempDir dir)
     {

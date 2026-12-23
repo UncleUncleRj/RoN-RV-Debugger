@@ -255,7 +255,7 @@ class Runner:
 
     def _dispatch(self, send):
         try:
-            return self.d._plan_dispatch(send)
+            return self.d._plan_dispatch(send, self.key)
         except Exception as e:
             _log('plan: a dispatch failed: %s: %s' % (type(e).__name__, e))
             return {'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}

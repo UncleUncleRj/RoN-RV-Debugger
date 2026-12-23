@@ -57,7 +57,7 @@ internal static class AgentEndpoints
         try
         {
             var values = new RenderValues(ctx.Runtime.Python, ctx.Runtime.Engine, ctx.StateDir, workspace, HostContext.Version,
-                ctx.Settings.AgentTools, ClaudeLaunch.ModelAlias(model));
+                ClaudeLaunch.ModelAlias(model), ctx.Settings.AgentTools);
             SessionFiles.Render(ctx.Runtime.Agent, ctx.Home, values, resume);
             spec = ClaudeLaunch.Build(new LaunchOptions(claude.Path, ctx.Home, workspace, ctx.StateDir, HostContext.Version)
             {
