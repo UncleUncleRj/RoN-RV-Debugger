@@ -9,7 +9,7 @@ import math
 import playcheck
 import roster
 from plan import Said, Want
-from planrule import QUEUED, Rule, amounts, built, free, number, said, stuck, train, train_replies
+from planrule import QUEUED, RETRY_S, Rule, amounts, built, free, number, said, stuck, train, train_replies, unmoved
 from planwork import share, work
 
 CITY_CENTERS = (0x19E, 0x19F, 0x1A0)        # Small, Large and Major City
@@ -20,7 +20,6 @@ MERCHANTS = ('Merchant', 'Armed Merchant', 'Fur Trapper')
 LOT = 100               # what one press of a Market's button sells or buys
 BUY_CAP = 2             # no more buying once a lot costs over this many times what it first cost
 TRADE_EVERY_S = 10.0    # game seconds between trades, so the price does not crash
-REFUSED_S = 30.0        # and before a refused one is tried again
 TRADED = ('food', 'timber', 'metal', 'oil')
 
 
@@ -89,16 +88,17 @@ def caravans(view, ask, cfg, memo):
     cap = view.caravan_max
     coming = out + sum(b['queued'] for b in markets)
     wants, why, funds = [], '', free(view)
+    stalled = unmoved(memo, view.t, (tuple(sorted(b['queued'] for b in markets)), out))
     if cap is None:
         why = 'the caravan maximum cannot be read'
     elif out < cap <= coming:
-        why = 'the Market queue is busy'
+        why = 'the Market queue is busy' if stalled else ''
     elif coming < cap and not markets:
         why = 'no finished Market'
     elif coming < cap and view.pop >= view.pop_cap:
         why = 'population limit'
     elif coming < cap and markets[0]['queued'] >= QUEUED:
-        why = 'the Market queue is full'
+        why = 'the Market queue is full' if stalled else ''
     elif coming < cap:
         want, why = train(view, ask, memo, funds, markets[0]['id'], CARAVANS)
         wants = [want] if want else []
@@ -127,6 +127,7 @@ def merchants(view, ask, cfg, memo):
     markets = sorted(built(view, *playcheck.MARKET), key=lambda b: b['id'])
     wants, why, funds = [], '', free(view)
     wanted = open_goods and len(mine) < len(view.goods)
+    stalled = unmoved(memo, view.t, (tuple(b['queued'] for b in markets), len(mine)))
     if wanted and not markets:
         why = 'no finished Market'
     elif wanted and view.pop >= view.pop_cap:
@@ -138,7 +139,7 @@ def merchants(view, ask, cfg, memo):
         taken = {aims.get(b['id']) for b in markets if b['queued']}
         goods = [g for g in open_goods if (g['x'], g['y']) not in taken]
         if not empty or len(mine) + sum(b['queued'] for b in markets) >= len(view.goods):
-            why = 'the Market queue is busy'
+            why = 'the Market queue is busy' if stalled else ''
         elif goods:
             market, good = min(((b, g) for b in empty for g in goods),
                                key=lambda p: (math.dist((p[0]['x'], p[0]['y']), (p[1]['x'], p[1]['y'])), p[0]['id']))
@@ -214,7 +215,7 @@ def trade(view, ask, cfg, memo):
     wants = []
     if view.t - memo.get('traded', -math.inf) >= TRADE_EVERY_S:
         for button, cost in deals:
-            if view.t - refused.get(button, -math.inf) < REFUSED_S:
+            if view.t - refused.get(button, -math.inf) < RETRY_S:    # well before it reads as stuck
                 continue
             memo['traded'] = view.t
             wants = [Want({'verb': 'use', 'ids': markets[:1], 'button': button}, cost, button)]

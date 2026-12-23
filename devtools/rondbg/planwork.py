@@ -22,12 +22,13 @@ UNSHOWN = 2             # sent for and never seen this often in a row: the game 
 
 # -- work -----------------------------------------------------------------------------------------------------------------
 def _work_replies(view, memo):
-    """Work the answers to the last sends into memo: memo['refused'] (what is passed over -> until when: a Citizen,
-    a building, a tile, a type), memo['refusing'] (what was refused and has had no 'ok' since) and the buildings sent
-    for. memo['sites'] holds (type, city) -> (game time, tile) of those the game took and does not show yet; one that
+    """Work the answers to the last sends into memo: memo['refused'] (what is passed over -> until when: a building,
+    a tile, a type), memo['resting'] (Citizen -> until when), memo['refusing'] (what was refused and no gather or
+    build has gone well since) and the buildings sent for. memo['sites'] holds (type, city) -> (game time, tile) of those the game took and does not show yet; one that
     never shows was ignored."""
     sites, aimed = memo.setdefault('sites', {}), memo.setdefault('aimed', {})
     refused, refusing = memo.setdefault('refused', {}), memo.setdefault('refusing', set())
+    resting = memo.setdefault('resting', {})
     have = lambda name: any(b['type'] == name for b in view.buildings)      # noqa: E731
     for want, kind in memo.get('replies', ()):
         args = want.args
@@ -38,7 +39,7 @@ def _work_replies(view, memo):
         city, at = aimed.pop(tile, (None, view.t))
         what = name or 'to %s' % args['verb']
         if kind == 'ok':
-            refusing.discard(what)
+            refusing.clear()                # work goes on
             if name:
                 worked(memo, name)
                 if city is not None:
@@ -46,7 +47,8 @@ def _work_replies(view, memo):
         elif kind != 'held':
             refusing.add(what)
             until = at + RETRY_S
-            for key in [('unit', i) for i in args.get('ids') or ()] + [args.get('target'), name]:
+            resting.update((i, until) for i in args.get('ids') or ())
+            for key in (args.get('target'), name):
                 if key is not None:
                     refused[key] = until
             if tile:
@@ -152,7 +154,9 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
                 why = why or 'an enemy is near'
             elif tile:
                 return (name, city, tile, cost), ''
-    return None, why or 'no free place and no site for another'
+    if not why and not memo['sites'] and all(b['built'] is not False for b in jobs.buildings):
+        why = 'no free place and no site for another'       # while one is going up, places are coming
+    return None, why
 
 
 def work(view, ask, cfg, memo):
@@ -163,7 +167,7 @@ def work(view, ask, cfg, memo):
     city_map = roster.city_map(view)
     held = {u['id'] for u in view.units if u.get('taken') or not u['idle']}
     units = {u['id']: u for u in view.units}
-    paused = {i for i in units if i not in held and ('unit', i) in jobs.refused}
+    paused = {i for i in units if i not in held and view.t < memo['resting'].get(i, 0)}
     held |= paused
     wants, why, building = [], '', False
     for _ in range(len(units) - len(held)):

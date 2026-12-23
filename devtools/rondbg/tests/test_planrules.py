@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import plan  # noqa: E402
 import planrules  # noqa: E402
 from plan import View, Want  # noqa: E402
+from units import FIRST_BUILDING_ID  # noqa: E402
 
 CITY, FARM, CAMP, MINE, UNI, MARKET = 0x19E, 0x1A1, 0x1A2, 0x1A3, 0x1A4, 0x1B4
 NAMES = {CITY: 'Small City', FARM: 'Farm', CAMP: "Woodcutter's Camp", MINE: 'Mine', UNI: 'University',
@@ -72,6 +73,8 @@ class Ask(plan.Ask):
         return v
 
     def queueable(self, building_id):
+        if building_id < FIRST_BUILDING_ID:
+            return []
         return [{'name': n, 'type': UNIT_TYPES[n], 'kind': 'unit', 'ok': True, 'why': None, 'cost': {}}
                 for n in self.offers.get(self.kinds.get(building_id), ())]
 
@@ -84,15 +87,17 @@ class Ask(plan.Ask):
                 for verb in ('buy', 'sell') for r in ('food', 'timber', 'metal', 'oil')}
 
     def site(self, name, city_index, outside=False, skip=()):
+        skip = tuple(sorted((int(x), int(y)) for x, y in skip))       # GameAsk.site's own first line
         self.sites.append((name, city_index, outside))
-        return next((s for s in self.spots.get(city_index, ()) if s not in skip), None)
+        return next((s for s in self.spots.get(city_index, ())         # a footprint of 2 tiles
+                     if not any(abs(s[0] - a) < 2 and abs(s[1] - b) < 2 for a, b in skip)), None)
 
     def price(self, name, verb):
-        got = self.prices.get(name)
+        got = None if self.resolve(name, verb) is None else self.prices.get(name)
         return None if got is None else dict(got)
 
     def resolve(self, name, verb):
-        return (BUILD_TYPES if verb == 'build' else UNIT_TYPES).get(name)
+        return {'build': BUILD_TYPES, 'train': UNIT_TYPES, 'research': {}}[verb].get(name)
 
 
 class Base(unittest.TestCase):
@@ -351,6 +356,29 @@ class WorkTest(Base):
             self.assertLess(len(self.sends(run)), 20, kind)
             self.assertTrue(all(run[t][1].stuck.startswith('the game refuses') for t in range(35, 60)), kind)
 
+    def test_a_build_that_goes_well_ends_the_refusal(self):
+        said = self.run_rule('work', view(units=[unit(1)]))
+        self.reply(said, 'final')
+        other = self.run_rule('work', view(t=1, units=[unit(2)]))
+        self.assertEqual(other.wants[0].args['type'], "Woodcutter's Camp")
+        self.reply(other, 'ok')
+        self.run_rule('work', view(t=2, units=[unit(3)]))
+        self.assertEqual(self.memo['refusing'], set())
+
+    def test_a_dropped_type_is_no_longer_refused(self):
+        for t in (0, 10):
+            said = self.run_rule('work', view(t=t, units=[unit(1)]))
+            self.reply(said, 'nothing')
+        run = [self.run_rule('work', view(t=t, units=[unit(2)])) for t in range(20, 70, 5)]
+        self.assertNotIn('the game refuses Farm', {said.stuck for said in run})
+
+    def test_waiting_for_a_site_is_not_stuck(self):
+        self.ask.spots = {}
+        sites = [house(2000 + i, k, 22 + 4 * i, 22, built=False, room=1) for i, k in enumerate((FARM, CAMP, MINE))]
+        builders = [unit(i, idle=False, job='build', builds=(1, 2000 + i)) for i in range(3)]
+        at = lambda t: view(t=t, units=builders + [unit(9)], buildings=sites)      # noqa: E731
+        self.assertEqual(self.stuck_after('work', at), '')
+
     def test_the_new_build_is_asked_for_inside_the_circle(self):
         self.run_rule('work', view(units=[unit(1)]))
         self.assertEqual(self.ask.sites, [('Farm', 0, False)])
@@ -433,11 +461,20 @@ class CaravansTest(Base):
         at = lambda t: view(t=t, buildings=[house(2001, MARKET)], caravan_max=2, pop=50)     # noqa: E731
         self.assertEqual(self.stuck_after('caravans', at), 'population limit')
 
-    def test_a_queue_that_blocks_is_told(self):
-        for queued, cap, words in ((2, 4, 'the Market queue is full'), (2, 2, 'the Market queue is busy')):
+    def test_a_queue_is_told_only_when_it_has_not_moved_longer_than_any_training(self):
+        for queued, cap, words in ((2, 4, 'the Market queue is full'), (2, 2, 'the Market queue is busy'),
+                                   (1, 1, 'the Market queue is busy')):
             self.memo = {}
-            at = lambda t: view(t=t, buildings=[house(2001, MARKET, queued=queued)], caravan_max=cap)     # noqa: E731
-            self.assertEqual(self.stuck_after('caravans', at), words)
+            run = [self.run_rule('caravans', view(t=t, buildings=[house(2001, MARKET, queued=queued)],
+                                                  caravan_max=cap)).stuck for t in range(0, 341, 10)]
+            self.assertEqual(set(run[:31]), {''}, words)        # 300 s: training
+            self.assertEqual(run[-1], words)
+
+    def test_a_queue_that_moves_is_never_stuck(self):
+        for t in range(0, 900, 10):
+            queued = 2 - (t // 200) % 2
+            said = self.run_rule('caravans', view(t=t, buildings=[house(2001, MARKET, queued=queued)], caravan_max=2))
+            self.assertEqual(said.stuck, '', t)
 
     def test_two_markets_together_stay_under_it(self):
         v = view(buildings=[house(2001, MARKET), house(2002, MARKET)], caravan_max=1)
@@ -477,9 +514,11 @@ class MerchantsTest(Base):
         lost = view(units=[unit(1, 'Merchant', x=5, y=5)], buildings=[house(2001, MARKET)], goods=[SILK])
         self.assertEqual(self.run_rule('merchants', lost).wants, [])
 
-    def test_a_busy_queue_is_told_once_stuck(self):
-        at = lambda t: view(t=t, buildings=[house(2001, MARKET, queued=1)], goods=[SILK])      # noqa: E731
-        self.assertEqual(self.stuck_after('merchants', at), 'the Market queue is busy')
+    def test_its_own_merchant_in_training_is_not_stuck(self):
+        run = [self.run_rule('merchants', view(t=t, buildings=[house(2001, MARKET, queued=1)], goods=[SILK])).stuck
+               for t in range(0, 341, 10)]
+        self.assertEqual(set(run[:31]), {''})
+        self.assertEqual(run[-1], 'the Market queue is busy')
 
     def test_another_markets_queue_counts_as_one_merchant(self):
         def at(goods):
@@ -590,6 +629,15 @@ class BookTest(unittest.TestCase):
             self.book.answered(s, {'ok': True, 'data': {'lines': ['the engine: 1 of 1 took the order'],
                                                         'sent': s.want.args.get('ids') or []}}, v)
         return [s.want.args for s in sends]
+
+    def test_work_stays_on_after_a_refusal(self):
+        self.book.change(rules=[{'rule': 'work'}])
+        v = view(units=[unit(1), unit(2)], buildings=[house(2001, FARM, room=1)])
+        for s in self.book.tick(self.ask.see(v), self.ask):
+            self.book.answered(s, {'ok': False, 'error': 'refused: no'}, v)
+        for t in (1, 2, 11):
+            self.tick(view(t=t, units=[unit(1), unit(2), unit(3)], buildings=[house(2001, FARM, room=1)]))
+        self.assertEqual((list(self.book.rules_on), self.book.take_wakes()), (['work'], []))
 
     def test_two_rules_do_not_take_one_citizen_and_orders_do_not_repeat(self):
         self.book.change(rules=[{'rule': 'work'}, {'rule': 'citizens', 'to': 3}])

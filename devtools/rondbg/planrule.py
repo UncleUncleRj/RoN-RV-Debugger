@@ -14,6 +14,10 @@ from plan import Said, Want
 STUCK_S = 30.0          # game seconds a rule wants to act and cannot before it says so
 RETRY_S = 10.0          # game seconds before a refused order is sent again
 QUEUED = 2              # units waiting in one building at most
+# game seconds a queue may stand unchanged: longer than any training. unitrules.xml gives a Caravan or Merchant
+# JOB_TIME 156 and a tenth more for each one made before; the unit of that number is not known, and even read as
+# seconds with nine made before it is 296
+STALL_S = 300.0
 
 
 @dataclass
@@ -91,6 +95,14 @@ def stuck(memo, t, why):
     return why if t - memo.setdefault('stuck_since', t) >= STUCK_S else ''
 
 
+def unmoved(memo, t, state):
+    """Whether `state` (what a queue holds, the units that came of it) has been the same for longer than STALL_S:
+    until then something may simply be training. Call it each run, so that a change is seen."""
+    if memo.get('state') != state:
+        memo['state'], memo['moved'] = state, t
+    return t - memo['moved'] > STALL_S
+
+
 # -- the answers, and types the game ignores ------------------------------------------------------------------------------
 def refusal(name):
     return 'the game refuses %s' % name
@@ -133,6 +145,8 @@ def said(view, memo, wants, word, why):
     """A Said: stuck when nothing is wanted and why says so, or when what is wanted was refused and no 'ok' has
     come since. A type left out for the match is the whole word."""
     refusing = memo.get('refusing')
+    if refusing:
+        refusing.difference_update(memo.get('dead', ()))        # a dropped type is not asked for any more
     if wants:
         why = refusal(min(refusing)) if refusing else ''
     elif not why and refusing:
