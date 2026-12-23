@@ -96,7 +96,7 @@ class ResearchTest(TechBase):
         soon = view(buildings=[LIBRARY], treasury={'knowledge': 0}, per_min={'knowledge': 90})
         self.assertEqual(self.next_research(soon), ['Written Word'])
 
-    def test_the_age_is_saved_for_however_slowly_its_food_comes(self):
+    def test_the_age_is_saved_for_though_its_food_comes_slowly(self):
         self.ask.offers['Library'].append(offer('Classical Age', ok=False, why='too few resources', cost={'food': 250}))
         poor = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 40})      # nearly five minutes away
         for settings in ({}, {'ages': False, 'order': ['Classical Age', 'science']}):
@@ -105,6 +105,12 @@ class ResearchTest(TechBase):
                              (['Classical Age'], 'saving for Classical Age'))
         none = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 0, 'timber': 40})
         self.assertEqual(self.next_research(none), ['Written Word'])
+
+    def test_an_age_too_far_off_lets_the_others_go_on(self):
+        self.ask.offers['Library'].append(offer('Classical Age', ok=False, why='too few resources',
+                                                cost={'food': 100, 'oil': 500}))
+        trickle = view(buildings=[LIBRARY], treasury={'oil': 0}, per_min={'food': 100, 'oil': 20})     # 25 minutes away
+        self.assertEqual(self.next_research(trickle), ['Written Word'])
 
     def test_nothing_else_to_buy_is_not_claimed(self):
         self.ask.offers['Library'] = [offer('Written Word', ok=False, why='too few resources', cost={'knowledge': 9})]

@@ -369,8 +369,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
 - `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
   the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
-  lets the next that can be bought now go first. The next age is waited for as long as what it is short of comes in at
-  all, for else the rules after it would spend that again and again.
+  lets the next that can be bought now go first. For the next age that wait is 10 game minutes, for else the
+  rules after it would spend what it is short of again and again.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
   barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
 - A rule whose reads of the game fail does nothing that tick; after 30 game s on end its word is "does nothing: ..."

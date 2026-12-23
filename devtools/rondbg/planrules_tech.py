@@ -4,8 +4,6 @@ section 6.
 A technology is bought at the price its button shows. `research` and `pop-cap` save: they want what they cannot pay
 yet, and the Book keeps that money back.
 """
-import math
-
 from plan import Want
 from planclaims import LIBRARY
 from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
@@ -15,7 +13,8 @@ from planwords import PASSING
 from planwatch import SENATE
 
 LINES = ('science', 'commerce', 'civic', 'military')
-LONG_S = 120.0          # a wait longer than this lets the next in turn go first; the next age is waited for
+LONG_S = 120.0          # a wait longer than this lets the next in turn go first
+AGE_LONG_S = 600.0      # and for the next age, which is worth more of a wait
 
 
 def _verb(entry, building):
@@ -125,8 +124,9 @@ def _buy_one(view, ask, memo, order, ages):
             continue
         short = short_of(funds, cost)
         want = Want(_verb(entry, room[0]), cost, name)
-        # the age is saved for while its price comes in at all: the later rules would spend the food again and again
-        if short and _too_long(view, memo, name, cost, funds, math.inf if name == age else LONG_S):
+        # the age is saved for longer: the later rules would spend its food again and again. But not without end, or a
+        # resource that only trickles in would stop all other research
+        if short and _too_long(view, memo, name, cost, funds, AGE_LONG_S if name == age else LONG_S):
             held = held or (name, short)
             continue
         if not short:
