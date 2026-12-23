@@ -7,10 +7,10 @@ building".
 import planpick
 import plansites
 import planstates
+import playcheck
 from planwords import CANCEL, PAUSE, SITE_VERBS, target_of, verb_of
 
-AGAIN_S = 3.0           # game seconds the builders have to stop before they are halted again
-HALTS = 3               # halts sent before the order gives up
+STOPS_S = 9.0           # game seconds a pause waits for its builders, halted again meanwhile (planstray.py)
 
 
 def _key(b):
@@ -40,17 +40,28 @@ class Pauses:
         self._marks = {i: key for i, key in self._marks.items() if there.get(i) == key}
 
 
+class Kept(str):
+    """The owner of a send that keeps Citizens off a paused site."""
+
+    def __new__(cls, site):
+        kept = super().__new__(cls, 'pause of #%d' % site)
+        kept.site = site
+        return kept
+
+
 class Cancels:
     """The sites cancelled in this match, which the rules do not put up again: from the moment the cancel goes out,
     until the agent orders one of the type there or, for one rule, sends that rule anew."""
 
     def __init__(self):
-        self.sites = []                 # {id, type, type_index, x, y, city (its home), freed (names of rules)}
+        self.sites = []                 # {id, type, type_index, x, y, city (its home), near (the nearest),
+                                        # freed (names of rules)}
 
     def add(self, oid, view):
         b = next(b for b in view.buildings if b['id'] == oid)
         self.sites.append(dict({k: b.get(k) for k in ('id', 'type', 'type_index', 'x', 'y')},
-                               city=plansites.home(view, b), freed=set()))
+                               city=plansites.home(view, b), near=plansites.nearest(view, b['x'], b['y']),
+                               freed=set()))
 
     def undo(self, oid):
         """The last cancel of that id came to nothing."""
@@ -62,21 +73,52 @@ class Cancels:
         for site in self.sites:
             site['freed'].add(rule)
 
-    def ordered(self, index, name, x, y, view):
-        """The agent has the type (its index or None, its name) built at the tile."""
-        city = plansites.home(view, {'city': None, 'x': x, 'y': y})
-        name = str(name).strip().lower()
+    def ordered(self, index, name, x, y, view, city=None):
+        """The agent has the type (its index or None, its name) built at the tile, in the city (its index) if named."""
+        cities = plansites.reach(view, x, y) | ({city} - {None})
+        self.sites = [s for s in self.sites if not (_same_type(s, index, name) and (
+            _one_a_nation(s) or cities & {s['city'], s['near']}))]
 
-        def one(site):
-            line = plansites.line(site['type'])
-            return (index is not None and index == site['type_index'] or name in {n.lower() for n in line}) and (
-                line[0] in plansites.ONE_A_NATION or site['city'] == city)
-        self.sites = [s for s in self.sites if not one(s)]
+
+def _same_type(site, index, name):
+    return index is not None and index == site['type_index'] or \
+        str(name).strip().lower() in {n.lower() for n in plansites.line(site['type'])}
+
+
+def _one_a_nation(site):
+    return plansites.line(site['type'])[0] in plansites.ONE_A_NATION
 
 
 def cancelled(view, rule):
     """The sites of a rule's view that this rule does not put up again."""
     return [s for s in view.cancelled if rule not in s['freed']]
+
+
+def barred(args, view, index, city):
+    """Why a rule of the agent's own may not send this build or repair, '' when it may. view: as the rule gets it;
+    index: the type's; city: the index of the city it names, None without one."""
+    site = joins(args, view.me)
+    if site is not None and site in view.paused_sites:
+        return '#%d is paused' % site
+    if args.get('army') or verb_of(args) != 'build' or args.get('type') is None:
+        return ''
+    x, y = args.get('x'), args.get('y')
+    cities = {city} if x is None else plansites.reach(view, x, y)
+    for s in view.cancelled:
+        if _same_type(s, index, args['type']) and ((x, y) == (s['x'], s['y']) if _gathers(s) else
+                                                   _one_a_nation(s) or s['city'] in cities):
+            return 'you cancelled %s #%d there' % (s['type'], s['id'])
+    return ''
+
+
+def passed_over(view, index):
+    """The tiles where the agent cancelled a gathering building of the type: Citizens still need places, so of those
+    only the tile is passed over."""
+    return [(s['x'], s['y']) for s in view.cancelled if _gathers(s) and s['type_index'] == index]
+
+
+def _gathers(site):
+    return site['type_index'] in playcheck.GATHER
 
 
 def stops(o):
@@ -160,7 +202,7 @@ def taken(o, view):
 
 
 def judge(o, view):
-    """('done', ''), ('failed', why), (None, ''), or ('again', ''): the builders are to be halted once more."""
+    """('done', ''), ('failed', why) or (None, '')."""
     tr = o.track
     site = next((b for b in view.buildings if b['id'] == tr.site and
                  (b.get('type_index'), b['type'], b['x'], b['y']) == (tr.index, tr.name, *tr.goal)), None)
@@ -172,22 +214,26 @@ def judge(o, view):
         if site.get('built') is not False:
             return 'failed', '%s #%d was finished first' % (tr.name, tr.site)
         return ('failed', 'the game did not remove it') if view.t - tr.since >= planstates.STOP_S else (None, '')
+    if site and site.get('built') is not False:
+        o.text = '%s %s #%d: finished before the pause took hold' % (tr.kind, tr.name, tr.site)
+        return 'done', ''
     builders = sum(u.get('builds') == (view.me, tr.site) for u in view.units)
     if not site or not builders:
         return 'done', ''
-    if view.t - tr.since < AGAIN_S:
+    if view.t - tr.since < STOPS_S:
         return None, ''
-    if o.halts < HALTS:
-        return 'again', ''
-    return 'failed', '%d of your units still build%s it' % (builders, 's' if builders == 1 else '')
+    # the game may send one back before a view shows him idle: planstray.py goes on halting, and the pause stands
+    o.text += '; the game sends Citizens back there, and they are halted each time'
+    return 'done', ''
 
 
 def unfinished(view, paused, sent=()):
-    """The report's words for each site nobody builds, the paused ones first: 'Granary #2031 45%, paused'. sent: the
-    ids of sites Citizens were sent to since the view was read."""
+    """The report's words for each site nobody builds, the paused ones first: 'Granary #2031 45%, paused'. One that is
+    paused is named though the game has just sent somebody there. sent: the ids of sites Citizens were sent to since
+    the view was read."""
     built = {u['builds'][1] for u in view.units if u.get('builds') and u['builds'][0] == view.me}
-    left = [b for b in view.buildings if b.get('built') is False and b['id'] not in built and
-            (b['id'] in paused or b['id'] not in sent)]
+    left = [b for b in view.buildings if b.get('built') is False and
+            (b['id'] in paused or b['id'] not in built and b['id'] not in sent)]
     out = []
     for b in sorted(left, key=lambda b: (b['id'] not in paused, b['id'])):
         percent = plansites.percent_of(view, b)

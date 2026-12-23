@@ -198,7 +198,7 @@ class Reporter:
         rule's last word, which text() holds against what it has told."""
         if self._since is None:
             self._since = view.t
-        self.race.note(view)
+        self.race.note(view, book.paused_sites)
         self._note_sent(book, view.me)
         for line in book.take_notes():
             self.remark(line)
@@ -241,8 +241,8 @@ class Reporter:
         self._remarks = []
         return lines
 
-    def _race_lines(self, view):
-        return [_line('', [_Piece(line, None)]) for line in self.race.line(view).splitlines()]
+    def _race_lines(self, view, book):
+        return [_line('', [_Piece(line, None)]) for line in self.race.line(view, book.paused_sites).splitlines()]
 
     def _unfinished_line(self, view, book):
         """The sites nobody builds, in every report until they go on or are gone."""
@@ -257,7 +257,7 @@ class Reporter:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
                                            ', early: %s' % why if why else ''), _state_line(view)]
-        lines = self._remark_lines() + self._race_lines(view) + [
+        lines = self._remark_lines() + self._race_lines(view, book) + [
                                         _line('kept back: ', _claims(book, 5)), _goal_line(book),
                                         self._order_changes(book),
                                         self._rule_changes(book), self._event_line(), self._unfinished_line(view, book),
@@ -346,7 +346,7 @@ class Reporter:
             rules.append(_Piece(text, 3, 'stuck: %s' % stuck if stuck else word, ': '))
         self._orders = {o.number: _order_key(o) for o in book.orders}
         self._rules = {name: _rule_key(book.said.get(name)) for name in book.rules_on}
-        lines = self._remark_lines() + self._race_lines(view) + [
+        lines = self._remark_lines() + self._race_lines(view, book) + [
                  _line('changed: ', found),
                  _line('kept back: ', _claims(book, 5)), _goal_line(book),
                  _line('rules: ', rules or [_Piece('none', 6)]),

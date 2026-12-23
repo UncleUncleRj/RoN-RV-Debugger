@@ -99,11 +99,20 @@ class PauseTest(Base):
         self.tick(replace(v, t=1))
         self.assertEqual((o.state, o.text, self.book.paused_sites), ('done', 'pause-build Granary #2031', {2031}))
 
-    def test_those_who_go_on_are_halted_again_and_then_it_fails(self):
+    def test_those_who_go_on_are_halted_again_and_the_pause_stands(self):
         o, = self.add(pause())
         sent = [t for t in range(20) if self.start(view(t=t, units=[builder(1)], buildings=[granary()]))]
-        self.assertEqual(sent, [0, 3, 6])
-        self.assertEqual((o.state, o.why), ('failed', '1 of your units still builds it'))
+        self.assertEqual(sent, [0, 3, 6, 9, 12, 15, 18])
+        self.assertEqual((o.state, o.text), ('done', 'pause-build Granary #2031 at 45%; the game sends Citizens back '
+                                                     'there, and they are halted each time'))
+        self.assertEqual(self.book.paused_sites, {2031})
+
+    def test_a_site_finished_before_they_stopped(self):
+        o, = self.add(pause())
+        self.start(view(units=[builder(1)], buildings=[granary(99)]))
+        self.tick(view(t=1, units=[unit(1)], buildings=[granary(built=True)]))
+        self.assertEqual((o.state, o.text),
+                         ('done', 'pause-build Granary #2031: finished before the pause took hold'))
         self.assertEqual(self.book.paused_sites, set())
 
     def test_citizens_sent_in_the_same_tick_halt_too(self):

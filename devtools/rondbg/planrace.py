@@ -28,8 +28,9 @@ class Race:
         self._behind = set()        # (site of yours, rival) told as the faster one
         self._news = []
 
-    def note(self, view):
-        """Take this view's readings. A paused view gives none."""
+    def note(self, view, paused=()):
+        """Take this view's readings. A paused view gives none. paused: the ids of your sites that stand still because
+        you paused them, which is no news."""
         if view.paused:
             return
         for mine, rivals in self._races(view):
@@ -41,7 +42,7 @@ class Race:
             for who, percent in rivals.items():
                 self._read((who, mine['type_index']), view.t, percent)
         for mine, rivals in self._races(view):
-            for who in rivals:
+            for who in rivals if mine['id'] not in paused else ():
                 key, race = (mine['id'], who), (mine['id'], (who, mine['type_index']))
                 if self._ahead(*race):
                     self._behind.discard(key)
@@ -69,14 +70,16 @@ class Race:
         news, self._news = self._news, []
         return news
 
-    def line(self, view):
-        """One line for each wonder site of yours that a rival builds too; '' without one."""
+    def line(self, view, paused=()):
+        """One line for each wonder site of yours that a rival builds too; '' without one. paused: as in note()."""
         lines = []
         for mine, rivals in self._races(view):
             count = self._count(view, mine['id'])
-            text = 'wonder race: %s #%d, you %d%% with %d Citizen%s' % (
-                mine['name'], mine['id'], mine['percent'], count, '' if count == 1 else 's')
-            own = None if view.paused else self._finish(mine['id'])
+            stands = mine['id'] in paused
+            text = 'wonder race: %s #%d, you %d%%%s' % (
+                mine['name'], mine['id'], mine['percent'],
+                ', paused' if stands else ' with %d Citizen%s' % (count, '' if count == 1 else 's'))
+            own = None if view.paused or stands else self._finish(mine['id'])
             if own is not None:
                 text += ' (done about %s%s)' % (_at(own), ''.join(
                     '; with %d %s' % (count + more, _at(view.t + (own - view.t) * work(count) / work(count + more)))
