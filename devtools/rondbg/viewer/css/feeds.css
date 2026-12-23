@@ -35,6 +35,16 @@ summary.feed-head::before {
   align-self: center;
 }
 .feed-log:not([open]) summary.feed-head::before { transform: rotate(-45deg); }
+/* the standing orders' line above the feed; amber while they are held */
+.standing { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 16px;
+  border-bottom: 1px solid var(--line-2); font-size: 13.5px; line-height: 1.35; }
+.standing[hidden] { display: none; }
+.standing-text { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.standing-count { white-space: nowrap; }     /* a narrow side breaks the line after its name */
+.standing-note { color: var(--amber); font-weight: 600; }
+.standing[data-held="1"] { background: var(--amber-soft); box-shadow: inset 3px 0 0 var(--amber); }
+.standing .btn { flex: none; height: 28px; min-width: 64px; justify-content: center; }
+.src-plan { border-style: dashed; }
 .empty { margin: 2px 16px 14px; color: var(--ink-3); font-size: 13px; }
 .empty[hidden] { display: none; }
 

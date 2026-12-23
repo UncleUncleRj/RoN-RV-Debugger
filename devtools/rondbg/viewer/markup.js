@@ -130,6 +130,10 @@ export function insertMarkup() {
       <p class="talk-hint" id="talkHint" aria-live="polite">Enter sends. The agent reads it with its next command.</p>
     </form>
     <section class="feed feed-actions" aria-labelledby="actHead">
+      <div class="standing" id="standing" hidden>
+        <p class="standing-text" aria-live="polite">Standing orders: <span class="standing-count" id="standingCount"></span> <span class="standing-note" id="standingNote"></span></p>
+        <button type="button" class="btn btn-small btn-quiet" id="planHold">Hold</button>
+      </div>
       <h2 class="feed-head" id="actHead">Agent actions <span class="count" id="actCount">0</span></h2>
       <ol class="acts" id="acts"></ol>
       <p class="empty" id="actEmpty">The agent hasn't done anything yet.</p>

@@ -20,6 +20,7 @@ import {initMatchButtons} from './viewer-core/match-buttons.js';
 import {battle, initSetupWindows} from './viewer-core/setup-windows.js';
 import {initTransport} from './viewer-core/transport.js';
 import {initTalk} from './viewer-core/talk.js';
+import {initStanding} from './viewer-core/standing-orders.js';
 import {useHost} from './viewer-app/host.js';
 import {initLayout, layoutPage, placeFeed, rosterNeed, setTheater, syncTheater, theaterOn, toggleTheater} from
   './viewer-app/layout.js';
@@ -99,6 +100,7 @@ export function startViewer(host) {
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
     placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'), frozen: $('frozen'),
     acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'), feed: $('feed'),
+    standing: $('standing'), standingCount: $('standingCount'), standingNote: $('standingNote'), planHold: $('planHold'),
     end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
     newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
     talkHint: $('talkHint'),
@@ -173,6 +175,7 @@ export function startViewer(host) {
   initCtwWindow();
   initTransport();
   initTalk();
+  initStanding();
   startTicker();
 
   syncTheater();

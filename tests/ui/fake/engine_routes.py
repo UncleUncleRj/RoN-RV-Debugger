@@ -30,6 +30,17 @@ def engine_post(world, path, body):
         world.later(1.2, read)
         world.later(2.6, answer)
         return 200, {'id': mid, 'lines': ['MESSAGE FROM THE USER #%d (viewer): %s' % (mid, text)]}
+    if path == '/api/plan':
+        hold = body.get('hold')
+        if not isinstance(hold, bool):
+            return 400, {'error': 'the request must be JSON {"hold": true | false}'}
+        if not world.plan:
+            return 200, {'error': 'there are no standing orders'}
+        world.plan.update(held=hold, by_person=hold)
+        world._say('Pressed Hold: the user stopped the standing orders.' if hold else
+                   'Pressed Go on: the user released the standing orders.', time.time(), world.frame_now(),
+                   kind='hold' if hold else 'go_on', live=True)
+        return 200, {'plan': dict(world.plan)}
     if path == '/api/control':
         g = world.game
         action = body.get('action')

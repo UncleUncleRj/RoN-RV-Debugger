@@ -31,13 +31,14 @@ import engineFailed from './checks/engine-failed.mjs';
 import theater from './checks/theater.mjs';
 import firstAgent from './checks/first-agent.mjs';
 import openedByHand from './checks/opened-by-hand.mjs';
+import standing from './checks/standing.mjs';
 
 const SIZES = [[1600, 900], [1100, 800]];
 
 // ---- behaviour checks, run once per scenario at 1600 px (they change the fake world) ------------------
 const CHECKS = {
   'first-run': firstRun, 'setup-problems': setupProblems, 'ready': ready, 'first-guide': firstGuide,
-  'playing': playing, 'online': online, 'after-battle': afterBattle, 'you-playing': youPlaying,
+  'playing': playing, 'standing': standing, 'online': online, 'after-battle': afterBattle, 'you-playing': youPlaying,
   'agent-waiting': agentWaiting, 'engine-failed': engineFailed, 'theater': theater, 'first-agent': firstAgent,
   'opened-by-hand': openedByHand,
 };

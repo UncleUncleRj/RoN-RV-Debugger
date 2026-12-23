@@ -50,6 +50,8 @@
 .feed[data-overlay] .feed-head { display: none; padding: 7px 12px 5px; font-size: 14px; }
 .feed[data-overlay] .feed-head .head-about { display: none; }
 .feed[data-overlay] .empty { display: none; }
+.feed[data-overlay] .standing { padding: 4px 10px; border-bottom: 0;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.95), 0 0 9px rgb(0 0 0 / 0.75); }
 .feed[data-overlay] .acts { overflow: hidden; padding: 0 0 4px; scrollbar-gutter: stable; }
 .feed[data-overlay] .acts:focus-visible { outline: none; }
 .feed[data-overlay] .act {

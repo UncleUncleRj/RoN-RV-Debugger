@@ -147,7 +147,7 @@ _ROWS = (
                     # seed sweeps: a start, its reads and its cancel (sweepops.py)
                     'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel',
                     # the standing orders (planops.py): each order they send is checked on its own
-                    'plan')),
+                    'plan', 'plan_hold')),       # plan_hold: the person's button; it refuses every other source
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
