@@ -14,6 +14,7 @@ import playcheck
 import tiles
 from plan import Ask, ViewError
 from planview import one_error, playing
+from unitwatch import UPGRADES_MOST
 
 ASK_S = 5.0             # an answer is kept this long
 OUTSIDE_MORE = 8        # site(outside=True): how far past the closest spot outside the circle it looks, in tiles
@@ -35,7 +36,7 @@ class GameAsk(Ask):
         """After an order: what these buildings offer, what things cost and what is being researched may differ."""
         with self._lock:
             stale = {('queueable', i) for i in ids}
-            self._kept = {k: v for k, v in self._kept.items() if k not in stale and k[0] not in ('price', 'menu')}
+            self._kept = {k: v for k, v in self._kept.items() if k not in stale and k[0] not in ('price', 'menu', 'market')}
             self._states = {}
 
     def _now_playing(self):
@@ -82,6 +83,25 @@ class GameAsk(Ask):
             upgrades.append(e)
         items = d._queue_items(g, entries) + [dict(i, kind='upgrade') for i in d._queue_items(g, upgrades)]
         return [{k: i[k] for k in ('name', 'type', 'kind', 'ok', 'why', 'cost')} for i in items]
+
+    def market(self, building_id):
+        got = self._ask(('market', building_id), lambda g: self._market(g, building_id))
+        return {name: dict(v) for name, v in got.items()}
+
+    def _market(self, g, building_id):
+        """The Market buttons for one lot, with the price the panel shows on each."""
+        d = self.d
+        me = d._me(g)
+        groups = d._options_job(g, me, [{'ids': [building_id], 'buildings': True}]).get('groups')
+        if not groups:
+            raise ViewError('the buttons of building #%d cannot be read' % building_id)
+        out = {}
+        for e in [] if groups[0].get('dropped') else groups[0].get('entries') or []:
+            verb = buttons.LABELS.get(e['code'])
+            if verb in ('buy', 'sell') and 0 <= e.get('type', -1) < len(ordertables.RES_NAMES):
+                out['%s %s' % (verb, ordertables.RES_NAMES[e['type']])] = {'price': e.get('price'),
+                                                                          'ok': not e.get('disabled')}
+        return out
 
     def menu(self):
         return [dict(m) for m in self._ask(('menu',), self._menu)]
@@ -137,6 +157,32 @@ class GameAsk(Ask):
             except ValueError:
                 return None
         return self._ask(('resolve', str(name).strip().lower(), verb), read)
+
+    def tech_line(self, type_index):
+        def read(g):
+            techs = self.d._techs(g)
+            if techs is None:
+                raise ViewError('the technologies cannot be read')
+            line = techs.line_of(self.d._tech_base(g, type_index) or '')
+            return (line[0], line[2]) if line else None
+        return self._ask(('tech_line', type_index), read)
+
+    def line(self, type_index):
+        def read(g):
+            line = [type_index]
+            for _ in range(UPGRADES_MOST):
+                # a nation's own unit is of the line it replaces, whatever its own line starts with
+                before = self.d._type_graft(g, line[-1])
+                if before is None:
+                    before = self.d._type_from(g, line[-1])
+                if before is None:
+                    break
+                line.append(before)
+            return line
+        return self._ask(('line', type_index), read)
+
+    def root(self, type_index):
+        return self.line(type_index)[-1]
 
     def research(self, name):
         with self._lock, one_error():

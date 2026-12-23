@@ -23,6 +23,7 @@ import itertools
 import threading
 import time
 
+import planrules
 import planrun
 import plansync
 from board import gametime
@@ -44,8 +45,8 @@ ENGINE_AGAIN = 'HANDSHAKE ENDED: the engine started again; ' + planrun.GONE
 
 
 def plan_rules():
-    """The rules the agent can set: name -> the rule (plan.Book). The pack stands in planrules.py once there is one."""
-    return {}
+    """The rules the agent can set: name -> the rule (plan.Book)."""
+    return planrules.all_rules()
 
 
 def _list(value):
@@ -475,7 +476,7 @@ class PlanOps:
         """A plan.Send through the daemon's normal path: its reply, with 'held' when the order did not run. key: the
         match of the runner that sends it, whose plan a new handshake may be replacing."""
         args = dict(send.want.args)
-        op = 'army' if args.pop('army', None) else 'order'
+        op = args.pop('op', None) or ('army' if args.pop('army', None) else 'order')      # a rule's op: 'group'
         self._tl.plan_owner = send.want.text if send.undo else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
         self._tl.plan_match, self._tl.plan_recorded = str(key), False     # for the action log's row

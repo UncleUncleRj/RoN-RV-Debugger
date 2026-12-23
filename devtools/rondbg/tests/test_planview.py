@@ -9,6 +9,7 @@ import dumpwriter  # noqa: E402
 import events  # noqa: E402
 import planask  # noqa: E402
 import planview  # noqa: E402
+import techlines  # noqa: E402
 import typeops  # noqa: E402
 import units  # noqa: E402
 from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
@@ -357,6 +358,18 @@ class AskTest(Case):
         self.ask.queueable(2001)
         self.assertEqual([a[0][0] for a in self.asked], [2000, 2000, 2001, 2000])
 
+    def test_market_prices_of_one_lot(self):
+        self.entries = [{'code': 57, 'type': 0, 'price': 130, 'disabled': 0},
+                        {'code': 58, 'type': 0, 'price': 700, 'disabled': 0},
+                        {'code': 60, 'type': 1, 'price': 90, 'disabled': 1}]
+        self.assertEqual(self.ask.market(2000), {'buy food': {'price': 130, 'ok': True},
+                                                 'sell timber': {'price': 90, 'ok': False}})
+        self.ask.market(2000)
+        self.assertEqual(len(self.asked), 1)
+        self.ask.forget([2000])
+        self.ask.market(2000)
+        self.assertEqual(len(self.asked), 2)
+
     def test_menu_and_price(self):
         self.entries = [{'code': 0, 'type': 0x1A5, 'disabled': 0}]
         self.assertEqual(self.ask.menu(), [{'name': 'Farm', 'type': 0x1A5, 'ok': False,
@@ -373,6 +386,37 @@ class AskTest(Case):
         asked = (('citizen', 'train'), ('Farm', 'build'), ('Mathematics', 'research'), ('Farm', 'train'),
                  (None, 'build'))
         self.assertEqual([self.ask.resolve(n, v) for n, v in asked], [0x32, 0x1A5, 600, None, None])
+
+    def test_the_library_line_of_a_technology(self):
+        techs = techlines.Techs([['Written Word', 'Mathematics']])
+        with mock.patch.object(Daemon, '_tech_base', lambda s, g, t: {600: 'Mathematics', 601: 'Religion'}[t]), \
+                mock.patch.object(Daemon, '_techs', lambda s, g: techs):
+            self.assertEqual((self.ask.tech_line(600), self.ask.tech_line(601)), (('Science', 2), None))
+
+    def test_the_first_unit_of_a_line(self):
+        before = {0x87: 0x86, 0x86: 0x85, 0x85: None}
+        with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: None):
+            self.assertEqual((self.ask.root(0x87), self.ask.root(0x85)), (0x85, 0x85))
+
+    def test_a_nations_own_unit_is_of_the_line_it_replaces(self):
+        before = {0x90: 0x8F, 0x8F: None, 0x85: 0x84, 0x84: None}
+        graft = {0x90: 0x85, 0x8F: 0x84}                # its second form replaces the second generic one
+        with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: graft.get(t)):
+            self.assertEqual((self.ask.root(0x90), self.ask.root(0x8F)), (0x84, 0x84))
+
+    def test_a_units_line_runs_back_to_its_first(self):
+        before = {0x90: None, 0x85: 0x84, 0x84: None}
+        with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: {0x90: 0x85}.get(t)):
+            self.assertEqual(self.ask.line(0x90), [0x90, 0x85, 0x84])
+
+    def test_a_graft_is_another_unit_or_none(self):
+        words = {0x1000 + 0x25C: 0x84, 0x2000 + 0x25C: -1, 0x3000 + 0x25C: 0x86}
+        game = mock.Mock(pid=1, read=lambda a, n: struct.pack('<i', words[a]))
+        with mock.patch.object(Daemon, '_type_ptr', lambda s, g, i: {0x90: 0x1000, 0x91: 0x2000, 0x86: 0x3000}[i]):
+            self.assertEqual([self.d._type_graft(game, i) for i in (0x90, 0x91, 0x86)], [0x84, None, None])
 
     def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
         names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}

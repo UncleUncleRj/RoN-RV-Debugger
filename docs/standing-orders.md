@@ -341,11 +341,11 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | Rule | Settings (default) | What it does |
 |---|---|---|
 | `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. |
-| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Sends each idle Citizen to a free place at a farm, camp or mine, by share; with none free, builds the next one inside a city's circle. |
+| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Sends each idle Citizen to a free place at a farm, camp or mine, by share; with none free, builds the next one inside a city's circle. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
-| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short. |
+| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short, one lot at a time. Both settings are {resource: amount}, e.g. `sell_above: {timber: 500}`, `buy_below: {food: 100}`. It buys at the price the Market shows, and stops buying a resource while a lot costs over twice what it first cost. |
 | `budget` | `keep` (none) | The amounts all rules leave alone. |
 | `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
 | `towers` | `per` (1) | Towers for each city. |
@@ -359,10 +359,34 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
+- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. `types` takes building
+  names (no wonder), `cities` your city names; unit production goes just outside the circle and counts for the nearest
+  city; one Senate for the nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
+- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
+  the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
+  lets the next that can be bought now go first.
+- `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
+  barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
+- A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
+  takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
+  order learns the name once such a unit is offered or yours.
+- A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
+  now; one left out or given up is not. The population limit is being raised only while a Military technology is under
+  way or claimed, or is on offer and a rule or order is after it.
+- A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
+  order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
+- A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
+- A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
+  `buildings` gives the next building its turn before it tries the refused one again.
+- No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
-A rule with nothing to do is silent. One that wants to act and cannot for 30 game seconds is **stuck** and says why.
+A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
+put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming, no spot,
+types the game ignores, or a population limit that no rule or order raises. All else is only a word in the report
+(short of money or resources, a full or moving queue, a build of the rule's own under way, a thing not there yet while
+anything else of the rule goes on), so that a sleeping agent is not woken by every opening.
 
 ## 7. Rules the agent writes
 
