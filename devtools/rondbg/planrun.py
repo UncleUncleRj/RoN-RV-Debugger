@@ -88,6 +88,11 @@ class Runner:
     def stopping(self):
         return self.ended is not None or self.d.exiting
 
+    @property
+    def failing(self):
+        """Whether the last step failed: nothing of the runner's gets done then."""
+        return self._trouble is not None
+
     def _loop(self):
         self.d._plan_thread_state()
         while not self.stopping():
@@ -119,9 +124,9 @@ class Runner:
             except Exception as e:
                 _log('plan: a step failed: %s: %s' % (type(e).__name__, e))
                 self._failed('%s: %s' % (type(e).__name__, e))
-            status, view = self._status, self.view
+            status, view, worn = self._status, self.view, dict(self.watch.worn)
         if status is not None and view is not None and not self.stopping():
-            self.camera.step(view, status)
+            self.camera.step(view, status, worn)
 
     def _step(self):
         self._beat()

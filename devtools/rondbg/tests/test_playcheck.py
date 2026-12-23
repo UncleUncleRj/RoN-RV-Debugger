@@ -322,6 +322,9 @@ class Ops(PlayCheckOps):
     def _match_key(self, g):
         return ('pid', 'run', 0)
 
+    def _plan_live(self):
+        return None
+
     def _me(self, g):
         return 1
 
@@ -419,8 +422,8 @@ class Book:
 
 
 class Runner:
-    def __init__(self, book, holding=''):
-        self.book, self.holding = book, lambda: holding
+    def __init__(self, book, holding='', failing=False):
+        self.book, self.holding, self.failing = book, lambda: holding, failing
 
 
 class PlanTest(unittest.TestCase):
@@ -456,6 +459,13 @@ class PlanTest(unittest.TestCase):
         line = self.ops(Book(['caravans', 'work']), holding='the person holds the orders')._play_check_wake()
         self.assertIn('C4', line)
         self.assertIn('C5', line)
+
+    def test_a_failing_runner_leaves_the_check_on_the_replies(self):
+        ops = self.ops(Book(['work']))
+        ops.runner.failing = True
+        lines = ops._play_check_lines()
+        self.assertIn('PLAY CHECK at 2:00', lines[0])
+        self.assertTrue(any(ln.startswith('- C4') for ln in lines), lines)      # no rule is at work now
 
     def test_a_barred_plan_leaves_the_check_on_the_replies(self):
         ops = self.ops(Book(['work']), holding='Play-by-LMH allows no orders', barred='Play-by-LMH allows no orders')

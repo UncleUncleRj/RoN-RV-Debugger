@@ -40,6 +40,7 @@ class Watch:
         self._hits = {}                 # victim's id -> game time an event last told a hit on it
         self._doubts = []               # hits only the health told: the next view may bring their events
         self._attrition = None          # game time attrition was last told
+        self.worn = {}                  # victim's id -> game time of its last hit, while that was attrition's
         self._armies = {}               # city index -> game time an army was last seen near it
         self._started = set()           # (player, wonder type) known to have been started
         self._lost = set()              # indices of cities told as lost and still in the view
@@ -76,7 +77,12 @@ class Watch:
             if e['a'] == e['who'] and not unseen:
                 continue                            # your own fire
             hit = own.get(e['id']), (e['x'], e['y']), None if unseen else e['a'] + 1, e['b']
-            (worn if e['a'] < 0 and not unseen else hits).append(hit)
+            if e['a'] < 0 and not unseen:
+                worn.append(hit)
+                self.worn[e['id']] = view.t
+            else:
+                hits.append(hit)
+                self.worn.pop(e['id'], None)
         if worn and (self._attrition is None or view.t - self._attrition >= ATTRITION_S):
             self._attrition = view.t
             self._remarks.append('attrition: %d of your units lose%s health at (%d, %d)' % (

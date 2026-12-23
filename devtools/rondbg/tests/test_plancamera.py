@@ -45,6 +45,30 @@ class PickTest(unittest.TestCase):
         hit = view(buildings=[dict(house(2000, x=40, y=40), hp=70)])
         self.assertEqual(plancamera.pick(hit, last), (40, 40))
 
+    def test_attrition_is_no_fight(self):
+        at = lambda t, x, hp: view(t=t, units=[soldier(1, x, 10, 100), soldier(2, 80, 80, hp)])
+        last = {}
+        plancamera.pick(at(0, 10, 100), last)
+        self.assertEqual(plancamera.pick(at(8, 20, 90), last, worn={2: 6}), (20, 10))    # the march is the news
+        self.assertEqual(plancamera.pick(at(40, 30, 80), last, worn={2: 6}), (80, 80))   # an old hit explains nothing
+
+    def test_the_newest_is_what_came_last(self):
+        old, new = soldier(1, 10, 10), soldier(7, 60, 60, born=3)
+        for later, spot in (('unit', (60, 60)), ('building', (40, 40))):
+            last = {}
+            plancamera.pick(view(units=[old]), last)
+            first = view(t=1, units=[old], buildings=[house(2000, x=40, y=40)]) if later == 'unit' else \
+                view(t=1, units=[old, new])
+            plancamera.note(first, last)
+            both = view(t=2, units=[old, new], buildings=[house(2000, x=40, y=40)])
+            self.assertEqual(plancamera.pick(both, last), spot, later)
+
+    def test_a_reused_id_is_a_new_unit(self):
+        last = {}
+        plancamera.pick(view(units=[soldier(1, 10, 10, born=1), soldier(9, 20, 20, born=2)]), last)
+        again = view(t=8, units=[soldier(1, 10, 10, born=5), soldier(9, 20, 20, born=2)])
+        self.assertEqual(plancamera.pick(again, last), (10, 10))
+
     def test_two_fights_stay_with_one(self):
         last = {}
         far = lambda hp1, hp2, hp3=100: view(units=[soldier(1, 10, 10, hp1), soldier(2, 90, 90, hp2),
@@ -99,7 +123,7 @@ class ShowTest(unittest.TestCase):
         self.run_for(20)
         n = len(self.moves)
         self.run_for(30, march=False)
-        self.assertLessEqual(len(self.moves), n + 1)
+        self.assertEqual(len(self.moves), n + 1)            # the last steps of the march, then nothing
 
     def test_quiet_20s_after_agent_or_person(self):
         for by in ('agent', 'follow'):
@@ -180,6 +204,14 @@ class TouchTest(unittest.TestCase):
             self.d.source = 'mcp'
             self.assertIsNotNone(self.d._follow_order(self.g, {'mp': False}, ME, 'move', [1, 2]))
         self.assertEqual(self.follows, [[1, 2]])
+
+    def test_the_persons_hands_in_the_window_hold_it_still(self):
+        self.d.op_eval = lambda expr, **kw: None
+        self.d._dispatch({'op': 'key', 'args': {'key': 'a', '_source': 'viewer'}})
+        self.assertEqual(self.d._camera_touch[1], 'person')
+        self.d._camera_touch = None
+        self.d._dispatch({'op': 'look', 'args': {'_source': 'viewer'}})     # a picture moves nothing of the person's
+        self.assertIsNone(self.d._camera_touch)
 
     def test_the_agents_camera_and_hands_hold_it_still(self):
         self.d.op_eval = lambda expr, **kw: None

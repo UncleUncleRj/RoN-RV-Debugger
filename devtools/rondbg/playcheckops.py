@@ -115,7 +115,8 @@ class PlayCheckOps:
 
     def _play_check_lines(self):
         """The PLAY CHECK block for this reply; none while a plan's runner makes it."""
-        if getattr(self, '_plan_live', lambda: None)() is not None and not self._plan_barred():
+        runner = self._plan_live()
+        if runner is not None and not runner.failing and not self._plan_barred():
             return []
         return self._play_check_block()
 
@@ -132,9 +133,9 @@ class PlayCheckOps:
 
     def _play_check_handled(self):
         """The plan's rules at work, whose business the check leaves to them: none that is stuck, and none while the
-        orders are held."""
-        runner = getattr(self, '_plan_live', lambda: None)()
-        if runner is None or runner.holding():
+        orders are held or the runner fails."""
+        runner = self._plan_live()
+        if runner is None or runner.failing or runner.holding():
             return set()
         book = runner.book          # read without the runner's lock: it may be held through a slow game
         return {name for name in list(book.rules_on) if not getattr(book.said.get(name), 'stuck', '')}

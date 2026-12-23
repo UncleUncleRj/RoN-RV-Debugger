@@ -144,7 +144,7 @@ class CameraAndCheckTest(Case):
         seen = []
         runner = self.d._plan
 
-        def step(view, status):
+        def step(view, status, worn):
             free = runner.lock.acquire(blocking=False) and runner._stepping.acquire(blocking=False)
             seen.append((view.t, status['playing'], free))
             if free:
