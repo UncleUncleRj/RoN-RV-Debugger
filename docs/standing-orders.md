@@ -490,7 +490,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - *Whom they attack:* artillery first, then generals and Supply Wagons, then the rest, 6 soldiers to a target. They
   keep their target until it is dead. In an attack of yours generals and Supply Wagons come first (`focus`).
 - *More soldiers:* too few of them, and the 4 Barracks, Stables and Auto Plants nearest the fight train more: heavy
-  infantry against cavalry and tanks, light infantry against foot, and the costliest unit at a Stable or Auto Plant.
+  infantry against cavalry and tanks, light infantry against foot, and the costliest unit that is unlocked at a Stable or Auto Plant.
 - *The Citizens:* 3 enemy soldiers inside the city's circle, and it sounds the alarm once; `recover` ends it.
 - The word reads `Boston: 5 of yours against 12`. The agent is woken with `Boston is safe: the attackers are gone`, and
   by a stuck rule when it is outnumbered and nothing can be trained.
@@ -502,8 +502,8 @@ and mines are built by those who will gather there. Builders free for 4 s with n
 nearest site that takes more people anywhere in the nation, Wonders too (5 to a site, 10 to a Wonder), and are the one
 group `builders` meanwhile. The report counts the free ones as `builders ready`, not as idle.
 
-- `upgrades` presses the button the building shows, which is not always named for the technology, and leaves Wonders to
-  the agent. One upgrade that the game refuses holds up none of the others.
+- `upgrades` leaves Wonders to the agent, and a city's own upgrade alone: a city grows by itself, and its button is
+  never lit. One upgrade that the game refuses holds up none of the others.
 - "Fort" builds what the menu holds of that line now: Fort, Castle, Fortress or Redoubt, by age and nation. The same goes for
   the Tower, Stable, Siege Factory and Dock lines; the order's line then says "Fort (Fortress here)".
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.

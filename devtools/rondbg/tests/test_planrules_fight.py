@@ -117,6 +117,12 @@ class DefendTest(Base):
             self.assertEqual([(a['ids'], a['type']) for a in self.args(said) if a.get('verb') == 'train'],
                              [([2001], unit_name)])
 
+    def test_one_that_is_not_unlocked_is_not_asked_for(self):
+        self.ask.offers = {'Barracks': [offer('Hoplites', 'unit'),
+                                        offer('Phalanx', 'unit', ok=False, why='not available to you yet')]}
+        said = self.run_rule('defend', seen(units=soldiers(2), enemies=[foe(50, cat=1), foe(51, cat=1)]))
+        self.assertEqual([a['type'] for a in self.args(said) if a.get('verb') == 'train'], ['Hoplites'])
+
     def test_an_army_inside_the_city_sends_its_citizens_into_hiding_once(self):
         alarms = lambda said: [a['ids'] for a in self.args(said) if a.get('verb') == 'alarm']       # noqa: E731
         two = seen(units=soldiers(4), enemies=[foe(50), foe(51)])

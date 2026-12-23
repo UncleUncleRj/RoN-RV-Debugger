@@ -198,6 +198,10 @@ class UpgradesTest(Base):
         said = self.run_rule('upgrades', view(t=1, buildings=[house(2005, 'Barracks'), house(2001, 'Temple')]))
         self.assertEqual([a.get('type') for a in self.args(said)], ['Religion'])
 
+    def test_a_city_grows_by_itself(self):
+        self.ask.offers = {'Small City': [dict(offer('Phalanx', 'upgrade'), name='Large City', type=0x19F)]}
+        self.assertEqual(self.run_rule('upgrades', view(buildings=[house(2000, 'Small City')])).wants, [])
+
     def test_a_wonder_is_the_agents_to_choose(self):
         self.ask.offers = {'Library': [dict(offer('Religion'), name='Colossus', type=0x210)]}
         self.assertEqual(self.run_rule('upgrades', view(buildings=[house(2004, 'Library')])).wants, [])

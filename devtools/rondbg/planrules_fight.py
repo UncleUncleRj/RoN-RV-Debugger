@@ -17,7 +17,7 @@ from planshared import NEAR_ENEMY, open_queues, queue_sent, queued, slug
 from plansites import home as home_of
 from planrules import CITY_CENTERS
 from planwatch import ARMY, NEAR
-from planwords import ViewError
+from planwords import PASSING, ViewError
 
 QUIET_S = 15.0          # game seconds without an attacker or a hit until a city is safe
 LEASH = 30              # tiles past a city's circle its attackers are followed
@@ -190,6 +190,7 @@ def _choice(ask, building, foes):
     """The unit to train in the building against these: from a Barracks heavy infantry against horse and armor, else
     light infantry; from the others, and when there is none of that line, the one that costs most."""
     entries = [e for e in ask.queueable(building['id']) if e['kind'] == 'unit' and e['type'] and
+               (e['ok'] or e['why'] in PASSING) and
                e['name'] not in SCOUTS and not e['name'].startswith(planfight.AIR_ONLY)]
     if building['type'] == FOOT:
         mounted = sum(e.get('cat') in (planfight.CAVALRY, planfight.ARMOR) for e in foes)

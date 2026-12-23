@@ -6,6 +6,7 @@ yet, and the Book keeps that money back.
 """
 from plan import Want
 from planclaims import LIBRARY
+from planrules import CITY_CENTERS
 from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
                       waits, worse)
 from planshared import offers, open_queues
@@ -189,7 +190,8 @@ def upgrades(view, ask, cfg, memo):
     skip = {s.strip().lower() for s in cfg['skip']}
     found = [(e, b) for e, b in offers(view, ask, leave_out=(SENATE, LIBRARY))
              if e['kind'] in ('tech', 'upgrade') and e['name'].lower() not in skip and
-             not WONDER_FIRST <= e['type'] <= WONDER_LAST]              # a Wonder is the agent's to weigh
+             not WONDER_FIRST <= e['type'] <= WONDER_LAST and           # a Wonder is the agent's to weigh
+             e['type'] not in CITY_CENTERS]                 # a city grows by itself: its button is never lit
     live = {e['name'] for e, _b in found}
     wants, why = buy_offers(view, memo, found)
     return said(view, memo, wants, '' if wants else why, why, live=live.__contains__)

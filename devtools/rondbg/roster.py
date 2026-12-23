@@ -71,8 +71,8 @@ def describe(type_index, read, me, own):
         kind = own[home]['type_index'] if home is not None else None
         if kind == UNIVERSITY and type_index in SCHOLARS or kind == PLATFORM and type_index in CITIZEN:
             job, at, target = 'gather', home, (me, home)
-        elif job == 'gather':
-            at = home if at is None else at
+        elif job == 'gather' and (home is None or home == at or at is None and kind in GATHER_KINDS):
+            at = home if at is None else at         # at work in there; elsewhere it hides, its work still to go on
         else:
             job, at, goal = 'inside', home, None
             target = (read['inside_who'], container) if read['inside_who'] else None
