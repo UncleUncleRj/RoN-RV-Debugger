@@ -651,6 +651,12 @@ class PlanToolTest(unittest.TestCase):
         line, = [ln for ln in plantool.description({}).split('\n') if 'within (' in ln]
         self.assertIn('waits up to 600 s for its price, %d s for anything else' % planwords.WITHIN_S, line)
 
+    def test_it_says_that_a_missing_price_is_collected(self):
+        text = plantool.description({})
+        self.assertIn('The engine collects what its price lacks', text)
+        self.assertIn('collect {amounts: {metal: 300}} (until the stock holds +10%, kept for the order after it)',
+                      text)
+
     def test_it_says_what_each_answer_asks_of_the_agent(self):
         lines = plantool.description({}).split('\n')
         start_at = lines.index('Answers:') + 1
@@ -688,7 +694,7 @@ class PlanToolTest(unittest.TestCase):
         rare, = [line for line in lines if line.startswith('Rarer verbs')]
         self.assertIn('api_reference', rare)
         named = rare.rpartition(': ')[2].rstrip('.').split(', ')
-        self.assertEqual(sorted(named + list(self.shown())), sorted(VERBS_ALL))
+        self.assertEqual(sorted(named + list(self.shown())), sorted((*VERBS_ALL, *planwords.SITE_VERBS, planwords.COLLECT)))
         for verb in ('move', 'attack', 'gather', 'build', 'repair', 'train', 'research', 'use', 'garrison'):
             self.assertIn(verb, self.shown())
         for verb in ('rename', 'signal', 'rotate', 'about-face', 'formation'):
@@ -703,6 +709,12 @@ class PlanToolTest(unittest.TestCase):
                'eject': [2000], 'unqueue': [2000], 'use': [2000], 'disband': [1], 'come-out': [1]}
         own = {'guard': 2, 'garrison': 2000, 'gather': 2001, 'repair': 2002, 'build': 2002}
         shown = self.shown()
+        for verb in planwords.SITE_VERBS:       # the list's own: no order of the game's
+            self.assertEqual(shown.pop(verb), [{'target'}])
+            self.assertEqual(planwords.read_entry({'verb': verb, 'target': 2002})[3], '')
+            self.assertNotEqual(planwords.read_entry({'verb': verb})[3], '')
+        self.assertEqual(shown.pop(planwords.COLLECT), [{'amounts'}])       # and so is this one
+        self.assertEqual(planwords.read_entry({'verb': 'collect', 'amounts': {'metal': 300}})[3], '')
         self.assertEqual(set(shown), set(ids))
         for verb, field_sets in shown.items():
             for fields in field_sets:

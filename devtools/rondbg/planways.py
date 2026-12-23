@@ -11,7 +11,7 @@ import roster
 from planmeans import STAYS
 from planrule import built, dead, free, offered
 from planwords import verb_of
-from planwork import GATHERERS, KIND_OF
+from planwork import GATHERERS, KIND_OF, cancelled_tiles
 
 UNIVERSITY = (roster.UNIVERSITY,)
 OIL = tuple(t for t, (_word, r) in roster.GATHER_KINDS.items() if r == 'oil')
@@ -56,11 +56,13 @@ class Ways:
         return merchant or any(b['queued'] for b in built(self.view, *playcheck.MARKET))
 
     def _to_come(self, *types):
-        """Whether a building of these type indices is going up, will be put up, or may be opened by research."""
+        """Whether a building of these type indices is going up (not one that is paused), will be put up, or may be
+        opened by research."""
         lacks = self._asking[-1]        # an order of the list brings it too, unless it lacks that very resource
         ordered = {g.order.index for g in self.turn.goals if lacks not in g.missing and verb_of(g.order.args) == 'build'}
         if (self._coming | ordered) & set(types) or \
-                any(b['type_index'] in types and b['built'] is False for b in self.view.buildings):
+                any(b['type_index'] in types and b['built'] is False and b['id'] not in self.view.paused_sites
+                    for b in self.view.buildings):
             return True
         return self.view.opening and not any(offered(self.ask, t) for t in types)
 
@@ -110,7 +112,7 @@ class Ways:
             return 'no %s to be had now' % name
         if any(self.view.t < until for k, until in self.memo['refused'].items() if k == name or isinstance(k, tuple)):
             return ''                       # refused lately: it is tried again
-        if not any(self.ask.site(name, c['index']) for c in self.view.cities):
+        if not any(self.ask.site(name, c['index'], skip=cancelled_tiles(self.view, kind)) for c in self.view.cities):
             return 'no %s and no site for one' % name
         cost = self.ask.price(name, 'build')
         lack = [r for r, n in (cost or {}).items() if n > self.view.treasury.get(r, 0) and not self._comes(r)]

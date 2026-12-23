@@ -9,6 +9,8 @@ from ordertables import RES_NAMES, VERBS_ALL
 from ordertargets import target_of
 from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
 
+PAUSE, CANCEL = SITE_VERBS = 'pause-build', 'cancel-build'      # the list's own: planpause.py carries them out
+
 WITHIN_S = 120.0                # game seconds an order may wait to start when it does not say itself
 PAY_WITHIN_S = 600.0            # and to have its price, which only comes in with time
 
@@ -89,7 +91,7 @@ def describe(args):
     if verb == 'research':
         return str(kind)
     if args.get('target') is not None:
-        return '%s %s' % (verb, args['target'])
+        return '%s %s%s' % (verb, '#' if verb in SITE_VERBS else '', args['target'])
     return '%s to %s' % (verb, tile) if args.get('x') is not None else verb
 
 
@@ -131,6 +133,22 @@ def _read_collect(args):
     return ''
 
 
+def _name_site(verb, args):
+    """Give the args of a pause or cancel the site as their target, named so or as the one of ids; '' or why not."""
+    ids, target = args.pop('ids', None), args.get('target')
+    others = sorted(k for k in args if k not in ('verb', 'target') and args[k] is not None)
+    if others:
+        return '%s names only the site: not with %s' % (verb, ', '.join(others))
+    if ids is not None:
+        named = ids_of({'ids': ids}) or ()
+        if len(named) != 1 or target is not None:
+            return '%s: name one site, as target' % verb
+        args['target'] = target = named[0]
+    if target is None or target_of(args, 0)[1] is None:
+        return '%s: the target is a building id, not %r' % (verb, target)
+    return ''
+
+
 def read_entry(entry):
     """(args, after, within, '') of one order entry, within None when it gives none; or (None, None, None, why it is
     refused)."""
@@ -151,10 +169,14 @@ def read_entry(entry):
     if unknown:
         return bad('unknown field %s' % ', '.join(unknown))
     verb = verb_of(args)
-    if not collect and verb not in (ARMY_ORDERS if army else VERBS_ALL):
+    if not collect and verb not in (ARMY_ORDERS if army else VERBS_ALL + SITE_VERBS):
         return bad('unknown %s %r' % ('army order' if army else 'verb', verb))
     if army and (args.get('x') is None or args.get('y') is None):
         return bad('an army order needs x and y')
+    if verb in SITE_VERBS:
+        why = _name_site(verb, args)
+        if why:
+            return bad(why)
     if verb == 'build' and args.get('target') is not None:
         if any(args.get(k) is not None for k in ('type', 'x', 'y', 'city')):
             return bad('build: name a target, or a type with a place, not both')

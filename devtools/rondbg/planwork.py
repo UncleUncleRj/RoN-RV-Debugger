@@ -4,6 +4,7 @@ Pure, as planrules.py. Behaviour: docs/standing-orders.md, section 6.
 """
 import math
 
+import planpause
 import planpick
 import planpickunits
 import roster
@@ -109,9 +110,15 @@ class _Jobs:
 def _unattended(view, jobs, kinds=tuple(GATHERERS)):
     """A gathering building (of these types) under construction that no unit of yours builds."""
     busy = worked_on(view)
+    left_out = busy | jobs.refused | view.paused_sites
     return next((b for b in jobs.buildings if b['built'] is False and b['type_index'] in kinds and
-                 b['id'] not in busy | jobs.refused and
+                 b['id'] not in left_out and
                  not jobs.danger(b['x'], b['y'])), None)
+
+
+def cancelled_tiles(view, kind):
+    """The tiles where the agent cancelled a gathering building of this type: it is not put up again there."""
+    return tuple((s['x'], s['y']) for s in planpause.cancelled(view, 'work') if s['type_index'] == kind)
 
 
 def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
@@ -128,7 +135,8 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             continue
         for city in cities:
             here = [b for b in jobs.buildings if b['type_index'] == kind and b['city'] == city]
-            if any(b['built'] is False for b in here) or (name, city) in memo['sites'] or (name, city) in view.placed:
+            if any(b['built'] is False and b['id'] not in view.paused_sites for b in here) or \
+                    (name, city) in memo['sites'] or (name, city) in view.placed:
                 continue
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
@@ -143,7 +151,9 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             if short_of(funds, cost):
                 why = worse(why, short_of(funds, cost))
                 break
-            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)))
+            # Citizens still need places, so of a site the agent cancelled only the tile is passed over
+            gone = cancelled_tiles(view, kind)
+            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)) + gone)
             if tile and jobs.danger(*tile):
                 why = worse(why, 'an enemy is near')
             elif tile:

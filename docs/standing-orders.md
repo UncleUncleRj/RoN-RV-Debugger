@@ -271,11 +271,12 @@ quarter of the speed. The agent is woken once more when the rival's pace becomes
 **Pausing and cancelling a building** (user: two plain decisions). Both name the site, for any unfinished building of
 yours, and need no units:
 - `{verb: "pause-build", target: 2031}` stops the work there and leaves the site: every Citizen of yours building it
-  halts and is free. Done when nobody builds it. The site keeps what was built for as long as it stands (the game only
-  ever adds to `job_counter_2`, in `Wall::do_construct`), so `{verb: "build", target: 2031, ...}` goes on from there,
+  halts and is free. Done when nobody builds it. The site keeps what was built, for nothing wears it off; only an
+  enemy's hits do (`Object::take_damage` takes from `job_counter`, which decides when it is finished). So `{verb: "build", target: 2031, ...}` goes on from there,
   and ends the pause. The rules send nobody to a paused site and do not wait for it.
 - `{verb: "cancel-build", target: 2031}` removes the site at once; the game pays back the part not built. Done when it
-  is gone; the report gives the percent.
+  is gone; the report gives the percent. No rule puts the same type up again in that city (a Senate: in the nation;
+  `work`: on that tile), nor after a `drop` with `undo`, until you order one there or send that rule anew.
 - An order of the list that was building the site ends as dropped, "paused at 45%" or "cancelled at 45%", and wakes
   nobody. A finished building is refused by both, so neither can raze one.
 - Which of the two is the agent's judgement: pause what it will want later, cancel when it needs the resources back or
@@ -304,7 +305,8 @@ wait: the engine sets itself the goal of getting them, and sends the order by it
   free place, one more building at a time is put up as the rule `work` would, unless the income brings the rest within
   60 s. Citizens it moved go back to a free place of what they gathered when the goal ends; with none for 30 s they stay.
   For knowledge it fills the Universities, for wealth the Caravans, as those rules do. Nobody goes near an enemy soldier
-  or to a paused site, and builders, fighters and Citizens an order holds stay.
+  or to a paused site, and no building goes up where the agent cancelled one, as with the rule `work`. Builders,
+  fighters and Citizens an order holds stay.
 - **Technologies:** what the Granary (food), Lumber Mill (timber) and Smelter (metal) still offer in this age is
   bought, when its price takes nothing that a goal seeks and nothing kept back.
 - **No way:** when none of these can bring a missing resource (no income, nothing to buy it with, no place and no site)
@@ -532,12 +534,14 @@ opening.
 ## 9. How it sits in the engine
 
 - `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
-  `planpick.py`, `planpickunits.py`, `plansites.py`, `planstates.py`, `planborn.py` and `planrace.py` as its parts.
+  `planpick.py`, `planpickunits.py`, `plansites.py`, `planpause.py` (a building paused or cancelled), `planstates.py`,
+  `planborn.py` and `planrace.py` as its parts.
   `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
   `plancustom.py` section 7. Goals (section 5): `plangoals.py` says what is sought and for which order, `planmeans.py`
   how (Market, technologies, gatherers), `planhands.py` moves the Citizens and sends them back, `planways.py` finds that
-  nothing can bring a resource, and `planreserve.py` keeps what a `collect` saved for the order after it. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
-  runner and its thread, `planview.py` one read of the match, `planask.py` the questions a view does not answer,
+  nothing can bring a resource, and `planreserve.py` keeps what a `collect` saved for the order after it. `planops.py`
+  is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's runner and its thread, `planview.py` one
+  read of the match with `planpercent.py` (how far a site is), `planask.py` the questions a view does not answer,
   `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
   camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
   `plantool.py` is the MCP tool's text and `planclient.py` the caller's side of the op.

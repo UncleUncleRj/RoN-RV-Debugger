@@ -99,7 +99,7 @@ class Goals:
     def __init__(self):
         self.off = False                    # a fault ended them for the match (plan.Book)
         self.trades = {}                    # View.trades
-        self.sent = set()                   # units given work in the last tick
+        self.sent, self.helped = set(), set()       # units given work in the last tick, sites Citizens were sent to
         self._goals = {}                    # order number -> Goal
         self._hands, self._pace = planhands.Hands(), Pace()
         self._market, self._upgrades, self._trained = {}, {}, {}        # memos of the means
@@ -122,7 +122,7 @@ class Goals:
 
     def rest(self):
         """Nothing is sent now, or something was missed: no clock runs on."""
-        self._clock, self.sent = None, set()
+        self._clock, self.sent, self.helped = None, set(), set()
         self._pace.clear()
         self._hands.rest()
 
@@ -144,7 +144,7 @@ class Goals:
     # -- the tick -------------------------------------------------------------------------------------------------
     def run(self, book, view, ask, have, taken, sends):
         """The view for the rules, with what the goals seek and with what they have sent as if it were done."""
-        self.sent = set()
+        self.sent, self.helped = set(), set()
         if self.off:
             return view
         seconds, self._clock = 0.0 if self._clock is None else view.t - self._clock, view.t
@@ -166,7 +166,7 @@ class Goals:
         if goals:
             self._collect(turn)
             self._no_way(book, turn, seconds)
-        self.sent = turn.gone
+        self.sent, self.helped = turn.gone, turn.helped
         return replace(view, units=turn.view.units, buildings=turn.view.buildings, sought=turn.needs,
                        placed=self._hands.placed())
 
@@ -229,7 +229,8 @@ class Goals:
         if self.trades.get('traded') == view.t and turn.lot:
             what, r = turn.lot.split()
             self._traded = view.t, 'buying at the Market' if what == 'buy' else 'selling %s at the Market' % r
-        going = {b['type'] for b in view.buildings if b['built'] is False} | {n for n, _city in self._hands.placed()}
+        going = {b['type'] for b in view.buildings if b['built'] is False and b['id'] not in view.paused_sites} | \
+            {n for n, _city in self._hands.placed()}
         self._told = [self._traded[1]] if self._traded and view.t - self._traded[0] <= TOLD_S else []
         self._told += ['%s going up' % name for kind, (r, name) in GATHERERS.items() if name in going and r in turn.needs]
 

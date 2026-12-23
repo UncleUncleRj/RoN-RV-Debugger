@@ -91,6 +91,24 @@ class SiteReadsTest(unittest.TestCase):
             sitereads.unbuilt(g, 1)
         self.assertEqual(g.calls, [])
 
+    def test_how_far_a_site_is(self):
+        g = Game()
+        g.thing(0x50000, 0, 2031, 0x1B0, work=91)
+        self.assertEqual(sitereads.needed(g, 1, 2031), 200)
+        self.assertEqual(sitereads.percent(g, 1, 2031, 200), 45)
+        self.assertEqual(len(g.calls), 1)               # only what it needs is a call
+        g.u32(0x50000 + 0x48, -3)                       # an enemy's hits take work off again
+        self.assertEqual(sitereads.percent(g, 1, 2031, 200), 0)
+
+    def test_a_site_that_is_not_there_or_not_yours(self):
+        g = Game()
+        g.thing(0x50000, 0, 2031, 0x1B0, flags=0)
+        g.u32(ARR + 4 * 2032, 0)
+        for oid in (2031, 2032):
+            with self.assertRaises(RuntimeError):
+                sitereads.needed(g, 1, oid)
+        self.assertEqual(g.calls, [])
+
     def test_finished_wonders_and_has_wonder(self):
         g = Game()
         g.u32(live(GAMEC_REF), GAME)

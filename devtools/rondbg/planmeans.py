@@ -6,6 +6,7 @@ docs/standing-orders.md, "Collecting for an order: the goal".
 """
 from dataclasses import replace
 
+import planpause
 import planrules
 import playcheck
 import roster
@@ -32,6 +33,7 @@ class Turn:
         self.needs = _needs(goals)              # what they seek: resource -> how much is still to come
         self.wanted = {r for g in goals for r in g.margins}     # and all they have sought since they began
         self.gone = set()                       # units given work in this tick
+        self.helped = set()                     # and the sites already there that some were sent to
         self.lot = ''                           # the Market's button pressed in it
 
     def settings(self, rule):
@@ -50,6 +52,7 @@ class Turn:
         for want in wants:
             self._send(mean, want)
             self.gone.update(i for i in ids_of(want.args) or () if i < FIRST_BUILDING_ID)
+            self.helped |= {planpause.joins(want.args, self.view.me)} - {None}
         self.view = _as_sent(self.view, wants)
 
 

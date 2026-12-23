@@ -54,6 +54,24 @@ class DeskTest(unittest.TestCase):
         self.desk.publish('attack', 31, True)
         self.assertEqual(self.desk.next_due, 60)
 
+    def test_a_run_of_early_ones_gives_no_late_line_and_the_regular_one_is_on_time(self):
+        for every in (10, 60):
+            with self.subTest(every):
+                self.setUp()
+                self.desk.set_every(every, 0)
+                for due in (every, 2 * every):
+                    for t in (due - 9, due - 5, due - 1, due - 0.1):
+                        self.desk.stamp(t, False)
+                        self.assertFalse(self.desk.due(t))
+                        self.desk.publish('early', t, True)
+                        self.assertEqual(self.take()['kind'], 'report')
+                        self.assertEqual(self.take()['kind'], 'pending')
+                        self.assertEqual(self.desk.next_due, due)
+                    self.desk.stamp(due, False)
+                    self.assertTrue(self.desk.due(due))
+                    self.desk.publish('regular', due, False)
+                    self.assertEqual((self.take()['texts'], self.desk.next_due), (['regular'], due + every))
+
     def test_now_publishes_early_and_collects(self):
         self.desk.set_every(60, 0)
         self.assertEqual(self.desk.now('a', 31), {'kind': 'report', 'numbers': [1], 'texts': ['a']})

@@ -302,6 +302,7 @@ class ReportTest(Base):
                      house(2008, 'Anchorage')]
         out = self.text(view(t=60, units=units, buildings=buildings))
         self.assertEqual(out.split('\n')[2:], [
+            'unfinished: Barracks #2003, nobody builds it',
             'Citizens 2: 1 moving, 1 idle',
             'Washington: moving to (5, 5) (1)',
             'idle: #1 at (10, 10), no free work | Scholar #6 at (10, 10)',

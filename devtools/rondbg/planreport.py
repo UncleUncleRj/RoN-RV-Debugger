@@ -14,6 +14,7 @@ import math
 import re
 from dataclasses import replace
 
+import planpause
 import planrace
 import roster
 from board import gametime
@@ -152,7 +153,7 @@ def _order_key(o):
 def _order_piece(o, rank):
     failed = o.state == 'failed'
     return _Piece('%d %s: %s' % (o.number, o.state, o.text), None if failed else rank,
-                  o.why if o.state in ('waiting', 'under way', 'failed') else '', failed=failed)
+                  '' if o.state == 'done' else o.why, failed=failed)
 
 
 def _rule_key(said):
@@ -188,6 +189,7 @@ class Reporter:
         self._wants = {}            # rule -> the wants of its last answer
         self._going = set()         # numbers of the orders under way
         self._sent_off = set()      # units given work since the view noted last was read
+        self._helped = set()        # and the ids of the sites Citizens were sent to
         self._remarks = []          # lines about the reading itself and about what was undone, not yet told
         self.race = planrace.Race()     # its overtaken() is a wake
 
@@ -197,7 +199,7 @@ class Reporter:
         if self._since is None:
             self._since = view.t
         self.race.note(view)
-        self._note_sent(book)
+        self._note_sent(book, view.me)
         for line in book.take_notes():
             self.remark(line)
         me = view.me - 1
@@ -211,13 +213,15 @@ class Reporter:
             if head:
                 self._events.append((head, e.get('name') or '?', e.get('id')))
 
-    def _note_sent(self, book):
+    def _note_sent(self, book, me):
         """Whom the rules and the list gave work on this view, which shows them as they were before. A rule that did
         not run keeps its last answer, the same list of wants."""
         fresh = [said.wants for name, said in book.said.items() if said.wants is not self._wants.get(name)]
         started = [o for o in book.orders if o.state == 'under way' and o.number not in self._going]
         self._sent_off = {i for wants in fresh for want in wants for i in ids_of(want.args) or ()}.union(
             book.goals.sent, *(o.named for o in started))
+        self._helped = {planpause.joins(args, me) for args in [
+            *(want.args for wants in fresh for want in wants), *(o.args for o in started)]} - {None} | book.goals.helped
         self._wants = {name: said.wants for name, said in book.said.items()}
         self._going = {o.number for o in book.orders if o.state == 'under way'}
 
@@ -240,6 +244,11 @@ class Reporter:
     def _race_lines(self, view):
         return [_line('', [_Piece(line, None)]) for line in self.race.line(view).splitlines()]
 
+    def _unfinished_line(self, view, book):
+        """The sites nobody builds, in every report until they go on or are gone."""
+        return _line('unfinished: ', [_Piece(text, 2, quiet=True) for text in planpause.unfinished(
+            view, book.paused_sites, self._helped)])
+
     def text(self, number, view, book, why=''):
         """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
@@ -251,7 +260,7 @@ class Reporter:
         lines = self._remark_lines() + self._race_lines(view) + [
                                         _line('kept back: ', _claims(book, 5)), _goal_line(book),
                                         self._order_changes(book),
-                                        self._rule_changes(book), self._event_line(),
+                                        self._rule_changes(book), self._event_line(), self._unfinished_line(view, book),
                                         *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view, book)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
@@ -344,5 +353,6 @@ class Reporter:
                  _line('orders: ', [_order_piece(o, 4) for o in orders] or [_Piece('none', 6)]),
                  _line('cities: ', [_Piece('%s (%s, %s)' % (c['name'], c['tx'], c['ty']), 2) for c in view.cities]),
                  ('buildings: ', '; ', _building_ids(view.buildings, 1)),
+                 self._unfinished_line(view, book),
                  *_roster_lines(view, True, 0, 0)]
         return _render(head, lines, FULL_LIMIT)

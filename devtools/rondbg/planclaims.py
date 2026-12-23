@@ -102,7 +102,8 @@ def _opening(view, ask, planned):
     except ViewError:
         return True             # the Library cannot be read: no news is not a dead end
     if offered is None:
-        return LIBRARY in planned or any(b['type'] == LIBRARY for b in view.buildings)
+        return LIBRARY in planned or any(b['type'] == LIBRARY and b['id'] not in view.paused_sites
+                                         for b in view.buildings)
     return any(_to_be_had(q) for q in offered)
 
 

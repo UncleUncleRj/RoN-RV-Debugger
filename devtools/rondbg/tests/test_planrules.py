@@ -285,6 +285,14 @@ class WorkTest(Base):
         got = [a['target'] for a in self.args(self.run_rule('work', v))]
         self.assertEqual(got, [2001, 2002, 2003, 2002])
 
+    def test_a_paused_site_gets_nobody_and_holds_nothing_up(self):
+        site, share = house(2001, FARM, 30, 30, built=False, room=1), {'food': 1}
+        at = lambda t: view(t=t, units=[unit(1)], buildings=[center(), site], paused_sites={2001})     # noqa: E731
+        said = self.run_rule('work', at(0), share=share)
+        self.assertEqual([(a['verb'], a['type']) for a in self.args(said)], [('build', 'Farm')])
+        self.assertEqual(self.run_rule('work', at(0), share=share, farms=1).wants, [])      # it counts as had
+        self.assertEqual(self.stuck_after('work', at, share=share, farms=1), 'no free place and no site for another')
+
     def test_never_takes_a_working_or_held_citizen(self):
         v = view(units=[worker(1, 2001), unit(2, idle=False, job='move'), unit(3, taken=True)],
                  buildings=[house(2001, FARM, room=5)])

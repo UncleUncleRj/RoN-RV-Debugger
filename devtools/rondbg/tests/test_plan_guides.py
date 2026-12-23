@@ -3,6 +3,7 @@ through the real op `plan`, and every function, argument and wake text they name
 import json
 import re
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import test_planops  # first: it sets the path and the tests' own state
@@ -12,7 +13,8 @@ import planops
 import test_mcp
 import test_plansoak_all
 from ordertables import VERBS_ALL
-from planwords import read_entry, verb_of
+from planwords import SITE_VERBS, read_entry, verb_of
+from test_plan import house
 
 HERE = Path(__file__).resolve()
 ENGINE = HERE.parents[1]
@@ -79,11 +81,17 @@ class GuideExamplesTest(test_planops.Case):
         for key in ('handshake', 'rules', 'orders', 'drop', 'undo', 'hold', 'resync', 'now'):
             self.assertTrue(any(key in args for args in found), key)
 
+    @staticmethod
+    def sites(args):
+        """The building sites that an example's pauses and cancels name."""
+        return [house(o['target'], built=False) for o in args.get('orders', ()) if o.get('verb') in SITE_VERBS]
+
     def test_every_example_goes_in(self):
         for where, args in examples():
             with self.subTest(where):
                 self.d._plan = None
                 self.d._plan_call = self.got = None
+                self.view = replace(self.view, buildings=[house(2000), *self.sites(args)])
                 if 'handshake' not in args:
                     self.shake(orders=[{'verb': 'halt', 'ids': [1]}] * 7)       # a number to drop
                     args = dict(args, now=True)                                 # the answer at once

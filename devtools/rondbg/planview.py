@@ -18,6 +18,7 @@ import time
 
 import dumpwriter
 import events
+import planpercent
 import sight
 import sitereads
 from plan import View, ViewError
@@ -116,6 +117,7 @@ class ViewReader:
         self._places = {}                           # (match key, player, id) -> the tile a named site was seen at
         self._direct = None                         # (game, its dumpwriter.Reader or None when it will not open)
         self._timing = []                           # the ms of this read's sight jobs
+        self._percents = planpercent.Percents()
         daemon._event_taps.append(self._tap)
 
     def close(self):
@@ -128,6 +130,7 @@ class ViewReader:
         """Read everything anew the next time: what is kept for some seconds may be wrong."""
         with self._lock:
             self._slow, self._winners = None, {}
+            self._percents.forget()
 
     def _close_direct(self):
         if self._direct and self._direct[1]:
@@ -158,7 +161,8 @@ class ViewReader:
                 self._overflow += 1
 
     def read(self, sites=()):
-        """sites: (player, id) of others' sites to read into View.ally_sites (plan.Book.sites)."""
+        """sites: plan.Book.sites: (player, id) of others' sites to read into View.ally_sites, and of yours, with
+        None for the player, whose percent is wanted though somebody builds them."""
         with self._lock:
             try:
                 with one_error():
@@ -190,6 +194,8 @@ class ViewReader:
         nations = {r['player']: r['nation'] for r in rows if r.get('nation')}
         # after the buildings: a site gone from them is not yet told apart if its winner is read before
         wonders = self._wonders(g, me, rows, filtered)
+        self._percents.give(g, me, key, frame / 15.0, buildings, units, wonders,
+                            {oid for who, oid in sites if who in (None, me)})
         built = self._built_wonders(g, key, rows)
         allies = self._ally_sites(g, me, key, rows, slow['world'], sites, filtered)
         # taken before the status: an event tapped after it can be from past its frame, and waits for the next read

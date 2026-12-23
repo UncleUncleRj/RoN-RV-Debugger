@@ -9,6 +9,7 @@ import planwords
 from orders import VERBS_ALL
 from ordertables import COMBAT_STANCES
 from plan import BUDGET
+from plangoals import MARGIN
 
 # the verbs of normal play, one line of the description a group: (verb, what follows it); ids go with each unless the
 # group says otherwise. The rest of VERBS_ALL is named in one line.
@@ -19,50 +20,55 @@ _GROUPS = (
     ("Citizens' work", (('gather', '{target} or {x, y}'),
                         ('build', '{type, city} or {type, x, y} or {target} (sends Citizens to a site already there), '
                                   'no ids needed'),
-                        ('repair', '{target}'))),
-    ('Production, no ids', (('train', '{type, count}'), ('research', '{type}'))),
+                        ('repair', '{target}'),
+                        ('pause-build', '{target} (keeps the site)'),
+                        ('cancel-build', '{target} (refunds the rest)'))),
+    ('Production, no ids', (('train', '{type, count}'), ('research', '{type}'),
+                            ('collect', '{amounts: {metal: 300}} (until the stock holds +%d%%, kept for the '
+                                        'order after it)' % MARGIN))),
     ('Buildings', (('rally', '{x, y}'), ('eject', ''), ('unqueue', '{slot} (0 = front)'))),
-    ('Others', (('use', '{button} (a name game.options lists)'), ('disband', ''),
+    ('Others', (('use', '{button} (from game.options)'), ('disband', ''),
                 ('come-out', ''))),
 )
 GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
 
 _TEXT = '''\
 Your turn: standing orders the engine carries out, and the next report.
-Once per player and match: plan({handshake: {every: 60}}). Each turn: plan with your changes, or plan({}): it \
-sleeps until the next report.
+Once per player and match: plan({handshake: {every: 60}}). Each turn: your changes, or plan({}); it sleeps \
+until the next report.
 
 Answers:
 - refused: not in; went in: those are. Comes at once: send only the corrected ones, or plan({}) to sleep.
 - no report yet: plan({}) again.
-- NO HANDSHAKE, HANDSHAKE ENDED (new match: rules and orders gone): handshake.
+- NO HANDSHAKE, HANDSHAKE ENDED (rules and orders gone): handshake.
 - HANDSHAKE: without "ready": clear its reason, handshake again.
 - a message for you: reply; resend changes only if it says nothing went in.
-- OUT OF SYNC: plan({resync: true}), check the full report before sending more.
+- OUT OF SYNC: plan({resync: true}), check the full report first.
 
 Arguments, all optional:
 - handshake {every}: game seconds between reports, 10 to 300. sync {every}: change it.
-- rules [{rule, ...settings}]: add or replace rules. orders [order, ...]: add to the list (numbered 1, 2 ...).
-- drop [rule names, order numbers, or "orders" for all]; undo true: also take them back in the game.
-- first [order numbers]: serve these first. hold true: send nothing until false.
-- now true: the report at once. resync true: read anew, the full report.
+- rules [{rule, ...settings}]: add or replace. orders [order, ...]: add to the list (1, 2 ...).
+- drop [rule names, order numbers, or "orders" for all]; undo true: also undone in the game.
+- first [order numbers]: to the front. hold true: send nothing until false.
+- now true: the report at once. resync true: read anew, full report.
 
-An order is {verb, ids or take, ...}. ids: as the report shows them, [12, 14]. target: an id of yours, or "PLAYER:ID" \
+An order is {verb, ids or take, ...}. ids: from the report, [12, 14]. target: an id of yours, or "PLAYER:ID" \
 for another's. x, y: tile. type: a name. queue true: after what they do now.
 %(groups)s
 Rarer verbs (fields: order.order in api_reference): %(rare)s.
-An army order is {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
-On any order: after (a number or "last": starts when that one is done), within (game seconds to start, else it fails; \
-without it: waits up to %(pay)d s for its price, %(within)d s for anything else).
-Example: orders [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
-take, in place of ids: {count, job, city, type, near}, all optional: units by description, idle first. job: as \
-the report has it (idle, wood, farms, mine ...); city, near: your city names.
+Army: {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
+On any order: after (a number or "last": once it is done), within (game seconds to start, else it fails; \
+without it: waits up to %(pay)d s for its price, %(within)d s for anything else). \
+The engine collects what its price lacks.
+Example: [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
+take, for ids: {count, job, city, type, near}, all optional, idle units first. job: from the report (idle, wood, \
+farms, mine ...); city, near: your cities.
 
 Rules:
 %(rules)s
 Refused on Play-by-LMH.'''
 
-_BUDGET = '- %s (keep={resource: amount}): holds that much back from all other rules, not from your orders.' % BUDGET
+_BUDGET = '- %s (keep={resource: amount}): kept from all other rules, not your orders.' % BUDGET
 
 _CUSTOM = ('- %s (name, every=%d, why, code or routine): your own TypeScript, returns orders; how: api_reference, '
            '`rule`.' % (plancustom.KIND, plancustom.EVERY_S))
