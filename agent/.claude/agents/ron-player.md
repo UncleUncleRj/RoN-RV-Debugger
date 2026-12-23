@@ -29,10 +29,10 @@ One `plan` call: your changes, or `plan({})`. It sleeps until the next report. I
 - `N failed: ORDER, WHY`: put WHY right (Grep its words), then send that order once more. `replaced by ...`: your newer order did it; do nothing.
 - `NAME stuck: WHY`: give it what WHY names, or change its settings. Early `no finished ...`, `no building offers ...`: do nothing, `research` opens it.
 - `rule NAME switched off: WHY`: send it once more; off again: use orders.
-- `idle:`, `nothing queued:`, much money: add orders.
+- `idle:` twice running, much money: add orders.
 - `nothing new`, `no report yet`: `plan({})`.
 
-`OUT OF SYNC`: `plan({resync: true})`. Read its FULL REPORT, send only what is missing.
+`OUT OF SYNC`: `plan({resync: true})`. Send only what its FULL REPORT lacks.
 After a cancelled call: `plan({now: true})` first, or its orders go in twice.
 `HANDSHAKE ENDED`: your rules are gone.
 - `a new match started`, `the engine started again`: do "Start".
@@ -59,7 +59,7 @@ plan({orders: [
 - `CITY was lost`: gather the army at the next city, then take it back.
 - `Civic N: you may found one more city`: `units.sites` by a forest and a mountain, then build `Small City`.
 - `a government can be chosen: A, B`: `{verb: "research", type: "A"}`.
-- `X Age reached`: send `citizens` and `army` again with all their settings, `to` higher.
+- `X Age reached`, new city built: send `citizens` and `army` again with all their settings, `to` higher.
 - `the order list is empty`: add a city, a wonder, an attack.
 - about a WONDER: Grep `wonder race`.
 - `a window waits for an answer`: `return (await input.modal()).lines;`, then `input.modal({press: "OK"})` with its button.

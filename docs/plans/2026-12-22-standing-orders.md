@@ -14,7 +14,7 @@
 
 - Engine code is flat in `devtools/rondbg/`, one job per file; daemon ops are mixins `*ops.py` with `op_<name>`; shared addresses live in `addrs.py`. Search before adding a helper.
 - Comments and docstrings say what and why, never history (no versions, dates, run ids, or who asked).
-- Every text file is CRLF: `python C:\Users\minus\.claude\skills\crlf-convert\scripts\crlf.py <files>` on new and edited files before each commit.
+- Every text file is CRLF: convert new and edited files before each commit.
 - Engine tests: from `devtools\rondbg\`, `python -P -E -m unittest tests.test_<name>`. A task runs its own test files; the full suite (`python -P -E tools\ptest.py .` from the repo root) runs only in Task 12.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Never push.
 - No task before Task 13 starts a game.
