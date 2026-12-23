@@ -144,6 +144,20 @@ class BuildingsTest(Base):
         late = self.run_rule('buildings', at(30.0))
         self.assertEqual((late.stuck, late.word), ('', 'short of timber'))
 
+    def test_what_costs_none_of_the_food_kept_back_goes_ahead(self):
+        self.ask.prices['Lumber Mill'] = {'food': 80}
+        types = ['Lumber Mill', 'Smelter', 'Barracks']
+        self.ask.prices['Smelter'] = {'food': 50, 'timber': 10}
+        at = lambda **more: view(units=[unit(1)], treasury={'food': 90}, **more,      # noqa: E731
+                                 buildings=town("Woodcutter's Camp", 'Mine'))
+        said = self.run_rule('buildings', at(spoken={'food': 90}), types=types)
+        self.assertEqual([a['type'] for a in self.args(said)], ['Barracks'])
+        self.ask.prices['Barracks'] = {'food': 5, 'timber': 60}         # it would put the Lumber Mill off further
+        self.assertEqual(self.run_rule('buildings', at(spoken={'food': 70}), types=types).wants, [])
+        self.ask.prices['Barracks'] = {'timber': 60}
+        self.ask.prices['Lumber Mill'] = {'food': 95}                   # nobody keeps the food back: it comes soon
+        self.assertEqual(self.run_rule('buildings', at(), types=types).wants, [])
+
     def test_no_worker_near_an_enemy(self):
         v = view(units=[unit(1)], buildings=town(), enemies=[enemy(24, 24)])
         said = self.run_rule('buildings', v)

@@ -164,7 +164,10 @@ nothing queued: Barracks #2016
 
 - First its number, the time it covers and why it came early if it did, then one line of state, the claims (section 6), what changed in the list since the last report,
   the rules with something to say, what was built, trained, researched and lost, the roster ("Who does what"), and the
-  production buildings with an empty queue.
+  production buildings with an empty queue; with the rule `army` at its number only the docks, for the others are empty
+  as they should be.
+- A Citizen that a rule or an order was given work for in the tick of the report counts as moving, not as idle, though
+  the match was read just before: "idle" is who needs an order.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
 - Each report starts where the last one ended, so nothing is told twice or left out.
 - It is made from what the runner already has: publishing reads nothing from the game.
@@ -359,12 +362,15 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
-- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. `types` takes building
-  names (no wonder), `cities` your city names; unit production goes just outside the circle and counts for the nearest
-  city; one Senate for the nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
+- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. While an order, the
+  budget or a rule before it keeps back what that one is short of, a later one that costs nothing of the same goes ahead
+  (a Barracks for timber, while the food is saved for the next age). `types` takes building names (no wonder), `cities`
+  your city names; unit production goes just outside the circle and counts for the nearest city; one Senate for the
+  nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
 - `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
   the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
-  lets the next that can be bought now go first.
+  lets the next that can be bought now go first. The next age is waited for as long as what it is short of comes in at
+  all, for else the rules after it would spend that again and again.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
   barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
 - A rule whose reads of the game fail does nothing that tick; after 30 game s on end its word is "does nothing: ..."
@@ -387,7 +393,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
 - A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
   `buildings` gives the next building its turn before it tries the refused one again.
-- No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
+- `buildings`, `towers` and `repair` send no worker within 10 tiles of any enemy in sight; for `work` only soldiers
+  count, within 8 tiles.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
@@ -417,7 +424,7 @@ opening.
   share the room under the population limit. The rule is stuck only on what the agent must put right (no building offers
   the unit, a population limit that nothing raises, a refusal of the game), once a second run finds the same, not when
   short of money or with a full queue.
-- The same `wake` text wakes once while the runs keep giving it.
+- The same `wake` text wakes once while the runs keep giving it; a number that changes in it makes it no other text.
 - Every `every` game seconds (default 10, at least 5), with at most 2 s of wall time and 64 MB for a run.
 - **A run goes on beside the runner**, on the view of the tick that started it, and a later tick takes its answer in. So it
   delays no report, wake or other rule. A rule has one run at a time and skips its turn while one is not back. The answer
@@ -427,8 +434,10 @@ opening.
   one call are tried for about 3 s together; those left are refused, to be sent again. The trial sees `busy` units and
   `claimed` resources as a tick does, before the other changes of the same call. The reply ends with how to sleep on;
   with `now: true` the report follows instead. When a newer call came during the trial, or the match ended, nothing of
-  the call goes in but its hold.
-- Code that cannot be stopped keeps a processor core busy. While that of a rule still runs, no new rule goes in.
+  the call goes in but its hold, and its answer says so; a call whose changes went in before a newer one took over still
+  says which.
+- Code that cannot be stopped keeps a processor core busy. While that of a rule still runs, no new rule goes in; the
+  ready-made rules and orders still work.
 - Three failed runs in a row switch it off and wake the agent with the error. Sent again, it starts anew.
 - `drop` takes its `name`; the same `name` again replaces it.
 - At most 5 at a time. `why` is required and goes in the action log: reasons that repeat show which rule to add to the

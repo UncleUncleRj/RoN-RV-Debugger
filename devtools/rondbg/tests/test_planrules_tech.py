@@ -96,6 +96,16 @@ class ResearchTest(TechBase):
         soon = view(buildings=[LIBRARY], treasury={'knowledge': 0}, per_min={'knowledge': 90})
         self.assertEqual(self.next_research(soon), ['Written Word'])
 
+    def test_the_age_is_saved_for_however_slowly_its_food_comes(self):
+        self.ask.offers['Library'].append(offer('Classical Age', ok=False, why='too few resources', cost={'food': 250}))
+        poor = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 40})      # nearly five minutes away
+        for settings in ({}, {'ages': False, 'order': ['Classical Age', 'science']}):
+            said = self.run_rule('research', poor, **settings)
+            self.assertEqual(([a['type'] for a in self.args(said)], said.word),
+                             (['Classical Age'], 'saving for Classical Age'))
+        none = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 0, 'timber': 40})
+        self.assertEqual(self.next_research(none), ['Written Word'])
+
     def test_nothing_else_to_buy_is_not_claimed(self):
         self.ask.offers['Library'] = [offer('Written Word', ok=False, why='too few resources', cost={'knowledge': 9})]
         v = lambda t: view(t=t, buildings=[LIBRARY], treasury={'knowledge': 0}, per_min={'knowledge': 0})  # noqa: E731
@@ -286,6 +296,14 @@ class BookTest(BookBase):
         self.assertFalse(self.seen('pop_raised', [{'rule': 'pop-cap'}], [locked, age]))         # nothing buys the age
         self.assertFalse(self.seen('pop_raised', [{'rule': 'pop-cap'}, {'rule': 'research', 'ages': False}],
                                    [locked, age]))
+
+    def test_no_later_rule_eats_the_food_of_the_age(self):
+        self.ask.offers = {'Library': [offer('Classical Age', ok=False, why='too few resources', cost={'food': 250})],
+                           'Barracks': [offer('Hoplites', 'unit')]}
+        self.book.change(rules=[{'rule': 'research'}, {'rule': 'army', 'mix': {'Hoplites': 1}}])
+        v = view(buildings=[LIBRARY, house(2001, 'Barracks')], treasury={'food': 90}, per_min={'food': 40})
+        self.assertEqual(self.tick(v), [])
+        self.assertEqual([c[1] for c in self.book.claims], [{'food': 250}])
 
     def test_research_saving_holds_back_buildings(self):
         self.ask.offers = {'Library': [offer('Written Word', ok=False, why='too few resources',
