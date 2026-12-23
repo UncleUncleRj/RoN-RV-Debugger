@@ -270,8 +270,8 @@ quarter of the speed. The agent is woken once more when the rival's pace becomes
 **Pausing and cancelling a building** (user: two plain decisions). Both name the site, for any unfinished building of
 yours, and need no units:
 - `{verb: "pause-build", target: 2031}` stops the work there and leaves the site: every Citizen of yours building it
-  halts and is free. Done when nobody builds it. The site keeps what was built for as long as it stands (the game only
-  ever adds to `job_counter_2`, in `Wall::do_construct`), so `{verb: "build", target: 2031, ...}` goes on from there,
+  halts and is free. Done when nobody builds it. The site keeps what was built, for nothing wears it off; only an
+  enemy's hits do (`Object::take_damage` takes from `job_counter`, which decides when it is finished). So `{verb: "build", target: 2031, ...}` goes on from there,
   and ends the pause. The rules send nobody to a paused site and do not wait for it.
 - `{verb: "cancel-build", target: 2031}` removes the site at once; the game pays back the part not built. Done when it
   is gone; the report gives the percent.
