@@ -1631,6 +1631,40 @@ class UnreadTest(Base):
         self.assertEqual(len(self.tick(v)), 1)
         self.assertEqual([kind for _want, kind in seen[-1]], ['ok'])
 
+    def test_a_rule_that_cannot_be_read_for_long_says_so(self):
+        says = [Said(word='all well')]
+
+        def rule(v, ask, settings, memo):
+            ask.price('Farm', 'build')
+            return says[0]
+        self.book = plan.Book({'r': rule})
+        self.book.change(rules=[{'rule': 'r'}])
+        self.tick(view(t=0))
+        mend = self.fail('price', 'Farm')
+        for t, word in ((1, 'all well'), (30, 'all well'), (31, 'does nothing: cannot be read'),
+                        (90, 'does nothing: cannot be read')):
+            self.tick(view(t=t))
+            self.assertEqual((self.book.said['r'].word, self.book.said['r'].stuck), (word, ''), t)
+        self.assertEqual(self.book.take_wakes(), [])
+        mend()
+        says[0] = Said(stuck='no way')
+        self.tick(view(t=91))
+        self.assertEqual(self.book.said['r'], says[0])
+        self.fail('price', 'Farm')
+        for t in (92, 125):                                     # a stuck text stands, or it would wake again after
+            self.tick(view(t=t))
+        self.assertEqual(self.book.said['r'].stuck, 'no way')
+
+    def test_a_rule_never_read_says_so(self):
+        def rule(v, ask, settings, memo):
+            raise plan.ViewError('cannot be read')
+        self.book = plan.Book({'r': rule})
+        self.book.change(rules=[{'rule': 'r'}])
+        for t in (0, 29, 31):
+            self.assertNotIn('r', self.book.said)
+            self.tick(view(t=t))
+        self.assertEqual(self.book.said['r'].word, 'does nothing: cannot be read')
+
     def test_order_waits_and_keeps_its_claim(self):
         first, second = self.add({'verb': 'train', 'ids': [2000], 'type': 'Hoplite'},
                                  {'verb': 'train', 'ids': [2000], 'type': 'Citizen'})

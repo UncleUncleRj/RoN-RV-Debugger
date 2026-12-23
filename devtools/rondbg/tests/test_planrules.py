@@ -391,6 +391,19 @@ class WorkTest(Base):
             return v
         self.assertEqual(self.stuck_after('work', at), 'no free place and no site for another')
 
+    def test_a_gatherer_not_offered_is_a_word_while_a_building_goes_up(self):
+        self.ask.buildable = ['Farm']
+        text = 'the game does not offer Mine now'
+        builder = unit(2, idle=False, job='build', builds=(1, 2001))
+        for site, builds, stuck in ((FARM, True, ''), (MARKET, True, ''), (FARM, False, text)):
+            with self.subTest(site=site, builds=builds):
+                self.memo = {}
+                v = lambda t: view(t=t, units=[unit(1)] + [builder] * builds,      # noqa: E731
+                                   buildings=[house(2001, site, built=not builds, room=0)])
+                settings = {'share': {'metal': 1}}
+                self.run_rule('work', v(0.0), **settings)
+                self.assertEqual(self.run_rule('work', v(40.0), **settings).stuck, stuck)
+
     def test_waiting_for_a_site_is_not_stuck(self):
         self.ask.spots = {}
         sites = [house(2000 + i, k, 22 + 4 * i, 22, built=False, room=1) for i, k in enumerate((FARM, CAMP, MINE))]

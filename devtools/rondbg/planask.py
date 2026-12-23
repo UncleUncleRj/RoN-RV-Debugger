@@ -168,37 +168,36 @@ class GameAsk(Ask):
         return self._ask(('tech_line', type_index), read)
 
     def line(self, type_index):
-        def read(g):
-            line = [type_index]
-            for _ in range(UPGRADES_MOST):
-                # a nation's own unit is of the line it replaces, whatever its own line starts with
-                before = self.d._type_graft(g, line[-1])
-                if before is None:
-                    before = self.d._type_from(g, line[-1])
-                if before is None:
-                    break
-                line.append(before)
-            return line
-        return self._ask(('line', type_index), read)
+        # a nation's own unit is of the line it replaces, whatever its own line starts with
+        return self._ask(('line', type_index), lambda g: self._back(g, type_index, self.d._type_graft,
+                                                                    self.d._type_from))
 
     def root(self, type_index):
         return self.line(type_index)[-1]
 
     def makers(self, type_index):
         def read(g):
-            first = self.d._type_where(g, type_index)
+            try:
+                first = self.d._type_where(g, type_index)
+            except MemoryError:
+                first = None
             return () if first is None else tuple(t for t in range(ordertables.BUILD_FIRST, ordertables.BUILD_LAST + 1)
-                                                  if first in self._back(g, t))
+                                                  if first in self._back(g, t, self.d._type_from))
         return self._ask(('makers', type_index), read)
 
-    def _back(self, g, building):
-        """A building type and those it comes from."""
-        line = [building]
-        while len(line) <= UPGRADES_MOST:
-            before = self.d._type_from(g, line[-1])
-            if before is None:
-                break
-            line.append(before)
+    @staticmethod
+    def _back(g, type_index, *befores):
+        """A type and those it comes from, as the first of befores (reads of the type before one) that knows says. It
+        ends at a type that cannot be read: one empty slot must not cost the answer for the others."""
+        line = [type_index]
+        try:
+            while len(line) <= UPGRADES_MOST:
+                before = next((b for b in (read(g, line[-1]) for read in befores) if b is not None), None)
+                if before is None:
+                    break
+                line.append(before)
+        except MemoryError:
+            pass
         return line
 
     def research(self, name):

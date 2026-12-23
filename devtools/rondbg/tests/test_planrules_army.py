@@ -308,6 +308,18 @@ class WhenItIsSaidTest(BookBase):
                 self.assertEqual(self.book.said['army'].stuck, 'no building offers Horse Archer now')
         self.assertEqual(first, 30)
 
+    def test_an_army_that_is_complete_misses_no_building(self):
+        self.on(dict(self.ARMY, mix={'Hoplites': 1, 'Horse Archer': 1}, to=4))
+        for units, want in ((['Hoplites'] * 2 + ['Horse Archer'] * 2, ''), (['Hoplites'] * 4, ''),
+                            (['Hoplites'] + ['Horse Archer'] * 2, ''),
+                            (['Hoplites'] * 2 + ['Horse Archer'], 'no building offers Horse Archer now')):
+            with self.subTest(units=units):
+                for _ in range(40):
+                    self.t += 1
+                    self.tick(view(t=self.t, units=[unit(i + 1, n) for i, n in enumerate(units)], treasury={'food': 0},
+                                   buildings=[self.LIBRARY, BARRACKS]))
+                self.assertEqual(self.book.said['army'].stuck, want)
+
     def test_a_barracks_lost_after_a_normal_opening(self):
         self.on(self.ARMY)
         self.assertEqual(self.until(479, [house(2000, 'Barracks', 36, 20, queued=2)]), {})

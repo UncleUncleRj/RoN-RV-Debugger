@@ -705,7 +705,9 @@ class Book:
                            saving=saving, **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
-            except ViewError:               # skipped this tick: it stays on, with its replies and what it kept back
+            except ViewError as e:          # skipped this tick: it stays on, with its replies and what it kept back
+                if view.t - memo.setdefault('unread', view.t) >= planclaims.STUCK_S:
+                    self.said[name] = replace(self.said.get(name, Said()), word='does nothing: %s' % e)
                 for claim in self._kept_claims.get(name, ()):
                     self.claims.append(claim)
                     _spend(have, claim[1])
@@ -719,6 +721,7 @@ class Book:
                 self._wakes.append('rule %s switched off: %s: %s' % (name, type(e).__name__, e))
                 continue
             memo.pop('replies', None)
+            memo.pop('unread', None)            # game time of the first of the ticks skipped in a row
             kept = self._kept_claims[name] = []
             techs = self._techs.kept[name] = set()
             self.said[name] = said

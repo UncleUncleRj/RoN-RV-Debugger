@@ -87,13 +87,13 @@ def army(view, ask, cfg, memo):
     names = {name for name, _b in offered.values()}         # a train refusal is kept by (building, name)
     keys = _rally(view, cfg, memo, makers, wants) | _join(view, cfg, memo, members, wants)
     why = 'no unit type named %s' % ', '.join(unknown) if unknown else ''
-    for name, root in lines.items():
-        if root not in offered:
-            why = worse(why, no_maker(view, ask, memo, name, root))
     lacking = cfg['to'] - total
+    targets = _targets({n: cfg['mix'][n] for n in lines}, cfg['to']) if lines else {}
+    for name, root in lines.items():
+        if root not in offered and lacking > 0 and have[name] < targets[name]:
+            why = worse(why, no_maker(view, ask, memo, name, root))
     if lacking > 0 and view.pop >= view.pop_cap:
         why = worse(why, POP_FULL)
-    targets = _targets({n: cfg['mix'][n] for n in lines}, cfg['to']) if lines else {}
     open_names = [n for n in lines if lines[n] in offered]
     room, used, full = min(lacking, view.pop_cap - view.pop), set(), False
     while room > 0:

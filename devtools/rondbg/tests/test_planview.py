@@ -426,6 +426,21 @@ class AskTest(Case):
                 mock.patch.object(self.g, 'read', read, create=True):
             self.assertEqual([self.ask.makers(i) for i in (0x84, 0x91)], [(0x1AC, 0x1AD), ()])
 
+    def test_a_type_that_cannot_be_read_is_left_out(self):
+        def before(s, g, t):
+            if t in (0x1B0, 0x200, 0x86):
+                raise MemoryError('the type %d cannot be read' % t)
+            return {0x1AD: 0x1AC, 0x85: 0x86}.get(t)
+
+        def where(s, g, t):
+            if t == 0x91:
+                raise MemoryError('the type %d cannot be read' % t)
+            return 0x1AC
+        with mock.patch.object(Daemon, '_type_from', before), mock.patch.object(Daemon, '_type_where', where), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: None):
+            self.assertEqual([self.ask.makers(i) for i in (0x84, 0x91)], [(0x1AC, 0x1AD), ()])
+            self.assertEqual([self.ask.line(i) for i in (0x84, 0x85, 0x86)], [[0x84], [0x85, 0x86], [0x86]])
+
     def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
         names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}
         with mock.patch.object(Daemon, 'order_type_index', typeops.TypeOps.order_type_index), \

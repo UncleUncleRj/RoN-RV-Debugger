@@ -367,6 +367,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   lets the next that can be bought now go first.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
   barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
+- A rule whose reads of the game fail does nothing that tick; after 30 game s on end its word is "does nothing: ..."
+  with the reason. That wakes nobody.
 - A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
   takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
   order learns the name once such a unit is offered or yours.
