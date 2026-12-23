@@ -1,19 +1,28 @@
-"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work) and `seen`.
+"""UnitOps: units and buildings in text: `units` (with idle Citizens and gatherers at work), `roster` (what each
+of yours does, roster.py) and `seen`.
 
 The objects come from the game's object table (units.py). Another player's objects are checked with the game's own
 sight test (sight.py, one job): on In sight only those your player sees now are shown; on Engine all of them, the
 rest under lines marked [engine].
 """
+import threading
+import types
+
+import roster
 import sight
+import unitorders
+import unitwatch
 from leaderdata import MIL_FIRST
 from typeops import TYPE_NAME, TYPE_SHOWN
+
+_WATCHING = threading.Lock()        # the match's unitwatch.Watch is made once
 
 
 class UnitOps:
     # -- units and buildings in text (units.py) ------------------------------------------------------
-    def _units_of(self, g, who):
-        """Player who's (from 1) live units (units.player_units), with type names cached per game process."""
-        import units
+    def _type_namer(self, g, strict=False):
+        """type_name(ptype) -> the shown name of the object type at ptype, else its internal one, read once per game
+        process; a name that cannot be read is '?' (strict: MemoryError) and is read again."""
         from paths import string_text
         ctx = g.ctx()
         cache = getattr(self, '_unit_type_names', None)
@@ -22,39 +31,36 @@ class UnitOps:
         names = cache[1]
 
         def type_name(ptype):
-            if ptype not in names:
+            name = names.get(ptype)
+            if name is None:
                 try:
-                    names[ptype] = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
+                    name = string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME)
                 except Exception:
-                    names[ptype] = '?'
-            return names[ptype]
-        return units.player_units(g, who - 1, type_name, self._military_types(g), MIL_FIRST)
+                    name = None
+                if name:
+                    names[ptype] = name
+                elif strict:
+                    raise MemoryError('a type name cannot be read')
+            return name or '?'
+        return type_name
 
-    def _own_buildings(self, g, me):
-        """Your (me, from 1) live buildings with their queue length ('queued')."""
+    def _units_of(self, g, who, strict=False):
+        """Player who's (from 1) live units (units.player_units). strict: MemoryError for anything unreadable."""
         import units
-        from paths import string_text
-        ctx = g.ctx()
+        military = self._military_types(g)
+        if strict and military is None:
+            raise MemoryError('the military types cannot be read')
+        return units.player_units(g, who - 1, self._type_namer(g, strict), military, MIL_FIRST, strict=strict)
 
-        def type_name(ptype):
-            try:
-                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
-            except Exception:
-                return '?'
-        return units.player_buildings(g, me - 1, type_name, queue=True)
+    def _own_buildings(self, g, me, strict=False):
+        """Your (me, from 1) live buildings with their queue length ('queued'). strict: as _units_of."""
+        import units
+        return units.player_buildings(g, me - 1, self._type_namer(g, strict), queue=True, strict=strict)
 
-    def _buildings_of(self, g, who):
+    def _buildings_of(self, g, who, strict=False):
         """Player who's (from 1) live buildings, as _units_of gives the units."""
         import units
-        from paths import string_text
-        ctx = g.ctx()
-
-        def type_name(ptype):
-            try:
-                return string_text(ctx, ptype + TYPE_SHOWN) or string_text(ctx, ptype + TYPE_NAME) or '?'
-            except Exception:
-                return '?'
-        return units.player_buildings(g, who - 1, type_name)
+        return units.player_buildings(g, who - 1, self._type_namer(g, strict), strict=strict)
 
     def op_units(self, who=None, enemies=False, max=40, idle=False):
         """A player's units without a picture: grouped by type, with tile positions, ids and hurt counts.
@@ -123,6 +129,54 @@ class UnitOps:
             w = got.get(str(b['id']))
             if w:
                 b['working'] = tuple(w)
+
+    # -- what each unit does (roster.py) --------------------------------------------------------------
+    def _unit_orders(self, g, me, ids):
+        """unitorders.read for your (me, from 1) units."""
+        return unitorders.read(g, me - 1, ids)
+
+    def _work_units(self, g, me, found, buildings):
+        """`found` (your units, as _units_of lists them) with what each does (roster.describe); one that is gone is
+        left out. buildings: yours (_own_buildings)."""
+        reads = self._unit_orders(g, me, [u['id'] for u in found]) if found else {}
+        own = {b['id']: b for b in buildings}
+        return [dict(u, **roster.describe(u['type_index'], reads[u['id']], me, own))
+                for u in found if reads[u['id']]]
+
+    def _stamp_units(self, g, key, units, frame, died=()):
+        """`since` and `born` on your units, by the watch of the match `key` (unitwatch.Watch.stamp)."""
+        with _WATCHING:
+            kept = getattr(self, '_watch', None)
+            if not kept or kept[0] != key:
+                kept = self._watch = (key, unitwatch.Watch())
+        kept[1].stamp(units, frame / 15.0, frame, lambda t: self._type_from(g, t), died)
+
+    def _roster_view(self):
+        """Your units as they are now and what each does, with your buildings and cities: what roster and a take read
+        (the fields of plan.View they use)."""
+        import planview
+        with planview.one_error():
+            game, _status = planview.playing(self)
+            with planview.direct(game) as g:
+                key = self._match_key(g)
+                frame = int(g.rpc.status().get('frame') or 0)
+                me = self._me(g)
+                buildings = self._own_buildings(g, me, strict=True)
+                units = self._work_units(g, me, self._units_of(g, me, strict=True), buildings)
+                _world, cities = self._site_world(g, me)
+                # the reads are of one match only if it is still the same one, or its units would go to another's watch
+                if self.game is not game or not g.rpc.status().get('playing') or self._match_key(g) != key:
+                    raise planview.ViewError('the match ended during the read')
+                self._stamp_units(g, key, units, frame)
+        return types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
+                                     cities=planview.own_cities(cities, me), enemies=[])
+
+    def op_roster(self, city=None, job=None, id=None, max=40):
+        """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit, at most
+        `max` of them."""
+        view = self._roster_view()
+        lines = roster.lines(view, city=city, job=job, id=id, most=int(max) if int(max) > 0 else 0)
+        return {'lines': lines or ['you have no units']}
 
     def _idle_flags(self, g, me, ids):
         """{id: idle} for your (me, from 1) units: units.idle_flags."""

@@ -52,15 +52,16 @@ internal static class AgentEndpoints
         if (claude is null) return (StatusCodes.Status404NotFound, new { error = "Claude Code not found", install = true });
 
         bool own = ctx.Settings.UseOwnClaudeSetup;
+        string model = ctx.Settings.AgentModel;
         LaunchSpec spec;
         try
         {
             var values = new RenderValues(ctx.Runtime.Python, ctx.Runtime.Engine, ctx.StateDir, workspace, HostContext.Version,
-                ctx.Settings.AgentTools);
+                ClaudeLaunch.ModelAlias(model), ctx.Settings.AgentTools);
             SessionFiles.Render(ctx.Runtime.Agent, ctx.Home, values, resume);
             spec = ClaudeLaunch.Build(new LaunchOptions(claude.Path, ctx.Home, workspace, ctx.StateDir, HostContext.Version)
             {
-                Model = ctx.Settings.AgentModel,
+                Model = model,
                 Resume = resume,
                 OwnSetup = own
             });

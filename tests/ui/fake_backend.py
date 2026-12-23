@@ -5,7 +5,7 @@ and for the engine behind the host's proxy (/api/*, /stream.mjpg, /audio.pcm and
 rondbg's viewer serves them, plus the talk-state and agent events).
 
 Every load of / or /index.html starts a fresh canned world. ?scenario= on the page's URL picks it:
-first-run, setup-problems, ready, playing, online, agent-waiting, engine-failed, theater, first-agent,
+first-run, setup-problems, ready, playing, standing (playing, with standing orders), online, agent-waiting, engine-failed, theater, first-agent,
 first-guide, you-playing (the person plays a battle in the game's own window: the You card) or after-battle (an
 automation match ended and the game quit: the after-battle report) (default ready);
 ?mode=window|browser sets the page's rvdbg-mode (default window). A cookie carries the world to the page's
@@ -56,7 +56,7 @@ from fake.host_routes import host_write  # noqa: E402
 
 TOKEN = secrets.token_hex(16)            # the host's per-start cookie value
 
-SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'online', 'agent-waiting', 'engine-failed',
+SCENARIOS = ('first-run', 'setup-problems', 'ready', 'playing', 'standing', 'online', 'agent-waiting', 'engine-failed',
              'theater', 'first-agent', 'first-guide', 'you-playing', 'after-battle', 'opened-by-hand')
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; "
@@ -182,6 +182,13 @@ class Handler(BaseHTTPRequestHandler):
             with w.lock:
                 w.revived.update(body if isinstance(body, dict) else {})
             return self._json(200, dict(w.revived))
+        if path == '/__fake/plan':                     # the checks set the standing orders of the status (or None)
+            with w.lock:
+                w.plan = (body or {}).get('plan')
+            return self._json(200, {'ok': True})
+        if path == '/__fake/action':                   # the checks push one action to the feed
+            w.push_engine('action', body or {})
+            return self._json(200, {'ok': True})
         if path == '/__fake/update':                   # the checks set where the app's update stands
             with w.lock:
                 w.update = dict({'version': '1.4.0', 'url': 'https://github.com/UncleUncleRj/RoN-RV-Debugger/releases/tag/v1.4.0',

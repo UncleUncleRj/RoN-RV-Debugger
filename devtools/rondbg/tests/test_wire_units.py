@@ -285,6 +285,38 @@ class PlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not inside anything'):
             plan('come-out', uworld(), ids='3')
 
+    def test_come_out_from_a_full_building(self):
+        """The twelfth unit in names the eleventh, not the building."""
+        chain = [1] + list(range(101, 112)) + [2000]
+        f = {}
+        for i, up in zip(chain, chain[1:]):
+            f[(ME, i, orders.U_INSIDE)] = up
+            f[(ME, i, orders.U_INSIDE_WHO)] = 0
+        w = uworld(fields=f)
+        w.objects.update({(ME, i): w.objects[(ME, 1)] for i in chain[1:-1]})       # the units put in before it
+        jobs = plan('come-out', w, ids='1')
+        self.assertEqual([j['object'] for j in jobs], [1])
+        # all of them: each link is read once, not again for every unit behind it
+        reads, field = [], w.field
+        w.field = lambda who, oid, off, fmt, strict=False: reads.append((who, oid, off)) or field(who, oid, off, fmt)
+        inside = chain[:-1]
+        jobs = plan('come-out', w, ids=' '.join(map(str, inside)))
+        self.assertEqual([j['object'] for j in jobs], inside)
+        walked = [r for r in reads if r[2] in (orders.U_INSIDE, orders.U_INSIDE_WHO)]
+        self.assertLessEqual(len(walked), 2 * len(inside))
+
+    def test_a_container_that_cannot_be_read_is_no_ship(self):
+        inside = lambda *links: {k: v for i, up in links for k, v in (                      # noqa: E731
+            ((ME, i, orders.U_INSIDE), up), ((ME, i, orders.U_INSIDE_WHO), 0))}
+        ring = inside((1, 101), (101, 102), (102, 101))
+        torn = inside((1, 101), (101, None))
+        for fields in (ring, torn):
+            w = uworld(fields=fields)
+            w.objects.update({(ME, i): w.objects[(ME, 1)] for i in (101, 102)})
+            with self.assertRaises(ValueError) as c:
+                plan('come-out', w, ids='1')
+            self.assertEqual(str(c.exception), 'come-out: what #1 is inside could not be read; try again')
+
     def test_verbs_take_hyphen_space_or_underscore(self):
         self.assertEqual(plan('Explore To', ids='1', x=1, y=1)[0]['verb'], 'explore-to')
         self.assertEqual(plan('auto_explore', ids='2')[0]['verb'], 'auto-explore')

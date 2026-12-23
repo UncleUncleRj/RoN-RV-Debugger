@@ -8,6 +8,8 @@ from diplomacy import VERBS as DIPLOMACY_VERBS
 from rules import SIGHT_TOGGLE
 from campaign import VERBS as CAMPAIGN_VERBS, WAIT_MAX_S as CAMPAIGN_WAIT_MAX_S
 from orders import VERBS_ALL as ORDER_VERBS
+import planclient
+import plantool
 
 DEFAULT_TIMEOUT = 60
 
@@ -48,6 +50,9 @@ SAVE = _b('Allow a Save in the game\'s save window, only when the person asked f
 BUTTON = _s('Mouse button.', enum=['left', 'right'], default='left')
 WRITE = _b('Must be true: confirms you mean to change game memory.')
 MAX = _i('Most lines to return.', default=20)
+_TAKE = {'type': 'object', 'description': 'Instead of ids, the engine picks your units: {count, job (as roster shows '
+         'it), city, type, near (a city name)}, all optional. No count: all that fit; gather fills the target\'s free room '
+         '(1 if unknown), repair takes 1, build up to 2. The reply\'s took names them.'}
 # What the two switches (Play: Wire | Hybrid | LMH; Matrix Vision: off | on) do to a tool during a match; outside a match
 # neither limits anything (rules.MODE_TABLE).
 WIRE_ONLY = ' Refused on Play-by-LMH during a match (LMH acts by mouse and hotkeys).'
@@ -163,6 +168,15 @@ TOOLS = [
                              'enemies': _b('Every other player too.', default=False),
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
+    {'name': 'roster', 'op': 'roster', 'timeout': DEFAULT_TIMEOUT,
+     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the idle '
+                    'ones with the nearest free work, the army by place and task. With city, job or id: a line for '
+                    'each unit.' + READS,
+     'inputSchema': _schema({'city': _s('Your city, by name.'),
+                             'job': _s('gather, build, repair, move, attack, guard, inside, other or idle; or food, '
+                                       'timber, metal, knowledge, oil; or farms, wood, mine.'),
+                             'id': _i('One unit of yours.'),
+                             'max': _i('With a filter: the units listed.', default=40)})},
     {'name': 'group', 'op': 'group', 'timeout': DEFAULT_TIMEOUT,
      'description': 'Your forces as named groups, one per task, as a person keeps control groups. ids alone saves a '
                     'new group named for its make-up (infantry-1, cavalry-1, support-1, artillery-1, mixed-army-1, '
@@ -262,7 +276,9 @@ TOOLS = [
                     'attack-move; siege=true for a siege attack); patrol (ids, x, y); guard (ids, target); halt (ids); '
                     'stance (ids, stance: aggressive, defensive, stand-ground, raid, raze, hold-fire; citizens: '
                     'gather, build-and-gather, build, stand); gather (citizens, target = your farm, camp, mine..., or '
-                    'x, y); build (citizens, type, x, y); repair (citizens, target = your building); train (buildings, '
+                    'x, y); build (citizens, type, x, y; or citizens and target = an unfinished building of yours or an '
+                    'ally\'s, no type: they join it); repair (citizens, target = your building; on an unfinished '
+                    'one the same as build); train (buildings, '
                     'type, count); research (building, type = a tech); unqueue (one building, slot); rally '
                     '(buildings, x, y); garrison (ids, target = your building); eject (buildings). '
                     'Units: follow (target = a unit you see); explore-to, attack-ground, air-patrol (x, y); flee-to '
@@ -306,7 +322,8 @@ TOOLS = [
                              'on': _b('endless (use), auto-explore, transport, repeat: turn it on.', default=False),
                              'off': _b('endless (use), auto-explore, transport, repeat: turn it off.',
                                        default=False),
-                             'name': _s("rename: the city's new name (at most 20 characters).")},
+                             'name': _s("rename: the city's new name (at most 20 characters)."),
+                             'take': _TAKE},
                             required=['verb'])},
     {'name': 'diplomacy', 'op': 'diplomacy', 'timeout': 60,
      'description': ("Battle diplomacy without the mouse, by the game's own player commands (the bytes the Diplomacy "
@@ -347,7 +364,8 @@ TOOLS = [
                              'type': _s('Only units whose type contains this (e.g. hop for Hoplites; default all '
                                         'military).'),
                              'idle': _b('Only units with no order.', default=False),
-                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player).")},
+                             'who': _i("Another player's units, by script (Wire or Hybrid with Matrix Vision on, single player)."),
+                             'take': _TAKE},
                             required=['order', 'x', 'y'])},
     {'name': 'campaign', 'op': 'campaign',
      'timeout': lambda a: CAMPAIGN_WAIT_MAX_S + 30 if a.get('verb') == 'wait' else DEFAULT_TIMEOUT,
@@ -685,6 +703,11 @@ TOOLS = [
      'inputSchema': _schema({'fn': _s('Function name or address.'), 'values': _strs('Arguments, in order.'),
                              'allow_write': WRITE}, ['fn', 'allow_write'])},
 
+    # -- standing orders ---------------------------------------------------------------------------
+    # the callers take its long sleep in slices (planclient.py); timeout: one slice's
+    {'name': 'plan', 'op': 'plan', 'timeout': planclient.ANSWER_S, 'description': plantool.description(),
+     'inputSchema': plantool.schema()},
+
     # -- Code Mode (the engine's run_code and api_reference ops) ------------------------------------
     {'name': 'api_reference', 'op': 'api_reference', 'timeout': DEFAULT_TIMEOUT,
      'description': 'The functions a run_code program can call, as TypeScript declarations grouped by namespace. '
@@ -701,7 +724,7 @@ TOOLS = [
 
 # Code Mode runs these two; the others are the API's functions or visible MCP tools.
 CODE_TOOLS = ('api_reference', 'run_code')
-CODE_VISIBLE = ('api_reference', 'run_code', 'look', 'reply', 'status')
+CODE_VISIBLE = ('api_reference', 'run_code', 'plan', 'look', 'reply', 'status')
 
 BY_NAME = {t['name']: t for t in TOOLS}
 
@@ -716,7 +739,7 @@ def timeout_for(tool, args):
 
 
 def listing(mode='classic'):
-    """The tools/list entries (only the MCP fields): 'code' the five of CODE_VISIBLE, 'classic' every tool but
+    """The tools/list entries (only the MCP fields): 'code' those of CODE_VISIBLE, 'classic' every tool but
     the two that only Code Mode has."""
     if mode == 'code':
         tools = [BY_NAME[n] for n in CODE_VISIBLE]

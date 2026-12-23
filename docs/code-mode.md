@@ -20,8 +20,8 @@ per turn and per task, with the same features.
 ## 2. Goals, non-goals, anti-goals
 
 Goals:
-- The agent sees five tools instead of 66 (section 4).
-- Everything the 66 tools do today stays possible through the API, with the same rules and refusals.
+- The agent sees six tools instead of one for each command (section 4).
+- Everything the single tools do stays possible through the API, with the same rules and refusals.
 - A program can do a whole piece of work in one call: read, decide, act, wait, measure, return a few numbers.
 - Results are compact (TOON) and capped, with a hint on how to return less.
 - Useful programs are kept as routines and run again by name.
@@ -43,7 +43,7 @@ Anti-goals (a failure even if it works):
 
 ## 3. Approaches considered
 
-- **A. Code Mode only (chosen by the user).** Five tools; every other tool becomes an API function. Saves
+- **A. Code Mode only (chosen by the user).** A handful of tools (section 4); every other tool becomes an API function. Saves
   the whole per-turn tool list and most round trips. Cost: every agent guide is rewritten around the API, and
   the agent reads the API reference once per session.
 - **B. A core of about 12 tools plus `run_code`.** Saves about two-thirds of the definitions; two ways to do
@@ -58,12 +58,13 @@ Sandbox engine (our call, within A):
   working. Rejected.
 - Python programs instead of TypeScript: Python cannot be sandboxed safely in-process. Rejected.
 
-## 4. What the agent sees: five tools
+## 4. What the agent sees: six tools
 
 | Tool | Input | What it does |
 |---|---|---|
 | `api_reference` | none | The API as TypeScript declarations, grouped by namespace, with one line of help per function and the rules in section 6. Read at the start of a session. |
 | `run_code` | `code` (the body of an async function), `timeout_ms` (default 60000, at most 600000) | Runs the program; returns its value and log lines as TOON (section 7), then the person's messages and notices. |
+| `plan` | rules, orders and the handshake (`docs/standing-orders.md`) | The turn of a match: applies the changes, sleeps until the next report and gives it. Also `order.plan` in a program, where the sleep counts against `timeout_ms`, and an answer the program neither returns nor logs is added to `run_code`'s reply. |
 | `look` | `zoom`, `width`, `quality` as today | A fresh picture. Pictures stay a tool: a program's result is text. |
 | `reply` | `text`, `to`, `check` as today | Answers the person in the viewer. Kept as a tool so the habit "answer first, then act" stays one plain call. |
 | `status` | none | As today. Works with no game running. |
@@ -85,7 +86,7 @@ the version after.
 
 ### Built from the tool table
 
-Every tool in `mcp_tools.TOOLS` other than the five above becomes one API function, generated from its
+Every tool in `mcp_tools.TOOLS` other than those above (`plan` is both) becomes one API function, generated from its
 entry (name, description, `inputSchema`, `op`, `timeout`), so the API cannot drift from the engine:
 - the TypeScript declaration comes from the JSON Schema (string enums as unions, optional properties as
   `?`, the description as a doc comment);
@@ -100,13 +101,14 @@ in exactly one):
 | Namespace | Tools |
 |---|---|
 | `game` | start, stop, restart, menu, ctw, quick_match, state, wait, pause, resume, unpause, step, options, playcheck, notices, events, inbox, screenshot |
-| `units` | units, board, cities, sites, tile, seen, info |
-| `order` | order, army, group, diplomacy, campaign, can |
+| `units` | units, roster, board, cities, sites, tile, seen, info |
+| `order` | plan, order, army, group, diplomacy, campaign, can |
 | `input` | key, keys, click, move, drag, wheel, type, modal, panel, camera |
 | `debug` | get, dump, set, call, eval, console, watch, trace, count, results, hooks, unhook, log, members, find_class, sym, mark, frame data |
 | `atlas` | atlas |
 | `memory` | routines and notes (section 8) |
 | `sweep` | seed sweeps (section 8) |
+| `rule` | types only: what the code of a plan rule gets and returns (`docs/standing-orders.md`, section 7) |
 
 ### What a call returns
 
@@ -140,10 +142,11 @@ in exactly one):
   TypeScript compiler's `transpileModule` loaded once into a long-lived context, or a type stripper such as
   Sucrase) by start-up time and payload size; the stripper must accept what `transpileModule` accepts for
   plain program bodies (type annotations, interfaces, `as`, generics, optional chaining).
-- **Concurrency.** One program at a time per engine; a second `run_code` while one runs is refused with a
-  line saying so. Sweeps hold their own slot and refuse `run_code` the way AGDevKit's sweeps refuse game calls,
-  except reads that cannot change the game (`game.state`, `game.inbox`, `game.notices`, `atlas`) and the
-  `memory.*` and `sweep.*` calls.
+- **Concurrency.** One program at a time per engine, not counting the runs of plan rules the agent wrote
+  (`docs/standing-orders.md`, section 7), which go on beside it and never block it, nor it them; a second `run_code`
+  while one runs is refused with a line saying so. Sweeps hold their own slot and refuse `run_code` the way
+  AGDevKit's sweeps refuse game calls, except reads that cannot change the game (`game.state`, `game.inbox`,
+  `game.notices`, `atlas`) and the `memory.*` and `sweep.*` calls.
 - **Ending.** The time limit counts everything, ops included (a program that restarts the game sets
   `timeout_ms` to fit), at most 600000 ms. A program past its limit is stopped and its partial logs returned at
   once; an op it was waiting on finishes inside the engine (no half-sent input), and the next `run_code` is
@@ -227,7 +230,7 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 ## 10. Documents and agents to update
 
 - `.claude/skills/rondbg/SKILL.md` and `running-the-game.md` (the workspace's skill): rewritten around the
-  five tools and the API, with three or four example programs (a start and first look; a burst of reads;
+  six tools and the API, with three or four example programs (a start and first look; a burst of reads;
   an ordered input sequence; a count probe).
 - `.claude/agents/ron-player.md`, `ron-eyes.md`, and the app's agent template in `agent/` (its `CLAUDE.md`,
   agents and settings).
@@ -254,12 +257,12 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 | What | Code Mode | Classic |
 |---|---|---|
-| `tools/list` | 5 tools, 2,931 characters (about 730 tokens) | 66 tools, 57,786 characters (about 14,400 tokens) |
+| `tools/list` | 6 tools, about 8,500 characters (about 2,100 tokens), more than half of it `plan`'s description | 69 tools, about 68,000 characters (about 17,000 tokens) |
 
 The sizes are of the tools array as the MCP server writes it on the wire (`json.dumps` with its default
 separators, `ensure_ascii=False`): `len(json.dumps(mcp_tools.listing(toolset), ensure_ascii=False))` for
 `code` and `classic`; the JSON-RPC envelope around it adds about 50 characters. Characters are counted at 4
-characters a token. An agent that holds the tool list saves about 13,700 tokens on every turn.
+characters a token. An agent that holds the tool list saves about 14,900 tokens on every turn.
 
 - `api_reference`: 21,123 characters (about 5,300 tokens; `len(codeapi.reference())`), read once per session.
 - A start, read, order and wait in one program: one 427-character result (live, stock mirror).

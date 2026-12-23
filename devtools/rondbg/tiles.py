@@ -224,10 +224,10 @@ def objects_at(r, w, tx, ty, type_name):
     return found
 
 
-def goods_list(r, type_name):
+def goods_list(r, type_name, strict=False):
     """Every live goods object on the map (rare resources and the sea's Fish and Whales), as objects_at describes
     one: [{'kind': 'goods', 'id' (its index in the goods array), 'type_index', 'type', 'x', 'y', 'footprint'}]. The
-    goods array is GOODS_VA +0x10, objects +0x154 (good_mark) of them."""
+    goods array is GOODS_VA +0x10, objects +0x154 (good_mark) of them. strict: a goods object that cannot be read raises instead of being left out."""
     objects = r.ptr(OBJECTS_REF)
     goods = _u32(r.read(r.live(GOODS_VA) + 0x10, 4))
     n = _i32(r.read(objects + 0x154, 4))
@@ -240,6 +240,8 @@ def goods_list(r, type_name):
         try:
             d = _describe(r, p, None, i, 'goods', type_name)
         except Exception:
+            if strict:
+                raise
             continue
         if d:
             d.pop('next', None)

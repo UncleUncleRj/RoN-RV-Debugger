@@ -74,6 +74,17 @@ class BoardOpsTest(unittest.TestCase):
         self.assertTrue(text.startswith('board around @attack-blue (110,98)'), text[:80])
         self.assertIn('[engine] T Tower 2:2010 (101,98) reach 10+', text)       # Matrix Vision on, not seen
 
+    def test_a_rules_look_leaves_the_agents_changes_alone(self):
+        """What changed is told since the agent's own last board, not since one a plan rule read."""
+        d = self.make()
+        self.ok(d, 'board')
+        self.foe_buildings.append(u(2011, 60, 60, TOWER, 'Tower', False))
+        rep = d._dispatch({'op': 'board', 'args': {'_source': 'plan'}})[0]
+        self.assertTrue(rep['ok'], rep)
+        for told in (True, False):
+            lines = [x for x in self.ok(d, 'board')['data']['lines'] if x.startswith('changes')]
+            self.assertEqual(any('Tower 2:2011' in x for x in lines), told, lines)
+
     def test_insight_switch_hides_engine_objects(self):
         d = self.make()
         d._board_scan(self.g)                                   # scanned with Matrix Vision on
@@ -170,6 +181,22 @@ class BoardOpsTest(unittest.TestCase):
         late.join()
         self.assertEqual(keys['late'], now)
         self.assertEqual(now[2], 0)                             # no new battle
+
+    def test_match_key_knows_a_loaded_save(self):
+        """A save with a higher frame than the match before it: the count of matches the engine set up rises."""
+        d = self.make()
+        now = {'mp': False, 'playing': True, 'frame': 100, 'paused': False, 'pumpCalls': 1, 'matches': 3}
+        self.g.rpc.status = lambda: dict(now)
+        d._group_store(self.g)['guard'] = {1}
+        first = d._match_key(self.g)
+        now.update(frame=101)
+        self.assertEqual(d._match_key(self.g), first)
+        now.update(frame=9000, matches=4)
+        second = d._match_key(self.g)
+        self.assertNotEqual(second, first)
+        self.assertEqual(d._group_store(self.g), {})
+        now.update(frame=20, matches=5)                         # both signs at once are one new match
+        self.assertEqual(d._match_key(self.g)[2], second[2] + 1)
 
     def test_digest_does_not_wait_for_a_running_scan(self):
         d = self.make(seen=[(FOE, 2010)])

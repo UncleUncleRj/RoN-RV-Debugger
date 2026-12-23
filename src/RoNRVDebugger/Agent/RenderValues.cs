@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 namespace RoNRVDebugger;
 
 /// <summary>
-/// The values of the template placeholders {{PYTHON}} {{ENGINE}} {{STATE}} {{WORKSPACE}} {{VERSION}} {{TOOLS}}: the
-/// session files here and the workspace files fill them in. Tools is the agent's toolset, "code" or "classic".
+/// The values of the template placeholders {{PYTHON}} {{ENGINE}} {{STATE}} {{WORKSPACE}} {{VERSION}} {{TOOLS}}
+/// {{MODEL}}: the session files here and the workspace files fill them in. Tools is the agent's toolset, "code" or
+/// "classic"; Model is the picked model as --model gets it (<see cref="ClaudeLaunch.ModelAlias"/>).
 /// </summary>
 internal sealed partial record RenderValues(string Python, string Engine, string State, string Workspace, string Version,
-    string Tools = "code")
+    string Model, string Tools = "code")
 {
     // Relaxed escaping keeps paths such as C:\Users\Zoë readable in the files; quotes, backslashes and controls are escaped.
     private static readonly JavaScriptEncoder Relaxed = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
@@ -29,6 +30,7 @@ internal sealed partial record RenderValues(string Python, string Engine, string
             "WORKSPACE" => escape(Workspace),
             "VERSION" => escape(Version),
             "TOOLS" => escape(Tools),
+            "MODEL" => escape(Model),
             _ => throw new InvalidDataException($"The template has a placeholder this version does not know: {match.Value}")
         });
     }

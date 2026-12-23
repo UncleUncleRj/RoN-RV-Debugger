@@ -127,6 +127,20 @@ class ButtonOps:
                                      for e in named]})
         return {'objects': data, 'lines': lines}
 
+    def _queue_items(self, g, entries):
+        """The queue buttons among a building's job entries: {type, name, kind, button, ok, why, cost}."""
+        import orders
+        items = []
+        for e in self._named_buttons(g, entries):
+            if e['code'] not in buttons.QUEUE_CODES or not e.get('check'):
+                continue
+            t = e['type']
+            kind = 'unit' if orders.UNIT_FIRST <= t <= orders.UNIT_LAST else 'tech'
+            why = orders.queue_why(e['check'])
+            items.append({'type': t, 'name': self._queue_name(g, t, kind), 'kind': kind, 'button': e['name'],
+                          'ok': why is None, 'why': why, 'cost': orders.cost_dict(e['check'].get('cost'))})
+        return items
+
     def op_can(self, ids):
         """What each of your buildings (ids as units lists them) can queue now: its train, research and upgrade
         buttons as `options` reads them, each with its cost and yes, or why not. Names as order train / research
@@ -149,15 +163,7 @@ class ButtonOps:
             if grp.get('dropped'):
                 lines.append('building #%d: not there' % oid)
                 continue
-            items = []
-            for e in self._named_buttons(g, grp.get('entries') or []):
-                if e['code'] not in buttons.QUEUE_CODES or not e.get('check'):
-                    continue
-                t = e['type']
-                kind = 'unit' if orders.UNIT_FIRST <= t <= orders.UNIT_LAST else 'tech'
-                why = orders.queue_why(e['check'])
-                items.append({'type': t, 'name': self._queue_name(g, t, kind), 'kind': kind, 'button': e['name'],
-                              'ok': why is None, 'why': why, 'cost': orders.cost_dict(e['check'].get('cost'))})
+            items = self._queue_items(g, grp.get('entries') or [])
             items.sort(key=lambda i: (not i['ok'], i['kind'] != 'unit', i['name']))
             data.append({'id': oid, 'type': b.get('type'), 'queued': grp.get('queued', b.get('queued')),
                          'queue_max': grp.get('queue_max'), 'items': items})

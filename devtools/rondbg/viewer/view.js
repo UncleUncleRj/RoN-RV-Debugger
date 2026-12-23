@@ -15,6 +15,7 @@ import {initMatchButtons} from './viewer-core/match-buttons.js';
 import {initSetupWindows} from './viewer-core/setup-windows.js';
 import {initTransport} from './viewer-core/transport.js';
 import {initTalk} from './viewer-core/talk.js';
+import {initStanding} from './viewer-core/standing-orders.js';
 import {insertMarkup} from './markup.js';
 import {initLayout, layoutPage, syncTheater, toggleTheater} from './layout.js';
 import {renderLink, renderPicState, renderStatus} from './status.js';
@@ -62,6 +63,7 @@ function boot() {
     pic: $('pic'), trails: $('trails'), fx: $('fx'), pointer: $('pointer'), caption: $('caption'),
     placeholder: $('placeholder'), phTitle: $('phTitle'), phSub: $('phSub'),
     acts: $('acts'), actCount: $('actCount'), actEmpty: $('actEmpty'),
+    standing: $('standing'), standingCount: $('standingCount'), standingNote: $('standingNote'), planHold: $('planHold'), planGo: $('planGo'),
     end: $('end'), restart: $('restart'), newGame: $('newGame'), newBtn: $('newBtn'), newLabel: $('newLabel'),
     newMenu: $('newMenu'), talk: $('talk'), talkText: $('talkText'), talkSend: $('talkSend'),
     talkHint: $('talkHint'),
@@ -98,6 +100,7 @@ function boot() {
   initWindows();
   initTransport();
   initTalk();
+  initStanding();
   startTicker();
 
   syncTheater();

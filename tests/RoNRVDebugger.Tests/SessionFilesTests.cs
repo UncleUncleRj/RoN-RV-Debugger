@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace RoNRVDebugger.Tests;
@@ -9,7 +10,7 @@ public class SessionFilesTests
         @"C:\Users\Zoë\AppData\Local\RoN-RV-Debugger\runtime\b1\engine",
         @"C:\Users\Zoë\AppData\Local\RoN-RV-Debugger\state",
         @"C:\Users\Zoë\My Docs\RoN-RV-Debugger",
-        "0.1.0");
+        "0.1.0", "sonnet");
 
     [Fact]
     public void Session_files_rendered()
@@ -74,6 +75,25 @@ public class SessionFilesTests
         Assert.Equal(SessionTemplates.ResumeText, File.ReadAllText(SessionFiles.Kickstart(home)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_shipped_first_prompt_names_the_picked_model(bool resume)
+    {
+        using var dir = new TempDir();
+        string home = dir.PathOf("home");
+
+        SessionFiles.Render(AgentTemplate(), home, Values with { Model = "haiku" }, resume);
+
+        string prompt = File.ReadAllText(SessionFiles.Kickstart(home));
+        Assert.Contains("Start ron-player with model haiku, always naming it.", prompt);
+        Assert.DoesNotContain("{{", prompt);
+    }
+
+    /// <summary>The repository's agent folder, found from this source file.</summary>
+    private static string AgentTemplate([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "agent"));
+
     [Fact]
     public void Missing_template_names_the_file()
     {
@@ -97,12 +117,12 @@ public class SessionFilesTests
     [Fact]
     public void Json_values_are_escaped_and_text_values_are_not()
     {
-        var v = new RenderValues("C:\\a \"b\"\\py.exe", @"C:\e", @"C:\s", @"C:\w", "0.1.0");
+        var v = new RenderValues("C:\\a \"b\"\\py.exe", @"C:\e", @"C:\s", @"C:\w", "0.1.0", "haiku");
         string json = v.Fill("{\"p\": \"{{PYTHON}}\", \"v\": \"{{VERSION}}\"}", RenderValues.JsonEscape);
         JsonElement parsed = TestJson.Parse(json);
         Assert.Equal(v.Python, parsed.GetProperty("p").GetString());
         Assert.Equal("0.1.0", parsed.GetProperty("v").GetString());
-        Assert.Contains("Zoë", new RenderValues("Zoë", "", "", "", "").Fill("{{PYTHON}}", RenderValues.JsonEscape));
+        Assert.Contains("Zoë", new RenderValues("Zoë", "", "", "", "", "").Fill("{{PYTHON}}", RenderValues.JsonEscape));
         Assert.Equal(@"in C:\w now", v.Fill("in {{WORKSPACE}} now"));
     }
 

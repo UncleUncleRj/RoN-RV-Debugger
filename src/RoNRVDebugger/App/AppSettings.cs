@@ -18,7 +18,7 @@ internal sealed class AppSettings
     /// </summary>
     public static readonly IReadOnlyList<string> AgentModels = ["haiku", "sonnet", "opus", "default"];
 
-    /// <summary>The agent's toolsets: "code" (five tools and programs) or "classic" (one tool per function).</summary>
+    /// <summary>The agent's toolsets: "code" (a few tools and programs) or "classic" (one tool per function).</summary>
     public static readonly IReadOnlyList<string> AgentToolsets = ["code", "classic"];
 
     // Relaxed escaping keeps paths such as C:\Users\Zoë readable in the file, and measures prefs as they are stored.

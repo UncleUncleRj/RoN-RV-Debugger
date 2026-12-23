@@ -12,10 +12,10 @@ Daemon is the core: its state, the dispatch of requests (handle, dispatch) and w
 Its ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
-typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
-and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops, and Code
-Mode's codeops (run_code: a program whose API calls come back through dispatch) and sweepops (seed sweeps: one
-battle over many map seeds, a background job).
+typeops, playerops, unitops, groupops, mapops, planops (the standing orders; before orderops, whose hooks it fills in),
+orderops, diplomacyops, buttonops and cameraops (their pure leader and setup-row arithmetic is in leaderdata), then
+campaign.py's CampaignOps, boardops and playcheckops, and Code Mode's codeops (run_code: a program whose API calls
+come back through dispatch) and sweepops (seed sweeps: one battle over many map seeds, a background job).
 """
 import hmac
 import json
@@ -64,7 +64,9 @@ from playerops import PlayerOps  # noqa: E402
 from unitops import UnitOps  # noqa: E402
 from groupops import GroupOps  # noqa: E402
 from mapops import MapOps  # noqa: E402
+from planops import PlanOps  # noqa: E402
 from orderops import OrderOps  # noqa: E402
+import orderturns  # noqa: E402
 from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
@@ -101,7 +103,7 @@ def game_gone(e):
 class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, TalkOps, AllyOps, RecorderOps,
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
-             UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
+             UnitOps, GroupOps, MapOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
              CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
@@ -173,9 +175,14 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._ev_pending = []       # raw events the Recorder's tick drained, waiting for the agent's `events`
         self._ev_pending_dropped = 0
         self._ev_pending_rpc = None  # the game process they came from
+        self._event_taps = []       # callables that get their own copy of each batch drained from the ring
+        self._events_lost = 0       # events the ring dropped, over all drains
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
+        self._code_plan = None      # the running program's (planclient.PlanClient, when its limit is, answers)
         self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
+        self._order_turns = orderturns.Turns()      # one order leaves at a time (order, army and the plan's)
+        self._plan_init()
         self._sweep = None          # the seed sweep running now, or the last one (sweepops._Job)
         self._sweeps = {}           # every sweep of this engine run by id
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
@@ -313,6 +320,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         source = self.source = args.pop('_source', 'cli')   # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
+        if source in AGENT_SOURCES and (op in HAND_OPS or op == 'look'):
+            self._camera_touched('agent')                # the plan's camera must not move under its hands
         t0 = time.time()
         try:
             data = fn(**args)
@@ -346,6 +355,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         of those not answered, the end of a seed sweep, the handover line. -> rep, with 'messages' when there are any."""
         if source is None:
             source = self.source
+        if isinstance(rep.get('data'), dict) and rep['data'].get('pending'):
+            return rep                  # a slice of a `plan` call that sleeps on: the agent never sees it
         if source in AGENT_SOURCES and op not in ('shutdown',):
             # what the game told the player since the last reply, then what the person wrote in the viewer
             lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []
@@ -363,6 +374,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             lines += self._play_check_remind(op)     # a play check that named broken rules waits for its answer
             lines += self._sweep_lines()             # a seed sweep that ended: once
             lines += self._handover_lines()          # a player whose context grew large hands over to a fresh one
+            self._player_model_feed()                # a player on another model than picked: the person is told
             if lines:
                 rep['messages'] = lines
         return rep
@@ -380,6 +392,17 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return ['HANDOVER: your context is %dk tokens (limit %dk): finish the step under way, then end with your '
                 'HANDOVER report (your rules, "Handover"); a fresh player takes the running match over from it.'
                 % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
+
+    def _player_model_feed(self):
+        """A line in the viewer's feed, once per player, when it runs on another model than the one picked in the
+        window (the main session runs on the picked one, so its model stands for the choice)."""
+        try:
+            pair = self.agent_use.model_mismatch()
+            if pair:
+                line = 'The player runs on %s, not the %s picked here' % pair
+                self.actions.record('engine', 'player_model', {'text': line}, {'lines': [line]}, 0, self._frame_now())
+        except Exception as e:                  # the line is for the feed: the agent's reply goes out without it
+            _log("the player's model could not be told: %s: %s" % (type(e).__name__, e))
 
     def _game(self):
         """The running game that answers calls; RuntimeError without one."""

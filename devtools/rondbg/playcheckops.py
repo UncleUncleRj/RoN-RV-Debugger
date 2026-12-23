@@ -6,6 +6,9 @@ in your territory: their block's owner is you (WData +0x0F), they are rare (not 
 patch, not Fish or Whales) and not on water, and with Matrix Vision off only those on explored ground (one sight
 job). So the check holds in every combination that lets the agent read; Play-by-LMH with Matrix Vision off gets
 the reminders alone.
+
+While a plan runs (planrun.py) the agent sleeps, so its runner makes the check: a broken one wakes the agent and is
+part of the report. What a rule at work deals with is left out.
 """
 import threading
 
@@ -28,8 +31,9 @@ class PlayCheckOps:
             current = self._playcheck = (key, playcheck.Tracker())
         return current[1]
 
-    def _play_check_goods(self, g, me, w, filtered):
-        """The rare resources in your territory that Merchants can work, as your player may know them."""
+    def _play_check_goods(self, g, me, w, filtered, why=None):
+        """The rare resources in your territory that Merchants can work, as your player may know them. why: a list
+        that gets the sight job's error (then none are returned); with it, unreadable goods raise too."""
         import tiles
         from paths import string_text
         from typeops import TYPE_NAME, TYPE_SHOWN
@@ -46,7 +50,7 @@ class PlayCheckOps:
                     names[ptype] = '?'
             return names[ptype]
         out = []
-        for gd in tiles.goods_list(reader, type_name):
+        for gd in tiles.goods_list(reader, type_name, strict=why is not None):
             if not playcheck.merchant_good(gd.get('type_index')):
                 continue
             tx, ty = int(gd['x']), int(gd['y'])
@@ -61,6 +65,8 @@ class PlayCheckOps:
             _seen, explored, _now, err = sight.check_all(g, me, [], [(int(gd['x']), int(gd['y'])) for gd in out],
                                                          bounds=(w['tiles_x'], w['tiles_y']))
             out = [gd for gd in out if explored.get((int(gd['x']), int(gd['y'])))] if not err else []
+            if err and why is not None:
+                why.append(err)
         return out
 
     def _play_check_world(self, g, me, filtered):
@@ -108,8 +114,35 @@ class PlayCheckOps:
                 'caravans': list(caravans), 'lines': playcheck.report_lines(t, found, filtered, caravans)}
 
     def _play_check_lines(self):
-        """The PLAY CHECK block for this reply when one is due (at 1:00, then every playcheck.CHECK_S game seconds of
-        a match the agent plays); [] otherwise or on any failure (the next try waits for the next check time)."""
+        """The PLAY CHECK block for this reply; none while a plan's runner makes it."""
+        runner = self._plan_live()
+        if runner is not None and not runner.failing and not self._plan_barred():
+            return []
+        return self._play_check_block()
+
+    def _play_check_wake(self):
+        """For the plan's runner: the broken rules of a check that is due, in one line that wakes the agent and goes
+        into its report; None when none is due or nothing new is broken."""
+        if not self._play_check_block():
+            return None
+        feed = self._playcheck[1].feed
+        if not feed['items']:
+            return None
+        return 'PLAY CHECK at %s: %s (game.playcheck() has the fixes; answer it with the reply tool, check=true)' % (
+            feed['at'], '; '.join('%s %s' % (i['rule'], i['text']) for i in feed['items']))
+
+    def _play_check_handled(self):
+        """The plan's rules at work, whose business the check leaves to them: none that is stuck, and none while the
+        orders are held or the runner fails."""
+        runner = self._plan_live()
+        if runner is None or runner.failing or runner.holding():
+            return set()
+        book = runner.book          # read without the runner's lock: it may be held through a slow game
+        return {name for name in list(book.rules_on) if not getattr(book.said.get(name), 'stuck', '')}
+
+    def _play_check_block(self):
+        """The PLAY CHECK block when one is due (at 1:00, then every playcheck.CHECK_S game seconds of a match the
+        agent plays); [] otherwise or on any failure (the next try waits for the next check time)."""
         g = getattr(self, 'game', None)
         try:
             if not g or not g.rpc or not g.alive():
@@ -130,14 +163,15 @@ class PlayCheckOps:
             if rule == 'refused':
                 return self._play_check_feed(tracker, tracker.block(
                     t, [], reminders_only=True,
-                    why='this Play and Matrix Vision combination does not let the agent read the game'), status)
+                    why='this Play and Matrix Vision combination does not let the agent read the game',
+                    rules=self._play_check_handled()), status)
             try:
                 me = self._me(g)
                 found = playcheck.checks(self._play_check_world(g, me, rule != 'run'))
             except Exception:
                 tracker.skip(t)
                 return []
-            return self._play_check_feed(tracker, tracker.block(t, found), status)
+            return self._play_check_feed(tracker, tracker.block(t, found, rules=self._play_check_handled()), status)
         except Exception:
             return []
         finally:

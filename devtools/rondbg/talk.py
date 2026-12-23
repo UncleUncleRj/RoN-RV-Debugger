@@ -49,7 +49,7 @@ class Inbox:
 
     def post(self, text, kind='say', frame=None, extra=None):
         """A message from the person. kind: say (typed), end, restart, ctw, battle, pause, resume, speed, playmode,
-        sight (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
+        sight, hold, go_on (the viewer's buttons); notice (the engine's own, e.g. Sight moved to In sight in a multiplayer match);
         chat (another player's line in the game, gametext.py; extra {'chat': {...}}: wakes the agent, asks no answer);
         severe (the engine's line about a severe problem's incident, IncidentOps._tell_severe: wakes the agent, asks no
         answer; the agent writes its guess into the incident folder); ally (RON Revived's ally request, its close, its
@@ -78,6 +78,10 @@ class Inbox:
         """Every kept message's number, kind and state (message_state), oldest first."""
         with self.cond:
             return [{'n': m['id'], 'kind': m['kind'], 'state': message_state(m)} for m in self.msgs]
+
+    def waiting(self):
+        """Whether a message is unread; takes no lock, so it may be asked while another one is held."""
+        return any(m['read'] is None for m in list(self.msgs))
 
     def take(self, wait=0.0, stop=None, abandon=None):
         """The unread messages, marked read; with wait, blocks until at least one arrives (or the time is
@@ -185,7 +189,8 @@ def message_lines(msgs):
                 'menu': 'THE USER STARTED THE GAME AT ITS MAIN MENU',
                 'you': "THE USER'S OWN GAME (YOU PLAY)",
                 'pause': 'THE USER PAUSED THE MATCH', 'resume': 'THE USER RESUMED THE MATCH',
-                'speed': 'THE USER CHANGED THE GAME SPEED', 'notice': 'NOTE FROM THE ENGINE'}.get(
+                'speed': 'THE USER CHANGED THE GAME SPEED',
+                'hold': 'THE USER PRESSED HOLD', 'go_on': 'THE USER PRESSED GO ON', 'notice': 'NOTE FROM THE ENGINE'}.get(
                     m['kind'], 'FROM THE USER')
         num = ' #%d' % m['id'] if m['kind'] == 'say' and m.get('id') is not None else ''
         out.append('%s%s (viewer%s): %s' % (head, num, ', game time ' + when if when else '', m['text']))

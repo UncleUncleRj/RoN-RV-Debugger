@@ -92,6 +92,7 @@ the agent's results.
 | **Play controls** (`-`, `Space`, `=`) | Slow down, pause, speed up. The agent never changes the speed you set |
 | **Talk to Agent** | Send the agent a message. `Enter` sends, `Shift+Enter` makes a new line |
 | **Agent actions** | Everything the agent did, and when it read and answered your messages |
+| **Standing orders** (above Agent actions) | How many rules and orders the game carries out for the agent right now. **Hold** stops them at once; **Go on** lets them run again. Only you can end your Hold |
 | **The panel** (``Ctrl+` ``) | **Claude Code** (the agent itself) and **Game output** (the game's messages). Its tab turns yellow when Claude Code asks you something |
 | **Status row** | What kind of game runs, and whether it's plain Rise of Nations, RoN: Revived or a modded game |
 | **RoN: Revived switch** | Turns RON Revived on or off. During a game it asks: restart now, wait, or cancel |
@@ -129,6 +130,14 @@ agent writes it down and keeps it for every match after this one.
 
 What the agent may do depends on the two switches below: it can't look through the fog with Matrix Vision
 off, and online it can't move your camera.
+
+## How the agent plays: standing orders
+
+The agent doesn't press every button itself. At the start of a match it sets **rules** ("keep Citizens working",
+"train an army of 12") and a **list of orders** ("build a Market, then train a Merchant"). The program carries them
+out every second, and saves up when money is short. The agent gets a report about once a game minute, and right away
+when something needs it: an attack, a lost city, an order that failed, a message from you. It works on
+Play-by-Wire and Hybrid, and stops when you press **Hold**.
 
 ## How the agent plays: two switches
 

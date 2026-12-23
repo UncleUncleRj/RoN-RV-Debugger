@@ -65,7 +65,7 @@ public class ClaudeLaunchTests
         using var dir = new TempDir();
         string templates = SessionTemplates.Make(dir.Folder("agent"));
         string home = dir.Folder("home");
-        SessionFiles.Render(templates, home, new RenderValues(@"C:\py\python.exe", @"C:\eng", @"C:\st", @"C:\ws", "0.1.0"), resume: true);
+        SessionFiles.Render(templates, home, new RenderValues(@"C:\py\python.exe", @"C:\eng", @"C:\st", @"C:\ws", "0.1.0", "sonnet"), resume: true);
         LaunchSpec spec = ClaudeLaunch.Build(Options(home) with { Model = "sonnet", Resume = true });
 
         int model = spec.Args.ToList().IndexOf("--model");
@@ -89,6 +89,11 @@ public class ClaudeLaunchTests
         Assert.DoesNotContain("--continue", spec.Args);
         Assert.Equal("start here", spec.Args[^1]);
     }
+
+    [Theory]
+    [InlineData("haiku", "haiku")]
+    [InlineData("default", "opus")]
+    public void Model_alias(string setting, string alias) => Assert.Equal(alias, ClaudeLaunch.ModelAlias(setting));
 
     [Fact]
     public void Missing_kickstart_says_so()

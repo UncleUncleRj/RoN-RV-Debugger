@@ -20,8 +20,8 @@ NAMESPACES = {
     'game': ('start', 'stop', 'restart', 'menu', 'ctw', 'quick_match', 'state', 'wait', 'pause', 'resume',
              'unpause', 'step', 'options', 'playcheck', 'notices', 'events', 'inbox', 'screenshot', 'mark',
              'chat', 'view'),
-    'units': ('units', 'board', 'cities', 'sites', 'tile', 'seen', 'info', 'group'),
-    'order': ('order', 'army', 'diplomacy', 'campaign', 'can'),
+    'units': ('units', 'roster', 'board', 'cities', 'sites', 'tile', 'seen', 'info', 'group'),
+    'order': ('plan', 'order', 'army', 'diplomacy', 'campaign', 'can'),
     'input': ('key', 'click', 'move', 'drag', 'wheel', 'type', 'modal', 'panel', 'camera', 'keys', 'input_test'),
     'debug': ('get', 'dump', 'set', 'call', 'eval', 'console', 'watch', 'trace', 'count', 'results', 'hooks',
               'unhook', 'log', 'members', 'find_class', 'sym', 'probe'),
@@ -93,8 +93,61 @@ declare namespace sweep {
 }
 '''
 
-# Namespaces that are not tools: name -> TypeScript declaration (each filled in by the module that runs it).
-EXTRA = {'memory': _MEMORY_TS, 'sweep': _SWEEP_TS}
+# What plancustom.py gives the code of a rule and takes back from it (view_json, Answer).
+RULE_TS = '''\
+/** A standing rule of your own: plan({rules: [{rule: "custom", name, every, why, code}]}), or routine: a saved routine's
+ * name in place of code. every: game seconds between runs (default 10, at least 5); why: what no ready-made rule does.
+ * code is a program body with two variables, `view: rule.View` and `memo` (what the last run gave back, null at first);
+ * it returns a rule.Answer or nothing. A run has 2 s and 64 MB. It sends nothing: it may only call game.state,
+ * game.options, units.units, cities, sites, tile, seen, board, info and order.can. It is tried once when you send it.
+ * Example: const free = view.army.filter(u => u.type === "Hoplites" && u.idle && !u.busy);
+ *   return free.length ? {orders: [{verb: "move", ids: free.map(u => u.id), x: 44, y: 28}]} : {}; */
+declare namespace rule {
+  /** The match as you may see it. Tiles for x, y; null: not known, or none. */
+  interface View {
+    t: number;                          // game seconds
+    me: number;                         // your player
+    age: string; age_index: number;
+    treasury: Amounts; per_min: Amounts;
+    claimed: Required<Amounts>;         // of the treasury, what orders, earlier rules and the budget keep: not yours
+    pop: number; pop_cap: number;
+    techs: Record<string, number>;      // science, commerce, civic, military: the level
+    units: Unit[]; army: Unit[]; idle_citizens: Unit[];     // all of yours; the military ones; the Citizens standing idle
+    buildings: Building[];
+    cities: { name: string; x: number; y: number; radius: number }[];
+    goods: { type: string; x: number; y: number }[];        // rare resources in your territory
+    caravan_max: number | null;
+    enemies: { who: number; id: number; type: string; x: number; y: number; military: boolean }[];  // an order's target: `${who}:${id}`
+    wonders: { who: number; name: string; id: number | null; percent: number }[];    // started, everybody's
+  }
+  type Amounts = { food?: number; timber?: number; wealth?: number; knowledge?: number; metal?: number; oil?: number };
+  interface Unit {
+    id: number; type: string; x: number; y: number; military: boolean; hp: number; max_hp: number;
+    idle: boolean; inside: boolean;
+    job: "gather" | "build" | "repair" | "move" | "attack" | "guard" | "inside" | "other" | "idle";
+    at: number | null;                  // your building it is at
+    target: number | string | null; builds: number | string | null;     // 12: yours, "2:45": another player's
+    goal: [number, number] | null; gathers: string | null; group: string | null;
+    busy: boolean;                      // an order has it: a rule's order leaves it out
+  }
+  interface Building {
+    id: number; type: string; x: number; y: number; hp: number; max_hp: number; built: boolean;
+    queued: number;                     // units and research in its queue
+    room: number | null;                // for gatherers
+    city: string | null;
+  }
+  interface Answer {
+    /** At most 20, as in plan's orders, without after and within. What cannot go now (money, a full queue, more than 2
+     * units queued in a building) is dropped and told in the report: return it again while you want it. */
+    orders?: Record<string, unknown>[];
+    wake?: string;                      // wakes you with this text, once while it stays the same but for its numbers
+    memo?: unknown;                     // kept for the next run; at most 2000 characters as JSON
+  }
+}
+'''
+
+# Declarations that are not tools: namespace -> TypeScript (each filled in by the module that runs it).
+EXTRA = {'memory': _MEMORY_TS, 'sweep': _SWEEP_TS, 'rule': RULE_TS}
 
 _NAMESPACE_OF = {t: ns for ns, names in NAMESPACES.items() for t in names}
 _TS_TYPES = {'string': 'string', 'integer': 'number', 'number': 'number', 'boolean': 'boolean',
@@ -105,6 +158,9 @@ PREAMBLE = '''\
 // Return small flat values (counts, ids, short strings), not whole dumps.
 // Calls run one at a time, in order. A refused call throws ApiError. A call returns the tool's data; its text
 // lines are in `.lines` (e.g. `(await game.state()).lines`). look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
+// plan is an MCP tool too, and the better way to take your turn: it sleeps until the report. order.plan in a program
+// counts against timeout_ms and returns in time without a report when that is nearly up. What order.plan answered
+// and the program neither returns nor logs is added to run_code's reply.
 // Read the list of saved routines before writing a new one.
 // Programs run in strict mode (declare every variable). `eval` and the Function constructors are not
 // available. Wait with sleep(ms), not setTimeout(fn, 0), which fails in this V8 host. A function in the
@@ -193,7 +249,7 @@ def declarations():
 
 
 def reference():
-    """What api_reference returns: the preamble, the generated declarations, then the extra namespaces."""
+    """What api_reference returns: the preamble, the generated declarations, then the extra ones."""
     return '\n'.join([PREAMBLE, declarations()] + list(EXTRA.values()))
 
 

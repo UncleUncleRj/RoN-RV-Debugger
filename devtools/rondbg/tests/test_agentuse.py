@@ -165,6 +165,30 @@ class MeterTest(unittest.TestCase):
         self.m.poll()
         self.assertEqual(self.m.handover_due(limit=50000, again=10000), 61110)    # asked again
 
+    def play(self, main_model, player_model, kind='ron-player', name='agent-p1'):
+        self.m.set(str(self.main))
+        self.write(self.main, reply('m-' + name, model=main_model))
+        self.sub(name, kind, reply(name, model=player_model))
+        self.m.poll()
+
+    def test_mismatch_told_once(self):
+        self.play('claude-haiku-5-5', 'claude-sonnet-5-6')
+        self.assertEqual(self.m.model_mismatch(), ('Sonnet 5.6', 'Haiku 5.5'))
+        self.assertIsNone(self.m.model_mismatch())
+        self.sub('agent-p1', 'ron-player', reply('later', model='claude-sonnet-5-6'))
+        self.m.poll()
+        self.assertIsNone(self.m.model_mismatch())                     # the same player: told already
+        self.play('claude-haiku-5-5', 'claude-opus-5-6', name='agent-p2')
+        self.assertEqual(self.m.model_mismatch(), ('Opus 5.6', 'Haiku 5.5'))   # a fresh one is told anew
+
+    def test_same_family_is_fine(self):
+        self.play('claude-haiku-5-5', 'claude-haiku-4-5-20251001')
+        self.assertIsNone(self.m.model_mismatch())
+
+    def test_other_helpers_do_not_count(self):
+        self.play('claude-haiku-5-5', 'claude-sonnet-5-6', kind='ron-eyes')
+        self.assertIsNone(self.m.model_mismatch())
+
     def test_the_fresh_player_is_the_one_measured(self):
         self.m.set(str(self.main))
         self.sub('agent-p1', 'ron-player', reply('p1', cr=70000))

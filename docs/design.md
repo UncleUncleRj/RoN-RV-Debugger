@@ -164,7 +164,7 @@ RoN-Debugger.exe      C#, .NET 10, WinExe, self-contained single file
  |     '- Frida -> riseofnations.exe (headless) + the capture DLL
  '- child: Claude Code  the person's claude.exe in a ConPTY, working folder = the workspace
        '- MCP stdio server "rvdbg" (embedded Python) -> engine TCP port
-             five tools (Code Mode); run_code programs run inside the engine, in V8 (mini-racer)
+             six tools (Code Mode); run_code programs run inside the engine, in V8 (mini-racer)
 ```
 
 - **Start order.** The host starts first and serves the setup screens without the engine, because the
@@ -581,7 +581,7 @@ Documents\RoN-RV-Debugger\
     lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
     (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
     MCP server runs them one after another, `mcp_server.py`).
-    In Code Mode (1.1.0, section 9) the player's `tools:` are the five Code Mode tools: it reads
+    In Code Mode (1.1.0, section 9) the player has the six Code Mode tools: it reads
     `api_reference` once and does each decision's reads and orders in one `run_code` program, so one reply
     carries what took several.
     The handover (0.7.26; owner: yes to "a fresh player every few minutes"): late in a match the history
@@ -727,8 +727,11 @@ The conversion:
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
     Hybrid, a single-player one with Matrix Vision on, an online one with it off (a Main Menu start
     keeps Play on LMH until a battle starts); `restart` keeps the start's choice.
-- **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists five tools
-  instead of 66: `api_reference`, `run_code`, `look`, `reply` and `status`. Every other tool is a function of
+- **Standing orders** (`docs/standing-orders.md`). A match's turn is one `plan` call: the agent sets rules and a list of
+  orders, the engine carries them out between its turns, and the call sleeps until the next report or until something
+  needs the agent. The person can stop it with **Hold** above the feed; only they release that.
+- **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists six tools
+  instead of one each: `api_reference`, `run_code`, `plan`, `look`, `reply` and `status`. Every other tool is a function of
   a TypeScript API that a program calls (`game.state()`, `order.order({...})`, `input.click({...})`), so one
   `run_code` does a whole piece of work and returns only what the program returns.
   - **The runner is in the engine** (`CodeOps.op_run_code`, `codeops.py`): the MCP server and `rondbg run

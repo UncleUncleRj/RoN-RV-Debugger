@@ -109,6 +109,12 @@ Field notes, each with its evidence:
   `0x0070FBE0` (action 6) splits off every unit of a type other than `0x32`/`0x33` (unless it holds units or can
   cast a spell there) and only moves it to the site (a `GroupMoveOrder`; run 2026-12-10-002, a Rifleman). Since
   0.7.11 `order build` sends only Citizens and refuses when none is named.
+- **build at a site** (`order build` with `target`, and `repair` on an unfinished building): a click on an
+  unfinished building with Citizens selected sends **swarm around** with `q = 2, ord = 6` (BUILD_AT)
+  (`Options::picked_spot` `0x00722E56`, `Console::execute_at_cursor` `0x007C7A14`); on a finished one `ord = 13`.
+  Finished is `WallData::is_active` (flags `+0x8 & 4`). `Unit::do_repair` `0x005EE420` ends an `ord = 13` order on a
+  building that is not active. The click was read from the code; a site joined this way is not yet run.
+  `order.order` allows your own or an ally's building (diplos 2 both ways) and Citizens only.
 - **train / research**: same command; `t` is a unit type for training and a technology for research (one
   numbering, `TypeIndex`). The stock wrapper `GroupOut::issue_queue_up` (`0x00708C90`) checks, in order:
   replay; `t == -1`; `TypeData::can_pay_cost` (vtable `+0x84`, `this` = `[0x00E85DDC][t]`, args `(who, -1, -1, 1)`;
@@ -136,6 +142,46 @@ Field notes, each with its evidence:
 - **eject**: the stock button (`Options::do_eject_all` -> `GroupOut::issue_eject_all(0, who)`) sends
   `back_to_work = 0, who = -1, eject_o = -1, eject_who = -1` when `who` is negative or the group's own player;
   log order "who back_to_work eject_o eject_who" = cmd+5, +1, +9, +13. "Back to work" sends 1.
+
+## Wonders and building sites
+
+Read from the code (static; `sitereads.py`); not yet run.
+
+- **Unfinished wonders**: `unbuilt_wonders` `0x00E39C00`, `0x1C` a player: `+4` count, `+0x10` entries, 4 bytes each
+  (int16 object id, -1 none; int8 owner). `StatWin::setup_entries` `0x007ED7B0`, page 8 (WONDERS), lists every
+  player's with no sight test, another player's only when started (object `+8 & 2`, `WallData::is_started`), as
+  `100 * [+0x48] / construct_time(0)` (vtable `+0x18C`, `BuildData::construct_time` `0x0062D5C0`). Types `0x20E` to
+  `0x21E`.
+- **Finished wonders**: the word at `Game + 0x618 + 4 * (type - 0x20E)`, bit 0 (`Wonder::init`, `Game::clear`);
+  whose: `LeaderData::has_wonder(type)` `0x006EBC10`, bit 0.
+- **Completing one** (`Build::activate` `0x00623E20`) disbands every other unfinished building of the type, of all
+  players, the price paid back (`Object::disband(1)`); `disband` of one's own site pays back the part not built.
+- **Builders**: each pass `Wall::do_construct` `0x006434D0` divides a builder's share by (byte `+0x64` + 1) and
+  counts it up, so n builders work at `1 + 1/2 + ... + 1/n`.
+
+## A unit's order list
+
+Read from the code (static; `unitorders.py`); not yet run.
+
+- **The list** (`UnitData +0xC8` `OrderList`): `+0xD8` length, `+0xDC` head node; node `+0` next, `+4` prev, `+8`
+  `UnitOrder *`. A ring: `LinkListBase::add` `0x0046D5A0` makes the new node the head, behind `head->prev`, which is
+  the order under way; the walk goes on through prev and ends at the head (`UnitData::get_action` `0x00608450`).
+- **The way to the work** is its own order: `Unit::do_gather` puts a `MoveOrder` in front of its `GatherOrder`
+  (`add_move_order` at `0x005EF45D`, not appended). `get_action` skips move orders (`UnitOrder::is_move`, vtable
+  `+0x14`) whose flags (order `+4`) lack bit `0x4`, and `CHANGE_FORM`, unless it is the last one.
+- **Kinds**: `get_type` (vtable `+0x10`) returns the `OrderIndex`; each class has its own vtable for `UnitOrder`
+  (`unitorders.ORDERS`, `0x00B47628` to `0x00B4A12C`). The list holds the `UnitOrder`, a virtual base at the end of
+  the object: the object starts `sizeof - 8` before it (Build `0x18`, Gather `0x2C`, Move `0x54`).
+- **Target** (`TargetOrder`): `+8` ox (-1 none), `+0xC` whom (leader index). **Points**, world units, not xored:
+  `MoveOrder +4/+8`, `AttackGroundOrder +4/+8`, `GuardOrder +0x1C/+0x20`.
+- **Inside**: `UnitData +0x82` (-1, bit 15, on the map) and `+0xB4` (the leader) name the object before the unit in
+  the container's chain: the container itself only for the first unit in, the unit put in before it for a later one
+  (`Object::insert_inside` `0x00647E90`). `ObjectData::get_inside` `0x00651A80` follows them while the object is a
+  unit that is itself inside, to the outermost container (`unitorders`, `come-out`). Citizens in an
+  Oil Platform and Scholars in a University count as gathering by being inside (`BuildData::num_gatherers`
+  `0x00630450`). What a building gathers: `BuildTypeData::get_good` `0x0063BD50` (types `0x1A1` to `0x1A6`); its
+  room: `BuildData::gather_max` `+0x80`.
+- **A type's line**: `TypeData +0x3C` `from`, the type before it.
 
 ## Building a group without the selection
 

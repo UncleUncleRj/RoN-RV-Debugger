@@ -13,10 +13,21 @@ from orderwords import HIDDEN
 from units import FIRST_BUILDING_ID
 
 
+_REF = re.compile(r'(?:#?(\d+)\s*:\s*)?#?(\d+)')     # '#' as the reports write an id
+
+
+def target_of(args, me):
+    """(player, id) of the target an order's args name, `me` for a bare id; (None, None) when it is not an id."""
+    m = _REF.fullmatch(str(args.get('target')).strip())
+    if not m:
+        return None, None
+    return (int(m.group(1)) if m.group(1) else me), int(m.group(2))
+
+
 def _parse_ref(text, me):
     """'12' -> (me, 12); '2:12' -> (2, 12)."""
     s = str(text).strip()
-    m = re.fullmatch(r'(?:(\d+)\s*:\s*)?(\d+)', s)
+    m = _REF.fullmatch(s)
     if not m:
         raise ValueError('%r is not an id: give a number as units prints it, or PLAYER:ID' % s)
     return (int(m.group(1)) if m.group(1) else int(me)), int(m.group(2))

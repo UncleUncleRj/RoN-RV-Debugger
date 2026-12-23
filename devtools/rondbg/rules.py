@@ -123,7 +123,7 @@ _ROWS = (
     (('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), ('campaign',)),
     # reads and events
     (('filtered', 'run', 'filtered', 'run', 'refused', 'run'),
-     ('state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'board',
+     ('state', 'units', 'roster', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'board',
       'playcheck')),
     # the view and the clock (LMH: the minimap, the arrow keys, the pause hotkey)
     (('run', 'run', 'run', 'run', 'refused', 'refused'), ('camera', 'pause', 'resume', 'step', 'unpause')),
@@ -145,7 +145,9 @@ _ROWS = (
                     # Code Mode: each API call a program makes is checked on its own (codeops.py)
                     'run_code', 'api_reference',
                     # seed sweeps: a start, its reads and its cancel (sweepops.py)
-                    'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel')),
+                    'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel',
+                    # the standing orders (planops.py): each order they send is checked on its own
+                    'plan', 'plan_hold')),       # plan_hold: the person's button; it refuses every other source
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
@@ -196,8 +198,9 @@ def by_hand(op, args, play, playing):
 
 # the 'filtered' ops whose In sight filter is built (sight.py, events.py; the ops read self._tl.mode): they run on In
 # sight
-FILTER_BUILT = {'state', 'units', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy', 'campaign',
-                'board', 'playcheck'}  # can, options, sites, cities, diplomacy: your own only; board: sight.py;
+FILTER_BUILT = {'state', 'units', 'roster', 'seen', 'tile', 'events', 'can', 'options', 'sites', 'cities', 'diplomacy',
+                'campaign', 'board', 'playcheck'}  # roster, can, options, sites, cities, diplomacy: your own only;
+# board: sight.py;
 # playcheck: your own side and rare resources on explored ground (playcheckops.py)
 
 # the 'limited' ops whose In sight limits are built (sightlimits.py; the ops read self._tl.mode): they run on In sight
@@ -276,7 +279,7 @@ CAPTIONS = {
 YOU_ALLOWED = frozenset((
     # reads (not options or can: they put the objects in the person's selection for a moment; modal only without
     # press, you_refusal)
-    'state', 'units', 'seen', 'tile', 'events', 'sites', 'cities', 'board', 'get', 'dump', 'log', 'look',
+    'state', 'units', 'roster', 'seen', 'tile', 'events', 'sites', 'cities', 'board', 'get', 'dump', 'log', 'look',
     'frame', 'modal', 'panel', 'keys', 'screenshot',
     # talk, with the person (not chat: the game's chat speaks from the person's seat, or types into their window)
     'inbox', 'reply', 'say', 'notices',
@@ -288,7 +291,9 @@ YOU_ALLOWED = frozenset((
     # Code Mode: a program's API calls meet this gate one by one (codeops.py)
     'run_code', 'api_reference',
     # a seed sweep's reads (its start is refused: it starts battles)
-    'sweep_status', 'sweep_result'))
+    'sweep_status', 'sweep_result',
+    # the standing orders: nothing starts while the person plays, and its handshake says so
+    'plan'))
 
 
 def you_refusal(op, args=None):

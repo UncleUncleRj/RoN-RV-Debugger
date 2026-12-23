@@ -68,6 +68,7 @@ class World:
         self.agent_usage = None      # the agent session's model and tokens (agentuse.Meter.summary())
         self.ask_model = False       # opened by hand: the model question (POST /host/model-asked clears it)
         self.update = None           # a newer release: {'version', 'url'}
+        self.plan = None             # the standing orders as viewer.py's status gives them
         getattr(self, '_scene_' + scenario.replace('-', '_'))()
         self.prefs.setdefault('guideSeen', True)    # the Guide shows by itself only where a scenario asks
 
@@ -116,6 +117,27 @@ class World:
             last={
             'kind': 'error', 'text': 'Pathing: no route for unit 412', 'at': '11:02',
             'folder': self.debug['folder'] + '\\incidents\\01-11.02-error'})
+
+    def _scene_standing(self):
+        self._scene_playing()
+        self.plan = {'rules': 8, 'orders': 3, 'held': False, 'by_person': False, 'barred': ''}
+        t = self.backlog[-1][1].get('t') or time.time()
+        frame = self.frame_now()
+
+        def sent(dt, args, result=None, op='order'):
+            self.backlog.append(('action', {'t': round(t + dt, 3), 'frame': frame, 'source': 'plan', 'op': op,
+                                            'args': args, 'result': result or {}, 'ms': 3}))
+        for i in range(30):                     # an order the game refuses every second, with others between
+            sent(i, {'verb': 'build', 'type': 'Market', 'x': 10, 'y': 12, 'plan': 'order 2'},
+                 {'error': 'refused: not enough timber (%d of 100)' % (40 + i)})
+            if i % 8 == 0:
+                sent(i, {'verb': 'train', 'type': 'Citizens', 'ids': [2000], 'count': 1, 'plan': 'rule citizens'})
+        for x in (14, 18):
+            sent(31, {'verb': 'build', 'type': 'Farm', 'x': x, 'y': 9, 'plan': 'rule farms'})
+        for i, button in enumerate(('sell timber', 'upgrade to Phalanx', 'sell timber')):
+            sent(31.2 + i / 10, {'verb': 'use', 'ids': [2003], 'button': button, 'plan': 'rule trade'})
+        sent(31.6, {'name': 'army', 'ids': [41, 42], 'add': True, 'plan': 'rule army'}, op='group')
+        sent(32, {'why': 'the order list is empty'}, op='plan_wake')
 
     def _scene_online(self):
         me = full_player(1, 'Agent Smith', 'British', you=True, age='Medieval', age_index=2, score=1530)
@@ -364,7 +386,7 @@ class World:
                     'player': self.player, 'recording': self.recording, 'play_locked': self.play_locked(),
                     'you': dict(self.you) if self.you else None,
                     'debug': json.loads(json.dumps(self.debug)) if self.debug else None,
-                    'agent_usage': self.agent_usage,
+                    'agent_usage': self.agent_usage, 'plan': dict(self.plan) if self.plan else None,
                     'unread': sum(1 for m in self.messages.values() if not m['read'])}
 
     # event fan-out

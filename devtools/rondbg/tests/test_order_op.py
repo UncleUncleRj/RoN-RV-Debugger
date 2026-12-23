@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -117,6 +118,22 @@ class OpOrderTest(unittest.TestCase):
         self.assertNotIn('camera follows', ' '.join(rep['data']['lines']))
         self.assertIsNone(getattr(d, '_follow', None))
 
+    def test_explore_that_no_unit_took_fails(self):
+        d = self.make(FakeGame(), sight='engine')
+        gone = ['(1, 1,', '(1, 2,']
+
+        def script(line, **kw):
+            if any(words in line for words in gone):
+                raise RuntimeError('no such unit')
+        with mock.patch.object(d, 'op_eval', script):
+            rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1 2'}})
+            self.assertFalse(rep['ok'])
+            self.assertEqual(rep['error'], 'explore: no unit was ordered: 1 (no such unit), 2 (no such unit)')
+            gone.pop(0)
+            rep = d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 10, 'y': 12, 'ids': '1 2'}})
+        self.assertEqual((rep['data']['ordered'], rep['data']['sent']), (1, [1]))
+        self.assertIn('failed: 2 (no such unit)', rep['data']['lines'][0])
+
     def test_a_game_gone_mid_call_is_one_line(self):
         import daemon
 
@@ -154,6 +171,79 @@ class OpOrderTest(unittest.TestCase):
         self.assertIn('multiplayer', str(e.exception))
         self.assertEqual(g2.jobs, [])
         self.assertEqual(g2.altered, [])
+
+
+class TakeOpTest(unittest.TestCase):
+    """Direct orders with `take`: the engine reads the units and picks them."""
+    def make(self, units, held=()):
+        g = FakeGame()
+        d = daemon(g, sight='engine')
+        self.addCleanup(lambda: [p.stop() for p in d._patches])
+        view = types.SimpleNamespace(t=60.0, me=ME, units=units, buildings=[], enemies=[],
+                                     cities=[{'index': 0, 'name': 'Washington', 'tx': 20, 'ty': 20, 'radius': 12}],
+                                     treasury={'food': 1})
+        self.read = mock.patch.object(Daemon, '_take_view', return_value=view).start()
+        mock.patch.object(Daemon, '_plan_holds', lambda self: (set(held), set())).start()
+        self.addCleanup(mock.patch.stopall)
+        return g, d
+
+    @staticmethod
+    def soldier(oid, x):
+        return {'id': oid, 'type': 'Hoplite', 'type_index': 0x60, 'x': x, 'y': 10, 'military': True, 'idle': True,
+                'job': 'idle', 'at': None, 'gathers': None, 'builds': None, 'inside': False}
+
+    def test_direct_order_with_take(self):
+        g, d = self.make([self.soldier(1, 90), self.soldier(2, 12), self.soldier(5, 11)], held={5})
+        rep = d.handle({'op': 'order', 'args': {'verb': 'move', 'x': 10, 'y': 10, 'take': {'count': 1}}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data']['took'], [2])
+        self.assertEqual(rep['data']['lines'][0], 'took #2 (idle)')
+        self.assertEqual(g.jobs[0][1]['ids'], [2])
+
+    def test_army_with_take(self):
+        g, d = self.make([self.soldier(1, 90), self.soldier(2, 12)])
+        rep = d.handle({'op': 'army', 'args': {'order': 'move', 'x': 10, 'y': 10, 'take': {'type': 'Hoplite'}}})
+        self.assertTrue(rep['ok'], rep.get('error'))
+        self.assertEqual(rep['data']['took'], [2, 1])
+        self.assertEqual(rep['data']['lines'][0], 'took #1 2 (idle)')
+
+    def test_direct_refusals(self):
+        g, d = self.make([])
+        for args, words in (({'take': {}}, 'no unit fits'),
+                            ({'take': {'type': 'Dragons'}}, "no unit type 'Dragons'")):
+            rep = d.handle({'op': 'order', 'args': dict({'verb': 'move', 'x': 1, 'y': 1}, **args)})
+            self.assertIn(words, rep['error'])
+        self.assertEqual(g.jobs, [])
+
+    def test_ids_and_take_together_are_refused(self):
+        g, d = self.make([])
+        for op, args in (('order', {'verb': 'move', 'x': 1, 'y': 1, 'ids': '1', 'take': {}}),
+                         ('order', {'verb': 'train', 'type': 'Citizen', 'take': {}}),
+                         ('army', {'order': 'move', 'x': 1, 'y': 1, 'ids': '1', 'take': {}})):
+            rep = d.handle({'op': op, 'args': args})
+            self.assertFalse(rep['ok'])
+            self.assertEqual(len(rep['error'].splitlines()), 1)
+        self.assertEqual((g.jobs, self.read.call_count), ([], 0))
+
+    def test_an_order_by_ids_reads_no_more(self):
+        g, d = self.make([])
+        d.handle({'op': 'order', 'args': {'verb': 'move', 'ids': '1', 'x': 1, 'y': 1}})
+        self.assertEqual(self.read.call_count, 0)
+
+    def test_mcp_has_take(self):
+        for name in ('order', 'army'):
+            self.assertIn('No count', mcp_tools.BY_NAME[name]['inputSchema']['properties']['take']['description'])
+
+
+class CancelTest(unittest.TestCase):
+    def test_the_undo_of_a_build_passes_unfinished_on(self):
+        g = FakeGame()
+        d = daemon(g)
+        self.addCleanup(lambda: [p.stop() for p in d._patches])
+        with self.assertRaises(ValueError) as e:
+            d.op_order('disband', ids='2000', unfinished=True)         # finished: a disband would raze it
+        self.assertIn('is finished', str(e.exception))
+        self.assertEqual(g.jobs, [])
 
 
 class InterfaceTest(unittest.TestCase):
@@ -228,6 +318,10 @@ class AgentOrderTest(unittest.TestCase):
         self.assertEqual(r['poor']['stock'], [120, 300, 0, 0, 0, 0])
         self.assertIn(['cost', 0x7900, 0, 0, -1, -1, 0, 1, -1], r['poorCalls'])
         self.assertIn('short 15f', orders.refusal('pay', 'Citizen', None, r['poor']))
+        # an undone build's cancel: sent on a construction site, never on a finished building
+        self.assertTrue(r['cancelSite']['accepted'], r['cancelSite'])
+        self.assertEqual(r['cancelDone']['refused'], 'finished')
+        self.assertIn('finished', orders.refusal('finished'))
         # the city limit, as Options::picked_spot checks it: a city type at the limit is refused; the exempt type
         # (the Forbidden City) and a type whose +0x64 is not is_city are not checked; under the limit it passes
         self.assertEqual(r['city']['refused'], 'city_limit')

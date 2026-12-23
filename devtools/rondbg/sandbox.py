@@ -17,20 +17,21 @@ thread of its own: if it has not ended a short grace after its limit, `run` aban
 and `abandoned()` counts such runs while they keep a processor core busy.
 
 A bridge call still running at the limit is left to finish in its own thread, and `pending()` names
-it until it does. Logs reach Python with each bridge call and at the end, so an abandoned run keeps
-the lines written up to its last call.
+it until it does. Each run has an owner (run_code's programs 'code', a plan rule itself), and both counts are kept
+for each, so that nobody waits for what another left behind. Logs reach Python with each bridge call and at the end,
+so an abandoned run keeps the lines written up to its last call.
 """
 import asyncio
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-import codeapi
 import codedeps
 
-_WRAP_HEAD = 'async function __main(args) { "use strict";\n'
+_WRAP_HEAD = 'async function __main(args) { "use strict";%s\n'     # one line: the program's own begin at 1
 _WRAP_TAIL = '\n}\n'
 RESERVED = ('__guard', '__bridge', '__call', '__main', '__rt', '__runRoutine')
 MAX_LOG_LINES = 1000
@@ -38,11 +39,15 @@ GRACE_S = 2.0           # how long past its limit a program may run before it is
 _POLL_S = 0.05          # how often a waiting run checks the memory limit
 _LOG_READ_S = 1.0       # how long the logs may take to read back after a run
 _TIME_LIMIT = json.dumps({'e': 'time limit'})   # the answer to a call made after the run's limit
+_FILE = 'program.js'     # what V8 calls the program in an error's stack
+_STACK_AT = re.compile(re.escape(_FILE) + r':(\d+):(\d+)')
+_PARSE_AT = re.compile(r'[^\n]*:(\d+): [^\n]*\n[^\n]*\n( *)\^')      # V8's own parser: the line, and a mark under the column
 ABANDONED = ('the program did not stop at its limit and was abandoned; '
              'it may keep one processor core busy until the engine restarts')
 
 # Loaded into the compiler's context after typescript.js: a transpile that guards every loop and
-# reports the runtime's reserved names used in the agent's code.
+# reports the runtime's reserved names used in the agent's code, and the way back from a place in its
+# JavaScript to the TypeScript.
 _TRANSPILER_JS = r"""
 var ts = module.exports;
 function __transpile(src, headLength, reserved) {
@@ -77,12 +82,21 @@ function __transpile(src, headLength, reserved) {
     };
   }
   const out = ts.transpileModule(src, {reportDiagnostics: true, transformers: {before: [guardLoops]},
-                                       compilerOptions: {target: ts.ScriptTarget.ES2022}});
+                                       compilerOptions: {target: ts.ScriptTarget.ES2022, sourceMap: true}});
   const diags = (out.diagnostics || []).map((d) => {
     const at = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start) : {line: 0, character: 0};
     return [at.line, at.character, ts.flattenDiagnosticMessageText(d.messageText, '\n')];
   });
-  return JSON.stringify([out.outputText, diags.concat(found)]);
+  const js = out.outputText.replace(/\/\/# sourceMappingURL=.*\s*$/, '');
+  return JSON.stringify([js, diags.concat(found), JSON.parse(out.sourceMapText).mappings]);
+}
+function __locate(mappings, line, col) {
+  let at = null;
+  for (const m of ts.decodeMappings(mappings)) {
+    if (m.generatedLine > line || (m.generatedLine === line && m.generatedCharacter > col)) break;
+    if (m.generatedLine === line && m.sourceLine !== undefined) at = [m.sourceLine, m.sourceCharacter];
+  }
+  return JSON.stringify(at);
 }
 """
 
@@ -119,8 +133,9 @@ _RUNTIME_JS = r"""
   hide('__runRoutine', (js, args) => new AsyncFunction('args', js + '\nreturn await __main(args);')(args));
   const outcome = (e) => {
     if (e instanceof TimeLimit || dead) return {t: true};
-    if (typeof ApiError !== 'undefined' && e instanceof ApiError) return {e: e.message};
-    return {e: e instanceof Error ? String(e) : 'uncaught: ' + text(e)};
+    const s = e instanceof Error && typeof e.stack === 'string' ? e.stack : '';
+    if (typeof ApiError !== 'undefined' && e instanceof ApiError) return {e: e.message, s};
+    return {e: e instanceof Error ? String(e) : 'uncaught: ' + text(e), s};
   };
   const blocked = () => { throw new EvalError('dynamic code is disabled in the sandbox'); };
   hide('__rt', Object.freeze({
@@ -162,6 +177,7 @@ class RunResult:
     value: Any = None
     logs: list[str] = field(default_factory=list)
     error: str | None = None
+    at: str = ''            # where in the program the error came up: 'line L, col C'; '' when that is not known
     timed_out: bool = False
     ms: int = 0
 
@@ -188,10 +204,10 @@ class _Logs:
 _compiler = None
 _compiler_lock = threading.Lock()
 
-_pending = {}               # token -> path of a bridge call whose thread is still running
+_pending = {}               # token -> (owner, path) of a bridge call whose thread is still running
 _pending_lock = threading.Lock()
 
-_abandoned = []             # threads of runs that did not stop at their limit
+_abandoned = []             # (owner, thread) of runs that did not stop at their limit
 _abandoned_lock = threading.Lock()
 
 
@@ -220,25 +236,45 @@ def _get_compiler():
 
 def transpile(code):
     """(JavaScript defining `async function __main(args)`, diagnostics as 'line L, col C: message')."""
+    return _transpile(code)[:2]
+
+
+def _transpile(code, names=()):
+    """transpile's two, and the source map's mappings for _locate. names: the keys of args that are variables."""
     lines = code.count('\n') + 1
-    src = _WRAP_HEAD + code + _WRAP_TAIL
+    head = _WRAP_HEAD % (' const {%s} = args;' % ', '.join(names) if names else '')
     with _compiler_lock:
-        js, diags = json.loads(_get_compiler().eval('__transpile(%s, %d, %s)' % (
-            json.dumps(src), len(_WRAP_HEAD), json.dumps(RESERVED))))
-    return js, ['line %d, col %d: %s' % (max(1, min(line, lines)), col + 1, msg) for line, col, msg in diags]
+        js, diags, mappings = json.loads(_get_compiler().eval('__transpile(%s, %d, %s)' % (
+            json.dumps(head + code + _WRAP_TAIL), len(head), json.dumps(RESERVED))))
+    return js, ['line %d, col %d: %s' % (max(1, min(line, lines)), col + 1, msg) for line, col, msg in diags], mappings
 
 
-def pending():
-    """The path of a bridge call still running from an earlier program, else None."""
+def _locate(place, mappings):
+    """'line L, col C' of the program for (line, column) of the script _drive loads, both from 1; '' for None or a
+    place that is not of the program's own."""
+    if place is None:
+        return ''
+    with _compiler_lock:            # the program's JavaScript starts on the script's second line
+        at = json.loads(_get_compiler().eval('__locate(%s, %d, %d)' % (json.dumps(mappings), place[0] - 2, place[1] - 1)))
+    return 'line %d, col %d' % (at[0], at[1] + 1) if at and at[0] > 0 else ''
+
+
+def pending(owner='code'):
+    """The path of a bridge call still running from an earlier program of this owner, else None."""
     with _pending_lock:
-        return next(iter(_pending.values()), None)
+        return next((path for who, path in _pending.values() if who == owner), None)
 
 
-def abandoned():
-    """How many abandoned runs are still running."""
+def abandoned_owners():
+    """The owner of each abandoned run that is still running."""
     with _abandoned_lock:
-        _abandoned[:] = [t for t in _abandoned if t.is_alive()]
-        return len(_abandoned)
+        _abandoned[:] = [(who, t) for who, t in _abandoned if t.is_alive()]
+        return [who for who, _t in _abandoned]
+
+
+def abandoned(owner=None):
+    """How many abandoned runs are still running, of all owners or of this one."""
+    return sum(owner is None or who == owner for who in abandoned_owners())
 
 
 def _answer(bridge, path, args_json):
@@ -249,13 +285,13 @@ def _answer(bridge, path, args_json):
         return json.dumps({'e': '%s: %s' % (type(e).__name__, e)})
 
 
-def _call_in_thread(bridge, path, args_json):
+def _call_in_thread(bridge, path, args_json, owner):
     """An asyncio future for the bridge's answer, computed in a thread that nobody waits for at exit."""
     loop = asyncio.get_running_loop()
     fut = loop.create_future()
     token = object()
     with _pending_lock:
-        _pending[token] = path
+        _pending[token] = owner, path
 
     def work():
         try:
@@ -276,10 +312,11 @@ def _first_line(e):
     return (str(e).strip().splitlines() or [type(e).__name__])[0]
 
 
-async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, stopped):
+async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, stopped, owner, places):
     """stopped: set once the run is past its limit; from then on no call reaches the bridge. The loop keeps running
     callbacks after the limit (reading the logs, leaving the context), and an answer or a builtin finishing then
-    resumes the program, whose next call is refused here."""
+    resumes the program, whose next call is refused here. places: takes where in the script an error came up."""
+    import codeapi          # here: it is made from the tool table, whose `plan` takes rules that run in this module
     loop = asyncio.get_running_loop()
     lock = asyncio.Lock()
     outcome = loop.create_future()
@@ -297,7 +334,7 @@ async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, st
         async with lock:
             if past_limit():        # the limit passed while an earlier call held the lock
                 return _TIME_LIMIT
-            return await _call_in_thread(bridge, path, args_json)
+            return await _call_in_thread(bridge, path, args_json, owner)
 
     async def py_report(outcome_json):
         if not outcome.done():
@@ -315,13 +352,16 @@ async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, st
             mr.eval('__rt.seal()')
             limit_at = loop.time() + timeout_ms / 1000
             try:
-                await asyncio.wait_for(_drive(mr, js, args, timeout_ms, outcome, result), timeout_ms / 1000)
+                await asyncio.wait_for(_drive(mr, js, args, timeout_ms, outcome, result, places), timeout_ms / 1000)
             except TimeoutError:
                 result.timed_out = True
             except mod.JSOOMException:
                 pass
             except mod.JSEvalException as e:
                 result.error = _first_line(e)
+                found = _PARSE_AT.match(str(e))
+                if found:
+                    places.append((int(found[1]), len(found[2]) + 1))
             if mr.was_hard_memory_limit_reached():
                 result.timed_out = False
                 result.value = None
@@ -331,8 +371,8 @@ async def _run_js(mod, js, bridge, timeout_ms, memory_mb, args, result, logs, st
             await _read_logs(mr, logs)
 
 
-async def _drive(mr, js, args, timeout_ms, outcome, result):
-    await mr.eval_cancelable('__rt.load(() => {\n%s\nreturn __main;\n})' % js)
+async def _drive(mr, js, args, timeout_ms, outcome, result, places):
+    await mr.eval_cancelable('__rt.load(() => {\n%s\nreturn __main;\n})\n//# sourceURL=%s' % (js, _FILE))
     await mr.eval_cancelable('__rt.start(%s, %d)' % (json.dumps(json.dumps(args)), timeout_ms))
     while not outcome.done():
         await asyncio.wait({outcome}, timeout=_POLL_S)
@@ -343,6 +383,7 @@ async def _drive(mr, js, args, timeout_ms, outcome, result):
         result.timed_out = True
     elif 'e' in out:
         result.error = out['e']
+        places += [(int(line), int(col)) for line, col in _STACK_AT.findall(out.get('s') or '')[:1]]
     else:
         result.value = out.get('v')
 
@@ -354,7 +395,7 @@ async def _read_logs(mr, logs):
         pass
 
 
-def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs):
+def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs, owner, places):
     """The run's result, or None when it did not end a grace after its limit (then it is abandoned)."""
     result = RunResult()
     ended = threading.Event()
@@ -363,7 +404,7 @@ def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs):
     def work():
         try:
             asyncio.run(_run_js(codedeps.mini_racer(), js, bridge, timeout_ms, memory_mb, args, result, logs,
-                                stopped))
+                                stopped, owner, places))
         except BaseException as e:  # noqa: BLE001  the run's own failure is its result, never this thread's
             result.error = result.error or '%s: %s' % (type(e).__name__, _first_line(e))
         finally:
@@ -375,22 +416,25 @@ def _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs):
         return result
     stopped.set()
     with _abandoned_lock:
-        _abandoned.append(t)
+        _abandoned.append((owner, t))
     return None
 
 
 def run(code: str, bridge: Callable[[str, dict], dict], timeout_ms: int = 60000, memory_mb: int = 128,
-        args=None) -> RunResult:
-    """Run one program in a fresh V8 context and return its value, logs, error and timing."""
+        args=None, owner='code', names=()) -> RunResult:
+    """Run one program in a fresh V8 context and return its value, logs, error and timing. owner: whose run it is, for
+    pending() and abandoned(). names: the keys of args that the program has as variables of their own."""
     t0 = time.perf_counter()
-    js, diags = transpile(code)
+    js, diags, mappings = _transpile(code, names)
     if diags:
         result = RunResult(error='; '.join(diags))
     else:
-        logs = _Logs()
-        result = _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs)
+        logs, places = _Logs(), []
+        result = _run_on_thread(js, bridge, timeout_ms, memory_mb, args, logs, owner, places)
         if result is None:
             result = RunResult(error=ABANDONED, timed_out=True)
+        elif result.error:
+            result.at = _locate(next(iter(places), None), mappings)
         result.logs = logs.final()
     result.ms = int((time.perf_counter() - t0) * 1000)
     return result

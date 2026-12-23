@@ -14,9 +14,12 @@ let BASE = null;                       // the live exe's base and size, set by r
 let SIZE = 0;
 const keep = [];                       // NativeCallbacks and listeners that must stay alive
 const F = {};                          // engine functions
+const SAVE_MS = 30000;                 // a save under way for longer than this has not come back (saving)
 const st = {                           // the job queue and waits, the pump's counters, the game's addresses
   queue: [], waits: [], draining: false, budgetMs: 2,
   lastPump: 0, pumpCalls: 0, loopCalls: 0, mainTid: null, frames: 0,
+  matches: 0,                   // matches set up (new or loaded) since the script came in
+  savingSince: 0,               // when the save being written began (Date.now), 0: none
   hooks: {}, capture: null, odsInW: {},
   frameAddr: null, playingAddr: null, mpAddr: null, mpMask: 0, autoAddr: null, consoleWinPtr: null,
   steamInit: null,      // what SteamAPI_Init returned (true: Steam running and signed in), null until it has run
@@ -46,6 +49,12 @@ function findExport(mods, name) {
 }
 function frame() { return st.frameAddr ? st.frameAddr.readS32() : -1; }
 function playing() { return st.playingAddr ? st.playingAddr.readS32() : 0; }
+// The game writes a save now, with Game::playing at 0 meanwhile. An exception can unwind SaveGame::do_save without its
+// onLeave, and the end of the match would then pass for a save: so only for SAVE_MS, far more than a save should need,
+// as taking a slow save for the end would lose the plan, while a late word of the end costs only the wait.
+function saveBegins() { st.savingSince = Date.now(); }
+function saveEnds() { st.savingSince = 0; }
+function saving() { return st.savingSince !== 0 && Date.now() - st.savingSince < SAVE_MS; }
 function isMp() { return st.mpAddr ? (st.mpAddr.readU8() & st.mpMask) !== 0 : false; }
 // ScenarioFuncSet::is_paused: turn_control+0x10 & 1 (semaphore bit 0)
 function isPaused() { return st.pauseAddr ? (st.pauseAddr.readU8() & 1) !== 0 : false; }

@@ -1,4 +1,5 @@
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import codedeps  # noqa: E402
+import resultcap  # noqa: E402
 import sandbox  # noqa: E402
 from daemon import Daemon  # noqa: E402
 from rondbg import build_parser, to_request  # noqa: E402
@@ -14,6 +16,7 @@ from rules import MODE_TABLE, YOU_ALLOWED  # noqa: E402
 from test_daemon import FakeGame, P, S  # noqa: E402
 
 HAVE_V8 = codedeps.status()[0]
+LEFT_OUT = 'order.plan: %d of its answers left out, too long to add here; return or log what you need of them'
 
 
 def _wait_no_pending(limit_s=10):
@@ -170,6 +173,137 @@ class CodeOpsTest(unittest.TestCase):
     def test_api_reference(self):
         lines = self.d.handle({'op': 'api_reference', 'args': {'_source': 'mcp'}})['data']['lines']
         self.assertIn('declare namespace game', lines[0])
+
+
+class ProgramPlanTest(unittest.TestCase):
+    """order.plan inside a program: the engine's side of it takes the daemon's slices itself."""
+
+    def setUp(self):
+        import codeops
+
+        self.sent, self.replies, self.now = [], [], 100.0
+        outer = self
+
+        class Ops(codeops.CodeOps):
+            def __init__(self):
+                self._tl, self._code_call = threading.local(), None
+                self._code_lock, self._code_plan = threading.Lock(), None
+
+            def _sweep_holds(self, path):
+                return None
+
+            def _frame_now(self):
+                return None
+
+            def dispatch(self, req):
+                outer.sent.append(req['args'])
+                rep = outer.replies.pop(0) if len(outer.replies) > 1 else outer.replies[0]
+                return rep() if callable(rep) else rep
+
+        self.ops = Ops()
+        p = mock.patch.object(codeops.time, 'monotonic', lambda: self.now)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def program(self, code, **args):
+        import codeops
+
+        def run(code, bridge, timeout_ms=60000, args=None):
+            out = self.calls(bridge)
+            return sandbox.RunResult(value=out, error=self.failed, timed_out=False)
+        with mock.patch.object(codeops.codedeps, 'status', lambda: (True, '')), \
+                mock.patch.object(codeops.sandbox, 'run', run), mock.patch.object(codeops.sandbox, 'pending',
+                                                                                  lambda: None):
+            return self.ops.op_run_code('x', **args)
+
+    failed = None
+
+    def test_its_calls_carry_got(self):
+        self.replies = [{'ok': True, 'data': {'pending': True, 'call': 4}},
+                        {'ok': True, 'data': {'lines': ['one'], 'call': 4}},
+                        {'ok': True, 'data': {'lines': ['two'], 'call': 5}}]
+        self.calls = lambda bridge: [bridge('order.plan', {}), bridge('order.plan', {'now': True})]
+        res = self.program('x', got=3)
+        self.assertEqual(res['value'], [{'v': {'lines': ['one'], 'call': 4}}, {'v': {'lines': ['two'], 'call': 5}}])
+        self.assertEqual([a.get('got') for a in self.sent], [3, 3, 4])
+        self.assertEqual(self.sent[0]['_source'], 'mcp')
+        self.assertEqual(res['plan_got'], 5)
+
+    REPORT = ['REPORT 2, 0:00 to 1:00', '1:00 Ancient Age | food 500, pop "10"', 'idle: #3 at (10, 10)']
+
+    def test_a_report_the_program_drops_comes_with_run_codes_answer(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+
+        def drops(bridge):
+            bridge('order.plan', {})
+            return 'ok'
+        for self.failed in (None, 'TypeError: x'):
+            self.calls = drops
+            res = self.program('x', got=3)
+            text = '\n'.join(res['lines'])
+            for line in self.REPORT:
+                self.assertEqual(text.count(line), 1, (line, text))
+            self.assertEqual(res['plan_got'], 4)
+
+    def test_a_report_the_program_returns_or_logs_comes_once(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+        for calls in (lambda bridge: bridge('order.plan', {})['v']['lines'],
+                      lambda bridge: '\n'.join(bridge('order.plan', {})['v']['lines'])):
+            self.calls = calls
+            self.assertNotIn('order.plan answered:', self.program('x')['lines'])
+
+    def test_a_report_only_partly_returned_comes_whole(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+        self.calls = lambda bridge: bridge('order.plan', {})['v']['lines'][0]
+        lines = self.program('x')['lines']
+        at = lines.index('order.plan answered:')
+        self.assertEqual(lines[at + 1:at + 4], self.REPORT)
+
+    def answers(self, *sizes):
+        """A program that calls order.plan once for each size and drops the answers, of that many characters."""
+        self.replies = [{'ok': True, 'data': {'lines': ['REPORT %d' % n, chr(96 + n) * size], 'call': n}}
+                        for n, size in enumerate(sizes, 1)]
+        self.calls = lambda bridge: [bridge('order.plan', {}) for _size in sizes] and 'ok'
+        return self.program('x', got=0)
+
+    def test_added_reports_are_capped_and_the_newest_stay(self):
+        res = self.answers(5000, 5000, 5000, 5000)
+        text = '\n'.join(res['lines'])
+        self.assertLessEqual(len(text), resultcap.LIMIT + 200)
+        self.assertEqual([n for n in range(1, 5) if 'REPORT %d' % n in res['lines']], [3, 4])
+        self.assertIn(LEFT_OUT % 2, res['lines'])
+        self.assertEqual(res['plan_got'], 4)
+
+    def test_a_report_left_out_is_not_counted_as_received(self):
+        res = self.answers(100, resultcap.LIMIT)            # the last one alone is too long
+        self.assertNotIn('REPORT 2', res['lines'])
+        self.assertIn('REPORT 1', res['lines'])
+        self.assertIn(LEFT_OUT % 1, res['lines'])
+        self.assertEqual(res['plan_got'], 1)                # so the engine gives the second again
+
+    def test_a_program_without_plan_says_nothing(self):
+        self.replies = [{'ok': True, 'data': {}}]
+        self.calls = lambda bridge: 1
+        self.assertNotIn('plan_got', self.program('x'))
+
+    def test_it_returns_before_the_programs_limit(self):
+        def tick():
+            self.now += self.sent[-1]['slice_s']
+            return {'ok': True, 'data': {'pending': True, 'call': 1}}
+        self.replies = [tick]
+        self.calls = lambda bridge: bridge('order.plan', {})
+        res = self.program('x', timeout_ms=20000)
+        self.assertEqual(res['value'], {'v': {'lines': [
+            'no report yet: this program\'s time is nearly up; call order.plan({}) again, or give run_code a longer '
+            'timeout_ms']}})
+        self.assertLessEqual(self.now - 100.0, 20 - 5)
+        self.assertNotIn('plan_got', res)
+
+    def test_a_short_limit_still_sends_the_changes(self):
+        self.replies = [{'ok': True, 'data': {'pending': True, 'call': 1}}]
+        self.calls = lambda bridge: bridge('order.plan', {'hold': True})
+        self.program('x', timeout_ms=1000)
+        self.assertEqual([(a['hold'], a['slice_s']) for a in self.sent], [(True, 0)])
 
 
 if __name__ == '__main__':

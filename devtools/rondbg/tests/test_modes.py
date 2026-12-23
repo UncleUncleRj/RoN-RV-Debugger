@@ -53,7 +53,7 @@ class ModeRuleTest(unittest.TestCase):
         self.row('campaign', ('filtered', 'run', 'filtered', 'run', 'refused', 'refused'), {'verb': 'move'})
 
     def test_reads(self):
-        for op in ('state', 'units', 'seen', 'tile'):
+        for op in ('state', 'units', 'roster', 'seen', 'tile'):
             self.row(op, ('filtered', 'run', 'filtered', 'run', 'refused', 'run'))
         self.row('units', ('filtered', 'run', 'filtered', 'run', 'refused', 'run'), {'enemies': True})
 
@@ -80,6 +80,11 @@ class ModeRuleTest(unittest.TestCase):
         for op in ('start', 'stop', 'restart', 'battle', 'ctw', 'status', 'shutdown', 'view', 'inbox', 'reply',
                    'say', 'wait', 'atlas', 'sym', 'members', 'find_class', 'chat'):
             self.row(op, ('run',) * 6)
+
+    def test_plan_runs_in_every_cell(self):
+        """It reads and keeps a list; each order it sends is checked on its own."""
+        for play, sight in MODE_CELLS:
+            self.assertEqual(mode_rule('plan', {}, play, sight), 'run', (play, sight))
 
     def test_dashes(self):
         self.row('find-class', ('run',) * 6)

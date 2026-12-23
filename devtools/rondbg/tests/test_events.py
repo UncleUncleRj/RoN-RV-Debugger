@@ -283,6 +283,24 @@ class OpTest(DaemonCase):
         self.assertNotIn('by_who', hit)                                    # the unseen attacker is not handed out
         self.assertNotIn('by_id', hit)
 
+    def test_events_reach_tap_and_agent(self):
+        first = [SEEN_DEATH, UNSEEN_DEATH]
+        rpc = FakeRpc([{'events': first, 'dropped': 0}, {'events': [ENEMY_AGE], 'dropped': 4}])
+        d = self.make(rpc)
+        d.handle({'op': 'status'})
+        got = []
+
+        def broken(raw):
+            raise ValueError('a tap of its own')
+        d._event_taps += [broken, got.extend]
+        d._you_events(None)                                 # the tick's drain
+        data = d._events_take(d.game)                       # the agent's, with what the tick kept
+        self.assertEqual(data['events'], first + [ENEMY_AGE])
+        self.assertEqual(got, first + [ENEMY_AGE])          # each once
+        self.assertEqual(d._events_lost, 4)
+        got[0][3] = 999                                     # the tap's own copy
+        self.assertEqual(first[0][3], 5)
+
     def test_switch_during_the_drain(self):
         rpc = FakeRpc()
         d = self.make(rpc)

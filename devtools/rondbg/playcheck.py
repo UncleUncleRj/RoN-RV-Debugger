@@ -82,6 +82,11 @@ REMINDERS = (
 )
 
 
+# the plan's rule that deals with what a check or a reminder asks: while it is at work, that one is left out
+HANDLED_BY = {'C1': 'buildings', 'C2': 'work', 'C3': 'merchants', 'C4': 'work', 'C5': 'caravans', 'R2': 'research',
+              'R3': 'buildings', 'R4': 'upgrades', 'R5': 'scholars', 'R7': 'buildings', 'R8': 'caravans'}
+
+
 def merchant_good(type_index):
     """True for a goods type a Merchant works: a rare resource, not a base resource or a sea one."""
     return type_index is not None and RARE_FIRST <= type_index <= RARE_LAST and type_index not in SEA_GOODS
@@ -260,9 +265,9 @@ def finding_lines(findings):
     return ['- %s %s' % (f['rule'], f['text']) for f in findings]
 
 
-def reminder_lines(start, n=REMIND_N):
-    """n reminder lines, from REMINDERS[start] on and round to the first."""
-    return ['- remember %s: %s' % REMINDERS[(start + i) % len(REMINDERS)] for i in range(n)]
+def reminder_lines(start, reminders=REMINDERS, n=REMIND_N):
+    """n reminder lines, from reminders[start] on and round to the first; each at most once."""
+    return ['- remember %s: %s' % reminders[(start + i) % len(reminders)] for i in range(min(n, len(reminders)))]
 
 
 class Tracker:
@@ -304,8 +309,10 @@ class Tracker:
         """A block that could not be made: the next try at the next grid time."""
         self._done(t)
 
-    def block(self, t, findings, reminders_only=False, why=None):
-        """The PLAY CHECK lines for game time t (and the block counted as given)."""
+    def block(self, t, findings, reminders_only=False, why=None, rules=()):
+        """The PLAY CHECK lines for game time t (and the block counted as given). rules: the plan's rules at work;
+        what they deal with (HANDLED_BY) is left out."""
+        findings = [f for f in findings if HANDLED_BY.get(f['rule']) not in rules]
         self._done(t)
         at = gametime(t)
         head = 'PLAY CHECK at %s (every %d game minutes; game.playcheck() shows it all)' % (at, CHECK_S // 60)
@@ -333,9 +340,12 @@ class Tracker:
                 lines.append('%s: nothing new broken (%d misplaced building%s named before)' % (
                     head, old, '' if old == 1 else 's'))
             else:
-                lines.append('%s: the checked rules hold (%s)' % (head, ', '.join(n for _, n, _ in RULES)))
-        lines += reminder_lines(self.turn)
-        self.turn = (self.turn + REMIND_N) % len(REMINDERS)
+                names = [n for rid, n, _ in RULES if HANDLED_BY.get(rid) not in rules]
+                lines.append('%s: %s' % (head, 'the checked rules hold (%s)' % ', '.join(names) if names else
+                                         'your rules deal with all the checked rules'))
+        reminders = [r for r in REMINDERS if HANDLED_BY.get(r[0]) not in rules]     # some have no rule
+        lines += reminder_lines(self.turn, reminders)
+        self.turn = (self.turn + REMIND_N) % len(reminders)
         return lines
 
 

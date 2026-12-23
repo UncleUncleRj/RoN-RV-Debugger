@@ -179,6 +179,27 @@ def _view(e, me, insight):
     return out
 
 
+def known(e, me):
+    """A raw entry (a dict by FIELDS) as In sight may know it: the same fields, with -1 for what _view withholds,
+    or None when the whole event is hidden. me: your player (from 1). by_unseen marks a hit whose attacker you did
+    not see. Diplomacy and stance entries are kept or hidden whole."""
+    shown = _view(e, me - 1, True)
+    if shown is None:
+        return None
+    out = dict(e)
+    if e['kind'] in ('diplo', 'stance'):
+        return out
+    for key, fields in (('id', ('id',)), ('tile', ('x', 'y')), ('type', ('type',))):
+        if key not in shown:
+            out.update(dict.fromkeys(fields, -1))
+    for name, field in zip(KIND_FIELDS.get(e['kind']) or (None, None), ('a', 'b')):
+        if name and name not in shown:
+            out[field] = -1
+    if shown.get('by_unseen'):
+        out['by_unseen'] = True
+    return out
+
+
 def _mask(m, names):
     """The names whose bit is set in mask m (bit i: names[i])."""
     return [names[i] for i in range(len(names)) if m >> i & 1]

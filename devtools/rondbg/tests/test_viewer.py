@@ -370,6 +370,20 @@ class ServerTest(unittest.TestCase):
             with e:
                 return e.code, e.read()
 
+    def test_plan_route_and_status(self):
+        asked = []
+        d = self.v.daemon
+        self.assertIsNone(self.v.snapshot()['plan'])
+        d.plan_status = lambda: {'rules': 8, 'orders': 3, 'held': False, 'by_person': False, 'barred': ''}
+        d.handle = lambda req: asked.append(req) or {'ok': True, 'data': {'plan': d.plan_status()}}
+        self.assertEqual(self.v.snapshot()['plan']['rules'], 8)
+        code, body = self.post('/api/plan', {'hold': True})
+        self.assertEqual((code, body['plan']['orders']), (200, 3))
+        self.assertEqual(asked, [{'op': 'plan_hold', 'args': {'_source': 'viewer', 'hold': True}}])
+        d.handle = lambda req: {'ok': False, 'error': 'there are no standing orders'}
+        self.assertEqual(self.post('/api/plan', {'hold': False})[1], {'error': 'there are no standing orders'})
+        self.assertEqual(self.post('/api/plan', {'hold': 'yes'})[0], 400)
+
     def test_quick_route(self):
         code, body = self.post('/api/quick', {})
         self.assertEqual((code, body), (200, {'started': 'quick'}))
