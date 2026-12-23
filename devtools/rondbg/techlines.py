@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 import flags
+from leaderdata import AGES
 
 TECHRULES, ALTNAMES = 'Data\\techrules.xml', 'Data\\alternatenames.xml'
 XML_MAX = 8 << 20
@@ -25,9 +26,28 @@ LINE_NAMES = {'written word': ('Science', 'science'), 'barter': ('Commerce', 'co
               'city state': ('Civic', 'civic'), 'the art of war': ('Military', 'military'),
               'classical age': ('Age', None)}
 
+# what a player may call a line -> its counter
+LINE_WORDS = {'science': 'science', 'commerce': 'commerce', 'economics': 'commerce', 'economy': 'commerce',
+              'civic': 'civic', 'civics': 'civic', 'military': 'military'}
+_LINE_WORD = re.compile(r'(%s)(?: (?:level )?(\d+))?$' % '|'.join(LINE_WORDS), re.I)
+
 _TECH = re.compile(r'<TECH>(.*?)</TECH>', re.S | re.I)
 _EPOCH = re.compile(r'<EPOCHTYPE\s+name\s*=\s*"([^"]*)"\s*>(.*?)</EPOCHTYPE>', re.S | re.I)
 _STRING = re.compile(r'<STRING>(.*?)</STRING>', re.S | re.I)
+
+
+def needs_text(names, age, counts):
+    """The technologies missing, with what the player has beside them: 'Mathematics (Science 2), Classical Age; you
+    have Science 1, Ancient Age'. names: [(line, level, name)], line None off the lines; age: 0 Ancient .. 7."""
+    have = []
+    for line, _level, _name in names:
+        if line == 'Age':
+            have.append('%s Age' % AGES[age] if age is not None else None)
+        elif line is not None:
+            level = counts.get(line.lower())
+            have.append(None if level is None else '%s %d' % (line, level))
+    have = [h for h in dict.fromkeys(have) if h]
+    return ', '.join(name for _line, _level, name in names) + ('; you have ' + ', '.join(have) if have else '')
 
 
 def _field(body, tag):
@@ -39,6 +59,11 @@ def _field(body, tag):
 def key(name):
     """A name as lookups compare it: spaces folded, lower case."""
     return ' '.join(str(name).split()).lower()
+
+
+def is_line(words):
+    """Whether the words name one of the Library's four lines, or a level of one."""
+    return bool(_LINE_WORD.match(key(words)))
 
 
 class Techs:
@@ -70,6 +95,21 @@ class Techs:
         if names and age is not None and 0 <= age < len(names) and names[age].strip():
             return names[age].strip()
         return name
+
+    def level_name(self, words, counts, skip=()):
+        """The base name of the level that a line's name means ('Commerce', 'Commerce 2', 'economics'): the level
+        said, else the first one the player has not and whose name is not in `skip`. '' when there is no such level
+        (left); None for words that name no line. counts: line -> levels researched."""
+        said = _LINE_WORD.match(key(words))
+        if not said:
+            return None
+        counter = LINE_WORDS[said.group(1)]
+        chain = next((c for c in self.lines if LINE_NAMES.get(key(c[0]), ('', None))[1] == counter), [])
+        if said.group(2):
+            level = int(said.group(2))
+            return chain[level - 1] if 1 <= level <= len(chain) else ''
+        passed = {key(n) for n in skip}
+        return next((n for n in chain[counts.get(counter) or 0:] if key(n) not in passed), '')
 
     def bases(self, shown_name):
         """The base names whose name in some age is shown_name ({} when none)."""

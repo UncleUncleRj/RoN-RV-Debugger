@@ -259,8 +259,8 @@ class OrderOps(TakeOps):
                 obj = full[0] if full else job['object']
                 if obj is None and job.get('target'):
                     obj = 'building %d' % job['target'][1]
-                why = orders.refusal(res.get('refused') or 'not_accepted', tname, obj,
-                                     res)
+                why = orders.refusal(res.get('refused') or 'not_accepted', tname, obj, res,
+                                     self._refusal_needs(g, res.get('refused'), job['type'], me - 1))
                 if res.get('refused') == 'researched':
                     why += self.tech_next(g, job['type'], me - 1)
                 if job.get('independent'):          # order use on several buildings: each on its own
@@ -335,6 +335,12 @@ class OrderOps(TakeOps):
         self._record('order', dict(args, verb=verb), dict(result, lines=lines[:3]), t0, frame)
         return dict(result, lines=lines)
 
+    def _refusal_needs(self, g, code, index, who):
+        """What research would lift the refusal, '' when none would or it cannot be told."""
+        if code == 'avail' and index is not None:
+            return self.tech_needs(g, index, who)[0]
+        return self.city_needs(g, who) if code == 'city_limit' else ''
+
     @staticmethod
     def _state_reads(world, jobs):
         """{(read, id): value} for the jobs with a 'read' (orders.STATE_READS), by GameWorld.state (pure reads)."""
@@ -402,6 +408,9 @@ class OrderOps(TakeOps):
             named = self._named_buttons(g, grp.get('entries') or [])
             e, cands = buttons.match(text, named)
             if e is None:
+                shut = self.trade_needs(g, me - 1) if text.split()[0] in ('buy', 'sell') else ''
+                if shut:
+                    raise ValueError('order use: %s' % shut)
                 ids = ' '.join(str(i) for i in grp['ids'][:12])
                 if len(groups) == 1:
                     raise ValueError('order use: no button %r on %s; %s: %s' % (

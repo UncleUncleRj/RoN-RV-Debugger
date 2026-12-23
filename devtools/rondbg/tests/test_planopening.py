@@ -47,7 +47,8 @@ class OpeningTest(unittest.TestCase):
         self.assertLessEqual(match.done_at.get('Written Word', 999), 75, told)
         camps = [b for b in match.buildings.values() if b['type'] == CAMP]
         self.assertEqual(len(camps), 2, told)
-        self.assertGreaterEqual(match.gatherers('food') + match.gatherers('timber'), 12, told)
+        self.assertEqual(match.cities_begun(), 2, told)
+        self.assertGreaterEqual(match.gatherers('food') + match.gatherers('timber'), 11, told)  # others build that city
 
     def test_the_order_of_the_technologies(self):
         match = RealOpening()
@@ -55,7 +56,8 @@ class OpeningTest(unittest.TestCase):
         first = {line: match.done_at.get(names[0], 9999) for line, names in LINES.items()}
         self.assertLess(first['Science'], first['Commerce'], match.told())
         self.assertLess(first['Commerce'], first['Civic'], match.told())
-        self.assertLess(first['Civic'], 600, match.told())
+        self.assertLess(first['Civic'], match.done_at.get('Classical Age', 9999), match.told())    # the second city
+        self.assertLess(first['Civic'], 300, match.told())
 
     def test_a_queue_of_builds_goes_up_together(self):
         match = RealOpening()
@@ -80,7 +82,7 @@ class LibraryTest(unittest.TestCase):
     def test_the_next_level_of_a_line_not_the_last(self):
         match = RealOpening()
         match.put('Library', 24, 16, 0)
-        match.states['Written Word'] = match.states['Barter'] = 'done'
+        match.states.update({n: 'done' for n in ('Written Word', 'Barter', 'City State')})
         match.stock.update({r: 999 for r in match.stock})
         book, _stuck = play(match, 1, orders=(), rules=[{'rule': 'research'}])
         self.assertEqual(match.states.get('Classical Age'), 'under way')

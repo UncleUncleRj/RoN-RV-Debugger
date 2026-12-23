@@ -38,11 +38,27 @@ class ResearchTest(TechBase):
         self.assertEqual(self.next_research(v, order=['science', 'Religion']), ['Written Word'])
 
     def test_the_age_as_soon_as_it_is_offered(self):
+        self.past_level_1()
         self.ask.offers['Library'].append(offer('Classical Age'))
         self.assertEqual(self.next_research(), ['Classical Age'])
-        self.assertEqual(self.next_research(ages=False), ['Written Word'])
+        self.assertEqual(self.next_research(ages=False), ['The Art of War'])
         self.ask.states['Classical Age'] = 'under way'
-        self.assertEqual(self.next_research(), ['Written Word'])
+        self.assertEqual(self.next_research(), ['The Art of War'])
+
+    def past_level_1(self):
+        """Science, Commerce and Civic at level 1: the Library offers only Military of the lines' first levels."""
+        self.ask.offers['Library'] = [offer(n) for n in ('Mathematics', 'The Art of War')]
+
+    def test_level_1_of_three_lines_comes_before_the_first_age(self):
+        self.ask.offers['Library'].append(offer('Classical Age'))
+        for name in ('Written Word', 'Barter', 'City State'):
+            self.assertEqual(self.next_research(), [name])
+            self.ask.states[name] = 'done'
+        self.assertEqual(self.next_research(), ['Classical Age'])       # Military is the rule pop-cap's
+
+    def test_only_the_lines_of_the_order_come_before_the_age(self):
+        self.ask.offers['Library'].append(offer('Classical Age'))
+        self.assertEqual(self.next_research(order=['military']), ['Classical Age'])
 
     def test_one_line_at_a_time(self):
         said = self.run_rule('research', view(buildings=[LIBRARY]))
@@ -56,11 +72,12 @@ class ResearchTest(TechBase):
         self.assertEqual(self.next_research(view(t=40, buildings=[LIBRARY])), ['Barter'])
 
     def test_only_a_line_under_way_holds_the_lines(self):
+        self.past_level_1()
         self.ask.offers['Library'].append(offer('Classical Age'))
         said = self.run_rule('research', view(buildings=[LIBRARY]))
         self.reply(said, 'ok')
         self.ask.states['Classical Age'] = 'under way'
-        self.assertEqual(self.next_research(view(t=20, buildings=[LIBRARY])), ['Written Word'])
+        self.assertEqual(self.next_research(view(t=20, buildings=[LIBRARY])), ['The Art of War'])
 
     def test_a_research_under_way_is_not_stuck(self):
         self.ask.offers['Library'] = [offer('Written Word', ok=False, why='being researched'),
@@ -97,6 +114,7 @@ class ResearchTest(TechBase):
         self.assertEqual(self.next_research(soon), ['Written Word'])
 
     def test_the_age_is_saved_for_though_its_food_comes_slowly(self):
+        self.past_level_1()
         self.ask.offers['Library'].append(offer('Classical Age', ok=False, why='too few resources', cost={'food': 250}))
         poor = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 40})      # nearly five minutes away
         for settings in ({}, {'ages': False, 'order': ['Classical Age', 'science']}):
@@ -104,7 +122,7 @@ class ResearchTest(TechBase):
             self.assertEqual(([a['type'] for a in self.args(said)], said.word),
                              (['Classical Age'], 'saving for Classical Age'))
         none = view(buildings=[LIBRARY], treasury={'food': 60}, per_min={'food': 0, 'timber': 40})
-        self.assertEqual(self.next_research(none), ['Written Word'])
+        self.assertEqual(self.next_research(none), ['The Art of War'])
 
     def test_an_age_too_far_off_lets_the_others_go_on(self):
         self.ask.offers['Library'].append(offer('Classical Age', ok=False, why='too few resources',

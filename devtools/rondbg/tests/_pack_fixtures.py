@@ -19,7 +19,8 @@ UNITS = {'Citizen': 0x32, 'Scout': 0x45, 'Explorer': 0x47, 'Hoplites': 0x84, 'Ph
 ROOTS = {0x47: 0x45, 0x85: 0x84, 0xAB: 0xAA, 0x181: 0x45}      # Takohs stand in for the Scout
 # name -> (type, line, level)
 TECHS = {'Classical Age': (600, 'Age', 1), 'Written Word': (610, 'Science', 1), 'Mathematics': (611, 'Science', 2),
-         'Barter': (620, 'Commerce', 1), 'City State': (630, 'Civic', 1), 'The Art of War': (640, 'Military', 1),
+         'Barter': (620, 'Commerce', 1), 'Coinage': (621, 'Commerce', 2), 'City State': (630, 'Civic', 1),
+         'The Art of War': (640, 'Military', 1),
          'Mercenaries': (641, 'Military', 2), 'Religion': (700, None, 0), 'Taxation': (701, None, 0),
          'Herbal Lore': (702, None, 0), 'Despotism': (800, None, 0)}
 MILITARY_UNITS = ('Hoplites', 'Phalanx', 'Bowmen', 'Archers', 'Horse Archer', 'Scout', 'Explorer')

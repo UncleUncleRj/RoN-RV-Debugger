@@ -30,6 +30,7 @@ REASONS = (60, 30, 0)       # a failed order's reason is cut to these, in turn, 
 WHY_CAP = 200               # the cause of an early report is cut to this: its line is never cut to fit
 SETTING = 60                # a rule's setting longer than this is not written out
 SHOWN_IDS = 20              # of a group of standing units in a report; the roster and a full report give all
+LINES = ('science', 'commerce', 'civic', 'military')     # the levels its state line gives, in this order
 DOCKS = {0x1B0: 'Dock', 0x1B1: 'Anchorage', 0x1B2: 'Shipyard'}     # by TypeData index or shown name
 
 
@@ -127,8 +128,9 @@ def _state_line(view):
         if r in ('food', 'timber') or have or rate:
             res.append('%s %d%s' % (r, math.floor(have), '' if rate is None else ' (%+d)' % round(rate)))
     cities = len(view.cities)
-    return '%s %s Age | %s | pop %d/%d, %d idle | %d %s | army %d' % (
-        gametime(view.t), view.age, ' '.join(res), view.pop, view.pop_cap,
+    levels = ', '.join('%s %d' % (line.capitalize(), view.techs[line]) for line in LINES if line in view.techs)
+    return '%s %s Age | %s%s | pop %d/%d, %d idle | %d %s | army %d' % (
+        gametime(view.t), view.age, levels and levels + ' | ', ' '.join(res), view.pop, view.pop_cap,
         sum(bool(u.get('idle')) and roster.is_citizen(u) for u in view.units), cities,
         'city' if cities == 1 else 'cities', sum(bool(u.get('military')) for u in view.units))
 

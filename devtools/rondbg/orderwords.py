@@ -24,8 +24,7 @@ REFUSED = {
     'researching': '{t} is being researched (it is in a queue of yours)',
     'can_queue': 'none of these buildings can queue {t} now (wrong building, queue full, or too few resources)',
     'full': 'building {o} is full: no room for more gatherers',
-    'city_limit': '{t}: you are at your city limit (LeaderData::at_city_limit), as the interface checks: Civic '
-                  'research (City State first) raises the limit',
+    'city_limit': '{t}: you are at your city limit; the next level of Civic research raises it',
     'no_type': 'type {t} does not exist',
     'unchecked': 'the check for {t} could not be made (an unknown function in its place), so nothing was sent',
     'package_full': 'this turn\'s command package stayed full (0x200 bytes) for %g s: try again' % RETRY_S,
@@ -91,10 +90,14 @@ def cost_text(cost):
     return ' '.join('%d%s' % (v, RES_LETTERS[RES_NAMES.index(k)]) for k, v in cost.items())
 
 
-def refusal(code, type_name=None, obj=None, res=None):
-    """One refusal line. res: the job's result; for 'pay' its cost and stock say what is short (unit and building
+def refusal(code, type_name=None, obj=None, res=None, needs=''):
+    """One refusal line. needs: the technologies that are missing (needops.py), said in place of the general words. res: the job's result; for 'pay' its cost and stock say what is short (unit and building
     costs rise with how many you have, so a cost is never guessed from a list)."""
     line = 'refused: ' + REFUSED.get(code, 'the order job said %s' % code).format(t=type_name or '?', o=obj)
+    if needs and code == 'avail':
+        line = 'refused: %s needs %s' % (type_name or '?', needs)
+    elif needs and code == 'city_limit':
+        line = 'refused: %s: you are at your city limit; %s raises it' % (type_name or '?', needs)
     if code == 'pay' and res:
         line += pay_detail(res.get('cost'), res.get('stock'))
     if code in ('pay', 'can_queue') and res:

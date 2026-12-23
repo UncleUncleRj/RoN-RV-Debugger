@@ -244,9 +244,10 @@ def trade(view, ask, cfg, memo):
         whys = [absent(view, ask, memo, 'no finished Market', 'Market')]
     elif short or surplus:
         prices = ask.market(markets[0])
+        shut = '' if prices else ask.trading()
         bought, no_buy = buys(prices, [r for _, r in short], spare, trades)
         sold, no_sale = sells(prices, [r for _, r in surplus])
-        deals, whys = bought + sold, no_buy + no_sale
+        deals, whys = bought + sold, [Wait(shut)] if shut else no_buy + no_sale
     why = ''
     for one in () if deals else whys:
         why = worse(why, one)

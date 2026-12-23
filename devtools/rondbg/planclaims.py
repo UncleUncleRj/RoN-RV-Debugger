@@ -23,6 +23,10 @@ class Techs:
     def forget(self, rule):
         self.kept.pop(rule, None)
 
+    def wanted(self, t):
+        """The names the rules keep money back for or just sent for."""
+        return self.recent(t).union(*self.kept.values())
+
     def recent(self, t):
         return {name for name, at in self.sent.items() if t - at < SENT_S}
 
@@ -77,7 +81,7 @@ def listed(orders, rules_on, techs, view, ask):
         ages = research.get('ages', True)
         military = military or any(w.strip().lower() == 'military' or _military(ask, ask.resolve(w, 'research'))
                                    for w in research.get('order') or ('military',))
-    every = claimed.union(*techs.kept.values(), techs.recent(view.t))
+    every = claimed | techs.wanted(view.t)
     return {'claimed': claimed, 'training': training, 'listed_sites': sites, 'planned': planned,
             'pop_raised': _raised(view, ask, military or 'pop-cap' in rules_on, every, ages),
             'opening': ordered or bool(every) or research is not None and _opening(view, ask, planned)}

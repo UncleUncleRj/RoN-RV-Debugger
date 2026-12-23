@@ -208,6 +208,27 @@ class GameAsk(Ask):
                 (self.d.type_name(g, index, shown=shown) or '').lower() for shown in (True, False)}
         return self._ask(('resolve', str(name).strip().lower(), verb), read, lasting)
 
+    def needs(self, name, verb):
+        def read(g):
+            index = self.resolve(name, verb)
+            return ('', []) if index is None else self.d.tech_needs(g, index, self._me(g) - 1)
+        words, missing = self._ask(('needs', str(name).strip().lower(), verb), read)
+        return words, list(missing)
+
+    def under_way(self, type_index):
+        return self.research(str(type_index)) == 'under way'      # the order tool takes a number for a name
+
+    def trading(self):
+        return self._ask(('trading',), lambda g: self.d.trade_needs(g, self._me(g) - 1))
+
+    def line_level(self, words, taken=()):
+        def read(g):
+            name = self.d.line_level(g, words, taken)
+            if not name:
+                return () if name == '' else None
+            return name, self.d._techs(g).label(name, self.d._leader_techs(g, self._me(g) - 1)[0])
+        return self._ask(('line level', str(words).strip().lower(), tuple(taken)), read)
+
     def tech_line(self, type_index):
         def read(g):
             techs = self.d._techs(g)

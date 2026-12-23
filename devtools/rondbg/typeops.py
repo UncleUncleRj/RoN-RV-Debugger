@@ -8,6 +8,7 @@ leader's age and Library lines.
 import re
 import struct
 
+import techlines
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
 from ordertables import BUILD_FIRST, BUILD_LAST, UNIT_FIRST, UNIT_LAST
 from units import OBJECTS_REF
@@ -107,9 +108,14 @@ class TypeOps:
                 raise ValueError('type %s is not a %s type (0x%X..0x%X)' % (s, kind, lo, hi))
             return i
         want = s.lower()
-        exact = self._types_by_name(g, lo, hi).get(want)
-        if exact is not None:
-            return exact
+        by_name = self._types_by_name(g, lo, hi)
+        if want in by_name:
+            return by_name[want]
+        level = self.line_level(g, s) if kind == 'tech' else None
+        if level and level.lower() in by_name:
+            return by_name[level.lower()]
+        if level == '':
+            raise ValueError('no level of %s is left to research' % s)
         part = []
         for i in range(lo, hi + 1):
             names = {n for n in (self.type_name(g, i, shown=True), self.type_name(g, i, shown=False)) if n}
@@ -125,6 +131,14 @@ class TypeOps:
             raise ValueError('no %s type named %r' % (kind, s))
         raise ValueError('%r names %d %s types: %s' % (s, len(part), kind, ', '.join(
             sorted({min(ns, key=len) for _, ns in part})[:12])))
+
+    def line_level(self, g, words, skip=()):
+        """The technology that a Library line's name means for the player now ('Commerce': its next level; 'Commerce
+        2'), as techlines.Techs.level_name says it. skip: base names of levels to pass over."""
+        techs = self._techs(g) if techlines.is_line(words) else None
+        if techs is None:
+            return None
+        return techs.level_name(words, self._leader_techs(g, self._seat(g)[1])[1], skip)
 
     def _types_by_name(self, g, lo, hi):
         """{name in lower case: the first of the types lo..hi that has it, shown or internal}. Made once per game
@@ -214,7 +228,6 @@ class TypeOps:
         """techlines.Techs of the running game: its Data\\techrules.xml and alternatenames.xml, the loaded plugins'
         folders first. None when they cannot be read."""
         import mods
-        import techlines
         from pathlib import Path
         from common import GAME
         try:
@@ -249,7 +262,6 @@ class TypeOps:
     def _tech_by_shown(self, g, name, lo, hi):
         """A tech's type index from a name the game shows for it in some age ('Thermodynamics' = Written Word in the
         Industrial Age; alternatenames.xml), the player's current age first. None when no tech has that name."""
-        import techlines
         techs = self._techs(g)
         bases = techs.bases(name) if techs is not None else set()
         if not bases:

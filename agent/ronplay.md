@@ -91,6 +91,9 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - Lakota food comes from woodcutting: food rate = timber rate (+70/+70, +110/+110) -> short of food = more Woodcutter's Camps and cutters; their camps cost food (70, rising)
 
 ## research
+- `needs Coinage (Commerce 2); you have Commerce 0` -> every line starts at level 0 and goes up one level at a time: Barter (Commerce 1) first, then Coinage. `{verb: "research", type: "Commerce"}` = its next level
+- what opens what: Science 1 Temple; Science 2 + Classical Age Granary, Lumber Mill; Science 3 + Classical Age Smelter; Commerce 1 Market, Dock; Commerce 2 buying and selling at the Market; Civic 1, 2 ... one more city each; Military 1 Barracks, Tower; + Classical Age Stable; Military 2 + Classical Age Siege Factory, Fort; Classical Age University, Mine, Senate
+- Science 2 and Commerce 2 cost knowledge (Military 2: metal) -> the Classical Age and a University with Scholars come first, so no buying or selling before that
 - Library grid (1920x1080; `panel` points are wrong there): the left icon column x=20 researches each line's next level; rows y=935 age, 975 military, 1015 civic, 1035 commerce, 1065 science (approx.)
 - ages on the Library grid: hover the age button (20,935) for its cost; Medieval icon (100,940), Gunpowder (140,940); columns ~40 px apart from x=60
 - ! thought LIBRARY_SCIENCE had failed and pressed again -> queued Science 2 too: the key works, `state` lags ~1 s; wait, then check. `state` counts a line once its research starts; the Library box (bottom middle) shows "Researching X nn%"
@@ -112,7 +115,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ? early ages run on timber (buildings, units, cities) -> lean on woodcutting over farms until Medieval (web)
 
 ## trade
-- Buy/Sell (top left) is greyed until a Market + Commerce 2 (Coinage); then Sell timber (90,53) gives ~100 wealth per click; by order: `order use --ids <Market id> --button "buy metal"`
+- ! ordered `sell timber` at a Market with Commerce 1 -> a Market can stand from Commerce 1 (Caravans, Merchants), but buying and selling needs Commerce 2 (Coinage; ? Nubians need no research for it). Buy/Sell (top left) is greyed until then; after it Sell timber (90,53) gives ~100 wealth per click; by order: `order use --ids <Market id> --button "buy metal"`
 - Caravan (Market, 10 food + 30 timber): select it, then right-click a city (or right-drag city -> city) to set its route; `order move` onto your own or an ally's city also earns wealth
 - Merchant (Market, 30 timber + 10 wealth): only after a rare resource is found ("Rare resource discovered"): Market selected -> gather button (284,935) -> right-click the resource, THEN train, and it walks straight there (user). ! A move near the resource never claims it: right-click ON its icon; the panel then shows "Deploying Merchant nn%"
 - an order cannot make a Merchant claim a rare resource (gather needs a building; `tile` shows "goods X #id at"; BLOCKED_RARE on a build site = a rare resource there) -> on Hybrid or LMH do it by mouse (Hybrid: with `--why`); on Wire ask the person
