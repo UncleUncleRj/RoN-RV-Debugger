@@ -277,8 +277,9 @@ class Said:                      # what a rule answers each tick
 - [ ] **Step 3: Full checks:** `python -P -E tools\ptest.py .`; the C# tests; the UI check; `make_* --check`.
 - [ ] **Step 4: Commit** `docs: guides around plan; 1.3.0`.
 
-### Task 13: Live checks and the comparison (main session)
+### Task 13: Review, build and hand-over (main session)
 
-- [ ] **Step 1:** in a stock mirror, each live check of spec section 13; the Merchant by gather point decides whether `merchants` stays.
-- [ ] **Step 2:** the comparison: 1.2.2 with Task 1 against 1.3.0, Haiku, 3 seeds, 10 game minutes each; the numbers go into the spec's section 13.
-- [ ] **Step 3:** whole-branch review on Opus, fixes, the build, workspace skill, notes and memory, merges.
+The person runs the live matches and the token comparison themselves.
+
+- [ ] **Step 1:** whole-branch review on Opus, fixes, the build, workspace skill, notes and memory, merges.
+- [ ] **Step 2:** hand over the build with one short checklist: what was only read from the game's code or tested with fakes, what to do in a match to see it, and what should happen; the Merchant by gather point decides whether `merchants` stays.
