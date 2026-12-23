@@ -22,6 +22,7 @@ import contextlib
 import math
 from dataclasses import dataclass, field, replace
 
+import playcheck
 import planborn
 import planclaims
 import planpick
@@ -30,7 +31,7 @@ import plansites
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
-from planwords import (NONE_OFFERS, RETRY, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
+from planwords import (NONE_OFFERS, PAY_WITHIN_S, WITHIN_S, ViewError, building_gone, classify, describe, ids_of,
                        read_entry, target_of, verb_of)
 from units import FIRST_BUILDING_ID
 
@@ -118,10 +119,11 @@ class Order:
     args: dict
     text: str
     after: int = None
-    within: float = WITHIN_S
+    within: float = None        # game seconds it may wait to start, None when the agent gave none (_expire)
     state: str = 'waiting'      # waiting, under way, done, failed, dropped
     why: str = ''
     waited: float = 0.0         # game seconds spent waiting to start
+    unpaid: float = 0.0         # and of those the ones it lacked only money
     clock: float = None         # the last tick that counted into waited
     pending: bool = False       # sent, not yet answered
     index: int = None           # the type's index, None when the game could not tell
@@ -540,7 +542,7 @@ class Book:
             stopped = why == planstates.CANCELLED and not tr.queued and tr.old - {b['id'] for b in view.buildings}
             if why == planstates.LOST or stopped:
                 self._look_again(o, '%s was lost' % o.at if why == planstates.LOST else 'the research stopped', tr.have)
-                o.waited = 0.0              # it was under way: `within` starts anew
+                o.waited = o.unpaid = 0.0   # it was under way: `within` starts anew
                 return None, ''
         if state:
             self._end(o, state, why)
@@ -667,6 +669,7 @@ class Book:
                 return
         if o.clock is not None:
             o.waited += view.t - o.clock
+            o.unpaid += view.t - o.clock if o.lacks else 0.0        # what it lacked at that tick
         o.clock = view.t
         try:
             planpick.own_unit(o, view, ask)
@@ -684,12 +687,14 @@ class Book:
             return self._under(o, o.args, [], view)
         money = '' if reason else _short(cost, have)
         reason = reason or money
-        if reason and o.waited >= o.within:
-            return self._end(o, 'failed', 'not started in %g s: %s' % (o.within, reason))
+        if money:
+            o.lacks = {r for r, v in cost.items() if v > max(have.get(r, 0), 0)}
         if reason:
+            self._expire(o, reason)
+            if o.state != 'waiting':
+                return
             o.why = _looking(o, reason)
             if money:
-                o.lacks = {r for r, v in cost.items() if v > max(have.get(r, 0), 0)}
                 o.claim = cost
                 self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
                 _spend(have, cost)
@@ -747,11 +752,12 @@ class Book:
             cost = {r: v * count for r, v in price.items()}
         if verb == 'build':
             if args.get('x') is None and args.get('city') is not None:
-                spot = ask.site(args.get('type'), _city(view, args.pop('city')), False, skip=tuple(o.tried))
+                outside = o.index in playcheck.PRODUCTION       # where the play check wants them (C1)
+                spot = ask.site(args.get('type'), _city(view, args.pop('city')), outside, skip=tuple(o.tried))
                 if spot is None and o.tried:
                     raise planpick.Failed('site blocked (%d spots tried)' % len(o.tried))
                 if spot is None:
-                    return args, cost, 'no free site'
+                    return args, cost, "no free site outside the city's circle" if outside else 'no free site'
                 args['x'], args['y'] = spot
             args.pop('city', None)
         elif verb == 'train' and view.pop >= view.pop_cap:
@@ -942,6 +948,8 @@ class Book:
         elif kind == 'blocked' and (o.args.get('city') is None or o.args.get('x') is not None):
             self._end(o, 'failed', text)
         else:
+            if kind == 'pay':
+                o.lacks = set(send.want.cost)
             self._again(o, kind, text, args)
 
     def unanswered(self, send, reply, why):
@@ -993,8 +1001,13 @@ class Book:
         self._expire(o, text)
 
     def _expire(self, o, text):
-        if o.waited >= o.within:
-            self._end(o, 'failed', 'not started in %g s: %s' % (o.within, text))
+        """An order that has waited too long fails. One that gives no `within` has PAY_WITHIN_S for what it lacks only
+        money for, and WITHIN_S for all else."""
+        waited, most = o.waited, o.within
+        if most is None:
+            waited, most = (o.unpaid, PAY_WITHIN_S) if o.lacks else (o.waited - o.unpaid, WITHIN_S)
+        if waited >= most:
+            self._end(o, 'failed', 'not started in %g s: %s' % (most, text))
 
     def resync(self, view, ask=None):
         """Check every open order against a fresh read, with no trust in what events or clocks said: what changed.

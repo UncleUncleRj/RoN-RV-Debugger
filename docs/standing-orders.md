@@ -191,7 +191,7 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | Field | Meaning |
 |---|---|
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
-| `within` | Give up when it has not started after this many game seconds, default 120. Time spent waiting on `after`, and time on hold, does not count. |
+| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. Time spent waiting on `after`, and time on hold, does not count. |
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
@@ -200,7 +200,8 @@ Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for 
 **Waiting, tried again** as the state changes: too few resources, the queue full, the building unfinished, the
 population limit, the turn's command package full. **Failed at once:** a refusal that time does not change (unknown
 name, not available, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
-tries the next spot, up to 3. An order the game drops without a word ("the engine: nothing") is tried once more,
+tries the next spot, up to 3; a unit-production building (Barracks, Stable, Siege Factory ...) goes just outside the
+city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word ("the engine: nothing") is tried once more,
 then fails with "the game did nothing, reason not known".
 
 **Done** means the thing happened, not that it was sent:
@@ -217,7 +218,11 @@ then fails with "the game did nothing, reason not known".
 
 `within` ends only the waiting. Once under way, an order ends by being done or by failing, however long it takes, with
 one limit: a `move`, `attack` or `garrison` whose units have not come closer to the target for 30 game seconds fails with
-"stopped short at (x, y)" *(my call)*.
+"stopped short at (x, y)" *(my call)*. Units that fight count as under way, from a distance or on the way.
+
+An order that nobody carries out any more ends too, so that its units are free again: once all its units have stood
+idle for 30 game seconds, an `attack` whose target is not in sight fails with "the target is out of sight", and a `build`
+whose site nobody builds with "left unfinished".
 
 An order under way fails when what carries it out is gone: the builders died, the building was lost, the research was
 cancelled. `build` without `ids` takes 1 to 2 Citizens, chosen
@@ -267,7 +272,9 @@ queue and replaces nothing.
 
 **Dropping and holding** *(my calls)*. `drop` forgets the order and leaves the game as it is: what is queued or building
 goes on. With `undo: true` the engine also halts the units that still carry it out, and takes its units or research out of
-the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued. A
+the queue for the refund; for this the book keeps, for each `train` and `research`, the building and how many it queued.
+Only entries of the order's own type go, the newest first. A queue that cannot be read, or holds fewer of them than the
+order still has there, is left alone, and the report says so. A
 building not finished is cancelled, for the price of the part not built; a finished one stays. `hold` sends nothing new, stops the clock of `within`, and lets what is under way finish.
 
 ### Who does what: the roster
@@ -466,6 +473,11 @@ opening.
 - One order leaves at a time; the agent's direct order goes before the runner's next one.
 - **Events.** Each event is handed out once today. The runner gets its own copy where the drains meet
   (`_events_take`, `_you_events`), so `game.events` loses nothing.
+- **What a tick asks.** Direct orders wait while a tick asks the game, so its questions go by the view just read, not by
+  the game's status each time; a name's type is looked up once a match, and memory is read with a process handle.
+- After a time in which nothing was read (the switches forbade it, the game did not answer, events were lost) every order
+  is checked against the next view, and no clock runs on from before it. When Matrix Vision is switched, the match is
+  read again, in a pause too.
 - **Costs come from the engine** (`info`'s price now), and "available" from the game's own button checks, never from a table.
 - `sandbox.pending()` counts every unfinished call. A custom rule's calls must not block the agent's `run_code`, so the
   count is kept per owner.

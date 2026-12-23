@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import orderwords  # noqa: E402
 import plan  # noqa: E402
 import planreport  # noqa: E402
+import planwords  # noqa: E402
 from plan import Said, Send, View, Want  # noqa: E402
 
 RICH = {'food': 500, 'timber': 500, 'wealth': 500, 'knowledge': 500, 'metal': 500, 'oil': 500}
@@ -223,7 +224,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(plan.classify(orderwords.refusal('package_full')), 'package_full')
         self.assertEqual(plan.classify(orderwords.refusal('dropped')), 'package_full')
         for kind in ('pay', 'can_queue', 'package_full', 'unfinished'):
-            self.assertIn(kind, plan.RETRY)
+            self.assertIn(kind, planwords.RETRY)
 
     def test_others(self):
         self.assertEqual(plan.classify('build Farm at tile (1, 2): the site is blocked: water'), 'blocked')
@@ -260,9 +261,60 @@ class StatesTest(Base):
         self.start(v)
         self.assertEqual([s.owner for s in self.tick(v)], [2])
 
+    def waits(self, o, seconds, start=0, **poor):
+        """The book once a second from `start` on, until the order ends: that second, or None."""
+        for t in range(start, start + seconds):
+            self.tick(view(t=t, units=[unit(1)], buildings=[house(2001, 'City Center')], **poor))
+            if o.state != 'waiting':
+                return t
+        return None
+
+    def test_an_order_waits_longer_for_its_price_than_for_anything_else(self):
+        train = {'verb': 'train', 'ids': [2001], 'type': 'Citizen'}
+        o, = self.add(train)
+        self.assertEqual(self.waits(o, 700, treasury={}), 600)
+        self.assertEqual((o.state, o.why), ('failed', 'not started in 600 s: short 40 food'))
+        o, = self.add(train)
+        self.assertEqual(self.waits(o, 700, pop=50), 120)
+        self.assertEqual(o.why, 'not started in 120 s: population limit (50 of 50)')
+        for within in (120, 60, 700):                       # one that is given counts for the price too
+            o, = self.add(dict(train, within=within))
+            self.assertEqual(self.waits(o, 800, treasury={}), within)
+            self.assertEqual(o.why, 'not started in %d s: short 40 food' % within)
+
+    def test_the_wait_for_the_price_does_not_count_against_the_other_waits(self):
+        o, = self.add({'verb': 'train', 'ids': [2001], 'type': 'Citizen'})
+        self.assertIsNone(self.waits(o, 501, treasury={}))
+        self.assertIsNone(self.waits(o, 100, 501, pop=50))
+        self.assertIsNone(self.waits(o, 90, 601, treasury={}))
+        self.assertEqual(self.waits(o, 100, 691, pop=50), 711)      # 120 s at the population limit in all
+        self.assertIn('not started in 120 s', o.why)
+
+    def test_a_price_the_game_refuses_waits_as_long(self):
+        o, = self.add({'verb': 'train', 'ids': [2001], 'type': 'Citizen'})
+        for t in range(0, 700):
+            for s in self.tick(view(t=t, buildings=[house(2001, 'City Center')])):
+                self.book.answered(s, refused('pay', 'Citizen'), view(t=t))
+            if o.state != 'waiting':
+                break
+        self.assertEqual((t, o.state), (600, 'failed'))
+
+    def test_production_goes_outside_the_city_circle(self):
+        asked = []
+        self.ask.site = lambda name, city, outside=False, skip=(): asked.append((name, city, outside)) or (40, 40)
+        self.ask.types = {'Barracks': 0x1AB, 'barr': 0x1AB, 'Farm': 0x1A1}
+        self.ask.prices.update(Barracks={}, barr={})
+        self.add(*({'verb': 'build', 'type': t, 'city': 0} for t in ('Barracks', 'barr', 'Farm')))
+        self.tick(view(units=[unit(i) for i in range(1, 7)]))
+        self.assertEqual(asked, [('Barracks', 0, True), ('barr', 0, True), ('Farm', 0, False)])
+        self.ask.site = lambda *a, **kw: None
+        o, = self.add({'verb': 'build', 'type': 'Barracks', 'city': 0})
+        self.tick(view(t=1, units=[unit(9)]))
+        self.assertEqual(o.why, "no free site outside the city's circle")
+
     def test_within_counts_waiting_only(self):
         poor = {'food': 500, 'timber': 44}
-        a, = self.add({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20})
+        a, = self.add({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'within': 120})
         b, = self.add({'verb': 'halt', 'ids': [9], 'after': 1, 'within': 10})
         v = lambda t: view(t=t, treasury=poor, units=[unit(9)])          # noqa: E731
         self.tick(v(0))

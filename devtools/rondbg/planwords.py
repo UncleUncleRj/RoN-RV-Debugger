@@ -9,7 +9,8 @@ from ordertables import VERBS_ALL
 from ordertargets import target_of
 from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
 
-WITHIN_S = 120.0                # game seconds an order may wait to start
+WITHIN_S = 120.0                # game seconds an order may wait to start when it does not say itself
+PAY_WITHIN_S = 600.0            # and to have its price, which only comes in with time
 
 RETRY = {'pay', 'can_queue', 'package_full', 'unfinished', 'pop_cap', 'unread'}
 NONE_OFFERS = 'no building offers it yet'
@@ -106,7 +107,8 @@ def _bare(value):
 
 
 def read_entry(entry):
-    """(args, after, within, '') of one order entry, or (None, None, None, why it is refused)."""
+    """(args, after, within, '') of one order entry, within None when it gives none; or (None, None, None, why it is
+    refused)."""
     bad = lambda why: (None, None, None, why)          # noqa: E731
     if not isinstance(entry, dict):
         return bad('an order is an object')
@@ -114,7 +116,7 @@ def read_entry(entry):
     for key in ('ids', 'target'):
         if args.get(key) is not None:
             args[key] = _bare(args[key])
-    after, within = args.pop('after', None), args.pop('within', WITHIN_S)
+    after, within = args.pop('after', None), args.pop('within', None)
     army = bool(args.get('army'))
     unknown = sorted(set(args) - (ARMY_KEYS if army else ORDER_KEYS))
     if unknown:
@@ -142,8 +144,8 @@ def read_entry(entry):
         if args[key] is None or (least is not None and args[key] < least):
             return bad('%s is a %snumber%s, not %r' % (key, 'whole ' if whole else '',
                                                        '' if least is None else ' from %d' % least, entry[key]))
-    within = _number(within, False)
-    if within is None or within <= 0:
+    given, within = within is not None, _number(within, False)
+    if given and (within is None or within <= 0):
         return bad('within is a number of game seconds above 0')
     if after not in (None, 'last'):
         after = _number(after)
