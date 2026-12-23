@@ -134,6 +134,9 @@ class World:
                 sent(i, {'verb': 'train', 'type': 'Citizens', 'ids': [2000], 'count': 1, 'plan': 'rule citizens'})
         for x in (14, 18):
             sent(31, {'verb': 'build', 'type': 'Farm', 'x': x, 'y': 9, 'plan': 'rule farms'})
+        for i, button in enumerate(('sell timber', 'upgrade to Phalanx', 'sell timber')):
+            sent(31.2 + i / 10, {'verb': 'use', 'ids': [2003], 'button': button, 'plan': 'rule trade'})
+        sent(31.6, {'name': 'army', 'ids': [41, 42], 'add': True, 'plan': 'rule army'}, op='group')
         sent(32, {'why': 'the order list is empty'}, op='plan_wake')
 
     def _scene_online(self):
