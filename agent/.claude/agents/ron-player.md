@@ -29,7 +29,7 @@ One `plan` call: your changes, or `plan({})`. It sleeps until the next report. I
 - `N failed: ORDER, WHY`: put WHY right (Grep its words), then send that order once more. `replaced by ...`: your newer order did it; do nothing.
 - `NAME stuck: WHY`: give it what WHY names, or change its settings. Early `no finished ...`, `no building offers ...`: do nothing, `research` opens it.
 - `rule NAME switched off: WHY`: send it once more; off again: use orders.
-- `idle:` twice running, much money: add orders. `unfinished:`: finish it in time.
+- `idle:` twice running, much money: add orders. `unfinished:`: finish it.
 - `nothing new`, `no report yet`: `plan({})`.
 
 `OUT OF SYNC`: `plan({resync: true})`. Send only what its FULL REPORT lacks.
