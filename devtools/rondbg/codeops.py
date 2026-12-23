@@ -60,9 +60,9 @@ class CodeOps:
         return {'lines': [codeapi.reference()]}
 
     def op_run_code(self, code, timeout_ms=60000, args=None, got=None):
-        """Run one program; one at a time, and not while a call of the last one still runs. -> lines (the value as
-        TOON or the error, the program's log, the game time it took, the limit when it stopped there), value and
-error. got: as for the op plan, from the caller. What an order.plan was answered and the program neither returned
+        """Run one program; one at a time, and not while a call of the last one still runs (a plan rule's run counts for
+        neither). -> lines (the value as TOON or the error, the program's log, the game time it took, the limit when it
+        stopped there), value and error. got: as for the op plan, from the caller. What an order.plan was answered and the program neither returned
         nor logged is added to the lines, so this reply holds every report; plan_got: what `got` is after them."""
         ok, why = codedeps.status()
         if not ok:
@@ -108,8 +108,8 @@ error. got: as for the op plan, from the caller. What an order.plan was answered
 
     def api_call(self, path, args, source='mcp'):
         """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}. source:
-        who makes it, 'mcp' for the agent's programs, 'sweep' for a seed sweep's own collect program, which a
-        running sweep does not hold (SweepOps._sweep_holds)."""
+        who makes it, 'mcp' for the agent's programs, 'plan' for a rule the agent wrote (plancustom.py), 'sweep' for a
+        seed sweep's own collect program, which a running sweep does not hold (SweepOps._sweep_holds)."""
         if source != 'sweep':
             held = self._sweep_holds(path)
             if held:
@@ -130,14 +130,17 @@ error. got: as for the op plan, from the caller. What an order.plan was answered
         err = check_args(tool, args)
         if err:
             return {'e': err}
-        self._code_call = path
+        rules = source == 'plan'            # a rule's run goes on beside the agent's program, whose call this is not
+        if not rules:
+            self._code_call = path
         try:
             if name == 'plan':
                 rep = self._code_slices(clean(tool, args), source)
             else:
                 rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source=source)})
         finally:
-            self._code_call = None
+            if not rules:
+                self._code_call = None
         if rep.get('ok'):
             return {'v': rep.get('data')}
         return {'e': rep.get('error') or '%s failed' % path}

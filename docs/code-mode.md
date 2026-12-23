@@ -108,6 +108,7 @@ in exactly one):
 | `atlas` | atlas |
 | `memory` | routines and notes (section 8) |
 | `sweep` | seed sweeps (section 8) |
+| `rule` | types only: what the code of a plan rule gets and returns (`docs/standing-orders.md`, section 7) |
 
 ### What a call returns
 
@@ -141,7 +142,8 @@ in exactly one):
   TypeScript compiler's `transpileModule` loaded once into a long-lived context, or a type stripper such as
   Sucrase) by start-up time and payload size; the stripper must accept what `transpileModule` accepts for
   plain program bodies (type annotations, interfaces, `as`, generics, optional chaining).
-- **Concurrency.** One program at a time per engine; a second `run_code` while one runs is refused with a
+- **Concurrency.** One program at a time per engine, not counting the runs of plan rules the agent wrote
+  (`docs/standing-orders.md`, section 7), which go on beside it and never block it, nor it them; a second `run_code` while one runs is refused with a
   line saying so. Sweeps hold their own slot and refuse `run_code` the way AGDevKit's sweeps refuse game calls,
   except reads that cannot change the game (`game.state`, `game.inbox`, `game.notices`, `atlas`) and the
   `memory.*` and `sweep.*` calls.

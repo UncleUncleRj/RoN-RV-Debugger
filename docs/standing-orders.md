@@ -372,14 +372,25 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 ```
 
 - `code` is the body of a TypeScript function. It gets `view` (time, treasury, claims, own units, buildings, cities,
-  queues, idle Citizens, enemies the player may see) and `memo` (a small value it may keep between runs).
+  queues, idle Citizens, enemies the player may see) and `memo` (a small value it may keep between runs, at most 2,000
+  characters as JSON). `api_reference` has the types of both and of the answer (`declare namespace rule`).
 - **It returns what it wants; it does not send**: `{orders?: [...], wake?: "text", memo?}`. The orders pass through the
   list's checks and claims, in the rule's place in line. In the code, only the read functions of the API are available;
   any other call is refused.
+- At most 20 orders a run, without `after` and `within`. One that cannot go now is dropped and named in the report; the
+  next run returns it again if it is still wanted. One the engine cannot read, or for a type there is none of, fails the
+  run and nothing of it goes out. The rule is stuck only on what the agent must put right (no building offers the unit,
+  the population limit, a refusal of the game), not when short of money or with a full queue.
+- The same `wake` text wakes once while the runs keep giving it.
 - Every `every` game seconds (default 10, at least 5), with at most 2 s of wall time and 64 MB for a run.
-- **Checked when sent:** it is compiled and run once without sending anything, and the reply shows the orders it would
-  have given or its error. A rule that fails the check is not kept.
-- Three failed runs in a row switch it off and wake the agent with the error.
+- **A run goes on beside the runner**, on the view of the tick that started it, and a later tick takes its answer in. So it
+  delays no report, wake or other rule. A rule has one run at a time and skips its turn while one is not back. The answer
+  is thrown away when the rule was dropped or replaced, the match ended, or a hold or a switch stopped the orders since.
+- **Checked when sent:** it is compiled and run once without sending anything, and the reply, which comes at once, shows
+  the orders it would have given or its error, with line and column. A rule that fails the check is not kept. Several in
+  one call are tried for about 3 s together; those left are refused, to be sent again.
+- Three failed runs in a row switch it off and wake the agent with the error. Sent again, it starts anew.
+- `drop` takes its `name`; the same `name` again replaces it.
 - At most 5 at a time. `why` is required and goes in the action log: reasons that repeat show which rule to add to the
   pack next.
 - `routine: "name"` in place of `code` uses a saved routine, so a rule that worked can be used again in another match.

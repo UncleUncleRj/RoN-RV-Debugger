@@ -3,6 +3,7 @@
 What the engine can do is taken from its code (the order verbs, the rules of the pack), so the text cannot name a rule
 or verb that is not there, nor leave one out.
 """
+import plancustom
 import planops
 import planwords
 from orders import VERBS_ALL
@@ -19,23 +20,23 @@ _GROUPS = (
                         ('repair', '{target}'))),
     ('Production, no ids', (('train', '{type, count}'), ('research', '{type}'))),
     ('Buildings', (('rally', '{x, y}'), ('eject', ''), ('unqueue', '{slot} (0 = front)'))),
-    ('Others', (('use', '{button} (a name the options tool or game.options lists)'), ('disband', ''),
+    ('Others', (('use', '{button} (a name options or game.options lists)'), ('disband', ''),
                 ('come-out', ''))),
 )
 GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
 
 _TEXT = '''\
 Your turn: standing orders the engine carries out, and the next report.
-Once per player and match: plan({handshake: {every: 60}}). Then each turn: plan with your changes, or plan({}). It \
+Once per player and match: plan({handshake: {every: 60}}). Each turn: plan with your changes, or plan({}): it \
 sleeps until the next report.
 
 Answers:
-- refused: not in; went in: those are. Send only the corrected ones.
+- refused: not in; went in: those are. Send only the corrected ones, or plan({}).
 - no report yet: plan({}) again.
 - NO HANDSHAKE, HANDSHAKE ENDED (new match: rules and orders are gone): handshake.
-- HANDSHAKE: without "ready": clear the reason it gives, handshake again.
+- HANDSHAKE: without "ready": clear its reason, handshake again.
 - a message for you: reply to it; resend your changes only if it says nothing went in.
-- OUT OF SYNC: plan({resync: true}), check the full report before sending anything again.
+- OUT OF SYNC: plan({resync: true}), check the full report before sending more.
 
 Arguments, all optional:
 - handshake {every}: game seconds between reports, 10 to 300. sync {every}: change it.
@@ -47,12 +48,12 @@ Arguments, all optional:
 An order is {verb, ids or take, ...}. ids: as the report shows them, [12, 14]. target: an id of yours, or "PLAYER:ID" \
 for another's. x, y: tile. type: a name. queue true: after what they do now.
 %(groups)s
-Rarer verbs work too (api_reference shows their fields under order.order): %(rare)s.
+Rarer verbs (fields: order.order in api_reference): %(rare)s.
 An army order is {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
-On any order: after (an order number or "last": starts when that one is done), within (game seconds to get started, \
-default %(within)d, then it fails).
+On any order: after (a number or "last": starts when that one is done), within (game seconds to start, else it fails; \
+default %(within)d).
 Example: orders [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
-take, in place of ids: {count, job, city, type, near}, all optional: units picked by description, idle first. job: as \
+take, in place of ids: {count, job, city, type, near}, all optional: units by description, idle first. job: as \
 the report names them (idle, wood, farms, mine ...); city, near: your city names.
 
 Rules:
@@ -60,6 +61,9 @@ Rules:
 Refused on Play-by-LMH.'''
 
 _BUDGET = '- %s (keep={resource: amount}): holds that much back from all other rules, not from your orders.' % BUDGET
+
+_CUSTOM = ('- %s (name, every=%d, why, code or routine): your own TypeScript, returns orders; how: api_reference, `rule`.' % (
+    plancustom.KIND, plancustom.EVERY_S))
 
 
 def _rule_line(name, rule):
@@ -84,7 +88,7 @@ def _short(value):
 def description(rules=None):
     """The tool's description, for the rules of the pack (planops.plan_rules())."""
     rules = planops.plan_rules() if rules is None else rules
-    lines = [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET]
+    lines = [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET, _CUSTOM]
     if not rules:
         lines.append('There are no other rules yet: play with orders.')
     groups = '\n'.join('%s: %s' % (name, ' | '.join(('%s %s' % verb).rstrip() for verb in verbs))
@@ -106,7 +110,7 @@ def schema():
     """The tool's inputSchema. What the callers of the op add for its slices (cont, call, got, slice_s) is not the
     agent's to give."""
     return {'type': 'object', 'required': [], 'additionalProperties': False, 'properties': {
-        'rules': _array({'type': 'object'}, 'Rules to add or change.'),
+        'rules': _array({'type': 'object'}, 'Rules to add or change; {rule: "custom", name, every, why, code} is one you write.'),
         'orders': _array({'type': 'object'}, 'Orders to add.'),
         'drop': _array({}, 'Rule names, order numbers, "orders".'),
         'undo': _typed('boolean', 'Take the dropped orders back in the game.'),
