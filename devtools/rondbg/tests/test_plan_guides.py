@@ -1,7 +1,7 @@
 """The guides of the playing agent (agent/) against the engine: every example `plan` call, order and rule in them goes
 through the real op `plan`, and every function, argument and wake text they name exists.
 
-An example with a rule this engine does not have is skipped with that reason.
+The example of a rule of the agent's own (`custom`) is skipped while this engine has none.
 """
 import json
 import re
@@ -13,12 +13,15 @@ import codeapi
 import mcp_tools
 import planops
 import test_mcp
+from ordertables import VERBS_ALL
 from planwords import read_entry, verb_of
 
 HERE = Path(__file__).resolve()
 ENGINE = HERE.parents[1]
 AGENT = HERE.parents[3] / 'agent'
 PLAYER = AGENT / '.claude' / 'agents' / 'ron-player.md'
+CUSTOM = 'custom'
+HAS_CUSTOM = (ENGINE / 'plancustom.py').is_file()
 RULES = planops.plan_rules()            # the real ones: the case below puts its own in their place
 
 STRING = r'"(?:\\.|[^"\\])*"'
@@ -63,14 +66,12 @@ def examples():
             yield '%s: %s' % (name, source), {'rules' if 'rule' in entry else 'orders': [entry]}
 
 
-def missing(rules):
-    """The rules this engine does not have yet."""
-    try:
-        import plancustom
-        own = {plancustom.KIND}
-    except ImportError:
-        own = set()
-    return sorted({r['rule'] for r in rules} - set(RULES) - own - {'budget'})
+def calls():
+    """(where, space, function, its {...} or '') of each API function a guide names."""
+    for name, text in guides():
+        for m in FUNCTION.finditer(text):
+            source = braces(text, m.end()) if text[m.end():m.end() + 1] == '{' else ''
+            yield '%s: %s%s' % (name, m.group(), source), *m.groups(), source
 
 
 @unittest.skipUnless(PLAYER.is_file(), 'the agent folder is not in this checkout')
@@ -85,9 +86,8 @@ class GuideExamplesTest(test_planops.Case):
     def test_every_example_goes_in(self):
         for where, args in examples():
             with self.subTest(where):
-                lacks = missing(args.get('rules', ()))
-                if lacks:
-                    self.skipTest('no such rule yet: ' + ', '.join(lacks))
+                if not HAS_CUSTOM and any(r['rule'] == CUSTOM for r in args.get('rules', ())):
+                    self.skipTest('this engine has no rules of the agent\'s own yet')
                 self.d._plan = None
                 self.d._plan_call = self.got = None
                 if 'handshake' not in args:
@@ -113,24 +113,41 @@ class GuideExamplesTest(test_planops.Case):
 class GuideWordsTest(unittest.TestCase):
     def test_functions_and_their_arguments_exist(self):
         tools = {t['name']: t['inputSchema'].get('properties', {}) for t in mcp_tools.TOOLS}
-        for name, text in guides():
-            for m in FUNCTION.finditer(text):
-                space, function = m.groups()
-                self.assertIn(function, codeapi.NAMESPACES[space], '%s: %s' % (name, m.group()))
-                if text[m.end():m.end() + 1] != '{':
-                    continue
-                source = re.sub(STRING, '""', braces(text, m.end()))
-                named = set(re.findall(r'[{,]\s*([a-z_]\w*)\s*(?=[:,}])', source))
-                if '...' not in source:
-                    self.assertEqual(sorted(named - set(tools[function])), [], '%s: %s%s' % (name, m.group(), source))
+        for where, space, function, source in calls():
+            self.assertIn(function, codeapi.NAMESPACES[space], where)
+            bare = re.sub(STRING, '""', source)
+            named = set(re.findall(r'[{,]\s*([a-z_]\w*)\s*(?=[:,}])', bare))
+            if '...' not in bare:
+                self.assertEqual(sorted(named - set(tools[function])), [], where)
+
+    def test_the_words_a_call_chooses_from_exist(self):
+        """verb, order and every other argument with a fixed list: "atack" and "halp" are no such words."""
+        tools = {t['name']: t['inputSchema'].get('properties', {}) for t in mcp_tools.TOOLS}
+        found = set()
+        for where, _space, function, source in calls():
+            for key, words in re.findall(r'\b([a-z_]+): ((?:"[^"]*"\|?)+)', source):       # "help"|"refuse"
+                known = tools[function].get(key, {}).get('enum')
+                for word in re.findall(r'"([^"]*)"', words) if known else ():
+                    self.assertIn(word, known, where)
+                    if (function, key) == ('order', 'verb'):
+                        self.assertIn(word, VERBS_ALL, where)
+                    found.add((function, key))
+        self.assertLessEqual({('order', 'verb'), ('diplomacy', 'verb')}, found)
+        verbs = {v for t in tools.values() for v in t.get('verb', {}).get('enum', ())}
+        for name, text in guides():                     # the skills write calls as order(verb="move", ...)
+            for word in re.findall(r'\bverb="([^"]*)"', text):
+                self.assertIn(word, verbs, name)
 
     def test_what_the_player_looks_for_is_what_the_engine_says(self):
         engine = '\n'.join(p.read_text(encoding='utf-8') for p in ENGINE.glob('*.py'))
         player = PLAYER.read_text(encoding='utf-8')
-        for words in (', early: ', ' failed: ', ' stuck: ', 'idle:', 'nothing queued:', 'nothing new', 'no report yet',
+        for words in (', early: ', ' failed: ', ' stuck: ', 'idle:', 'nothing queued:', 'nothing new', 'no report yet', 'NO HANDSHAKE',
                       'OUT OF SYNC', 'FULL REPORT', 'HANDSHAKE ENDED', 'under attack', 'an enemy army near ',
                       ' was lost', ': you may found one more city', 'a government can be chosen: ', ' Age reached',
-                      'the order list is empty', 'a window waits for an answer', 'PLAY CHECK', 'a message for you',
+                      'the order list is empty', 'a window waits for an answer', 'PLAY CHECK', 'replaced by ',
+                      ' switched off: ', 'the match is decided', 'the match is over', 'the game ended',
+                      'a new match started', 'the engine started again', 'no finished ', 'no building offers ',
+                      'no group named ',
                       'THE USER PRESSED HOLD', 'THE USER RESTARTED', 'THE USER ENDED THE GAME', 'ALLY REQUEST',
                       'GAME NOTICE', 'SEVERE PROBLEM', 'the game does not answer the engine',
                       'HANDOVER: your context is'):
