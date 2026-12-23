@@ -134,6 +134,52 @@ class SurplusTest(GoalBase):
         self.assertEqual(self.at(30), [])
         self.assertEqual([str(o) for o, _a in self.at(91)], ['goal work'])
 
+    def dry(self, farmers=6, cut=0, units=(), income=None):
+        """Who is sent to the Mine for a goal for metal, while `research` saves food and timber: [ids]."""
+        self.ask.prices['Barracks'] = {'metal': 200}
+        self.ask.offers['Library'] = [offer('Classical Age', cost={'food': 400, 'timber': 400})]
+        people = [*(worker(i, FARM, 'food') for i in range(30, 30 + farmers) if i not in {u['id'] for u in units}),
+                  *cutters(cut), *units]
+        out = []
+        for t in range(3):
+            sent = self.sends(self.match(
+                t=float(t), units=people, income=dict({'food': 90, 'timber': 90}, **(income or {})),
+                treasury={'food': 90, 'timber': 50},
+                buildings=[house(FARM, 'Farm', 16, 20, room=6), house(2030, 'Library', 14, 14), mine()]))
+            out += [i for o, a in sent if str(o) == 'goal work' for i in a['ids'] if i != 90]
+        return out
+
+    def test_two_go_all_the_same_where_nobody_gathers(self):
+        self.order(rules=[{'rule': 'research'}])
+        self.assertEqual(len(self.dry()), 2)
+
+    def test_the_second_follows_the_first(self):
+        """He puts up the Mine first, and gathers there while the other is sent."""
+        self.order(rules=[{'rule': 'research'}])
+        self.dry()
+        first = self.book.goals._hands.moved.pop(next(iter(self.book.goals._hands.moved)))
+        self.assertEqual(first.now, 'metal')
+        kept, = self.book.goals._hands.moved
+        there = worker(kept, MINE, 'metal')
+        self.assertEqual(len(set(self.dry(units=[there]))), 1)
+
+    def test_but_never_the_last_two_nor_what_an_order_lacks(self):
+        self.order(rules=[{'rule': 'research'}])
+        self.assertEqual(len(self.dry(farmers=3, cut=2)), 1)
+        self.setUp()
+        self.ask.prices['Tower'] = {'food': 900}
+        tower = {'verb': 'build', 'type': 'Tower', 'x': 38, 'y': 22, 'ids': [77]}
+        self.order(tower, ORDER, rules=[{'rule': 'research'}])
+        self.assertEqual(self.dry(units=[unit(77, idle=False, job='move')]), [])
+
+    def test_nor_when_something_brings_it(self):
+        for what, match in {'a gatherer': {'units': [worker(50, MINE, 'metal')]}, 'an income': {'income': {'metal': 5}},
+                            'an unknown one': {'income': {'metal': None}}}.items():
+            with self.subTest(what):
+                self.setUp()
+                self.order(rules=[{'rule': 'research'}])
+                self.assertEqual(self.dry(**match), [])
+
     def test_nor_is_its_stock_sold(self):
         self.ask.prices['Barracks'] = {'wealth': 300}
         self.ask.offers['Library'] = [offer('Classical Age', cost={'food': 700})]
@@ -185,6 +231,30 @@ class GrowthTest(GoalBase):
         self.start(collect(food=500))
         got = [self.grown(t, food, 200) for t, food in enumerate((300, 360, 300, 200, 140, 300, 360))]
         self.assertEqual(got, [['Citizen'], [], [], [], ['Citizen'], ['Citizen'], []])      # 75 57 75 105 123 75 57 s
+
+    def test_a_deadline_ends_it_early(self):
+        """Food comes in at 200 a minute: 430 more take 129 s, and 30 s are kept in hand."""
+        for order, at in ((dict(collect(food=500), within=300), 141), (dict(ORDER, within=300), 141), (ORDER, 441)):
+            with self.subTest(order=order):
+                self.setUp()
+                self.ask.prices['Barracks'] = {'food': 550}
+                self.start(order)
+                stock = 120 if order['verb'] == 'collect' else 159         # with the margin 430 short of it
+                self.book.goals._pace.per_min = lambda r, stated: 200.0
+                got = [t for t in range(at + 60) if self.grown(t, stock, 200) == ['Citizen']]
+                self.assertEqual(got, list(range(at)))
+
+    def test_and_growth_does_not_begin_again_before_a_deadline(self):
+        self.start(dict(collect(food=500), within=300))
+        self.assertEqual(self.grown(0, 100, 200), ['Citizen'])
+        self.assertEqual(self.grown(200, 200, 200), [])                     # 105 s to go, 100 s are left
+        self.assertEqual(self.grown(201, 200, 900), [])
+        self.assertEqual(self.grown(202, 60, 200), [])
+
+    def test_what_does_not_come_in_makes_no_deadline_near(self):
+        """No metal comes at all: to keep the food back would not help."""
+        self.start(dict(collect(food=500, metal=100), within=600))
+        self.assertEqual(self.grown(0, 100, 200), ['Citizen'])
 
     def test_the_rule_work_and_the_goal_itself_put_up_places(self):
         """All timber is kept for the collect, and every place is taken."""

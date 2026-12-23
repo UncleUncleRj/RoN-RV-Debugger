@@ -20,6 +20,7 @@ from planwork import GATHERERS, KIND_OF
 SLOW_S = 60.0           # game seconds: what the income brings within this is worth no new building
 SETTLE_S = 20.0         # and the income has this long to show the Citizens just sent
 ANY = dict.fromkeys(RES_NAMES, math.inf)       # money that is no question yet
+PRESSED = 2             # Citizens taken from what a rule saves for, for what nobody gathers, and left there at least
 BACK_S = 30.0           # one that finds no free place to go back to stays where it is after this long
 
 
@@ -103,7 +104,7 @@ class Hands:
         """The Citizen to send for resource r: the nearest idle one, else the nearest of those who can be spared, whose
         old work is kept in mind; None when there is none."""
         view = turn.view
-        spared, was = self._free_hands(turn, held)
+        spared, was = self._free_hands(turn, held, r)
         ids = near and spared and planpickunits.pick(view, near, 1, {}, {u['id'] for u in view.units} - spared, set(),
                                                      kind='citizen')[0]
         if not ids:
@@ -113,10 +114,24 @@ class Hands:
             self.moved[ids[0]] = Moved(born, was, r)
         return ids[0]
 
-    def _free_hands(self, turn, held):
-        """(ids, None) of the idle Citizens, else _spared's."""
+    def _free_hands(self, turn, held, r):
+        """(ids, None) of the idle Citizens, else _spared's, else _pressed's."""
         idle = {u['id'] for u in turn.view.units if u['idle'] and roster.is_citizen(u)} - held
-        return (idle, None) if idle else self._spared(turn, held)
+        if idle:
+            return idle, None
+        spared, was = self._spared(turn, held)
+        return (spared, was) if spared else self._pressed(turn, held, r)
+
+    def _pressed(self, turn, held, r):
+        """(ids, resource) of the gatherers of what a rule saves for, the resource there is most of: a few, and only for
+        what nobody gathers and nothing brings, or the goal would not begin."""
+        if r not in turn.dry or sum(m.now == r for m in self.moved.values()) >= PRESSED:
+            return set(), None
+        there = {q: {u['id'] for u in gatherers(turn.view, q)} - set(self.moved)
+                 for q in KIND_OF if q in turn.saved and q not in turn.needs and q not in turn.lacked}
+        most = max((q for q in there if len(there[q]) > PRESSED and there[q] - held),
+                   key=lambda q: turn.view.treasury.get(q, 0), default=None)
+        return (there[most] - held, most) if most else (set(), None)
 
     def _spared(self, turn, held):
         """(ids, resource) of the gatherers of the resource there is most of that no order is short of and no rule saves
@@ -151,7 +166,7 @@ class Hands:
             return
         cfg = {**RULES['work'].settings, **turn.settings('work'), 'share': {r: 1}}
         found, _why = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, ANY, None)
-        if not found or not self._free_hands(turn, held)[0]:
+        if not found or not self._free_hands(turn, held, r)[0]:
             return
         name, city, tile, cost = found
         if short_of(self._funds(turn, jobs, r), cost):

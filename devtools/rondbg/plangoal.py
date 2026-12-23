@@ -14,6 +14,7 @@ PACE_S = 60.0           # the time left goes by what came in over this long
 PACE_LEAST_S = 10.0     # and by the game's own figure until this much of it was seen
 LAST_S = 60.0           # with this long to go, or less, all a goal has is kept back; before, growth may spend it
 LAST_OVER_S = 120.0     # and again when it has fallen back to more than this
+SLACK_S = 30.0          # so much sooner than the income says it is kept back for good before a deadline
 
 
 @dataclass
@@ -27,6 +28,8 @@ class Goal:
     no_way: dict = field(default_factory=dict)      # resource -> game seconds nothing could bring it
     away: float = None                              # since when its order waits for something else than money
     last: bool = None                               # it is in its last stretch; None: not known yet
+    due: bool = False                               # its deadline is near: the last stretch, until it ends
+    late: bool = False                              # at the income seen it does not make its deadline
 
     @property
     def aims(self):
@@ -38,10 +41,17 @@ class Goal:
             self.margins.setdefault(r, 0)
         self.there = {r: min(self.order.had[r], n) for r, n in self.aims.items() if r in self.margins}
 
-    def time_left(self, seconds):
-        """Whether this is the last stretch, in which it stays while the time goes up and down a little. seconds: None
-        while the income is not known."""
-        if seconds is None:
+    def time_left(self, takes, deadline):
+        """Whether this is the last stretch, in which it stays while the time goes up and down a little. takes: the
+        game seconds each resource it seeks will take, None while an income is not known. deadline: the seconds the
+        order has left, or None. What does not come in at all takes for ever, and money kept back does not change it."""
+        seconds = None if takes is None else max(takes.values())
+        coming = [s for s in (takes or {}).values() if s < math.inf]
+        self.late = deadline is not None and bool(coming) and deadline < max(coming)
+        self.due = self.due or deadline is not None and bool(coming) and deadline <= max(coming) + SLACK_S
+        if self.due:
+            self.last = True
+        elif seconds is None:
             self.last = self.last is None or self.last
         elif seconds <= LAST_S:
             self.last = True
