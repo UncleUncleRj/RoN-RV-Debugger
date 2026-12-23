@@ -573,6 +573,21 @@ class LostAnswerTest(Case):
         self.assertEqual(self.heads(first), ['REPORT 2'])
         self.assertEqual(self.heads(second), ['REPORT 3', 'REPORT 4'])
 
+    def test_an_overtaken_call_says_what_went_in(self):
+        """Its changes are in, though the newer call has the report."""
+        self.shake()
+        self.at(5)
+        real = planrun.Runner.early
+
+        def early(runner, *given):
+            self.d._plan_call = planops._Call(99, False, None, {}, False, False)
+            runner.desk.settle(self.got, 99)
+            return real(runner, *given)
+        with mock.patch.object(planrun.Runner, 'early', early):
+            lines = self.plan(arrives=False, now=True, orders=[{'verb': 'halt', 'ids': [1]}, {'verb': 'dance'}])
+        self.assertEqual(lines, ["refused: order entry 2 not added: unknown verb 'dance'",
+                                 'went in: order 1: %s' % self.book.orders[0].text, 'a newer plan call took over'])
+
     def test_a_cancelled_handshake_or_resync_throws_nothing_away(self):
         """The newer call has come and has taken nothing yet when the old one finishes its full report."""
         for args in ({'handshake': FIRST}, {'resync': True}):
@@ -591,7 +606,7 @@ class LostAnswerTest(Case):
             runner.desk.settle(self.got, 99)
             return real(runner, *given, **more)
         with mock.patch.object(planrun.Runner, 'full', full):
-            self.assertEqual(self.plan(arrives=False, **args), ['a newer plan call took over'])
+            self.assertEqual(self.plan(arrives=False, **args)[-1], 'a newer plan call took over')
         self.assertEqual(self.heads(self.d._plan.desk.collect(0, lambda: False, 99)['texts']),
                          ['REPORT 2', 'FULL REPORT 3'])
 
@@ -943,7 +958,7 @@ class SwitchTest(Case):
                     self.assertEqual(got, [[('a newer plan call took over' if newer else 'a message for you') +
                                             ('; ' if newer else '; the runner is busy with the game: ') +
                                             'nothing of this call went in but the hold' +
-                                            ('' if newer else '; answer, then send it again')]])
+                                            ('; send it again' if newer else '; answer, then send it again')]])
         end()
         self.assertEqual((self.book.held, self.book.orders), (True, []))
 

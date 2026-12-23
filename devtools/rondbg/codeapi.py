@@ -140,7 +140,7 @@ declare namespace rule {
     /** At most 20, as in plan's orders, without after and within. What cannot go now (money, a full queue, more than 2
      * units queued in a building) is dropped and told in the report: return it again while you want it. */
     orders?: Record<string, unknown>[];
-    wake?: string;                      // wakes you with this text, once while it stays the same
+    wake?: string;                      // wakes you with this text, once while it stays the same but for its numbers
     memo?: unknown;                     // kept for the next run; at most 2000 characters as JSON
   }
 }

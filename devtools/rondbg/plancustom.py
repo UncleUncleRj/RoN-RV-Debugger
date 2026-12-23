@@ -236,7 +236,7 @@ class CustomRule:
         self._next = -math.inf          # game time of the next run
         self._memo = None               # what the code keeps
         self._failed = 0                # runs in a row
-        self._woke = ''                 # the wake text the last run gave
+        self._woke = ''                 # the wake text the last run gave, without its numbers
         self._word = self._needs = ''   # for the report; what the agent must put right
         self._refused = []              # orders the game refused, by their text
         self._again = False             # the last run left something to put right as the one before it did
@@ -323,8 +323,9 @@ class CustomRule:
         self._failed, before = 0, self._wrong()
         if answer.keeps:
             self._memo = answer.memo
-        wake = '' if answer.wake in ('', self._woke) else 'rule %s: %s' % (self.name, answer.wake)
-        self._woke = answer.wake
+        said = re.sub(r'\d+(?:[.,]\d+)*', '#', answer.wake)       # "8 of 12" and then "9 of 12" say the same
+        wake = '' if said in ('', self._woke) else 'rule %s: %s' % (self.name, answer.wake)
+        self._woke = said
         texts = {describe(args) for args in answer.orders}
         self._refused = [text for text in self._refused if text in texts]
         wants = self._wants(answer.orders, view, ask)
