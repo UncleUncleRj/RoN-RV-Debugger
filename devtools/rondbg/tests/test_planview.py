@@ -695,7 +695,8 @@ class MemoryCase(Case):
 
     def test_the_roster_op(self):
         got = self.d.op_roster()['lines']
-        self.assertEqual(got, ['Citizens 2: 2 idle', 'idle: #1 at (10, 10), no free work | #2 at (10, 10), no free work'])
+        self.assertEqual(got, ['Citizens 2: 2 idle', 'idle Citizens 2: #1 at (10, 10), no free work | '
+                                                    '#2 at (10, 10), no free work'])
         self.assertEqual(len(self.d.op_roster(id=2)['lines']), 1)
         self.g.rpc.playing = False
         with self.assertRaises(planview.ViewError):
@@ -743,7 +744,7 @@ class MemoryCase(Case):
         self.assertEqual(stamped, [])
 
     def test_the_roster_op_takes_no_negative_cap(self):
-        self.assertEqual(self.d.op_roster(job='idle', max=-1)['lines'], ['... 2 more units (max raises the limit)'])
+        self.assertEqual(self.d.op_roster(job='idle', city='Alpha', max=-1)['lines'], ['... 2 more units (max raises the limit)'])
 
     def test_an_unread_roster_is_a_view_error(self):
         self.m.bad = {UNIT + 0xD8}

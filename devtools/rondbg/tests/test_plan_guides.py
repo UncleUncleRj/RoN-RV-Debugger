@@ -170,7 +170,7 @@ class GuideWordsTest(unittest.TestCase):
     def test_what_the_player_looks_for_is_what_the_engine_says(self):
         engine = '\n'.join(p.read_text(encoding='utf-8') for p in ENGINE.glob('*.py'))
         player = PLAYER.read_text(encoding='utf-8')
-        for words in (', early: ', ' failed: ', ' stuck: ', 'idle:', 'nothing new', 'no report yet', 'NO HANDSHAKE',
+        for words in (', early: ', ' failed: ', ' stuck: ', 'idle Citizens', 'nothing new', 'no report yet', 'NO HANDSHAKE',
                       'OUT OF SYNC', 'FULL REPORT', 'HANDSHAKE ENDED', 'under attack', 'an enemy army near ',
                       ' was lost', ': you may found one more city', 'a government can be chosen: ', ' Age reached',
                       'the order list is empty', 'a window waits for an answer', 'PLAY CHECK', 'replaced by ',

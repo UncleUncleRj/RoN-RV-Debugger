@@ -3,12 +3,11 @@ filled, what finished buildings offer, and the enemy a worker is kept from.
 
 Pure, as planrule.py.
 """
-from board import SCOUTS
+from board import AIR, SCOUTS
 from planrule import QUEUED, SENT_S
 from planwords import ViewError
 
 NEAR_ENEMY = 10         # tiles: no worker is sent this near an enemy in sight
-AIR = 8                 # the unit category of aircraft (board.CAT_WORDS)
 
 
 # -- queues ---------------------------------------------------------------------------------------------------------------

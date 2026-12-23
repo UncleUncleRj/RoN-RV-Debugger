@@ -10,9 +10,9 @@ import math
 import playcheck
 import roster
 from plan import Said, Want
-from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, absent, amounts, built, free, number, said, stuck, train,
-                      train_replies, unmoved, worse)
-from planshared import threatened
+from planrule import (POP_FULL, QUEUED, RETRY_S, Rule, Wait, absent, amounts, built, free, heard, number, said, stuck,
+                      train, train_replies, unmoved, waits, worse)
+from planshared import SENT_S, threatened
 from planwork import GATHERERS, share, work
 
 CITY_CENTERS = (0x19E, 0x19F, 0x1A0)        # Small, Large and Major City
@@ -22,9 +22,11 @@ MERCHANTS = ('Merchant', 'Armed Merchant', 'Fur Trapper')
 
 STAFF = 4               # Citizens a city with places for them has at least
 IDLE_MOST = 3           # Citizens idle with nothing found for them: no more are trained until there is
+ROOM = 5                # free population below which more Citizens are not worth a word
 LOT = 100               # what one press of a Market's button sells or buys
 BUY_CAP = 2             # no more buying once a lot costs over this many times what it first cost
 TRADE_EVERY_S = 10.0    # game seconds between trades, so the price does not crash
+TRIES = 3               # a Merchant sent to a resource this often and idle elsewhere does not get there
 TRADED = ('food', 'timber', 'metal', 'oil')
 
 
@@ -67,7 +69,17 @@ def citizens(view, ask, cfg, memo):
             if want:
                 wants.append(want)
     word = '%d of %d' % (alive, max(to, alive + missing)) if missing > 0 else ''
+    if alive >= to and idle < IDLE_MOST:
+        word = word or _all_trained(view, alive, cfg['to'])
     return said(view, memo, wants, word, why)
+
+
+def _all_trained(view, alive, to):
+    """The word once every Citizen of `to`, and every builder, lives and the population has room: how many more a
+    growing nation needs is the agent's choice, and only the report can remind it that the number stands still."""
+    if view.pop_cap - view.pop < ROOM:
+        return ''
+    return 'all %d trained (`to` %d): a higher `to` trains more' % (alive, to)
 
 
 def _deserted(view):
@@ -143,48 +155,99 @@ def caravans(view, ask, cfg, memo):
 
 
 # -- merchants ------------------------------------------------------------------------------------------------------------
-def _served(good, merchants):
-    """Whether a Merchant stands on the resource or walks to it."""
-    spots = [(u['x'], u['y']) for u in merchants] + [u['goal'] for u in merchants if u.get('goal')]
-    return any(max(abs(x - good['x']), abs(y - good['y'])) <= playcheck.MERCHANT_NEAR for x, y in spots)
+def _spot(thing):
+    return int(thing['x']), int(thing['y'])
 
 
 def _send_to(market, good):
     """The order that makes the Market's next Merchant claim the resource: its gather point, set on it. That the game
-    then does so is not proven; without it the `merchants` rule goes."""
-    return Want({'verb': 'rally', 'ids': [market], 'x': int(good['x']), 'y': int(good['y'])}, {},
-                'gather point on %s' % good['type'])
+    then does so is not proven; one that comes out idle instead is sent like any other."""
+    x, y = _spot(good)
+    return Want({'verb': 'rally', 'ids': [market], 'x': x, 'y': y}, {}, 'gather point on %s' % good['type'])
+
+
+def _on_their_way(view, memo, merchants):
+    """The Merchants, those just sent to a resource as walking there until the game shows it; the answers to the last
+    sends go into memo. memo['tries']: (Merchant, tile) -> how often it was sent there and did not get there."""
+    going, tries = memo.setdefault('going', {}), memo.setdefault('tries', {})
+    for want, kind in memo.get('replies', ()):
+        if want.args.get('verb') != 'move':
+            continue
+        i, spot = want.args['ids'][0], (want.args['x'], want.args['y'])
+        heard(memo, view.t, i, want.text, kind)
+        if kind == 'ok':
+            going[i] = spot, view.t
+            tries[i, spot] = tries.get((i, spot), 0) + 1
+    for i in [i for i, (_tile, at) in going.items() if view.t - at >= SENT_S]:
+        del going[i]
+    live = {u['id']: playcheck.worked_by(u, view.goods) for u in merchants}
+    for i, spot in list(tries):
+        if i not in live or live[i] and _spot(live[i]) == spot:
+            del tries[i, spot]
+    return [dict(u, idle=False, goal=going[u['id']][0]) if u['id'] in going else u for u in merchants]
+
+
+def _gave_up(memo, unit, good):
+    return memo['tries'].get((unit['id'], _spot(good)), 0) >= TRIES
+
+
+def _pairs(memo, idle, goods):
+    """[(idle Merchant, the resource it goes to)], the nearest first, each of both once."""
+    could = [(u, g) for u in idle for g in goods if not _gave_up(memo, u, g)]
+    out = []
+    for u, g in sorted(could, key=lambda p: (math.dist(_spot(p[0]), _spot(p[1])), p[0]['id'])):
+        if all(u is not a and g is not b for a, b in out):
+            out.append((u, g))
+    return out
+
+
+def _train_for(view, ask, memo, goods, mine):
+    """([Want], why not) of one more Merchant for the nearest of the resources, none idle being left for them."""
+    markets = sorted(built(view, *playcheck.MARKET), key=lambda b: b['id'])
+    stalled = unmoved(memo, view.t, (tuple(b['queued'] for b in markets), len(mine)))
+    if not goods or len(mine) >= len(view.goods):
+        return [], ''
+    if not markets:
+        return [], absent(view, ask, memo, 'no finished Market', 'Market')
+    if view.pop >= view.pop_cap:
+        return [], POP_FULL
+    # a new gather point would move the aim of what a Market has queued, and any of that may be a Merchant
+    empty = [b for b in markets if not b['queued']]
+    aims = memo.setdefault('aims', {})          # Market -> the resource its queued Merchant was aimed at
+    taken = {aims.get(b['id']) for b in markets if b['queued']}
+    goods = [g for g in goods if (g['x'], g['y']) not in taken]
+    if not empty or len(mine) + sum(b['queued'] for b in markets) >= len(view.goods):
+        return [], 'the Market queue is busy' if stalled else ''
+    if not goods:
+        return [], ''
+    market, good = min(((b, g) for b in empty for g in goods),
+                       key=lambda p: (math.dist(_spot(p[0]), _spot(p[1])), p[0]['id']))
+    want, why = train(view, ask, memo, free(view), market['id'], MERCHANTS)
+    if not want:
+        return [], why
+    aims[market['id']] = good['x'], good['y']
+    return [_send_to(market['id'], good), want], why
 
 
 def merchants(view, ask, cfg, memo):
-    """One Merchant for each rare resource you know of in your territory."""
+    """One Merchant on each rare resource in your territory, idle ones first."""
     mine = _of(view, playcheck.MERCHANT)
     train_replies(view, memo, lambda name: mine)
-    open_goods = [g for g in view.goods if not _served(g, mine)]
-    markets = sorted(built(view, *playcheck.MARKET), key=lambda b: b['id'])
-    wants, why, funds = [], '', free(view)
-    wanted = open_goods and len(mine) < len(view.goods)
-    stalled = unmoved(memo, view.t, (tuple(b['queued'] for b in markets), len(mine)))
-    if wanted and not markets:
-        why = absent(view, ask, memo, 'no finished Market', 'Market')
-    elif wanted and view.pop >= view.pop_cap:
-        why = POP_FULL
-    elif wanted:
-        # a new gather point would move the aim of what a Market has queued, and any of that may be a Merchant
-        empty = [b for b in markets if not b['queued']]
-        aims = memo.setdefault('aims', {})          # Market -> the resource its queued Merchant was aimed at
-        taken = {aims.get(b['id']) for b in markets if b['queued']}
-        goods = [g for g in open_goods if (g['x'], g['y']) not in taken]
-        if not empty or len(mine) + sum(b['queued'] for b in markets) >= len(view.goods):
-            why = 'the Market queue is busy' if stalled else ''
-        elif goods:
-            market, good = min(((b, g) for b in empty for g in goods),
-                               key=lambda p: (math.dist((p[0]['x'], p[0]['y']), (p[1]['x'], p[1]['y'])), p[0]['id']))
-            want, why = train(view, ask, memo, funds, market['id'], MERCHANTS)
-            if want:
-                aims[market['id']] = good['x'], good['y']
-                wants = [_send_to(market['id'], good), want]
-    return said(view, memo, wants, '%d of %d' % (len(mine), len(view.goods)) if wanted else '', why)
+    mine = _on_their_way(view, memo, mine)
+    open_goods = [g for g in view.goods if not playcheck.served(g, mine)]
+    idle = [u for u in mine if u['idle'] and not u.get('taken') and not playcheck.worked_by(u, view.goods)]
+    pairs = _pairs(memo, idle, open_goods)
+    wants = [Want({'verb': 'move', 'ids': [u['id']], 'x': x, 'y': y}, {}, 'Merchant to %s' % g['type'])
+             for u, g in pairs if not waits(memo, view.t, u['id']) for x, y in [_spot(g)]]
+    left = [g for g in open_goods if all(g is not to for _u, to in pairs)]
+    trained, why = _train_for(view, ask, memo, left, mine)
+    lost = [g for g in left if any(_gave_up(memo, u, g) for u in idle)]
+    if lost and not trained and not why:
+        why = 'no Merchant gets to %s (%d, %d)' % (lost[0]['type'], *_spot(lost[0]))
+    ids = {u['id'] for u in idle}
+    word = '%d of %d' % (len(view.goods) - len(open_goods), len(view.goods)) if open_goods else ''
+    return said(view, memo, wants + trained, word, why,
+                live=lambda key: bool(open_goods) and (isinstance(key, tuple) or key in ids))
 
 
 # -- trade ----------------------------------------------------------------------------------------------------------------

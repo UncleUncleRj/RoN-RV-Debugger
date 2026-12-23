@@ -12,6 +12,7 @@ the player's memory of what it saw, the forces, the map in text, the digest rule
 CAT_WORDS = {0: 'infantry', 1: 'cavalry', 2: 'armor', 3: 'artillery', 4: 'support', 5: 'support',
              6: 'mixed-navy', 7: 'mixed-navy', 8: 'air'}
 SHIPS = (6, 7)
+AIR = 8                 # aircraft
 MIXED, EXPEDITION = 'mixed-army', 'mixed-expedition'
 
 

@@ -34,7 +34,7 @@ Its answer:
 - `N failed: ORDER, WHY`: put WHY right (`find` it), send it again once. `replaced by ...`: do nothing. `needs X`: research X.
 - `NAME stuck: WHY`: give it what WHY names, or change its settings. Early `no finished ...`, `no building offers ...`: `research` opens it.
 - `rule NAME switched off: WHY`: send it again once, then use orders.
-- `idle:`: give them work: places, a building, a city, also while you save up. `builders ready`: a building, Fort or wonder anywhere. `unfinished:`: finish it.
+- `idle Citizens`: give them work: places, a building, a city, also while you save up. `idle Merchants`: `move` each to a `free:` rare resource's tile; it sets up there. `idle military`, `Scouts`, `ships`, `aircraft`, `others`: a task, a post or a group for each; none stays idle. `builders ready`: a building, Fort or wonder anywhere. `unfinished:`: finish it.
 
 `OUT OF SYNC`: `plan({resync: true})`, then send what its FULL REPORT lacks.
 After a cancelled call: `plan({now: true})` first, or its orders go in twice.
@@ -58,7 +58,7 @@ After a cancelled call: `plan({now: true})` first, or its orders go in twice.
 - `CITY was lost`: gather the army at the next city, take it back.
 - `Civic N: you may found one more city`: the rule `cities` does it, or `{verb: "build", type: "Small City"}`, no tile.
 - `a government can be chosen: A, B`: `{verb: "research", type: "A"}`.
-- `X Age reached`, new city built: send `citizens` again, `to` higher, and `army` with cavalry, tanks, artillery in its `mix`.
+- `X Age reached`, new city built, `citizens all N trained`: send `citizens` again, `to` higher (25, 35, 45), and `army` with cavalry, tanks, artillery in its `mix`.
 - `the order list is empty`: a building, wonder, attack.
 - about a WONDER: `find: "wonder race"`.
 - `a window waits for an answer`: `input.modal()`, then `input.modal({press: "OK"})` with its button.

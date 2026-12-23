@@ -151,9 +151,9 @@ class UnitOps:
                 kept = self._watch = (key, unitwatch.Watch())
         kept[1].stamp(units, frame / 15.0, frame, lambda t: self._type_from(g, t), died)
 
-    def _roster_view(self):
+    def _roster_view(self, goods=False):
         """Your units as they are now and what each does, with your buildings and cities: what roster and a take read
-        (the fields of plan.View they use)."""
+        (the fields of plan.View they use). goods: the rare resources too, which only the roster tells."""
         import planview
         with planview.one_error():
             game, _status = planview.playing(self)
@@ -162,21 +162,24 @@ class UnitOps:
                 frame = int(g.rpc.status().get('frame') or 0)
                 me = self._me(g)
                 buildings = self._own_buildings(g, me, strict=True)
-                units = self._work_units(g, me, self._units_of(g, me, strict=True), buildings)
-                _world, cities = self._site_world(g, me)
+                found = self._units_of(g, me, strict=True)
+                cats = {u['id']: self._type_cat(g, u.get('ptype')) for u in found}
+                units = self._work_units(g, me, found, buildings)
+                world, cities = self._site_world(g, me)
+                rare = planview.rare_goods(self, g, me, world, planview.filtered_now(self)) if goods else []
                 # the reads are of one match only if it is still the same one, or its units would go to another's watch
                 if self.game is not game or not g.rpc.status().get('playing') or self._match_key(g) != key:
                     raise planview.ViewError('the match ended during the read')
                 self._stamp_units(g, key, units, frame)
                 groups = {i: name for name, ids in list(self._group_store(g).items()) for i in list(ids)}
-                units = [dict(u, group=groups.get(u['id'])) for u in units]
+                units = [dict(u, group=groups.get(u['id']), cat=cats.get(u['id'])) for u in units]
         return types.SimpleNamespace(t=frame / 15.0, me=me, units=units, buildings=buildings,
-                                     cities=planview.own_cities(cities, me), enemies=[])
+                                     cities=planview.own_cities(cities, me), goods=rare, enemies=[])
 
     def op_roster(self, city=None, job=None, id=None, max=40):
         """What your units do and where, grouped; with a city, a job or one unit's id, a line for each unit, at most
-        `max` of them."""
-        view = self._roster_view()
+        `max` of them; with the job idle alone, the idle ones by class."""
+        view = self._roster_view(goods=True)
         lines = roster.lines(view, city=city, job=job, id=id, most=int(max) if int(max) > 0 else 0)
         return {'lines': lines or ['you have no units']}
 

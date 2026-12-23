@@ -81,14 +81,18 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(rules_of(found), ['C3'])
         self.assertIn('2 rare resources in your territory with no Merchant: Silk (60, 61), Gold (70, 44)',
                       found[0]['text'])
-        self.assertIn('You have no Market', found[0]['text'])
+        self.assertIn('Send an idle Merchant (units.roster({job: "idle"}) lists them): order.order({verb: "move", '
+                      'ids: "ID", x: 60, y: 61}); it sets itself up there. None idle: build a Market', found[0]['text'])
         market = bld(2040, 0x1B4, 'Market', 45, 45)
-        hybrid = playcheck.checks(world(goods=[silk], buildings=[market]))[0]['text']
-        self.assertIn('Market #2040 selected', hybrid)
-        wire = playcheck.checks(world(goods=[silk], buildings=[market], play='wire'))[0]['text']
-        self.assertIn('ask the person', wire)
+        for play in ('wire', 'hybrid'):
+            text = playcheck.checks(world(goods=[silk], buildings=[market], play=play))[0]['text']
+            self.assertIn('order.order({verb: "move"', text)
+            self.assertTrue(text.endswith('None idle: set the rule `merchants`, or train one at Market #2040'), text)
+        lmh = playcheck.checks(world(goods=[silk], buildings=[market], play='lmh'))[0]['text']
+        self.assertIn('Select an idle Merchant and right-click the resource', lmh)
+        self.assertNotIn('order.order', lmh)
         site = playcheck.checks(world(goods=[silk], buildings=[dict(market, built=False)]))[0]['text']
-        self.assertIn('still being built', site)
+        self.assertIn('finish Market #2040, then train one', site)
 
     def test_a_merchant_near_works_the_resource(self):
         silk = {'type': 'Silk', 'type_index': 11, 'x': 60.0, 'y': 61.0}

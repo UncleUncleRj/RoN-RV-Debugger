@@ -171,9 +171,10 @@ TOOLS = [
                              'idle': _b('Only your idle Citizens, and the City Center button that sends them to '
                                         'work.', default=False)})},
     {'name': 'roster', 'op': 'roster', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the idle '
-                    'ones with the nearest free work, the army by place and task. With city, job or id: a line for '
-                    'each unit.' + READS,
+     'description': 'What every unit of yours does and where, grouped with ids: Citizens by city and work, the army by '
+                    'place and task, and the idle by class: Citizens with the nearest free work, Merchants with the '
+                    'free rare resources, Scouts, military, ships, aircraft, others. With city, job or id: a line for '
+                    'each unit. Job idle alone: the idle lines.' + READS,
      'inputSchema': _schema({'city': _s('Your city, by name.'),
                              'job': _s('gather, build, repair, move, attack, guard, inside, other or idle; or food, '
                                        'timber, metal, knowledge, oil; or farms, wood, mine.'),

@@ -52,8 +52,8 @@ class StrategyTest(unittest.TestCase):
         for path in (PLAYER, AGENT / 'rules' / 'play.md', AGENT / 'strategy.md'):
             for name in re.findall(r'\^## ([^\[`]+)\[\^#\]\*', text(path)):
                 self.assertIn(name, self.names, path.name)
-        line = next(ln for ln in text(PLAYER).splitlines() if 'Later one section when it is due' in ln)
-        later = re.findall(r'`([a-z ]+)`', line.split('Later one section', 1)[1])
+        line = next(ln for ln in text(PLAYER).splitlines() if 'one section when due' in ln)
+        later = re.findall(r'`([a-z ]+)`', line.split('one section when due', 1)[1])
         self.assertGreater(len(later), 8)
         for name in later:
             self.assertIn(name, self.names)

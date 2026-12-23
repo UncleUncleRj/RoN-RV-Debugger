@@ -216,8 +216,9 @@ orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 faile
 rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
 built: Farm #2011, Library #2014 | trained: 4 Citizens | researched: Science 2 | lost: Citizen #12
 Citizens 2: 2 idle
-idle: #14 at (44, 61), no free work | #15 at (45, 61), no free work
-army 6: 1 Scout near Boston, standing (#0) | 5 Hoplites near Washington, guarding
+idle Citizens 2: #14 at (44, 61), no free work | #15 at (45, 61), no free work
+idle Scouts 1: #0 at (70, 88)
+army 6: 5 Hoplites near Washington, guarding
 nothing queued: Barracks #2016
 ```
 
@@ -225,12 +226,12 @@ nothing queued: Barracks #2016
   the rules with something to say, what was built, trained, researched and lost, the roster ("Who does what"), and the
   production buildings with an empty queue; with the rule `army` at its number only the docks, for the others are empty
   as they should be.
-- A Citizen that a rule or an order was given work for in the tick of the report counts as moving, not as idle, though
+- A Citizen or a Merchant that a rule or an order was given work for in the tick of the report counts as moving, not as idle, though
   the match was read just before: "idle" is who needs an order.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
-- A line of the roster (a city's, `Citizens`, `idle`, `army`, `others`) that is word for word as the last report left it
-  is not written again; one line names them all: `as before: Citizens, Washington, Portland, idle, army`. A line that is
-  neither written nor named has nothing to tell any more: no idle units, nobody at work in that city. A line the limit
+- A line of the roster (a city's, `Citizens`, `idle Citizens` and each other idle class, `army`, `others`) that is word for word as the last report left it
+  is not written again; one line names them all: `as before: Citizens, Washington, Portland, idle Citizens, army`. A line that is
+  neither written nor named has nothing to tell any more: no idle units of that class, nobody at work in that city. A line the limit
   cut counts as not told and is written the next time. The state line, `kept back`, `orders`, `rules`, what was built
   or lost, attacks and failures are always written. After a full report (a handshake, a resync) the next report writes every
   line, since a player that has just taken over has read only the full one.
@@ -464,9 +465,29 @@ arguments optional: without one the groups with their ids, for a city, a job or 
 Citizens 18: 15 gathering, 2 building, 1 idle
 Washington: Farms 6 of 10 (#14 15 16 20 21 22) | Wood 4 of 5 (#23 24 25 26) | building Temple #2040 (#30 31)
 Boston: Mine 5 of 5 (#33 34 35 36 37)
-idle: #12 at (24, 58), nearest free work: Farm #2011 in Washington
+idle Citizens 1: #12 at (24, 58), nearest free work: Farm #2011 in Washington
 army 12: 8 Hoplites near Boston, 2 hurt, moving to (60, 90) (#50 51 ...) | 4 Bowmen inside Fort #2050 (#60 61 62 63)
 ```
+
+**Idle units** (user: the agent can always tell them, each class apart). Every idle unit stands in the line of its class, in
+this order; a class with none has no line:
+
+```
+idle Citizens 2: #12 at (24, 58), nearest free work: Farm #2011 in Washington | #13 at (25, 58), no free work
+idle Merchants 2: #1 at (181, 212) | #2 at (182, 212); free: Spice (218, 226), Cotton (201, 189)
+idle Scouts 1: #9 at (40, 52)
+idle military 5: 3 Hoplites near Edam (#31 32 33) | 2 Bowmen near Edam (#40 41)
+idle ships 2: 2 Triremes near Edam (#50 51)
+idle aircraft 1: 1 Biplane near Edam (#60)
+idle others 1: Scholar #6 at (10, 10)
+```
+
+- `free:` names the rare resources in your territory that no Merchant stands at or walks to. A Merchant within 3 tiles of
+  one is at work there, though the game shows it with no order: it stands in the `army` or `others` line as `on Spice`.
+- A builder with nothing to build is not idle, and neither is a unit inside a building.
+- The `army` line counts all military units, armed Merchants and Scouts among them, and lists only those that are not idle;
+  with all of them idle it says `army 7: all idle`.
+- `units.roster({job: "idle"})` gives these lines alone.
 
 The report has the same without the ids of those at work, only the counts; idle ones keep theirs *(my call)*. The full
 report has it with ids. Ids are the game's own, as orders use them. The game gives a dead unit's number to a new one
@@ -531,12 +552,12 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | `focus` | none | In an attack-move of yours, up to 8 soldiers within 12 tiles of an enemy general, hero or Supply Wagon go for it first, then on to where they were sent. |
 | `builders` | `per` (2) | That many Citizens a city only build and repair, as the group `builders-CITY`. See "Builders" below. |
 | `recover` | none | Citizens hiding in a city's buildings come out once no enemy soldier has been near for 10 s: the all clear, or an order to each where no alarm was raised. |
-| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities; the builders come on top. A city with free places or damage and fewer than 4 Citizens near gets new ones first, over `to` as well. Waits while 3 are idle: they need places first. |
+| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities; the builders come on top. A city with free places or damage and fewer than 4 Citizens near gets new ones first, over `to` as well. Waits while 3 are idle: they need places first. With all of them trained and room for 5 more under the population limit, its word says that a higher `to` trains more. |
 | `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `cities` | none | One more city as soon as the game allows it, one at a time, at the best spot round yours: a forest, a mountain, open ground for Farms, not far off. Up to 4 idle Citizens build it, or 2 from their work. Keeps its price back when it is 30 s away or less. Your own order for a city goes first. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
-| `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
+| `merchants` | none | One Merchant on each rare resource in your territory that the player knows of. The nearest idle Merchant is sent to its tile, where it sets itself up; only with none idle is one trained at a Market, never more Merchants than resources. A resource a Merchant was sent to 3 times without getting there is given up for it, and the rule says so. |
 | `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short, one lot at a time. Both settings are {resource: amount}, e.g. `sell_above: {timber: 500}`, `buy_below: {food: 100}`. It buys at the price the Market shows, and stops buying a resource while a lot costs over twice what it first cost. A Market stands from Commerce 1, but buying and selling needs Commerce 2 (Coinage): until then the rule waits and its word says so. |
 | `budget` | `keep` (none) | The amounts all rules leave alone. |
 | `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
@@ -621,8 +642,9 @@ group `builders` meanwhile. The report counts the free ones as `builders ready`,
   `buildings` gives the next building its turn before it tries the refused one again.
 - `buildings` and `towers` send no worker within 10 tiles of any enemy in sight; for `work`, `repair` and `builders`
   only soldiers count (`work`: within 8 tiles).
-- `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
-  the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
+- `merchants` sends an idle Merchant by a plain `move` to the resource's tile (seen live: it walks there and sets itself
+  up). That a Market's gather point set on the resource by order makes the next Merchant claim it is not proven (the
+  person says it works by mouse); one that comes out idle is sent like any other.
 
 A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
 put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming (also while

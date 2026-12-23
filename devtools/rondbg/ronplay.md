@@ -112,7 +112,7 @@ Commands are in CLI form (`order attack --ids 31 --target 2:15`, `key . --shift`
 - every city: a Market and a Temple/Church (user rule); build them as soon as a city is founded
 - trade (user order: always if the nation can): Market -> Caravan (10f+30t), one per city pair, +1 per Commerce level; caravan selected + right-click a city (or right-drag city->city) sets the route
 - ! built Merchants with no target -> only after spotting a rare resource ("Rare resource discovered" msg); then Market selected -> gather button (284,935) -> right-click the resource, THEN train: it walks straight there (user rule)
-- Merchant (Market, 30t+10w): claims a rare resource; ! right-click ON the resource icon (a move near it never claims); panel shows "Deploying Merchant nn%"
+- Merchant (Market, 30t+10w): claims a rare resource; ! right-click ON the resource icon (by mouse a move near it never claims; an `order move` to its own tile does); panel shows "Deploying Merchant nn%"
 - Classical Age = 180 food (Ancient, Lakota); hover the age button (x=20,y=935, Library) for cost
 
 - one Library per city -> a Library in each city lets Library lines research in parallel ?
