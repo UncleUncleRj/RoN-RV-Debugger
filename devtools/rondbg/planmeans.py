@@ -37,6 +37,8 @@ class Turn:
         self.scarce = set(RES_NAMES) if saved is None else saved.union(*(o.lacks for o in self._orders))
         self.needs = _needs(goals)              # what they seek: resource -> how much is still to come
         self.wanted = {r for g in goals for r in g.margins}     # and all they have sought since they began
+        self.saved, self.lacked = saved or set(), {r for o in self._orders for r in o.lacks}
+        self.dry = set()                        # of what they seek, what only Citizens they moved bring, or nobody
         self.gone = set()                       # units given work in this tick
         self.helped = set()                     # and the sites already there that some were sent to
         self.lot = ''                           # the Market's button pressed in it
@@ -46,11 +48,11 @@ class Turn:
         return self._rules.get(rule, {})
 
     def claims(self, r, own):
-        """{resource: amount} kept back for the orders that come after the first whose goal lacks r, and for goals that
-        growth may spend from; own: and for all that lack it."""
+        """{resource: amount} kept back for the orders that come after the first whose goal lacks r, for goals that
+        growth may spend from, and for those that come too late without a building; own: and for all that lack it."""
         out, lacking = {}, [g.order.number for g in self.goals if g.missing.get(r)]
         first = next(i for i, o in enumerate(self._orders) if o.number == lacking[0])
-        loose = {g.order.number for g in self.goals if g.last is False}
+        loose = {g.order.number for g in self.goals if g.last is False or g.late}
         for i, o in enumerate(self._orders):
             if o.claim and (o.number in loose or (own if o.number in lacking else i > first)):
                 for q, n in o.claim.items():

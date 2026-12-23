@@ -1264,12 +1264,23 @@ class Book:
             self._end(o, 'failed', 'not started in %g s: %s' % (most, text))
 
     @staticmethod
-    def _time_up(o, unpaid):
-        """The game seconds the order had to start once they are over, else None. unpaid: it lacks only money."""
-        waited, most = o.waited, o.within
-        if most is None:
-            waited, most = (o.unpaid, PAY_WITHIN_S) if unpaid else (o.waited - o.unpaid, WITHIN_S)
+    def _limit(o, unpaid):
+        """(the game seconds that count, how many the order has to start). unpaid: it lacks only money."""
+        if o.within is not None:
+            return o.waited, o.within
+        return (o.unpaid, PAY_WITHIN_S) if unpaid else (o.waited - o.unpaid, WITHIN_S)
+
+    def _time_up(self, o, unpaid):
+        """The game seconds the order had to start once they are over, else None."""
+        waited, most = self._limit(o, unpaid)
         return most if waited >= most else None
+
+    def time_left(self, o):
+        """The game seconds an order that lacks only money has left, None for a `collect` without `within`."""
+        if o.within is None and verb_of(o.args) == COLLECT:
+            return None
+        waited, most = self._limit(o, True)
+        return most - waited
 
     def resync(self, view, ask=None):
         """Check every open order against a fresh read, with no trust in what events or clocks said: what changed.

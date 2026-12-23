@@ -119,13 +119,20 @@ class Goals:
         goals = list(self._goals.values())
         for g in goals:
             if g.ahead:
-                g.time_left(self._seconds_left(g))
+                g.time_left(self._takes(g), book.time_left(g.order))
         turn = self._turn(book, view, ask, have, taken, sends)
+        turn.dry = {r for r in turn.needs if self._dry(r, view)}
         self._hands.back(turn)
         if goals:
             self._collect(turn)
             self._no_way(book, turn, seconds)
         return self._as_sent(view, turn)
+
+    def _dry(self, r, view):
+        """Whether nobody gathers it and nothing brings it, but for the Citizens the goals moved to it."""
+        there = {u['id'] for u in planmeans.gatherers(view, r)}
+        return there <= set(self._hands.moved) and (
+            bool(there) or view.per_min.get(r, 1) == 0 and not self._pace.per_min(r, 0))
 
     def _turn(self, book, view, ask, have, taken, sends):
         seen = book.goal_view(view, ask, have, taken, self._goals)
@@ -249,14 +256,16 @@ class Goals:
             ', '.join('%d %s' % (math.ceil(g.aims[r]), r) for r in g.there),
             '' if own else ' for %s (order %d)' % (g.order.text, g.order.number),
             ' and '.join('%d' % n for n in g.there.values()))
-        left = self._seconds_left(g) if g.ahead else None
-        if left is not None and left < math.inf:                # else nothing was seen to bring it yet
+        takes = self._takes(g) if g.ahead else None
+        left = max(takes.values()) if takes else math.inf
+        if left < math.inf:                # else nothing was seen to bring it yet
             text += ', about %s' % gametime(left)
         return text + (' (order %d)' % g.order.number if own else '')
 
-    def _seconds_left(self, g):
-        """Until all it seeks is there, by what came in lately; None while a rate is not known, inf when one is 0."""
+    def _takes(self, g):
+        """{resource: game seconds until what it seeks of it is there, by what came in lately, inf when nothing did};
+        None while a rate is not known."""
         rates = {r: self._pace.per_min(r, self._incomes.get(r)) for r in g.ahead}
         if None in rates.values():
             return None
-        return max(n / rates[r] * 60 if rates[r] > 0 else math.inf for r, n in g.ahead.items())
+        return {r: n / rates[r] * 60 if rates[r] > 0 else math.inf for r, n in g.ahead.items()}
