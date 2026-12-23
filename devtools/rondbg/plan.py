@@ -5,7 +5,7 @@ tick(), sends each Send through the normal order path and gives the reply to ans
 by (a direct order) are told with direct(). Behaviour: docs/standing-orders.md, sections 5 and 6; when an order is
 done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py;
 which units, by description: planpickunits.py; which are still the same ones: planborn.py;
-building sites: plansites.py; pausing and cancelling one: planpause.py.
+building sites: plansites.py; pausing and cancelling one: planpause.py; keeping it paused: planstray.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all: direct() and change() may come in between, and ready() then says what of a Send may still
@@ -112,7 +112,7 @@ class Said:                     # what a rule answers each tick
 
 @dataclass
 class Send:
-    owner: object               # an order's number or a rule's name
+    owner: object               # an order's number, a rule's name or a planpause.Kept
     want: Want
     undo: bool = False
 
@@ -145,7 +145,6 @@ class Order:
     lost_by: object = None      # the later order that took them, None for a direct order
     undo_on_reply: bool = False
     nothing: int = 0
-    halts: int = 0              # of a pause: how often its site's builders were halted
     tried: list = field(default_factory=list)       # building spots found blocked
     claim: dict = None                              # the money kept back for it at the last tick
     track: object = None
@@ -238,8 +237,17 @@ class _TickAsk:
     def prepare(self, args, view, taken, tried=()):
         """An order as read_entry gives it, made ready as the list's are, but for nobody in `taken`: (args to send, their
         cost, why it cannot go yet apart from money, the buildings that will queue it). args None: nothing is to be
-        sent. planpick.Failed: it cannot go at all. tried: tiles where a building was refused."""
-        o = Order(0, args, describe(args), tried=list(tried))
+        sent. planpick.Failed: it cannot go at all. tried: tiles where a building was refused. What the agent paused
+        or cancelled (as the view has it) is left alone."""
+        index = city = None
+        if not args.get('army') and verb_of(args) == 'build' and args.get('type') is not None:
+            index = self.resolve(args['type'], 'build')
+            if args.get('x') is None and args.get('city') is not None:
+                city = _city(view, args['city'])
+        why = planpause.barred(args, view, index, city)
+        if why:
+            return args, {}, why, None
+        o = Order(0, args, describe(args), tried=[*tried, *planpause.passed_over(view, index)])
         planpick.own_unit(o, view, self)
         return (*self._book._prepare(o, view, self, taken), o.into)
 
@@ -308,6 +316,8 @@ class Book:
         self._treasury = {}             # the last tick's
         self._view = None               # and its view
         self._pauses, self._cancels = planpause.Pauses(), planpause.Cancels()
+        from planstray import Strays    # here: it uses the rule `work`, whose module imports this one
+        self._strays = Strays()
 
     @property
     def held(self):
@@ -337,11 +347,12 @@ class Book:
 
     def sites(self):
         """(player, id) of the sites that open orders name as PLAYER:ID, for the next View to read, and (None, id) of
-        those of yours one is to pause or cancel."""
+        those of yours that are paused or one is to pause or cancel."""
         named = ((target_of(o.args, None), planpause.stops(o)) for o in self.orders
                  if o.state in ('waiting', 'under way') and o.args.get('target') is not None and
                  (verb_of(o.args) == 'build' or planpause.stops(o)))
-        return list(dict.fromkeys(site for site, stopped in named if stopped or site[0] is not None))
+        sites = [site for site, stopped in named if stopped or site[0] is not None]
+        return list(dict.fromkeys(sites + [(None, oid) for oid in sorted(self.paused_sites)]))
 
     @property
     def paused_sites(self):
@@ -392,6 +403,7 @@ class Book:
             return ['rule %s: at most %d rules of your own at a time; drop one first' % (rule.name, OWN_RULES)]
         self._clear_rule(rule.name)
         self._own[rule.name], self.rules_on[rule.name] = rule, rule.settings
+        self._cancels.free(rule.name)
         return []
 
     def is_on(self, rule):
@@ -488,6 +500,7 @@ class Book:
             self._resumed(site)
         if build and self._view:
             self._cancels.ordered(*build, self._view)
+        self._strays.ordered(ids, t)
         if number is None:
             self._direct.update((i, t) for i in ids)
             self._passed.update(ids)
@@ -538,7 +551,7 @@ class Book:
         """Citizens were sent to your building `site`, by the list's order `number` or directly: it is paused no more."""
         self._pauses.end(site)
         b = next((b for b in self._view.buildings if b['id'] == site), None) if self._view else None
-        if b:
+        if b and b.get('built') is False:       # not a repair of one that stands
             self._cancels.ordered(b.get('type_index'), b['type'], b['x'], b['y'], self._view)
         for o in self.orders:
             if verb_of(o.args) == PAUSE and target_of(o.args, None)[1] == site and (
@@ -553,7 +566,7 @@ class Book:
         self._take(sent, o.number, o.sent)
         if verb_of(o.args) == PAUSE:
             self._pauses.add(site)
-            o.halts += 1
+            self._strays.paused(site['id'], view.t)
         o.state, o.why, o.track = 'under way', '', track
 
     @staticmethod
@@ -603,11 +616,8 @@ class Book:
 
     def _judge_stop(self, o, view):
         state, why = planpause.judge(o, view)
-        if state == 'again':
-            o.state, o.track, o.clock = 'waiting', None, None
-            return None, ''
-        if state == 'failed':
-            (self._pauses.end if verb_of(o.args) == PAUSE else self._cancels.undo)(o.track.site)
+        if state == 'failed':               # only a cancel can
+            self._cancels.undo(o.track.site)
         if state:
             self._end(o, state, why)
         return state, why
@@ -659,8 +669,18 @@ class Book:
         for o in list(self.orders):
             if o.state == 'waiting' and not o.pending:
                 self._start(o, view, ask, have, taken, sends)
+        view = self._keep_paused(view, taken, sends)
         self._run_rules(view, ask, have, taken, sends)
         return sends
+
+    def _keep_paused(self, view, taken, sends):
+        """Send away whom the game itself sent to a paused site: the view as the rules get it."""
+        busy = {i for send in sends for i in ids_of(send.want.args) or ()}
+        away, view = self._strays.away(view, self.paused_sites, busy, self.rules_on.get('work', {}))
+        for kept, want in away:
+            taken.update(want.args['ids'])
+            sends.append(Send(kept, want))
+        return view
 
     def _take_back(self, view, ask):
         """The sends that undo dropped orders: halt the units, take what was queued out for the refund."""
@@ -877,7 +897,8 @@ class Book:
                 saving.update((r, saving.get(r, 0) + v) for r, v in cost.items())
             seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
                            spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) for r in have},
-                           saving=saving, **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
+                           cancelled=planpause.cancelled(view, name), saving=saving,
+                           **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
             except ViewError as e:          # skipped this tick: it stays on, with its replies and what it kept back
@@ -947,8 +968,8 @@ class Book:
         elif send.undo:
             why = 'its units were ordered directly' if passed and not left else ''
         elif isinstance(send.owner, str):
-            why = 'the rule was dropped' if send.owner not in self.rules_on else \
-                'its units were ordered directly' if passed and not left else ''
+            why = self._over(send.owner) or \
+                ('its units were ordered directly' if passed and not left else '')
         else:
             o = self._find(send.owner)
             if o is None or o.state != 'waiting':
@@ -960,6 +981,12 @@ class Book:
         if why:
             return None, why
         return replace(send, want=replace(send.want, args=dict(args, ids=left))) if passed else send, ''
+
+    def _over(self, owner):
+        """Why nothing goes out any more for a rule or a paused site, '' when it does."""
+        if isinstance(owner, planpause.Kept):
+            return '' if owner.site in self.paused_sites else 'the building is paused no more'
+        return '' if owner in self.rules_on else 'the rule was dropped'
 
     # -- what came back -------------------------------------------------------------------------------------------
     def answered(self, send, reply, view):
@@ -989,6 +1016,10 @@ class Book:
             text = str(reply.get('error', '')).removeprefix('refused: ')
             kind = classify(text)
         args = send.want.args
+        if kind == 'ok':
+            self._strays.ordered(self._sent(data, args), view.t)
+        if isinstance(send.owner, planpause.Kept):
+            return self._strays.heard(send, kind, view.t)
         if isinstance(send.owner, str):
             if args.get('verb') == 'auto-explore' and ' already on' in text:
                 kind = 'ok'                 # what was asked for is so
@@ -1065,7 +1096,9 @@ class Book:
         if site is not None:
             self._resumed(site, o.number)
         elif verb_of(args) == 'build' and args.get('target') is None and args.get('x') is not None:
-            self._cancels.ordered(o.index, args.get('type'), args['x'], args['y'], view)
+            named = o.args.get('x') is None and o.args.get('city') is not None
+            city = _city(view, o.args['city']) if named else None
+            self._cancels.ordered(o.index, args.get('type'), args['x'], args['y'], view, city)
         self._take(set(sent), o.number, o.sent)
         note = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue') if o.note else ''
         o.state, o.why = 'under way', '; '.join(filter(None, (note, o.took)))

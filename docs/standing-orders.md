@@ -273,16 +273,23 @@ yours, and need no units:
   halts and is free. Done when nobody builds it. The site keeps what was built, for nothing wears it off; only an
   enemy's hits do (`Object::take_damage` takes from `job_counter`, which decides when it is finished). So `{verb: "build", target: 2031, ...}` goes on from there,
   and ends the pause. The rules send nobody to a paused site and do not wait for it.
+- The game itself sends an idle Citizen, and one who has just finished a building, to an unfinished site in range
+  (`Unit::think_peasant`, `Unit::build_done`). So the engine keeps a paused site under watch: whoever turns up there
+  without an order of yours for it gets a free place at a farm, camp or mine, or is halted where there is none, at most
+  once in 3 game seconds a site and as long as the pause lasts *(my call)*. That wakes nobody, and a hold stops it. A
+  click in the game itself is not told from the game's own doing; only an order ends the pause.
 - `{verb: "cancel-build", target: 2031}` removes the site at once; the game pays back the part not built. Done when it
   is gone; the report gives the percent. No rule puts the same type up again in that city (a Senate: in the nation;
-  `work`: on that tile), nor after a `drop` with `undo`, until you order one there or send that rule anew.
+  `work`: on that tile), nor after a `drop` with `undo`, until you order one there or send that rule anew. Repairing
+  a finished one is no such order. Both hold for a rule of your own too: its order is left out, and its word says why.
 - An order of the list that was building the site ends as dropped, "paused at 45%" or "cancelled at 45%", and wakes
   nobody. A finished building is refused by both, so neither can raze one.
 - Which of the two is the agent's judgement: pause what it will want later, cancel when it needs the resources back or
   the building is not wanted any more. To move the builders:
   `[{verb: "pause-build", target: 2031}, {verb: "build", target: 2040, take: {count: 3}, after: "last"}]`.
 - Every report lists the sites nobody builds, with their percent, until they go on or are gone:
-  `unfinished: Granary #2031 45%, paused | Temple #2044 10%, nobody builds it`. It wakes nobody.
+  `unfinished: Granary #2031 45%, paused | Temple #2044 10%, nobody builds it`. It wakes nobody. Nor does a rival that
+  gets ahead of a wonder you paused; the race line then says "you 40%, paused".
 
 **Collecting for an order: the goal** (user; the numbers are my calls). An order that only lacks resources is not left to
 wait: the engine sets itself the goal of getting them, and sends the order by itself when they are there.
@@ -509,8 +516,8 @@ opening.
 ## 9. How it sits in the engine
 
 - `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
-  `planpick.py`, `planpickunits.py`, `plansites.py`, `planpause.py` (a building paused or cancelled), `planstates.py`,
-  `planborn.py` and `planrace.py` as its parts.
+  `planpick.py`, `planpickunits.py`, `plansites.py`, `planpause.py` (a building paused or cancelled), `planstray.py`
+  (it stays paused), `planstates.py`, `planborn.py` and `planrace.py` as its parts.
   `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
   `plancustom.py` section 7. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
   runner and its thread, `planview.py` one read of the match with `planpercent.py` (how far a site

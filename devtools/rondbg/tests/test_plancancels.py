@@ -3,6 +3,7 @@ import unittest
 from dataclasses import replace
 
 from _pack_fixtures import BookBase, house, unit, view  # noqa: E402
+import plancustom  # noqa: E402
 import planrules  # noqa: E402
 
 CITY, BOSTON = house(2000, 'Small City'), house(2100, 'Small City', 80, 80, city=1)
@@ -112,6 +113,32 @@ class EndTest(Base):
         self.book.direct({1}, 2.0, build=(market, 'Market', 24, 24))
         self.assertEqual(self.left(), [])
 
+    def test_a_repair_of_a_finished_one_does_not(self):
+        v = replace(self.v, t=2.0, buildings=[CITY, house(2010, 'Market', 24, 24, hp=50)])
+        self.book.change(orders=[{'verb': 'repair', 'target': 2010, 'ids': [1]}])
+        self.assertEqual([a['verb'] for a in self.tick(v)], ['repair'])
+        self.book.direct({1}, 2.0, site=2010)
+        self.assertEqual(self.left(), ['Market'])
+
+    def test_an_order_that_goes_on_with_another_site_of_the_type(self):
+        v = replace(self.v, t=2.0, buildings=[CITY, house(2010, 'Market', 24, 24, built=False)])
+        self.book.change(orders=[{'verb': 'build', 'target': 2010, 'ids': [1]}])
+        self.tick(v)
+        self.assertEqual(self.left(), [])
+
+    def test_in_its_own_city_though_another_is_nearer(self):
+        cities = [dict(self.v.cities[0], radius=16), dict(self.v.cities[0], index=1, name='Boston', tx=44, radius=12)]
+        for order in ({'city': 'Washington'}, {'x': 33, 'y': 20}, {'x': 24, 'y': 24}, {'x': 48, 'y': 20}):
+            with self.subTest(order):
+                BookBase.setUp(self)
+                self.ask.spots[0] = [(33, 20)]
+                v = self.cancelled(self.site('Market', 33, 20), self.RULE)
+                v = replace(v, t=2.0, cities=cities)
+                self.assertEqual(self.left(), ['Market'])
+                self.book.change(orders=[dict({'verb': 'build', 'type': 'Market', 'ids': [1]}, **order)])
+                self.tick(v)
+                self.assertEqual(self.left(), ['Market'] if order.get('x') == 48 else [])
+
     def test_the_rule_sent_anew(self):
         self.book.change(rules=[{'rule': 'repair'}])
         self.assertEqual(self.types(self.v), [])
@@ -136,6 +163,72 @@ class EndTest(Base):
                 self.assertEqual(self.left(), ['Market'])
                 self.book.answered(send, reply, v)
                 self.assertEqual(self.left(), [])
+
+
+class OwnRuleTest(Base):
+    """A rule the agent wrote is held to the same."""
+    def on(self, *orders):
+        """A rule that returns these orders at each run."""
+        rule = plancustom.CustomRule('mine', '', 5, 'why', None)
+        rule.run = lambda view, memo: plancustom.Answer({'orders': list(orders)})
+        self.assertEqual(self.book.change(rules=[rule]), [])
+
+    def runs(self, v, since=1, until=60):
+        sent = []
+        for t in range(since, until):
+            sent += self.tick(replace(v, t=float(t)))
+            run = self.book._own['mine']._run
+            if run:
+                run._thread.join()
+        return sent
+
+    def after_the_cancel(self, name, order, **more):
+        v = view(units=[unit(1), unit(2)], buildings=[CITY, self.site(name)], **more)
+        self.on(order)
+        self.book.change(orders=[CANCEL])
+        self.assertEqual([a['verb'] for a in self.tick(v)], ['disband'])
+        return replace(v, buildings=[CITY])
+
+    def test_it_does_not_put_up_again_what_was_cancelled(self):
+        for order in ({'city': 'Washington'}, {'x': 24, 'y': 24}):
+            with self.subTest(order):
+                self.setUp()
+                v = self.after_the_cancel('Market', dict({'verb': 'build', 'type': 'Market'}, **order))
+                self.assertEqual(self.runs(v), [])
+                said = self.book.said['mine']
+                self.assertIn('you cancelled Market #2005 there', said.word)
+                self.assertEqual((said.stuck, said.wake), ('', ''))
+
+    def test_another_city_another_type_and_the_rule_sent_anew(self):
+        for order in ({'type': 'Market', 'city': 'Boston'}, {'type': 'Temple', 'city': 'Washington'}):
+            with self.subTest(order):
+                self.setUp()
+                v = self.after_the_cancel('Market', dict(order, verb='build'), cities=2)
+                self.assertEqual({a['type'] for a in self.runs(v)}, {order['type']})
+        market = {'verb': 'build', 'type': 'Market', 'city': 'Washington'}
+        self.setUp()
+        v = self.after_the_cancel('Market', market)
+        self.on(market)
+        self.assertEqual({a['type'] for a in self.runs(v)}, {'Market'})
+
+    def test_of_a_farm_only_the_tile(self):
+        v = self.after_the_cancel('Farm', {'verb': 'build', 'type': 'Farm', 'city': 'Washington'})
+        self.assertEqual((self.runs(v)[0]['x'], self.runs(v, 70, 71)), (24, []))
+        self.setUp()
+        v = self.after_the_cancel('Farm', {'verb': 'build', 'type': 'Farm', 'x': 22, 'y': 22})
+        self.assertEqual(self.runs(v), [])
+
+    def test_it_sends_nobody_to_a_paused_site(self):
+        for verb in ('build', 'repair'):
+            with self.subTest(verb):
+                self.setUp()
+                self.on({'verb': verb, 'target': 2005, 'ids': [2]})
+                self.book.change(orders=[{'verb': 'pause-build', 'target': 2005}])
+                v = view(units=[unit(1), unit(2)], buildings=[CITY, self.site('Market')])
+                self.assertEqual(self.runs(v), [])
+                said = self.book.said['mine']
+                self.assertIn('#2005 is paused', said.word)
+                self.assertEqual((said.stuck, said.wake), ('', ''))
 
 
 class UndoTest(Base):

@@ -22,8 +22,19 @@ def home(view, b):
     """The city a building counts for: its own, else (outside every circle) the nearest."""
     if any(c['index'] == b['city'] for c in view.cities):
         return b['city']
-    best = min(view.cities, key=lambda c: math.dist((b['x'], b['y']), (c['tx'], c['ty'])), default=None)
+    return nearest(view, b['x'], b['y'])
+
+
+def nearest(view, x, y):
+    """The index of the city nearest the tile, None with no city."""
+    best = min(view.cities, key=lambda c: math.dist((x, y), (c['tx'], c['ty'])), default=None)
     return best and best['index']
+
+
+def reach(view, x, y):
+    """The cities a building at the tile may count for: the nearest and those whose circle it is in."""
+    return {nearest(view, x, y)} | {c['index'] for c in view.cities
+                                    if math.dist((x, y), (c['tx'], c['ty'])) <= c['radius']}
 
 
 def named_site(args, view):
