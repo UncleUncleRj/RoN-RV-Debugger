@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _test_state  # noqa: F401,E402  app mode: the tests' own RVDBG_STATE, set before any engine import
 import gametext  # noqa: E402
 from common import MAP  # noqa: E402
-from gametext import Notices, audience, chat_check, chat_text, notice_lines  # noqa: E402
+from gametext import Notices, audience, chat_check, chat_text, notice_lines, report_tells  # noqa: E402
 from symbols import Symbols  # noqa: E402
 from talk import Inbox, message_lines, message_state  # noqa: E402
 
@@ -54,6 +54,35 @@ class NoticesTest(unittest.TestCase):
 
     def test_line_without_frame(self):
         self.assertEqual(notice_lines([{'text': 'x', 'count': 1}]), ['GAME NOTICE: x'])
+
+
+class ReportTellsTest(unittest.TestCase):
+    TOLD = ('Scholar created.', 'The Senator created.', 'Anti-tank Rifle created.', 'University completed.',
+            "Woodcutter's Camp completed.", 'University: +25 Knowledge', "Woodcutter's Camp: +50 Timber",
+            'Science Level 1 (Written Word) research complete.', 'Military Level 2 (The Art of War) research complete.',
+            'Civic Level 6 (Pacts and Alliances) research complete.', 'Classical Age research complete.',
+            'Taxation research complete.', 'Our city of Washington is under attack by Emperor Huayna Capac!')
+    KEPT = (POP, 'EXPLORATION: +50 Food', 'Plunder: +100 Wealth', 'Ransom: +20 Wealth',
+            'City of Kiowa captured. Plunder: +30 Timber', 'Caravan arrives at Washington: +12 Wealth',
+            'Hanging Gardens completed!', 'Xerxes (Persians) has completed a wonder: Pyramids!',
+            'Newly created units will go to the indicated spot.', 'Our city of Washington is being raided by Xerxes!',
+            'Our CAPITAL is under ATTACK by Xerxes!', 'We are under ATTACK by Xerxes!',
+            'Allied City of Bonn is under attack by Xerxes!', 'Allied Capital under attack by Xerxes!',
+            'Government changed to Republic.', 'Computer has reached the Classical Age',
+            'Scholar created. Then more', 'Library completed. Citizen created.')
+
+    def test_what_a_report_tells(self):
+        for text in self.TOLD:
+            for kind in ('log', 'notice'):
+                self.assertTrue(report_tells({'kind': kind, 'text': text}), text)
+
+    def test_every_other_notice_stays(self):
+        for text in self.KEPT:
+            self.assertFalse(report_tells({'kind': 'log', 'text': text}), text)
+
+    def test_a_scenarios_or_a_warnings_line_stays(self):
+        for kind in ('scenario', 'instructions', 'feedback', 'setup', None):
+            self.assertFalse(report_tells({'kind': kind, 'text': 'University completed.'}), kind)
 
 
 class ChatTest(unittest.TestCase):

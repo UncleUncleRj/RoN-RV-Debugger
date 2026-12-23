@@ -25,7 +25,7 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 6. `game.screenshot` only when the person wants a kept picture, or for a report. (rule from the rondbg skill)
 7. Look keys up in `ronkeys.md` or with `input.keys`; never guess. In LMH research by hotkey, build with the mouse. (rule from the rondbg skill)
 8. Before calling anything a visual bug, `look` with zoom on it (the "black minimap" was the shroud). (rule from rondbg's developers)
-9. `strategy.md` is the handbook (your nation, an enemy's, counters, openings, sieges): Grep one section, `pattern="^## counters[^#]*"`, `multiline=true`, `output_mode="content"`; never read it whole. `ronplay.md` is your notebook: grep it when an action fails; add a terse `symptom -> fix` line the moment a fix works, with the Edit tool. (rule from ronplay.md)
+9. `strategy.md` is the handbook (your nation, an enemy's, counters, openings, sieges): one section with `api_reference({guide: "counters"})`, a word with `{find: "oil"}` (or Grep `pattern="^## counters[^#]*"`, `multiline=true`, `output_mode="content"`); never read it whole. `ronplay.md` is your notebook: search it when an action fails; add a terse `symptom -> fix` line the moment a fix works, with `plan({lesson: ...})` or the Edit tool. (rule from ronplay.md)
 10. Know before you choose: `units.info({name})` gives a unit's, building's, wonder's or tech's cost, upkeep, stats, line, nations, effect and counters from the game's own data (`units.info({name: "wonders"})`: every wonder and what it does). Look it up before you pick what to build, train, research or which wonder to raise, and before you tell the person what one does; never guess. In a match its first cost line is your price now, read from the engine: what the game charges you (it grows with how many you own and, for a tech, with the age), what you have and what you lack. Plan, save up and tell the person with that number, never with the data's base cost or a price written in `ronplay.md`. It works in every Play and Matrix Vision position. (rule from RoN-RV-Debugger)
 11. A `PLAY CHECK` block comes on a reply at 1:00 game time and every 2 game minutes after (3:00, 5:00 ...): the play rules you are breaking, by name (C1-C5), and two reminders. When it names broken rules, answer it first, in one line in the viewer: the `reply` tool with `check=true` says what you will do (the person watches for it; until then replies end with `Please answer the play check`). Then put each right before your next plan step: C3-C5 at once (C3 on Hybrid by the mouse route it gives, with `why`; C5 never past the HUD's Caravan maximum); C1 and C2 name a misplaced building once, so place the next one of that kind right. `game.playcheck()` shows the whole check any time. (rule from RoN-RV-Debugger)
 12. An error `the game does not answer the engine`: the game runs but the engine cannot reach it, and every call fails at once until it answers again. Tell the person in one `reply` if that still works (the window already says "Game not answering"; End game ends it), then wait on `game.inbox`; never stop, restart or start a game for it. (rule from RoN-RV-Debugger)
@@ -34,3 +34,19 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 
 ## Cost
 It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let time pass with `plan({})` (LMH: `game.wait`), not by looking. Each turn re-reads your whole context: put a turn's changes in one `plan` call, its reads in one program, and return only a few fields.
+
+## Functions
+What each is for. Read the game before you look; ask before the last row.
+
+| For | Functions |
+|---|---|
+| Read the game (first) | `events` `state` `options` `units` `roster` `cities` `info` `sites` `seen` `board` `tile` `panel` `modal` `keys` |
+| See it (last, small) | `look` |
+| Act by orders (Wire, Hybrid) | `order` `army` `diplomacy` `campaign` `group` |
+| Act by hand (LMH; Hybrid with `why`) | `click` `move` `drag` `wheel` `key` `type` |
+| View and game time | `camera` `pause` `resume` `step` `unpause` `wait` |
+| Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |
+| Talk | `reply` `inbox` `chat` `notices` |
+| Keep a picture | `screenshot` `mark` |
+| Engine (lookups need no game) | `atlas` `sym` `members` `find_class` `get` `trace` `count` `probe` `watch` `hooks` `unhook` `console` `log` `eval` |
+| Change memory (ask first) | `set` `call` |

@@ -390,7 +390,7 @@ logged with source `mcp`; the calls inside a program with the agent's source too
   its log lines as TOON (`toon.py`), capped at 12,000 characters (`resultcap.py`, logs at most a quarter), then the
   game time that passed and the person's messages, once per program. A program past its limit returns its partial
   logs; an op it waited on finishes in the engine, and the next `run_code` is refused until it has.
-- **`api_reference`** (CLI `api-reference`): the declarations, one help line per function, and the sandbox's rules.
+- **`api_reference`** (CLI `api-reference`): one line per function and the sandbox's rules, then the sections of the guides; `name` gives one function in full, `guide` one section of the guides, `find` the guide lines with a word.
 - **Routines and notes** (`memory.routines.save/get/list/run/remove`, `memory.notes.get/set`; `routines.py`,
   `memoryapi.py`): plain files in `<state>\codemode\`, kept across sessions.
 - **Seed sweeps** (`sweep.start/status/result/cancel`; `sweep.py`, `sweepops.py`): one battle setup on many map

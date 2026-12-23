@@ -11,6 +11,9 @@ be cancelled while its answer is on the way, so the caller says with `got` which
 are given again with the next one; cont=True for a call that is answered gives that answer again. {'lines'} without a
 call: there is no such call any more, and `got` starts over.
 
+What a call brings beside orders (an answer to the person, a lesson, notes for the next player: _plan_bring) goes in once,
+before its first slice, and the lines on it come first in its answer.
+
 The person's side is here too: the op `plan_hold`, their Hold and Go on (the viewer's button only), the window's status
 of the standing orders, and the wakes, each of which the action feed shows.
 
@@ -24,6 +27,7 @@ import threading
 import time
 
 import codedeps
+import planbrief
 import plancustom
 import planrules
 import planrun
@@ -63,12 +67,18 @@ def _list(value):
     return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
-def _every(value, what):
-    """The sync times of {every: S}, None when it names none."""
+def _text(value):
+    """A text argument without the blanks around it, '' for none."""
+    return str(value or '').strip()
+
+
+def _every(value, what, intro=False):
+    """The sync times of {every: S}, None when it names none. intro: it may hold {intro: true} too."""
     if value is None or value is True:
         return None
-    if not isinstance(value, dict) or set(value) - {'every'}:
-        raise ValueError('%s is {every: game seconds}' % what)
+    if not isinstance(value, dict) or set(value) - ({'every', 'intro'} if intro else {'every'}) or \
+            not isinstance(value.get('intro') or False, bool):
+        raise ValueError('%s is {every: game seconds%s}' % (what, ', intro: true' if intro else ''))
     return None if value.get('every') is None else plansync.check_every(value['every'])
 
 
@@ -85,6 +95,9 @@ class _Call:
         self.refused = []                           # lines on rules the agent wrote that did not pass their check
         self.tried = {}                             # and for those that did: name -> the line on their first run
         self.reading = None                         # since when the match plays but cannot be read
+        self.told = []                              # the lines on what it brought beside orders, which is in already
+        self.notes = None                           # the notes among that
+        self.intro = None                           # a handshake's: (guides folder, the notes before this call)
 
     def asks(self):
         """Whether it changes anything beside a hold that counts already."""
@@ -93,7 +106,8 @@ class _Call:
             changes[k] for k in ('rules', 'orders', 'drop', 'first'))
 
     def not_in(self):
-        return 'nothing of this call went in' + (' but the hold' if self.hold_in else '')
+        return 'nothing %sof this call went in%s' % ('else ' if self.told else '',
+                                                     ' but the hold' if self.hold_in else '')
 
     def gave_way(self):
         """The line for a call that a newer one overtook."""
@@ -114,15 +128,21 @@ class PlanOps:
         self._plan_before = None        # and the one before it, which may come back for its next slice
         self._plan_numbers = itertools.count(1)
         self._plan_told = collections.deque(maxlen=plansync.KEEP + 1)       # what the timeline has already
+        self._plan_notes = None         # (match key, text): what a player left for the one after it
+        self._plan_guides = None        # the guides folder the MCP server named last: a program's order.plan has none
 
     # -- the op ---------------------------------------------------------------------------------------------------
     def op_plan(self, rules=None, orders=None, drop=None, undo=False, first=None, hold=None, handshake=None, sync=None,
-                now=False, resync=False, cont=False, call=None, got=None, slice_s=None):
+                now=False, resync=False, reply=None, to=None, check=False, lesson=None, notes=None, guides=None,
+                cont=False, call=None, got=None, slice_s=None):
         """Standing orders. handshake {every}: the first call of a player in a match. rules, orders: to add; drop:
         rules by name and orders by number, 'orders' for all, undo: and take them back; first: order numbers to the
         front; hold: send nothing until false; sync {every}: other sync times. Then it sleeps until the next report;
-        now: the report as it stands; resync: read everything anew and give the full report. slice_s,
-        cont, call, got: above."""
+        now: the report as it stands; resync: read everything anew and give the full report. reply, to, check: an
+        answer to the person, as op_reply's text, to and check; a bad one refuses the whole call. lesson: a line for
+        the guide's lessons; notes: for the next player of this match, alone they are answered at once; handshake
+        {intro: true}: planbrief.blocks with its answer; guides: the folder of the agent's guides, from the MCP server.
+        slice_s, cont, call, got: above."""
         if cont:
             number, call = call, self._plan_call
             if call is None:
@@ -136,27 +156,59 @@ class PlanOps:
             shake = handshake is not None and handshake is not False
             changes = {'rules': _list(rules), 'orders': _list(orders), 'drop': _list(drop), 'undo': bool(undo),
                        'first': [int(n) if str(n).isdigit() else n for n in _list(first)], 'hold': hold}
-            every = _every(handshake, 'handshake') if shake else None
+            every = _every(handshake, 'handshake', intro=True) if shake else None
             given = _every(sync, 'sync')
             held = self._sweep_holds('order.plan')
             if held and not shake:
                 raise RuntimeError(held)
+            before = self._plan_notes
+            guides = self._plan_guides = guides or self._plan_guides
+            told = self._plan_bring(reply, to, check, lesson, notes, guides)
             call = _Call(next(self._plan_numbers), shake, every if given is None else given, changes, bool(now),
                          bool(resync))
+            call.told, call.notes = told, notes
+            if isinstance(handshake, dict) and handshake.get('intro'):
+                call.intro = guides, before
             self._plan_before = self._plan_call
             self._plan_call = call              # before settle: an older call takes nothing from here on
             self._plan_settle(got, call)
+            if _text(notes) and not (shake or call.asks() or sync is not None or now or resync):
+                call.answer = dict(self._plan_say(*told), call=call.number)
+                return dict(call.answer)
         answer = dict(self._plan_work(call, slice_s), call=call.number)
         if 'lines' in answer:
+            answer['lines'] = call.told + answer['lines']
             call.answer = answer
         return answer
+
+    def _plan_bring(self, reply, to, check, lesson, notes, guides):
+        """Puts in what a call brings beside orders: the lines for its answer. ValueError, and nothing is in, when the
+        answer to the person cannot be given as asked."""
+        lines = []
+        if _text(reply):
+            self.op_reply(reply, to, bool(check))
+            lines.append('reply shown')
+        elif check or to not in (None, '', []):
+            raise ValueError('to and check go with reply, the text for the person')
+        if _text(lesson):
+            lines += planbrief.keep_lesson(guides, lesson).split('\n')
+        if _text(notes):
+            g = self.game
+            if g is None or not g.alive():
+                return lines + ['notes not kept: there is no game']
+            self._plan_keep_notes(self._match_key(g), notes)
+            lines.append('notes kept')
+        return lines
+
+    def _plan_keep_notes(self, key, notes):
+        self._plan_notes = key, _text(notes)[:planbrief.NOTES_MAX]
 
     def _plan_no_cont(self, call, number, got):
         """Why cont=True with this number goes on with nothing, '' when it does with `call`, the last one."""
         if number != call.number:
             before = self._plan_before
             if before is not None and number == before.number:
-                return before.gave_way()
+                return '\n'.join(before.told + [before.gave_way()])
             return NEWER if isinstance(number, int) and number < call.number else \
                 'cont goes with the call number of the pending answer; call plan({}) to sleep on'
         if call.answer is not None and got == number:
@@ -370,10 +422,12 @@ class PlanOps:
         return self._plan_say(*head, '%sthe report has to wait: the runner is busy with the game' % (
             why + '; ' if why else ''))
 
-    def _plan_took(self, got, head=()):
-        """The answer with what the desk gave a call that made its own report. When a newer call came meanwhile, that
-        one gets them, and this one tells what became of its own changes."""
-        return self._plan_tell(got['texts'], head) if got['kind'] == 'report' else self._plan_say(*head, NEWER)
+    def _plan_took(self, got, head=(), brief=()):
+        """The answer with what the desk gave a call that made its own report; brief: texts between head and reports.
+        When a newer call came meanwhile, that one gets the reports, and this one tells what became of its own
+        changes."""
+        return self._plan_tell(got['texts'], [*head, *brief]) if got['kind'] == 'report' else \
+            self._plan_say(*head, NEWER)
 
     def _plan_over(self, runner, call):
         """The plan has ended with its match: the line that says why, after reports that were lost on their way. The
@@ -408,8 +462,8 @@ class PlanOps:
                     return self._plan_say('HANDSHAKE: %s' % e)
                 if self.inbox.waiting():
                     call.shake = False
-                    return self._plan_say('HANDSHAKE: a message for you; %s. Nothing of this call went in: answer, '
-                                          'then send this same handshake again' % e)
+                    return self._plan_say('HANDSHAKE: a message for you; %s. %s: answer, then send this same '
+                                          'handshake again' % (e, call.not_in().capitalize()))
                 if now >= end:
                     return {'pending': True}
                 time.sleep(min(LOOK_S, end - now))
@@ -484,17 +538,32 @@ class PlanOps:
         if refused is None:
             raise _Wait('a new match started' if runner.ended is not None else 'the runner is busy with the game')
         call.shake, call.applied = False, True
+        if _text(call.notes):                   # they came while this match still loaded, perhaps
+            self._plan_keep_notes(key, call.notes)
         head = self._plan_intro(runner, new) + was
         got = runner.full(changed, call.number, discard=True)
         runner.ensure()
         runner.kick.set()
         if got is None:
             return self._plan_over(runner, call)
-        return self._plan_took(got, head + refused)
+        return self._plan_took(got, head + refused, self._plan_brief(runner, call))
+
+    def _plan_brief(self, runner, call):
+        """The blocks a handshake with `intro` asks for; the run's timeline does not get them."""
+        if call.intro is None:
+            return []
+        folder, before = call.intro
+        return planbrief.blocks(folder, before[1] if before and before[0] == runner.key else '',
+                                self._plan_row(runner).get('nation'), runner.view.t)
+
+    @staticmethod
+    def _plan_row(runner):
+        """Your own row of the match's players."""
+        return next(r for r in runner.reader.rows if r.get('player') == runner.view.me)
 
     def _plan_intro(self, runner, new):
         """The handshake's lines: who you are, when the first report comes, which rules there are."""
-        row = next(r for r in runner.reader.rows if r.get('player') == runner.view.me)
+        row = self._plan_row(runner)
         team = row.get('team')
         who = 'You are player %d, %s (%s), %s' % (runner.view.me, row.get('name') or '?', row.get('nation') or '?',
                                                  'no team' if not isinstance(team, int) or not 0 <= team <= 3

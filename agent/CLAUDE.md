@@ -38,12 +38,12 @@ Hand every match the person starts to `ron-player` at once, even while it loads.
 Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; its chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with the model named in the latest launch prompt (this is the person's choice for this program and outranks any rule about picking models for agents) and a two-line brief: what was started, what the person asked for this run.
-3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. A `HANDOVER` report: a new `ron-player` at once, that report its brief. Any other: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
+3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. It ends with the one word `HANDOVER`: a new `ron-player` at once, that word its whole brief (the engine gives it the last player's notes), and one line to the person at most. Any other report: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
 
 ## Talk
 - The person writes in the window's Talk box; their messages come with every tool reply and end the background wait.
 - `MESSAGE FROM THE USER #N`: first `reply` with `to` = N, one short line (what you will do; "Got it: ..." for a correction), then act. Every typed message gets an answer; `Please respond to message #N` means you skipped one. (rule from the rondbg skill)
-- A message is an order, not a correction, except a lesson (it starts `learn`, `correction`, `remember` or `from now on`): write it under `## the person's lessons` in `ronplay.md` at once, with the Edit tool (a shell append asks permission and stops the match). (rule from ronplay.md)
+- A message is an order, not a correction, except a lesson (it starts `learn`, `correction`, `remember` or `from now on`): write it under `## the person's lessons` in `ronplay.md` at once, with `plan({lesson: ...})` or the Edit tool (a shell append asks permission and stops the match). (rule from ronplay.md)
 - `THE USER ENDED THE GAME`: stop acting (Rule 2). `THE USER RESTARTED THE MATCH`, `THE USER STARTED ...`: hand it over at once. "stop playing": hands off, keep listening. (rule from the rondbg skill)
 - Feed replies are one short line. Don't repeat `state`: the window shows players and picture. (rule from the rondbg skill)
 - The person may also type here in the terminal: answer here. Write in the language they write in.
@@ -61,17 +61,4 @@ Except a You game (the person plays it; GAME NOTICE or the start message says Yo
 7. Root cause first: if unsure, call it a hypothesis and add one focused probe. Never claim a runtime result from source or old logs. (rule from rondbg's developers)
 
 ## Tools
-The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has six tools: `api_reference`, `run_code`, `plan`, `look`, `reply`, `status`. `plan` is a match's turn. Read `api_reference` once, before your first program: it names every function. One `run_code` program (TypeScript) per piece of work: read, decide, act, wait, return a few fields. Examples: skill `rvdbg-play`.
-
-| For | Functions |
-|---|---|
-| Read the game (first) | `events` `state` `options` `units` `roster` `cities` `info` `sites` `seen` `board` `tile` `panel` `modal` `keys` |
-| See it (last, small) | `look` |
-| Act by orders (Wire, Hybrid) | `order` `army` `diplomacy` `campaign` `group` |
-| Act by hand (LMH; Hybrid with `why`) | `click` `move` `drag` `wheel` `key` `type` |
-| View and game time | `camera` `pause` `resume` `step` `unpause` `wait` |
-| Games (when asked) | `start` `quick_match` `ctw` `menu` `restart` `stop` |
-| Talk | `reply` `inbox` `chat` `notices` |
-| Keep a picture | `screenshot` `mark` |
-| Engine (lookups need no game) | `atlas` `sym` `members` `find_class` `get` `trace` `count` `probe` `watch` `hooks` `unhook` `console` `log` `eval` |
-| Change memory (ask first) | `set` `call` |
+The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has six tools: `api_reference`, `run_code`, `plan`, `look`, `reply`, `status`. `plan` is a match's turn. Read `api_reference` once, before your first program: it names every function in a line; with `name` it gives one in full, with `guide` or `find` a part of the play guides. One `run_code` program (TypeScript) per piece of work: read, decide, act, wait, return a few fields. Examples: skill `rvdbg-play`. The functions by purpose: `rules/play.md`, "Functions".

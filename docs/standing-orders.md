@@ -76,10 +76,27 @@ TypeScript for normal play and reads `api_reference` only before its first `run_
 | `undo` | `true`: dropped orders under way are also taken back in the game (below, "Dropping and holding"). |
 | `first` | Order numbers to move to the front. |
 | `hold` | `true`: the engine carries out nothing until `false`. |
-| `handshake` | `{every: 60}`: the first call of every player (below, "The handshake"). `every`: the sync times, in game seconds (default 60, 10 to 300). |
+| `handshake` | `{every: 60, intro: true}`: the first call of every player (below, "The handshake"). `every`: the sync times, in game seconds (default 60, 10 to 300). `intro`: the answer also brings what a fresh player reads first. |
 | `sync` | `{every: 30}`: other sync times from now on. |
 | `now` | `true`: the report as it stands, at once, without waiting for the sync time. |
 | `resync` | `true`: read everything again from the game and give the full report (below, "Resynchronizing"). |
+| `reply`, `to`, `check` | The answer to the person, as the tool `reply` gives it (its `text`, `to`, `check`): it shows in the feed and the message, or the play check, counts as answered. |
+| `lesson` | One line that is kept for every match, at the end of the lessons in the agent's `ronplay.md`. |
+| `notes` | What the next player of this match must know (800 characters; they replace the last). |
+
+Every tool call makes the agent read its whole context once more, so what it says beside its orders goes in the same call:
+
+- `reply` goes in first, then `lesson`, then `notes`, then the rest of the call. A `to` that names no message of the person's,
+  or a `check` with no play check to answer, refuses the whole call before anything goes in.
+- They go in once, before the call's first slice, whatever becomes of its orders. The answer begins with a line for each:
+  `reply shown`; `lesson kept: ...` or `lesson not kept: WHY`; `notes kept` or `notes not kept: WHY`. When the orders did not
+  go in, it says `nothing else of this call went in`.
+- `notes` belong to the match, not to its runner: a second handshake keeps them, another match has none. A call with `notes`
+  and no rules, orders or other request for the plan is answered at once instead of sleeping.
+- The MCP server adds the hidden argument `guides`, the folder of the agent's guides, for `lesson` and `intro`: it runs in the
+  agent's folder, the engine does not. Without it the engine looks for the folder itself (`guides.folder`).
+- The tool's description and its arguments' texts are read again each turn, so each fact stands in one of the two only: what an
+  argument means is in the schema (`plantool.py`).
 
 ### The handshake
 
@@ -96,6 +113,19 @@ rules you can set: citizens work scholars caravans merchants ... (settings: this
 and then the full report ("Resynchronizing" below): the own cities, buildings, units and ids, and the rules and orders
 already there. The agent's rules and first orders may go in with the handshake, or in the next call.
 
+With `intro: true` these blocks stand between those lines and the full report, each under its own first line, so a fresh player
+starts with one call (`planbrief.py`):
+
+| First line | What follows |
+|---|---|
+| `NOTES from the player before you:` | the last `notes` of this match, as they were before this call |
+| `LESSONS (the person's rules, above yours):` | the lessons in `ronplay.md` |
+| `GUIDE nation Americans:` | the strategy guide's section on the player's nation |
+| `GUIDE opening:` | its section on the opening, while the match is younger than 5:00 |
+| `API for run_code (...):` | every function of Code Mode in a short line each |
+
+A block with nothing in it, or whose file cannot be read, is left out. The run's timeline gets the report without them.
+
 - **Before a handshake `plan` carries out nothing**; it answers `NO HANDSHAKE: call plan({handshake: {every: 60}}) first`.
 - **It belongs to one match and one engine.** A new match, a restart or an engine that started again ends it: a sleeping
   call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone` (or `the game ended`,
@@ -108,17 +138,25 @@ already there. The agent's rules and first orders may go in with the handshake, 
 ### Sync times
 
 The agent says once, in the handshake, when it expects reports (user; the mechanism is my call). From then
-on both sides know the times (1:00, 2:00, 3:00 ... for `{every: 60}`), and the engine never has to be asked:
+on both sides know the times (1:00, 2:00, 3:00 ... for `{every: 60}` in a handshake at 0:00), and the engine never has
+to be asked:
 
 1. The engine works all the time: each second it adds what happened to the report under way.
 2. At each sync time it publishes the report: finished, numbered, and kept in the engine's memory (user: RAM, not a
-   file). An emergency publishes one early (section 8); the sync times stay where they are.
+   file). An emergency publishes one early (section 8), and the next sync time is then `every` after that one: after an
+   early report at 3:56 the one of 4:00 comes at 4:56, and the later ones at 5:56, 6:56. So no report at a sync time
+   follows another by less than `every`. Without an early one the times stay on their grid.
 3. The agent, done with its changes, calls `plan({})`. The call sleeps until the next report is published and gives
    its text. If it is there already, because the agent was still thinking at the sync time, it comes at once. If
    the agent missed more than one, it gets them joined as one, so nothing is lost.
 4. **No report in time means out of sync.** Then the call gives, instead of a report, `OUT OF SYNC: report 15 was due at
    4:00; the last is 14, from 3:00`, with the cause when known (the game stopped answering, the runner stopped). The
    agent answers with `resync`.
+
+Every report that goes out between the sync times counts as an early one: a wake's, the one a message of the person's
+brings, `now`, `resync`, and the full report that ends the handshake. The handshake's line names the time that holds
+after its own report (a handshake at 3:58 says `the next report at 4:58`), and `sync` counts from the call. The play
+check keeps its own times (docs/play-check.md): with something broken it is a wake like the others.
 
 How "in time" is judged: game time can pause or change speed, so the runner also stamps, every second of wall time and
 on pause too, the frame, the last report's number and when the next is due. The report counts as missing when that stamp
@@ -169,17 +207,27 @@ nothing queued: Barracks #2016
 - A Citizen that a rule or an order was given work for in the tick of the report counts as moving, not as idle, though
   the match was read just before: "idle" is who needs an order.
 - At most 1,500 characters *(my call)*; what is cut is counted. Unchanged orders and rules are only counted.
+- A line of the roster (a city's, `Citizens`, `idle`, `army`, `others`) that is word for word as the last report left it
+  is not written again; one line names them all: `as before: Citizens, Washington, Portland, idle, army`. A line that is
+  neither written nor named has nothing to tell any more: no idle units, nobody at work in that city. A line the limit
+  cut counts as not told and is written the next time. The state line, `kept back`, `orders`, `rules`, what was built
+  or lost, attacks and failures are always written. After a full report (a handshake, a resync) the next report writes every
+  line, since a player that has just taken over has read only the full one.
 - Each report starts where the last one ended, so nothing is told twice or left out.
 - It is made from what the runner already has: publishing reads nothing from the game.
-- The person's messages, game notices and the board's lines follow, as on every reply.
+- The person's messages, game notices and the board's lines follow, as on every reply. While a plan runs, a `plan`
+  answer leaves out the game notices that its reports tell themselves: a unit created, a building completed and its
+  bonus (`University: +25 Knowledge`), a research completed, and `Our city of X is under attack by Y!`
+  (`gametext.REPORT_TELLS`). Any other notice stays, such as ruins, plunder, a raid, a Wonder, the population limit;
+  the feed and the `notices` tool have them all.
 
 ### Resynchronizing
 
 The agent calls for it after `OUT OF SYNC`, and also when its own picture has drifted from the game: an order for a unit
 that does not exist, a gap in the report numbers, a report that does not fit what it expects. It calls `plan({resync: true})`. The engine then drops what it had worked out, reads the match again, checks
 every open order and rule against it, and gives the **full report**: every rule with its settings, every open order, all
-own cities, buildings and units by type with ids, and what the check changed ("order 8 was already done"). Rules, orders
-and the sync times stay; the next report is due at the next sync time. At most 6,000 characters *(my call)*. The handshake's answer ends with it too.
+own cities, buildings and units by type with ids, and what the check changed ("order 8 was already done"). Rules and
+orders stay; the next report comes `every` after this one. At most 6,000 characters *(my call)*. The handshake's answer ends with it too.
 
 If the runner had stopped, `resync` starts it again. If the game does not answer, it says so, and the agent follows its
 rule for a game that stops answering.
@@ -605,12 +653,19 @@ opening.
 
 | How soon | What |
 |---|---|
-| At once | A message from the person or a press in the window; a city, building or army under attack after 30 s without one, then at most every 10 s while it lasts; a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
+| At once | A message from the person or a press in the window; a city, building or army under attack (how often: below); a city lost; an ally's request; a window that waits for an answer; the match over; a severe problem or a game that stops answering. |
 | Within 10 s, several together | An order failed; the list became empty; a rule is stuck or switched off; an age reached; a government or a new city can be chosen; an enemy army near a city; a rival starts or completes a wonder (named, and whether you are building the same one); a play check with something broken. |
 | In the report at the next sync time | Everything else. |
 
+- **An attack** wakes at once when its place was not told of in the last 60 s; any two attacks are told at least 10 s
+  apart. The place is the city, the building outside the cities, or your units in the open. While it goes on there,
+  the newest word is held: it goes out with any report that goes out anyway, and wakes by itself once 60 s have
+  passed since the place was last told. So a siege costs about one report a minute.
+- **Attackers that grew a lot wake at once**: at least twice as many seen as the most told for the place, and at
+  least 3 more. A place not attacked for 3 minutes is forgotten.
 - Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
-- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it. An early report does not move the sync times.
+- A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it.
+- An early report puts the next sync time off ("Sync times" in section 4).
 - Only what the player could know wakes it when Matrix Vision is off.
 - The play check leaves out what an active rule is already dealing with, so it asks for fewer answers.
 
@@ -628,7 +683,8 @@ opening.
   read of the match with `planpercent.py` (how far a site is), `planask.py` the questions a view does not answer,
   `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
   camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
-  `plantool.py` is the MCP tool's text and `planclient.py` the caller's side of the op.
+  `planbrief.py` is what one player leaves for the next (lessons, the blocks of `intro`), `plantool.py` the MCP tool's
+  text and `planclient.py` the caller's side of the op.
 - **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
   view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
 - It sends through the daemon's `_dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches

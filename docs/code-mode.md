@@ -38,14 +38,14 @@ Anti-goals (a failure even if it works):
 - A way around the switches: Wire / Hybrid / LMH, Matrix Vision, the multiplayer refusals, `allow_sim` /
   `allow_write`. The API must refuse exactly what the tools refuse today.
 - Viewer messages lost or delayed because they arrived during a program.
-- The agent spending more tokens than before on a typical match (the API reference read each session must
-  cost less than the tool list it replaces).
+- The agent spending more tokens than before on a typical match (what it holds of the API, the index, must cost
+  less than the tool list it replaces).
 
 ## 3. Approaches considered
 
 - **A. Code Mode only (chosen by the user).** A handful of tools (section 4); every other tool becomes an API function. Saves
   the whole per-turn tool list and most round trips. Cost: every agent guide is rewritten around the API, and
-  the agent reads the API reference once per session.
+  the agent holds the API's index.
 - **B. A core of about 12 tools plus `run_code`.** Saves about two-thirds of the definitions; two ways to do
   the same thing, and agents keep the single-call habit.
 - **C. `run_code` added beside all 66 tools.** Fewer round trips, no saving on the tool list. Misses the goal.
@@ -62,7 +62,7 @@ Sandbox engine (our call, within A):
 
 | Tool | Input | What it does |
 |---|---|---|
-| `api_reference` | none | The API as TypeScript declarations, grouped by namespace, with one line of help per function and the rules in section 6. Read at the start of a session. |
+| `api_reference` | `name`, `guide`, `find`, all optional | None: the API's index, one short line per function, then the play guides' sections. `name`: one function in full. `guide`, `find`: the play guides by section or by word (section 5, "What the agent reads"). |
 | `run_code` | `code` (the body of an async function), `timeout_ms` (default 60000, at most 600000) | Runs the program; returns its value and log lines as TOON (section 7), then the person's messages and notices. |
 | `plan` | rules, orders and the handshake (`docs/standing-orders.md`) | The turn of a match: applies the changes, sleeps until the next report and gives it. Also `order.plan` in a program, where the sleep counts against `timeout_ms`, and an answer the program neither returns nor logs is added to `run_code`'s reply. |
 | `look` | `zoom`, `width`, `quality` as today | A fresh picture. Pictures stay a tool: a program's result is text. |
@@ -120,6 +120,33 @@ in exactly one):
 - Messages, play checks and notices that a reply carries (`messages` in the daemon's reply) are collected
   by the runner for the whole program, de-duplicated, and printed after the result, as they are after a tool
   reply today. A program can also read them with `game.inbox()`.
+
+### What the agent reads
+
+Every turn re-reads what the agent's context holds, so `api_reference` gives the API and the play guides in pieces:
+
+- **The index** (`codeapi.index()`): every function in one line, `units.roster({city?, job?, id?, max?}): what it
+  gives`, a block per namespace, then `memory.*`, `sweep.*` and `rule` in a line each and the rules a program must
+  know. Paths and arguments come from the tool table; the few words after them from `codeapi.SHORT` (a tool without
+  an entry gets the start of its description). `api_reference` without arguments gives it, and so does a player's
+  `plan` handshake with `intro` (`docs/standing-orders.md`, section 4).
+- **`name`** (`codeapi.declaration(name)`): the TypeScript of one function with its whole description and what each
+  argument means (`"units.roster"`, or just `"roster"`); of a namespace, one line of help per function (`"units"`,
+  `"memory"`, `"sweep"`, `"rule"`); or of the whole API with every sandbox rule (`"all"`). A wrong name is answered
+  with the nearest functions and the namespaces.
+- **`guide`** (`guides.section`): one section of the agent's knowledge files `ronplay.md`, `strategy.md`,
+  `ronkeys.md`, `revived.md` and `rules/play.md`, at most 4,000 characters: the first whose heading starts with the
+  words, in that order of files, else the first that contains them. `"strategy.md > defend"` names the file too, and
+  the answer says so when another file has a section of the same name; `"strategy.md"` alone gives the lines above
+  the file's first section. A wrong name is answered with the list of sections.
+- **`find`** (`guides.find`): the lines of those files that match words or a regular expression, each with its file
+  and section, at most 2,000 characters and then how many more there are.
+
+`guides.folder()` finds the files: the folder in `RVDBG_GUIDES`, else the working folder when it holds
+`ronplay.md`, else the repo's `agent\`. The MCP server runs in the agent's folder and the engine does not, so the
+server sends the folder with every `api_reference` and `plan` request, as the argument `guides`; it is in no tool's
+schema, so the agent cannot set it. The one write is `guides.add_lesson`, a line at the end of the person's lessons
+in `ronplay.md` (`plan`'s `lesson`).
 
 ### Rules the reference states
 
@@ -257,14 +284,16 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 | What | Code Mode | Classic |
 |---|---|---|
-| `tools/list` | 6 tools, about 8,500 characters (about 2,100 tokens), more than half of it `plan`'s description | 69 tools, about 68,000 characters (about 17,000 tokens) |
+| `tools/list` | 6 tools, about 9,400 characters (about 2,350 tokens), most of it `plan` | 69 tools, about 68,600 characters (about 17,150 tokens) |
 
 The sizes are of the tools array as the MCP server writes it on the wire (`json.dumps` with its default
 separators, `ensure_ascii=False`): `len(json.dumps(mcp_tools.listing(toolset), ensure_ascii=False))` for
 `code` and `classic`; the JSON-RPC envelope around it adds about 50 characters. Characters are counted at 4
-characters a token. An agent that holds the tool list saves about 14,900 tokens on every turn.
+characters a token. An agent that holds the tool list saves about 14,800 tokens on every turn.
 
-- `api_reference`: 21,123 characters (about 5,300 tokens; `len(codeapi.reference())`), read once per session.
+- The API's index: 5,986 characters (about 1,500 tokens; `len(codeapi.index())`); `api_reference` without arguments,
+  which adds the guides' sections: about 7,800. The whole reference (`name: "all"`): 26,267 (about 6,600 tokens;
+  `len(codeapi.reference())`). One function in full: about 640 for `units.roster`, 5,075 for `order.order`, the longest.
 - A start, read, order and wait in one program: one 427-character result (live, stock mirror).
 - Payload: 324 files, 248.1 MB; the exe is 136.6 MB (RoN-RV-Debugger 1.1.0).
 - A whole-match token comparison is not measured yet: it needs a long watched match.

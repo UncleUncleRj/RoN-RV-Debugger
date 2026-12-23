@@ -711,9 +711,11 @@ TOOLS = [
 
     # -- Code Mode (the engine's run_code and api_reference ops) ------------------------------------
     {'name': 'api_reference', 'op': 'api_reference', 'timeout': DEFAULT_TIMEOUT,
-     'description': 'The functions a run_code program can call, as TypeScript declarations grouped by namespace. '
-                    'Read it first, once per session.',
-     'inputSchema': _schema()},
+     'description': 'What a run_code program can call: every function in one line, or with name one of them in full. '
+                    'What the play guides say: one section with guide, or the lines that match with find.',
+     'inputSchema': _schema({'name': _s('"units.roster", a namespace ("units") or "all".'),
+                             'guide': _s('A section: "nation Romans", "opening", "keys".'),
+                             'find': _s('Words or a regular expression.')})},
     {'name': 'run_code', 'op': 'run_code', 'timeout': lambda a: float(a.get('timeout_ms', 60000)) / 1000 + 30,
      'description': 'Run a TypeScript program (an async function body) against the API of api_reference; its '
                     'return value is the result. Return small flat values. Refusals of the switches apply to each '
@@ -741,9 +743,9 @@ def timeout_for(tool, args):
 
 def listing(mode='classic'):
     """The tools/list entries (only the MCP fields): 'code' those of CODE_VISIBLE, 'classic' every tool but
-    the two that only Code Mode has."""
+    run_code, which needs Code Mode; api_reference stays for the play guides it reads."""
     if mode == 'code':
         tools = [BY_NAME[n] for n in CODE_VISIBLE]
     else:
-        tools = [t for t in TOOLS if t['name'] not in CODE_TOOLS]
+        tools = [t for t in TOOLS if t['name'] != 'run_code']
     return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['inputSchema']} for t in tools]

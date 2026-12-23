@@ -292,7 +292,7 @@ class Tracker:
         """Until the agent answers a block that named broken rules, each of its replies ends with this."""
         if not self.ask:
             return None
-        return ('Please answer the play check at %s in the viewer: the reply tool with check=true and '
+        return ('Please answer the play check at %s in the viewer: reply with check=true (in plan, or the tool) and '
                 '"what you are doing about it" (one line; the person watches for it)' % self.ask)
 
     def due(self, t):
@@ -330,8 +330,9 @@ class Tracker:
             if new:
                 self.ask = at
                 broken = len({f['rule'] for f in new})
-                lines.append('%s: %d rule%s broken. Answer it in the viewer first, in one line (the reply tool with '
-                             'check=true, "what you will do"; the person watches for it), then fix each:' % (
+                lines.append('%s: %d rule%s broken. Answer it in the viewer first, in one line (reply with '
+                             'check=true, in plan or the tool: "what you will do"; the person watches for it), '
+                             'then fix each:' % (
                                  head, broken, '' if broken == 1 else 's'))
                 lines += finding_lines(new)
                 if old:

@@ -20,7 +20,7 @@ The handover (docs/design.md, "What the player costs"): each reply re-reads the 
 reply grows with its history. Each subagent transcript has <name>.meta.json beside it (agentType); the meter keeps
 each helper's latest context (input + cache writes + cache reads of its last reply), and handover_due() tells the
 engine once the newest ron-player's passes HANDOVER_TOKENS (again each HANDOVER_AGAIN more): the engine then asks
-the player to end with a handover report, and the main agent starts a fresh one with it.
+the player to end, and the main agent starts a fresh one that goes on from its notes.
 
 The model: the main session runs on the model picked in the window, and so should the player. model_mismatch() says
 once per player transcript when the newest ron-player replies on another family (haiku, sonnet, opus, fable).
@@ -36,8 +36,11 @@ POLL_S = 1.5                    # how often the transcripts are read for new lin
 READ_CAP = 8 * 1024 * 1024      # at most this much of one file a pass (a long transcript is caught up over passes)
 KEYS = ('input', 'cache_write', 'cache_read', 'output')     # the counts of a reply, as summary() names them
 PLAYER = 'ron-player'           # the agent type that plays the matches
-HANDOVER_TOKENS = 50_000        # a player whose context passes this is asked to hand over (fresh start ~25k)
-HANDOVER_AGAIN = 10_000         # and asked again each time it grows this much more without ending
+# A player whose context passes this is asked to hand over. A fresh one starts near 14k, and a handover costs about
+# 100k tokens in all; what the history costs on every reply has added up to that at about 14k of it, so handing over
+# there is cheapest: sooner pays for more handovers, later for more history.
+HANDOVER_TOKENS = 28_000
+HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more: a line that was missed comes back soon
 # KEYS -> the usage fields of a transcript line
 _FIELDS = {'input': 'input_tokens', 'cache_write': 'cache_creation_input_tokens',
            'cache_read': 'cache_read_input_tokens', 'output': 'output_tokens'}

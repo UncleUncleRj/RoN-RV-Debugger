@@ -165,6 +165,16 @@ class MeterTest(unittest.TestCase):
         self.m.poll()
         self.assertEqual(self.m.handover_due(limit=50000, again=10000), 61110)    # asked again
 
+    def test_the_handover_limits(self):
+        self.m.set(str(self.main))
+        self.write(self.main, reply('m1'))
+        asked = []
+        for n, context in enumerate((14000, 27800, 28000, 33800, 34000)):
+            self.sub('agent-p1', 'ron-player', reply('p%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            asked.append(self.m.handover_due())
+        self.assertEqual(asked, [None, None, 28000, None, 34000])
+
     def play(self, main_model, player_model, kind='ron-player', name='agent-p1'):
         self.m.set(str(self.main))
         self.write(self.main, reply('m-' + name, model=main_model))

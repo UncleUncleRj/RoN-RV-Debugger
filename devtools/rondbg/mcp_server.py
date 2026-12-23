@@ -18,6 +18,7 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 import codedeps  # noqa: E402
+import guides  # noqa: E402
 import mcp_tools  # noqa: E402
 import planclient  # noqa: E402
 import rondbg  # noqa: E402
@@ -38,9 +39,11 @@ CODE_INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play
                      'headless: its own window is hidden, so you see it only through look, while the user watches '
                      'it in the RoN-RV-Debugger window. Six tools: api_reference, run_code, plan, look, reply, status. '
                      'In a match, plan is your turn: a handshake once, then it sleeps until each report. '
-                     'Read api_reference first: it lists the functions a TypeScript program sent with run_code '
-                     'calls (start the game with game.start, play with order.*, read with units.*). Coordinates are '
-                     'the game\'s client pixels as in the picture. Input is refused in multiplayer. Lines starting '
+                     'A TypeScript program sent with run_code calls the API\'s functions (start the game with '
+                     'game.start, play with order.*, read with units.*). A player\'s handshake gives their list; '
+                     'api_reference gives the list too, one function in full (name), or a section of the play guides '
+                     '(guide, find). Coordinates are the game\'s client pixels as in the picture. '
+                     'Input is refused in multiplayer. Lines starting '
                      '"MESSAGE FROM THE USER" (or "THE USER ENDED/RESTARTED") are what the user did in the '
                      'RoN-RV-Debugger window: act on them, answer with reply.')
 FRAME_WIDTH = 1280
@@ -147,6 +150,12 @@ def _caption(rep):
     return '\n'.join([text] + list(rep.get('messages') or []))
 
 
+def _with_guides(args):
+    """A request's arguments with the folder of the agent's knowledge files, which this server runs in and the daemon
+    does not. No tool's schema has `guides`, so check_args refuses it from the agent."""
+    return dict(args, guides=guides.folder())
+
+
 def _listed_names(toolset):
     """The names tools/list shows for a toolset."""
     return {t['name'] for t in mcp_tools.listing(toolset)}
@@ -212,7 +221,7 @@ def call_tool(name, args, request=None):
         return {'content': [{'type': 'text', 'text': _caption(rep)}, img], 'isError': False}
 
     if tool['op'] == 'plan':
-        answer = PLAN.call(lambda a, t: _request('plan', a, t, silence=True), args,
+        answer = PLAN.call(lambda a, t: _request('plan', _with_guides(a), t, silence=True), args,
                            stopped=request.cancelled.is_set)
         if answer is None:
             return None
@@ -225,7 +234,7 @@ def call_tool(name, args, request=None):
         if 'plan_got' in data:
             request.written = lambda: PLAN.adopt(since, data['plan_got'])
     else:
-        rep = _request(tool['op'], args, timeout)
+        rep = _request(tool['op'], _with_guides(args) if tool['op'] == 'api_reference' else args, timeout)
     return {'content': [_text(rep)], 'isError': not rep.get('ok')}
 
 

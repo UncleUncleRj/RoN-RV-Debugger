@@ -746,7 +746,7 @@ The conversion:
     `routines.py`, `memoryapi.py`) and `sweep` (seed sweeps, `sweep.py`, `sweepops.py`). A call runs the
     same argument checks as the MCP server and the same op through the daemon's request path with the
     agent's source, so every switch and refusal holds; a refusal throws `ApiError` with the tool's line.
-    `api_reference` returns the declarations with one help line each and the sandbox's rules.
+    `api_reference` returns one line per function, the sandbox's rules and the sections of the guides; `name` gives one declaration in full, `guide` and `find` read the guides (`guides.py`).
   - **Messages once per program.** `Daemon.handle` is split into the core (switches, the op, the action log)
     and the wrapper (notices, play check, inbox, reminders, handover): calls inside a program take the core
     only, and the wrapper runs once on the `run_code` reply.

@@ -361,7 +361,7 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             return rep                  # a slice of a `plan` call that sleeps on: the agent never sees it
         if source in AGENT_SOURCES and op not in ('shutdown',):
             # what the game told the player since the last reply, then what the person wrote in the viewer
-            lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []
+            lines = self._notice_lines(op, rep) if op != 'notices' else []
             if op not in ('board', 'notices'):
                 lines += self._board_digest()        # what matters on the battlefield (docs/board.md, 3)
             if op not in ('board', 'notices', 'playcheck'):
@@ -381,18 +381,26 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
                 rep['messages'] = lines
         return rep
 
+    def _notice_lines(self, op, rep):
+        """The game's lines for the player since the last reply. A `plan` answer leaves out those its report tells
+        itself (gametext.report_tells), while a plan runs and can read the match."""
+        entries, runner = self.notices.drain(), self._plan_live()
+        if op == 'plan' and rep.get('ok') and runner is not None and not runner.failing and not self._plan_blind():
+            entries = [e for e in entries if not gametext.report_tells(e)]
+        return gametext.notice_lines(entries)
+
     def _handover_lines(self):
         """'HANDOVER: ...' once the playing ron-player's context passes agentuse.HANDOVER_TOKENS (and again each
-        HANDOVER_AGAIN more): it ends with its handover report and the main agent starts a fresh player with it, so a
-        long match does not re-read an ever longer history each turn (docs/design.md, "What the player costs")."""
+        HANDOVER_AGAIN more): it ends, and the main agent starts a fresh player that goes on from its notes, so a long
+        match does not re-read an ever longer history each turn (docs/design.md, "What the player costs")."""
         try:
             ctx = self.agent_use.handover_due()
         except Exception:
             return []
         if not ctx:
             return []
-        return ['HANDOVER: your context is %dk tokens (limit %dk): finish the step under way, then end with your '
-                'HANDOVER report (your rules, "Handover"); a fresh player takes the running match over from it.'
+        return ['HANDOVER: your context is %dk tokens (limit %dk): end now with the one word HANDOVER (your rules, '
+                '"Handover"); a fresh player takes the running match over from your notes.'
                 % (ctx // 1000, agentuse.HANDOVER_TOKENS // 1000)]
 
     def _player_model_feed(self):

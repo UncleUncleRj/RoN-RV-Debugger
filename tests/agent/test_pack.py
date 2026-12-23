@@ -119,13 +119,14 @@ def claude_md_section(heading):
 
 
 def table_tools():
-    """The backticked names in the last column of the table under CLAUDE.md's '## Tools'."""
-    rows = [line for line in claude_md_section('Tools').splitlines() if line.startswith('|')][2:]
+    """The backticked names in the last column of the table under rules/play.md's '## Functions'."""
+    rows = [line for line in section(AGENT / 'rules' / 'play.md', 'Functions').splitlines()
+            if line.startswith('|')][2:]
     return [name for row in rows for name in re.findall(r'`([^`]+)`', row.strip().strip('|').split('|')[-1])]
 
 
 def referenced_tools():
-    """Tool names the pack relies on: every mcp__rvdbg__X in any file, and CLAUDE.md's tool table."""
+    """Tool names the pack relies on: every mcp__rvdbg__X in any file, and the table of functions."""
     refs = set(table_tools())
     for path in pack_files():
         refs |= set(re.findall(r'mcp__rvdbg__(\w+)', read(path)))
@@ -183,10 +184,14 @@ class PackTest(unittest.TestCase):
         # It loads on every turn; what is needed only at times goes into a rules/ file it names.
         self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 8_000)
 
-    def test_the_player_guide_under_7500(self):
+    def test_the_player_guide_under_7700(self):
         # Every turn of a match re-reads it; its front matter (the tool list) is settings, not text the agent reads.
-        guide = read(AGENT / '.claude' / 'agents' / 'ron-player.md').split('---\n', 2)[2]
-        self.assertLess(len(guide), 7_500)
+        # It needs no file tool: what it reads and writes goes through `plan` and `api_reference`.
+        text = read(AGENT / '.claude' / 'agents' / 'ron-player.md')
+        guide = text.split('---\n', 2)[2]
+        self.assertLess(len(guide), 7_700)
+        tools = frontmatter(text)['tools'].split(', ')
+        self.assertEqual([t for t in tools if not t.startswith('mcp__rvdbg__')], ['Read', 'Write'])
 
     def test_claude_md_covers_the_outline(self):
         text = read(AGENT / 'CLAUDE.md')
@@ -229,10 +234,12 @@ class PackTest(unittest.TestCase):
                 for what, rx in FORBIDDEN if rx.search(line)]
         self.assertEqual(hits, [])
 
-    def test_claude_md_tool_table(self):
+    def test_the_function_table(self):
+        # It is read with the game rules, not on every turn: CLAUDE.md only says where it is.
         names = table_tools()
-        self.assertGreaterEqual(len(names), 30, 'the table under ## Tools lists too few tools')
+        self.assertGreaterEqual(len(names), 30, 'the table under ## Functions lists too few')
         self.assertEqual([n for n in names if not re.fullmatch(r'[a-z_]+', n)], [])
+        self.assertIn('`rules/play.md`, "Functions"', claude_md_section('Tools'))
 
     @unittest.skipUnless(ENGINE_TOOLS.is_file(), 'devtools/rondbg/mcp_tools.py is not in this checkout')
     def test_tool_names_exist(self):

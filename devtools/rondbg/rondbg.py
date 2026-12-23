@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
+import guides  # noqa: E402
 import planclient  # noqa: E402
 from common import HERE, PORT_FILE, TMP  # noqa: E402
 from diplomacy import VERBS as DIPLOMACY_VERBS  # noqa: E402
@@ -468,7 +469,10 @@ def build_parser():
     a = sub.add_parser('plan', help='standing orders and the next report: sleeps until it is ready')
     a.add_argument('--json', dest='plan_args', default='{}', metavar='ARGS',
                    help="the tool's arguments as a JSON object; - reads it from stdin (PowerShell eats the quotes)")
-    sub.add_parser('api-reference', help='the Code Mode API: TypeScript declarations, one function per tool')
+    a = sub.add_parser('api-reference', help='the Code Mode API, every function in one line, and the play guides')
+    a.add_argument('--name', help='one function in full (units.roster), a namespace, or all')
+    a.add_argument('--guide', help="one section of the play guides ('nation Romans')")
+    a.add_argument('--find', help="the guides' lines that match these words or this regular expression")
     a = sub.add_parser('eval', help='one script expression, checked against the Atlas script-function table')
     a.add_argument('expr')
     a.add_argument('--allow-sim', action='store_true', help='allow functions that change the game')
@@ -799,7 +803,9 @@ def to_request(ns):
         ns.max = max(ns.max, 1000)         # lines printed: a report is bounded by the engine
         return 'plan', _plan_args(ns.plan_args), planclient.ANSWER_S
     if c == 'api-reference':
-        return 'api_reference', {}, 30
+        ns.max = max(ns.max, 1000)         # lines printed: 'all' is the longest answer
+        args = {k: getattr(ns, k) for k in ('name', 'guide', 'find') if getattr(ns, k)}
+        return 'api_reference', dict(args, guides=guides.folder()), 30
     if c == 'eval':
         return 'eval', {'expr': ns.expr, 'allow_sim': ns.allow_sim}, 60
     if c == 'state':

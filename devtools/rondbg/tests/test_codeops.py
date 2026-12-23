@@ -54,7 +54,66 @@ class CodeOpsRulesTest(unittest.TestCase):
             op, args, timeout = to_request(build_parser().parse_args(['run', str(f), '--timeout', '5000']))
         self.assertEqual((op, args), ('run_code', {'code': 'return "é"', 'timeout_ms': 5000}))
         self.assertGreater(timeout, 5)
-        self.assertEqual(to_request(build_parser().parse_args(['api-reference']))[:2], ('api_reference', {}))
+
+    def test_cli_api_reference(self):
+        import guides
+        for argv, args in (([], {}), (['--name', 'units'], {'name': 'units'}),
+                           (['--guide', 'keys', '--find', 'oil'], {'guide': 'keys', 'find': 'oil'})):
+            op, sent, _ = to_request(build_parser().parse_args(['api-reference'] + argv))
+            self.assertEqual((op, sent), ('api_reference', dict(args, guides=guides.folder())))
+
+
+class ApiReferenceTest(unittest.TestCase):
+    AGENT = Path(__file__).resolve().parents[3] / 'agent'
+
+    def ask(self, deps=(True, ''), **args):
+        import codeops
+        args.setdefault('guides', str(self.AGENT))
+        with mock.patch.object(codedeps, 'status', return_value=deps):
+            return codeops.CodeOps().op_api_reference(**args)['lines']
+
+    def test_nothing_asked_is_the_index_and_the_sections(self):
+        import codeapi
+        lines = self.ask()
+        self.assertEqual(lines[0], codeapi.index())
+        self.assertTrue(any(line.startswith('strategy.md: opening | ') and '| nation Aztecs | Maya |' in line
+                            for line in lines), lines[1:])
+        self.assertIn('api_reference({name: "units.roster"})', lines[-1])
+
+    def test_name(self):
+        self.assertIn('function roster(', self.ask(name='units.roster')[0])
+        wrong = self.ask(name='units.rooster')[0]
+        self.assertIn('nearest: units.roster', wrong)
+        self.assertIn('Namespaces: game, units, order, input, debug, atlas, memory, sweep, rule', wrong)
+        self.assertEqual(self.ask(name='look'), ['look is a tool of its own, not a function of a program'])
+
+    def test_guide(self):
+        head, text = self.ask(guide='nation Americans')
+        self.assertEqual(head, 'strategy.md > nation Americans:')
+        self.assertIn('powers:', text)
+        self.assertEqual(self.ask(guide='defend')[2:], ['also: strategy.md > defend'])
+        wrong = self.ask(guide='zzz')
+        self.assertIn("no section 'zzz'", wrong[0])
+        self.assertTrue(wrong[1].startswith('ronplay.md: start | '))
+
+    def test_find(self):
+        self.assertIn('strategy.md > ', '\n'.join(self.ask(find='oil well')))
+        self.assertEqual(self.ask(find='zzzz'), ["no line of the guides matches 'zzzz'"])
+
+    def test_the_guides_need_nothing_of_code_mode(self):
+        missing = (False, 'Code Mode needs mini-racer')
+        self.assertIn('powers:', self.ask(missing, guide='nation Romans')[1])
+        listed = '\n'.join(self.ask(missing))
+        self.assertIn('nation Romans', listed)
+        self.assertNotIn('order.', listed)
+        with self.assertRaisesRegex(RuntimeError, 'mini-racer'):
+            self.ask(missing, name='units')
+
+    def test_no_folder(self):
+        import guides
+        with mock.patch.object(guides, 'folder', return_value=None):
+            self.assertEqual(self.ask(guide='keys', guides=None), ['no guide files found (no ronplay.md)'])
+            self.assertNotIn('Guides:', '\n'.join(self.ask(guides=None)))
 
 
 class RunCodeOwnStateTest(unittest.TestCase):
@@ -172,7 +231,7 @@ class CodeOpsTest(unittest.TestCase):
 
     def test_api_reference(self):
         lines = self.d.handle({'op': 'api_reference', 'args': {'_source': 'mcp'}})['data']['lines']
-        self.assertIn('declare namespace game', lines[0])
+        self.assertIn('game.start({', lines[0])
 
 
 class ProgramPlanTest(unittest.TestCase):

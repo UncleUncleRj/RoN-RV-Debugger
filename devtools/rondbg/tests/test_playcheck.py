@@ -225,7 +225,7 @@ class TrackerTest(unittest.TestCase):
         tr = playcheck.Tracker()
         self.assertIsNone(tr.answer())                       # no check yet
         lines = tr.block(120, playcheck.checks(world(idle=[12])))
-        self.assertIn('the reply tool with check=true', lines[0])
+        self.assertIn('reply with check=true', lines[0])
         self.assertEqual(tr.feed, {'at': '2:00', 'items': [{'rule': 'C4', 'text': '1 idle Citizen'}], 'old': 0})
         self.assertIn('Please answer the play check at 2:00', tr.remind_line())
         self.assertEqual(tr.answer(), '2:00')

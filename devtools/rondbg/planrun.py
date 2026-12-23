@@ -295,7 +295,7 @@ class Runner:
                 found.append(planwakes.Wake('now', 'the match is decided: %s' % outcome))
             self._outcome = outcome
             for w in found:
-                self.wakes.add(w.kind, w.text, view.t, w.key, w.told)
+                self.wakes.add(w.kind, w.text, view.t, w.key, w.told, w.size)
             for line in self.watch.remarks():
                 self.reporter.remark(line)
 
@@ -399,6 +399,7 @@ class Runner:
                 self._trouble, self._check = None, False
                 self._take_in(view)
             self.desk.stamp(view.t, view.paused)
+            self.desk.put_off(view.t)           # a full report follows, and the handshake says before it when the next is
             return changed
         except ViewError as e:
             self._failed(str(e))

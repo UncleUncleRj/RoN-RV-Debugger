@@ -2,12 +2,16 @@
 through the real op `plan`, and every function, argument and wake text they name exists."""
 import json
 import re
+import shutil
+import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import test_planops  # first: it sets the path and the tests' own state
 import codeapi
+import guides as guide_files
 import mcp_tools
 import planops
 import test_mcp
@@ -76,9 +80,23 @@ def calls():
 class GuideExamplesTest(test_planops.Case):
     pack = RULES
 
+    def setUp(self):
+        """The messages and the play check the examples answer are there, and their lessons go into a copy."""
+        super().setUp()
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        shutil.copy(AGENT / 'ronplay.md', folder)
+        self.patch(guide_files, 'folder', lambda cwd=None: folder)
+        self.d._play_check_answer = lambda: '1:00'
+        for n in range(1, 21):
+            self.d.inbox.post('message %d' % n)
+        self.d.inbox.take()
+
     def test_the_guides_have_examples(self):
         found = [args for _where, args in examples()]
         for key in ('handshake', 'rules', 'orders', 'drop', 'undo', 'hold', 'resync', 'now'):
+            self.assertTrue(any(key in args for args in found), key)
+        for key in ('reply', 'check', 'lesson', 'notes'):
             self.assertTrue(any(key in args for args in found), key)
 
     @staticmethod
@@ -95,8 +113,10 @@ class GuideExamplesTest(test_planops.Case):
                 if 'handshake' not in args:
                     self.shake(orders=[{'verb': 'halt', 'ids': [1]}] * 7)       # a number to drop
                     args = dict(args, now=True)                                 # the answer at once
-                lines = self.plan(**args)
+                with mock.patch.object(planops, 'SLEEP_S', 0.0):            # an answer comes in one slice
+                    lines = self.plan(**args)
                 self.assertNotEqual(lines, 'pending')
+                self.assertEqual([ln for ln in lines if 'not kept' in ln], [])
                 self.assertEqual([ln for ln in lines if ln.startswith(('refused', 'NO HANDSHAKE', 'HANDSHAKE: no'))], [])
 
     def test_the_opening_of_the_soak_is_the_guides(self):
