@@ -610,12 +610,12 @@ class PlanOps:
         with runner.lock:
             return runner.book.holds(runner.view.t)
 
-    def _plan_ordered(self, ids, frame):
+    def _plan_ordered(self, ids, frame, site=None):
         """A direct order went out to these: the plan's orders lose the units, and its rules leave them alone. Not
-        for the runner's own orders, whose answers the book gets."""
+        for the runner's own orders, whose answers the book gets. site: your building they are to build or repair."""
         runner = self._plan_live()
         units = {i for i in ids if i < FIRST_BUILDING_ID}
         if runner is None or self.source == SOURCE or not units:
             return
         with runner.lock:
-            runner.book.direct(units, (frame or 0) / 15.0 or runner.view.t)
+            runner.book.direct(units, (frame or 0) / 15.0 or runner.view.t, site=site)

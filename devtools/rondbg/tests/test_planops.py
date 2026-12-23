@@ -629,6 +629,19 @@ class WakeTest(Case):
         self.assertEqual(self.early(), '1 Hoplites under attack (player 2) at (10, 10)')
         self.assertEqual(self.d._plan.desk.next_due, 60)
 
+    def test_early_reports_leave_the_regular_ones_on_time(self):
+        self.shake()
+        hit = dict(event('attacked', id=1, b=7), a=1, x=10, y=10)
+        told = []
+        for t in range(1, 131):
+            self.at(t, events=[hit] if t % 11 == 0 else [])
+            lines = self.plan()
+            if lines != 'pending':
+                self.assertNotIn('OUT OF SYNC', lines[0])
+                told.append((t, bool(self.why(lines))))
+        self.assertEqual([t for t, early in told if not early], [60, 120])
+        self.assertGreater(sum(early for _t, early in told), 6)
+
     def test_an_unhanded_report_is_not_followed_by_another_early_one(self):
         self.shake()
         for t in (10, 25, 40):
@@ -1257,11 +1270,22 @@ class DirectTest(Case):
         self.assertEqual((self.book.orders[0].state, self.book.orders[0].why), ('failed', 'replaced by a direct order'))
         self.assertEqual(self.book.holds(60)[0], {1, 2})     # frame 901 is 1:00
 
+    def test_a_direct_build_ends_the_pause_of_its_site(self):
+        self.view = replace(self.view, buildings=[house(2000), house(2002, built=False)])
+        self.shake(orders=[{'verb': 'pause-build', 'target': 2002}])
+        self.at(1)
+        self.at(2)
+        self.assertEqual((self.book.orders[0].state, self.book.paused_sites), ('done', {2002}))
+        self.order(verb='move', ids=[2], x=5, y=5)
+        self.assertEqual(self.book.paused_sites, {2002})
+        self.order(verb='repair', ids=[3], target=2002)
+        self.assertEqual(self.book.paused_sites, set())
+
     def test_army_and_explore_reach_the_book_too(self):
         self.d.sight = 'engine'
         self.shake()
         told = []
-        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame: told.append(set(ids)))
+        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame, site=None: told.append(set(ids)))
         self.patch(Daemon, 'op_eval', lambda d, text, allow_sim=False: None)
         self.d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 5}})
         self.d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 5, 'y': 5, 'ids': [2]}})

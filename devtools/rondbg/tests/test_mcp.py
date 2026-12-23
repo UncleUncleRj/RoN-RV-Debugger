@@ -688,7 +688,7 @@ class PlanToolTest(unittest.TestCase):
         rare, = [line for line in lines if line.startswith('Rarer verbs')]
         self.assertIn('api_reference', rare)
         named = rare.rpartition(': ')[2].rstrip('.').split(', ')
-        self.assertEqual(sorted(named + list(self.shown())), sorted(VERBS_ALL))
+        self.assertEqual(sorted(named + list(self.shown())), sorted(VERBS_ALL + planwords.SITE_VERBS))
         for verb in ('move', 'attack', 'gather', 'build', 'repair', 'train', 'research', 'use', 'garrison'):
             self.assertIn(verb, self.shown())
         for verb in ('rename', 'signal', 'rotate', 'about-face', 'formation'):
@@ -703,6 +703,10 @@ class PlanToolTest(unittest.TestCase):
                'eject': [2000], 'unqueue': [2000], 'use': [2000], 'disband': [1], 'come-out': [1]}
         own = {'guard': 2, 'garrison': 2000, 'gather': 2001, 'repair': 2002, 'build': 2002}
         shown = self.shown()
+        for verb in planwords.SITE_VERBS:       # the list's own: no order of the game's
+            self.assertEqual(shown.pop(verb), [{'target'}])
+            self.assertEqual(planwords.read_entry({'verb': verb, 'target': 2002})[3], '')
+            self.assertNotEqual(planwords.read_entry({'verb': verb})[3], '')
         self.assertEqual(set(shown), set(ids))
         for verb, field_sets in shown.items():
             for fields in field_sets:

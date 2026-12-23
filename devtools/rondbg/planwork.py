@@ -98,7 +98,8 @@ class _Jobs:
 def _unattended(view, jobs):
     """A gathering building under construction that no unit of yours builds."""
     busy = worked_on(view)
-    return next((b for b in jobs.buildings if b['built'] is False and b['id'] not in busy | jobs.refused and
+    left_out = busy | jobs.refused | view.paused_sites
+    return next((b for b in jobs.buildings if b['built'] is False and b['id'] not in left_out and
                  not jobs.danger(b['x'], b['y'])), None)
 
 
@@ -116,7 +117,7 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             continue
         for city in cities:
             here = [b for b in jobs.buildings if b['type_index'] == kind and b['city'] == city]
-            if any(b['built'] is False for b in here) or (name, city) in memo['sites']:
+            if any(b['built'] is False and b['id'] not in view.paused_sites for b in here) or (name, city) in memo['sites']:
                 continue
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue

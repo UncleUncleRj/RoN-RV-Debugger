@@ -10,6 +10,7 @@ import struct
 import time
 
 import buttons
+import planpause
 import planpickunits
 from cameraops import FOLLOW_S
 from leaderdata import (LEADERS_VA, LEADER_BYTES, LEAD_POP, LEAD_POP_CAP, POP_LIMITS_DATA, POP_LIMIT_BYTES,
@@ -274,7 +275,8 @@ class OrderOps(TakeOps):
             raise RuntimeError('; '.join(lines[len(pre):]) or 'nothing was sent')
         g.info['played'] = True        # run.json: this run received player commands (not "altered")
         frame = results[0][1].get('frame')
-        self._plan_ordered({i for j, r in results for i in [*(j['ids'] or ()), *(r.get('sent') or ())]}, frame)
+        self._plan_ordered({i for j, r in results for i in [*(j['ids'] or ()), *(r.get('sent') or ())]}, frame,
+                           planpause.joins({'verb': verb, 'target': target}, me))
         wait = None
         if st.get('mp'):
             wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)

@@ -129,7 +129,8 @@ def _put_up(view, ask, memo, cities, wanted, asked):
     for city in mine:
         index = city['index']
         here = [b for b in view.buildings if _home(view, b) == index]
-        sites = [b for b in here if b['built'] is False and b['type_index'] not in GATHERERS and
+        sites = [b for b in here if b['built'] is False and b['id'] not in view.paused_sites and
+                 b['type_index'] not in GATHERERS and
                  (_is(ask, b, ordinary) or _placed(memo, b))]
         # a site nobody builds is helped, not waited for; one of an order of the list is that order's
         left = [b for b in sites if b['id'] not in on and b['id'] not in view.listed_sites and
@@ -258,9 +259,9 @@ def _known(name):
 
 
 def _can_put_up(names, memo, view, ask):
-    """Those of the names that are coming: a site of it stands, or the game offers it now and it is neither left out
-    nor given up in every city."""
-    going = {b['type'] for b in view.buildings if b['built'] is False}
+    """Those of the names that are coming: a site of it stands that is not paused, or the game offers it now and it is
+    neither left out nor given up in every city."""
+    going = {b['type'] for b in view.buildings if b['built'] is False and b['id'] not in view.paused_sites}
     tiles = memo.get('tiles', {})
 
     def given_up(name):
@@ -271,8 +272,9 @@ def _can_put_up(names, memo, view, ask):
 
 
 def _puts_up(settings, memo, view, ask):
-    def everywhere(line):               # each city has its one: no more of the line is put up
-        have = {_home(view, b) for b in view.buildings if b['built'] is not False and _is(ask, b, line)}
+    def everywhere(line):               # each city has its one, a paused site too: no more of the line is put up
+        have = {_home(view, b) for b in view.buildings if _is(ask, b, line) and
+                (b['built'] is not False or b['id'] in view.paused_sites)}
         return view.cities and (have >= {c['index'] for c in view.cities} or line[0] in ONE_A_NATION and have)
 
     lines = (_line(_known(t)) for t in settings.get('types') or DEFAULT)
