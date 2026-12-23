@@ -492,6 +492,89 @@ class DoneTest(Base):
         self.tick(view(t=35, units=[unit(1, 30, 31)]))
         self.assertEqual((o.state, o.why), ('failed', 'stopped short at (30, 31)'))
 
+    CITY = {'who': 2, 'id': 2050, 'type': 'Small City', 'type_index': 400, 'x': 60, 'y': 60, 'military': False}
+
+    def gun(self, oid, x, target=(2, 2050)):
+        return unit(oid, x, 60, type='Catapult', idle=False, job='attack', target=target)
+
+    def test_firing_from_a_distance_is_not_stopped_short(self):
+        o, = self.add({'verb': 'attack', 'ids': [1, 2], 'target': '2:2050'})
+        self.start(view(units=[self.gun(1, 20), self.gun(2, 20)], enemies=[self.CITY]))
+        for t in range(1, 200):                             # 10 tiles off from 0:30 on, one of them firing
+            x = min(20 + t, 50)
+            other = unit(2, x, 60, type='Catapult') if t > 60 else self.gun(2, x)
+            self.tick(view(t=t, units=[self.gun(1, x), other], enemies=[self.CITY]))
+        self.assertEqual(o.state, 'under way')
+        for t in range(200, 230):                           # none fires any more
+            self.assertEqual(o.state, 'under way')
+            self.tick(view(t=t, units=[unit(i, 50, 60, type='Catapult') for i in (1, 2)], enemies=[self.CITY]))
+        self.assertEqual((o.state, o.why), ('failed', 'stopped short at (50, 60)'))
+
+    def test_a_fight_on_the_way_is_not_stopped_short(self):
+        for entry in ({'army': True, 'order': 'attack-to', 'ids': [1, 2], 'x': 90, 'y': 60},
+                      {'verb': 'attack', 'ids': [1, 2], 'x': 90, 'y': 60}):
+            self.book = plan.Book({})
+            o, = self.add(entry)
+            self.start(view(units=[self.gun(1, 20, None), self.gun(2, 20, None)]))
+            for t in range(1, 100):
+                self.tick(view(t=t, units=[self.gun(1, 40), self.gun(2, 40)], enemies=[self.CITY]))
+            self.assertEqual(o.state, 'under way')
+            # on again: 'attack' without a target is the way itself, and it leads nowhere
+            for t in range(100, 130):
+                self.tick(view(t=t, units=[self.gun(1, 40, None), self.gun(2, 40, None)]))
+            self.assertEqual((o.state, o.why), ('failed', 'stopped short at (40, 60)'))
+
+    def test_those_who_fight_where_they_were_sent_have_arrived(self):
+        o, = self.add({'army': True, 'order': 'attack-to', 'ids': [1, 2], 'x': 60, 'y': 60})
+        self.start(view(units=[self.gun(1, 20), self.gun(2, 20)]))
+        self.tick(view(t=1, units=[self.gun(1, 57), self.gun(2, 58)]))
+        self.assertEqual(o.state, 'done')
+
+    def test_an_attack_on_a_target_out_of_sight_ends_once_all_stand_idle(self):
+        bowmen = {'who': 2, 'id': 7, 'type': 'Bowmen', 'type_index': 61, 'x': 40, 'y': 40, 'military': True}
+        for x in (39, 20):                                  # beside the tile it was last seen at, and far from it
+            self.book = plan.Book({})
+            o, = self.add({'verb': 'attack', 'ids': [1, 2], 'target': '2:7'})
+            near = lambda t, idle, seen=(): view(t=t, units=[unit(1, x, 40), unit(2, x, 41, idle=idle)],  # noqa: E731
+                                                 enemies=seen)
+            self.start(near(0, True, [bowmen]))
+            self.tick(near(5, True, [bowmen]))
+            self.tick(near(10, True))
+            self.tick(near(20, False))                      # one still looks for it
+            self.tick(near(25, True))
+            self.tick(near(54, True))
+            self.assertEqual(o.state, 'under way')
+            self.tick(near(55, True))
+            self.assertEqual((o.state, o.why), ('failed', 'the target is out of sight'))
+            self.assertEqual(self.book.holds(55)[0], set())
+
+    def test_an_attack_on_a_target_never_seen_ends_too(self):
+        o, = self.add({'verb': 'attack', 'ids': [1], 'target': '2:7'})
+        self.start(view(units=[unit(1)]))
+        self.tick(view(t=1, units=[unit(1)]))
+        self.tick(view(t=31, units=[unit(1)]))
+        self.assertEqual((o.state, o.why), ('failed', 'the target is out of sight'))
+
+    def test_a_site_left_alone_does_not_keep_its_builders(self):
+        site = house(2001, 'Farm', 20, 20, built=False)
+        at = lambda t, *units: view(t=t, units=units, buildings=[site])      # noqa: E731
+        busy = unit(1, idle=False, job='build', builds=(1, 2001))
+        for entry in ({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'ids': [1]},
+                      {'verb': 'build', 'target': 2001, 'ids': [1]}):
+            self.book = plan.Book({})
+            o, = self.add(entry)
+            self.start(at(0, unit(1)) if 'target' in entry else view(units=[unit(1)]))
+            for t in range(1, 60):
+                self.tick(at(t, busy))
+            for t in range(60, 100):                        # idle, but another Citizen builds it
+                self.tick(at(t, unit(1), unit(2, idle=False, builds=(1, 2001))))
+            for t in range(100, 130):
+                self.tick(at(t, unit(1)))
+            self.assertEqual(o.state, 'under way')
+            self.tick(at(130, unit(1)))
+            self.assertEqual((o.state, o.why), ('failed', 'left unfinished'))
+            self.assertEqual(self.book.holds(130)[0], set())
+
 
 PYRAMIDS = 0x20E
 
@@ -1208,6 +1291,21 @@ class TroubleTest(Base):
         sends = self.tick(view(units=[unit(1), unit(2)]))
         self.assertEqual((a.state, a.why), ('failed', '#7 is gone'))
         self.assertEqual([(s.owner, s.want.args['ids']) for s in sends], [(2, [1]), (3, [2])])
+
+    def test_units_whose_events_were_lost_stay_counted_after_a_resync(self):
+        self.ask.types['Hoplite'] = 60
+        o, = self.add({'verb': 'train', 'type': 'Hoplite', 'count': 5, 'ids': [2000]})
+        here = lambda t, n, queued, *new: view(          # noqa: E731
+            t=t, units=[unit(i, type='Hoplite', type_index=60) for i in range(10, 10 + n)],
+            buildings=[house(2000, queued=queued)], events=[event('trained', i, type=60, name='Hoplite', b=2000)
+                                                           for i in new])
+        self.start(here(0, 0, 0))
+        self.tick(here(10, 1, 4, 10))
+        self.assertEqual(self.book.resync(here(30, 3, 2), self.ask), [])         # two came unheard
+        self.tick(here(40, 4, 1, 13))
+        self.assertEqual(o.state, 'under way')
+        self.tick(here(50, 5, 0, 14))
+        self.assertEqual(o.state, 'done')
 
     def test_resync_marks_done_and_lost(self):
         a, b, c = self.add({'verb': 'build', 'type': 'Farm', 'x': 20, 'y': 20, 'ids': [1]},
