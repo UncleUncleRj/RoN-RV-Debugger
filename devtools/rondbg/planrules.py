@@ -155,7 +155,7 @@ def merchants(view, ask, cfg, memo):
 
 
 # -- trade ----------------------------------------------------------------------------------------------------------------
-def _trade_replies(view, memo):
+def trade_replies(view, memo):
     """memo['refused']: button -> game time of the refusal."""
     refused = memo.setdefault('refused', {})
     for want, kind in memo.get('replies', ()):
@@ -165,7 +165,7 @@ def _trade_replies(view, memo):
             refused[want.args['button']] = view.t
 
 
-def _buy(ask_price, funds, first):
+def buying(ask_price, funds, first):
     """(cost, '') of one lot bought, or (None, why not). ask_price: what Ask.market says of the button; first: what
     the lot cost when first looked at."""
     price = ask_price['price']
@@ -180,53 +180,75 @@ def _buy(ask_price, funds, first):
     return {'wealth': price}, ''
 
 
+def buys(prices, short, spare, trades):
+    """([(button, cost)], why not the rest) of one lot of each of `short` that `spare` pays for. prices: Ask.market's;
+    trades: View.trades, which keeps what each lot cost when first looked at."""
+    deals, whys, firsts = [], [], trades.setdefault('first', {})
+    for r in short:
+        found = prices.get('buy ' + r)
+        if not found:
+            whys.append('the Market does not buy %s now' % r)
+            continue
+        if found['price'] is not None:
+            firsts.setdefault(r, found['price'])
+        cost, why = buying(found, spare, firsts.get(r))
+        if cost:
+            deals.append(('buy ' + r, cost))
+        else:
+            whys.append(why % r if '%s' in why else why)
+    return deals, whys
+
+
+def sells(prices, surplus):
+    """The same of one lot of each of `surplus` sold."""
+    deals, whys = [], []
+    for r in surplus:
+        if prices.get('sell ' + r, {}).get('ok'):
+            deals.append(('sell ' + r, {r: LOT}))
+        else:
+            whys.append('the Market does not sell %s now' % r)
+    return deals, whys
+
+
+def one_lot(view, memo, trades, market, deals):
+    """[Want] for the first of the deals the game did not refuse lately; [] while the last lot, whoever traded it, is
+    less than TRADE_EVERY_S old."""
+    if view.t - trades.get('traded', -math.inf) < TRADE_EVERY_S:
+        return []
+    for button, cost in deals:
+        if view.t - memo['refused'].get(button, -math.inf) < RETRY_S:    # well before it reads as stuck
+            continue
+        trades['traded'] = view.t
+        return [Want({'verb': 'use', 'ids': [market], 'button': button}, cost, button)]
+    return []
+
+
 def trade(view, ask, cfg, memo):
     """{resource: amount} each: at the Market buys what is below `buy_below`, else sells what is over `sell_above`.
     One lot at a time, the largest surplus first. What orders, claims and the budget speak for is not there to sell or
-    to pay with."""
-    _trade_replies(view, memo)
-    refused, firsts = memo['refused'], memo.setdefault('first', {})
+    to pay with, nor is what a goal of the list seeks there to sell."""
+    trade_replies(view, memo)
+    trades = memo.setdefault('trades', view.trades)
     spare = {r: v - view.saving.get(r, 0) for r, v in free(view).items()}
     short = sorted((view.treasury.get(r, 0) - low, r) for r, low in cfg['buy_below'].items()
                    if view.treasury.get(r, 0) < low)
-    surplus = sorted(((spare[r] - high, r) for r, high in cfg['sell_above'].items() if spare[r] - LOT >= high),
-                     reverse=True)
+    surplus = sorted(((spare[r] - high, r) for r, high in cfg['sell_above'].items()
+                      if spare[r] - LOT >= high and r not in view.sought), reverse=True)
     markets = sorted(b['id'] for b in built(view, *playcheck.MARKET))
     deals, whys = [], []
     if (short or surplus) and not markets:
         whys = [absent(view, ask, memo, 'no finished Market', 'Market')]
     elif short or surplus:
         prices = ask.market(markets[0])
-        for _, r in short:
-            found = prices.get('buy ' + r)
-            if not found:
-                whys.append('the Market does not buy %s now' % r)
-                continue
-            if found['price'] is not None:
-                firsts.setdefault(r, found['price'])
-            cost, why = _buy(found, spare, firsts.get(r))
-            if cost:
-                deals.append(('buy ' + r, cost))
-            else:
-                whys.append(why % r if '%s' in why else why)
-        for _, r in surplus:
-            if prices.get('sell ' + r, {}).get('ok'):
-                deals.append(('sell ' + r, {r: LOT}))
-            else:
-                whys.append('the Market does not sell %s now' % r)
+        bought, no_buy = buys(prices, [r for _, r in short], spare, trades)
+        sold, no_sale = sells(prices, [r for _, r in surplus])
+        deals, whys = bought + sold, no_buy + no_sale
     why = ''
     for one in () if deals else whys:
         why = worse(why, one)
-    if deals and all(button in refused for button, _ in deals):
+    if deals and all(button in memo['refused'] for button, _ in deals):
         why = 'the game refuses to %s' % deals[0][0]        # it stays so through the next tries
-    wants = []
-    if view.t - memo.get('traded', -math.inf) >= TRADE_EVERY_S:
-        for button, cost in deals:
-            if view.t - refused.get(button, -math.inf) < RETRY_S:    # well before it reads as stuck
-                continue
-            memo['traded'] = view.t
-            wants = [Want({'verb': 'use', 'ids': markets[:1], 'button': button}, cost, button)]
-            break
+    wants = one_lot(view, memo, trades, markets[0], deals) if deals else []
     if isinstance(why, Wait):
         return said(view, memo, wants, '', why)
     return Said(wants, stuck=stuck(memo, view.t, why))
