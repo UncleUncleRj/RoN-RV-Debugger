@@ -160,6 +160,11 @@ class Ask:
         research of a line's next unit: its type is that unit's, and training it is not what it does)."""
         raise NotImplementedError
 
+    def in_queue(self, building_id):
+        """The type indices in the queue of one of your buildings as it is now, the front first; None when that
+        cannot be told."""
+        return None
+
     def menu(self):
         """[{name, type, ok, why, cost}]: what Citizens can build."""
         raise NotImplementedError
@@ -582,7 +587,7 @@ class Book:
                 o.clock = None
             return []
         have = {r: view.treasury.get(r, 0) for r in RES_NAMES}
-        sends = self._take_back(view)
+        sends = self._take_back(view, ask)
         taken = self._taken(view.t)
         for o in list(self.orders):
             if o.state == 'waiting' and not o.pending:
@@ -590,9 +595,9 @@ class Book:
         self._run_rules(view, ask, have, taken, sends)
         return sends
 
-    def _take_back(self, view):
+    def _take_back(self, view, ask):
         """The sends that undo dropped orders: halt the units, take what was queued out for the refund."""
-        sends = []
+        sends, queues = [], {}
         buildings = {b['id']: b for b in view.buildings}
         for o, tr in self._undo:
             number, text = o.number, 'undo of order %d' % o.number
@@ -603,16 +608,43 @@ class Book:
                 cancel = plansites.cancel_site(number, tr, view, buildings, self._used_sites)
                 if cancel:
                     sends.append(Send(number, Want(cancel[0], {}, cancel[1]), True))
-            left = tr.got
-            for b, n in tr.queued.items():
-                out = min(left, n)          # what already came out is not in the queue any more
-                left -= out
-                queued = (buildings.get(b) or {}).get('queued') or 0
-                for k in range(min(n - out, queued)):
-                    args = {'verb': 'unqueue', 'ids': [b], 'slot': queued - 1 - k}
-                    sends.append(Send(number, Want(args, {}, text), True))
+            for b in tr.queued:
+                if b in buildings:
+                    slots, why = self._its_slots(tr, b, queues, ask)
+                    sends += [Send(number, Want({'verb': 'unqueue', 'ids': [b], 'slot': slot}, {}, text), True)
+                              for slot in slots]
+                    if why:
+                        self._notes.append('%s: %s; nothing was taken out of %s #%d' % (text, why, buildings[b]['type'], b))
         self._undo = []
         return sends
+
+    @staticmethod
+    def _its_slots(tr, building, queues, ask):
+        """(the slots of the building's queue to take out for the track, in the order to send them, why none can be
+        told). Only its own type, for other orders and the rules use the same queue, and the newest of it, for the
+        front one is half done. A queue that holds fewer than the order still has there is left alone: what is left may
+        be another order's. queues: building -> its queue with what is taken out already gone from it."""
+        came = max(tr.got_by.get(building, 0), 0 if len(tr.queued) > 1 else tr.have)     # have: unheard ones counted
+        left = tr.queued[building] - came
+        if left <= 0:
+            return [], ''
+        if building not in queues:
+            try:
+                queues[building] = ask.in_queue(building)
+            except ViewError:
+                queues[building] = None
+        queue = queues[building]
+        if queue is None:
+            return [], 'its queue could not be read'
+        if tr.index is None:
+            return [], 'which entry %s is could not be told' % tr.name
+        mine = [slot for slot, kind in enumerate(queue) if kind == tr.index]
+        if len(mine) < left:
+            return [], '%d of %d %s are in the queue' % (len(mine), left, tr.name)
+        slots = mine[:-left - 1:-1]
+        for slot in slots:
+            del queue[slot]
+        return slots, ''
 
     def _start(self, o, view, ask, have, taken, sends):
         # a site that is finished is told as that (plansites.join), not as a race lost

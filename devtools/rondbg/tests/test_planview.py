@@ -750,6 +750,27 @@ class MemoryCase(Case):
         self.fails(ENEMY)
         self.fails(PTYPES[0x32] + 4)
 
+    def test_what_a_queue_holds(self):
+        ask = planask.GameAsk(self.d, now=lambda: self.clock[0])
+        queue = 0x3100000
+
+        def line(*types, length=None, room=10):
+            self.m.put(BUILDING + 0x82, 'B', len(types) if length is None else length)
+            self.m.put(BUILDING + 0x88, 'iI', room, queue)
+            for i, t in enumerate(types):
+                self.m.put(queue + 0x14 * i, 'ih7h', 0, t, *[0] * 7)
+            return ask.in_queue(2000)
+        self.assertIsNone(line(0x32, length=2))                 # its second entry cannot be read
+        self.assertEqual(line(0x32, 0x32, 600), [0x32, 0x32, 600])
+        self.assertEqual(line(), [])
+        self.assertIsNone(line(0x32, length=11))                # more than it has room for
+        self.assertIsNone(line(0x32, room=0))
+        self.assertEqual(line(0x60), [0x60])                    # asked anew each time
+        self.assertIsNone(ask.in_queue(1))                      # a unit
+        self.assertIsNone(ask.in_queue(2001))                   # past the table
+        self.m.put(BUILDING + 9, 'B', 1)
+        self.assertIsNone(ask.in_queue(2000))                   # another player's now
+
     def test_unread_order_list(self):
         self.fails(UNIT + 0xD8)
 

@@ -46,6 +46,10 @@ class Ask(plan.Ask):
         self.types = {}                 # name as written -> type index
         self.spots = list(spots)
         self.queue = queue or {}
+        self.lines = {}                 # building -> the type indices in its queue, None when it cannot be read
+
+    def in_queue(self, building_id):
+        return self.lines.get(building_id)
 
     def tech_line(self, type_index):
         return None
@@ -1057,10 +1061,11 @@ class ChangeTest(Base):
         self.assertEqual(len(self.book.change(drop=[7, 'work'])), 2)
 
     def test_drop_undo_unqueues_and_halts(self):
+        self.ask.types, self.ask.lines = {'Citizen': 50}, {2001: [7, 50, 50]}
         self.add(move([1]), {'verb': 'train', 'ids': [2001], 'type': 'Citizen', 'count': 3})
         self.start(view(units=[unit(1)], buildings=[house(2001, queued=1)]))
         self.tick(view(t=1, units=[unit(1, 12, 12)], buildings=[house(2001, queued=3)],
-                       events=[event('trained', 5, name='Citizen', b=2001)]))
+                       events=[event('trained', 5, type=50, name='Citizen', b=2001)]))
         self.book.change(drop=['orders'], undo=True)
         sends = self.tick(view(t=2, units=[unit(1, 12, 12)], buildings=[house(2001, queued=3)]))
         self.assertTrue(all(isinstance(s, Send) and s.undo for s in sends))
@@ -1069,6 +1074,84 @@ class ChangeTest(Base):
             {'verb': 'unqueue', 'ids': [2001], 'slot': 2},
             {'verb': 'unqueue', 'ids': [2001], 'slot': 1}])
         self.assertEqual(self.tick(view(t=3)), [])
+
+    HOPLITE, BOWMEN, SCIENCE = 60, 61, 600
+
+    def queues(self, *entries, queue=(), events=(), at=(2000,)):
+        """The slots an undo of the first of these orders takes out, as (building, slot), and what the report says.
+        queue: {building: types} by then; events: (building, type) of what came out before."""
+        self.setUp()
+        self.ask.prices['Bowmen'] = self.ask.prices['Science 2'] = {'food': 1}
+        self.ask.types = {'Hoplite': self.HOPLITE, 'Bowmen': self.BOWMEN, 'Science 2': self.SCIENCE}
+        orders = self.add(*(dict(e, ids=list(at)) for e in entries))
+        houses = [house(b) for b in at]
+        self.start(view(buildings=houses))
+        self.assertEqual({o.state for o in orders}, {'under way'})
+        names = {i: n for n, i in self.ask.types.items()}
+        self.tick(view(t=1, buildings=[dict(h, queued=5) for h in houses],
+                       events=[event('trained', 10 + i, type=t, name=names[t], b=b) for i, (b, t) in enumerate(events)]))
+        self.ask.lines = dict(queue)
+        self.book.change(drop=[1], undo=True)
+        sends = self.tick(view(t=2, buildings=[dict(h, queued=5) for h in houses]))
+        self.assertTrue(all(s.undo and s.want.args['verb'] == 'unqueue' for s in sends))
+        return [(s.want.args['ids'][0], s.want.args['slot']) for s in sends], self.book.take_notes()
+
+    HOPLITES = {'verb': 'train', 'type': 'Hoplite', 'count': 3}
+    BOWMEN_2 = {'verb': 'train', 'type': 'Bowmen', 'count': 2}
+
+    def test_undo_takes_out_only_what_the_order_queued(self):
+        h, b, s = self.HOPLITE, self.BOWMEN, self.SCIENCE
+        self.assertEqual(self.queues(self.HOPLITES, self.BOWMEN_2, queue={2000: [h, h, h, b, b]}),
+                         ([(2000, 2), (2000, 1), (2000, 0)], []))
+        self.assertEqual(self.queues(self.HOPLITES, self.BOWMEN_2, queue={2000: [h, h, b, b]},
+                                     events=[(2000, h)]), ([(2000, 1), (2000, 0)], []))
+        # two of the four of its type are a later order's: the newest go
+        self.assertEqual(self.queues(self.HOPLITES, self.HOPLITES, queue={2000: [h, h, b, h, h, h]},
+                                     events=[(2000, h)]), ([(2000, 5), (2000, 4)], []))
+        self.assertEqual(self.queues({'verb': 'research', 'type': 'Science 2'}, self.HOPLITES,
+                                     queue={2000: [s, h, h, h]}), ([(2000, 0)], []))
+
+    def test_undo_knows_which_building_trained_them(self):
+        two = dict(self.HOPLITES, count=2)
+        self.assertEqual(self.queues(two, queue={2000: [60, 60], 2001: []}, at=(2000, 2001),
+                                     events=[(2001, 60), (2001, 60)]), ([(2000, 1), (2000, 0)], []))
+
+    def test_undo_of_several_orders_in_one_queue(self):
+        self.ask.types = {'Hoplite': 60, 'Bowmen': 61}
+        self.ask.prices['Bowmen'] = {'food': 1}
+        self.add(dict(self.HOPLITES, ids=[2000]), dict(self.BOWMEN_2, ids=[2000]))
+        self.start(view(buildings=[house(2000)]))
+        self.ask.lines = {2000: [60, 60, 60, 61, 61, 62]}
+        self.book.change(drop=['orders'], undo=True)
+        queue = list(self.ask.lines[2000])
+        for s in self.tick(view(t=1, buildings=[house(2000, queued=6)])):
+            del queue[s.want.args['slot']]                  # as the game does it, one after the other
+        self.assertEqual(queue, [62])
+
+    def test_undo_leaves_a_queue_it_cannot_tell_apart(self):
+        why = 'undo of order 1: %s; nothing was taken out of Barracks #2000'
+        for queue in ({}, {2000: None}):
+            self.assertEqual(self.queues(self.HOPLITES, queue=queue), ([], [why % 'its queue could not be read']))
+        self.assertEqual(self.queues(self.HOPLITES, self.BOWMEN_2, queue={2000: [60, 60, 61, 61]}),
+                         ([], [why % '2 of 3 Hoplite are in the queue']))
+
+    def test_undo_of_what_has_no_type_index_leaves_the_queue(self):
+        self.ask.lines = {2000: [60, 60, 60]}
+        self.add(dict(self.HOPLITES, ids=[2000]))
+        self.start(view(buildings=[house(2000)]))
+        self.book.change(drop=[1], undo=True)
+        self.assertEqual(self.tick(view(t=1, buildings=[house(2000, queued=3)])), [])
+        self.assertEqual(self.book.take_notes(), ['undo of order 1: which entry Hoplite is could not be told; nothing was '
+                                                  'taken out of Barracks #2000'])
+
+    def test_undo_does_not_look_for_units_a_resync_counted(self):
+        self.ask.types, self.ask.lines = {'Hoplite': 60}, {2000: [60, 60]}
+        self.add(dict(self.HOPLITES, ids=[2000]))
+        self.start(view(buildings=[house(2000)]))
+        v = view(t=9, units=[unit(5, type='Hoplite', type_index=60)], buildings=[house(2000, queued=2)])
+        self.assertEqual(self.book.resync(v, self.ask), [])
+        self.book.change(drop=[1], undo=True)
+        self.assertEqual([s.want.args['slot'] for s in self.tick(v)], [1, 0])
 
     def test_first_moves_to_front(self):
         self.add(move([1]), move([2]), move([3]))
@@ -1260,8 +1343,9 @@ class ManyBuildingsTest(Base):
         self.assertEqual(self.o.state, 'done')
 
     def test_undo_takes_back_what_each_building_still_has(self):
+        self.ask.types, self.ask.lines = {'Citizen': 50}, {2001: [7, 50], 2002: [50, 50]}
         self.start(self.town())
-        self.tick(self.town(2, 1, events=[self.out(2001)]))
+        self.tick(self.town(2, 1, events=[dict(self.out(2001), type=50)]))
         self.book.change(drop=[1], undo=True)
         sends = self.tick(self.town(2, 2))
         self.assertEqual([(s.want.args['ids'], s.want.args['slot']) for s in sends],
@@ -1667,6 +1751,8 @@ class FindBuildingTest(Base):
         self.assertEqual((o.state, o.why), ('failed', 'the research was cancelled'))
 
     def test_drop_with_undo_uses_the_chosen_building(self):
+        self.ask.types, self.ask.lines = {'Hoplite': 60}, {2001: [60, 60]}
+        self.ask.queue = {2001: [dict(self.offers()[0], type=60)]}
         self.train(count=2)
         self.start(view(buildings=self.rax(2001)))
         self.book.change(drop=[1], undo=True)

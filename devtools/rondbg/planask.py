@@ -18,6 +18,7 @@ import cityplan
 import ordertables
 import playcheck
 import tiles
+import units
 from plan import Ask, ViewError
 from planview import direct, one_error, playing
 from unitwatch import UPGRADES_MOST
@@ -111,6 +112,15 @@ class GameAsk(Ask):
             upgrades.append(e)
         items = d._queue_items(g, entries) + [dict(i, kind='upgrade') for i in d._queue_items(g, upgrades)]
         return [{k: i[k] for k in ('name', 'type', 'kind', 'ok', 'why', 'cost')} for i in items]
+
+    def in_queue(self, building_id):
+        with self._lock, one_error():
+            g, _frame = self._now_playing()
+            with direct(g) as near:
+                try:
+                    return units.queue_types(near, self._me(near) - 1, building_id)
+                except MemoryError:
+                    return None
 
     def market(self, building_id):
         got = self._ask(('market', building_id), lambda g: self._market(g, building_id))
