@@ -79,7 +79,8 @@ class RulesTest(Base):
     def test_work_passes_over_the_tile_only(self):
         v = self.cancelled(self.site('Farm'), {'rule': 'work', 'share': {'food': 1}})
         sent = [a for a in self.first + self.tick(replace(v, t=1.0)) if a['verb'] == 'build']
-        self.assertEqual([(a['type'], a['x'], a['y']) for a in sent], [('Farm', 24, 24)])
+        self.assertEqual({a['type'] for a in sent}, {'Farm'})
+        self.assertNotIn((22, 22), [(a['x'], a['y']) for a in sent])
 
 
 class EndTest(Base):

@@ -31,6 +31,7 @@ _WORDS = (                      # the first kind whose words are in the text
 
 ORDER_KEYS = {'verb', 'ids', 'x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'queue', 'siege', 'button', 'on',
               'off', 'city', 'angle', 'name', 'take'}
+BUILD_MOST = 10                 # buildings one order may ask for
 COLLECT = 'collect'             # the plan's own verb: save up amounts; nothing of it is sent to the game
 ARMY_KEYS = {'army', 'order', 'x', 'y', 'ids', 'type', 'idle', 'take'}
 ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
@@ -147,6 +148,19 @@ def _name_site(verb, args):
     if target is None or target_of(args, 0)[1] is None:
         return '%s: the target is a building id, not %r' % (verb, target)
     return ''
+
+
+def several(entry):
+    """How many buildings a build order asks for when it is more than one: 0 for any other, or why it cannot."""
+    if not isinstance(entry, dict) or verb_of(entry) != 'build' or _number(entry.get('count')) in (None, 1) or \
+            any(entry.get(k) is not None for k in ('target', 'x', 'y')):        # at one place: the Citizens' number
+        return 0
+    count = _number(entry['count'])
+    if not 1 < count <= BUILD_MOST:
+        return 'count: 1 to %d buildings in one order' % BUILD_MOST
+    if entry.get('city') is None or entry.get('ids') is not None:
+        return 'count: name the city, and no ids'
+    return count
 
 
 def read_entry(entry):

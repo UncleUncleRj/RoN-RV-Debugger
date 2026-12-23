@@ -210,17 +210,20 @@ def play(match, rules, seconds, orders=()):
     book = plan.Book(planrules.all_rules())
     assert book.change(rules=rules, orders=list(orders)) == []
     stuck, double, sends, refused = {}, [], collections.Counter(), collections.Counter()
+    passing = set()         # what was refused and not taken since: a refusal that passes does not hit it again
     for _ in range(seconds):
         v = match.view_now()
         for s in book.tick(v, match):
             sends[s.owner] += 1
-            if sum(sends.values()) % REFUSE_EVERY == 0:
+            if sum(sends.values()) % REFUSE_EVERY == 0 and s.want.text not in passing:
+                passing.add(s.want.text)
                 refused[s.owner] += 1
                 book.answered(s, {'ok': False, 'error': 'refused: no'}, v)
                 continue
             if s.want.args.get('verb') == 'research' and match.states.get(s.want.args['type']):
                 double.append((match.t, s.owner, s.want.args['type']))
             match.carry_out(s.want)
+            passing.discard(s.want.text)
             book.answered(s, {'ok': True, 'data': {'lines': ['sent'], 'sent': s.want.args.get('ids') or []}}, v)
         claimed = [label.split(' (rule ')[0] for label, _cost in book.claims]
         double += [(match.t, 'claim', n) for n, times in collections.Counter(claimed).items() if times > 1]
@@ -232,10 +235,11 @@ def play(match, rules, seconds, orders=()):
 
 
 # what the guide starts a match with (agent/.claude/agents/ron-player.md, "Start")
-START = [{'rule': 'citizens', 'to': 15}, {'rule': 'work'}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
+START = [{'rule': 'work'}, {'rule': 'citizens', 'to': 15}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
          {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
          {'rule': 'towers'}, {'rule': 'repair'},
          {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 12, 'group': 'army'}]
+FIRST = [{'verb': 'research', 'type': 'Written Word'}]
 NEEDS = {'Market': 'Barter', 'University': 'Classical Age', 'Barracks': 'The Art of War'}      # the game's own
 
 

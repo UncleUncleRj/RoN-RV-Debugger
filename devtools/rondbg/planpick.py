@@ -13,6 +13,10 @@ class Failed(Exception):
     """An order that cannot start, ever."""
 
 
+class There(Exception):
+    """What the order asks for is there already: the order is done. str() is what the report says of it."""
+
+
 def price(ask, args, verb):
     cost = ask.price(args.get('type'), verb)
     if cost is None:               # no cost is known: it must not go out as if it were free
@@ -85,7 +89,7 @@ def find_building(o, args, view, ask, picked, researching):
         if state == 'under way' or (state == 'done' and o.note):
             return None, {}, ''
         if state == 'done':
-            raise Failed('%s: %s' % (args.get('type'), WHY['researched']))
+            raise There(WHY['researched'])
     else:
         count = int(args.get('count') or 1) - o.got
         if o.got:

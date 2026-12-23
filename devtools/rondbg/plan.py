@@ -35,7 +35,7 @@ import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
 from planwords import (COLLECT, NONE_OFFERS, PAUSE, PAY_WITHIN_S, SITE_VERBS, WITHIN_S, GoalMean, ViewError,
-                       building_gone, classify, describe, ids_of, read_entry, target_of, verb_of)
+                       building_gone, classify, describe, ids_of, read_entry, several, target_of, verb_of)
 from units import FIRST_BUILDING_ID
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
@@ -398,7 +398,7 @@ class Book:
         for entry in rules or ():
             refused += self._add_rule(entry)
         for i, entry in enumerate(orders or (), 1):
-            why = self._add_order(entry)
+            why = self._add_orders(entry)
             if why:
                 refused.append('order entry %d not added: %s' % (i, why))
         moved = []
@@ -460,6 +460,18 @@ class Book:
         self.rules_on[name] = settings
         self._cancels.free(name)
         return []
+
+    def _add_orders(self, entry):
+        """_add_order; a build of several buildings goes in as that many orders, all after the same one."""
+        many = several(entry)
+        if not many:
+            return self._add_order(entry)
+        if isinstance(many, str):
+            return many
+        one = {k: v for k, v in entry.items() if k != 'count'}
+        if one.get('after') == 'last' and self._number:
+            one['after'] = self._number
+        return next(filter(None, (self._add_order(one) for _ in range(many))), None)
 
     def _add_order(self, entry):
         """None when the entry went in, else why not."""
@@ -851,6 +863,8 @@ class Book:
             args, cost, reason = self._prepare(o, view, ask, taken)
         except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
+        except planpick.There as e:
+            return self._end(o, 'done', str(e))
         except ViewError:
             if o.claim:                     # what was kept for it stays kept
                 self.claims.append(('%s (order %d)' % (o.text, o.number), o.claim))
@@ -970,7 +984,11 @@ class Book:
         if verb == 'build':
             if args.get('x') is None and args.get('city') is not None:
                 outside = o.index in playcheck.PRODUCTION       # where the play check wants them (C1)
-                spot = ask.site(args.get('type'), _city(view, args.pop('city')), outside, skip=tuple(o.tried))
+                city = _city(view, args.pop('city'))
+                spot = ask.site(args.get('type'), city, outside, skip=tuple(o.tried))
+                going = plansites.standing(view, o.index, city) if spot is None else ''
+                if going:
+                    return args, cost, going
                 if spot is None and o.tried:
                     raise planpick.Failed('site blocked (%d spots tried)' % len(o.tried))
                 if spot is None:
@@ -993,7 +1011,8 @@ class Book:
                 why = planpickunits.unknown_type(view, take['type'], lambda name: ask.resolve(name, 'train'))
                 if why:
                     raise planpick.Failed(why)
-            ids, words = planpickunits.choose(view, args, take, taken | o.refused, self._lacking(view.treasury), spot)
+            ids, words = planpickunits.choose(view, args, take, taken | o.refused, self._lacking(view.treasury), spot,
+                                              plansites.CREW.get(o.index, planpickunits.BUILDERS))
         except ValueError as e:
             raise planpick.Failed(str(e))
         args['ids'] = ids

@@ -198,6 +198,10 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
+A `build` with `city` and `count: 5` goes in as five orders, up to 10; the next order's `after: "last"` waits for the
+fifth. With a tile, `count` is the number of Citizens. A `build` that names no Citizens takes up to 4 idle ones for a
+Woodcutter's Camp or a Mine, 1 for a Farm, else 1 to 2: who builds a gathering building works there next.
+
 **States:** waiting, under way, done, failed, dropped.
 
 **Waiting, tried again** as the state changes: too few resources, the queue full, the building unfinished, the
@@ -207,6 +211,9 @@ tries the next spot, up to 3; a unit-production building (Barracks, Stable, Sieg
 city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word
 ("the engine: nothing") is tried once more,
 then fails with "the game did nothing, reason not known".
+
+An order for what is there already is done at once: a technology you have, or a building the city has one of and takes
+no second. While that building is still going up the order waits for it.
 
 **Done** means the thing happened, not that it was sent:
 
@@ -423,7 +430,8 @@ fewer than asked for, it sends those and says so; with none the order waits.
   order claims its price only when money is the one thing it waits for; one that also waits on `after`, the population
   limit, a full queue or an unfinished building claims nothing, so a `train` stuck at the limit cannot starve the
   Military research that raises it. What is claimed, nothing later may spend. A rule claims only if it saves
-  (`research` and `pop-cap` do; the others buy when what is left covers it). Growth may spend what a goal still collects
+  (`work`, `research` and `pop-cap` do; the others buy when what is left covers it). So `work` comes before `citizens`
+  in the opening: a place for the Citizens there are goes before one more Citizen. Growth may spend what a goal still collects
   (section 5). `keep: {food: 100}` on the rule `budget`
   holds back an amount from all rules, but not from the list. An expired order gives its claim back.
 - **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
@@ -439,7 +447,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | Rule | Settings (default) | What it does |
 |---|---|---|
 | `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. |
-| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Sends each idle Citizen to a free place at a farm, camp or mine, by share; with none free, builds the next one inside a city's circle. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
+| `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (3 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
@@ -462,7 +470,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   (a Barracks for timber, while the food is saved for the next age). `types` takes building names (no wonder), `cities`
   your city names; unit production goes just outside the circle and counts for the nearest city; one Senate for the
   nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
-- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
+- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. The
+  Library shows every level of a line, those you have and the locked ones too: the next is the lowest you lack. Only
   the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
   lets the next that can be bought now go first. For the next age that wait is 10 game minutes, for else the
   rules after it would spend what it is short of again and again.

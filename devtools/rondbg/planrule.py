@@ -268,13 +268,13 @@ def no_maker(view, ask, memo, name, line):
 
 
 def shown(view, memo):
-    """memo['sites']: (type name, city index) -> (game time, tile) of the builds the game took and does not show yet.
+    """memo['sites']: (type name, city index, more) -> (game time, tile) of the builds the game took and does not show yet.
     One that shows is let go. One that never does was ignored: UNSHOWN times in a row leaves the type out. One whose
     city is lost says nothing about the game."""
     sites, unshown = memo.setdefault('sites', {}), memo.setdefault('unshown', {})
     cities = {c['index'] for c in view.cities}
     for key, (at, tile) in list(sites.items()):
-        name, city = key
+        name, city = key[:2]
         if city in cities:
             if any(b['type'] == name and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SITE_NEAR
                    for b in view.buildings):

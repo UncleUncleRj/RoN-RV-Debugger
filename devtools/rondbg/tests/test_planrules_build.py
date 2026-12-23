@@ -18,7 +18,7 @@ class PackTest(unittest.TestCase):
         self.assertEqual(list(planrules.all_rules()), [
             'citizens', 'work', 'scholars', 'caravans', 'merchants', 'trade', 'buildings', 'towers', 'repair',
             'research', 'upgrades', 'pop-cap', 'army', 'scout'])
-        self.assertEqual({n for n, r in planrules.all_rules().items() if r.saves}, {'research', 'pop-cap'})
+        self.assertEqual({n for n, r in planrules.all_rules().items() if r.saves}, {'work', 'research', 'pop-cap'})
 
     def test_defaults(self):
         self.assertEqual(planrules.check('buildings', {}), {'types': None, 'cities': 'all'})

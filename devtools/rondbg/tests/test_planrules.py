@@ -154,7 +154,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(planrules.check('work', {'camps': 1}),
                          {'share': {'food': 3, 'timber': 3, 'metal': 2}, 'farms': 5, 'camps': 1})
         self.assertEqual(planrules.check('scholars', {}), {'per': 7})
-        self.assertFalse(any(r.saves for r in planrules.RULES.values()))
+        self.assertEqual([n for n, r in planrules.RULES.items() if r.saves], ['work'])
 
     def test_refusals_name_the_setting(self):
         for name, settings, words in (
@@ -305,19 +305,19 @@ class WorkTest(Base):
         self.assertEqual(said.wants, [Want({'verb': 'build', 'ids': [1], 'type': "Woodcutter's Camp", 'x': 22,
                                             'y': 22}, {'timber': 60}, "Woodcutter's Camp")])
 
-    def test_one_of_a_kind_under_way_in_a_city(self):
+    def test_a_camp_going_up_takes_the_next_ones(self):
         site = house(2001, CAMP, 22, 22, built=False, room=4)
         v = view(units=[unit(1), unit(2, idle=False, job='build', builds=(1, 2001))], buildings=[site])
         said = self.run_rule('work', v)
-        self.assertNotEqual(said.wants[0].args['type'], "Woodcutter's Camp")
+        self.assertEqual(self.args(said), [{'verb': 'build', 'ids': [1], 'target': 2001}])
 
     def test_joins_a_site_nobody_builds(self):
         v = view(units=[unit(1)], buildings=[house(2001, FARM, built=False, room=1)])
         self.assertEqual(self.args(self.run_rule('work', v)), [{'verb': 'build', 'ids': [1], 'target': 2001}])
 
-    def test_five_farms_and_two_camps_a_city(self):
+    def test_five_farms_and_three_camps_a_city(self):
         full = [house(2000 + i, FARM, room=0) for i in range(5)]
-        full += [house(2010 + i, CAMP, room=0) for i in range(2)]
+        full += [house(2010 + i, CAMP, room=0) for i in range(3)]
         said = self.run_rule('work', view(units=[unit(1)], buildings=full))
         self.assertEqual(said.wants[0].args['type'], 'Mine')
         self.ask.spots = {}
@@ -389,7 +389,7 @@ class WorkTest(Base):
 
     def test_a_site_nobody_builds_or_will_does_not_silence_the_word(self):
         full = [house(2000 + i, FARM, room=0) for i in range(5)]
-        full += [house(2010 + i, CAMP, room=0) for i in range(2)]
+        full += [house(2010 + i, CAMP, room=0) for i in range(3)]
         left = house(2020, MINE, 75, 75, city=1, built=False, room=4)      # in the enemy's reach: nobody is sent
         foe = {'who': 2, 'id': 9, 'type': 'Hoplites', 'type_index': 0x60, 'x': 75, 'y': 75, 'military': True}
         self.ask.spots = {}
@@ -415,8 +415,9 @@ class WorkTest(Base):
     def test_waiting_for_a_site_is_not_stuck(self):
         self.ask.spots = {}
         sites = [house(2000 + i, k, 22 + 4 * i, 22, built=False, room=1) for i, k in enumerate((FARM, CAMP, MINE))]
-        builders = [unit(i, idle=False, job='build', builds=(1, 2000 + i)) for i in range(3)]
-        at = lambda t: view(t=t, units=builders + [unit(9)], buildings=sites)      # noqa: E731
+        # each site with all the hands it takes
+        builders = [unit(10 * i + n, idle=False, job='build', builds=(1, 2000 + i)) for i in range(3) for n in range(4)]
+        at = lambda t: view(t=t, units=builders + [unit(99)], buildings=sites)      # noqa: E731
         self.assertEqual(self.stuck_after('work', at), '')
 
     def test_the_new_build_is_asked_for_inside_the_circle(self):
