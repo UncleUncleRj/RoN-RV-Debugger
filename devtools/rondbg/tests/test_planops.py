@@ -1014,7 +1014,7 @@ class SwitchTest(Case):
         seen = []
         with mock.patch.object(Daemon, '_dispatch', lambda s, req: seen.append(req) or ({'ok': True}, req['op'])):
             join = Want({'op': 'group', 'name': 'main', 'ids': [1], 'add': True}, {}, 'group main')
-            self.assertEqual(self.d._plan_dispatch(planrun.plan.Send('army', join)), {'ok': True})
+            self.assertEqual(self.d._plan_dispatch(planrun.plan.Send('army', join), 'k'), {'ok': True})
         self.assertEqual(seen, [{'op': 'group', 'args': {'name': 'main', 'ids': [1], 'add': True,
                                                           '_source': planops.SOURCE}}])
 
