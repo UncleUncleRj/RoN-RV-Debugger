@@ -2,9 +2,28 @@
 
 Part of the plan book (plan.py). Pure: it reads a plan.View.
 """
+import math
+
 import planpick
 import planstates
 from planwords import SITE_VERBS, target_of, verb_of
+
+# the building types that follow one another
+LINES = (('Stable', 'Auto Plant'), ('Siege Factory', 'Factory'), ('Dock', 'Anchorage', 'Shipyard'),
+         ('Tower', 'Keep', 'Stockade', 'Bunker'), ('Fort', 'Castle', 'Fortress', 'Redoubt'))
+ONE_A_NATION = ('Senate',)
+
+
+def line(name):
+    return next((ln for ln in LINES if name in ln), (name,))
+
+
+def home(view, b):
+    """The city a building counts for: its own, else (outside every circle) the nearest."""
+    if any(c['index'] == b['city'] for c in view.cities):
+        return b['city']
+    best = min(view.cities, key=lambda c: math.dist((b['x'], b['y']), (c['tx'], c['ty'])), default=None)
+    return best and best['index']
 
 
 def named_site(args, view):

@@ -1281,11 +1281,19 @@ class DirectTest(Case):
         self.order(verb='repair', ids=[3], target=2002)
         self.assertEqual(self.book.paused_sites, set())
 
+    def test_a_direct_build_names_its_type_and_tile(self):
+        self.shake()
+        told = []
+        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame, site=None, build=None: told.append((site, build)))
+        self.order(verb='build', type='Barracks', ids=[3], x=30, y=30)
+        self.order(verb='move', ids=[3], x=30, y=30)
+        self.assertEqual([(site, build and build[1:]) for site, build in told], [(None, ('Barracks', 30, 30)), (None, None)])
+
     def test_army_and_explore_reach_the_book_too(self):
         self.d.sight = 'engine'
         self.shake()
         told = []
-        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame, site=None: told.append(set(ids)))
+        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame, site=None, build=None: told.append(set(ids)))
         self.patch(Daemon, 'op_eval', lambda d, text, allow_sim=False: None)
         self.d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 5}})
         self.d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 5, 'y': 5, 'ids': [2]}})

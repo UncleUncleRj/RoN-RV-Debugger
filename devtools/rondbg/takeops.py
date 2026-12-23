@@ -11,9 +11,9 @@ class TakeOps:
         Without a plan nothing is held."""
         return set(), set()
 
-    def _plan_ordered(self, ids, frame, site=None):
+    def _plan_ordered(self, ids, frame, site=None, build=None):
         """Units of yours an order was sent for, for the plan: its orders lose them. site: your building they are to
-        build or repair. Without a plan nobody asks."""
+        build or repair; build: (type index, its name, x, y) of a new one. Without a plan nobody asks."""
 
     def _take_view(self, g, me):
         """_roster_view with your treasury, which says what there is most of."""

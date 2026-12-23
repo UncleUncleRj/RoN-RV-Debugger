@@ -4,6 +4,7 @@ Pure, as planrules.py. Behaviour: docs/standing-orders.md, section 6.
 """
 import math
 
+import planpause
 import planpick
 import planpickunits
 import roster
@@ -132,7 +133,9 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             if short_of(funds, cost):
                 why = worse(why, short_of(funds, cost))
                 break
-            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)))
+            # Citizens still need places, so of a site the agent cancelled only the tile is passed over
+            gone = tuple((s['x'], s['y']) for s in planpause.cancelled(view, 'work') if s['type_index'] == kind)
+            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)) + gone)
             if tile and jobs.danger(*tile):
                 why = worse(why, 'an enemy is near')
             elif tile:

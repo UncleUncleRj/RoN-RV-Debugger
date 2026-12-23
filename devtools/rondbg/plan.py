@@ -90,6 +90,7 @@ class View:                     # one read of the match: what it holds is read, 
     pop_raised: bool = False                        # a rule or an order of the list raises the population limit
     planned: set = field(default_factory=set)       # building names a rule or an order of the list will put up
     paused_sites: set = field(default_factory=set)  # ids of your sites paused or being stopped: nobody is sent there
+    cancelled: list = field(default_factory=list)   # planpause.Cancels.sites: what rules do not put up again
     opening: bool = False                           # research goes on, so what is not offered yet may follow
 
 
@@ -306,7 +307,7 @@ class Book:
         self._rule_spots = {}           # tile a rule sent a build to -> game time
         self._treasury = {}             # the last tick's
         self._view = None               # and its view
-        self._pauses = planpause.Pauses()
+        self._pauses, self._cancels = planpause.Pauses(), planpause.Cancels()
 
     @property
     def held(self):
@@ -432,6 +433,7 @@ class Book:
             except ValueError as e:
                 return ['rule %s: %s' % (name, e)]
         self.rules_on[name] = settings
+        self._cancels.free(name)
         return []
 
     def _add_order(self, entry):
@@ -479,11 +481,13 @@ class Book:
         o.state, o.why, o.track = 'dropped', '', None
 
     # -- units taken ----------------------------------------------------------------------------------------------
-    def direct(self, ids, t, number=None, site=None):
+    def direct(self, ids, t, number=None, site=None, build=None):
         """Units ordered past the list at game time t (number: by that later order of the list). site: your building
-        they were sent to build or repair."""
+        they were sent to build or repair; build: (type index, its name, x, y) of a new one."""
         if site is not None:
             self._resumed(site)
+        if build and self._view:
+            self._cancels.ordered(*build, self._view)
         if number is None:
             self._direct.update((i, t) for i in ids)
             self._passed.update(ids)
@@ -533,6 +537,9 @@ class Book:
     def _resumed(self, site, number=None):
         """Citizens were sent to your building `site`, by the list's order `number` or directly: it is paused no more."""
         self._pauses.end(site)
+        b = next((b for b in self._view.buildings if b['id'] == site), None) if self._view else None
+        if b:
+            self._cancels.ordered(b.get('type_index'), b['type'], b['x'], b['y'], self._view)
         for o in self.orders:
             if verb_of(o.args) == PAUSE and target_of(o.args, None)[1] == site and (
                     o.state == 'under way' or o.pending and number is None):
@@ -599,8 +606,8 @@ class Book:
         if state == 'again':
             o.state, o.track, o.clock = 'waiting', None, None
             return None, ''
-        if state == 'failed' and verb_of(o.args) == PAUSE:
-            self._pauses.end(o.track.site)
+        if state == 'failed':
+            (self._pauses.end if verb_of(o.args) == PAUSE else self._cancels.undo)(o.track.site)
         if state:
             self._end(o, state, why)
         return state, why
@@ -668,6 +675,7 @@ class Book:
                 cancel = plansites.cancel_site(number, tr, view, buildings, self._used_sites)
                 if cancel:
                     sends.append(Send(number, Want(cancel[0], {}, cancel[1]), True))
+                    self._cancels.add(tr.site, view)
             for b in tr.queued:
                 if b in buildings:
                     slots, why = self._its_slots(tr, b, queues, ask)
@@ -775,6 +783,8 @@ class Book:
                 self._picked[b] = self._picked.get(b, 0) + count
             if verb == 'research':
                 self._researching.add(planpick.researched(args, o.index))
+        if args.get('unfinished'):
+            self._cancels.add(args['ids'][0], view)
         sends.append(Send(o.number, Want(args, cost, o.text)))
 
     def _prepare(self, o, view, ask, taken):
@@ -848,7 +858,8 @@ class Book:
 
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
-        view = replace(view, paused_sites=self.paused_sites | planpause.stopping(self.orders))
+        view = replace(view, paused_sites=self.paused_sites | planpause.stopping(self.orders),
+                       cancelled=self._cancels.sites)
         units = {u['id'] for u in view.units}
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         later_techs, now = dict(self._techs.kept), set()
@@ -955,6 +966,8 @@ class Book:
         """The dispatch reply to a Send: {'ok', 'data': {'lines', 'sent'}} or {'ok': False, 'error'}; {'ok': False,
         'held': why} for one that was not sent: its order goes on waiting and is not blamed for it."""
         data, held = reply.get('data') or {}, reply.get('held')
+        if send.want.args.get('unfinished') and not self._removed(reply):
+            self._cancels.undo(send.want.args['ids'][0])
         if send.undo and held:
             self._notes.append('%s was not sent: %s' % (send.want.text, held))
             return
@@ -1016,6 +1029,13 @@ class Book:
                 o.lacks = set(send.want.cost)
             self._again(o, kind, text, args)
 
+    @staticmethod
+    def _removed(reply):
+        """Whether the game took a cancel."""
+        lines = (reply.get('data') or {}).get('lines', ())
+        return bool(reply.get('ok')) and not any('nothing changed' in line or line.startswith('the engine:') and
+                                                 classify(line) == 'nothing' for line in lines)
+
     def unanswered(self, send, reply, why):
         """answered() itself failed: the send is closed without it. An order the game may have taken ends here, for
         it must not go out a second time."""
@@ -1044,6 +1064,8 @@ class Book:
         site = planpause.joins(args, view.me)
         if site is not None:
             self._resumed(site, o.number)
+        elif verb_of(args) == 'build' and args.get('target') is None and args.get('x') is not None:
+            self._cancels.ordered(o.index, args.get('type'), args['x'], args['y'], view)
         self._take(set(sent), o.number, o.sent)
         note = '%s, now %s' % (o.note, 'at ' + o.at if o.at else 'in another queue') if o.note else ''
         o.state, o.why = 'under way', '; '.join(filter(None, (note, o.took)))

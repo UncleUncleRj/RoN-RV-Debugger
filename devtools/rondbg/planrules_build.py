@@ -3,23 +3,20 @@
 Both `buildings` and `towers` put up what a city lacks, one building at a time a city. A tile the game refuses is left
 out and another tried; after plan.SPOTS of them that type is given up in that city.
 """
-import math
-
+import planpause
 import planpickunits
 import playcheck
 from plan import SPOTS, Want
 from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, absent, coming, dead, free, heard, number, offered, paused, said,
                       short_of, shown, spend, waits, worked_on, worse)
 from planshared import SENT_S, near_enemy
+from plansites import LINES, ONE_A_NATION, home as _home, line as _line
 
 # what a city wants one of, in the order it gets them; a line name stands for the whole line
 DEFAULT = ('Market', 'Temple', 'Library', 'University', 'Granary', 'Lumber Mill', 'Smelter', 'Barracks', 'Stable',
            'Siege Factory', 'Senate')
-LINES = (('Stable', 'Auto Plant'), ('Siege Factory', 'Factory'), ('Dock', 'Anchorage', 'Shipyard'),
-         ('Tower', 'Keep', 'Stockade', 'Bunker'), ('Fort', 'Castle', 'Fortress', 'Redoubt'))
 NAMES = tuple(dict.fromkeys(DEFAULT + tuple(n for line in LINES for n in line) +
                             ('Farm', "Woodcutter's Camp", 'Mine', 'Oil Well', 'Refinery', 'Airbase', 'Missile Silo')))
-ONE_A_NATION = ('Senate',)
 OUTSIDE = tuple(playcheck.PRODUCTION.values())                  # unit production: just outside the city's circle
 HELPS = {helper: name for name, helper in playcheck.GATHER.values()}    # 'Granary' -> 'Farm'
 GATHERERS = tuple(playcheck.GATHER)                             # their sites are the rule `work`'s
@@ -27,21 +24,15 @@ BUILDERS = 2
 REPAIRERS = 2           # Citizens on repairs at most; repair() tells the agent the number
 
 
-def _line(name):
-    return next((line for line in LINES if name in line), (name,))
-
-
-def _home(view, b):
-    """The city a building counts for: its own, else (outside every circle) the nearest."""
-    if any(c['index'] == b['city'] for c in view.cities):
-        return b['city']
-    best = min(view.cities, key=lambda c: math.dist((b['x'], b['y']), (c['tx'], c['ty'])), default=None)
-    return best and best['index']
-
-
 def _is(ask, b, names):
     """Whether a building is of one of the types."""
     return b['type'] in names or b['type_index'] in {ask.resolve(n, 'build') for n in names} - {None}
+
+
+def _cancelled(view, ask, rule, line, city):
+    """Whether the agent cancelled one of the line there (one a nation: anywhere), so that the rule puts none up."""
+    return any(_is(ask, site, line) and (line[0] in ONE_A_NATION or site['city'] == city)
+               for site in planpause.cancelled(view, rule))
 
 
 def _sites(view, memo):
@@ -110,9 +101,9 @@ def _in_turn(memo, city, wanted):
     return sorted(wanted, key=place)
 
 
-def _put_up(view, ask, memo, cities, wanted, asked):
+def _put_up(view, ask, memo, cities, wanted, asked, rule):
     """Sends for what the cities lack. wanted: [(line, how many a city)] in the order they are wanted; asked: the
-    agent named them, so one the game does not offer is worth saying."""
+    agent named them, so one the game does not offer is worth saying; rule: the name of the one that runs."""
     _sites(view, memo)
     mine = [c for c in view.cities if cities == 'all' or c['name'].lower() in {str(n).lower() for n in cities}]
     unknown = [] if cities == 'all' else [n for n in cities
@@ -159,7 +150,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             where = view.buildings if line[0] in ONE_A_NATION else here
             have = sum(_is(ask, b, line) for b in where)
             sent_for = [k for k in memo['sites'] if k[0] in line and (line[0] in ONE_A_NATION or k[1] == index)]
-            if have + len(sent_for) >= per:
+            if have + len(sent_for) >= per or _cancelled(view, ask, rule, line, index):
                 continue
             if line[0] in HELPS and not any(b['type'] == HELPS[line[0]] for b in here):
                 continue
@@ -215,12 +206,13 @@ def _put_up(view, ask, memo, cities, wanted, asked):
 def buildings(view, ask, cfg, memo):
     """One of each in every city, in the order of `types`; what has nothing to serve is left out."""
     types = [_line(_known(n)) for n in cfg['types'] or DEFAULT]
-    return _put_up(view, ask, memo, cfg['cities'], [(line, 1) for line in types], cfg['types'] is not None)
+    return _put_up(view, ask, memo, cfg['cities'], [(line, 1) for line in types], cfg['types'] is not None,
+                   'buildings')
 
 
 def towers(view, ask, cfg, memo):
     """`per` towers for each city."""
-    return _put_up(view, ask, memo, 'all', [(_line('Tower'), cfg['per'])], False)
+    return _put_up(view, ask, memo, 'all', [(_line('Tower'), cfg['per'])], False, 'towers')
 
 
 def repair(view, ask, cfg, memo):
@@ -258,27 +250,29 @@ def _known(name):
     return next((n for n in NAMES if n.lower() == str(name).strip().lower()), None)
 
 
-def _can_put_up(names, memo, view, ask):
+def _can_put_up(names, memo, view, ask, rule):
     """Those of the names that are coming: a site of it stands that is not paused, or the game offers it now and it is
-    neither left out nor given up in every city."""
+    neither left out nor, in every city, given up or cancelled."""
     going = {b['type'] for b in view.buildings if b['built'] is False and b['id'] not in view.paused_sites}
     tiles = memo.get('tiles', {})
 
     def given_up(name):
-        return view.cities and all(len(tiles.get((name, c['index']), ())) >= SPOTS for c in view.cities)
+        return view.cities and all(len(tiles.get((name, c['index']), ())) >= SPOTS or
+                                   _cancelled(view, ask, rule, _line(name), c['index']) for c in view.cities)
 
     return {n for n in names if n in going or not dead(memo, n) and not given_up(n) and
             ask.resolve(n, 'build') is not None and offered(ask, n)}
 
 
 def _puts_up(settings, memo, view, ask):
-    def everywhere(line):               # each city has its one, a paused site too: no more of the line is put up
+    def everywhere(line):       # each city has its one, a paused site too, or had it cancelled: no more is put up
         have = {_home(view, b) for b in view.buildings if _is(ask, b, line) and
                 (b['built'] is not False or b['id'] in view.paused_sites)}
+        have |= {c['index'] for c in view.cities if _cancelled(view, ask, 'buildings', line, c['index'])}
         return view.cities and (have >= {c['index'] for c in view.cities} or line[0] in ONE_A_NATION and have)
 
     lines = (_line(_known(t)) for t in settings.get('types') or DEFAULT)
-    return _can_put_up([n for line in lines if not everywhere(line) for n in line], memo, view, ask)
+    return _can_put_up([n for line in lines if not everywhere(line) for n in line], memo, view, ask, 'buildings')
 
 
 def _types(setting, value):
@@ -304,6 +298,7 @@ def _per(setting, value):
 RULES = {
     'buildings': Rule(buildings, {'types': None, 'cities': 'all'}, kinds={'types': _types, 'cities': _cities},
                       puts_up=_puts_up),
-    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}, puts_up=lambda settings, memo, view, ask: _can_put_up(_line('Tower'), memo, view, ask)),
+    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}, puts_up=lambda settings, memo, view, ask: _can_put_up(
+        _line('Tower'), memo, view, ask, 'towers')),
     'repair': Rule(repair),
 }

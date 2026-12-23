@@ -40,6 +40,45 @@ class Pauses:
         self._marks = {i: key for i, key in self._marks.items() if there.get(i) == key}
 
 
+class Cancels:
+    """The sites cancelled in this match, which the rules do not put up again: from the moment the cancel goes out,
+    until the agent orders one of the type there or, for one rule, sends that rule anew."""
+
+    def __init__(self):
+        self.sites = []                 # {id, type, type_index, x, y, city (its home), freed (names of rules)}
+
+    def add(self, oid, view):
+        b = next(b for b in view.buildings if b['id'] == oid)
+        self.sites.append(dict({k: b.get(k) for k in ('id', 'type', 'type_index', 'x', 'y')},
+                               city=plansites.home(view, b), freed=set()))
+
+    def undo(self, oid):
+        """The last cancel of that id came to nothing."""
+        last = next((s for s in reversed(self.sites) if s['id'] == oid), None)
+        self.sites = [s for s in self.sites if s is not last]
+
+    def free(self, rule):
+        """The agent sent the rule anew: it may put up what it lacks."""
+        for site in self.sites:
+            site['freed'].add(rule)
+
+    def ordered(self, index, name, x, y, view):
+        """The agent has the type (its index or None, its name) built at the tile."""
+        city = plansites.home(view, {'city': None, 'x': x, 'y': y})
+        name = str(name).strip().lower()
+
+        def one(site):
+            line = plansites.line(site['type'])
+            return (index is not None and index == site['type_index'] or name in {n.lower() for n in line}) and (
+                line[0] in plansites.ONE_A_NATION or site['city'] == city)
+        self.sites = [s for s in self.sites if not one(s)]
+
+
+def cancelled(view, rule):
+    """The sites of a rule's view that this rule does not put up again."""
+    return [s for s in view.cancelled if rule not in s['freed']]
+
+
 def stops(o):
     """Whether the order is one of the two verbs."""
     return verb_of(o.args) in SITE_VERBS
