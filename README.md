@@ -135,7 +135,8 @@ off, and online it can't move your camera.
 
 The agent doesn't press every button itself. At the start of a match it sets **rules** ("keep Citizens working",
 "train an army of 12") and a **list of orders** ("build a Market, then train a Merchant"). The program carries them
-out every second, and saves up when money is short. The agent gets a report about once a game minute, and right away
+out every second. When an order is short of resources, it collects them (trading at the Market, moving Citizens,
+buying the gathering technologies) and then sends the order by itself. The agent gets a report about once a game minute, and right away
 when something needs it: an attack, a lost city, an order that failed, a message from you. It works on
 Play-by-Wire and Hybrid, and stops when you press **Hold**.
 
