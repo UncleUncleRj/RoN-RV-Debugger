@@ -170,7 +170,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual((got.reason, got.turns >= playerrun.QUICK_TURNS), (None, True))
         self.assertEqual(asked, self.sessions * 2)
         self.assertFalse(winproc.alive(self.updates[0][0]))
-        self.assertRegex(self.log(), r'run 3  \S+  handover, ended by the runner  turns')
+        self.assertRegex(self.log(), r'run 3  \S+  handover, ended by the runner  turns -\n')
 
 
 if __name__ == '__main__':

@@ -115,7 +115,7 @@ class Runner:
         how = 'failed: ' + result.reason if result.reason else \
             'handover' if is_handover(result.text) else 'report'
         how += ', ended by the runner' if result is ENDED else ''
-        self._log(n, session, how, result.turns)
+        self._log(n, session, how, '-' if result is ENDED else result.turns)     # an ended one printed no count
         return result
 
     def _run(self, brief, n, session):
