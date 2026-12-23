@@ -116,16 +116,18 @@ class OrderOps(TakeOps):
                     failed.append('%d (%s)' % (uid, e))
         finally:
             self._tl.orders_checked = False
-        if done and who is None:
+        if not done:
+            raise RuntimeError('%s: no unit was ordered: %s' % (order, ', '.join(failed[:5])))
+        if who is None:
             self._plan_ordered(set(done), self._frame_now())
         lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
             order, int(x), int(y), len(done), '; failed: ' + ', '.join(failed[:5]) if failed else '')]
-        if done and order != 'explore' and getattr(self, '_follow_auto', True):
+        if order != 'explore' and self._orders_follow():
             # what was just sent is where the action is: the camera follows these units (camera --follow off); not
             # a scout sent exploring, which the person does not want followed around the map
             self._set_follow(me, pick)
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
-        return {'ordered': len(done), 'failed': failed, 'lines': lines}
+        return {'ordered': len(done), 'sent': done, 'failed': failed, 'lines': lines}
 
     # -- orders: the game's own player commands (orders.py, hooks/orders.js) --------------------------------------
     def _order_world(self, g, me, insight):

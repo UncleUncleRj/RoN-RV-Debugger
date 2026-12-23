@@ -10,7 +10,7 @@ namespace RoNRVDebugger;
 /// "classic"; Model is the picked model as --model gets it (<see cref="ClaudeLaunch.ModelAlias"/>).
 /// </summary>
 internal sealed partial record RenderValues(string Python, string Engine, string State, string Workspace, string Version,
-    string Tools = "code", string Model = "haiku")
+    string Model, string Tools = "code")
 {
     // Relaxed escaping keeps paths such as C:\Users\Zoë readable in the files; quotes, backslashes and controls are escaped.
     private static readonly JavaScriptEncoder Relaxed = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;

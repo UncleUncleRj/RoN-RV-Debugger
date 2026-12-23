@@ -47,6 +47,9 @@ class Ask:
         self.spots = list(spots)
         self.queue = queue or {}
 
+    def tech_line(self, type_index):
+        return None
+
     def queueable(self, building_id):
         """What self.queue says, else every priced name offered."""
         return self.queue.get(building_id, [{'name': n, 'type': self.types.get(n), 'ok': True, 'why': ''}

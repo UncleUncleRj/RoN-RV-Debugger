@@ -98,6 +98,14 @@ class AttackTest(WatchCase):
         self.see(at(61, 80))
         self.assertEqual(len(self.watch.remarks()), 1)
 
+    def test_who_is_only_worn_down(self):
+        def at(t, **hit):
+            return view(t=t, units=[unit(1, 90, 90, hp=90, max_hp=100)], events=[self.hit(1, 90, 90, **hit)])
+        self.see(at(5, a=-1, b=-1))
+        self.assertEqual(self.watch.worn, {1: 5})
+        self.see(at(9, a=1, b=7))                       # an enemy's hit since
+        self.assertEqual(self.watch.worn, {})
+
     def test_lost_health_is_an_attack(self):
         def at(t, hp, wall=200, built=True, born=1, site=True):
             return view(t=t, units=[unit(1, 90, 90, hp=hp, max_hp=100, born=born)],

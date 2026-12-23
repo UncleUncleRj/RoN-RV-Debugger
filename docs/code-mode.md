@@ -20,8 +20,8 @@ per turn and per task, with the same features.
 ## 2. Goals, non-goals, anti-goals
 
 Goals:
-- The agent sees five tools instead of 66 (section 4).
-- Everything the 66 tools do today stays possible through the API, with the same rules and refusals.
+- The agent sees six tools instead of one for each command (section 4).
+- Everything the single tools do stays possible through the API, with the same rules and refusals.
 - A program can do a whole piece of work in one call: read, decide, act, wait, measure, return a few numbers.
 - Results are compact (TOON) and capped, with a hint on how to return less.
 - Useful programs are kept as routines and run again by name.
@@ -43,7 +43,7 @@ Anti-goals (a failure even if it works):
 
 ## 3. Approaches considered
 
-- **A. Code Mode only (chosen by the user).** Five tools; every other tool becomes an API function. Saves
+- **A. Code Mode only (chosen by the user).** A handful of tools (section 4); every other tool becomes an API function. Saves
   the whole per-turn tool list and most round trips. Cost: every agent guide is rewritten around the API, and
   the agent reads the API reference once per session.
 - **B. A core of about 12 tools plus `run_code`.** Saves about two-thirds of the definitions; two ways to do
@@ -230,7 +230,7 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 ## 10. Documents and agents to update
 
 - `.claude/skills/rondbg/SKILL.md` and `running-the-game.md` (the workspace's skill): rewritten around the
-  five tools and the API, with three or four example programs (a start and first look; a burst of reads;
+  six tools and the API, with three or four example programs (a start and first look; a burst of reads;
   an ordered input sequence; a count probe).
 - `.claude/agents/ron-player.md`, `ron-eyes.md`, and the app's agent template in `agent/` (its `CLAUDE.md`,
   agents and settings).
@@ -257,12 +257,12 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 | What | Code Mode | Classic |
 |---|---|---|
-| `tools/list` | 5 tools, 2,931 characters (about 730 tokens) | 66 tools, 57,786 characters (about 14,400 tokens) |
+| `tools/list` | 6 tools, about 8,500 characters (about 2,100 tokens), more than half of it `plan`'s description | 69 tools, about 68,000 characters (about 17,000 tokens) |
 
 The sizes are of the tools array as the MCP server writes it on the wire (`json.dumps` with its default
 separators, `ensure_ascii=False`): `len(json.dumps(mcp_tools.listing(toolset), ensure_ascii=False))` for
 `code` and `classic`; the JSON-RPC envelope around it adds about 50 characters. Characters are counted at 4
-characters a token. An agent that holds the tool list saves about 13,700 tokens on every turn.
+characters a token. An agent that holds the tool list saves about 14,900 tokens on every turn.
 
 - `api_reference`: 21,123 characters (about 5,300 tokens; `len(codeapi.reference())`), read once per session.
 - A start, read, order and wait in one program: one 427-character result (live, stock mirror).

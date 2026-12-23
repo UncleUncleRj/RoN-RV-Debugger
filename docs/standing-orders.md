@@ -1,6 +1,6 @@
 # Standing orders: the agent sets rules and a list of orders, the engine carries them out
 
-Status: design, approved by the user on 2026-12-22. Approaches 1 and 2 chosen by the user. Builds in 1.3.0.
+Status: approved by the user on 2026-12-22; approaches 1 and 2 chosen by the user. Built in 1.3.0.
 
 "The person" is whoever watches in the window; "the agent" is the Claude session that plays (`ron-player`).
 Items marked *(my call)* were decided by the writer, not the user.
@@ -94,16 +94,16 @@ rules you can set: citizens work scholars caravans merchants ... (settings: this
 ```
 
 and then the full report ("Resynchronizing" below): the own cities, buildings, units and ids, and the rules and orders
-already there. The agent then sends its rules and first orders.
+already there. The agent's rules and first orders may go in with the handshake, or in the next call.
 
 - **Before a handshake `plan` carries out nothing**; it answers `NO HANDSHAKE: call plan({handshake: {every: 60}}) first`.
 - **It belongs to one match and one engine.** A new match, a restart or an engine that started again ends it: a sleeping
-  call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone`, and the agent shakes
-  hands again.
+  call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone` (or `the game ended`,
+  `the match is over`, `the engine started again`), and the agent shakes hands again.
 - **A fresh player after a handover shakes hands too.** The rules, the orders and the clock of the match stay; its `every`
   replaces the old one.
 - When the engine cannot be ready it says why in place of `ready`: no match, the person plays (You play), Play-by-LMH, the
-  person's Hold, a seed sweep.
+  person's Hold, a seed sweep, a message of the person not answered yet (then nothing of the call went in).
 
 ### Sync times
 
@@ -359,10 +359,34 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
+- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. `types` takes building
+  names (no wonder), `cities` your city names; unit production goes just outside the circle and counts for the nearest
+  city; one Senate for the nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
+- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
+  the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
+  lets the next that can be bought now go first.
+- `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
+  barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
+- A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
+  takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
+  order learns the name once such a unit is offered or yours.
+- A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
+  now; one left out or given up is not. The population limit is being raised only while a Military technology is under
+  way or claimed, or is on offer and a rule or order is after it.
+- A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
+  order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
+- A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
+- A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
+  `buildings` gives the next building its turn before it tries the refused one again.
+- No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
-A rule with nothing to do is silent. One that wants to act and cannot for 30 game seconds is **stuck** and says why.
+A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
+put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming, no spot,
+types the game ignores, or a population limit that no rule or order raises. All else is only a word in the report
+(short of money or resources, a full or moving queue, a build of the rule's own under way, a thing not there yet while
+anything else of the rule goes on), so that a sleeping agent is not woken by every opening.
 
 ## 7. Rules the agent writes
 
@@ -410,13 +434,17 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 ## 9. How it sits in the engine
 
-- New: `plan.py` (the book: rules, list, claims, report; no game access, so it tests without a game), `planrules.py`
-  (the pack: each rule a function from a view to wanted orders and a word on its state), `planview.py` (one read of the
-  match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes)
-  and `plansync.py` (the published reports in memory, the runner's stamp, the wait and the out-of-sync test).
+- `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
+  `planpick.py`, `planpickunits.py`, `plansites.py`, `planstates.py`, `planborn.py` and `planrace.py` as its parts.
+  `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
+  `plancustom.py` section 7. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
+  runner and its thread, `planview.py` one read of the match, `planask.py` the questions a view does not answer,
+  `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
+  camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
+  `plantool.py` is the MCP tool's text and `planclient.py` the caller's side of the op.
 - **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
   view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
-- It sends through `Daemon.dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
+- It sends through the daemon's `_dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
   check every order as they check the agent's. If they refuse (the person switched to LMH), the runner holds and the
   report says so.
 - One order leaves at a time; the agent's direct order goes before the runner's next one.
@@ -430,8 +458,9 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
   except a building under construction and attrition in enemy land (the agent hears of attrition once a minute). One live
   test of the hook with script damage saw no event (`events.py`), so the hook is not trusted alone.
 - **The camera.** With the agent asleep the engine shows the action, about every 8 s, in single player: a fight first, then
-  the army on the move, then the latest building or unit made; never a Scout. The agent's own `input.camera`, the person's
-  own scrolling and an army being followed keep it still for 20 s. Orders sent by rules do not start the camera follow.
+  the army on the move, then the latest building or unit made; never a Scout. The agent's own `input.camera`, its looks
+  and hands, the person's own scrolling, and an army being followed keep it still for 20 s. Health
+  lost to attrition is no fight. Orders sent by rules do not start the camera follow.
 - **Life.** The book belongs to one match. A new match, a restart or a loaded save starts an empty one. It survives a
   handover, and the agent's session ending: the rules play on until the match ends or the person holds them.
 - Online, the runner follows the board scanner's limit on game-thread time and slows down when it is over.
@@ -444,7 +473,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
   ("rule citizens: 4 Citizens"), and each wake with its reason.
 - One line above the feed: "Standing orders: 8 rules, 3 orders", with **Hold** / **Go on** *(my call: the engine now
   acts while the agent is silent, so the person needs a way to stop it)*. The agent is told of a press, and cannot undo
-  the person's Hold.
+  the person's Hold. The buttons are the op `plan_hold` (`POST /api/plan {"hold": true | false}`).
 - "stop playing" in Talk: the agent sends `hold: true` first.
 
 ## 11. The model fix (first step, on its own)

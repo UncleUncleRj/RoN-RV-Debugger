@@ -36,7 +36,7 @@ Ask which job only when it is unclear.
 Hand every match the person starts to `ron-player` at once, even while it loads. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
 Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; the game's chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
-2. Start `ron-player` in the background with the model named in the first prompt (this is the person's choice for this program and outranks any rule about picking models for agents) and a two-line brief: what was started, what the person asked for this run.
+2. Start `ron-player` in the background with the model named in the latest launch prompt (this is the person's choice for this program and outranks any rule about picking models for agents) and a two-line brief: what was started, what the person asked for this run.
 3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. A `HANDOVER` report: a new `ron-player` at once, that report its brief. Any other: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
 
 ## Talk
@@ -64,7 +64,7 @@ The MCP server `rvdbg` (`mcp__rvdbg__<tool>`) has six tools: `api_reference`, `r
 
 | For | Functions |
 |---|---|
-| Read the game (first) | `events` `state` `options` `units` `cities` `info` `sites` `seen` `board` `tile` `panel` `modal` `keys` |
+| Read the game (first) | `events` `state` `options` `units` `roster` `cities` `info` `sites` `seen` `board` `tile` `panel` `modal` `keys` |
 | See it (last, small) | `look` |
 | Act by orders (Wire, Hybrid) | `order` `army` `diplomacy` `campaign` `group` |
 | Act by hand (LMH; Hybrid with `why`) | `click` `move` `drag` `wheel` `key` `type` |

@@ -10,7 +10,7 @@ public class SessionFilesTests
         @"C:\Users\Zoë\AppData\Local\RoN-RV-Debugger\runtime\b1\engine",
         @"C:\Users\Zoë\AppData\Local\RoN-RV-Debugger\state",
         @"C:\Users\Zoë\My Docs\RoN-RV-Debugger",
-        "0.1.0");
+        "0.1.0", "sonnet");
 
     [Fact]
     public void Session_files_rendered()
@@ -117,12 +117,12 @@ public class SessionFilesTests
     [Fact]
     public void Json_values_are_escaped_and_text_values_are_not()
     {
-        var v = new RenderValues("C:\\a \"b\"\\py.exe", @"C:\e", @"C:\s", @"C:\w", "0.1.0");
+        var v = new RenderValues("C:\\a \"b\"\\py.exe", @"C:\e", @"C:\s", @"C:\w", "0.1.0", "haiku");
         string json = v.Fill("{\"p\": \"{{PYTHON}}\", \"v\": \"{{VERSION}}\"}", RenderValues.JsonEscape);
         JsonElement parsed = TestJson.Parse(json);
         Assert.Equal(v.Python, parsed.GetProperty("p").GetString());
         Assert.Equal("0.1.0", parsed.GetProperty("v").GetString());
-        Assert.Contains("Zoë", new RenderValues("Zoë", "", "", "", "").Fill("{{PYTHON}}", RenderValues.JsonEscape));
+        Assert.Contains("Zoë", new RenderValues("Zoë", "", "", "", "", "").Fill("{{PYTHON}}", RenderValues.JsonEscape));
         Assert.Equal(@"in C:\w now", v.Fill("in {{WORKSPACE}} now"));
     }
 

@@ -8,26 +8,23 @@ import planpick
 import planpickunits
 import roster
 from plan import Want
-from planrule import RETRY_S, amounts, dead, free, ignored, nothing, refusal, said, short_of, spend, worked
+from planrule import (RETRY_S, Wait, amounts, coming, dead, free, nothing, refusal, said, short_of, shown, spend,
+                      worked, worked_on, worse)
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
 # the gathering buildings `work` fills and builds: type -> (the resource, the name the order takes)
 GATHERERS = {0x1A1: ('food', 'Farm'), 0x1A2: ('timber', "Woodcutter's Camp"), 0x1A3: ('metal', 'Mine')}
 CAPPED = {0x1A1: 'farms', 0x1A2: 'camps'}   # the settings that limit them in a city; a mountain takes one Mine
-SITE_S = 30.0           # game seconds a building sent for may take to show
-SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
 BLOCKED_S = 60.0        # game seconds a tile found blocked is passed over
-UNSHOWN = 2             # sent for and never seen this often in a row: the game ignores the type
 
 
 # -- work -----------------------------------------------------------------------------------------------------------------
 def _work_replies(view, memo):
     """Work the answers to the last sends into memo: memo['refused'] (what is passed over -> until when: a building,
     a tile, a type), memo['resting'] (Citizen -> until when), memo['refusing'] (what was refused and no gather or
-    build has gone well since) and the buildings sent for. memo['sites'] holds (type, city) -> (game time, tile) of those the game took and does not show yet; one that
-    never shows was ignored."""
+    build has gone well since) and the buildings sent for (planrule.shown)."""
     sites, aimed = memo.setdefault('sites', {}), memo.setdefault('aimed', {})
-    refused, refusing = memo.setdefault('refused', {}), memo.setdefault('refusing', set())
+    refused, refusing = memo.setdefault('refused', {}), memo.setdefault('refusing', {})
     resting = memo.setdefault('resting', {})
     have = lambda name: any(b['type'] == name for b in view.buildings)      # noqa: E731
     for want, kind in memo.get('replies', ()):
@@ -45,7 +42,7 @@ def _work_replies(view, memo):
                 if city is not None:
                     sites[name, city] = view.t, tile
         elif kind != 'held':
-            refusing.add(what)
+            refusing[what] = True
             until = at + RETRY_S
             resting.update((i, until) for i in args.get('ids') or ())
             for key in (args.get('target'), name):
@@ -55,18 +52,7 @@ def _work_replies(view, memo):
                 refused[tile] = at + BLOCKED_S if kind == 'blocked' else until
             if kind == 'nothing' and name:
                 nothing(memo, name, have(name), at)
-    unshown = memo.setdefault('unshown', {})
-    for (name, city), (at, tile) in list(sites.items()):
-        if any(b['type'] == name and max(abs(b['x'] - tile[0]), abs(b['y'] - tile[1])) <= SITE_NEAR
-               for b in view.buildings):
-            unshown.pop(name, None)
-        elif view.t - at < SITE_S:
-            continue
-        else:
-            unshown[name] = unshown.get(name, 0) + 1       # its Citizen may have died on the way: once is not proof
-            if unshown[name] >= UNSHOWN:
-                ignored(memo, name, have(name))
-        del sites[name, city]
+    shown(view, memo)
 
 
 def _offered(ask, name):
@@ -117,7 +103,7 @@ class _Jobs:
 
 def _unattended(view, jobs):
     """A gathering building under construction that no unit of yours builds."""
-    busy = {u['builds'][1] for u in view.units if u.get('builds') and u['builds'][0] == view.me}
+    busy = worked_on(view)
     return next((b for b in jobs.buildings if b['built'] is False and b['id'] not in busy | jobs.refused and
                  not jobs.danger(b['x'], b['y'])), None)
 
@@ -126,12 +112,13 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
     """((type name, city index, tile, cost), '') of the next gathering building, or (None, why there is none)."""
     cities = sorted((c['index'] for c in view.cities), key=lambda i: (i != home, i))
     why = ''
+    later = Wait if memo['sites'] or coming(view) else str          # what is not offered yet may follow from that
     for kind in jobs.wanted(cfg['share']):
         name = GATHERERS[kind][1]
         if dead(memo, name):
             continue
         if name in jobs.refused:
-            why = why or refusal(name)
+            why = worse(why, refusal(name))
             continue
         for city in cities:
             here = [b for b in jobs.buildings if b['type_index'] == kind and b['city'] == city]
@@ -140,22 +127,23 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
             if not _offered(ask, name):
-                why = why or 'the game does not offer %s now' % name
+                why = worse(why, later('the game does not offer %s now' % name))
                 break
             cost = ask.price(name, 'build')
             if cost is None:
-                why = why or 'the price of %s cannot be read' % name
+                why = worse(why, 'the price of %s cannot be read' % name)
                 break
             if short_of(funds, cost):
-                why = why or short_of(funds, cost)
+                why = worse(why, short_of(funds, cost))
                 break
             tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)))
             if tile and jobs.danger(*tile):
-                why = why or 'an enemy is near'
+                why = worse(why, 'an enemy is near')
             elif tile:
                 return (name, city, tile, cost), ''
-    if not why and not memo['sites'] and all(b['built'] is not False for b in jobs.buildings):
-        why = 'no free place and no site for another'       # while one is going up, places are coming
+    on = worked_on(view)                        # while one is going up, places are coming
+    if not why and not memo['sites'] and not any(b['built'] is False and b['id'] in on for b in jobs.buildings):
+        why = 'no free place and no site for another'
     return None, why
 
 

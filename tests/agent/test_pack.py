@@ -183,6 +183,10 @@ class PackTest(unittest.TestCase):
         # It loads on every turn; what is needed only at times goes into a rules/ file it names.
         self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 8_000)
 
+    def test_the_player_guide_under_8k(self):
+        # Every turn of a match re-reads it.
+        self.assertLess(len(read(AGENT / '.claude' / 'agents' / 'ron-player.md')), 8_000)
+
     def test_claude_md_covers_the_outline(self):
         text = read(AGENT / 'CLAUDE.md')
         parts = ('take precedence over any personal instructions',   # over the person's own CLAUDE.md

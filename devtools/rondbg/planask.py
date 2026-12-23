@@ -14,6 +14,7 @@ import playcheck
 import tiles
 from plan import Ask, ViewError
 from planview import one_error, playing
+from unitwatch import UPGRADES_MOST
 
 ASK_S = 5.0             # an answer is kept this long
 OUTSIDE_MORE = 8        # site(outside=True): how far past the closest spot outside the circle it looks, in tiles
@@ -156,6 +157,32 @@ class GameAsk(Ask):
             except ValueError:
                 return None
         return self._ask(('resolve', str(name).strip().lower(), verb), read)
+
+    def tech_line(self, type_index):
+        def read(g):
+            techs = self.d._techs(g)
+            if techs is None:
+                raise ViewError('the technologies cannot be read')
+            line = techs.line_of(self.d._tech_base(g, type_index) or '')
+            return (line[0], line[2]) if line else None
+        return self._ask(('tech_line', type_index), read)
+
+    def line(self, type_index):
+        def read(g):
+            line = [type_index]
+            for _ in range(UPGRADES_MOST):
+                # a nation's own unit is of the line it replaces, whatever its own line starts with
+                before = self.d._type_graft(g, line[-1])
+                if before is None:
+                    before = self.d._type_from(g, line[-1])
+                if before is None:
+                    break
+                line.append(before)
+            return line
+        return self._ask(('line', type_index), read)
+
+    def root(self, type_index):
+        return self.line(type_index)[-1]
 
     def research(self, name):
         with self._lock, one_error():

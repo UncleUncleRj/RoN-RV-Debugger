@@ -22,6 +22,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 import planborn
+import planclaims
 import planpick
 import planpickunits
 import plansites
@@ -79,6 +80,11 @@ class View:                     # one read of the match: what it holds is read, 
     # after it keep back
     spoken: dict = field(default_factory=dict)
     saving: dict = field(default_factory=dict)
+    claimed: set = field(default_factory=set)       # technologies (names, type indices) others have on the way
+    training: set = field(default_factory=set)      # unit type indices the list's open train orders name
+    listed_sites: set = field(default_factory=set)  # ids of the sites orders of the list are on
+    pop_raised: bool = False                        # a rule or an order of the list raises the population limit
+    planned: set = field(default_factory=set)       # building names a rule or an order of the list will put up
 
 
 @dataclass
@@ -169,6 +175,20 @@ class Ask:
         """The technology's own state: 'done', 'under way' (in a queue of yours), 'open', or None when unread."""
         raise NotImplementedError
 
+    def tech_line(self, type_index):
+        """(line, level) of a Library technology, line one of 'Science', 'Commerce', 'Civic', 'Military', 'Age' and
+        level from 1; None for any other technology."""
+        raise NotImplementedError
+
+    def line(self, type_index):
+        """A unit type and those it comes from, itself first: the one before it in its line, or, for a nation's own
+        unit, the generic one it replaces, and so on back."""
+        raise NotImplementedError
+
+    def root(self, type_index):
+        """The first type of a unit's line: what its upgrades share."""
+        return self.line(type_index)[-1]
+
     def resolve(self, name, verb):
         """The type index the order tool takes the name for in an order of this verb (build: a building, train: a unit,
         research: a technology), or None."""
@@ -250,6 +270,7 @@ class Book:
         self._sends = 0                 # sends of list orders so far
         self._memo = {}
         self._kept_claims = {}          # rule -> what it kept back at its last run
+        self._techs = planclaims.Techs()
         self._picked = {}               # building id -> orders queued in it this tick
         self._researching = set()       # technologies sent for this tick
         self._direct = {}               # unit id -> game time it was last ordered directly
@@ -348,6 +369,7 @@ class Book:
         """Nothing is left of what the rule said and knew."""
         for kept in (self._own, self.said, self._memo, self._kept_claims):
             kept.pop(name, None)
+        self._techs.forget(name)
 
     def _add_rule(self, entry):
         if callable(entry):
@@ -590,6 +612,7 @@ class Book:
             o.waited += view.t - o.clock
         o.clock = view.t
         try:
+            planpick.own_unit(o, view, ask)
             args, cost, reason = self._prepare(o, view, ask, taken)
         except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
@@ -703,17 +726,22 @@ class Book:
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
         units = {u['id'] for u in view.units}
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
+        later_techs, now = dict(self._techs.kept), set()
+        on = {n: (self._rule(n), s, self._memo.get(n, {})) for n, s in self.rules_on.items() if n != BUDGET}
+        listed = planclaims.listed(self.orders, on, self._techs, view, ask)
+        listed['claimed'] |= self._techs.recent(view.t)
         for name, settings in list(self.rules_on.items()):
             if name == BUDGET:
                 continue
             memo = self._memo.setdefault(name, {})
             later.pop(name, None)
+            later_techs.pop(name, None)
             saving = {}
             for _who, cost in (claim for claims in later.values() for claim in claims):
                 saving.update((r, saving.get(r, 0) + v) for r, v in cost.items())
             seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
                            spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) for r in have},
-                           saving=saving)
+                           saving=saving, **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
             except ViewError:               # skipped this tick: it stays on, with its replies and what it kept back
@@ -729,6 +757,7 @@ class Book:
                 continue
             memo.pop('replies', None)
             kept = self._kept_claims[name] = []
+            techs = self._techs.kept[name] = set()
             self.said[name] = said
             if said.wake:
                 self._wakes.append(said.wake)
@@ -744,8 +773,12 @@ class Book:
                     tile = (want.args['x'], want.args['y'])
                     if tile in self._spots():
                         continue
+                tech = want.args['type'] if verb_of(want.args) == 'research' else None
                 if _short(want.cost, {r: have[r] - keep.get(r, 0) for r in have}):
                     if said.saves:
+                        if tech:
+                            techs.add(tech)
+                            now.add(tech)
                         kept.append(('%s (rule %s)' % (want.text, name), want.cost))
                         self.claims.append(kept[-1])
                         _spend(have, want.cost)
@@ -754,6 +787,9 @@ class Book:
                 taken.update(units.intersection(ids or ()))
                 if tile:
                     self._rule_spots[tile] = view.t
+                if tech:
+                    now.add(tech)
+                    self._techs.sent[tech] = view.t
                 sends.append(Send(name, want))
 
     # -- the way out ----------------------------------------------------------------------------------------------
@@ -811,6 +847,8 @@ class Book:
             kind = classify(text)
         args = send.want.args
         if isinstance(send.owner, str):
+            if args.get('verb') == 'auto-explore' and ' already on' in text:
+                kind = 'ok'                 # what was asked for is so
             if kind != 'ok' and verb_of(args) == 'build':
                 self._rule_spots.pop((args.get('x'), args.get('y')), None)
             if send.owner in self.rules_on:

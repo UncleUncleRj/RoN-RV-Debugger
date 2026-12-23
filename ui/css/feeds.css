@@ -15,6 +15,20 @@ summary.feed-head::before {
   border-right: 1.8px solid var(--vellum-2); border-bottom: 1.8px solid var(--vellum-2);
   transform: translateY(-2px) rotate(45deg); transition: transform 0.15s;
 }
+/* the standing orders' line above the feed; honey while they are held, as the person's button presses are */
+.standing { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 14px 6px 16px;
+  border-bottom: 1px solid var(--rule-2); font-size: 14.5px; line-height: 1.35; }
+.standing[hidden] { display: none; }
+.standing-text { flex: 1 1 150px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.standing-count { white-space: nowrap; }     /* a narrow side breaks the line after its name */
+.standing-note { color: var(--honey); font-weight: 700; }
+.standing[data-held="1"] { background: var(--honey-soft); box-shadow: inset 3px 0 0 var(--honey); }
+.standing[data-held="1"] .btn-quiet { background: var(--leather); border-color: var(--rule-hi); }
+.standing-acts { display: flex; gap: 6px; margin-left: auto; }
+.standing .btn[hidden] { display: none; }
+.standing .btn { flex: none; justify-content: center; min-width: 64px; }
+/* what the engine sends by itself: a dashed chip, beside the agent's mcp and cli */
+.src-plan { border-style: dashed; }
 .empty { margin: 2px 16px 12px; color: var(--vellum-3); font-size: 14px; }
 .acts, .logs {
   list-style: none; margin: 0; padding: 0 0 8px;

@@ -3,7 +3,8 @@
 Part of the plan book (plan.py). Pure: it asks a plan.Ask and reads a plan.View.
 """
 from orderwords import WHY
-from planwords import NONE_OFFERS, PASSING, ViewError, verb_of
+from planpickunits import _of_type
+from planwords import NONE_OFFERS, PASSING, ViewError, describe, ids_of, verb_of
 
 KINDS = {'build': 'building', 'train': 'unit', 'research': 'technology'}     # what each verb's name names
 
@@ -22,6 +23,53 @@ def price(ask, args, verb):
 def researched(args, index):
     """What two research orders for one technology share."""
     return str(args.get('type')).strip().lower() if index is None else index
+
+
+def own_unit(o, view, ask):
+    """A nation with a unit of its own, or one upgraded since, has it under another name than the agent may use. Once
+    such a unit is to be had, the order's type (of a train, or of its take) becomes its name, and the order's text says
+    both."""
+    take = o.args.get('take') or {}
+    training = not o.args.get('army') and verb_of(o.args) == 'train'
+    wanted = o.args.get('type') if training else take.get('type')
+    if wanted is None or not training and _of_type(view.units, wanted):
+        return
+    index = ask.resolve(wanted, 'train')
+    if index is None:
+        return
+    found = _units_offered(o, view, ask) if training else _units_had(view)
+    if any(t == index for t, _name in found):
+        return
+    own = next((name for t, name in found if index in ask.line(t)), None)
+    if own is None:
+        return
+    said = '%s (%s here)' % (wanted, own)
+    if training:
+        o.args = dict(o.args, type=own)
+        o.text = describe(dict(o.args, type=said))
+    else:
+        o.args = dict(o.args, take=dict(take, type=own))
+        o.text = '%s, %s' % (o.text, said)
+
+
+def _units_offered(o, view, ask):
+    """[(type index, name)] of the units the order's buildings offer, or every finished one, each type asked once."""
+    ids, asked, out = set(ids_of(o.args) or ()), set(), []
+    for b in sorted(view.buildings, key=lambda b: b['id']):
+        if b.get('built') is False or b['type'] in asked or ids and b['id'] not in ids:
+            continue
+        asked.add(b['type'])
+        try:
+            out += [(q['type'], q['name']) for q in ask.queueable(b['id']) if q.get('kind') == 'unit']
+        except ViewError:
+            continue
+    return out
+
+
+def _units_had(view):
+    """[(type index, name)] of your units' types, the most numerous first."""
+    types = [(u['type_index'], u['type']) for u in view.units]
+    return sorted(set(types), key=lambda t: (-types.count(t), t))
 
 
 def find_building(o, args, view, ask, picked, researching):

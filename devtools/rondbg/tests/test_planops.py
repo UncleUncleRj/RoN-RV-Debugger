@@ -85,6 +85,7 @@ class Case(unittest.TestCase):
         self.while_reading = lambda: None
         self.call = self.got = None
         self.patch(planrun, '_log', self.logged.append)
+        self.patch(planrun.plancamera.Camera, 'step', lambda *a: None)   # test_plancamera's; the fake game has none
         self.patch(planrun.planview, 'ViewReader', type('R', (Reader,), {'match': self}))
         self.patch(planrun.planask, 'GameAsk', FakeAsk)
         self.patch(planops, 'plan_rules', lambda: dict(self.pack))
@@ -135,6 +136,32 @@ class Case(unittest.TestCase):
     def why(self, lines):
         """What the report says it came early for."""
         return lines[0].partition(', early: ')[2]
+
+
+class CameraAndCheckTest(Case):
+    def test_the_runner_moves_the_camera_outside_its_locks(self):
+        self.shake()
+        seen = []
+        runner = self.d._plan
+
+        def step(view, status, worn):
+            free = runner.lock.acquire(blocking=False) and runner._stepping.acquire(blocking=False)
+            seen.append((view.t, status['playing'], free))
+            if free:
+                runner._stepping.release()
+                runner.lock.release()
+        runner.camera.step = step
+        self.at(10)
+        self.assertEqual(seen, [(10.0, True, True)])
+
+    def test_a_broken_play_check_wakes_the_agent(self):
+        self.shake()
+        line = 'PLAY CHECK at 1:00: C4 2 idle Citizens'
+        checks = [line]
+        self.d._play_check_wake = lambda: checks.pop(0) if checks else None
+        self.at(5)
+        self.at(16)                                         # gathered for 10 s
+        self.assertIn(line, self.why(self.plan()))
 
 
 class HandshakeTest(Case):
@@ -662,6 +689,192 @@ class WakeTest(Case):
             self.assertIsNone(self.early(), t)
 
 
+class PersonTest(Case):
+    """The window's line with its Hold button, and what the feed hears of the runner."""
+    MOVE = {'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}
+
+    def press(self, hold, source='viewer'):
+        return self.d._dispatch({'op': 'plan_hold', 'args': {'hold': hold, '_source': source}})[0]
+
+    def status(self):
+        return self.d.plan_status()
+
+    def told(self):
+        return [(m['kind'], m['text']) for m in self.d.inbox.take()]
+
+    def test_person_hold_beats_agent(self):
+        self.shake()
+        self.assertTrue(self.press(True)['ok'])
+        lines = self.plan(hold=False, orders=[self.MOVE])
+        self.assertIn('refused: hold: the person holds the orders; only the person can release them', lines)
+        self.at(1)
+        self.assertEqual((self.sent(), self.status()['by_person']), ([], True))
+        self.assertTrue(self.press(False)['ok'])
+        self.at(2)
+        self.assertEqual(self.sent(), [[1]])
+
+    def test_only_the_viewer_presses(self):
+        self.shake()
+        for source in ('mcp', 'cli', 'plan', 'host', 'hook', None):
+            rep = self.press(True, source) if source else self.d._dispatch({'op': 'plan_hold', 'args': {'hold': True}})[0]
+            self.assertFalse(rep['ok'], source)
+        self.book.hold(by_person=True)
+        for source in ('mcp', 'cli'):
+            self.assertFalse(self.press(False, source)['ok'], source)
+        self.assertTrue(self.book.held_by_person)
+
+    def test_a_press_needs_a_plan_and_a_bool(self):
+        self.assertIn('no standing orders', self.press(True)['error'])
+        self.shake()
+        self.assertFalse(self.press('yes')['ok'])
+        self.assertFalse(self.book.held)
+
+    def test_a_hold_counts_while_the_runner_holds_its_lock(self):
+        self.shake()
+        inside, go = threading.Event(), threading.Event()
+
+        def busy():
+            with self.d._plan.lock:
+                inside.set()
+                go.wait(10)
+        holder = threading.Thread(target=busy, daemon=True)
+        holder.start()
+        self.addCleanup(holder.join, 5)
+        self.addCleanup(go.set)
+        self.assertTrue(inside.wait(5))
+        got = []
+        t = threading.Thread(target=lambda: got.append((self.status(), self.press(True), self.status())), daemon=True)
+        t.start()
+        t.join(2)
+        self.assertEqual(len(got), 1, 'the press or the status waited for the lock')
+        self.assertEqual((got[0][1]['ok'], got[0][2]['held']), (True, True))
+        self.patch(planops, 'LOCK_S', 0.01)
+        self.assertIn('press Go on again', self.press(False)['error'])
+        self.assertTrue(self.book.held_by_person)
+
+    def test_the_agent_is_told_of_a_press_once(self):
+        self.shake()
+        self.d.inbox.take()
+        self.press(True)
+        self.press(True)
+        told = self.told()
+        self.assertEqual([kind for kind, _ in told], ['hold'])
+        self.assertIn('only they can release it', told[0][1])
+        self.press(False)
+        self.press(False)
+        self.assertEqual([kind for kind, _ in self.told()], ['go_on'])
+
+    def test_go_on_releases_the_agents_hold_too(self):
+        self.shake(hold=True)
+        self.assertEqual((self.status()['held'], self.status()['by_person']), (True, False))
+        self.press(False)
+        self.assertFalse(self.book.held)
+        self.assertIn('your own hold', self.told()[-1][1])
+
+    def test_the_person_makes_the_agents_hold_theirs(self):
+        self.shake(hold=True)
+        self.press(True)
+        self.assertEqual((self.status()['held'], self.status()['by_person']), (True, True))
+        self.assertIn('refused: hold: the person holds the orders; only the person can release them',
+                      self.plan(hold=False, orders=[self.MOVE]))
+        self.at(1)
+        self.assertEqual(self.sent(), [])
+
+    def test_the_match_ending_wakes_the_feed(self):
+        self.shake()
+        self.at(5)
+        self.g.rpc.now['playing'] = False
+        self.d._plan.step()
+        self.assertEqual([r['args']['why'] for r in list(self.d.hub.recent) if r.get('op') == 'plan_wake'],
+                         ['the match is over'])
+
+    def test_status(self):
+        self.assertIsNone(self.status())
+        self.shake(rules=[{'rule': 'budget', 'keep': {'food': 50}}], orders=[self.MOVE, {'verb': 'halt', 'ids': [2]}])
+        want = {'rules': 1, 'orders': 2, 'held': False, 'by_person': False, 'barred': ''}
+        self.assertEqual(self.status(), want)
+        self.book.orders[0].state = 'done'
+        self.assertEqual(self.status()['orders'], 1)
+        self.d.play_mode = 'lmh'
+        self.assertEqual(self.status()['barred'], 'lmh')
+        self.d.player = 'you'
+        self.assertEqual(self.status()['barred'], 'you')
+        self.d._plan.end(planrun.NEW_MATCH)
+        self.assertIsNone(self.status())
+
+    def test_a_wake_goes_to_the_feed_with_its_reason(self):
+        self.shake()
+        wakes = []
+        self.patch(self.d.actions, 'record', lambda source, op, args, *a, **k:
+                   wakes.append((source, args['why'])) if op == 'plan_wake' else None)
+        self.at(31, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
+        self.assertEqual(wakes, [('plan', '1 Hoplites under attack (player 2) at (10, 10)')])
+        self.plan()
+        self.at(60)                                 # a report at its sync time wakes nobody early
+        self.assertEqual(len(wakes), 1)
+
+
+class FeedTest(Case):
+    """One row in the action log for each thing the runner sends, whichever path ran it."""
+
+    def rows(self):
+        return [r for r in list(self.d.hub.recent) if r.get('type') == 'action']
+
+    def send(self, **args):
+        before = len(self.rows())
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(args, {}, '')), self.d._plan.key)
+        return reply, self.rows()[before:]
+
+    def test_explore_by_script_is_recorded(self):
+        self.shake()
+        self.patch(Daemon, 'op_eval', lambda d, *a, **k: {})
+        self.patch(Daemon, '_limit_me', lambda d, g, what: 1)
+        reply, rows = self.send(army=True, order='explore', x=5, y=6, ids=[1])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual([(r['op'], r['source'], r['args']['order'], r['args']['plan']) for r in rows],
+                         [('army', 'plan', 'explore', 'order 1')])
+
+    def test_an_explore_no_unit_took_is_a_failure(self):
+        self.shake(orders=[{'army': True, 'order': 'explore', 'x': 5, 'y': 6, 'ids': [1]}])
+        self.patch(Daemon, 'op_eval', mock.Mock(side_effect=RuntimeError('no such unit')))
+        self.patch(Daemon, '_limit_me', lambda d, g, what: 1)
+        self.at(1)
+        self.assertIn('no unit was ordered', self.rows()[-1]['result']['error'])
+        self.assertEqual((self.book.orders[0].state, self.book.orders[0].why),
+                         ('failed', 'explore: no unit was ordered: 1 (no such unit)'))
+
+    def test_a_refused_army_order_is_recorded(self):
+        self.shake()
+        reply, rows = self.send(army=True, order='move', x=5, y=6, type='Nonexistent')
+        self.assertFalse(reply['ok'])
+        self.assertEqual([(r['op'], r['args']['plan']) for r in rows], [('army', 'order 1')])
+        self.assertIn('no units of yours match', rows[0]['result']['error'])
+
+    def test_a_send_is_logged_for_its_own_match(self):
+        self.shake()
+        key, before, self.d._plan = self.d._plan.key, len(self.rows()), None      # another handshake is at work
+        self.d._plan_dispatch(planrun.plan.Send(1, Want({'verb': 'move', 'ids': [1], 'x': 5, 'y': 6}, {}, '')), key)
+        self.assertEqual([r['args']['plan_match'] for r in self.rows()[before:]], [str(key)])
+
+    def test_an_army_move_is_one_row(self):
+        self.shake()
+        reply, rows = self.send(army=True, order='move', x=5, y=6, ids=[1])
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual([(r['op'], r['args']['verb']) for r in rows], [('order', 'move')])
+
+    def test_a_refused_order_is_one_row_of_its_match(self):
+        self.shake()
+        reply, rows = self.send(verb='dance', ids=[1])
+        self.assertFalse(reply['ok'])
+        self.assertEqual([(r['op'], r['args']['plan_match']) for r in rows], [('order', str(self.d._plan.key))])
+
+    def test_outside_a_plan_the_log_stays(self):
+        rep = self.d._dispatch({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 6, 'type': 'Nonexistent',
+                                                       '_source': 'mcp'}})[0]
+        self.assertFalse(rep['ok'])
+        self.assertEqual(self.rows(), [])
+
+
 class SwitchTest(Case):
     ORDER = {'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}
 
@@ -794,8 +1007,16 @@ class SwitchTest(Case):
         self.at(1)
         self.assertEqual((self.sent(), self.book.orders[0].state), ([], 'waiting'))
         self.assertIn('HOLD: the person plays this game (You play); nothing is sent', self.plan(now=True))
-        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')))
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')), self.d._plan.key)
         self.assertIn('You play', reply['held'])
+
+    def test_a_rules_group_join_goes_to_the_group_op(self):
+        seen = []
+        with mock.patch.object(Daemon, '_dispatch', lambda s, req: seen.append(req) or ({'ok': True}, req['op'])):
+            join = Want({'op': 'group', 'name': 'main', 'ids': [1], 'add': True}, {}, 'group main')
+            self.assertEqual(self.d._plan_dispatch(planrun.plan.Send('army', join), 'k'), {'ok': True})
+        self.assertEqual(seen, [{'op': 'group', 'args': {'name': 'main', 'ids': [1], 'add': True,
+                                                          '_source': planops.SOURCE}}])
 
     def test_runner_source_is_not_trusted(self):
         self.assertNotIn(planops.SOURCE, AGENT_SOURCES)
@@ -895,9 +1116,9 @@ class SendTest(Case):
         self.shake(orders=self.MOVES)
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
+        def dispatch(d, send, key):
             self.book.change(drop=[2])
-            return real(d, send)
+            return real(d, send, key)
         with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
             self.at(1)
         self.assertEqual(self.sent(), [[1]])
@@ -907,9 +1128,9 @@ class SendTest(Case):
         self.shake(orders=self.MOVES)
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
+        def dispatch(d, send, key):
             self.g.pid = 4
-            return real(d, send)
+            return real(d, send, key)
         with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
             self.at(1)
         self.assertEqual(self.sent(), [[1]])
@@ -1017,8 +1238,8 @@ class DirectTest(Case):
         first = [True]
         real = Daemon._plan_dispatch
 
-        def dispatch(d, send):
-            reply = real(d, send)
+        def dispatch(d, send, key):
+            reply = real(d, send, key)
             if first.pop() if first else False:
                 self.book.direct({2}, 1)
             return reply

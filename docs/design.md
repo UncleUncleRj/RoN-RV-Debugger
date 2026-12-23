@@ -727,6 +727,9 @@ The conversion:
     Random Quick Match (`op_quick_match`, `/api/quick`; Restart replays the roll). Every start begins on
     Hybrid, a single-player one with Matrix Vision on, an online one with it off (a Main Menu start
     keeps Play on LMH until a battle starts); `restart` keeps the start's choice.
+- **Standing orders** (`docs/standing-orders.md`). A match's turn is one `plan` call: the agent sets rules and a list of
+  orders, the engine carries them out between its turns, and the call sleeps until the next report or until something
+  needs the agent. The person can stop it with **Hold** above the feed; only they release that.
 - **Code Mode** (1.1.0; the design and its reasons are `docs/code-mode.md`). The MCP server lists six tools
   instead of one each: `api_reference`, `run_code`, `plan`, `look`, `reply` and `status`. Every other tool is a function of
   a TypeScript API that a program calls (`game.state()`, `order.order({...})`, `input.click({...})`), so one

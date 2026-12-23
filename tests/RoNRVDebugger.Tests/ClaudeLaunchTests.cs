@@ -65,7 +65,7 @@ public class ClaudeLaunchTests
         using var dir = new TempDir();
         string templates = SessionTemplates.Make(dir.Folder("agent"));
         string home = dir.Folder("home");
-        SessionFiles.Render(templates, home, new RenderValues(@"C:\py\python.exe", @"C:\eng", @"C:\st", @"C:\ws", "0.1.0"), resume: true);
+        SessionFiles.Render(templates, home, new RenderValues(@"C:\py\python.exe", @"C:\eng", @"C:\st", @"C:\ws", "0.1.0", "sonnet"), resume: true);
         LaunchSpec spec = ClaudeLaunch.Build(Options(home) with { Model = "sonnet", Resume = true });
 
         int model = spec.Args.ToList().IndexOf("--model");
