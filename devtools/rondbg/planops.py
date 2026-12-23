@@ -413,7 +413,7 @@ class PlanOps:
     def _plan_dispatch(self, send):
         """A plan.Send through the daemon's normal path: its reply, with 'held' when the order did not run."""
         args = dict(send.want.args)
-        op = 'army' if args.pop('army', None) else 'order'
+        op = args.pop('op', None) or ('army' if args.pop('army', None) else 'order')      # a rule's op: 'group'
         self._tl.plan_owner = send.want.text if send.undo else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
         try:

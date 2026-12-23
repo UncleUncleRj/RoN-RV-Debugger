@@ -795,6 +795,14 @@ class SwitchTest(Case):
         reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')))
         self.assertIn('You play', reply['held'])
 
+    def test_a_rules_group_join_goes_to_the_group_op(self):
+        seen = []
+        with mock.patch.object(Daemon, '_dispatch', lambda s, req: seen.append(req) or ({'ok': True}, req['op'])):
+            join = Want({'op': 'group', 'name': 'main', 'ids': [1], 'add': True}, {}, 'group main')
+            self.assertEqual(self.d._plan_dispatch(planrun.plan.Send('army', join)), {'ok': True})
+        self.assertEqual(seen, [{'op': 'group', 'args': {'name': 'main', 'ids': [1], 'add': True,
+                                                          '_source': planops.SOURCE}}])
+
     def test_runner_source_is_not_trusted(self):
         self.assertNotIn(planops.SOURCE, AGENT_SOURCES)
         self.d.player = 'you'

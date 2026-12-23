@@ -359,6 +359,16 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
+- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. `types` takes building
+  names (no wonder), `cities` your city names; unit production goes just outside the circle and counts for the nearest
+  city; one Senate for the nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
+- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. Only
+  the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
+  lets the next that can be bought now go first.
+- `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
+  barracks' queue toward `to` with no type.
+- A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
+- No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 

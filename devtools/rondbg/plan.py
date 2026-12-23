@@ -156,6 +156,15 @@ class Ask:
         """The technology's own state: 'done', 'under way' (in a queue of yours), 'open', or None when unread."""
         raise NotImplementedError
 
+    def tech_line(self, type_index):
+        """(line, level) of a Library technology, line one of 'Science', 'Commerce', 'Civic', 'Military', 'Age' and
+        level from 1; None for any other technology."""
+        raise NotImplementedError
+
+    def root(self, type_index):
+        """The first type of a unit's line: what its upgrades share."""
+        raise NotImplementedError
+
     def resolve(self, name, verb):
         """The type index the order tool takes the name for in an order of this verb (build: a building, train: a unit,
         research: a technology), or None."""

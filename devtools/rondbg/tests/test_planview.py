@@ -9,6 +9,7 @@ import dumpwriter  # noqa: E402
 import events  # noqa: E402
 import planask  # noqa: E402
 import planview  # noqa: E402
+import techlines  # noqa: E402
 import typeops  # noqa: E402
 import units  # noqa: E402
 from addrs import LEADER_BYTES, LEADERS_VA  # noqa: E402
@@ -373,6 +374,17 @@ class AskTest(Case):
         asked = (('citizen', 'train'), ('Farm', 'build'), ('Mathematics', 'research'), ('Farm', 'train'),
                  (None, 'build'))
         self.assertEqual([self.ask.resolve(n, v) for n, v in asked], [0x32, 0x1A5, 600, None, None])
+
+    def test_the_library_line_of_a_technology(self):
+        techs = techlines.Techs([['Written Word', 'Mathematics']])
+        with mock.patch.object(Daemon, '_tech_base', lambda s, g, t: {600: 'Mathematics', 601: 'Religion'}[t]), \
+                mock.patch.object(Daemon, '_techs', lambda s, g: techs):
+            self.assertEqual((self.ask.tech_line(600), self.ask.tech_line(601)), (('Science', 2), None))
+
+    def test_the_first_unit_of_a_line(self):
+        before = {0x87: 0x86, 0x86: 0x85, 0x85: None}
+        with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]):
+            self.assertEqual((self.ask.root(0x87), self.ask.root(0x85)), (0x85, 0x85))
 
     def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
         names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}

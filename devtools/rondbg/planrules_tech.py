@@ -1,0 +1,201 @@
+"""planrules_tech: the pack's technology rules (research upgrades pop-cap). Behaviour: docs/standing-orders.md,
+section 6.
+
+A technology is bought at the price its button shows. `research` and `pop-cap` save: they want what they cannot pay
+yet, and the Book keeps that money back.
+"""
+from plan import Want
+from planrule import Rule, dead, free, number, short_of, spend
+from planshared import hear, offers, open_queues, paused, said, waits
+from planwords import PASSING
+from planwatch import SENATE
+
+LINES = ('science', 'commerce', 'civic', 'military')
+LIBRARY = 'Library'
+LONG_S = 120.0          # a wait longer than this lets the next in turn go first
+
+
+def _verb(entry, building):
+    """The order that buys what a button offers. A line's upgrade is pressed by its button: its type is the unit's,
+    which an order to research does not take."""
+    if entry['kind'] == 'upgrade':
+        return {'verb': 'use', 'ids': [building['id']], 'button': 'upgrade to %s' % entry['name']}
+    return {'verb': 'research', 'ids': [building['id']], 'type': entry['name']}
+
+
+def _replies(view, memo):
+    for want, kind in memo.get('replies', ()):
+        name = want.text
+        hear(memo, view.t, want, kind, name, 'the game refuses %s' % name, name)
+        if kind == 'ok' and name in memo.get('lines', ()):
+            memo['going'] = name
+
+
+def _too_long(view, memo, name, cost, funds):
+    """Whether waiting for the money would hold everything up for long."""
+    lack = {r: v - max(funds.get(r, 0), 0) for r, v in cost.items() if v > max(funds.get(r, 0), 0)}
+    since = memo.setdefault('since', {}).setdefault(name, view.t)
+    if not view.per_min:
+        return view.t - since >= LONG_S
+    return any(view.per_min.get(r, 0) <= 0 or v / view.per_min[r] * 60 > LONG_S for r, v in lack.items())
+
+
+def _candidates(view, ask, order, ages):
+    """[(entry, buildings, is a line)] in the order of preference: the age, the technologies named, then the next of
+    each line, the lowest level first (ties by the order given)."""
+    found = offers(view, ask, leave_out=(SENATE,))
+    library = {}                                    # line -> (level, entry, buildings)
+    for entry, buildings in found:
+        if entry['kind'] == 'tech' and buildings[0]['type'] == LIBRARY:
+            line = ask.tech_line(entry['type'])
+            if line:
+                library[line[0].lower()] = line[1], entry, buildings
+    out = []
+    if ages and 'age' in library:
+        out.append((library['age'][1], library['age'][2], False))
+    lines, unknown = [], []
+    for place, wanted in enumerate(order):
+        word = wanted.strip().lower()
+        if word in LINES:
+            if word in library:
+                level, entry, buildings = library[word]
+                lines.append((level, place, (entry, buildings, True)))
+            continue
+        index = ask.resolve(wanted, 'research')
+        hit = next(((e, b) for e, b in found if e['kind'] == 'tech' and
+                    (e['type'] == index or e['name'].lower() == word)), None)
+        if hit:
+            out.append((hit[0], hit[1], False))
+        elif index is None:
+            unknown.append(wanted)
+    return out + [c for _level, _place, c in sorted(lines, key=lambda x: x[:2])], unknown
+
+
+def _buy_one(view, ask, memo, order, ages):
+    """The next technology of `order`: (wants, word, why it cannot, the names still tried for)."""
+    _replies(view, memo)
+    candidates, unknown = _candidates(view, ask, order, ages)
+    why = 'no technology named %s' % ', '.join(unknown) if unknown else ''
+    live = {entry['name'] for entry, _b, _line in candidates}
+    if not candidates:
+        finished = any(b['type'] == LIBRARY and b['built'] is not False for b in view.buildings)
+        return [], why, why or ('' if finished else 'no finished Library'), live
+    going = memo.get('going')
+    going = going if going and (ask.research(going) == 'under way' or waits(memo, view.t, going)) else None
+    memo.setdefault('lines', set()).update(entry['name'] for entry, _b, is_line in candidates if is_line)
+    funds, held, busy = free(view), None, ''
+    refusals = memo.setdefault('standing', {})
+    # what was never refused first, then the one refused longest ago
+    for entry, buildings, is_line in sorted(candidates, key=lambda c: refusals.get(c[0]['name'], (-1,))[0]):
+        name = entry['name']
+        if dead(memo, name) or ask.research(name) in ('done', 'under way'):
+            continue
+        if is_line and going:
+            busy = busy or '%s under way' % going
+            continue
+        if paused(memo, view.t) or waits(memo, view.t, name):
+            continue
+        if not entry['ok'] and entry['why'] not in PASSING:
+            why = why or '%s: %s' % (name, entry['why'])
+            continue
+        room = open_queues(view, {}, buildings)
+        if not room:
+            busy = busy or 'the queues are full'
+            continue
+        cost = entry['cost']
+        if not cost:
+            why = why or 'the price of %s cannot be read' % name
+            continue
+        short = short_of(funds, cost)
+        want = Want(_verb(entry, room[0]), cost, name)
+        if short and _too_long(view, memo, name, cost, funds):
+            held = held or (name, short)
+            continue
+        if not short:
+            memo.get('since', {}).pop(name, None)
+        if held:
+            if short:
+                continue                            # only what can be bought now goes ahead
+            return [want], '%s ahead of %s (%s)' % (name, held[0], held[1]), '', live
+        return [want], 'saving for %s' % name if short else '', '', live
+    if held:
+        why = '%s: %s' % held
+    return [], busy or why, why, live
+
+
+def research(view, ask, cfg, memo):
+    """One technology at a time: the next age as soon as it is offered, else the next of `order`."""
+    wants, word, why, live = _buy_one(view, ask, memo, cfg['order'], cfg['ages'])
+    return said(view, memo, wants, word, why, live, saves=True)
+
+
+def pop_cap(view, ask, cfg, memo):
+    """Military research when the population is within `margin` of the limit."""
+    if view.pop_cap - view.pop > cfg['margin']:
+        _replies(view, memo)
+        return said(view, memo, [], '', '', set())
+    bought = memo.get('bought')                     # (name, the limit) as it was bought
+    wants, word, why, live = _buy_one(view, ask, memo, ['military'], False)
+    if bought and ask.research(bought[0]) == 'done' and view.pop_cap <= bought[1]:
+        most = "the population limit is at the match's maximum"
+        return said(view, memo, [], most, '', set())
+    if wants:
+        memo['bought'] = wants[0].text, view.pop_cap
+    return said(view, memo, wants, word, why, live, saves=True)
+
+
+def upgrades(view, ask, cfg, memo):
+    """Buys what finished buildings offer beside units, one a building; a government is the agent's to choose."""
+    _replies(view, memo)
+    skip = {s.strip().lower() for s in cfg['skip']}
+    found = [(e, b) for e, b in offers(view, ask, leave_out=(SENATE, LIBRARY))
+             if e['kind'] in ('tech', 'upgrade') and e['name'].lower() not in skip]
+    live = {e['name'] for e, _b in found}
+    funds, used, wants, why = free(view), set(), [], ''
+    for entry, buildings in found:
+        name = entry['name']
+        if dead(memo, name) or any(w.text == name for w in wants):
+            continue
+        if paused(memo, view.t) or waits(memo, view.t, name):
+            continue
+        if not entry['ok'] and entry['why'] not in PASSING:
+            continue
+        room = [b for b in open_queues(view, {}, buildings) if b['id'] not in used]
+        if not room:
+            why = why or 'the queues are full'
+            continue
+        cost = entry['cost']
+        short = short_of(funds, cost) if cost else 'the price of %s cannot be read' % name
+        if short:
+            why = why or short
+            continue
+        spend(funds, cost)
+        used.add(room[0]['id'])
+        wants.append(Want(_verb(entry, room[0]), cost, name))
+    return said(view, memo, wants, '' if wants else why, why, live)
+
+
+def _order(setting, value):
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v.strip() for v in value):
+        raise ValueError('%s is a list of %s or technology names' % (setting, ', '.join(LINES)))
+    return value
+
+
+def _ages(setting, value):
+    if not isinstance(value, bool):
+        raise ValueError('%s is true or false, not %r' % (setting, value))
+    return value
+
+
+def _skip(setting, value):
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError('%s is a list of technology names' % setting)
+    return value
+
+
+RULES = {
+    'research': Rule(research, {'order': list(LINES), 'ages': True}, saves=True,
+                     kinds={'order': _order, 'ages': _ages}),
+    'upgrades': Rule(upgrades, {'skip': []}, kinds={'skip': _skip}),
+    'pop-cap': Rule(pop_cap, {'margin': 8}, saves=True, kinds={'margin': number}),
+}

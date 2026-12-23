@@ -365,11 +365,15 @@ RULES = {
 
 def all_rules():
     """Every rule of the pack: name -> Rule."""
-    return dict(RULES)
+    import planrules_army     # here: the other files of the pack may take what they share from this one
+    import planrules_build
+    import planrules_tech
+    return {**RULES, **planrules_build.RULES, **planrules_tech.RULES, **planrules_army.RULES}
 
 
 def check(name, settings):
     """The rule's settings with the defaults filled in; ValueError for a rule or setting there is none of."""
-    if name not in RULES:
+    rules = all_rules()
+    if name not in rules:
         raise ValueError('there is no such rule')
-    return RULES[name].check(settings)
+    return rules[name].check(settings)
