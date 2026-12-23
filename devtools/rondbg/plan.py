@@ -373,6 +373,9 @@ class Book:
                 o.track.units -= ids
                 if not o.track.units:
                     self._replaced(o, number)
+        for o, track in self._undo:             # one that still waits must not halt what was ordered since
+            if sent is None or o.sent <= sent:
+                track.units -= ids
 
     def _taken(self, t):
         """Units a rule or a take may not have, those named by an order that can start now among them."""

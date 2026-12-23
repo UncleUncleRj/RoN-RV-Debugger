@@ -33,9 +33,31 @@ class AgentPartsTest(unittest.TestCase):
         self.assertEqual(common.AGENT_SYMBOLS['game_init'], '?init@Game@@QAEHHHH@Z')
         self.assertEqual(common.AGENT_SYMBOLS['do_save'], '?do_save@SaveGame@@UAEHPAVCloudFile@@@Z')
         src = game.AGENT_SRC
-        self.assertIn('Interceptor.attach(va(v.game_init), { onEnter() { st.matches++; st.saving = 0; } })', src)
-        self.assertIn('Interceptor.attach(va(v.do_save), { onEnter() { st.saving++; }, onLeave() { st.saving--; } })', src)
-        self.assertIn('matches: st.matches, saving: st.saving > 0,', src)
+        self.assertIn('Interceptor.attach(va(v.game_init), { onEnter() { st.matches++; saveEnds(); } })', src)
+        self.assertIn('Interceptor.attach(va(v.do_save), { onEnter() { saveBegins(); }, onLeave() { saveEnds(); } })', src)
+        self.assertIn('matches: st.matches, saving: saving(),', src)
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_a_save_that_never_returns_does_not_count_for_ever(self):
+        """An exception can unwind do_save past its onLeave; the end of the match must still show."""
+        script = (game.AGENT_DIR / 'state.js').read_text(encoding='utf-8') + '''
+let now = 1000000;
+Date.now = () => now;
+const out = [saving()];
+saveEnds(); out.push(saving());                        // a leave without its enter
+saveBegins(); out.push(saving());
+now += 5000; out.push(saving());
+saveEnds(); out.push(saving());
+saveBegins(); now += 31000; out.push(saving());        // never left
+saveBegins(); out.push(saving());                      // the next one counts by itself
+saveEnds(); out.push(saving());
+console.log(JSON.stringify(out));
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'save.js'
+            path.write_text(script, encoding='utf-8')
+            out = subprocess.run(['node', str(path)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip(), '[false,false,true,true,false,false,true,false]', out.stderr)
 
     def test_each_part_is_plain_script_text(self):
         for name in game.AGENT_PARTS:

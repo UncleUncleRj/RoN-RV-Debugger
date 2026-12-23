@@ -150,6 +150,32 @@ class ReadyTest(Base):
         self.book.answered(undo, {'ok': False, 'held': 'on hold'}, v)
         self.assertEqual(self.book.take_notes(), ['undo of order 1 was not sent: on hold'])
 
+    def test_an_undo_kept_back_leaves_units_ordered_since(self):
+        """On hold, paused or barred the undo waits; a direct order that came later keeps its units."""
+        for barred in (False, True):
+            with self.subTest(barred=barred):
+                self.book = plan.Book({})
+                self.add(move([1, 2]), move([3]))
+                v = view(units=[unit(i) for i in (1, 2, 3)])
+                self.start(v)
+                self.book.change(drop=['orders'], undo=True, hold=not barred)
+                self.assertEqual(self.book.tick(v, self.ask, barred=barred), [])
+                self.book.direct({1, 3}, 1)
+                self.assertEqual(self.book.tick(replace(v, t=1), self.ask, barred=barred), [])
+                self.book.change(hold=False)
+                self.assertEqual([(s.want.args['ids'], s.undo) for s in self.tick(replace(v, t=2))], [([2], True)])
+                self.assertEqual(self.book.take_notes(), [])
+
+    def test_an_undo_leaves_units_a_later_order_of_the_list_took(self):
+        """The undo comes with the answer of its order, before the later one is sent."""
+        self.add(move([1]), move([1], x=9))
+        v = view(units=[unit(1)])
+        first, second = self.tick(v)
+        self.book.change(drop=[1], undo=True)
+        self.book.answered(first, ok([1]), v)
+        self.book.answered(second, ok([1]), v)
+        self.assertEqual(self.tick(replace(v, t=1)), [])
+
     def test_each_side_has_its_own_hold(self):
         self.book.hold()
         self.book.hold(by_person=True)                      # as it comes in the middle of the agent's release

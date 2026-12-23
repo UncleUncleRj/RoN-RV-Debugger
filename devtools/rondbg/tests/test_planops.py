@@ -507,6 +507,65 @@ class LostAnswerTest(Case):
         self.at(60)
         self.assertEqual(self.heads(self.plan()), ['REPORT 2'])
 
+    def overtaken(self, name, during, **args):
+        """A call that is not asleep is cancelled inside Runner.<name>, where a new call of the agent's comes in: what
+        that one gets, and what the call after it gets."""
+        self.shake()
+        self.at(5)
+        self.d._plan.desk.publish('REPORT 2, waits', 5, True)
+        got, real = [], getattr(planrun.Runner, name)
+
+        def slow(runner, *more, **kw):
+            p.stop()
+            if during == 'before':
+                got.append(self.plan())
+                return real(runner, *more, **kw)
+            back = real(runner, *more, **kw)
+            got.append(self.plan())
+            return back
+        p = mock.patch.object(planrun.Runner, name, slow)
+        p.start()
+        with self.subTest(args):
+            old = self.d._dispatch({'op': 'plan', 'args': dict(args, slice_s=0, got=self.got, _source='mcp')})[0]
+            self.assertEqual(old['data']['lines'], ['a newer plan call took over'])
+        self.at(60)
+        got.append(self.plan())
+        return got
+
+    def test_a_cancelled_resync_takes_nothing(self):
+        """It still reads the game when the next call comes. Report 2 stays with that one, and the full report, which
+        took the news with it, is there for the one after."""
+        first, second = self.overtaken('refresh', 'after', resync=True)
+        self.assertEqual(self.heads(first), ['REPORT 2'])
+        self.assertEqual(self.heads(second), ['FULL REPORT 3', 'REPORT 4'])
+
+    def test_a_cancelled_call_for_the_report_takes_nothing(self):
+        first, second = self.overtaken('early', 'before', now=True)
+        self.assertEqual(self.heads(first), ['REPORT 2'])
+        self.assertEqual(self.heads(second), ['REPORT 3', 'REPORT 4'])
+
+    def test_a_cancelled_handshake_or_resync_throws_nothing_away(self):
+        """The newer call has come and has taken nothing yet when the old one finishes its full report."""
+        for args in ({'handshake': FIRST}, {'resync': True}):
+            with self.subTest(args):
+                self.d._plan = None
+                self.full_report_overtaken(args)
+
+    def full_report_overtaken(self, args):
+        self.shake()
+        self.at(5)
+        self.d._plan.desk.publish('REPORT 2, waits', 5, True)
+        real = planrun.Runner.full
+
+        def full(runner, *given, **more):
+            self.d._plan_call = planops._Call(99, False, None, {}, False, False)
+            runner.desk.settle(self.got, 99)
+            return real(runner, *given, **more)
+        with mock.patch.object(planrun.Runner, 'full', full):
+            self.assertEqual(self.plan(arrives=False, **args), ['a newer plan call took over'])
+        self.assertEqual(self.heads(self.d._plan.desk.collect(0, lambda: False, 99)['texts']),
+                         ['REPORT 2', 'FULL REPORT 3'])
+
     def test_a_full_report_stands_for_the_lost_ones(self):
         self.shake()
         self.at(60)
@@ -644,6 +703,33 @@ class SwitchTest(Case):
         self.assertEqual(self.plan(cont=True), 'pending')
         self.assertEqual(self.plan(cont=True), 'pending')
         self.assertEqual(len(self.book.orders), 1)
+
+    def test_a_message_or_a_newer_call_ends_the_wait_for_a_busy_runner(self):
+        """Without slices, and in the first moments of the next slice."""
+        self.patch(planops, 'LOCK_S', 60)
+        self.shake()
+        end = self.busy()
+        for slice_s in (None, 1):
+            for newer in (False, True):
+                with self.subTest(slice_s=slice_s, newer=newer):
+                    got = []
+                    t = threading.Thread(target=lambda: got.append(self.plan(slice_s, hold=True, orders=[self.ORDER])),
+                                         daemon=True)
+                    last = self.d._plan_call
+                    t.start()
+                    while self.d._plan_call is last and t.is_alive():
+                        time.sleep(0.001)
+                    if newer:
+                        self.d._plan_call = planops._Call(99, False, None, {}, False, False)
+                    else:
+                        self.d.inbox.post('hello')
+                    t.join(2)
+                    self.d.inbox.take()
+                    self.assertEqual(got, [[('a newer plan call took over' if newer else 'a message for you') +
+                                            '; the runner is busy with the game: nothing of this call went in but the '
+                                            'hold' + ('' if newer else '; answer, then send it again')]])
+        end()
+        self.assertEqual((self.book.held, self.book.orders), (True, []))
 
     def test_a_hold_stops_what_the_tick_decided(self):
         self.shake(orders=[self.ORDER])

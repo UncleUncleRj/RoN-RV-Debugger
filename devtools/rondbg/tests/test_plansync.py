@@ -231,20 +231,39 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.desk.collect(0, never, 5)['texts'], ['r1', 'r2'])
         self.assertEqual(self.desk.unhanded, 0)
         self.desk.publish('r3', 3, True)
-        self.desk.settle(4)                                     # an older answer came through, that one did not
+        self.desk.settle(4, 6)                                     # an older answer came through, that one did not
         self.assertEqual(self.desk.collect(0, never, 6)['texts'], ['r1', 'r2', 'r3'])
-        self.desk.settle(6)
+        self.desk.settle(6, 7)
         self.assertEqual(self.desk.collect(0, never, 7)['kind'], 'pending')
-        self.desk.settle(None)                                  # nothing was handed over since
+        self.desk.settle(None, 8)                               # nothing was handed over since
         self.assertEqual(self.desk.unhanded, 0)
+
+    def test_only_the_last_call_takes_reports(self):
+        self.desk.publish('r1', 1, True)
+        self.desk.settle(None, 5)
+        self.desk.settle(None, 6)
+        self.assertEqual(self.desk.now('r2', 2, 5)['kind'], 'pending')
+        self.assertEqual(self.desk.now('r3', 2, 5, discard=True)['kind'], 'pending')
+        self.assertEqual(self.desk.collect(0, never, 5)['kind'], 'pending')
+        self.assertEqual(self.desk.drain(5), [])
+        self.assertEqual(self.desk.collect(0, never, 6)['texts'], ['r1', 'r2', 'r3'])
+        self.desk.settle(None, 5)                               # comes late: call 6 has them
+        self.assertEqual(self.desk.unhanded, 0)
+        self.desk.publish('r4', 3, True)
+        self.assertEqual(self.desk.collect(0, never, 6)['kind'], 'pending')     # one answer ends a call
+        self.desk.settle(None, 7)
+        self.assertEqual(self.desk.now('r5', 4, 7)['texts'], ['r1', 'r2', 'r3', 'r4', 'r5'])
+        self.desk.settle(7, 8)
+        self.desk.publish('r6', 5, True)
+        self.assertEqual(self.desk.now('r7', 6, 8, discard=True)['texts'], ['r7'])
 
     def test_a_lost_batch_outlives_the_match(self):
         self.desk.publish('r1', 1, True)
         self.desk.collect(0, never, 5)
         self.desk.reset('over')
-        self.desk.settle(None)
+        self.desk.settle(None, 6)
         self.assertEqual(self.desk.drain(6), ['r1'])
-        self.desk.settle(6)
+        self.desk.settle(6, 7)
         self.assertEqual(self.desk.drain(7), [])
 
     def test_bounds(self):

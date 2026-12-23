@@ -34,6 +34,7 @@ READING_S = 15.0        # and for one that plays but cannot be read yet
 LOOK_S = 0.25           # how often a handshake that waits looks again
 LOCK_S = 5.0            # a call waits this long at a time for what another one, or the runner, is doing
 NO_HANDSHAKE = 'NO HANDSHAKE: call plan({handshake: {every: 60}}) first'
+NEWER = 'a newer plan call took over'
 ENGINE_AGAIN = 'HANDSHAKE ENDED: the engine started again; ' + planrun.GONE
 
 
@@ -67,7 +68,7 @@ class _Call:
         self.shake, self.every = shake, every       # shake: a handshake not answered yet
         self.changes = changes                      # Book.change's arguments
         self.now, self.resync = now, resync
-        self.applied = False
+        self.applied = self.hold_in = False         # hold_in: its hold counts already
         self.reading = None                         # since when the match plays but cannot be read
 
 
@@ -114,7 +115,7 @@ class PlanOps:
             call = _Call(next(self._plan_numbers), shake, every if given is None else given, changes, bool(now),
                          bool(resync))
             self._plan_call = call              # before settle: an older call takes nothing from here on
-            self._plan_settle(got)
+            self._plan_settle(got, call)
         answer = dict(self._plan_work(call, slice_s), call=call.number)
         if 'lines' in answer:
             call.answer = answer
@@ -124,17 +125,17 @@ class PlanOps:
     def _plan_no_cont(call, number, got):
         """Why cont=True with this number goes on with nothing, '' when it does with `call`, the last one."""
         if number != call.number:
-            return 'a newer plan call took over' if isinstance(number, int) and number < call.number else \
+            return NEWER if isinstance(number, int) and number < call.number else \
                 'cont goes with the call number of the pending answer; call plan({}) to sleep on'
         if call.answer is not None and got == number:
             return 'call %d is answered; call plan({}) to sleep on' % number
         return ''
 
-    def _plan_settle(self, got):
+    def _plan_settle(self, got, call):
         """A new call came: what the last answer told is given again unless `got` says that it arrived."""
         runner = self._plan
         if runner is not None:
-            runner.desk.settle(got)
+            runner.desk.settle(got, call.number)
             if runner.ended is not None and runner.end_told is not None and runner.end_told == got:
                 self._plan = None
 
@@ -149,14 +150,20 @@ class PlanOps:
         except ViewError:
             pass                                # the runner sees it too, and the desk says so
         if runner.ended is None and not call.applied:
+            end = time.monotonic() + LOCK_S
             while True:
-                refused = self._plan_apply(runner, call)
+                refused = self._plan_apply(runner, call, LOOK_S)
                 if refused is not None:
                     break
+                busy = 'the runner is busy with the game: nothing of this call went in' + (
+                    ' but the hold' if call.hold_in else '')
+                if self._plan_call is not call:
+                    return self._plan_say('%s; %s' % (NEWER, busy))
+                if self.inbox.waiting():
+                    return self._plan_say('a message for you; %s; answer, then send it again' % busy)
                 if self.exiting or time.monotonic() - call.began >= SLEEP_S:
-                    return self._plan_say('the runner is still busy with the game: nothing of this call went in%s' % (
-                        ' but the hold' if runner.book.held_by_agent else ''))
-                if slice_s is not None:
+                    return self._plan_say(busy)
+                if slice_s is not None and time.monotonic() >= end:
                     return {'pending': True}
             call.applied = True
             runner.ensure()
@@ -185,17 +192,17 @@ class PlanOps:
                 pass                            # the timeline is a record: the agent gets its report without it
         return self._plan_say(*head, *texts)
 
-    def _plan_apply(self, runner, call):
+    def _plan_apply(self, runner, call, wait_s=LOCK_S):
         """Puts the call's changes in: the lines on what was refused and what went in, [] when nothing was refused.
-        None when the runner's lock was not free for LOCK_S: only a hold is in then, for it needs no lock."""
+        None when the runner's lock was not free for wait_s: only a hold is in then, for it needs no lock."""
         book, changes = runner.book, call.changes
         if changes['hold']:
             book.hold()
-            changes['hold'] = None
+            changes['hold'], call.hold_in = None, True
         if call.every is None and changes['hold'] is None and not any(
                 changes[k] for k in ('rules', 'orders', 'drop', 'first')):
             return []
-        if not runner.lock.acquire(timeout=LOCK_S):
+        if not runner.lock.acquire(timeout=wait_s):
             return None
         try:
             if call.every is not None:
@@ -234,7 +241,7 @@ class PlanOps:
         if self.exiting:
             return self._plan_say('the engine is closing')
         if self._plan_call is not call:
-            return self._plan_say('a newer plan call took over')
+            return self._plan_say(NEWER)
         if self.inbox.waiting():
             return self._plan_early(runner, call, 'a message for you')
         if time.monotonic() - call.began >= SLEEP_S:
@@ -244,20 +251,23 @@ class PlanOps:
 
     def _plan_early(self, runner, call, why):
         """The report as it stands, at once."""
-        if self._plan_call is not call:
-            return self._plan_say('a newer plan call took over')
         got = runner.early(why, call.number)
         if got is not None:
-            return self._plan_tell(got['texts'])
+            return self._plan_took(got)
         if runner.ended is not None:
             return self._plan_over(runner, call)
         return self._plan_say('%sthe report has to wait: the runner is busy with the game' % (
             why + '; ' if why else ''))
 
+    def _plan_took(self, got, head=()):
+        """The answer with what the desk gave a call that made its own report. When a newer call came meanwhile, that
+        one gets them."""
+        return self._plan_tell(got['texts'], head) if got['kind'] == 'report' else self._plan_say(NEWER)
+
     def _plan_over(self, runner, call):
         """The plan has ended with its match: the line that says why, after reports that were lost on their way. The
         ended runner stays until a later call shows that the line arrived."""
-        runner.end_told = call.number
+        runner.end_told = max(runner.end_told or 0, call.number)        # an older call may be at work still
         return self._plan_tell(runner.desk.drain(call.number) + [runner.ended])
 
     def _plan_resync(self, runner, call, refused):
@@ -268,7 +278,7 @@ class PlanOps:
             return self._plan_tell(['RESYNC: the match cannot be read: %s' % e], refused)
         if got is None:
             return self._plan_over(runner, call)
-        return self._plan_tell(got['texts'], refused)
+        return self._plan_took(got, refused)
 
     # -- the handshake --------------------------------------------------------------------------------------------
     def _plan_shake(self, call, slice_s):
@@ -363,7 +373,7 @@ class PlanOps:
         runner.kick.set()
         if got is None:
             return self._plan_over(runner, call)
-        return self._plan_tell(got['texts'], head + refused)
+        return self._plan_took(got, head + refused)
 
     def _plan_intro(self, runner, new):
         """The handshake's lines: who you are, when the first report comes, which rules there are."""

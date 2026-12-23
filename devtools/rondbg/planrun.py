@@ -378,15 +378,13 @@ class Runner:
 
     def full(self, changed, call=None, discard=False):
         """The full report, published and handed over with the reports that wait, or instead of them (discard). None
-        when the plan has ended."""
+        when the plan has ended. Like early(): 'pending' when `call` is not the last one any more."""
         with self.lock:
             if self.ended is not None:
                 return None
-            if discard:
-                self.desk.drain()
             why = self._hold_told = self.holding()
             if why:
                 self.reporter.remark('HOLD: %s; nothing is sent' % why)
             self._flush()
             text = self.reporter.full(self.desk.number + 1, self.view, self.book, changed)
-            return self.desk.now(text, self.view.t, call)
+            return self.desk.now(text, self.view.t, call, discard)

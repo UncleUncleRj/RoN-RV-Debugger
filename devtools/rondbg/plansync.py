@@ -5,7 +5,8 @@ on pause too. The agent's call sleeps in `collect`. A report that is not there i
 sync: the stamp is old, or the game is past the sync time with nothing published. The clock gives wall seconds.
 
 A batch handed over is kept with the number of the call that took it, until settle() is told which answer came
-through last: one that was lost on its way waits again, in front of the newer ones.
+through last: one that was lost on its way waits again, in front of the newer ones. Only the last call takes reports,
+and only once: an older one can still be at work, and what it took would be lost with its answer.
 """
 import collections
 import threading
@@ -37,6 +38,7 @@ class Desk:
         self._cond = threading.Condition()
         self._reset_line = None
         self._out = None                    # (call, [(number, text)]): handed over, not known to have arrived
+        self._last = 0                      # the last call that came
         self._start()
 
     def _start(self):
@@ -108,16 +110,22 @@ class Desk:
             self._reset_line = reason
             self._cond.notify_all()
 
-    def now(self, text, t, call=None):
-        """The report as it stands: published early and handed over with any that wait."""
+    def now(self, text, t, call=None, discard=False):
+        """The report as it stands: published early and handed over with any that wait, or instead of them (discard).
+        For a call that is not the last any more they all stay: 'pending'."""
         with self._cond:
+            if discard and self._may_take(call):
+                self._waiting.clear()
             self.publish(text, t, True)
             return self.collect(0, lambda: False, call)
 
-    def settle(self, got):
-        """The agent's next request came; got: the last call whose answer it has. A batch that went out with another
-        one waits again."""
+    def settle(self, got, call):
+        """The agent's next call came; got: the last one whose answer it has. A batch that went out with another one
+        waits again."""
         with self._cond:
+            if call < self._last:
+                return
+            self._last = call
             if self._out and self._out[0] != got:
                 self._waiting = collections.deque([*self._out[1], *self._waiting], maxlen=KEEP)
                 self._cond.notify_all()
@@ -128,7 +136,12 @@ class Desk:
         with self._cond:
             return self._hand_over(call)[1]
 
+    def _may_take(self, call):
+        return call is None or call >= self._last and (self._out is None or self._out[0] != call)
+
     def _hand_over(self, call):
+        if not self._may_take(call):
+            return [], []
         batch = list(self._waiting)
         self._waiting.clear()
         if batch and call is not None:
@@ -149,7 +162,7 @@ class Desk:
                 if self._reset_line is not None:
                     line, self._reset_line = self._reset_line, None
                     return {'kind': 'reset', 'line': line}
-                if self._waiting:
+                if self._waiting and self._may_take(call):
                     numbers, texts = self._hand_over(call)
                     return {'kind': 'report', 'numbers': numbers, 'texts': texts}
                 line = self._late()
