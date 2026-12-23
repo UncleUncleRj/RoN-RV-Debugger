@@ -354,8 +354,52 @@ class SleepTest(Case):
         self.assertEqual(self.plan(), 'pending')
         self.at(60)
         self.assertTrue(self.plan(cont=True)[0].startswith('REPORT 2, 0:00 to 1:00'))
-        self.assertEqual(self.plan(), 'pending')
+        self.assertEqual(self.plan(hold=False), 'pending')
         self.assertEqual(self.d._plan.desk.next_due, 120)
+
+    def quiet_at(self, t, **args):
+        """A handshake at 0:00, the report at t, and a call that answers it: the next sync time."""
+        self.d._plan = None
+        self.g.rpc.now['frame'] = 0
+        self.shake()
+        self.at(t)
+        self.assertIn('REPORT 2', self.plan()[0])
+        self.plan(**args)
+        return self.d._plan.desk.next_due
+
+    def test_what_a_call_brings_beside_the_plan_leaves_it_quiet(self):
+        with mock.patch.object(self.d, 'op_reply'), mock.patch.object(planops.planbrief, 'keep_lesson', lambda *a: 'kept'):
+            for args in ({}, {'reply': 'fine'}, {'reply': 'fine', 'check': True}, {'lesson': 'x'}, {'notes': 'x'},
+                         {'orders': [], 'drop': []}):
+                with self.subTest(args):
+                    self.assertEqual(self.quiet_at(60, **args), 180)
+
+    def test_anything_for_the_plan_keeps_the_sync_time(self):
+        for args in ({'orders': [{'verb': 'halt', 'ids': [1]}]}, {'orders': [{'verb': 'dance'}]}, {'drop': ['orders']},
+                     {'rules': [{'rule': 'none'}]}, {'first': [1]}, {'hold': True}, {'hold': False},
+                     {'sync': {'every': 60}}, {'sync': {}}, {'now': True}, {'resync': True}, {'handshake': FIRST}):
+            with self.subTest(args):
+                self.assertEqual(self.quiet_at(60, **args), 120)
+
+    def test_now_in_a_quiet_gap_gives_the_report_at_once(self):
+        self.assertEqual(self.quiet_at(60), 180)
+        self.at(90)
+        self.assertEqual(self.plan(now=True)[0], 'REPORT 3, 1:00 to 1:30')
+        self.assertEqual(self.d._plan.desk.next_due, 150)
+
+    def test_a_message_in_a_quiet_gap_ends_it(self):
+        self.assertEqual(self.quiet_at(60), 180)
+        self.at(90)
+        self.d.inbox.post('attack now')
+        self.assertEqual(self.why(self.plan()), 'a message for you')
+        self.assertEqual(self.d._plan.desk.next_due, 150)
+
+    def test_orders_after_a_cancelled_quiet_call_bring_the_report_without_an_alarm(self):
+        self.assertEqual(self.quiet_at(60), 180)
+        self.at(150)
+        self.assertEqual(self.plan(orders=[{'verb': 'halt', 'ids': [1]}]), 'pending')
+        self.at(151)
+        self.assertEqual(self.plan(cont=True)[0], 'REPORT 3, 1:00 to 2:31')
 
     def test_changes_go_in_before_the_sleep_and_once(self):
         self.shake()

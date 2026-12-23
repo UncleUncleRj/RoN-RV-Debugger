@@ -184,12 +184,12 @@ class PackTest(unittest.TestCase):
         # It loads on every turn; what is needed only at times goes into a rules/ file it names.
         self.assertLess(len((AGENT / 'CLAUDE.md').read_bytes()), 8_000)
 
-    def test_the_player_guide_under_7700(self):
+    def test_the_player_guide_under_7800(self):
         # Every turn of a match re-reads it; its front matter (the tool list) is settings, not text the agent reads.
         # It needs no file tool: what it reads and writes goes through `plan` and `api_reference`.
         text = read(AGENT / '.claude' / 'agents' / 'ron-player.md')
         guide = text.split('---\n', 2)[2]
-        self.assertLess(len(guide), 7_700)
+        self.assertLess(len(guide), 7_800)
         tools = frontmatter(text)['tools'].split(', ')
         self.assertEqual([t for t in tools if not t.startswith('mcp__rvdbg__')], ['Read', 'Write'])
 

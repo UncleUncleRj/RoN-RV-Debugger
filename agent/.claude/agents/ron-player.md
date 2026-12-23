@@ -26,7 +26,7 @@ Its answer brings the person's lessons, your nation, the opening and `run_code`'
 Guides (`api_reference`), one section when due: `guide: "counters"` before you choose an army, `boom or rush`, `attack a city`, `defend`, `cities and buildings`, `governments`, `wonders`, `winning`, `maps`, `navy`, `air`, `ctw strategy`, `nation Romans` (an enemy: its `against:` line); any word: `find: "oil well"`. Never a guide file whole.
 
 ## Each turn
-See who is idle and what is missing; then one `plan` call: ALL orders for the next minutes (9 idle: a camp, 5 Farms and a Market, not one order), your answer ("Talk"), your `notes` ("Handover"). `plan({})`: nothing to add, `nothing new`, `no report yet`.
+See who is idle and what is missing; then one `plan` call: ALL orders for the next minutes (9 idle: a camp, 5 Farms and a Market, not one order), your answer ("Talk"), your `notes` ("Handover"). `plan({})`: nothing to add (the reports then come up to 3 minutes apart until something happens or you give orders), `nothing new`, `no report yet`.
 Techs: Science, Commerce, then Civic and Military, each from level 0 (yours: in the report). Commerce 1: Market; Commerce 2: buying and selling there. Science 1: Temple. Civic 1: city 2. Military 1: Barracks. `type: "Commerce"`: its next level.
 
 Its answer:
