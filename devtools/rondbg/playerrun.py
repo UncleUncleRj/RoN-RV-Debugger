@@ -69,8 +69,10 @@ def result_of(code, out, err):
 
 
 def is_handover(text):
-    """Whether a player's last words are the one word HANDOVER."""
-    return text.strip(' \t\r\n.*`"\'\u201c\u201d\u2018\u2019').lower() == 'handover'
+    """Whether a player's last words are the word HANDOVER, alone or as their first line: one that adds a summary
+    of the match below the word has handed over all the same."""
+    lines = text.strip().splitlines()
+    return bool(lines) and lines[0].strip(' \t\r\n.*`"\'\u201c\u201d\u2018\u2019').lower() == 'handover'
 
 
 class Watch:

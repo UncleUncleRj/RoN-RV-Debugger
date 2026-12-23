@@ -46,6 +46,9 @@ PLAYER = 'ron-player'           # the agent type that plays the matches
 # there is cheapest: sooner pays for more handovers, later for more history.
 HANDOVER_TOKENS = 30_000
 HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more: a line that was missed comes back soon
+# A subagent that has grown this much since it was first asked has read the line twice and plays on: the engine then
+# takes no more turns from it (daemon._handover_refusal), for nothing else ends a subagent of the main session.
+HANDOVER_END = 6_000
 # A stand-alone player's handover costs the main agent nothing, only about two replies of its own. It is at about
 # 12k after its handshake and grows about 800 tokens a reply, so a reply costs least, all told, with the limit
 # between 17k and 21k; this one keeps a player for about 10 replies.
@@ -144,6 +147,7 @@ class _File:
         self.seq = 0                # when its latest reply was read (the meter's count): the newest helper is highest
         self.told = None            # the context at which the engine last asked it to hand over
         self.asked = None           # the context at which it was first asked
+        self.last_t = None          # when its latest reply was written (the line's timestamp, Unix seconds)
 
     def read_kind(self):
         """A helper's agent type from <name>.meta.json ('' when it names none), read once; None until it can be."""
@@ -171,6 +175,7 @@ class Meter:
         self.files = {}             # path -> _File: the session's transcript, its subagents' and stand-alone players'
         self.players = []           # the newest stand-alone players' session ids, the latest last
         self.seq = 0                # counts up each time a pass finds a helper's new reply (gives each _File its seq)
+        self.shake_t = None         # when the latest player shook hands (new_player): who replied before is gone
         self._reset()
         self._thread = None
         self._stop = threading.Event()
@@ -337,19 +342,29 @@ class Meter:
             except ValueError:
                 continue
             r = reply_of(obj)
-            if r and since is not None:
-                t = time_of(obj)
-                if t is not None and t < since:
+            t = time_of(obj) if r else None
+            if t is not None:
+                f.last_t = t
+                if since is not None and t < since:
                     continue
             if r:
                 out.append((f.helper,) + r)
         return out
 
     # -- the handover -------------------------------------------------------------------------------------------
-    def player(self):
-        """The newest ron-player's transcript (_File; the one that replied last), or None."""
+    def new_player(self, at=None):
+        """A player shakes hands (at: Unix seconds, now by default): the players before it have ended, whatever their
+        transcripts say, and this one counts from its next reply on. Without it the new player's first call would
+        get the handover line meant for the one before, whose large context is still the newest the meter knows."""
         with self.lock:
-            players = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq]
+            self.shake_t = time.time() if at is None else at
+
+    def player(self):
+        """The newest ron-player's transcript (_File; the one that replied last, and since the latest handshake),
+        or None."""
+        with self.lock:
+            players = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq and
+                       (self.shake_t is None or (f.last_t is not None and f.last_t > self.shake_t))]
             return max(players, key=lambda f: f.seq) if players else None
 
     def handover_due(self, limit=None, again=None):
@@ -376,6 +391,15 @@ class Meter:
         with self.lock:
             return any(f.solo and f.path.stem.lower() == session and f.asked is not None and
                        f.context >= f.asked + end for f in self.files.values())
+
+    def overdue(self):
+        """(the playing player's context, the context at which it was first asked) when it was asked to hand over
+        and has grown HANDOVER_END (a stand-alone one: HANDOVER_SOLO_END) more since, else None."""
+        f = self.player()
+        if f is None or f.asked is None:
+            return None
+        end = HANDOVER_SOLO_END if f.solo else HANDOVER_END
+        return (f.context, f.asked) if f.context >= f.asked + end else None
 
     def handover_asked(self):
         """Whether the newest player was asked to hand over."""
