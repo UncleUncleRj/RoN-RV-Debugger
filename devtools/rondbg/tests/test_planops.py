@@ -85,6 +85,7 @@ class Case(unittest.TestCase):
         self.while_reading = lambda: None
         self.call = self.got = None
         self.patch(planrun, '_log', self.logged.append)
+        self.patch(planrun.plancamera.Camera, 'step', lambda *a: None)   # test_plancamera's; the fake game has none
         self.patch(planrun.planview, 'ViewReader', type('R', (Reader,), {'match': self}))
         self.patch(planrun.planask, 'GameAsk', FakeAsk)
         self.patch(planops, 'plan_rules', lambda: dict(self.pack))
@@ -135,6 +136,32 @@ class Case(unittest.TestCase):
     def why(self, lines):
         """What the report says it came early for."""
         return lines[0].partition(', early: ')[2]
+
+
+class CameraAndCheckTest(Case):
+    def test_the_runner_moves_the_camera_outside_its_locks(self):
+        self.shake()
+        seen = []
+        runner = self.d._plan
+
+        def step(view, status, worn):
+            free = runner.lock.acquire(blocking=False) and runner._stepping.acquire(blocking=False)
+            seen.append((view.t, status['playing'], free))
+            if free:
+                runner._stepping.release()
+                runner.lock.release()
+        runner.camera.step = step
+        self.at(10)
+        self.assertEqual(seen, [(10.0, True, True)])
+
+    def test_a_broken_play_check_wakes_the_agent(self):
+        self.shake()
+        line = 'PLAY CHECK at 1:00: C4 2 idle Citizens'
+        checks = [line]
+        self.d._play_check_wake = lambda: checks.pop(0) if checks else None
+        self.at(5)
+        self.at(16)                                         # gathered for 10 s
+        self.assertIn(line, self.why(self.plan()))
 
 
 class HandshakeTest(Case):

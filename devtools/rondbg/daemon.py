@@ -320,6 +320,10 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         source = self.source = args.pop('_source', 'cli')   # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
+        if source in AGENT_SOURCES and (op in HAND_OPS or op == 'look'):
+            self._camera_touched('agent')                # the plan's camera must not move under its hands
+        elif source == 'viewer' and op in HAND_OPS:
+            self._camera_touched('person')               # nor away from what the person works on
         t0 = time.time()
         try:
             data = fn(**args)

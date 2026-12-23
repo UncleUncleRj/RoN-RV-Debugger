@@ -232,8 +232,7 @@ class InterfaceOps:
             out['ids'] = ids
             spot = read_number(ctx, 'MiscAccess::options.selecting_spot')
             out['placing'] = read_number(ctx, 'MiscAccess::options.opt.object') if spot else None
-            out['camera'] = (round(read_number(ctx, 'MiscAccess::camera.loc_x')),
-                             round(read_number(ctx, 'MiscAccess::camera.loc_y')))
+            out['camera'] = self._camera_spot(g)
         except Exception as e:
             out['error'] = str(e)
         return out

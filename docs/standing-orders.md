@@ -419,8 +419,9 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
   except a building under construction and attrition in enemy land (the agent hears of attrition once a minute). One live
   test of the hook with script damage saw no event (`events.py`), so the hook is not trusted alone.
 - **The camera.** With the agent asleep the engine shows the action, about every 8 s, in single player: a fight first, then
-  the army on the move, then the latest building or unit made; never a Scout. The agent's own `input.camera`, the person's
-  own scrolling and an army being followed keep it still for 20 s. Orders sent by rules do not start the camera follow.
+  the army on the move, then the latest building or unit made; never a Scout. The agent's own `input.camera`, its looks
+  and hands, the person's own scrolling, clicks and keys, and an army being followed keep it still for 20 s. Health
+  lost to attrition is no fight. Orders sent by rules do not start the camera follow.
 - **Life.** The book belongs to one match. A new match, a restart or a loaded save starts an empty one. It survives a
   handover, and the agent's session ending: the rules play on until the match ends or the person holds them.
 - Online, the runner follows the board scanner's limit on game-thread time and slows down when it is over.
