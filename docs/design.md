@@ -478,6 +478,7 @@ Documents\RoN-RV-Debugger\
   rules\play.md           game rules: the two switches, play, pause and speed, looking and its cost, keys
   rules\report.md         the bug-report skeleton and what to take out before it goes out
   ronplay.md, ronkeys.md  play notes (ronplay.md grows: "symptom -> fix" lines), hotkeys
+  strategy.md             how to win: nations, counters, openings, wonders, campaign (docs/strategy.md); by section
   revived.md              RON Revived and loader debugging: logs, crash folder, settings, traps
   rvdbg.cmd               the engine CLI (for the background `inbox --wait`)
   .mcp.json               MCP server "rvdbg" -> the engine of this version

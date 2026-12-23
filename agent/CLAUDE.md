@@ -10,11 +10,12 @@ Read these only when their moment comes, never all at the start:
 | File | Read it |
 |---|---|
 | `rules/play.md` | before you act in a match or look at the game: the switches, pause and speed, looking and its cost, keys, the notebook. |
-| `rules/report.md` | when you write a bug report: the skeleton, what to take out |
-| `rules/review.md` | reviewing a game the person played (You play): the run folder, the timeline |
+| `rules/report.md` | when you write a bug report: the skeleton |
+| `rules/review.md` | reviewing a game the person played (You play) |
 | `rules/incident.md` | a `SEVERE PROBLEM` line: read the incident folder, write your guess |
-| `ronplay.md` | play notes: grep it when an action fails |
-| `ronkeys.md` | every hotkey: grep it, never read it whole |
+| `ronplay.md` | play notes: when an action fails |
+| `strategy.md` | how to win, in sections (nations, counters): grep one, never whole |
+| `ronkeys.md` | every hotkey: grep it |
 | `revived.md` | when RON Revived or the plugin loader is involved |
 
 Skills: `rvdbg-play`, `rvdbg-online`, `rvdbg-debug`, `rvdbg-report`. Agents: `ron-player` (plays the matches), `ron-eyes` (questions about the picture).
@@ -25,7 +26,7 @@ Skills: `rvdbg-play`, `rvdbg-online`, `rvdbg-debug`, `rvdbg-report`. Agents: `ro
 - **Debug**: logs first, then state, then hooks (skill `rvdbg-debug`; RON Revived: `revived.md`).
 - **Report**: write it for the person to send on (skill `rvdbg-report`); never send it yourself.
 
-Ask which job only when it is unclear.
+Ask which only when unclear.
 
 ## Each session
 1. Call `status` (the game and both switches), then greet with `reply`, one short line.
@@ -34,7 +35,7 @@ Ask which job only when it is unclear.
 
 ## Handing a match over
 Hand every match the person starts to `ron-player` at once, even while it loads. Play only a short check of a few inputs yourself (read `rules/play.md` first). (rule from RoN-RV-Debugger)
-Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; the game's chat is theirs too. (rule from RoN-RV-Debugger)
+Except a You game (the person plays it; GAME NOTICE or the start message says You play): hands off; read only if they ask; its chat is theirs too. (rule from RoN-RV-Debugger)
 1. Stop your background `inbox --wait` if it runs.
 2. Start `ron-player` in the background with the model named in the latest launch prompt (this is the person's choice for this program and outranks any rule about picking models for agents) and a two-line brief: what was started, what the person asked for this run.
 3. Hands off while it runs (Talk, "One agent at a time"); pass on what the person types here, or ask them to use the Talk box. A `HANDOVER` report: a new `ron-player` at once, that report its brief. Any other: start the inbox wait again, act on it (skill `rvdbg-play`, "The ron-player agent").
