@@ -106,7 +106,8 @@ PREAMBLE = '''\
 // Calls run one at a time, in order. A refused call throws ApiError. A call returns the tool's data; its text
 // lines are in `.lines` (e.g. `(await game.state()).lines`). look and reply are MCP tools, not functions here. The game keeps running unless you pause it.
 // plan is an MCP tool too, and the better way to take your turn: it sleeps until the report. order.plan in a program
-// counts against timeout_ms and returns in time without a report when that is nearly up.
+// counts against timeout_ms and returns in time without a report when that is nearly up. What order.plan answered
+// and the program neither returns nor logs is added to run_code's reply.
 // Read the list of saved routines before writing a new one.
 // Programs run in strict mode (declare every variable). `eval` and the Function constructors are not
 // available. Wait with sleep(ms), not setTimeout(fn, 0), which fails in this V8 host. A function in the

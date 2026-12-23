@@ -227,10 +227,35 @@ class ProgramPlanTest(unittest.TestCase):
         self.assertEqual(self.sent[0]['_source'], 'mcp')
         self.assertEqual(res['plan_got'], 5)
 
-    def test_a_program_that_fails_keeps_nothing(self):
-        self.replies = [{'ok': True, 'data': {'lines': ['one'], 'call': 4}}]
-        self.calls, self.failed = lambda bridge: bridge('order.plan', {}), 'TypeError: x'
-        self.assertNotIn('plan_got', self.program('x', got=3))
+    REPORT = ['REPORT 2, 0:00 to 1:00', '1:00 Ancient Age | food 500, pop "10"', 'idle: #3 at (10, 10)']
+
+    def test_a_report_the_program_drops_comes_with_run_codes_answer(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+
+        def drops(bridge):
+            bridge('order.plan', {})
+            return 'ok'
+        for self.failed in (None, 'TypeError: x'):
+            self.calls = drops
+            res = self.program('x', got=3)
+            text = '\n'.join(res['lines'])
+            for line in self.REPORT:
+                self.assertEqual(text.count(line), 1, (line, text))
+            self.assertEqual(res['plan_got'], 4)
+
+    def test_a_report_the_program_returns_or_logs_comes_once(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+        for calls in (lambda bridge: bridge('order.plan', {})['v']['lines'],
+                      lambda bridge: '\n'.join(bridge('order.plan', {})['v']['lines'])):
+            self.calls = calls
+            self.assertNotIn('order.plan answered:', self.program('x')['lines'])
+
+    def test_a_report_only_partly_returned_comes_whole(self):
+        self.replies = [{'ok': True, 'data': {'lines': self.REPORT, 'call': 4}}]
+        self.calls = lambda bridge: bridge('order.plan', {})['v']['lines'][0]
+        lines = self.program('x')['lines']
+        at = lines.index('order.plan answered:')
+        self.assertEqual(lines[at + 1:at + 4], self.REPORT)
 
     def test_a_program_without_plan_says_nothing(self):
         self.replies = [{'ok': True, 'data': {}}]

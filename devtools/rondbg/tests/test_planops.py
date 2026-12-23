@@ -1210,6 +1210,19 @@ class ClientTest(Case):
     def reports(self, lines):
         return [line.split(',')[0] for line in lines if line.startswith(('REPORT', 'FULL REPORT'))]
 
+    def test_a_busy_runner_answers_before_the_callers_give_up(self):
+        """The engine's own line has to come, not the silent engine's."""
+        self.assertLess(planops.LOCK_S, planclient.ANSWER_S)
+        client = planclient.PlanClient()
+        self.client_plan(client, handshake=FIRST)
+        self.patch(planops, 'LOCK_S', 0.05)
+        self.d._plan._stepping.acquire()
+        self.addCleanup(self.d._plan._stepping.release)
+        began = time.monotonic()
+        lines = self.client_plan(client, resync=True)
+        self.assertLess(time.monotonic() - began, 2)
+        self.assertIn('RESYNC: the match cannot be read: the runner still waits for the game', lines)
+
     def test_each_report_once(self):
         client = planclient.PlanClient()
         self.assertEqual(self.reports(self.client_plan(client, handshake=FIRST)), ['FULL REPORT 1'])
@@ -1221,7 +1234,7 @@ class ClientTest(Case):
         client = planclient.PlanClient()
         self.client_plan(client, handshake=FIRST)
         self.at(60)
-        self.d._code_plan = (planclient.PlanClient(client.got), time.monotonic() + 60)
+        self.d._code_plan = (planclient.PlanClient(client.got), time.monotonic() + 60, [])
         got = self.d.api_call('order.plan', {})
         self.assertEqual(self.reports(got['v']['lines']), ['REPORT 2'])
         client.adopt(client.newest, self.d._code_plan[0].got)

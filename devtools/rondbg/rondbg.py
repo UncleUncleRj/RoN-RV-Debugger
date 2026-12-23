@@ -551,18 +551,21 @@ def _plan_args(text):
 
 
 def _plan(args):
-    """The op `plan` over all its slices -> its reply."""
+    """The op `plan` over all its slices -> (its reply, what to do once it is printed: keep `got` for the next
+    run)."""
     try:
         got = int(PLAN_GOT.read_text())
     except (OSError, ValueError):
         got = None
     client = planclient.PlanClient(got)
     rep, ticket = client.call(lambda a, t: request('plan', a, t), args)
-    client.delivered(ticket)
-    if ticket is not None:
-        TMP.mkdir(parents=True, exist_ok=True)
-        PLAN_GOT.write_text('' if client.got is None else str(client.got))
-    return rep
+
+    def printed():
+        client.delivered(ticket)
+        if ticket is not None:
+            TMP.mkdir(parents=True, exist_ok=True)
+            PLAN_GOT.write_text('' if client.got is None else str(client.got))
+    return rep, printed
 
 
 def to_request(ns):
@@ -833,7 +836,7 @@ def main(argv=None):
         # the agent's CLI never speaks as the person's window or the app (the daemon trusts those sources, You play)
         args.pop('_source', None)
     pid = _daemon_pid() if op == 'shutdown' else None
-    rep = _plan(args) if op == 'plan' else request(op, args, timeout)
+    rep, printed = _plan(args) if op == 'plan' else (request(op, args, timeout), None)
     if pid and rep.get('ok'):
         # return only once it is gone: a command sent while it exits would reach it, not a new daemon
         import winproc
@@ -848,6 +851,9 @@ def main(argv=None):
     else:
         for line in format_reply(rep, ns.max):
             print(line)
+    if printed:
+        sys.stdout.flush()
+        printed()
     return 0 if rep.get('ok') else 1
 
 

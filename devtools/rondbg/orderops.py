@@ -99,7 +99,8 @@ class OrderOps(TakeOps):
                 raise RuntimeError(sightlimits.refusal('army', "ordering another seat's units is refused; your "
                                                        'player is %d' % mine))
         if ids:
-            pick = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
+            pick = [int(str(i).lstrip('#'))
+                    for i in (ids if isinstance(ids, (list, tuple)) else str(ids).replace(',', ' ').split())]
         else:
             pick = [u['id'] for u in self._units_of(g, me) if u['military']]
         if not pick:

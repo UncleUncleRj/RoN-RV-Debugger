@@ -50,6 +50,7 @@ PLAN = planclient.PlanClient()      # which report the agent has: one for this c
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
 _daemon_checked = False
+_daemon_lock = threading.Lock()     # a sleeping plan call and another one may both be the first
 
 
 def _toolset():
@@ -88,13 +89,14 @@ def _ensure_daemon():
     global _daemon_checked
     if appmode.APP:     # app mode: the program starts the engine, never a client
         return
-    if not _daemon_checked:
-        s = rondbg.ensure_daemon()
-        try:
-            s.close()
-        except Exception:
-            pass
-        _daemon_checked = True
+    with _daemon_lock:
+        if not _daemon_checked:
+            s = rondbg.ensure_daemon()
+            try:
+                s.close()
+            except Exception:
+                pass
+            _daemon_checked = True
 
 
 def _request(op, args, timeout, silence=False):

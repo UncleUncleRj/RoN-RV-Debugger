@@ -6,26 +6,51 @@ or verb that is not there, nor leave one out.
 import planops
 import planwords
 from orders import VERBS_ALL
+from ordertables import COMBAT_STANCES
 from plan import BUDGET
+
+# the verbs of normal play, one line of the description a group: (verb, what follows it); ids go with each unless the
+# group says otherwise. The rest of VERBS_ALL is named in one line.
+_GROUPS = (
+    ('Fight and move', (('move', '{x, y}'), ('attack', '{target} or {x, y}'), ('patrol', '{x, y}'),
+                        ('guard', '{target}'), ('garrison', '{target}'), ('halt', ''),
+                        ('stance', '{stance: %s}' % '/'.join(COMBAT_STANCES)))),
+    ("Citizens' work", (('gather', '{target} or {x, y}'), ('build', '{type, city} or {type, x, y} or {target}'),
+                        ('repair', '{target}'))),
+    ('Production, no ids', (('train', '{type, count}'), ('research', '{type}'))),
+    ('Buildings', (('rally', '{x, y}'), ('eject', ''), ('unqueue', '{slot} (0 = front)'))),
+    ('Others', (('use', '{button} (a name the options tool or game.options lists)'), ('disband', ''),
+                ('come-out', ''))),
+)
+GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
 
 _TEXT = '''\
 Your turn: standing orders the engine carries out, and the next report.
-Once a match: plan({handshake: {every: 60}}). Then each turn: plan with your changes, or plan({}). It sleeps until the \
-next report and returns it. OUT OF SYNC: plan({resync: true}). HANDSHAKE ENDED: handshake again.
+Once per player and match: plan({handshake: {every: 60}}). Then each turn: plan with your changes, or plan({}). It \
+sleeps until the next report.
+
+Answers:
+- refused: not in; went in: those are. Send only the corrected ones.
+- no report yet: plan({}) again.
+- NO HANDSHAKE, HANDSHAKE ENDED (new match: rules and orders are gone): handshake.
+- HANDSHAKE: without "ready": clear the reason it gives, handshake again.
+- a message for you: reply to it; resend your changes only if it says nothing went in.
+- OUT OF SYNC: plan({resync: true}), check the full report before sending anything again.
 
 Arguments, all optional:
-- handshake {every}: first call of a player; every: game seconds between reports, 10 to 300. sync {every}: change it.
+- handshake {every}: game seconds between reports, 10 to 300. sync {every}: change it.
 - rules [{rule, ...settings}]: add or replace standing rules. orders [order, ...]: add to the list (numbered 1, 2 ...).
 - drop [rule names, order numbers, or "orders" for all]; undo true: also take those orders back in the game.
-- first [order numbers]: move to the front, served first. hold true: send nothing until false.
+- first [order numbers]: serve these first. hold true: send nothing until false.
 - now true: the report at once. resync true: read the match anew, give the full report.
 
-An order is {verb, ...}: %(verbs)s.
-Fields: ids or take; x, y (tile); target (id); type (name); count; city (name); button (use). An army order is \
-{army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
-Also: after (an order number or "last": starts when that one is done), within (game seconds to get started, default \
-%(within)d, then it fails).
-train, research: no ids. build {type, city} or {type, x, y}: no ids needed; {target} sends Citizens to a site.
+An order is {verb, ids or take, ...}. ids: as the report shows them, [12, 14]. target: an id of yours, or "PLAYER:ID" \
+for another's. x, y: tile. type: a name. queue true: after what they do now.
+%(groups)s
+Rarer verbs work too (api_reference shows their fields under order.order): %(rare)s.
+An army order is {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
+On any order: after (an order number or "last": starts when that one is done), within (game seconds to get started, \
+default %(within)d, then it fails).
 Example: orders [{verb: "build", type: "Market", city: "Boston"}, {verb: "train", type: "Merchant", after: "last"}]
 take, in place of ids: {count, job, city, type, near}, all optional: units picked by description, idle first. job: as \
 the report names them (idle, wood, farms, mine ...); city, near: your city names.
@@ -62,7 +87,11 @@ def description(rules=None):
     lines = [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET]
     if not rules:
         lines.append('There are no other rules yet: play with orders.')
-    return _TEXT % {'verbs': ', '.join(VERBS_ALL), 'within': planwords.WITHIN_S, 'rules': '\n'.join(lines)}
+    groups = '\n'.join('%s: %s' % (name, ' | '.join(('%s %s' % verb).rstrip() for verb in verbs))
+                       for name, verbs in _GROUPS)
+    shown = {verb for _name, verbs in _GROUPS for verb, _fields in verbs}
+    return _TEXT % {'groups': groups, 'rare': ', '.join(v for v in VERBS_ALL if v not in shown),
+                    'within': planwords.WITHIN_S, 'rules': '\n'.join(lines)}
 
 
 def _array(items, desc):

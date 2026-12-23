@@ -44,6 +44,8 @@ class PlanClient:
         end = self._clock() + limit_s
         answered = False
         while True:
+            if stopped():
+                return None                     # given up while it waited its turn: nothing more goes in
             request = dict(args, slice_s=max(0.0, min(SLICE_S, end - self._clock())))
             if self.got is not None:
                 request['got'] = self.got

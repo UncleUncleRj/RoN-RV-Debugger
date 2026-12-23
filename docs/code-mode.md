@@ -64,7 +64,7 @@ Sandbox engine (our call, within A):
 |---|---|---|
 | `api_reference` | none | The API as TypeScript declarations, grouped by namespace, with one line of help per function and the rules in section 6. Read at the start of a session. |
 | `run_code` | `code` (the body of an async function), `timeout_ms` (default 60000, at most 600000) | Runs the program; returns its value and log lines as TOON (section 7), then the person's messages and notices. |
-| `plan` | rules, orders and the handshake (`docs/standing-orders.md`) | The turn of a match: applies the changes, sleeps until the next report and gives it. Also `order.plan` in a program, where the sleep counts against `timeout_ms`. |
+| `plan` | rules, orders and the handshake (`docs/standing-orders.md`) | The turn of a match: applies the changes, sleeps until the next report and gives it. Also `order.plan` in a program, where the sleep counts against `timeout_ms`, and an answer the program neither returns nor logs is added to `run_code`'s reply. |
 | `look` | `zoom`, `width`, `quality` as today | A fresh picture. Pictures stay a tool: a program's result is text. |
 | `reply` | `text`, `to`, `check` as today | Answers the person in the viewer. Kept as a tool so the habit "answer first, then act" stays one plain call. |
 | `status` | none | As today. Works with no game running. |

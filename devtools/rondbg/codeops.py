@@ -3,6 +3,7 @@ API call the program makes comes back through api_call as an ordinary request (D
 sleeps, as planclient.py takes it), so the You gate and the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
 the API's declarations. While a seed sweep runs, api_call holds every call but the reads, memory.* and sweep.*
 (sweepops.py)."""
+import json
 import time
 
 import codeapi
@@ -37,6 +38,16 @@ def _game_time_line(f0, f1):
     return 'game time: +%g s (%d frames)' % (round(n / FRAMES_PER_S, 1), n)
 
 
+def _unseen(answers, shown):
+    """The lines to add for order.plan's answers that `shown` (the program's value and log as they go out) lacks,
+    each whole and under its own head. A line counts as there as it is or as quoted text holds it."""
+    out = []
+    for answer in answers:
+        if not all(line in shown or json.dumps(line, ensure_ascii=False)[1:-1] in shown for line in answer):
+            out += ['order.plan answered:'] + answer
+    return out
+
+
 class CodeOps:
     # API paths that are not tools ('memory.*', 'sweep.*') -> their handler: (ops, args) -> the value the program gets
     EXTRA_CALLS = {**memoryapi.CALLS, **sweepapi.CALLS}
@@ -51,8 +62,8 @@ class CodeOps:
     def op_run_code(self, code, timeout_ms=60000, args=None, got=None):
         """Run one program; one at a time, and not while a call of the last one still runs. -> lines (the value as
         TOON or the error, the program's log, the game time it took, the limit when it stopped there), value and
-        error. got: as for the op plan, from the caller; plan_got: what it is after the program's order.plan calls,
-        when the program ended well and so its caller has what they told."""
+error. got: as for the op plan, from the caller. What an order.plan was answered and the program neither returned
+        nor logged is added to the lines, so this reply holds every report; plan_got: what `got` is after them."""
         ok, why = codedeps.status()
         if not ok:
             raise RuntimeError(why)
@@ -73,7 +84,8 @@ class CodeOps:
             saved = dict(vars(self._tl))
             f0 = self._frame_now()
             client = planclient.PlanClient(got, clock=time.monotonic)
-            self._code_plan = (client, time.monotonic() + timeout_ms / 1000)
+            said = []                   # (lines, got) of each answered order.plan
+            self._code_plan = (client, time.monotonic() + timeout_ms / 1000, said)
             try:
                 res = sandbox.run(code, self.api_call, timeout_ms=timeout_ms, args=args)
             finally:
@@ -84,12 +96,14 @@ class CodeOps:
         finally:
             self._code_lock.release()
         text = 'error: ' + res.error if res.error else toon.encode(res.value)
-        lines = resultcap.cap(text, res.logs).splitlines() + [_game_time_line(f0, f1)]
+        shown = resultcap.cap(text, res.logs)
+        said = list(said)               # a call the program's limit left running adds nothing from here on
+        lines = shown.splitlines() + _unseen([answer for answer, _got in said], shown) + [_game_time_line(f0, f1)]
         if res.timed_out:
             lines.append('stopped at the %d ms limit' % timeout_ms)
         out = {'lines': lines, 'value': res.value, 'error': res.error}
-        if client.got != got and not res.error and not res.timed_out:
-            out['plan_got'] = client.got
+        if said and said[-1][1] != got:
+            out['plan_got'] = said[-1][1]
         return out
 
     def api_call(self, path, args, source='mcp'):
@@ -131,13 +145,15 @@ class CodeOps:
     def _code_slices(self, args, source):
         """order.plan: the op's slices until its answer, or until the program's limit is near. A call of a program
         that run_code does not run (a sweep's collect) keeps no `got`."""
-        client, limit = planclient.PlanClient(), planclient.LIMIT_S
+        client, limit, said = planclient.PlanClient(), planclient.LIMIT_S, None
         if source == 'mcp' and self._code_plan:
-            client, end = self._code_plan
+            client, end, said = self._code_plan
             limit = max(0.0, end - time.monotonic() - PLAN_MARGIN_S)
 
         def send(request, _timeout):
             return self.dispatch({'op': 'plan', 'args': dict(request, _source=source)})
         rep, ticket = client.call(send, args, limit_s=limit, late=PLAN_LATE)
         client.delivered(ticket)
+        if ticket is not None and said is not None:
+            said.append((rep['data'].get('lines') or [], client.got))
         return rep
