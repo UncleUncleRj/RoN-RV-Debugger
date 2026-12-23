@@ -505,25 +505,47 @@ def _plan_cancel(v, spec, me, args, world):
     return jobs
 
 
+def _inside_link(world, links, who, oid):
+    """(inside_up, its player from 0) of player who's (from 0) unit, read once: units inside one building name each
+    other, so their chains share their links. links: what has been read."""
+    if (who, oid) not in links:
+        up = world.field(who + 1, oid, U_INSIDE, '<h')
+        links[who, oid] = up, None if up is None or up < 0 else world.field(who + 1, oid, U_INSIDE_WHO, '<b')
+    return links[who, oid]
+
+
+def _outermost(world, links, who, oid):
+    """The id of what the unit is inside, at the end of its links: a later unit in names the one before it, and a ship
+    may be inside something. None when they come round or one cannot be read."""
+    seen = set()
+    while (who, oid) not in seen:
+        seen.add((who, oid))
+        up, up_who = _inside_link(world, links, who, oid)
+        if up is None:
+            return None
+        if up < 0 or up >= FIRST_BUILDING_ID:
+            return oid if up < 0 else up
+        if up_who is None:
+            return None
+        who, oid = up_who, up
+    return None
+
+
 def _plan_come_out(v, spec, me, args, world):
     """170 EJECT: one unit out of its building (exec entry 48: ObjectData::get_inside, the outermost container; a
     building -> UnitOut::issue_come_out, the 0x31 command with no group; a ship -> everyone out). The receiver checks
     only alive + uid (selection trap 7), so only your own units, each inside a building of yours."""
     ids, missing = own_objects(v, 'unit', me, args, world)
-    jobs, notes = [], []
+    jobs, notes, links = [], [], {}
     for i in ids:
-        c = world.field(me, i, U_INSIDE, '<h')
-        if c is None or c < 0:
+        up = _inside_link(world, links, me - 1, i)[0]
+        if up is None or up < 0:
             notes.append('#%d is not inside anything' % i)
             continue
-        cid, cwho, seen = c, world.field(me, i, U_INSIDE_WHO, '<b'), set()
-        # to the outermost: a later unit in names the one before it, and a ship may be inside something
-        while cid < FIRST_BUILDING_ID and cwho is not None and (cwho, cid) not in seen:
-            seen.add((cwho, cid))
-            up = world.field(cwho + 1, cid, U_INSIDE, '<h')
-            if up is None or up < 0:
-                break
-            cwho, cid = world.field(cwho + 1, cid, U_INSIDE_WHO, '<b'), up
+        cid = _outermost(world, links, me - 1, i)
+        if cid is None:
+            notes.append('what #%d is inside could not be read; try again' % i)
+            continue
         if cid < FIRST_BUILDING_ID:
             notes.append('#%d is aboard ship %d: order disembark %d X Y lands it' % (i, cid, cid))
             continue
