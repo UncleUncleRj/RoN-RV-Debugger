@@ -1,0 +1,146 @@
+"""planrule: what every rule of the pack is made of: the Rule type and its settings' check, and what rules share:
+what may be spent, the answers to the last sends, types the game ignores, the order for one more unit, and when a
+rule is stuck.
+
+A rule is fn(view, ask, settings, memo) -> plan.Said, the settings filled (docs/standing-orders.md, section 6).
+"""
+import math
+from dataclasses import dataclass, field
+
+import planpick
+from ordertables import RES_NAMES
+from plan import Want
+
+STUCK_S = 30.0          # game seconds a rule wants to act and cannot before it says so
+RETRY_S = 10.0          # game seconds before a refused order is sent again
+QUEUED = 2              # units waiting in one building at most
+
+
+@dataclass
+class Rule:
+    fn: object
+    settings: dict = field(default_factory=dict)    # name -> default
+    required: tuple = ()
+    saves: bool = False                             # keeps back what it cannot pay yet
+    kinds: dict = field(default_factory=dict)       # setting -> check(name, value) -> value
+    whole: object = None                            # check(settings) of the settings together
+
+    @property
+    def name(self):
+        return self.fn.__name__.replace('_', '-')
+
+    def check(self, settings):
+        """The settings with the defaults filled in. ValueError in one line."""
+        unknown = sorted(set(settings) - set(self.settings))
+        if unknown:
+            raise ValueError('unknown setting %s: %s takes %s' % (', '.join(unknown), self.name,
+                                                                  ', '.join(self.settings) or 'none'))
+        missing = [k for k in self.required if settings.get(k) is None]
+        if missing:
+            raise ValueError('%s needs %s' % (self.name, ', '.join(missing)))
+        out = dict(self.settings)
+        for k, value in settings.items():
+            out[k] = self.kinds[k](k, value) if k in self.kinds else value
+        if self.whole:
+            self.whole(out)
+        return out
+
+    def __call__(self, view, ask, settings, memo):
+        return self.fn(view, ask, {**self.settings, **settings}, memo)
+
+
+def number(name, value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError('%s is a whole number from 0, not %r' % (name, value))
+    return value
+
+
+def amounts(resources):
+    """A check for a {resource: number} setting of these resources."""
+    def check(name, value):
+        if not isinstance(value, dict) or set(value) - set(resources) or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < math.inf
+                for v in value.values()):
+            raise ValueError('%s is {resource: number} of %s' % (name, ', '.join(resources)))
+        return dict(value)
+    return check
+
+
+# -- what may be spent ----------------------------------------------------------------------------------------------------
+def free(view):
+    """{resource: what this rule may spend}: the stock less what orders, earlier rules and the budget speak for."""
+    return {r: view.treasury.get(r, 0) - view.spoken.get(r, 0) for r in RES_NAMES}
+
+
+def short_of(funds, cost):
+    """'short of food' for what funds cannot cover (no amounts: the text must not move), '' when they cover it."""
+    lack = [r for r in RES_NAMES if cost.get(r, 0) > max(funds.get(r, 0), 0)]
+    return 'short of ' + ', '.join(lack) if lack else ''
+
+
+def spend(funds, cost):
+    for r, v in cost.items():
+        funds[r] = funds.get(r, 0) - v
+
+
+def stuck(memo, t, why):
+    """why, once the rule has been unable to act for STUCK_S game seconds; '' before. An empty why starts over."""
+    if not why:
+        memo.pop('stuck_since', None)
+        return ''
+    return why if t - memo.setdefault('stuck_since', t) >= STUCK_S else ''
+
+
+# -- the answers, and types the game ignores ------------------------------------------------------------------------------
+def ignored(memo, name, have):
+    """The game ignores type `name`: it is left out for the match, unless you have one, which shows that your
+    nation can make it."""
+    if not have:
+        memo.setdefault('dead', set()).add(name)
+
+
+def dead(memo, name):
+    return name in memo.get('dead', ())
+
+
+def dead_word(memo):
+    return '; '.join('%s: the game ignores it, left out for this match' % n for n in sorted(memo.get('dead', ())))
+
+
+# -- one more unit --------------------------------------------------------------------------------------------------------
+def train_replies(view, memo, has):
+    """Work the answers to the last train sends into memo. has(name): whether you have a unit of the type. A send
+    that never left ('held') says nothing about the game."""
+    for want, kind in memo.get('replies', ()):
+        if want.args.get('verb') != 'train':
+            continue
+        name, building = want.args['type'], want.args['ids'][0]
+        if kind == 'nothing':
+            ignored(memo, name, has(name))
+        elif kind in ('final', 'blocked'):
+            memo.setdefault('refused', {})[building, name] = view.t
+
+
+def train(view, ask, memo, funds, building, names):
+    """(Want for one more unit queued in `building`, '') or (None, why not). names: what the unit may be called
+    there, the first the usual one."""
+    if dead(memo, names[0]):
+        return None, ''
+    for name in names:
+        entry = planpick.queue_entries({'verb': 'train', 'type': name}, [building], None, ask)[building]
+        if entry:
+            break
+    else:
+        return None, 'no building offers %s now' % names[0]
+    if view.t - memo.get('refused', {}).get((building, name), -math.inf) < RETRY_S:
+        return None, 'the game refuses %s' % name
+    if not entry['ok'] and entry['why'] != planpick.WHY['pay']:
+        return None, '%s: %s' % (name, entry['why'])
+    cost = ask.price(name, 'train')
+    if cost is None:
+        return None, 'the price of %s cannot be read' % name
+    why = short_of(funds, cost)
+    if why:
+        return None, why
+    spend(funds, cost)
+    return Want({'verb': 'train', 'ids': [building], 'type': name, 'count': 1}, cost, name), ''

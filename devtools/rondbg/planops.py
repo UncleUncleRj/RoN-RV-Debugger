@@ -20,6 +20,7 @@ import itertools
 import threading
 import time
 
+import planrules
 import planrun
 import plansync
 from board import gametime
@@ -39,8 +40,8 @@ ENGINE_AGAIN = 'HANDSHAKE ENDED: the engine started again; ' + planrun.GONE
 
 
 def plan_rules():
-    """The rules the agent can set: name -> the rule (plan.Book). The pack stands in planrules.py once there is one."""
-    return {}
+    """The rules the agent can set: name -> the rule (plan.Book)."""
+    return planrules.all_rules()
 
 
 def _list(value):

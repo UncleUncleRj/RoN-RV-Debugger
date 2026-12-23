@@ -13,7 +13,8 @@ leave. hold() needs no lock.
 
 A rule is called as rule(view, ask, settings, memo) -> Said. memo is its own dict for the match; memo['replies']
 holds (want, kind) for what was answered since its last call, kind 'ok', what classify() says, or 'held' when it was
-never sent. Units a rule must leave alone carry 'taken' in its view.
+never sent. Units a rule must leave alone carry 'taken' in its view; view.spoken is what it may not spend, and
+view.saving what rules after it keep back. A rule may be a planrule.Rule, which refuses unknown settings.
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -66,6 +67,10 @@ class View:                     # one read of the match: what it holds is read, 
     # the sites of others that orders name (Book.sites): (player, id) -> {type, type_index, x, y, built}, None when
     # seen to be gone; absent: not known
     ally_sites: dict = field(default_factory=dict)
+    # for a rule's view: what it may not spend (orders, earlier rules and the budget speak for it), and what rules
+    # after it keep back
+    spoken: dict = field(default_factory=dict)
+    saving: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -306,6 +311,13 @@ class Book:
                 return ['rule budget: keep is {resource: amount} of %s' % ', '.join(RES_NAMES)]
         elif not isinstance(name, str) or self._rule(name) is None:
             return ['rule %s: there is no such rule' % name]
+        else:
+            check = getattr(self._rule(name), 'check', None)   # a planrule.Rule knows its settings
+            try:
+                if check:
+                    check(settings)
+            except ValueError as e:
+                return ['rule %s: %s' % (name, e)]
         self.rules_on[name] = settings
         return []
 
@@ -641,11 +653,18 @@ class Book:
     def _run_rules(self, view, ask, have, taken, sends):
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
         units = {u['id'] for u in view.units}
+        later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         for name, settings in list(self.rules_on.items()):
             if name == BUDGET:
                 continue
             memo = self._memo.setdefault(name, {})
-            seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units])
+            later.pop(name, None)
+            saving = {}
+            for _who, cost in (claim for claims in later.values() for claim in claims):
+                saving.update((r, saving.get(r, 0) + v) for r, v in cost.items())
+            seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
+                           spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) for r in have},
+                           saving=saving)
             try:
                 said = self._rule(name)(seen, ask, settings, memo)
             except ViewError:               # skipped this tick: it stays on, with its replies and what it kept back

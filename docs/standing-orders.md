@@ -345,7 +345,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
-| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short. |
+| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short, one lot at a time. Both settings are {resource: amount}, e.g. `sell_above: {timber: 500}`, `buy_below: {food: 100}`. |
 | `budget` | `keep` (none) | The amounts all rules leave alone. |
 | `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
 | `towers` | `per` (1) | Towers for each city. |
