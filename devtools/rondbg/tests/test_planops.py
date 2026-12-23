@@ -8,6 +8,8 @@ from dataclasses import replace
 from unittest import mock
 
 from _order_fixtures import FakeGame, daemon  # noqa: E402  (sets the path and the tests' own state)
+import codedeps  # noqa: E402
+import planclient  # noqa: E402
 import planops  # noqa: E402
 import planrun  # noqa: E402
 import rules  # noqa: E402
@@ -1193,6 +1195,46 @@ class RefusalKindTest(unittest.TestCase):
     def test_a_switchs_refusal_would_have_failed_the_order(self):
         """Why the reply says 'held' instead of leaving it to the words."""
         self.assertEqual(classify(rules.refusal('order', 'lmh', 'engine')), 'final')
+
+
+class ClientTest(Case):
+    """planclient.py against the op itself: each report comes once, by the tool and from a program."""
+
+    def client_plan(self, client, **args):
+        def send(sent, timeout):
+            return self.d._dispatch({'op': 'plan', 'args': dict(sent, _source='mcp')})[0]
+        rep, ticket = client.call(send, args)
+        client.delivered(ticket)
+        return rep['data']['lines']
+
+    def reports(self, lines):
+        return [line.split(',')[0] for line in lines if line.startswith(('REPORT', 'FULL REPORT'))]
+
+    def test_each_report_once(self):
+        client = planclient.PlanClient()
+        self.assertEqual(self.reports(self.client_plan(client, handshake=FIRST)), ['FULL REPORT 1'])
+        self.at(60)
+        self.assertEqual(self.reports(self.client_plan(client)), ['REPORT 2'])
+        self.assertEqual(self.reports(self.client_plan(client, now=True)), ['REPORT 3'])
+
+    def test_a_program_takes_over_from_the_tool(self):
+        client = planclient.PlanClient()
+        self.client_plan(client, handshake=FIRST)
+        self.at(60)
+        self.d._code_plan = (planclient.PlanClient(client.got), time.monotonic() + 60)
+        got = self.d.api_call('order.plan', {})
+        self.assertEqual(self.reports(got['v']['lines']), ['REPORT 2'])
+        client.adopt(client.newest, self.d._code_plan[0].got)
+        self.assertEqual(self.reports(self.client_plan(client, now=True)), ['REPORT 3'])
+
+    @unittest.skipUnless(codedeps.status()[0], codedeps.status()[1])
+    def test_a_real_program(self):
+        self.d._code_lock, self.d._code_call, self.d._code_plan = threading.Lock(), None, None
+        res = self.d.op_run_code('const a = await order.plan({handshake: {every: 60}});\n'
+                                 'const b = await order.plan({now: true});\n'
+                                 'return [a.lines[0].slice(0, 16), b.lines[0].split(",")[0]];')
+        self.assertEqual((res['value'], res['error']), (['HANDSHAKE: ready', 'REPORT 2'], None))
+        self.assertEqual(res['plan_got'], 2)
 
 
 if __name__ == '__main__':

@@ -3,18 +3,23 @@
   python -P -E engine/mcp_server.py
 
 Exposes the tools in mcp_tools.py; each call goes to the engine's daemon (started on first use) through
-rondbg.request, so the CLI and the MCP client drive the same game. stdout carries only JSON-RPC; logs go
+rondbg.request, so the CLI and the MCP client drive the same game. Calls are answered in turn, except `plan`,
+which sleeps until a report (planclient.py) on a thread of its own, so that the other calls go on meanwhile; a
+call the client cancels stops sleeping and is not counted as delivered. stdout carries only JSON-RPC; logs go
 to stderr. App mode: RoN-RV-Debugger runs the engine, so this never starts one; without it every tool
 answers rondbg.NOT_RUNNING.
 """
 import json
 import os
+import queue
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import appmode  # noqa: E402  app mode
 import codedeps  # noqa: E402
 import mcp_tools  # noqa: E402
+import planclient  # noqa: E402
 import rondbg  # noqa: E402
 from common import VERSION  # noqa: E402  app mode
 from toolargs import check_args, clean as _clean  # noqa: E402,F401  _clean: the name the tests use
@@ -24,19 +29,23 @@ SERVER_INFO = {'name': 'rvdbg', 'version': VERSION}     # app mode
 INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '   # app mode
                 'headless: its own window is hidden, so you see it only through look, while the user watches '
                 'it in the RoN-RV-Debugger window. Start with start (autostart=true for a match), then look. '
+                'In a match, plan is your turn: a handshake once, then it sleeps until each report. '
                 'Coordinates are the game\'s client pixels as in the picture. Input is refused in multiplayer; '
                 'set and call need allow_write=true. stop ends the game. Lines starting "MESSAGE FROM THE USER" '
                 '(or "THE USER ENDED/RESTARTED") are what the user did in the RoN-RV-Debugger window: act on '
                 'them, answer with reply.')
 CODE_INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play and debugging. The game runs '
                      'headless: its own window is hidden, so you see it only through look, while the user watches '
-                     'it in the RoN-RV-Debugger window. Five tools: api_reference, run_code, look, reply, status. '
+                     'it in the RoN-RV-Debugger window. Six tools: api_reference, run_code, plan, look, reply, status. '
+                     'In a match, plan is your turn: a handshake once, then it sleeps until each report. '
                      'Read api_reference first: it lists the functions a TypeScript program sent with run_code '
                      'calls (start the game with game.start, play with order.*, read with units.*). Coordinates are '
                      'the game\'s client pixels as in the picture. Input is refused in multiplayer. Lines starting '
                      '"MESSAGE FROM THE USER" (or "THE USER ENDED/RESTARTED") are what the user did in the '
                      'RoN-RV-Debugger window: act on them, answer with reply.')
 FRAME_WIDTH = 1280
+EOF_WAIT_S = 1.0        # how long a sleeping plan call gets to answer once stdin has closed
+PLAN = planclient.PlanClient()      # which report the agent has: one for this client
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
@@ -65,6 +74,14 @@ def log(*a):
 TOOLSET = _toolset()
 
 
+class Call:
+    """One request while it is being answered."""
+
+    def __init__(self):
+        self.cancelled = threading.Event()      # the client gave it up
+        self.written = None                     # what to do once its answer has gone to the client
+
+
 # -- daemon calls ----------------------------------------------------------------------------------
 def _ensure_daemon():
     """Start the daemon on the first call if none runs (standalone only; checked once per server)."""
@@ -80,12 +97,15 @@ def _ensure_daemon():
         _daemon_checked = True
 
 
-def _request(op, args, timeout):
-    """rondbg.request, with its SystemExit (no daemon, no reply in time) turned into an error reply."""
+def _request(op, args, timeout, silence=False):
+    """rondbg.request, with its SystemExit (no daemon, no reply in time) turned into an error reply. silence:
+    no reply in time is raised as planclient.NoReply instead."""
     try:
         _ensure_daemon()
         return rondbg.request(op, dict(args, _source='mcp'), timeout)
     except SystemExit as e:
+        if silence and isinstance(e, planclient.NoReply):
+            raise
         return {'ok': False, 'error': str(e.code if e.code is not None else 'the daemon is not reachable')
                 .removeprefix('error: ')}
     except Exception as e:
@@ -139,10 +159,12 @@ def _tool(name):
 
 
 # -- tools/call ------------------------------------------------------------------------------------
-def call_tool(name, args):
+def call_tool(name, args, request=None):
     """One tools/call -> its result: content items and isError. screenshot adds the frame as a picture; look
     with a zoom, width or quality sends the picture file the daemon's look op wrote; the other tools on the frame
-    op (look, frame) send the frame with a caption."""
+    op (look, frame) send the frame with a caption. request: the Call of it; a plan call that was cancelled has no
+    result (None)."""
+    request = request or Call()
     tool = _tool(name)
     if tool is None:
         raise KeyError(name)
@@ -187,7 +209,21 @@ def call_tool(name, args):
             return {'content': [text], 'isError': True}
         return {'content': [{'type': 'text', 'text': _caption(rep)}, img], 'isError': False}
 
-    rep = _request(tool['op'], args, timeout)
+    if tool['op'] == 'plan':
+        answer = PLAN.call(lambda a, t: _request('plan', a, t, silence=True), args,
+                           stopped=request.cancelled.is_set)
+        if answer is None:
+            return None
+        rep, ticket = answer
+        request.written = lambda: PLAN.delivered(ticket)
+    elif tool['op'] == 'run_code':          # its program's order.plan calls need `got` and move it
+        since = PLAN.newest
+        rep = _request('run_code', args if PLAN.got is None else dict(args, got=PLAN.got), timeout)
+        data = rep.get('data') or {}
+        if 'plan_got' in data:
+            request.written = lambda: PLAN.adopt(since, data['plan_got'])
+    else:
+        rep = _request(tool['op'], args, timeout)
     return {'content': [_text(rep)], 'isError': not rep.get('ok')}
 
 
@@ -200,8 +236,9 @@ def _error(rid, code, message):
     return {'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}}
 
 
-def handle(msg):
-    """One JSON-RPC message -> its reply, or None for a notification."""
+def handle(msg, request=None):
+    """One JSON-RPC message -> its reply, or None for a notification and for a cancelled plan call. request: the
+    Call of it."""
     if not isinstance(msg, dict) or not isinstance(msg.get('method'), str):
         if isinstance(msg, dict) and 'method' not in msg and ('result' in msg or 'error' in msg):
             return None                      # a reply to a request we never send; ignore
@@ -235,12 +272,48 @@ def handle(msg):
         if _tool(name) is None:
             return _error(rid, INVALID_PARAMS, 'unknown tool: ' + name)
         try:
-            return _result(rid, call_tool(name, args))
+            result = call_tool(name, args, request)
+            return None if result is None else _result(rid, result)
         except Exception as e:               # never let one call end the server
             log('tools/call %s failed: %s: %s' % (name, type(e).__name__, e))
             return _result(rid, {'content': [{'type': 'text', 'text': 'error: %s: %s' % (type(e).__name__, e)}],
                                  'isError': True})
     return _error(rid, METHOD_NOT_FOUND, 'method not found: ' + method)
+
+
+def _read(stdin, todo, calls, lock):
+    """The reader's thread: each line queued for main() as (message, its Call) or (None, the parse error's reply),
+    None at the end. A cancellation is noted at once, while main() is still busy with the call it names."""
+    try:
+        for line in stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError as e:
+                todo.put((None, _error(None, PARSE_ERROR, 'parse error: %s' % e)))
+                continue
+            rid, request = msg.get('id') if isinstance(msg, dict) else None, Call()
+            if isinstance(msg, dict) and msg.get('method') == 'notifications/cancelled':
+                params = msg.get('params')
+                rid = params.get('requestId') if isinstance(params, dict) else None
+                with lock:
+                    if isinstance(rid, (str, int)) and rid in calls:
+                        calls[rid].cancelled.set()
+                continue
+            if isinstance(rid, (str, int)):
+                with lock:
+                    calls[rid] = request
+            todo.put((msg, request))
+    finally:
+        todo.put(None)
+
+
+def _sleeps(msg):
+    """Whether this message is a call that may take long and holds nothing up: plan."""
+    params = msg.get('params') if isinstance(msg, dict) else None
+    return isinstance(params, dict) and msg.get('method') == 'tools/call' and params.get('name') == 'plan'
 
 
 def main(stdin=None, stdout=None):
@@ -252,23 +325,36 @@ def main(stdin=None, stdout=None):
     if stdout is None:
         stdout = sys.stdout
     log('ready (pid %d)' % os.getpid())
-    for line in stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except ValueError as e:
-            rep = _error(None, PARSE_ERROR, 'parse error: %s' % e)
-        else:
-            try:
-                rep = handle(msg)
-            except Exception as e:           # pragma: no cover - handle() catches tool failures itself
-                log('internal error: %s: %s' % (type(e).__name__, e))
-                rep = _error(msg.get('id') if isinstance(msg, dict) else None, INTERNAL_ERROR, str(e))
-        if rep is not None:
+    todo, calls, lock, sleepers = queue.Queue(), {}, threading.Lock(), []
+
+    def write(rep, request=None):
+        with lock:
+            if rep is None:
+                return
             stdout.write(json.dumps(rep, ensure_ascii=False) + '\n')
             stdout.flush()
+            if request is not None and request.written and not request.cancelled.is_set():
+                request.written()
+
+    def answer(msg, request):
+        try:
+            rep = handle(msg, request)
+        except Exception as e:           # pragma: no cover - handle() catches tool failures itself
+            log('internal error: %s: %s' % (type(e).__name__, e))
+            rep = _error(msg.get('id') if isinstance(msg, dict) else None, INTERNAL_ERROR, str(e))
+        write(rep, request)
+
+    threading.Thread(target=_read, args=(stdin, todo, calls, lock), name='mcp-stdin', daemon=True).start()
+    for msg, request in iter(todo.get, None):
+        if msg is None:
+            write(request)               # the parse error's reply
+        elif _sleeps(msg):
+            sleepers.append(threading.Thread(target=answer, args=(msg, request), name='mcp-plan', daemon=True))
+            sleepers[-1].start()
+        else:
+            answer(msg, request)
+    for thread in sleepers:
+        thread.join(EOF_WAIT_S)
     log('stdin closed; exiting')
     return 0
 

@@ -1,12 +1,15 @@
 """CodeOps: Code Mode's ops (docs/code-mode.md). run_code runs the agent's TypeScript program in the sandbox; each
-API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch), so the You gate and
-the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
+API call the program makes comes back through api_call as an ordinary request (Daemon.dispatch; order.plan, which
+sleeps, as planclient.py takes it), so the You gate and the switches check it on its own, and the person's messages go once, with run_code's own reply. api_reference gives
 the API's declarations. While a seed sweep runs, api_call holds every call but the reads, memory.* and sweep.*
 (sweepops.py)."""
+import time
+
 import codeapi
 import codedeps
 import mcp_tools
 import memoryapi
+import planclient
 import resultcap
 import sandbox
 import sweepapi
@@ -15,6 +18,9 @@ from toolargs import check_args, clean
 
 FRAMES_PER_S = 15       # the game's simulation frames per second of game time
 MAX_TIMEOUT_MS = 600000 # a program's longest limit, 10 minutes
+PLAN_MARGIN_S = 6.0     # order.plan returns this long before the program's limit, with no report if need be
+PLAN_LATE = ('no report yet: this program\'s time is nearly up; call order.plan({}) again, or give run_code a longer '
+             'timeout_ms')
 
 
 def _game_time_line(f0, f1):
@@ -42,10 +48,11 @@ class CodeOps:
             raise RuntimeError(why)
         return {'lines': [codeapi.reference()]}
 
-    def op_run_code(self, code, timeout_ms=60000, args=None):
+    def op_run_code(self, code, timeout_ms=60000, args=None, got=None):
         """Run one program; one at a time, and not while a call of the last one still runs. -> lines (the value as
         TOON or the error, the program's log, the game time it took, the limit when it stopped there), value and
-        error."""
+        error. got: as for the op plan, from the caller; plan_got: what it is after the program's order.plan calls,
+        when the program ended well and so its caller has what they told."""
         ok, why = codedeps.status()
         if not ok:
             raise RuntimeError(why)
@@ -65,9 +72,12 @@ class CodeOps:
             # kept whatever they do, for run_code's own after_op
             saved = dict(vars(self._tl))
             f0 = self._frame_now()
+            client = planclient.PlanClient(got, clock=time.monotonic)
+            self._code_plan = (client, time.monotonic() + timeout_ms / 1000)
             try:
                 res = sandbox.run(code, self.api_call, timeout_ms=timeout_ms, args=args)
             finally:
+                self._code_plan = None
                 vars(self._tl).clear()
                 vars(self._tl).update(saved)
             f1 = self._frame_now()
@@ -77,7 +87,10 @@ class CodeOps:
         lines = resultcap.cap(text, res.logs).splitlines() + [_game_time_line(f0, f1)]
         if res.timed_out:
             lines.append('stopped at the %d ms limit' % timeout_ms)
-        return {'lines': lines, 'value': res.value, 'error': res.error}
+        out = {'lines': lines, 'value': res.value, 'error': res.error}
+        if client.got != got and not res.error and not res.timed_out:
+            out['plan_got'] = client.got
+        return out
 
     def api_call(self, path, args, source='mcp'):
         """The sandbox's bridge: one API call -> {'v': the tool's data} or {'e': the line that refused it}. source:
@@ -105,9 +118,26 @@ class CodeOps:
             return {'e': err}
         self._code_call = path
         try:
-            rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source=source)})
+            if name == 'plan':
+                rep = self._code_slices(clean(tool, args), source)
+            else:
+                rep = self.dispatch({'op': tool['op'], 'args': dict(clean(tool, args), _source=source)})
         finally:
             self._code_call = None
         if rep.get('ok'):
             return {'v': rep.get('data')}
         return {'e': rep.get('error') or '%s failed' % path}
+
+    def _code_slices(self, args, source):
+        """order.plan: the op's slices until its answer, or until the program's limit is near. A call of a program
+        that run_code does not run (a sweep's collect) keeps no `got`."""
+        client, limit = planclient.PlanClient(), planclient.LIMIT_S
+        if source == 'mcp' and self._code_plan:
+            client, end = self._code_plan
+            limit = max(0.0, end - time.monotonic() - PLAN_MARGIN_S)
+
+        def send(request, _timeout):
+            return self.dispatch({'op': 'plan', 'args': dict(request, _source=source)})
+        rep, ticket = client.call(send, args, limit_s=limit, late=PLAN_LATE)
+        client.delivered(ticket)
+        return rep
