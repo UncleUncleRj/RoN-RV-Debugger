@@ -225,7 +225,7 @@ def play(match, rules, seconds, orders=()):
 
 
 # what the guide starts a match with (agent/.claude/agents/ron-player.md, "Start")
-START = [{'rule': 'citizens', 'to': 30}, {'rule': 'work'}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
+START = [{'rule': 'citizens', 'to': 15}, {'rule': 'work'}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
          {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
          {'rule': 'towers'}, {'rule': 'repair'},
          {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 12, 'group': 'army'}]

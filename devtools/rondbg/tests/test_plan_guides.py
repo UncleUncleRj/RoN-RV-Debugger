@@ -1,8 +1,5 @@
 """The guides of the playing agent (agent/) against the engine: every example `plan` call, order and rule in them goes
-through the real op `plan`, and every function, argument and wake text they name exists.
-
-The example of a rule of the agent's own (`custom`) is skipped while this engine has none.
-"""
+through the real op `plan`, and every function, argument and wake text they name exists."""
 import json
 import re
 import unittest
@@ -13,6 +10,7 @@ import codeapi
 import mcp_tools
 import planops
 import test_mcp
+import test_plansoak_all
 from ordertables import VERBS_ALL
 from planwords import read_entry, verb_of
 
@@ -20,8 +18,6 @@ HERE = Path(__file__).resolve()
 ENGINE = HERE.parents[1]
 AGENT = HERE.parents[3] / 'agent'
 PLAYER = AGENT / '.claude' / 'agents' / 'ron-player.md'
-CUSTOM = 'custom'
-HAS_CUSTOM = (ENGINE / 'plancustom.py').is_file()
 RULES = planops.plan_rules()            # the real ones: the case below puts its own in their place
 
 STRING = r'"(?:\\.|[^"\\])*"'
@@ -86,8 +82,6 @@ class GuideExamplesTest(test_planops.Case):
     def test_every_example_goes_in(self):
         for where, args in examples():
             with self.subTest(where):
-                if not HAS_CUSTOM and any(r['rule'] == CUSTOM for r in args.get('rules', ())):
-                    self.skipTest('this engine has no rules of the agent\'s own yet')
                 self.d._plan = None
                 self.d._plan_call = self.got = None
                 if 'handshake' not in args:
@@ -96,6 +90,11 @@ class GuideExamplesTest(test_planops.Case):
                 lines = self.plan(**args)
                 self.assertNotEqual(lines, 'pending')
                 self.assertEqual([ln for ln in lines if ln.startswith(('refused', 'NO HANDSHAKE', 'HANDSHAKE: no'))], [])
+
+    def test_the_opening_of_the_soak_is_the_guides(self):
+        first = next(args for where, args in examples() if where.startswith('.claude/agents/ron-player.md') and
+                     'handshake' in args)
+        self.assertEqual(test_plansoak_all.START, first['rules'])
 
     def test_the_orders_have_the_fields_their_verb_needs(self):
         shown = test_mcp.PlanToolTest().shown()         # checked against the engine there
@@ -141,7 +140,7 @@ class GuideWordsTest(unittest.TestCase):
     def test_what_the_player_looks_for_is_what_the_engine_says(self):
         engine = '\n'.join(p.read_text(encoding='utf-8') for p in ENGINE.glob('*.py'))
         player = PLAYER.read_text(encoding='utf-8')
-        for words in (', early: ', ' failed: ', ' stuck: ', 'idle:', 'nothing queued:', 'nothing new', 'no report yet', 'NO HANDSHAKE',
+        for words in (', early: ', ' failed: ', ' stuck: ', 'idle:', 'nothing new', 'no report yet', 'NO HANDSHAKE',
                       'OUT OF SYNC', 'FULL REPORT', 'HANDSHAKE ENDED', 'under attack', 'an enemy army near ',
                       ' was lost', ': you may found one more city', 'a government can be chosen: ', ' Age reached',
                       'the order list is empty', 'a window waits for an answer', 'PLAY CHECK', 'replaced by ',

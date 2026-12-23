@@ -12,11 +12,14 @@ reasons first.
 import json
 import math
 import re
+from dataclasses import replace
 
 import planrace
 import roster
 from board import gametime
 from ordertables import RES_NAMES
+from planclaims import OPEN
+from planwords import ids_of
 from playcheck import PRODUCTION
 
 LIMIT = 1500                # characters of a report
@@ -25,7 +28,6 @@ REASONS = (60, 30, 0)       # a failed order's reason is cut to these, in turn, 
 WHY_CAP = 200               # the cause of an early report is cut to this: its line is never cut to fit
 SETTING = 60                # a rule's setting longer than this is not written out
 SHOWN_IDS = 20              # of a group of standing units in a report; the roster and a full report give all
-OPEN = ('waiting', 'under way')
 DOCKS = {0x1B0: 'Dock', 0x1B1: 'Anchorage', 0x1B2: 'Shipyard'}     # by TypeData index or shown name
 
 
@@ -106,10 +108,14 @@ def _by_type(things):
     return out
 
 
-def _produces(b):
-    """Whether a building makes units for the army or the sea, so that an empty queue is worth telling."""
-    return b.get('type_index') in PRODUCTION or b.get('type') in PRODUCTION.values() or \
-        b.get('type_index') in DOCKS or b.get('type') in DOCKS.values()
+def _is_one(b, table):
+    return b.get('type_index') in table or b.get('type') in table.values()
+
+
+def _content(book, name):
+    """Whether the rule is on and has all it was told to get."""
+    said = book.said.get(name) if name in book.rules_on else None
+    return said is not None and not said.word and not said.stuck
 
 
 def _state_line(view):
@@ -174,6 +180,9 @@ class Reporter:
         self._events = []           # (heading, name, id) not yet told
         self._orders = {}           # number -> the key it was last told with
         self._rules = {}            # name -> the same
+        self._wants = {}            # rule -> the wants of its last answer
+        self._going = set()         # numbers of the orders under way
+        self._sent_off = set()      # units given work since the view noted last was read
         self._remarks = []          # lines about the reading itself and about what was undone, not yet told
         self.race = planrace.Race()     # its overtaken() is a wake
 
@@ -183,6 +192,7 @@ class Reporter:
         if self._since is None:
             self._since = view.t
         self.race.note(view)
+        self._note_sent(book)
         for line in book.take_notes():
             self.remark(line)
         me = view.me - 1
@@ -195,6 +205,22 @@ class Reporter:
                 head = 'researched'
             if head:
                 self._events.append((head, e.get('name') or '?', e.get('id')))
+
+    def _note_sent(self, book):
+        """Whom the rules and the list gave work on this view, which shows them as they were before. A rule that did
+        not run keeps its last answer, the same list of wants."""
+        fresh = [said.wants for name, said in book.said.items() if said.wants is not self._wants.get(name)]
+        started = [o for o in book.orders if o.state == 'under way' and o.number not in self._going]
+        self._sent_off = {i for wants in fresh for want in wants for i in ids_of(want.args) or ()}.union(
+            *(o.named for o in started))
+        self._wants = {name: said.wants for name, said in book.said.items()}
+        self._going = {o.number for o in book.orders if o.state == 'under way'}
+
+    def _as_sent(self, view):
+        """The view with the Citizens just given work on their way: they are not idle ones to find work for."""
+        return replace(view, units=[
+            dict(u, idle=False, job='move') if u['id'] in self._sent_off and u.get('idle') and roster.is_citizen(u)
+            else u for u in view.units])
 
     def remark(self, line):
         """A line for the next report, text() or full(): events were lost, or the game was read incompletely."""
@@ -212,6 +238,7 @@ class Reporter:
     def text(self, number, view, book, why=''):
         """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
+        view = self._as_sent(view)
         if len(why) > WHY_CAP:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
@@ -219,7 +246,7 @@ class Reporter:
         lines = self._remark_lines() + self._race_lines(view) + [
                                         _line('kept back: ', _claims(book, 5)), self._order_changes(book),
                                         self._rule_changes(book), self._event_line(),
-                                        *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view)]
+                                        *_roster_lines(view, False, -1, 0, SHOWN_IDS), self._unqueued_line(view, book)]
         news = any(not p.quiet for _, _, groups in lines for _, _, pieces in groups for p in pieces)
         self._since, self._events = view.t, []
         out = _render(head, lines, LIMIT)
@@ -274,14 +301,18 @@ class Reporter:
         return '', ' | ', groups
 
     @staticmethod
-    def _unqueued_line(view):
+    def _unqueued_line(view, book):
+        """The buildings for the army or the sea with an empty queue; with the `army` rule at its number those for
+        the land stand empty as they should."""
+        tables = [DOCKS] if _content(book, 'army') else [PRODUCTION, DOCKS]
         return _line('nothing queued: ', [_Piece('%s #%d' % (b['type'], b['id']), 0) for b in view.buildings
-                                          if _produces(b) and b.get('built') is not False and b.get('queued') == 0],
-                     ', ')
+                                          if any(_is_one(b, table) for table in tables) and
+                                          b.get('built') is not False and b.get('queued') == 0], ', ')
 
     def full(self, number, view, book, changed):
         """Everything as it stands, after a handshake or a resync. changed: what the resync's check found. The events
         stay for the next report."""
+        view = self._as_sent(view)
         head = ['FULL REPORT %d, %s' % (number, gametime(view.t)), _state_line(view)]
         found = []
         for line in changed:

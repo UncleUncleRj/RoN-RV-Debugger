@@ -5,6 +5,7 @@ A technology is bought at the price its button shows. `research` and `pop-cap` s
 yet, and the Book keeps that money back.
 """
 from plan import Want
+from planclaims import LIBRARY
 from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
                       waits, worse)
 from planshared import offers, open_queues
@@ -12,8 +13,8 @@ from planwords import PASSING
 from planwatch import SENATE
 
 LINES = ('science', 'commerce', 'civic', 'military')
-LIBRARY = 'Library'
 LONG_S = 120.0          # a wait longer than this lets the next in turn go first
+AGE_LONG_S = 600.0      # and for the next age, which is worth more of a wait
 
 
 def _verb(entry, building):
@@ -34,18 +35,19 @@ def _replies(view, memo):
             memo['going'] = name
 
 
-def _too_long(view, memo, name, cost, funds):
-    """Whether waiting for the money would hold everything up for long."""
+def _too_long(view, memo, name, cost, funds, most):
+    """Whether the money takes over `most` game seconds to come, or does not come."""
     lack = {r: v - max(funds.get(r, 0), 0) for r, v in cost.items() if v > max(funds.get(r, 0), 0)}
     since = memo.setdefault('since', {}).setdefault(name, view.t)
     if not view.per_min:
         return view.t - since >= LONG_S
-    return any(view.per_min.get(r, 0) <= 0 or v / view.per_min[r] * 60 > LONG_S for r, v in lack.items())
+    return any(view.per_min.get(r, 0) <= 0 or v / view.per_min[r] * 60 > most for r, v in lack.items())
 
 
 def _candidates(view, ask, order, ages):
-    """[(entry, buildings, is a line)] in the order of preference: the age, the technologies named, then the next of
-    each line, the lowest level first (ties by the order given)."""
+    """([(entry, buildings, is a line)], the names of `order` there are none of, the next age's name) in the order of
+    preference: the age, the technologies named, then the next of each line, the lowest level first (ties by the order
+    given)."""
     found = offers(view, ask, leave_out=(SENATE,))
     library = {}                                    # line -> (level, entry, buildings)
     for entry, buildings in found:
@@ -71,7 +73,8 @@ def _candidates(view, ask, order, ages):
             out.append((hit[0], hit[1], False))
         elif index is None:
             unknown.append(wanted)
-    return out + [c for _level, _place, c in sorted(lines, key=lambda x: x[:2])], unknown
+    age = library['age'][1]['name'] if 'age' in library else None
+    return out + [c for _level, _place, c in sorted(lines, key=lambda x: x[:2])], unknown, age
 
 
 def _taken(view, entry):
@@ -82,7 +85,7 @@ def _taken(view, entry):
 def _buy_one(view, ask, memo, order, ages):
     """The next technology of `order`: (wants, word, why it cannot, the names still tried for)."""
     _replies(view, memo)
-    candidates, unknown = _candidates(view, ask, order, ages)
+    candidates, unknown, age = _candidates(view, ask, order, ages)
     why = 'no technology named %s' % ', '.join(unknown) if unknown else ''
     live = {entry['name'] for entry, _b, _line in candidates}
     if not candidates:
@@ -121,7 +124,9 @@ def _buy_one(view, ask, memo, order, ages):
             continue
         short = short_of(funds, cost)
         want = Want(_verb(entry, room[0]), cost, name)
-        if short and _too_long(view, memo, name, cost, funds):
+        # the age is saved for longer: the later rules would spend its food again and again. But not without end, or a
+        # resource that only trickles in would stop all other research
+        if short and _too_long(view, memo, name, cost, funds, AGE_LONG_S if name == age else LONG_S):
             held = held or (name, short)
             continue
         if not short:

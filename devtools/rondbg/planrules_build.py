@@ -24,7 +24,7 @@ OUTSIDE = tuple(playcheck.PRODUCTION.values())                  # unit productio
 HELPS = {helper: name for name, helper in playcheck.GATHER.values()}    # 'Granary' -> 'Farm'
 GATHERERS = tuple(playcheck.GATHER)                             # their sites are the rule `work`'s
 BUILDERS = 2
-REPAIRERS = 2           # Citizens on repairs at most
+REPAIRERS = 2           # Citizens on repairs at most; repair() tells the agent the number
 
 
 def _line(name):
@@ -140,7 +140,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
         # after a refusal here, not the next thing at once either
         busy = busy or any(k[0] != 'join' and k[1] == index and view.t - at < RETRY_S
                            for k, at in memo.get('refused', {}).items())
-        sent = False
+        sent, awaited = False, set()            # awaited: the resources that a building before it in the order costs
         if left:
             site = min(left, key=lambda b: b['id'])
             key = 'join', site['id']
@@ -180,10 +180,16 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             if cost is None:
                 why = worse(why, 'the price of %s cannot be read' % name)
                 break
+            if awaited & {r for r, v in cost.items() if v}:
+                continue
             if short_of(funds, cost):
-                why = worse(why, short_of(funds, cost))     # the later ones wait their turn
+                why = worse(why, short_of(funds, cost))
                 occupied.add(index)
-                break
+                if any(v > max(funds.get(r, 0), 0) and not view.spoken.get(r) for r, v in cost.items()):
+                    break                                   # the later ones wait their turn
+                # kept back for something else, it may be long in coming: what costs nothing of the same goes ahead
+                awaited |= {r for r, v in cost.items() if v}
+                continue
             tile = _spot(view, ask, name, index, tried)
             if tile is None:
                 why = worse(why, 'no site for %s in %s' % (name, city['name']))
@@ -217,7 +223,7 @@ def towers(view, ask, cfg, memo):
 
 
 def repair(view, ask, cfg, memo):
-    """Idle Citizens, at most REPAIRERS in all, repair damaged buildings with no enemy near."""
+    """Up to 2 idle Citizens repair damaged buildings with no enemy near."""
     going = memo.setdefault('going', {})            # unit -> game time it was sent
     for want, kind in memo.get('replies', ()):
         heard(memo, view.t, want.args['target'], 'a repair of %s' % want.text, kind)

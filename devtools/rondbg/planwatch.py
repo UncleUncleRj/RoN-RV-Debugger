@@ -8,6 +8,7 @@ read). Lines worth telling that should not wake anybody are taken with remarks()
 import math
 
 import roster
+from planclaims import OPEN
 from planwakes import Wake
 from planwords import PASSING, verb_of
 from units import FIRST_BUILDING_ID
@@ -19,7 +20,6 @@ NEAR = 8                # tiles outside the city's circle that count as near it
 AWAY_S = 30.0           # an army not seen near the city for this long is a new one when it comes back
 OFFERS_S = 15.0         # how often a Senate is asked what it offers
 SENATE = 'Senate'
-OPEN = ('waiting', 'under way')
 UNSEEN = 'attacker not seen'
 
 

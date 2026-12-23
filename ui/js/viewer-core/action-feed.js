@@ -77,11 +77,13 @@ function addSaid(ev) {
 const JOIN_S = 60;
 const runs = new Map();       // what a row stands for -> {li, line, res, count, since}
 
-const planVerb = (a) => String(a.verb || a.order || 'order');     // an army order names its verb `order`
-function planText(a, n) {
-  const verb = planVerb(a);
+// an army order names its verb `order`; putting units into a group is an op of its own
+const planVerb = (op, a) => (op === 'group' ? op : String(a.verb || a.order || 'order'));
+function planText(op, a, n) {
+  const verb = planVerb(op, a);
   if (verb === 'train') return n > 1 ? n + ' ' + a.type : String(a.type);
-  const what = a.type ? verb + ' ' + a.type : a.target != null ? verb + ' ' + a.target : verb;
+  const it = verb === 'group' ? a.name : a.type || a.target;
+  const what = verb === 'use' && a.button ? a.button : it != null ? verb + ' ' + it : verb;
   return n > 1 ? what + ' ×' + n : what;
 }
 
@@ -89,7 +91,7 @@ function addPlanned(ev, op) {
   const a = ev.args || {};
   const wake = op === 'plan_wake';
   const err = (ev.result || {}).error || ev.error;
-  const key = wake ? null : JSON.stringify([a.plan_match, a.plan, planVerb(a), a.type, a.target, !!err]);
+  const key = wake ? null : JSON.stringify([a.plan_match, a.plan, planVerb(op, a), a.type, a.target, a.button, a.name, !!err]);
   const step = !err && a.verb === 'train' ? Number(a.count) || 1 : 1;        // refused: tries, not units
   let run = key && runs.get(key);
   if (!run || !run.li.isConnected || !(ev.t - run.since <= JOIN_S)) {
@@ -113,7 +115,7 @@ function addPlanned(ev, op) {
   run.count += step;
   if (wake) run.line.replaceChildren(h('span', 'op', 'Woke the agent:'), ' ', h('span', 'args', clip(a.why, 300)));
   else {
-    const what = !err ? planText(a, run.count) : planText(a, a.verb === 'train' ? Number(a.count) || 1 : 1) +
+    const what = !err ? planText(op, a, run.count) : planText(op, a, a.verb === 'train' ? Number(a.count) || 1 : 1) +
       (run.count > 1 ? ', refused ' + run.count + ' times' : '');
     run.line.replaceChildren(h('span', 'op', (a.plan || 'plan') + ':'), ' ', h('span', 'args', what));
   }

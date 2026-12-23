@@ -232,6 +232,17 @@ class RuleTest(unittest.TestCase):
         self.run_at(40)
         self.assertEqual(self.book.take_wakes(), ['rule pikes: few'])
 
+    def test_a_wake_with_a_changing_number_wakes_once(self):
+        self.put(rule('return {wake: view.pop < 20 ? `${view.pop} of 20, ${view.pop / 4} a barracks` : "enough"}'))
+        def runs(*pops):
+            for pop in pops:
+                self.view = replace(self.view, pop=pop)
+                self.run_at(self.view.t + 10)
+        runs(3, 10, 11, 4)
+        self.assertEqual(self.book.take_wakes(), ['rule pikes: 3 of 20, 0.75 a barracks'])
+        runs(20, 12)
+        self.assertEqual(self.book.take_wakes(), ['rule pikes: enough', 'rule pikes: 12 of 20, 3 a barracks'])
+
     def test_its_wake_is_a_soon_one(self):
         self.put(rule('return {wake: "few"}'))
         self.run_at(0)
@@ -679,12 +690,23 @@ class OpTest(test_planops.Case):
     def test_a_newer_call_during_the_trial_has_the_say(self):
         self.shake(rules=[self.custom()])
         data = self.during_the_trial(lambda: self.plan(drop='pikes'), hold=True)
-        self.assertEqual(data['lines'], ['a newer plan call took over; nothing of this call went in but the hold'])
+        self.assertEqual(data['lines'], ['a newer plan call took over; nothing of this call went in but the hold; '
+                                         'send it again'])
         self.assertEqual((self.book.rules_on, self.logged_rules()[1:]), ({}, []))
+
+    def test_a_call_overtaken_between_its_slices_says_that_nothing_went_in(self):
+        self.shake()
+        self.patch(planops, 'LOCK_S', 0)
+        self.assertEqual(self.plan(rules=[self.custom()]), 'pending')       # trying it out took the slice
+        old = self.call
+        self.plan()
+        self.assertEqual(self.plan(cont=True, call=old), ['a newer plan call took over; nothing of this call went in; '
+                                                          'send it again'])
 
     def test_a_newer_call_during_the_handshakes_trial_has_the_say(self):
         data = self.during_the_trial(self.plan, handshake={'every': 60})
-        self.assertEqual(data['lines'], ['HANDSHAKE: a newer plan call took over'])
+        self.assertEqual(data['lines'], ['HANDSHAKE: a newer plan call took over; nothing of this call went in; '
+                                         'send it again'])
         self.assertEqual(self.book.rules_on, {})
 
     def test_a_newer_call_while_the_lock_is_waited_for_has_the_say(self):
@@ -699,7 +721,8 @@ class OpTest(test_planops.Case):
             time.sleep(0.05)                                # it waits for the lock now
             self.d._plan_call = planops._Call(99, False, None, {}, False, False)
         t.join(WAIT_S)
-        self.assertEqual((got, self.book.orders), ([['a newer plan call took over; nothing of this call went in']], []))
+        self.assertEqual((got, self.book.orders), ([['a newer plan call took over; nothing of this call went in; '
+                                                      'send it again']], []))
 
     def new_match(self):
         self.g.rpc.now['frame'] = 30                        # a new battle in the same process
@@ -756,7 +779,7 @@ class OpTest(test_planops.Case):
         self.assertIn('rule pikes would now wake you: true false 70 5000', [
             line.replace('order: wake', 'wake') for line in lines])
         self.run_at(2)
-        self.assertEqual(self.book._own['pikes']._woke, 'true false 70 5000')
+        self.assertEqual(self.said().wake, 'rule pikes: true false 70 5000')
 
     # -- code that does not stop ----------------------------------------------------------------------------------
     def leave(self, owner):
@@ -775,7 +798,8 @@ class OpTest(test_planops.Case):
         go, t = self.leave(rule(RETURN_MOVE, 'old'))
         line, _then = self.plan(rules=[self.custom()])
         self.assertEqual(line, 'refused: rule pikes: not tried: the code of rule old did not stop and still runs; no rule of '
-                               'yours goes in while it does')
+                               'yours goes in while it does, which may last until the engine starts again; the ready-made '
+                               'rules and orders still work')
         go.set()
         t.join(WAIT_S)
         self.assertEqual(self.plan(rules=[self.custom()])[0], 'went in: rule pikes')
@@ -869,6 +893,7 @@ class OpTest(test_planops.Case):
         """However long the first one stands."""
         for refusing, text in ((False, 'Hoplites: no building offers it yet'), (True, 'the game refuses move to (50, 50)')):
             with self.subTest(text):
+                self.doCleanups()               # the daemon of the case before, and its patches
                 self.setUp()
                 self.shake()
                 self.know(Hoplites=(5, {}))

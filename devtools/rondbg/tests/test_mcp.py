@@ -626,7 +626,7 @@ class PlanToolTest(unittest.TestCase):
 
     def test_plan_description_length(self):
         bare = plantool.description({})
-        self.assertLessEqual(len(bare), 3000)
+        self.assertLessEqual(len(bare), 3100)
         self.assertIn('no other rules yet', bare)
         full = plantool.description(self.fake_pack())                   # 15 rules with budget
         self.assertLessEqual(len(full), 4800)
@@ -637,6 +637,19 @@ class PlanToolTest(unittest.TestCase):
         self.assertIn('mix (must be set)', full)
         self.assertIn('Sends idle Citizens', full)
         self.assertIn(plantool.description(), [t['description'] for t in mcp_tools.listing('code')])
+
+    def test_each_rule_is_told_in_whole_sentences(self):
+        lines = plantool.description().split('\n')
+        start_at = lines.index('Rules:') + 1
+        rules = [line for line in lines[start_at:] if line.startswith('- ')]
+        self.assertEqual(len(rules), len(planops.plan_rules()) + 2)       # and budget and custom
+        self.assertEqual([line for line in rules if not line.endswith('.')], [])
+        for constant in ('REPAIRERS', 'QUEUED'):                    # names of the code mean nothing to the agent
+            self.assertNotIn(constant, '\n'.join(rules))
+
+    def test_it_says_how_long_an_order_waits(self):
+        line, = [ln for ln in plantool.description({}).split('\n') if 'within (' in ln]
+        self.assertIn('waits up to 600 s for its price, %d s for anything else' % planwords.WITHIN_S, line)
 
     def test_it_says_what_each_answer_asks_of_the_agent(self):
         lines = plantool.description({}).split('\n')

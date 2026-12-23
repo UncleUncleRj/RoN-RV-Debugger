@@ -54,6 +54,12 @@ export default [
       expect(got.includes('rule farms: build Farm ×2'), 'two farms in one row');
       expect(got.includes('Woke the agent: the order list is empty'), 'the wake and its reason');
     }],
+    ['a pressed button is named, and so is the group units join', async (p) => {
+      const got = await rows(p);
+      for (const want of ['rule trade: sell timber ×2', 'rule trade: upgrade to Phalanx', 'rule army: group army']) {
+        expect(got.includes(want), 'a row "' + want + '" (got ' + JSON.stringify(got) + ')');
+      }
+    }],
     ['Hold turns to Go on, the line says who holds, and the press is in the feed', async (p, out) => {
       await p.click('#planHold');
       const c = await p.waitCall((x) => x.path === '/api/plan', 'POST /api/plan');
