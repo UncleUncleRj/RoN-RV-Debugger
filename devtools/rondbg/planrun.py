@@ -4,6 +4,7 @@ Runner holds what belongs to one match (the book, the sync desk, the reporter, t
 that works on it: about once a second a step reads the match, lets the book judge and decide, sends the orders one by
 one through the daemon's normal path, and publishes a report when one is due or something should wake the agent. The
 op `plan` (planops.py) changes the book, reads the desk and does a step of its own that sends nothing (refresh).
+The step also moves the camera (plancamera.py), outside all the locks below.
 
 Threads and locks. Four kinds of thread meet here: the runner, a `plan` call, a direct order, and the window. A
 thread that holds one of these takes only what stands below it:
@@ -26,6 +27,7 @@ from dataclasses import replace
 
 import plan
 import planask
+import plancamera
 import plansync
 import planview
 import planwakes
@@ -55,6 +57,8 @@ class Runner:
         self.book, self.desk, self.reporter = plan.Book(rules), plansync.Desk(), Reporter()
         self.wakes, self.watch = planwakes.Wakes(), planwatch.Watch()
         self.reader, self.ask = planview.ViewReader(daemon), planask.GameAsk(daemon)
+        self.camera = plancamera.Camera(daemon)
+        self._status = None                     # the step's, when the match was read
         self.lock = threading.RLock()
         self.view = None                        # the last one read
         self.ended = None                       # the HANDSHAKE ENDED line, once the match is not this one any more
@@ -107,6 +111,7 @@ class Runner:
     def step(self):
         """One pass of the runner. Nothing that goes wrong in it stops the runner; what it was is told."""
         with self._stepping:
+            self._status = None
             try:
                 self._step()
             except ViewError as e:
@@ -114,6 +119,9 @@ class Runner:
             except Exception as e:
                 _log('plan: a step failed: %s: %s' % (type(e).__name__, e))
                 self._failed('%s: %s' % (type(e).__name__, e))
+            status, view = self._status, self.view
+        if status is not None and view is not None and not self.stopping():
+            self.camera.step(view, status)
 
     def _step(self):
         self._beat()
@@ -135,6 +143,9 @@ class Runner:
         if broke:
             raise ViewError(broke)
         self._trouble = None
+        if not self.d._plan_blind():
+            self._status = status
+            self._check_play()
         self._publish()
         self.desk.stamp(self._t, self._paused)
 
@@ -276,6 +287,15 @@ class Runner:
                 self.wakes.add(w.kind, w.text, view.t, w.key, w.told)
             for line in self.watch.remarks():
                 self.reporter.remark(line)
+
+    def _check_play(self):
+        """The play check that is due: what it finds broken wakes the agent (playcheckops.py)."""
+        if self.view is None or self.d._plan_barred():
+            return
+        line = self.d._play_check_wake()
+        if line:
+            with self.lock:
+                self.wakes.add('soon', line, self._t, key='playcheck')
 
     def _tell_modal(self, status):
         modal = bool(status.get('modal'))
