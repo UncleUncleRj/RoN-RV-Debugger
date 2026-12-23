@@ -664,6 +664,13 @@ Documents\RoN-RV-Debugger\
     1.4.0 spent two thirds of its tokens at ever larger contexts, was not played here: a whole match has
     still to be compared, and since these players never grow past their limit, it should come out at or
     under a quarter.
+    The first whole match in the built program (the owner's, 2026-12-23, 1.5.0, Haiku, 63 game minutes, a
+    2v2 on a Big Huge map with about 30 Talk messages): 7.7M tokens against 18.1M, 57% less. To 31:20 seven
+    stand-alone players spent 1.65M in 91 replies. Then one ended with `HANDOVER` above a summary, the
+    runner took that for its report and stopped, and the main agent went on with subagent players: 4.87M
+    in 129 replies, 3.0M of it by one that was asked nine times to hand over and grew to 88k, and 1.19M
+    for the main agent. All three faults are fixed in 1.5.1 (`docs/developers.md`, "Stand-alone players");
+    with the runner going on, the same match would have come to about 4.3M.
 
   Resume uses `claude --continue`.
 - **Talking.** The Talk box goes through the engine's inbox exactly as today: numbered messages are

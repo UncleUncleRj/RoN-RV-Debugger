@@ -25,8 +25,11 @@ class WordsTest(unittest.TestCase):
     def test_the_handover_word(self):
         for text in ('HANDOVER', ' handover.\n', '**HANDOVER**', '`Handover`', '"HANDOVER."', '\u201cHANDOVER\u201d'):
             self.assertTrue(playerrun.is_handover(text), text)
-        for text in ('', 'HANDOVER now', 'I hand over', 'HANDOVER: notes'):
+        for text in ('', 'HANDOVER now', 'I hand over', 'HANDOVER: notes', 'Won at 41:10.\nHANDOVER'):
             self.assertFalse(playerrun.is_handover(text), text)
+        # a summary below the word is still a handover: taken for a report, it ended the players mid-match
+        for text in ('HANDOVER\n\nThe match is at 31:20, Enlightenment Age.', '**HANDOVER**\r\n- Annapolis is raided'):
+            self.assertTrue(playerrun.is_handover(text), text)
 
     def test_results(self):
         def got(d, code=0, err=b''):

@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -13,8 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agentuse  # noqa: E402
 
 
-def reply(mid, model='claude-opus-5-5', inp=10, cw=100, cr=1000, out=5):
-    return {'type': 'assistant', 'uuid': 'u-' + mid, 'message': {
+def reply(mid, model='claude-opus-5-5', inp=10, cw=100, cr=1000, out=5, at=None):
+    """at: the line's time in Unix seconds, for a line that carries a timestamp."""
+    stamp = {} if at is None else {'timestamp': datetime.fromtimestamp(at, timezone.utc).isoformat()}
+    return {**stamp, 'type': 'assistant', 'uuid': 'u-' + mid, 'message': {
         'id': mid, 'model': model, 'role': 'assistant',
         'usage': {'input_tokens': inp, 'cache_creation_input_tokens': cw, 'cache_read_input_tokens': cr,
                   'output_tokens': out}}}
@@ -280,6 +283,40 @@ class SoloPlayerTest(Transcripts):
         self.assertEqual(seen, [False, False, False, False, True])     # asked at 20.5k, 6k more at 26.5k
         self.assertFalse(self.m.handover_overdue(SOLO[1]))
         self.assertFalse(self.m.handover_overdue(None))
+
+    def test_a_handshake_ends_the_players_before_it(self):
+        self.m.set(str(self.main))
+        self.m.add_player(SOLO[0])
+        self.solo(0, reply('s1', inp=0, cw=0, cr=25000, at=1000.0))
+        self.m.poll()
+        self.assertEqual(self.m.handover_due(), (25000, 20000))
+        self.solo(0, reply('s2', inp=0, cw=0, cr=30000, at=1004.0))    # it grew on, and then its run ended
+        self.sub('agent-p1', 'ron-player', reply('p1', inp=0, cw=0, cr=13000, at=1009.9))     # its handshake call
+        self.m.new_player(at=1010.0)
+        self.m.poll()
+        self.assertIsNone(self.m.player())                              # nobody replied since the handshake
+        self.assertIsNone(self.m.handover_due())                        # the old one's line goes to nobody
+        self.assertFalse(self.m.handover_asked())
+        self.sub('agent-p1', 'ron-player', reply('p2', inp=0, cw=0, cr=20500, at=1012.0))
+        self.m.poll()
+        self.assertEqual(self.m.player().path.stem, 'agent-p1')
+        self.assertIsNone(self.m.handover_due())                        # a subagent's limit is its own
+
+    def test_a_subagent_that_plays_on_is_overdue(self):
+        self.m.set(str(self.main))
+        seen = []
+        for n, context in enumerate((29000, 30500, 36400, 36500)):
+            self.sub('agent-p1', 'ron-player', reply('p%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            self.m.handover_due()
+            seen.append(self.m.overdue())
+        self.assertEqual(seen, [None, None, None, (36500, 30500)])
+        self.m.add_player(SOLO[0])
+        for n, context in enumerate((20500, 26500)):                    # a stand-alone one: by its own numbers
+            self.solo(0, reply('s%d' % n, inp=0, cw=0, cr=context))
+            self.m.poll()
+            self.m.handover_due()
+        self.assertEqual(self.m.overdue(), (26500, 20500))
 
     def test_it_is_read_without_a_main_session_and_in_any_folder(self):
         self.m.add_player(SOLO[0])

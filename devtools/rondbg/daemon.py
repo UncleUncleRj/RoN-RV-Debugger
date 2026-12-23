@@ -96,6 +96,15 @@ _GONE_CLASSES = ('InvalidOperationError', 'ProcessNotFoundError', 'TransportErro
 _GONE_WORDS = ('script has been destroyed', 'script is destroyed', 'session is gone', 'process not found')
 
 
+# what a `plan` call can bring besides notes for the next player
+_PLAN_WORK = ('rules', 'orders', 'drop', 'undo', 'first', 'hold', 'sync', 'now', 'resync', 'reply', 'check', 'lesson')
+
+
+def _only_notes(args):
+    """Whether a `plan` call brings notes for the next player and nothing else."""
+    return bool(args.get('notes')) and not any(args.get(k) not in (None, False, [], '') for k in _PLAN_WORK)
+
+
 def game_gone(e):
     """A Frida error that only says the game process went away under the call (its script destroyed, the session
     detached): one plain line instead of a Python trace."""
@@ -321,6 +330,9 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
             self._tl.recheck = (op, args)
             if by_hand(op, args, self.play_mode, self._tl.playing):
                 self._tl.by_hand = str(hand_why).strip() if hand_why not in (None, '') else 'no reason given'
+        why = self._handover_refusal(op, args)
+        if why:
+            return {'id': rid, 'ok': False, 'error': why}, None
         self._tl.mode = mode                             # 'run' / 'filtered' / 'limited', for the op to read
         source = self.source = args.pop('_source', 'cli')   # 'mcp' from the MCP adapter; kept for the action log
         self._tl.quiet = False                           # set by an op whose failure is not an action
@@ -405,6 +417,27 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         return ['HANDOVER: your context is %dk tokens (limit %dk). The rule "Handover" of your own sheet applies: you '
                 'end with the one word HANDOVER, and a fresh player takes the running match over from your notes.'
                 % (due[0] // 1000, due[1] // 1000)]
+
+    def _handover_refusal(self, op, args):
+        """Why a turn or a program is not taken: its player was asked to hand over and plays on (agentuse.overdue).
+        A stand-alone player is ended by its runner; a subagent of the main session only ends itself, so the
+        engine stops working for it. None for everything else, a handshake (a new player: the meter is told) and
+        a `plan` call that only brings notes included."""
+        if op not in ('plan', 'run_code') or args.get('_source', 'cli') not in AGENT_SOURCES:
+            return None
+        try:
+            if op == 'plan' and args.get('handshake') not in (None, False):
+                self.agent_use.new_player()
+                return None
+            due = self.agent_use.overdue() if self._tl.playing else None
+        except Exception:
+            return None
+        if not isinstance(due, tuple) or (op == 'plan' and (args.get('cont') or _only_notes(args))):
+            return None
+        return ('HANDOVER: this player\'s context is %dk tokens and it was asked to hand over at %dk. The engine takes '
+                'no more turns or programs from it. The rule "Handover" of the player\'s sheet applies: it ends with '
+                'the one word HANDOVER, and a fresh player takes the running match over from its notes.'
+                % (due[0] // 1000, due[1] // 1000))
 
     def _player_model_feed(self):
         """A line in the viewer's feed, once per player, when it runs on another model than the one picked in the

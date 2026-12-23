@@ -475,8 +475,8 @@ In `<state>\player\`:
 
 When it ends, with the exit code:
 
-- **0**: a player's last words are anything but the one word `HANDOVER`: its report, printed. After `HANDOVER` the next
-  player starts at once.
+- **0**: a player's last words are anything but `HANDOVER`: its report, printed. After `HANDOVER`, alone or as the
+  first line above a summary, the next player starts at once.
 - **1**: a later run failed twice in a row (5 s between the tries); three runs in a row handed over in fewer than 4
   turns; the engine was away for 30 s; or a player runs already.
 - **2**: the first run failed, or there is nothing to run with (no Claude Code, no sheet).
@@ -489,6 +489,16 @@ names the sheet's rule; a model may still take it for a stranger's order in a to
 Haiku players did in a live match). The runner asks the engine every 10 s (`player_event` `overdue`): a player that
 has grown `HANDOVER_SOLO_END` since it was first asked is ended, `runs.log` says `handover, ended by the runner`, and
 the next player starts as after the word itself. The engine has that player's rules, orders and last notes.
+
+Two more rules keep the handover with the right player, for subagent players as well (`daemon._handover_refusal`):
+
+- A handshake tells the meter that a new player begins (`agentuse.new_player`). The players before it count no
+  longer, and the new one counts from its next reply on, by the timestamps of the transcript lines. Without this
+  the new player's first call got the line meant for the one before.
+- A player that was asked and has grown `HANDOVER_END` (a stand-alone one: `HANDOVER_SOLO_END`) more gets no more
+  turns: `plan` and `run_code` are refused with a `HANDOVER:` line while a match plays, except a `plan` call that
+  only brings notes, a call that already sleeps, and a handshake. Nothing else ends a subagent of the main session;
+  one grew to 88k in a live match. The refusal takes none of the person's messages.
 
 ## Debug sessions: how the pieces fit
 

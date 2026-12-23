@@ -232,6 +232,43 @@ class DaemonTest(unittest.TestCase):
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])
 
+    def overdue_daemon(self, playing=True, due=(43200, 30100)):
+        """A daemon whose player is overdue, with plan and run_code that only say they ran."""
+        d = Daemon(sym=S, types=P)
+        d.mode_of = lambda op, args=None: setattr(d._tl, 'playing', playing) or 'run'
+        d.op_plan = lambda **args: {'lines': ['plan ran']}
+        d.op_run_code = lambda **args: {'lines': ['program ran']}
+        d.agent_use.overdue = lambda: due
+        self.shakes = []
+        d.agent_use.new_player = lambda: self.shakes.append(1)
+        return d
+
+    def test_a_player_that_ignores_its_handover_gets_no_more_turns(self):
+        d = self.overdue_daemon()
+        send = lambda op, **args: d.handle({'op': op, 'args': dict(args, _source='mcp')})     # noqa: E731
+        rep = send('plan', orders=[{'verb': 'research', 'type': 'Commerce'}])
+        self.assertFalse(rep['ok'])
+        self.assertTrue(rep['error'].startswith('HANDOVER: this player\'s context is 43k tokens and it was asked to '
+                                                'hand over at 30k.'), rep['error'])
+        self.assertNotIn('messages', rep)                   # the person's messages wait for the next player
+        self.assertFalse(send('run_code', code='return 1')['ok'])
+        self.assertFalse(send('plan')['ok'])
+        self.assertTrue(send('plan', notes='Boom. @army holds Miami.')['ok'])       # its notes are still taken
+        self.assertFalse(send('plan', notes='x', orders=[{'verb': 'stop'}])['ok'])
+        self.assertTrue(send('plan', cont=True, call=3)['ok'])                      # a call that sleeps goes on
+        self.assertTrue(send('status')['ok'])
+        self.assertEqual(self.shakes, [])
+        self.assertTrue(send('plan', handshake={'every': 60})['ok'])                # the next player
+        self.assertEqual(self.shakes, [1])
+
+    def test_no_refusal_outside_a_match_or_for_a_player_in_time(self):
+        d = self.overdue_daemon(playing=False)
+        self.assertTrue(d.handle({'op': 'run_code', 'args': {'code': 'return 1', '_source': 'mcp'}})['ok'])
+        d = self.overdue_daemon(due=None)
+        self.assertTrue(d.handle({'op': 'plan', 'args': {'orders': [], '_source': 'mcp'}})['ok'])
+        d = self.overdue_daemon()
+        self.assertTrue(d.handle({'op': 'plan', 'args': {'orders': [], '_source': 'viewer'}})['ok'])
+
     def notices_on(self, op, live=True, blind=False, ok=True, failing=False):
         """The notice lines of a reply to `op`, and what the `notices` tool still has."""
         d = Daemon(sym=S, types=P)
