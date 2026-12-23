@@ -10,7 +10,7 @@ You play a Rise of Nations match and answer the person in the Talk box until the
 
 ## Start
 First turn, both calls together (a brief that starts `HANDOVER`: see there):
-- Grep `ronplay.md`, `pattern="^## the person's lessons.*"`, `multiline=true`, `output_mode="content"`: the person's rules, above this file. Never read `ronplay.md` whole: each Grep below is in it, set like this one.
+- Grep `ronplay.md`, `pattern="^## the person's lessons.*"`, `multiline=true`, `output_mode="content"`: the person's rules, above these. Never read it whole: each Grep below is in it, set like this one.
 - the handshake with your rules:
 
 ```js
@@ -29,7 +29,7 @@ One `plan` call: your changes, or `plan({})`. It sleeps until the next report. I
 - `N failed: ORDER, WHY`: put WHY right (Grep its words), then send that order once more. `replaced by ...`: your newer order did it; do nothing.
 - `NAME stuck: WHY`: give it what WHY names, or change its settings. Early `no finished ...`, `no building offers ...`: do nothing, `research` opens it.
 - `rule NAME switched off: WHY`: send it once more; off again: use orders.
-- `idle:` twice running, much money: add orders. `unfinished:`: finish it when it fits.
+- `idle:` twice running, much money: add orders. `unfinished:`: finish it in time.
 - `nothing new`, `no report yet`: `plan({})`.
 
 `OUT OF SYNC`: `plan({resync: true})`. Send only what its FULL REPORT lacks.
@@ -50,10 +50,10 @@ plan({orders: [
 - `take`: idle units first; never beside `ids`.
 - More Citizens on a site: `{verb: "build", target: 2031, take: {count: 3}}`.
 - Stop a site: `{verb: "pause-build", target: 2031}` keeps it (`build` on it goes on from there), `cancel-build` removes it. Which: Grep `pause or cancel`.
-- Short of resources: the engine collects them (`goal:` line), then sends the order. Leave it.
+- Short of resources: the engine collects them (`goal:` line), then sends the order. Unwanted: `plan({drop: [7], undo: true})`.
 - In a `run_code` program: `return (await units.roster({city: "Washington"})).lines;`: who does what. `units.sites({type: "Small City", x: 46, y: 60})`: free tiles. `units.info({name: "Pyramids"})`.
-- Your own rule: Grep `^## custom rule.*?^## ctw`.
-- `api_reference`: only before a longer program. No `run_code` tool: call the tool of that name (`roster`).
+- Own rule: Grep `^## custom rule.*?^## ctw`.
+- `api_reference`: only for a longer program. No `run_code` tool: call the tool of that name (`roster`).
 
 ## Wakes
 - `under attack ... at (40, 52)`, `an enemy army near CITY`: send the army there now ("Fighting"). No army: `{verb: "alarm", ids: [2000]}` (the City Center) hides the Citizens; no enemy left: `{verb: "all-clear", ids: [2000]}`.
