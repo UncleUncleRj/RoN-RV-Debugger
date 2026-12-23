@@ -149,8 +149,7 @@ to be asked:
 2. At each sync time it publishes the report: finished, numbered, and kept in the engine's memory (user: RAM, not a
    file). An emergency publishes one early (section 8), and the next sync time is then `every` after that one: after an
    early report at 3:56 the one of 4:00 comes at 4:56, and the later ones at 5:56, 6:56. So no report at a sync time
-   follows another by less than `every`. Without an early one the times stay on their grid, except in a quiet stretch
-   (below).
+   follows another by less than `every`. Without an early one the times stay on their grid.
 3. The agent, done with its changes, calls `plan({})`. The call sleeps until the next report is published and gives
    its text. If it is there already, because the agent was still thinking at the sync time, it comes at once. If
    the agent missed more than one, it gets them joined as one, so nothing is lost.
@@ -162,22 +161,6 @@ Every report that goes out between the sync times counts as an early one: a wake
 brings, `now`, `resync`, and the full report that ends the handshake. The handshake's line names the time that holds
 after its own report (a handshake at 3:58 says `the next report at 4:58`), and `sync` counts from the call. The play
 check keeps its own times (docs/play-check.md): with something broken it is a wake like the others.
-
-**The quiet sync.** An on-time report that the agent answers with nothing for the plan puts the next one off. Each reply
-costs the player its whole context, and in a live match about a third of them were `plan({})` after a report that needed
-nothing; what is urgent ends the sleep early anyway, so the on-time report is only the chance to plan ahead.
-
-- The next sync time is then the answered report's time + `every` x 2, and x 3 from the second such answer in a row on
-  (`every: 60`: 120 s, then 180 s), never more than 300 s.
-- Nothing for the plan: no `rules`, `orders`, `drop`, `first`, `hold`, `sync`, `now`, `resync` or `handshake`. `reply`,
-  `check`, `lesson` and `notes` do not count as something. A report whose call was lost on its way was not answered.
-- It ends with a call that brings something for the plan, with an order the agent gives outside `plan` (a program's
-  `order.order`, an army order), with any early report (every wake), a handshake, a resync, a new match and other
-  sync times. The next sync time is then `every` after the last report again; when that has passed,
-  the report comes at once.
-- A report after such a gap says so in its first line: `REPORT 14, 9:23 to 11:23, quiet: every 120 s until something
-  happens or you give orders`.
-- Wakes and the play check keep their own times, and `now` still gives the report at once: nothing urgent waits longer.
 
 How "in time" is judged: game time can pause or change speed, so the runner also stamps, every second of wall time and
 on pause too, the frame, the last report's number and when the next is due. The report counts as missing when that stamp
@@ -708,8 +691,7 @@ opening.
   least 3 more. A place not attacked for 3 minutes is forgotten.
 - Wakes of the second kind are at least 15 s apart. An empty list wakes once, not again until it was filled.
 - A thing that happens while the agent is thinking is not lost: the next `plan` returns at once with it.
-- An early report puts the next sync time off, and ends a quiet stretch, in which the on-time reports come up to three
-  times as far apart ("Sync times" in section 4). A wake never waits for a sync time, however far off it is.
+- An early report puts the next sync time off ("Sync times" in section 4).
 - Only what the player could know wakes it when Matrix Vision is off.
 - The play check leaves out what an active rule is already dealing with, so it asks for fewer answers.
 

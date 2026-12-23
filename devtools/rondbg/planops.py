@@ -171,9 +171,9 @@ class PlanOps:
                 call.intro = guides, before
             self._plan_before = self._plan_call
             self._plan_call = call              # before settle: an older call takes nothing from here on
-            quiet = not (shake or call.asks() or sync is not None or now or resync)
-            self._plan_settle(got, call, quiet)
-            if _text(notes) and quiet and not _text(reply) and self._plan_handing_over():
+            self._plan_settle(got, call)
+            alone = not (shake or call.asks() or sync is not None or now or resync or _text(reply))
+            if _text(notes) and alone and self._plan_handing_over():
                 call.answer = dict(self._plan_say(*told), call=call.number)
                 return dict(call.answer)
         answer = dict(self._plan_work(call, slice_s), call=call.number)
@@ -237,12 +237,11 @@ class PlanOps:
             return 'call %d is answered; call plan({}) to sleep on' % number
         return ''
 
-    def _plan_settle(self, got, call, quiet):
-        """A new call came: what the last answer told is given again unless `got` says that it arrived. quiet: the call
-        brings nothing for the plan, so the next report may come later (plansync.py)."""
+    def _plan_settle(self, got, call):
+        """A new call came: what the last answer told is given again unless `got` says that it arrived."""
         runner = self._plan
         if runner is not None:
-            runner.desk.settle(got, call.number, quiet)
+            runner.desk.settle(got, call.number)
             if runner.ended is not None and runner.end_told is not None and runner.end_told == got:
                 self._plan = None
 
@@ -709,11 +708,8 @@ class PlanOps:
         for the runner's own orders, whose answers the book gets. site: your building they are to build or repair;
         build: (type index, its name, x, y) of a new one."""
         runner = self._plan_live()
-        if runner is None or self.source == SOURCE:
-            return
-        runner.desk.acted()                 # the reports come at `every` again: the agent is busy with the match
         units = {i for i in ids if i < FIRST_BUILDING_ID}
-        if not units:
+        if runner is None or self.source == SOURCE or not units:
             return
         with runner.lock:
             runner.book.direct(units, (frame or 0) / 15.0 or runner.view.t, site=site, build=build)

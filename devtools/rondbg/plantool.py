@@ -38,7 +38,7 @@ GROUP_NAMES = tuple(name for name, _verbs in _GROUPS)
 _TEXT = '''\
 Your turn: standing orders the engine carries out; sleeps until the next report.
 Once per player and match: plan({handshake: {every: 60, intro: true}}). Then each turn ALL orders for the next \
-minutes, or plan({}): the next report then comes later, up to 3 x every; news still at once.
+minutes, or plan({}).
 
 Answers:
 - refused: not in; went in: those are. Comes at once: send only the corrected ones, or plan({}) to sleep.

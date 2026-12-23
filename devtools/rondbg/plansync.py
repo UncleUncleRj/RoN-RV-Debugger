@@ -6,10 +6,6 @@ next one off, so that none follows another by less than `every`. The agent's cal
 is not there in time means the two are out of sync: the stamp is old, or the game is past the sync time with nothing
 published. The clock gives wall seconds.
 
-The quiet sync: an on-time report that the agent answers with nothing for the plan puts the next one off, further each
-time in a row (QUIET_MAX), for every report costs the agent a reply and what is urgent goes out early anyway. An early
-report or a call that brings something for the plan ends it.
-
 A batch handed over is kept with the number of the call that took it, until settle() is told which answer came
 through last: one that was lost on its way waits again, in front of the newer ones. Only the last call takes reports,
 and only once: an older one can still be at work, and what it took would be lost with its answer.
@@ -22,7 +18,6 @@ from board import gametime
 
 EVERY = 60.0            # game seconds between reports until the agent says otherwise
 EVERY_MIN, EVERY_MAX = 10, 300
-QUIET_MAX = 2           # quiet answers in a row that count: the next report comes up to 1 + this many `every` later
 KEEP = 20               # reports kept until they are handed over
 STALE_S = 5.0           # wall seconds of silence, or of unbroken trouble, that mean out of sync
 LATE_S = 3.0            # game seconds past the sync time a report may take
@@ -44,7 +39,7 @@ class Desk:
         self._clock = clock
         self._cond = threading.Condition()
         self._reset_line = None
-        self._out = None                    # (call, [entry of _waiting]): handed over, not known to have arrived
+        self._out = None                    # (call, [(number, text)]): handed over, not known to have arrived
         self._last = 0                      # the last call that came
         self._start()
 
@@ -55,10 +50,7 @@ class Desk:
         self.next_due = EVERY
         self.number = 0                     # the last report published
         self._last_t = None
-        self._waiting = collections.deque(maxlen=KEEP)      # (number, text, t; None for an early one) not handed over
-        self._streak = 0                    # on-time reports in a row that were answered with nothing for the plan
-        self._stretched = False             # whether next_due was put off for that
-        self._unanswered = None             # t of the on-time report handed over last, until an answer or an early one
+        self._waiting = collections.deque(maxlen=KEEP)      # (number, text) not handed over
         self._stamp = None                  # (wall, t, trouble)
         self._waited = None                 # wall time of the first collect: a new runner has from then to stamp
         self._troubled = None               # wall time the unbroken trouble began
@@ -67,40 +59,9 @@ class Desk:
         self.next_due = t + self._every
         self._scheduled = True
 
-    def _end_quiet(self):
-        """The next sync time is `every` after the last report again; at once when that is past, not in arrears."""
-        self._streak, self._unanswered = 0, None
-        if self._stretched:
-            self._stretched = False
-            t = self._stamp[1] if self._stamp else 0
-            self.next_due = min(self.next_due, max(self._last_t + self._every, t))
-
-    def _stay_quiet(self):
-        """The on-time report handed over last was answered with nothing for the plan."""
-        t, self._unanswered = self._unanswered, None
-        if t is None or self._last_t is None:       # or the report of a match that is over
-            return
-        self._streak = min(self._streak + 1, QUIET_MAX)
-        due = t + min(self._every * (1 + self._streak), EVERY_MAX)
-        if due > max(self.next_due, self._last_t + self._every):
-            self.next_due, self._stretched = due, True
-
-    def acted(self):
-        """The agent gave an order outside `plan` (a program's, a tool's): that is not a quiet answer."""
-        with self._cond:
-            self._end_quiet()
-            self._cond.notify_all()
-
-    @property
-    def quiet(self):
-        """Game seconds from the last report to the next one when that was put off for quiet answers, else 0."""
-        with self._cond:
-            return round(self.next_due - self._last_t) if self._stretched else 0
-
     def set_every(self, seconds, t):
         check_every(seconds)
         with self._cond:
-            self._end_quiet()
             self._every = seconds
             self._count_from(t)
             self._cond.notify_all()
@@ -123,7 +84,6 @@ class Desk:
     def put_off(self, t):
         """An early report goes out at t: the next sync time is `every` after it, or later when it was already."""
         with self._cond:
-            self._end_quiet()
             self._count_from(max(t, self.next_due - self._every))
 
     def publish(self, text, t, early):
@@ -131,12 +91,9 @@ class Desk:
         with self._cond:
             self.number += 1
             self._last_t = t
-            self._waiting.append((self.number, text, None if early else t))
+            self._waiting.append((self.number, text))
             if early:
                 self.put_off(t)
-            elif self._stretched:           # the streak goes on; only an answer puts the next one off
-                self._stretched = False
-                self.next_due = min(self.next_due, t + self._every)
             while self.next_due <= t:
                 self.next_due += self._every
             self._cond.notify_all()
@@ -171,22 +128,17 @@ class Desk:
             self.publish(text, t, True)
             return self.collect(0, lambda: False, call)
 
-    def settle(self, got, call, quiet=False):
+    def settle(self, got, call):
         """The agent's next call came; got: the last one whose answer it has. A batch that went out with another one
-        waits again. quiet: the call brings nothing for the plan."""
+        waits again."""
         with self._cond:
             if call < self._last:
                 return
             self._last = call
             if self._out and self._out[0] != got:
                 self._waiting = collections.deque([*self._out[1], *self._waiting], maxlen=KEEP)
-                self._unanswered = None
                 self._cond.notify_all()
             self._out = None
-            if quiet:
-                self._stay_quiet()
-            else:
-                self._end_quiet()
 
     def drain(self, call=None):
         """The texts of the reports that wait, handed over with `call`; without one they are the caller's to tell."""
@@ -203,8 +155,7 @@ class Desk:
         self._waiting.clear()
         if batch and call is not None:
             self._out = call, batch
-            self._unanswered = batch[-1][2]
-        return [n for n, _text, _t in batch], [text for _n, text, _t in batch]
+        return [n for n, _text in batch], [text for _n, text in batch]
 
     def collect(self, wait_s, stop, call=None):
         """Sleep until there is something to tell, for at most wait_s. Only a report is marked as handed over, with

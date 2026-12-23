@@ -58,11 +58,6 @@ def _shorten(why, cap):
     return cut + '...' if cut else ''
 
 
-def quiet_words(seconds):
-    """What the first line says of a report that was put off for quiet answers; '' for seconds 0."""
-    return ', quiet: every %d s until something happens or you give orders' % seconds if seconds else ''
-
-
 def _line(prefix, pieces, joiner=' | '):
     """A line is (prefix, joiner, groups); a group (head, joiner, pieces), its head written while a piece stays."""
     return prefix, joiner, [('', joiner, pieces)]
@@ -287,16 +282,14 @@ class Reporter:
     def _roster_told(self, told):
         self._roster = {name: whole for name, (whole, pieces) in told.items() if not any(p.gone for p in pieces)}
 
-    def text(self, number, view, book, why='', quiet=0):
-        """The report from where the last one ended to this view. why: the cause of an early one; quiet: the game seconds
-        since the last one when it was put off (plansync.Desk.quiet)."""
+    def text(self, number, view, book, why=''):
+        """The report from where the last one ended to this view. why: the cause of an early one."""
         since = view.t if self._since is None else self._since
         view = self._as_sent(view)
         if len(why) > WHY_CAP:
             why = _shorten(why, WHY_CAP) or why[:WHY_CAP] + '...'      # one word longer than the cap
         head = ['REPORT %d, %s to %s%s' % (number, gametime(since), gametime(view.t),
-                                           ', early: %s' % why if why else quiet_words(quiet)),
-                _state_line(view)]
+                                           ', early: %s' % why if why else ''), _state_line(view)]
         roster_lines, told = self._roster_changes(view)
         lines = self._remark_lines() + self._race_lines(view, book) + [
                                         _line('kept back: ', _claims(book, 5)), _goal_line(book),
