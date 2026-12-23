@@ -145,7 +145,9 @@ _ROWS = (
                     # Code Mode: each API call a program makes is checked on its own (codeops.py)
                     'run_code', 'api_reference',
                     # seed sweeps: a start, its reads and its cancel (sweepops.py)
-                    'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel')),
+                    'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel',
+                    # the standing orders (planops.py): each order they send is checked on its own
+                    'plan')),
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
@@ -289,7 +291,9 @@ YOU_ALLOWED = frozenset((
     # Code Mode: a program's API calls meet this gate one by one (codeops.py)
     'run_code', 'api_reference',
     # a seed sweep's reads (its start is refused: it starts battles)
-    'sweep_status', 'sweep_result'))
+    'sweep_status', 'sweep_result',
+    # the standing orders: nothing starts while the person plays, and its handshake says so
+    'plan'))
 
 
 def you_refusal(op, args=None):

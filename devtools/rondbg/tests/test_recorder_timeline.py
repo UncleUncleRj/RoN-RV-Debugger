@@ -43,6 +43,14 @@ class RecorderTimelineTest(RecorderCase):
         self.assertEqual(len(cmds), 1)
         self.assertTrue(cmds[0].endswith('move 2 Citizen to tile 41,77'), cmds[0])
 
+    def test_a_report_handed_over_is_one_line(self):
+        self.make()
+        self.you('match', 0, on=True)
+        self.rec.handed_over('REPORT 1, 0:00 to 1:00\n' + 'x' * 1000 + '\nend')
+        line, = self.kinds('report')
+        self.assertIn('REPORT 1, 0:00 to 1:00 / xxx', line)
+        self.assertTrue(line.endswith('x / end'), line[-40:])
+
     # -- triggers ----------------------------------------------------------------------------------------------------
     def script(self, frame, text):
         """A script error in the debug output (written by a script compiler function): an ordinary trigger."""

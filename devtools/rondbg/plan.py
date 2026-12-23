@@ -8,11 +8,12 @@ which units, by description: planpickunits.py; which are still the same ones: pl
 building sites: plansites.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
-that tick or not at all (direct() may come in between).
+that tick or not at all: direct() and change() may come in between, and ready() then says what of a Send may still
+leave.
 
 A rule is called as rule(view, ask, settings, memo) -> Said. memo is its own dict for the match; memo['replies']
-holds (want, kind) for what was answered since its last call, kind 'ok' or what classify() says. Units a rule must
-leave alone carry 'taken' in its view.
+holds (want, kind) for what was answered since its last call, kind 'ok', what classify() says, or 'held' when it was
+never sent. Units a rule must leave alone carry 'taken' in its view.
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -45,8 +46,8 @@ class View:                     # one read of the match: what it holds is read, 
     pop: int
     pop_cap: int
     techs: dict                 # line name -> level
-    units: list                 # {id, type, type_index, x, y, military, hurt, idle, orders (their number), inside,
-                                # group (the named group it is in)} and what it does (roster.describe): job, at (your
+    units: list                 # {id, type, type_index, x, y, military, hp, max_hp, hurt, idle, orders (their
+                                # number), inside, group (the named group it is in)} and what it does (roster.describe): job, at (your
                                 # building or None), target ((player, id)), goal (a tile), gathers (a resource),
                                 # builds (the site its orders build or repair); since (game seconds) and born (the
                                 # engine's own number of the unit: a reused id has another)
@@ -221,6 +222,7 @@ class Book:
         self._picked = {}               # building id -> orders queued in it this tick
         self._researching = set()       # technologies sent for this tick
         self._direct = {}               # unit id -> game time it was last ordered directly
+        self._passed = set()            # units ordered directly since the last tick
         self._undo = []                 # tracks of dropped orders still to take back: (number, Track)
         self._wakes = []
         self._notes = []                # lines for the next report about what was undone
@@ -288,7 +290,7 @@ class Book:
             if set(settings) - {'keep'} or not isinstance(keep, dict) or set(keep) - set(RES_NAMES) or \
                     not all(isinstance(v, (int, float)) for v in keep.values()):
                 return ['rule budget: keep is {resource: amount} of %s' % ', '.join(RES_NAMES)]
-        elif self._rule(name) is None:
+        elif not isinstance(name, str) or self._rule(name) is None:
             return ['rule %s: there is no such rule' % name]
         self.rules_on[name] = settings
         return []
@@ -321,7 +323,7 @@ class Book:
             self._memo.pop(what, None)
             self._kept_claims.pop(what, None)
             return []
-        o = self._find(int(what))
+        o = self._find(int(what)) if str(what).isdigit() else None
         if o is None or o.state not in ('waiting', 'under way'):
             return ['drop: there is no open order %s' % what]
         self._drop_order(o, undo)
@@ -340,6 +342,7 @@ class Book:
         """Units ordered past the list at game time t (number: by that later order of the list)."""
         if number is None:
             self._direct.update((i, t) for i in ids)
+            self._passed.update(ids)
         self._take(set(ids), number)
 
     def _take(self, ids, number, sent=None):
@@ -436,9 +439,11 @@ class Book:
         for o in running:
             self._judge_one(o, view, ask)
 
-    def tick(self, view, ask):
-        """[Send] for this view. The list comes first, from the top; then the rules, as the agent sent them."""
+    def tick(self, view, ask, barred=False):
+        """[Send] for this view. The list comes first, from the top; then the rules, as the agent sent them. barred:
+        nothing may be sent now, as on hold: what is under way is judged, and the time does not count."""
         self._ask = ask
+        self._passed = set()
         planborn.keep(self.orders, view)        # before anything is judged by the units
         self._judge(view, ask)
         self._rule_spots = {k: at for k, at in self._rule_spots.items() if view.t - at < planstates.STOP_S}
@@ -447,7 +452,7 @@ class Book:
         self._picked, self._researching = {}, set()
         self._treasury = view.treasury
         plansites.see(self.orders, view)
-        if self.held:
+        if self.held or barred:
             for o in self.orders:
                 o.clock = None
             return []
@@ -667,10 +672,42 @@ class Book:
                     self._rule_spots[tile] = view.t
                 sends.append(Send(name, want))
 
+    # -- the way out ----------------------------------------------------------------------------------------------
+    def ready(self, send):
+        """(the Send as it may leave now, '') or (None, why it may not any more). Since its tick the agent may have
+        dropped or held it, or ordered its units directly: that order came later, so those units are left alone."""
+        left, args = [], send.want.args
+        ids = ids_of(args) or ()
+        passed = self._passed.intersection(i for i in ids if i < FIRST_BUILDING_ID)
+        if passed:
+            left = [i for i in ids if i not in passed]
+        if send.undo:
+            why = 'its units were ordered directly' if passed and not left else ''
+        elif self.held:
+            why = 'on hold'
+        elif isinstance(send.owner, str):
+            why = 'the rule was dropped' if send.owner not in self.rules_on else \
+                'its units were ordered directly' if passed and not left else ''
+        else:
+            o = self._find(send.owner)
+            if o is None or o.state != 'waiting':
+                return None, 'the order was dropped'
+            picked = bool(o.took)
+            why = 'its units were ordered directly' if passed and (picked or not left) else ''
+            if why and not picked:
+                self._replaced(o, None)
+        if why:
+            return None, why
+        return replace(send, want=replace(send.want, args=dict(args, ids=left))) if passed else send, ''
+
     # -- what came back -------------------------------------------------------------------------------------------
     def answered(self, send, reply, view):
-        """The dispatch reply to a Send: {'ok', 'data': {'lines', 'sent'}} or {'ok': False, 'error'}."""
-        data = reply.get('data') or {}
+        """The dispatch reply to a Send: {'ok', 'data': {'lines', 'sent'}} or {'ok': False, 'error'}; {'ok': False,
+        'held': why} for one that was not sent: its order goes on waiting and is not blamed for it."""
+        data, held = reply.get('data') or {}, reply.get('held')
+        if send.undo and held:
+            self._notes.append('%s was not sent: %s' % (send.want.text, held))
+            return
         if send.undo:
             if verb_of(send.want.args) == 'disband':
                 refusal = str(reply.get('error', '')).removeprefix('refused: ')
@@ -679,7 +716,9 @@ class Book:
                 self._notes.append(send.want.text if reply.get('ok') and not refusal else
                                    '%s was not cancelled: %s' % (send.want.text.split(' cancelled')[0], refusal))
             return
-        if reply.get('ok'):
+        if held:
+            text, kind = held, 'held'
+        elif reply.get('ok'):
             text = next((line for line in data.get('lines', ()) if line.startswith('the engine:') and
                          classify(line) == 'nothing'), '')
             kind = 'nothing' if text else 'ok'
@@ -706,6 +745,8 @@ class Book:
             return                          # dropped while it was on its way
         if kind == 'ok':
             self._under(o, args, self._sent(data, args), view)
+        elif held:
+            o.why = _looking(o, text)
         elif kind == 'final' and o.took and building_gone(text):
             o.refused |= set(ids_of(args) or ())     # one of those picked is gone: others are picked
             self._again(o, kind, text, args)

@@ -155,6 +155,7 @@ class ViewTest(Case):
         u = {x['id']: x for x in v.units}
         self.assertEqual((u[1]['idle'], u[2]['idle'], u[1]['orders'], u[2]['orders']), (True, False, 0, 2))
         self.assertEqual((u[1]['hurt'], u[2]['hurt']), (False, True))
+        self.assertEqual((u[2]['hp'], u[2]['max_hp']), (20, 50))
         self.assertEqual((u[1]['inside'], u[2]['inside']), (False, True))
         self.assertEqual((u[1]['group'], u[3]['group'], u[1]['gathers']), (None, 'guard', None))
         b = v.buildings[0]
@@ -162,6 +163,19 @@ class ViewTest(Case):
                          (2000, 0, True, 1, 100, True))
         self.assertEqual(v.cities, [{'index': 0, 'name': 'Alpha', 'tx': 30, 'ty': 30, 'radius': 8}])
         self.assertEqual((v.goods[0]['type'], v.caravan_max), ('Silk', 3))
+
+    def test_what_the_runner_asks_the_reader_for(self):
+        real = self.g.job
+        with mock.patch.object(self.g, 'job', lambda kind, args, ms: dict(real(kind, args, ms), ms=3.5)):
+            self.reader.read()
+        self.assertEqual((self.reader.rows, self.reader.job_ms), (ROWS, 3.5))
+        self.d.sight = 'engine'                 # no sight is asked
+        self.reader.read()
+        self.assertEqual(self.reader.job_ms, 0)
+        self.cities = []
+        self.reader.read()
+        self.reader.forget()
+        self.assertEqual(self.reader.read().cities, [])
 
     def test_filtered_enemies_only_seen(self):
         v = self.reader.read()

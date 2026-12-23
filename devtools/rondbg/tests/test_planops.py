@@ -1,0 +1,821 @@
+"""planops.py and planrun.py: the op `plan`, the handshake, the runner's steps and its thread, and what direct orders
+and the plan tell each other. The match is a View the test makes; orders go through the real dispatch to a fake game.
+The runner's steps are called by the test; only ThreadTest lets the thread run."""
+import threading
+import time
+import unittest
+from dataclasses import replace
+from unittest import mock
+
+from _order_fixtures import FakeGame, daemon  # noqa: E402  (sets the path and the tests' own state)
+import planops  # noqa: E402
+import planrun  # noqa: E402
+import rules  # noqa: E402
+from daemon import AGENT_SOURCES, Daemon  # noqa: E402
+from orderturns import Turns  # noqa: E402
+from plan import Said, ViewError, Want  # noqa: E402
+from planwords import classify  # noqa: E402
+from test_plan import Ask, event, house, unit, view  # noqa: E402
+from test_planreport import race_view, wonder  # noqa: E402
+
+ROWS = [{'player': 1, 'you': True, 'name': 'Agent Smith', 'nation': 'Americans', 'team': 0, 'defeated': False},
+        {'player': 2, 'you': False, 'name': 'Rival', 'nation': 'Greeks', 'team': 1, 'defeated': False}]
+FIRST = {'every': 60}
+
+
+class Rpc:
+    """The game's status, with the clock the test sets."""
+
+    def __init__(self):
+        self.now = {'mp': False, 'playing': True, 'frame': 0, 'paused': False, 'modal': False, 'pumpCalls': 1}
+
+    def status(self):
+        return dict(self.now)
+
+
+class Reader:
+    """planview.ViewReader's place: the view of the test's match at the game's time."""
+    match = None
+
+    def __init__(self, d):
+        self.d, self.lost_events, self.rows, self.job_ms, self.closed = d, False, ROWS, 0.0, False
+
+    def read(self, sites=()):
+        self.match.reads += 1
+        if self.match.silent:
+            raise ViewError(self.match.silent)
+        v = replace(self.match.view, t=self.d.game.rpc.now['frame'] / 15.0, frame=self.d.game.rpc.now['frame'],
+                    paused=self.d.game.rpc.now['paused'])
+        self.match.view = replace(self.match.view, events=[])
+        self.lost_events, self.match.lost = self.match.lost, False
+        return v
+
+    def forget(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class FakeAsk(Ask):
+    def __init__(self, _daemon):
+        super().__init__(prices={'Farm': {'timber': 50}})
+        self.forgot = []
+
+    def forget(self, ids=()):
+        self.forgot.append(list(ids))
+
+
+class Case(unittest.TestCase):
+    pack = {}
+    threads = False
+
+    def setUp(self):
+        self.g = FakeGame()
+        self.g.rpc = Rpc()
+        self.d = daemon(self.g, sight='insight', play='wire')
+        self.addCleanup(lambda: [p.stop() for p in self.d._patches])
+        self.addCleanup(setattr, self.d, 'exiting', True)
+        self.view = view(units=[unit(1, type='Hoplites'), unit(2, type='Hoplites'), unit(3)],
+                         buildings=[house(2000)])
+        self.reads, self.silent, self.lost = 0, None, False
+        self.patch(planrun.planview, 'ViewReader', type('R', (Reader,), {'match': self}))
+        self.patch(planrun.planask, 'GameAsk', FakeAsk)
+        self.patch(planops, 'plan_rules', lambda: dict(self.pack))
+        self.patch(planops, 'LOOK_S', 0.01)
+        if not self.threads:
+            self.patch(planrun.Runner, 'ensure', lambda runner: None)
+
+    def patch(self, *what):
+        p = mock.patch.object(*what)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def plan(self, slice_s=0, **args):
+        """The op through the dispatch, as an MCP call sends it: its lines, or 'pending'."""
+        rep = self.d._dispatch({'op': 'plan', 'args': dict(args, slice_s=slice_s, _source='mcp')})[0]
+        self.assertTrue(rep['ok'], rep)
+        return 'pending' if rep['data'].get('pending') else rep['data']['lines']
+
+    def shake(self, **args):
+        lines = self.plan(handshake=FIRST, **args)
+        self.assertTrue(lines[0].startswith('HANDSHAKE: '), lines)
+        return lines
+
+    def at(self, t, **more):
+        """The match at game time t: one step of the runner."""
+        self.g.rpc.now['frame'] = int(t * 15)
+        self.view = replace(self.view, **more)
+        self.d._plan.step()
+
+    @property
+    def book(self):
+        return self.d._plan.book
+
+    def sent(self):
+        """The ids of each order the game got."""
+        return [args['ids'] for kind, args in self.g.jobs if kind == 'order']
+
+    def why(self, lines):
+        """What the report says it came early for."""
+        return lines[0].partition(', early: ')[2]
+
+
+class HandshakeTest(Case):
+    def test_nothing_before_the_handshake(self):
+        for args in ({}, {'rules': [{'rule': 'budget'}]}, {'orders': [{'verb': 'halt', 'ids': [1]}]}, {'now': True},
+                     {'resync': True}, {'hold': True}, {'sync': {'every': 30}}):
+            self.assertEqual(self.plan(**args), ['NO HANDSHAKE: call plan({handshake: {every: 60}}) first'], args)
+        self.assertIsNone(self.d._plan)
+        self.assertEqual((self.reads, self.g.jobs), (0, []))
+
+    def test_handshake_answer(self):
+        self.pack = {'citizens': None, 'work': None}
+        lines = self.plan(handshake=FIRST)
+        self.assertEqual(lines[:3], [
+            'HANDSHAKE: ready. You are player 1, Agent Smith (Americans), team 1. Wire, Matrix Vision off',
+            'sync every 60 s: the first report at 1:00',
+            "rules you can set: citizens work budget (settings: this tool's description)"])
+        self.assertTrue(lines[3].startswith('FULL REPORT 1, 0:00'), lines[3])
+        self.assertTrue(any(line.startswith('buildings: Barracks #2000') for line in lines), lines)
+
+    def test_its_rules_and_orders_go_in_with_it(self):
+        lines = self.shake(orders=[{'verb': 'halt', 'ids': [1]}, {'verb': 'dance'}])
+        self.assertEqual(lines[3:5], ["refused: order entry 2 not added: unknown verb 'dance'", 'went in: order 1: halt'])
+        self.assertIn('orders: 1 waiting: halt', lines)
+
+    def test_handshake_waits_for_the_match(self):
+        self.g.rpc.now.update(playing=False)
+        self.d.last_start = {'autostart': True}
+        self.assertEqual(self.plan(handshake=FIRST), 'pending')
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.g.rpc.now.update(playing=True)
+        self.silent = 'your player record cannot be read'         # the first moments of a match
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.silent = None
+        self.assertTrue(self.plan(cont=True)[0].startswith('HANDSHAKE: ready. '))
+
+    def test_a_match_that_never_plays(self):
+        self.g.rpc.now.update(playing=False)
+        self.d.last_start = {'autostart': True}
+        self.plan(handshake=FIRST)
+        self.d._plan_call.began -= planops.LOADING_S
+        self.assertIn('HANDSHAKE: no match yet: starting', self.plan(cont=True)[0])
+        self.g.rpc.now.update(playing=True)
+        self.silent = 'the job timed out'
+        self.plan(handshake=FIRST)
+        self.d._plan_call.reading -= planops.READING_S
+        self.assertEqual(self.plan(cont=True), ['HANDSHAKE: the match cannot be read: the job timed out'])
+        self.assertIsNone(self.d._plan)
+
+    def test_handshake_says_why_not(self):
+        def why():
+            lines = self.plan(handshake=FIRST)
+            self.assertEqual((len(lines), self.d._plan), (1, None))
+            return lines[0]
+        self.d.play_mode = 'lmh'
+        self.assertIn('HANDSHAKE: Play-by-LMH: ', why())
+        self.d.play_mode, self.d.player = 'wire', 'you'
+        self.assertIn('HANDSHAKE: the person plays this game', why())
+        self.d.player = 'agent'
+        self.g.rpc.now['playing'] = False
+        self.assertEqual(why(), 'HANDSHAKE: no match: the game is at its menus')
+        self.d.game = None
+        self.assertIn('HANDSHAKE: no match: there is no game', why())
+        self.d.game = self.g
+        self.d._sweep = mock.Mock(id='sw-1', done=threading.Event())
+        self.assertIn('HANDSHAKE: a seed sweep holds the game', why())
+        self.assertIn('a seed sweep holds the game', self.d.handle({'op': 'plan'})['error'])
+
+    def test_the_persons_hold_stands_in_place_of_ready(self):
+        self.shake()
+        self.book.change(hold=True, by_person=True)
+        lines = self.shake()
+        self.assertTrue(lines[0].startswith('HANDSHAKE: the person holds the orders. You are player 1'), lines[0])
+        self.assertIn('HOLD: the person holds the orders; nothing is sent', lines)
+
+    def test_second_handshake_keeps_rules_and_orders(self):
+        self.shake(rules=[{'rule': 'budget', 'keep': {'food': 50}}], orders=[{'verb': 'halt', 'ids': [1]}])
+        first = self.d._plan
+        self.at(10)
+        lines = self.plan(handshake={'every': 30})
+        self.assertIs(self.d._plan, first)
+        self.assertEqual(lines[1], 'sync every 30 s: the next report at 0:30')
+        self.assertEqual((list(self.book.rules_on), len(self.book.orders)), (['budget'], 1))
+        self.assertEqual(self.plan(handshake={})[1], 'sync every 30 s: the next report at 0:30')
+
+    def test_bad_sync_times_change_nothing(self):
+        for bad in ({'every': 5}, {'every': 'often'}, {'each': 60}, 60):
+            self.assertIn('error', self.d.handle({'op': 'plan', 'args': {'handshake': bad}}), bad)
+        self.assertIsNone(self.d._plan)
+        self.shake()
+        rep = self.d.handle({'op': 'plan', 'args': {'sync': {'every': 999}, 'orders': [{'verb': 'halt', 'ids': [1]}]}})
+        self.assertIn('sync every 10 to 300', rep['error'])
+        self.assertEqual(self.book.orders, [])
+
+    def test_engine_restart_asks_for_a_handshake(self):
+        self.assertEqual(self.plan(cont=True), ['HANDSHAKE ENDED: the engine started again; the rules and orders are '
+                                                'gone'])
+        self.assertIn('NO HANDSHAKE', self.plan()[0])
+
+
+class MatchEndTest(Case):
+    def test_new_match_ends_the_sleep(self):
+        self.shake()
+        reader = self.d._plan.reader
+        self.assertEqual(self.plan(), 'pending')
+        self.g.pid = 4
+        self.d._plan.step()
+        line = 'HANDSHAKE ENDED: a new match started; the rules and orders are gone'
+        self.assertEqual(self.plan(cont=True), [line])
+        self.assertTrue(reader.closed)
+        self.assertIn('NO HANDSHAKE', self.plan()[0])
+
+    def test_a_new_match_is_noticed_before_a_change_goes_in(self):
+        self.shake()
+        self.at(500)
+        self.g.rpc.now['frame'] = 30                    # the frame went back: a new battle in the same process
+        self.assertIn('HANDSHAKE ENDED: a new match started', self.plan(sync={'every': 30}, orders=[
+            {'verb': 'halt', 'ids': [1]}])[0])
+        lines = self.shake()
+        self.assertEqual(self.book.orders, [])
+        self.assertEqual(lines[1], 'sync every 60 s: the first report at 1:00')
+
+    def test_the_match_over_gives_a_last_report(self):
+        self.shake()
+        self.at(5, events=[event('died', id=3, name='Citizen')])
+        self.g.rpc.now['playing'] = False
+        self.d._plan.step()
+        lines = self.plan()
+        self.assertEqual(self.why(lines), 'the match is over')
+        self.assertIn('lost: Citizen #3', '\n'.join(lines))
+        self.assertEqual(lines[-1], 'HANDSHAKE ENDED: the match is over; the rules and orders are gone')
+
+    def test_the_game_gone(self):
+        self.shake()
+        self.d.game = None
+        self.assertEqual(self.plan(), ['HANDSHAKE ENDED: the game ended; the rules and orders are gone'])
+
+
+class SleepTest(Case):
+    def test_the_report_at_the_sync_time(self):
+        self.shake()
+        self.at(59)
+        self.assertEqual(self.plan(), 'pending')
+        self.at(60)
+        self.assertTrue(self.plan(cont=True)[0].startswith('REPORT 2, 0:00 to 1:00'))
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(self.d._plan.desk.next_due, 120)
+
+    def test_changes_go_in_before_the_sleep_and_once(self):
+        self.shake()
+        self.assertEqual(self.plan(orders=[{'verb': 'halt', 'ids': [1]}]), 'pending')
+        self.assertEqual(self.plan(cont=True), 'pending')
+        self.assertEqual(len(self.book.orders), 1)
+        self.assertEqual(self.plan(orders=[{'verb': 'halt', 'ids': [2]}, {'verb': 'dance'}], drop='7', first=['1']), [
+            'refused: drop: there is no open order 7', "refused: order entry 2 not added: unknown verb 'dance'",
+            'went in: order 2: halt'])
+
+    def test_now_gives_the_report_at_once(self):
+        self.shake()
+        self.at(10)
+        self.assertTrue(self.plan(now=True)[0].startswith('REPORT 2, 0:00 to 0:10'))
+        self.assertEqual(self.d._plan.desk.next_due, 60)
+
+    def test_resync_checks_the_orders(self):
+        self.shake(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}])
+        self.at(1)
+        self.assertEqual(self.book.orders[0].state, 'under way')
+        self.g.rpc.now['frame'] = 60
+        self.view = replace(self.view, units=[unit(1, 50, 50), unit(3)])
+        lines = self.plan(resync=True)
+        self.assertTrue(lines[0].startswith('FULL REPORT'), lines)
+        self.assertIn('orders: 1 done: move to (50, 50)', lines)
+        self.silent = 'the job timed out'
+        self.assertEqual(self.plan(resync=True), ['RESYNC: the match cannot be read: the job timed out'])
+
+    def test_message_wakes_while_paused(self):
+        self.shake()
+        self.g.rpc.now['paused'] = True
+        self.at(5)
+        self.assertEqual(self.plan(), 'pending')
+        self.d.inbox.post('attack now')
+        rep = self.d.handle({'op': 'plan', 'args': {'cont': True, '_source': 'mcp'}})       # it would sleep 300 s
+        self.assertEqual(self.why(rep['data']['lines']), 'a message for you')
+        self.assertTrue(any('attack now' in line for line in rep['messages']))
+        self.assertEqual(self.plan(cont=True), 'pending')
+
+    def test_pending_reply_keeps_messages(self):
+        self.shake()
+        self.d.inbox.post('hello')
+        rep = self.d.add_messages('plan', {'ok': True, 'data': {'pending': True}}, 'mcp')
+        self.assertNotIn('messages', rep)
+        self.assertTrue(self.d.inbox.waiting())
+
+    def test_the_sleep_ends_after_300_s(self):
+        self.shake()
+        self.at(5)
+        self.plan()
+        self.d._plan_call.began -= planops.SLEEP_S
+        self.assertEqual(self.plan(cont=True), ['no report yet: the next is due at 1:00, the match is at 0:05; call '
+                                                'plan({}) again'])
+
+    def test_a_silent_runner_is_out_of_sync(self):
+        self.shake()
+        clock = [time.time() + 6]
+        self.d._plan.desk._clock = lambda: clock[0]
+        self.assertEqual(self.plan(), ['OUT OF SYNC: report 2 was due at 1:00; the last is 1, from 0:00 (the runner '
+                                       'stopped)'])
+
+    def test_report_in_timeline(self):
+        self.d.recorder = mock.Mock()
+        self.shake()
+        self.at(60)
+        self.plan()
+        told = [c.args[0] for c in self.d.recorder.handed_over.call_args_list]
+        self.assertEqual([t.split(',')[0] for t in told], ['FULL REPORT 1', 'REPORT 2'])
+        self.d.recorder.handed_over.side_effect = OSError
+        self.at(120)
+        self.assertIn('REPORT 3', self.plan()[0])
+
+
+class WakeTest(Case):
+    def early(self):
+        lines = self.plan()
+        return None if lines == 'pending' else self.why(lines)
+
+    def test_an_attack_wakes_and_keeps_the_sync_times(self):
+        self.shake()
+        self.at(31, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
+        self.assertEqual(self.early(), '1 Hoplites under attack (player 2) at (10, 10)')
+        self.assertEqual(self.d._plan.desk.next_due, 60)
+
+    def test_an_unhanded_report_is_not_followed_by_another_early_one(self):
+        self.shake()
+        for t in (10, 25, 40):
+            self.at(t, events=[dict(event('attacked', id=1, b=7), a=1, x=10, y=10)])
+        self.assertEqual(self.d._plan.desk.unhanded, 1)
+        self.assertIn('under attack', self.early())
+        self.at(41)
+        self.assertIn('under attack', self.early())     # the later ones were kept
+
+    def test_rival_starts_your_wonder_wakes(self):
+        self.shake()
+        mine, nations = wonder(1, 5, 2031), {1: 'Romans', 2: 'Greeks'}
+        self.at(1, wonders=[mine], nations=nations)
+        self.at(2, wonders=[mine, wonder(2, 1)])
+        self.at(12)
+        self.assertEqual(self.early(), 'the Greeks started Pyramids, which you are building')
+        self.at(40)
+        self.assertIsNone(self.early())
+
+    def test_overtaken_wakes_with_margin(self):
+        told, v = [], race_view(0, 40, 20)
+        self.view = replace(self.view, wonders=v.wonders, nations=v.nations)
+        self.shake()
+        for t in range(1, 50):
+            v = race_view(t, 40, 20 + t)
+            self.at(t, units=v.units, wonders=v.wonders, nations=v.nations)
+            why = self.early()
+            if why:
+                told.append(why)
+        self.assertEqual(len(told), 1, told)
+        self.assertIn('the Greeks now finish Pyramids before you', told[0])
+
+    def test_a_window_and_the_end_of_the_fight(self):
+        self.shake()
+        self.g.rpc.now['modal'] = True
+        self.at(1)
+        self.assertEqual(self.early(), 'a window waits for an answer (modal reads it)')
+        self.at(2)
+        self.assertIsNone(self.early())
+        self.d._plan.reader.rows = [ROWS[0], dict(ROWS[1], defeated=True)]
+        self.at(3)
+        self.assertEqual(self.early(), 'the match is decided: victory')
+
+    def test_an_empty_list_wakes_once(self):
+        self.shake(orders=[{'verb': 'halt', 'ids': [1]}])
+        self.at(1)
+        self.at(11)
+        self.assertEqual(self.early(), 'the order list is empty')
+        self.at(60)
+        self.assertNotIn('empty', ' '.join(self.plan()))
+
+
+class SwitchTest(Case):
+    ORDER = {'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}
+
+    def test_switch_refusal_holds_and_recovers(self):
+        self.d.sight = 'engine'
+        self.shake()
+        self.d.play_mode = 'lmh'
+        self.plan(orders=[self.ORDER])
+        self.at(1)
+        self.assertEqual((self.sent(), self.book.orders[0].state), ([], 'waiting'))
+        self.at(200)                                        # `within` does not count
+        self.assertIn('HOLD: Play-by-LMH allows no orders; nothing is sent', self.plan())
+        self.at(260)
+        self.assertNotIn('HOLD', ' '.join(self.plan()))     # told once
+        self.d.play_mode = 'wire'
+        self.at(261)
+        self.assertEqual((self.sent(), self.book.orders[0].state), ([[1]], 'under way'))
+        self.at(320)
+        self.assertIn('the hold is over: orders go out', self.plan())
+
+    def test_a_switch_between_the_tick_and_the_send(self):
+        """The dispatch itself refuses: the order is not blamed for it."""
+        self.shake(orders=[self.ORDER])
+        self.patch(Daemon, '_plan_barred', lambda d: '')
+        self.d.play_mode = 'lmh'
+        self.patch(Daemon, '_plan_blind', lambda d: False)
+        self.at(1)
+        self.assertEqual((self.sent(), self.book.orders[0].state, self.book.orders[0].pending), ([], 'waiting', False))
+        self.assertIn('refused by Play-by-LMH', self.book.orders[0].why)
+        self.d.play_mode = 'wire'
+        self.at(2)
+        self.assertEqual(self.sent(), [[1]])
+
+    def test_nothing_is_read_when_the_switches_forbid_it(self):
+        self.shake()
+        reads = self.reads
+        self.d.play_mode = 'lmh'
+        self.at(30)
+        self.at(70)
+        self.assertEqual(self.reads, reads)
+        self.assertEqual(self.plan(), ['REPORT 2: HOLD: Play-by-LMH allows no orders; the match is not read and nothing '
+                                       'is sent'])
+        self.d.play_mode = 'wire'
+        self.at(71)
+        self.assertEqual(self.reads, reads + 1)
+
+    def test_you_play_refuses(self):
+        self.shake(orders=[self.ORDER])
+        self.d.player = 'you'
+        self.at(1)
+        self.assertEqual((self.sent(), self.book.orders[0].state), ([], 'waiting'))
+        self.assertIn('HOLD: the person plays this game (You play); nothing is sent', self.plan(now=True))
+        reply = self.d._plan_dispatch(planrun.plan.Send(1, Want(self.ORDER, {}, '')))
+        self.assertIn('You play', reply['held'])
+
+    def test_runner_source_is_not_trusted(self):
+        self.assertNotIn(planops.SOURCE, AGENT_SOURCES)
+        self.d.player = 'you'
+        rep, source = self.d._dispatch({'op': 'order', 'args': dict(self.ORDER, _source=planops.SOURCE)})
+        self.assertEqual((rep['ok'], source), (False, None))
+        self.d.player, self.d.play_mode = 'agent', 'lmh'
+        rep, source = self.d._dispatch({'op': 'order', 'args': dict(self.ORDER, _source=planops.SOURCE)})
+        self.assertEqual((rep['ok'], source), (False, None))
+        self.assertEqual(self.g.jobs, [])
+        self.assertEqual(rules.MODE_TABLE['plan'], ('run',) * 6)
+
+    def test_the_agents_hold(self):
+        self.shake(orders=[self.ORDER])
+        self.assertEqual(self.plan(hold=True), 'pending')
+        self.at(1)
+        self.assertEqual(self.sent(), [])
+        self.plan(hold=False)
+        self.at(2)
+        self.assertEqual(self.sent(), [[1]])
+
+
+class SendTest(Case):
+    MOVES = [{'verb': 'move', 'ids': [i], 'x': 50, 'y': 50} for i in (1, 2)]
+
+    def test_orders_go_out_and_are_marked(self):
+        self.d.actions = mock.Mock()
+        self.shake(orders=self.MOVES)
+        self.at(1)
+        self.assertEqual(self.sent(), [[1], [2]])
+        source, op, args = self.d.actions.record.call_args_list[0].args[:3]
+        self.assertEqual((source, op, args['plan']), ('plan', 'order', 'order 1'))
+        self.assertIsNone(self.d._tl.plan_owner)
+
+    def test_every_send_is_answered(self):
+        self.shake(orders=self.MOVES)
+        self.g.refuse = 'can_queue'
+        self.at(1)
+        self.assertEqual([(o.state, o.pending) for o in self.book.orders], [('waiting', False)] * 2)
+        with mock.patch.object(self.d, '_dispatch', side_effect=OSError('broken')):
+            self.at(2)
+        self.assertEqual([(o.state, o.why) for o in self.book.orders], [('failed', 'OSError: broken')] * 2)
+
+    def test_the_undo_of_a_dropped_order_is_sent_and_answered(self):
+        self.shake(orders=self.MOVES)
+        self.at(1)
+        self.plan(drop=[1], undo=True)
+        self.at(2)
+        self.assertEqual(self.sent(), [[1], [2], [1]])
+        self.plan(drop=[2], undo=True)
+        with mock.patch.object(Daemon, '_plan_dispatch', return_value={'ok': False, 'held': 'refused by a switch'}):
+            self.at(3)
+        self.assertIn('undo of order 2 was not sent: refused by a switch', self.plan(now=True))
+
+    def test_a_drop_or_a_hold_between_the_tick_and_the_send(self):
+        self.shake(orders=self.MOVES)
+        real = Daemon._plan_dispatch
+
+        def dispatch(d, send):
+            self.book.change(drop=[2])
+            return real(d, send)
+        with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
+            self.at(1)
+        self.assertEqual(self.sent(), [[1]])
+        self.assertEqual([(o.state, o.pending) for o in self.book.orders], [('under way', False), ('dropped', False)])
+
+    def test_a_new_match_between_the_tick_and_the_send(self):
+        self.shake(orders=self.MOVES)
+        real = Daemon._plan_dispatch
+
+        def dispatch(d, send):
+            self.g.pid = 4
+            return real(d, send)
+        with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
+            self.at(1)
+        self.assertEqual(self.sent(), [[1]])
+        self.assertEqual([(o.state, o.pending) for o in self.book.orders], [('under way', False), ('waiting', False)])
+
+    def test_a_building_ordered_is_asked_anew(self):
+        self.shake(orders=[{'verb': 'train', 'ids': [2000], 'type': 'Farm'}])
+        self.at(1)
+        self.assertEqual(self.d._plan.ask.forgot, [[2000]])
+
+    def test_runner_survives_view_error(self):
+        self.shake(orders=self.MOVES[:1])
+        self.silent = 'the job timed out'
+        self.at(1)
+        self.assertEqual(self.sent(), [])
+        self.silent = None
+        self.at(2)
+        self.assertEqual(self.sent(), [[1]])
+        self.assertIn('the match could not be read for a while (the job timed out); every order is checked again',
+                      self.plan(now=True))
+        self.assertNotIn('could not be read', ' '.join(self.plan(now=True)))
+
+    def test_a_game_that_stays_silent_is_out_of_sync(self):
+        self.shake()
+        clock = [1000.0]
+        self.d._plan.desk._clock = lambda: clock[0]
+        self.d._plan.desk._stamp = None
+        self.silent = 'the game does not answer'
+        for t in range(1, 8):
+            clock[0] += 1
+            self.at(t)
+        self.assertEqual(self.plan(), ['OUT OF SYNC: report 2 was due at 1:00; the last is 1, from 0:00 (the game does '
+                                       'not answer)'])
+
+    def test_lost_events_check_every_order(self):
+        self.shake(orders=self.MOVES[:1])
+        self.at(1)
+        self.lost = True
+        with mock.patch.object(self.book, 'resync', wraps=self.book.resync) as resync:
+            self.at(2)
+        resync.assert_called_once()
+        self.assertTrue(any(line.startswith('some events were lost') for line in self.plan(now=True)))
+
+    def test_a_paused_match_is_left_alone(self):
+        self.shake(orders=self.MOVES[:1])
+        self.g.rpc.now['paused'] = True
+        self.at(1)
+        reads = self.reads
+        self.at(1)
+        self.assertEqual((self.sent(), self.reads), ([], reads))
+
+    def test_online_the_steps_slow_down_while_the_reads_cost_too_much(self):
+        self.shake()
+        runner = self.d._plan
+        self.g.rpc.now['mp'], runner.reader.job_ms = True, 8.0
+        got = []
+        for t in (1, 2, 3):
+            self.at(t)
+            got.append(runner.interval)
+        runner.reader.job_ms = 1.0
+        self.at(4)
+        self.assertEqual(got + [runner.interval], [2.0, 4.0, 4.0, 1.0])
+
+
+class DirectTest(Case):
+    MOVE = {'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}
+
+    def order(self, **args):
+        rep = self.d.handle({'op': 'order', 'args': dict(args, _source='mcp')})
+        self.assertTrue(rep['ok'], rep)
+
+    def test_direct_order_reaches_book(self):
+        self.shake(orders=[self.MOVE])
+        self.at(1)
+        self.order(verb='move', ids=[2], x=5, y=5)
+        self.assertEqual(self.book.orders[0].state, 'under way')
+        self.order(verb='move', ids='1', x=5, y=5)
+        self.assertEqual((self.book.orders[0].state, self.book.orders[0].why), ('failed', 'replaced by a direct order'))
+        self.assertEqual(self.book.holds(60)[0], {1, 2})     # frame 901 is 1:00
+
+    def test_army_and_explore_reach_the_book_too(self):
+        self.d.sight = 'engine'
+        self.shake()
+        told = []
+        self.patch(Daemon, '_plan_ordered', lambda d, ids, frame: told.append(set(ids)))
+        self.patch(Daemon, 'op_eval', lambda d, text, allow_sim=False: None)
+        self.d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 5}})
+        self.d.handle({'op': 'army', 'args': {'order': 'explore', 'x': 5, 'y': 5, 'ids': [2]}})
+        self.d.handle({'op': 'army', 'args': {'order': 'move', 'x': 5, 'y': 5, 'who': 2}})
+        self.assertEqual(told, [{1, 2}, {2}])
+
+    def test_direct_take_leaves_the_plans_units(self):
+        self.assertEqual(self.d._plan_holds(), (set(), set()))
+        self.shake(orders=[self.MOVE])
+        self.at(1)
+        self.assertEqual(self.d._plan_holds(), ({1}, set()))
+
+    def test_the_runners_own_orders_are_not_direct(self):
+        self.shake(orders=[self.MOVE])
+        self.at(1)
+        self.assertEqual(self.book._direct, {})
+
+    def test_a_direct_order_between_the_tick_and_the_send(self):
+        self.shake(orders=[self.MOVE, dict(self.MOVE, ids=[2, 3])])
+        first = [True]
+        real = Daemon._plan_dispatch
+
+        def dispatch(d, send):
+            reply = real(d, send)
+            if first.pop() if first else False:
+                self.book.direct({2}, 1)
+            return reply
+        with mock.patch.object(Daemon, '_plan_dispatch', dispatch):
+            self.at(1)
+        self.assertEqual(self.sent(), [[1], [3]])
+
+
+class RuleTest(Case):
+    def test_a_rules_orders_and_its_failure(self):
+        calls = []
+
+        def rule(seen, ask, settings, memo):
+            calls.append(memo.get('replies'))
+            if len(calls) > 2:
+                raise KeyError('x')
+            return Said([Want({'verb': 'halt', 'ids': [3]}, {}, 'halt')])
+        self.pack = {'work': rule}
+        self.shake(rules=[{'rule': 'work'}])
+        self.at(1)
+        self.at(2)
+        self.assertEqual(self.sent(), [[3], [3]])
+        self.assertEqual([kind for _w, kind in calls[1]], ['ok'])
+        self.at(3)
+        self.at(13)
+        self.assertEqual(self.why(self.plan()), "rule work switched off: KeyError: 'x'")
+
+
+class TurnsTest(unittest.TestCase):
+    def test_a_waiting_direct_order_goes_first(self):
+        turns, said, inside = Turns(), [], threading.Event()
+
+        def direct():
+            inside.set()
+            with turns.direct():
+                with turns.direct():
+                    said.append('direct')
+
+        def runner():
+            with turns.runner(lambda: False) as got:
+                said.append(('runner', got))
+        with turns.direct():
+            threads = [threading.Thread(target=runner), threading.Thread(target=direct)]
+            for t in threads:
+                t.start()
+            inside.wait(5)
+            while not turns._waiting:
+                time.sleep(0.001)
+        for t in threads:
+            t.join(5)
+        self.assertEqual(said, ['direct', ('runner', True)])
+
+    def test_a_runner_that_should_stop_gets_no_turn(self):
+        turns = Turns()
+        with turns.direct():
+            got = []
+            t = threading.Thread(target=lambda: [got.append(x) for x in [turns.runner(lambda: True).__enter__()]])
+            t.start()
+            t.join(5)
+        self.assertEqual(got, [False])
+
+
+class ThreadTest(Case):
+    threads = True
+
+    def setUp(self):
+        super().setUp()
+        self.patch(planrun, 'STEP_S', 0.01)
+
+    def until(self, test):
+        end = time.time() + 5
+        while not test():
+            self.assertLess(time.time(), end, 'it did not happen')
+            time.sleep(0.002)
+
+    def runners(self):
+        return [t for t in threading.enumerate() if t.name == 'plan-run' and t is self.d._plan.thread]
+
+    def test_starts_once_and_stops_with_its_match(self):
+        self.shake()
+        runner = self.d._plan
+        thread = runner.thread
+        for _ in range(3):
+            self.plan()
+            runner.ensure()
+        self.assertIs(runner.thread, thread)
+        self.assertTrue(thread.is_alive() and thread.daemon)
+        self.g.pid = 9
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(runner.reader.closed)
+        runner.ensure()
+        self.assertIs(runner.thread, thread)
+
+    def test_stops_with_the_daemon(self):
+        self.shake()
+        thread = self.d._plan.thread
+        self.d.exiting = True
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+
+    def test_an_exception_does_not_end_it(self):
+        self.patch(planrun, '_log', lambda text: None)
+        self.shake()
+        runner = self.d._plan
+        real, broken = self.book.tick, [3]
+
+        def tick(*args, **more):
+            if broken[0]:
+                broken[0] -= 1
+                raise ZeroDivisionError('a bug')
+            return real(*args, **more)
+        self.book.tick = tick
+        self.plan(orders=[{'verb': 'move', 'ids': [1], 'x': 50, 'y': 50}])
+
+        def on():
+            self.g.rpc.now['frame'] += 1
+            return self.book.orders[0].state == 'under way'
+        self.until(on)
+        self.assertTrue(runner.thread.is_alive())
+
+    def test_resync_starts_a_stopped_runner(self):
+        self.shake()
+        runner = self.d._plan
+        with mock.patch.object(runner, 'stopping', lambda: True):
+            runner.thread.join(5)
+        old = runner.thread
+        self.plan(resync=True)
+        self.assertIsNot(runner.thread, old)
+        self.assertTrue(runner.thread.is_alive())
+
+    def test_the_runner_wakes_a_sleeping_call(self):
+        self.shake()
+        got = []
+        t = threading.Thread(target=lambda: got.append(self.plan(slice_s=5)))
+        t.start()
+        self.g.rpc.now['frame'] = 61 * 15
+        t.join(5)
+        self.assertTrue(got[0][0].startswith('REPORT 2'), got)
+
+    def test_a_direct_order_while_the_runner_sends(self):
+        """Three orders to send; a direct one comes while the first is in the game: it goes next, the runner's order
+        for the same unit is not sent any more, and nothing waits for ever."""
+        self.shake()
+        inside, go, jobs = threading.Event(), threading.Event(), []
+        real = self.g.job
+
+        def job(kind, args, ms):
+            if kind == 'order':
+                jobs.append(list(args['ids']))
+                if len(jobs) == 1:
+                    inside.set()
+                    go.wait(5)
+            return real(kind, args, ms)
+        self.g.job = job
+        self.plan(orders=[{'verb': 'move', 'ids': [i], 'x': 50, 'y': 50} for i in (1, 2, 3)])
+        self.g.rpc.now['frame'] = 15
+        self.assertTrue(inside.wait(5))
+        reply = []
+        t = threading.Thread(target=lambda: reply.append(self.d.handle(
+            {'op': 'order', 'args': {'verb': 'move', 'ids': [2], 'x': 5, 'y': 5, '_source': 'mcp'}})))
+        t.start()
+        self.until(lambda: self.d._order_turns._waiting)
+        self.assertEqual(self.plan(now=True)[0][:8], 'REPORT 2')        # a call is not held up meanwhile
+        go.set()
+        t.join(5)
+        self.assertTrue(reply[0]['ok'], reply)
+        self.until(lambda: len(jobs) == 3 and not any(o.pending for o in self.book.orders))
+        self.assertEqual(jobs, [[1], [2], [3]])
+        self.assertEqual([o.state for o in self.book.orders], ['under way', 'failed', 'under way'])
+        self.assertEqual(self.book.orders[1].why, 'replaced by a direct order')
+
+
+class RefusalKindTest(unittest.TestCase):
+    def test_a_switchs_refusal_would_have_failed_the_order(self):
+        """Why the reply says 'held' instead of leaving it to the words."""
+        self.assertEqual(classify(rules.refusal('order', 'lmh', 'engine')), 'final')
+
+
+if __name__ == '__main__':
+    unittest.main()

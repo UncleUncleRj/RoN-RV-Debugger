@@ -108,6 +108,31 @@ class RaceTest(unittest.TestCase):
         self.assertEqual(step(80, 90, 71), [])          # ahead again
         self.assertEqual(len(step(115, 91, 99)), 1)
 
+    def test_overtaken_against_your_own_stalled_site(self):
+        told = []
+        for t in range(0, 61):
+            self.race.note(race_view(t, 40, 20 + t))
+            told += [(t, text) for text in self.race.overtaken()]
+        self.assertEqual(len(told), 1)
+        self.assertLess(told[0][0], 30)
+        self.assertRegex(told[0][1], r'^the Greeks now finish Pyramids before you \(about 1:\d\d, yours stands still at '
+                                     r'40%\)$')
+
+    def test_a_close_race_does_not_wake_back_and_forth(self):
+        for ahead in (0.0, 0.4, 1.0):           # the same pace, whole percents that change at different times
+            race, told = planrace.Race(), []
+            for t in range(0, 500):
+                race.note(race_view(t, int(t / 5.3), int(t / 5.3 + ahead)))
+                told += race.overtaken()
+            self.assertEqual(told, [], ahead)
+
+    def test_a_rival_that_becomes_faster_in_a_close_race_wakes_once(self):
+        told = []
+        for t in range(0, 300):
+            self.race.note(race_view(t, int(t / 5), int(t / 5 if t < 60 else 12 + (t - 60) / 3.4)))
+            told += self.race.overtaken()
+        self.assertEqual(len(told), 1)
+
 
 class RaceReportTest(Base):
     def test_every_report_has_the_race_line(self):

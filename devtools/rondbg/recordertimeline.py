@@ -12,6 +12,8 @@ FOLD_S = 1.0                        # a line repeated within this many seconds i
 
 TEXT_CAP = 400                      # characters of one timeline text
 
+REPORT_CAP = 8000                   # and of a report the agent was handed
+
 TRIGGER_KINDS = ('severe', 'warning', 'script', 'plugin')       # the card's "warnings"
 
 
@@ -83,6 +85,12 @@ class RecorderTimeline:
             last['at'] = game_time(frame)
             return
         self.recent.append({'at': game_time(frame), 'kind': kind, 'text': one_line(text, 160), 'n': 1, '_text': text})
+
+    def handed_over(self, text):
+        """A text the plan gave the agent, whole, as one line at the time it was given."""
+        with self.lock:
+            if self._live():
+                self._write('report', one_line(str(text).replace('\n', ' / '), REPORT_CAP))
 
     def recent_problems(self) -> list:
         """The latest problem lines, oldest first: [{at: game time, kind, text, n: times in a row}] (RECENT_PROBLEMS

@@ -1,6 +1,7 @@
 """plan.py and planstates.py: the order list, claims, what to send and when an order is done or failed."""
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -102,6 +103,45 @@ class Base(unittest.TestCase):
         for s in sends:
             self.book.answered(s, ok(sent if sent is not None else s.want.args.get('ids') or []), v)
         return sends
+
+
+class ReadyTest(Base):
+    def test_units_ordered_directly_since_the_tick_are_left_alone(self):
+        v = view(units=[unit(i) for i in (1, 2, 3)])
+        both, one = self.add(move([1, 2]), move([3]))
+        self.book.direct({1}, 0)                            # before the tick: a waiting order takes them all the same
+        sends = self.tick(v)
+        self.assertEqual([self.book.ready(s)[0].want.args['ids'] for s in sends], [[1, 2], [3]])
+        self.book.direct({1, 3}, 0)
+        self.assertEqual(self.book.ready(sends[0])[0].want.args['ids'], [2])
+        self.assertEqual(self.book.ready(sends[1]), (None, 'its units were ordered directly'))
+        self.assertEqual((one.state, one.why), ('failed', 'replaced by a direct order'))
+        self.assertEqual(both.state, 'waiting')
+
+    def test_units_the_engine_picked_are_picked_again(self):
+        o, = self.add({'verb': 'move', 'x': 50, 'y': 50, 'take': {'type': 'Citizen', 'count': 1}})
+        v = view(units=[unit(1), unit(2, 40, 40)])
+        send, = self.tick(v)
+        taken = send.want.args['ids']
+        self.book.direct(set(taken), 0)
+        none, why = self.book.ready(send)
+        self.assertIsNone(none)
+        self.book.answered(send, {'ok': False, 'held': why}, v)
+        self.assertEqual((o.state, o.pending), ('waiting', False))
+        self.assertNotEqual(self.tick(replace(v, t=1))[0].want.args['ids'], taken)
+
+    def test_what_was_not_sent_is_no_failure(self):
+        o, = self.add(move([1], within=5))
+        for t in (0, 100, 200):
+            v = view(t=t, units=[unit(1)])
+            for s in self.book.tick(v, self.ask, barred=t == 100):
+                self.book.answered(s, {'ok': False, 'held': 'refused by Play-by-LMH: not yours'}, v)
+        self.assertEqual((o.state, o.why), ('waiting', 'refused by Play-by-LMH: not yours'))
+
+    def test_odd_drops_are_refused(self):
+        self.assertEqual(self.book.change(drop=[None, {'a': 1}], rules=[{'rule': ['x']}]),
+                         ['drop: there is no open order None', "drop: there is no open order {'a': 1}",
+                          "rule ['x']: there is no such rule"])
 
 
 class ClassifyTest(unittest.TestCase):

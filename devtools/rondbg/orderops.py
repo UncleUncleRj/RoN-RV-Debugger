@@ -14,10 +14,12 @@ import planpickunits
 from cameraops import FOLLOW_S
 from leaderdata import (LEADERS_VA, LEADER_BYTES, LEAD_POP, LEAD_POP_CAP, POP_LIMITS_DATA, POP_LIMIT_BYTES,
                         POP_LIMIT_INDEX, POP_LIMIT_VALUE, cap_line)
+from orderturns import in_turn
 from takeops import TakeOps
 
 
 class OrderOps(TakeOps):
+    @in_turn
     def op_army(self, order, x, y, ids=None, who=None, type=None, idle=False, take=None):
         """Your units to tile (x, y): move, attack-to or patrol as the game's own player commands (a short form of
         order: Play-by-Wire, solo and online, the run not altered; solo the camera then follows them). ids: these unit ids
@@ -102,25 +104,27 @@ class OrderOps(TakeOps):
             pick = [u['id'] for u in self._units_of(g, me) if u['military']]
         if not pick:
             raise RuntimeError('player %d has no military units to order' % me)
-        done, failed = 0, []
+        done, failed = [], []
         self._tl.orders_checked = True          # each call is fn(your player, a unit id, x, y): yours by its player
         try:
             for uid in pick:
                 try:
                     self.op_eval('%s(%d, %d, %d, %d)' % (fn, me, uid, int(x), int(y)), allow_sim=True)
-                    done += 1
+                    done.append(uid)
                 except Exception as e:
                     failed.append('%d (%s)' % (uid, e))
         finally:
             self._tl.orders_checked = False
+        if done and who is None:
+            self._plan_ordered(set(done), self._frame_now())
         lines = ['%s to tile (%d, %d) by script: %d unit(s) ordered (the run is marked altered)%s' % (
-            order, int(x), int(y), done, '; failed: ' + ', '.join(failed[:5]) if failed else '')]
+            order, int(x), int(y), len(done), '; failed: ' + ', '.join(failed[:5]) if failed else '')]
         if done and order != 'explore' and getattr(self, '_follow_auto', True):
             # what was just sent is where the action is: the camera follows these units (camera --follow off); not
             # a scout sent exploring, which the person does not want followed around the map
             self._set_follow(me, pick)
             lines.append('the camera follows them (every %g s; "camera --follow off" stops it)' % FOLLOW_S)
-        return {'ordered': done, 'failed': failed, 'lines': lines}
+        return {'ordered': len(done), 'failed': failed, 'lines': lines}
 
     # -- orders: the game's own player commands (orders.py, hooks/orders.js) --------------------------------------
     def _order_world(self, g, me, insight):
@@ -164,6 +168,7 @@ class OrderOps(TakeOps):
                     continue
         return out
 
+    @in_turn
     def op_order(self, verb, ids=None, x=None, y=None, target=None, type=None, count=1, stance=None, slot=None,
                  queue=False, siege=False, button=None, on=False, off=False, city=None, angle=None, name=None,
                  unfinished=False, take=None):
@@ -266,6 +271,7 @@ class OrderOps(TakeOps):
             raise RuntimeError('; '.join(lines[len(pre):]) or 'nothing was sent')
         g.info['played'] = True        # run.json: this run received player commands (not "altered")
         frame = results[0][1].get('frame')
+        self._plan_ordered({i for j, r in results for i in [*(j['ids'] or ()), *(r.get('sent') or ())]}, frame)
         wait = None
         if st.get('mp'):
             wait = self._order_wait(g, results[-1][1].get('frame') or st.get('frame') or 0)

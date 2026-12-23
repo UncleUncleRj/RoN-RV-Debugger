@@ -79,6 +79,10 @@ class Inbox:
         with self.cond:
             return [{'n': m['id'], 'kind': m['kind'], 'state': message_state(m)} for m in self.msgs]
 
+    def waiting(self):
+        """Whether a message is unread; takes no lock, so it may be asked while another one is held."""
+        return any(m['read'] is None for m in list(self.msgs))
+
     def take(self, wait=0.0, stop=None, abandon=None):
         """The unread messages, marked read; with wait, blocks until at least one arrives (or the time is
         up, or stop() is true). Returns [] when nothing came. abandon(): checked before each look, true when

@@ -95,11 +95,12 @@ class _DirectGame:
 
 class ViewReader:
     """read() -> plan.View. lost_events: the last View's events are not all there were (the ring or the buffer
-    overflowed). close() takes its tap off the daemon and closes the process handle."""
+    overflowed). rows: the players as the last read found them (PlayerOps.players). job_ms: what its sight jobs took on
+    the game thread, 0 without one. close() takes its tap off the daemon and closes the process handle."""
 
     def __init__(self, daemon, now=time.monotonic):
         self.d, self.now = daemon, now
-        self.lost_events = False
+        self.lost_events, self.rows, self.job_ms = False, [], 0.0
         self._lock = threading.Lock()
         self._buffer_lock = threading.Lock()
         self._buffer = collections.deque()          # (serial, match key, raw entry)
@@ -110,6 +111,7 @@ class ViewReader:
         self._winners = {}                          # (match key, wonder type) -> (read at, who finished it)
         self._places = {}                           # (match key, player, id) -> the tile a named site was seen at
         self._direct = None                         # (game, its dumpwriter.Reader or None when it will not open)
+        self._timing = []                           # the ms of this read's sight jobs
         daemon._event_taps.append(self._tap)
 
     def close(self):
@@ -117,6 +119,11 @@ class ViewReader:
             self.d._event_taps.remove(self._tap)
         with self._lock:
             self._close_direct()
+
+    def forget(self):
+        """Read everything anew the next time: what is kept for some seconds may be wrong."""
+        with self._lock:
+            self._slow, self._winners = None, {}
 
     def _close_direct(self):
         if self._direct and self._direct[1]:
@@ -166,6 +173,7 @@ class ViewReader:
         me = d._me(g)
         d._you_events(d.recorder)                   # drain the ring: the tap gets it, the agent's `events` keeps it
         frame = int(status.get('frame') or 0)
+        self._timing = []
         slow = self._slow_reads(g, me, key, filtered)
         d._income_terms(g)          # asked of the game until it answers, once a match; players() then has the income
         rows = d.players(g, calls=False) or []
@@ -197,6 +205,7 @@ class ViewReader:
                 self._buffer.popleft()
         lost = (d._events_lost, self._overflow)
         self.lost_events, self._lost_seen = lost != self._lost_seen, lost
+        self.rows, self.job_ms = rows, sum(ms or 0.0 for ms in self._timing)
         return View(t=frame / 15.0, frame=frame, paused=bool(status.get('paused')), me=me, age=row['age'],
                     age_index=row['age_index'], treasury=dict(row['treasury']), per_min=dict(row.get('per_min') or {}),
                     pop=row['pop'], pop_cap=row['pop_cap'], techs=dict(row['techs']), units=units,
@@ -222,12 +231,13 @@ class ViewReader:
         return got
 
     def _units(self, g, me, buildings):
-        """Your units and what each does; one that is gone by the time it is asked about is left out."""
+        """Your units and what each does, with their health; one that is gone by the time it is asked about is left
+        out."""
         d = self.d
         found = d._units_of(g, me, strict=True)
         groups = {i: name for name, members in list(d._group_store(g).items()) for i in list(members)}
         keys = ('id', 'type', 'type_index', 'x', 'y', 'military', 'idle', 'orders', 'inside', 'job', 'at', 'target',
-                'goal', 'gathers', 'builds')
+                'goal', 'gathers', 'builds', 'hp', 'max_hp')
         return [dict({k: u[k] for k in keys}, hurt=u['hp'] < u['max_hp'], group=groups.get(u['id']))
                 for u in d._work_units(g, me, found, buildings)]
 
@@ -250,7 +260,8 @@ class ViewReader:
             theirs = d._units_of(g, who, strict=True) + d._buildings_of(g, who, strict=True)
             found += [dict(o, who=who) for o in theirs]
         if filtered and found:
-            seen, _explored, _now, err = sight.check_all(g, me, [(o['who'], o['id']) for o in found])
+            seen, _explored, _now, err = sight.check_all(g, me, [(o['who'], o['id']) for o in found],
+                                                         timing=self._timing)
             if err:
                 raise ViewError('the sight could not be read: %s' % err)
             found = [o for o in found if seen.get((o['who'], o['id']))]
@@ -264,7 +275,7 @@ class ViewReader:
         theirs = [(s['who'], s['id']) for s in found if s['who'] != me]
         seen = {}
         if filtered and theirs:
-            seen, _explored, _now, err = sight.check_all(g, me, theirs)
+            seen, _explored, _now, err = sight.check_all(g, me, theirs, timing=self._timing)
             if err:
                 raise ViewError('the sight could not be read: %s' % err)
         return [{'who': s['who'], 'name': d.type_name(g, s['type_index']), 'type_index': s['type_index'],
@@ -303,7 +314,8 @@ class ViewReader:
         seen, now = {}, {}
         if filtered:
             seen, _explored, now, err = sight.check_all(g, me, there, tiles=list(places.values()),
-                                                        bounds=(world['tiles_x'], world['tiles_y']))
+                                                        bounds=(world['tiles_x'], world['tiles_y']),
+                                                        timing=self._timing)
             if err:
                 raise ViewError('the sight could not be read: %s' % err)
         order_world = d._order_world(g, me, filtered)

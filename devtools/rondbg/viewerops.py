@@ -155,6 +155,9 @@ class ViewerOps:
         hand = getattr(self._tl, 'by_hand', None)       # Hybrid: the mouse or keys during a match (Daemon.handle)
         if hand is not None and op in HAND_OPS:
             args = dict(args or {}, by_hand=hand)
+        owner = getattr(self._tl, 'plan_owner', None)   # the plan's runner: its order's number or the rule it is for
+        if owner is not None:
+            args = dict(args or {}, plan=owner)
         return self.actions.record(self.source, op, args, result, (time.time() - t0) * 1000, frame)
 
     def after_op(self, op, args, data, error, t0):

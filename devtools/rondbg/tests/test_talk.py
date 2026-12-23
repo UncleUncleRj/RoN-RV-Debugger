@@ -33,6 +33,19 @@ P = PdbTypes.load(PDB)
 
 
 class InboxTest(unittest.TestCase):
+    def test_waiting_takes_no_lock(self):
+        box = Inbox()
+        self.assertFalse(box.waiting())
+        box.post('hello')
+        with box.cond:
+            t = threading.Thread(target=lambda: got.append(box.waiting()))
+            got = []
+            t.start()
+            t.join(5)
+        self.assertEqual(got, [True])
+        box.take()
+        self.assertFalse(box.waiting())
+
     def test_post_take_peek(self):
         box = Inbox()
         box.post('  Build   a church ', frame=150)

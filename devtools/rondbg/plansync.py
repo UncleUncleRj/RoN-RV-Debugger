@@ -15,7 +15,15 @@ EVERY_MIN, EVERY_MAX = 10, 300
 KEEP = 20               # reports kept until they are handed over
 STALE_S = 5.0           # wall seconds of silence, or of unbroken trouble, that mean out of sync
 LATE_S = 3.0            # game seconds past the sync time a report may take
+STOPPED = 'the runner stopped'
 TICK_S = 0.1            # a sleeping collect looks again this often: a stopped runner wakes nobody
+
+
+def check_every(seconds):
+    """seconds when they can be sync times, else ValueError."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not EVERY_MIN <= seconds <= EVERY_MAX:
+        raise ValueError('sync every %d to %d game seconds, not %s' % (EVERY_MIN, EVERY_MAX, seconds))
+    return seconds
 
 
 class Desk:
@@ -44,12 +52,22 @@ class Desk:
         self._scheduled = True
 
     def set_every(self, seconds, t):
-        if not EVERY_MIN <= seconds <= EVERY_MAX:
-            raise ValueError('sync every %d to %d game seconds, not %s' % (EVERY_MIN, EVERY_MAX, seconds))
+        check_every(seconds)
         with self._cond:
             self._every = seconds
             self._schedule(t)
             self._cond.notify_all()
+
+    @property
+    def every(self):
+        with self._cond:
+            return self._every
+
+    @property
+    def unhanded(self):
+        """How many reports wait to be handed over."""
+        with self._cond:
+            return len(self._waiting)
 
     def due(self, t):
         with self._cond:
@@ -125,7 +143,7 @@ class Desk:
             self._waited = now
         wall, t, trouble = self._stamp or (self._waited, None, None)
         if now - wall > STALE_S:
-            trouble = trouble or 'the runner stopped'
+            trouble = trouble or STOPPED
         elif ((self._troubled is None or now - self._troubled <= STALE_S)
               and (t is None or t <= self.next_due + LATE_S)):
             return None

@@ -12,10 +12,10 @@ Daemon is the core: its state, the dispatch of requests (handle, dispatch) and w
 Its ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
-typeops, playerops, unitops, groupops, mapops, orderops, diplomacyops, buttonops and cameraops (their pure leader
-and setup-row arithmetic is in leaderdata), then campaign.py's CampaignOps, boardops and playcheckops, and Code
-Mode's codeops (run_code: a program whose API calls come back through dispatch) and sweepops (seed sweeps: one
-battle over many map seeds, a background job).
+typeops, playerops, unitops, groupops, mapops, planops (the standing orders; before orderops, whose hooks it fills in),
+orderops, diplomacyops, buttonops and cameraops (their pure leader and setup-row arithmetic is in leaderdata), then
+campaign.py's CampaignOps, boardops and playcheckops, and Code Mode's codeops (run_code: a program whose API calls
+come back through dispatch) and sweepops (seed sweeps: one battle over many map seeds, a background job).
 """
 import hmac
 import json
@@ -64,7 +64,9 @@ from playerops import PlayerOps  # noqa: E402
 from unitops import UnitOps  # noqa: E402
 from groupops import GroupOps  # noqa: E402
 from mapops import MapOps  # noqa: E402
+from planops import PlanOps  # noqa: E402
 from orderops import OrderOps  # noqa: E402
+import orderturns  # noqa: E402
 from diplomacyops import DiplomacyOps  # noqa: E402
 from buttonops import ButtonOps  # noqa: E402
 from cameraops import CameraOps  # noqa: E402
@@ -101,7 +103,7 @@ def game_gone(e):
 class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, TalkOps, AllyOps, RecorderOps,
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
-             UnitOps, GroupOps, MapOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
+             UnitOps, GroupOps, MapOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
              CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:
@@ -178,6 +180,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         self._code_lock = threading.Lock()  # one Code Mode program at a time (op_run_code)
         self._code_call = None      # the API path the running program's call is on, for the refusal of another
         self.memory = routines.Store(appmode.state_path('codemode'))     # Code Mode's saved routines and notes
+        self._order_turns = orderturns.Turns()      # one order leaves at a time (order, army and the plan's)
+        self._plan_init()
         self._sweep = None          # the seed sweep running now, or the last one (sweepops._Job)
         self._sweeps = {}           # every sweep of this engine run by id
         self.token = secrets.token_hex(16)      # app mode: TCP requests must carry it (the port file has it)
@@ -348,6 +352,8 @@ class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, T
         of those not answered, the end of a seed sweep, the handover line. -> rep, with 'messages' when there are any."""
         if source is None:
             source = self.source
+        if isinstance(rep.get('data'), dict) and rep['data'].get('pending'):
+            return rep                  # a slice of a `plan` call that sleeps on: the agent never sees it
         if source in AGENT_SOURCES and op not in ('shutdown',):
             # what the game told the player since the last reply, then what the person wrote in the viewer
             lines = gametext.notice_lines(self.notices.drain()) if op != 'notices' else []

@@ -7,6 +7,7 @@ from board import gametime
 
 APART_S = 5.0           # a pace needs two readings at least this far apart
 WINDOW_S = 30.0         # and is taken over about this long
+STILL_S = 15.0          # a percent that has not risen for this long stands still
 MORE = (3, 7)           # the estimates: with this many Citizens more
 ROUND_S = 5             # a finish time is given to this
 
@@ -40,18 +41,28 @@ class Race:
             for who, percent in rivals.items():
                 self._read((who, mine['type_index']), view.t, percent)
         for mine, rivals in self._races(view):
-            own = self._finish(mine['id'])
-            for who, percent in rivals.items():
-                theirs = self._finish((who, mine['type_index']))
-                if own is None or theirs is None:
-                    continue
-                key = mine['id'], who
-                if theirs >= own:
+            for who in rivals:
+                key, race = (mine['id'], who), (mine['id'], (who, mine['type_index']))
+                if self._ahead(*race):
                     self._behind.discard(key)
-                elif key not in self._behind:
+                elif self._ahead(*reversed(race)) and key not in self._behind:
                     self._behind.add(key)
-                    self._news.append('the %s now finish %s before you (about %s, you about %s)' % (
-                        self._nation(view, who), mine['name'], _at(theirs), _at(own)))
+                    own = self._finish(mine['id'])
+                    self._news.append('the %s now finish %s before you (about %s, %s)' % (
+                        self._nation(view, who), mine['name'], _at(self._finish(race[1])),
+                        'yours stands still at %d%%' % mine['percent'] if own is None else 'you about %s' % _at(own)))
+
+    def _ahead(self, one, other):
+        """Whether `one` clearly finishes first. The percents are whole numbers, so both may be one off: it counts only
+        when `one` with a percent more to go is still before `other` with a percent more built. Of two that are as
+        good as even, or without a pace to judge by, neither is ahead."""
+        if self._finish(one) is None or self._finish(other) is None and not self._still(other):
+            return False
+        return self._finish(one, left=1) < self._finish(other, built=1)
+
+    def _still(self, key):
+        readings = self._readings[key]
+        return readings[-1][0] - readings[0][0] >= STILL_S
 
     def overtaken(self):
         """The wakes' texts: each rival that has become faster than you, told once until you were ahead again."""
@@ -109,12 +120,13 @@ class Race:
         while len(readings) > 2 and readings[1][0] <= t - WINDOW_S:
             del readings[0]
 
-    def _finish(self, key):
-        """The game time it would be done at; None without a pace."""
+    def _finish(self, key, left=0, built=0):
+        """The game time it would be done at, with that many percent more left to build or built since the first
+        reading; None without a pace."""
         readings = self._readings.get(key)
         if not readings:
             return None
         (t0, p0), (t, percent) = readings[0], readings[-1]
-        if t - t0 < APART_S or percent <= p0:
+        if t - t0 < APART_S or percent + built <= p0:
             return None
-        return t + (100 - percent) * (t - t0) / (percent - p0)
+        return t + (100 - percent + left) * (t - t0) / (percent - p0 + built)
