@@ -39,7 +39,7 @@ PLAYER = 'ron-player'           # the agent type that plays the matches
 # A player whose context passes this is asked to hand over. A fresh one starts near 14k, and a handover costs about
 # 100k tokens in all; what the history costs on every reply has added up to that at about 14k of it, so handing over
 # there is cheapest: sooner pays for more handovers, later for more history.
-HANDOVER_TOKENS = 28_000
+HANDOVER_TOKENS = 30_000
 HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more: a line that was missed comes back soon
 # KEYS -> the usage fields of a transcript line
 _FIELDS = {'input': 'input_tokens', 'cache_write': 'cache_creation_input_tokens',

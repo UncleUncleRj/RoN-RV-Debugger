@@ -169,11 +169,11 @@ class MeterTest(unittest.TestCase):
         self.m.set(str(self.main))
         self.write(self.main, reply('m1'))
         asked = []
-        for n, context in enumerate((14000, 27800, 28000, 33800, 34000)):
+        for n, context in enumerate((14000, 29800, 30000, 35800, 36000)):
             self.sub('agent-p1', 'ron-player', reply('p%d' % n, inp=0, cw=0, cr=context))
             self.m.poll()
             asked.append(self.m.handover_due())
-        self.assertEqual(asked, [None, None, 28000, None, 34000])
+        self.assertEqual(asked, [None, None, 30000, None, 36000])
 
     def play(self, main_model, player_model, kind='ron-player', name='agent-p1'):
         self.m.set(str(self.main))
