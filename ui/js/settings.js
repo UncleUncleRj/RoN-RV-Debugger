@@ -132,7 +132,8 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
     severeBox.set(viewer.severeKey());
     el.markSound.checked = prefs.get('markSound', true) !== false;
     const i = info();
-    el.about.textContent = 'RoN-RV-Debugger ' + (i.version || '') + (i.build ? ', build ' + i.build : '') +
+    if (i.mode === 'standalone') el.about.textContent = 'The rondbg viewer, in your browser';
+    else el.about.textContent = 'RoN-RV-Debugger ' + (i.version || '') + (i.build ? ', build ' + i.build : '') +
       (i.mode === 'browser' ? ', running in a browser' : '');
   }
   function open() {
@@ -179,9 +180,11 @@ export function startSettings({getSettings, setSettings, info, viewer, openSetup
     el.save.disabled = true;
     msg('Saving…');
     try {
-      const r = await request('PUT', '/host/settings', next, 10000);
-      if (!r.ok) throw new Error(why(r));
-      setSettings(r.data && typeof r.data === 'object' ? r.data : next);
+      if (info().mode !== 'standalone') {        // without the program only the page's own choices are here
+        const r = await request('PUT', '/host/settings', next, 10000);
+        if (!r.ok) throw new Error(why(r));
+        setSettings(r.data && typeof r.data === 'object' ? r.data : next);
+      }
       viewer.setMuted(el.muted.checked);
       viewer.setTheater(el.theater.checked);
       const who = el.dlg.querySelector('input[name="setWho"]:checked');

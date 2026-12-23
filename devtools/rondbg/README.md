@@ -157,11 +157,10 @@ the command name, `--max` and `--json` before it.
   nothing, and the slot used to hand back the previous look's picture (frame 5894 at frame 6151, in 0 ms).
   When none comes, or the picture is more than 15 frames behind, the reply starts with OLD PICTURE and says
   whether the game drew meanwhile (capture problem) or not (the hidden window stopped drawing).
-- The viewer (`viewer.py`, page in `viewer/` on the viewer core `ui/js/viewer-core/`, which the
-  RoN-RV-Debugger window shares) listens on `127.0.0.1:5185` (or the next free port). Its design demo, with a
-  fake game and the options listed in `viewer/demo.html`, is at `http://127.0.0.1:5185/demo` (`rondbg view`'s
-  address plus `/demo`); the page is ES modules, so `demo.html` does not run from `file://`. Every API
-  route answers this machine only: the `Host` must be this server, an `Origin` this server's, and
+- The viewer (`viewer.py`) listens on `127.0.0.1:5185` (or the next free port) and shows the RoN-RV-Debugger
+  window's own interface, `ui/` (`apppage.py`, `hostroutes.py`), without what needs the program: Claude Code's
+  terminal, the setup, updates, the mark keys and the program's settings. The page's choices are kept in
+  `<state>\viewer-prefs.json`. Every API route answers this machine only: the `Host` must be this server, an `Origin` this server's, and
   cross-site fetches are refused (no token, so the address never changes and an open tab reconnects to a new
   daemon by itself). It shows the MJPEG stream, live Web Audio sound (`/audio.pcm`,
   with a `Mute` / `Unmute` button and `M` shortcut; `Enable sound` if the browser pauses autoplay until your first

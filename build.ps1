@@ -10,7 +10,7 @@ In order:
      (tools\pull_lessons.py --check);
   1. the capture DLL (devtools\rondbg\capture\build.ps1), unless -NoCapture, which uses the one already built;
   2. with -Test: the engine tests (tools\ptest.py: the suite in six worker processes), the agent, build, pull
-     and host tests, the UI check, then the standalone viewer check;
+     and host tests, the UI check, then the browser page check;
   3. the payload: tools\payload.py writes build\payload\, build\payload.zip and build\payload.build;
      with -Test, tests\build\check_payload.py then checks the real payload;
   4. dotnet publish -c Release -p:PayloadZip=build\payload.zip into build\publish\;
@@ -104,9 +104,8 @@ function Invoke-UiCheck {
     }
 }
 
-# The standalone viewer check: tests\ui\viewer_backend.py (the real viewer.py over a scripted fake daemon, with a
-# control port for the check) in the background, then headless Edge over tests\ui\viewer-check.mjs, which compares
-# the page with tests\ui\viewer-golden.json.
+# The browser page check (the page as rondbg view shows it): tests\ui\viewer_backend.py (the real viewer.py over a scripted fake daemon, with a
+# control port for the check) in the background, then headless Edge over tests\ui\viewer-check.mjs.
 function Invoke-ViewerCheck {
     $port = Get-FreePort
     $controlPort = Get-FreePort

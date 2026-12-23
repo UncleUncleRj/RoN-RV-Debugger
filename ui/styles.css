@@ -4,8 +4,7 @@
    used only for what they mean: honey for paused, waiting for you and pop-ups; madder for errors, End and
    right clicks. The four Library colours are the game's own. One typographic moment: the game clock in
    Alegreya; everything else is quiet Alegreya Sans, and JetBrains Mono only where text is code or terminal.
-   The picture, overlay, transport, feed, player and setup-window rules follow the structure of the standalone
-   viewer's stylesheet (devtools/rondbg/viewer/view.css).
+   The same page also runs in a browser without the program (css/standalone.css).
    The order of the imports is the cascade order: later parts win. */
 
 @import url("css/tokens.css");
@@ -23,3 +22,4 @@
 @import url("css/guide.css");
 @import url("css/theater.css");
 @import url("css/overrides.css");
+@import url("css/standalone.css");

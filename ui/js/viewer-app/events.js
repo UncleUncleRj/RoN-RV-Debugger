@@ -15,6 +15,13 @@ import {applyTalkState, forgetMessages, markAnswered, markRead} from './messages
 import {renderYou, syncMarkKey} from './you-play.js';
 
 let es = null, esTimer = 0;
+let engineStarted = null;     // which engine the messages on the page belong to (status.engine_started)
+function fromEngine(st) {
+  // a browser tab outlives its engine, and the next one numbers its messages from 1 again
+  if (engineStarted && st.engine_started && st.engine_started !== engineStarted) forgetMessages();
+  engineStarted = st.engine_started || engineStarted;
+  onStatus(st);
+}
 const onAgent = (d) => { if (d && fresh('agent', d) && host.onAgentEvent) host.onAgentEvent(d); };
 function connect() {
   clearTimeout(esTimer);
@@ -22,7 +29,7 @@ function connect() {
   try { es = new EventSource(api('events')); } catch (_) { esTimer = setTimeout(connect, RETRY_MS); return; }
   const mine = es;
   es.onopen = () => { S.connected = true; renderLink(); afterFetch(); };
-  es.addEventListener('status', (e) => { const d = parse(e); if (d) onStatus(d); });
+  es.addEventListener('status', (e) => { const d = parse(e); if (d) fromEngine(d); });
   es.addEventListener('action', (e) => { const d = parse(e); if (d && fresh('action', d)) addAction(d); });
   es.addEventListener('log', (e) => { const d = parse(e); if (d && fresh('log', d)) addLog(d); });
   es.addEventListener('popup', (e) => { const d = parse(e); if (d && fresh('popup', d)) addPopup(d); });

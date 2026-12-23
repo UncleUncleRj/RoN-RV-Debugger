@@ -72,7 +72,6 @@ def make_fixture(base):
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.js', '// older compiler\n')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript.sha256', 'abc')
     write(root / 'devtools' / 'rondbg' / 'vendor' / 'typescript-LICENSE.txt', 'a licence')
-    write(root / 'devtools' / 'rondbg' / 'viewer' / 'index.html', '<!doctype html>\n')   # standalone rondbg's page
     write(root / 'devtools' / 'rondbg' / 'dist' / 'rondbg-2.0.0.zip', b'PK old zip')
     write(root / 'ui' / 'index.html', '<!doctype html>\n')
     write(root / 'agent' / 'manifest.json', '{"version": "0.1.0"}\n')
@@ -173,7 +172,6 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((out / 'engine' / 'version.txt').read_bytes(), b'0.1.0')
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['agent', 'engine', 'notices', 'python', 'ui'])
         self.assertFalse((out / 'engine' / 'tests').exists())
-        self.assertFalse((out / 'engine' / 'viewer').exists())
         self.assertFalse((out / 'engine' / 'dist').exists())
         self.assertEqual(list(out.rglob('__pycache__')), [])
         self.assertEqual(list(out.rglob('*.pyc')), [])

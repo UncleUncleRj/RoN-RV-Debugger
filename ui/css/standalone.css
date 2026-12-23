@@ -1,0 +1,6 @@
+/* The page in a browser without the program (rondbg view; devtools/rondbg/apppage.py): the parts marked data-app-only
+   need the program's own process (its terminal, setup, updates, mark keys), so they go, and what stands in for them
+   is marked data-browser-only. The rest of the page is the same. */
+:root[data-mode="standalone"] [data-app-only], :root:not([data-mode="standalone"]) [data-browser-only] {
+  display: none !important;
+}

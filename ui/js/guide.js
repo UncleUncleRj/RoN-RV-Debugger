@@ -24,6 +24,8 @@ const REGIONS = [
   {key: 'actions', sel: '#feed', name: 'Agent actions',
     text: 'What the agent did in the game, and your messages with its answers, newest first.'},
 ];
+// the panel in a browser without the program: no terminal of the agent's
+const PANEL_STANDALONE = {name: 'Game output', text: 'What the game reports. Ctrl+` opens and closes this panel.'};
 const GAP = 8;        // a tag sits this far inside its frame, or outside it
 const INSET = 3;      // a frame sits this far inside its region
 
@@ -93,7 +95,10 @@ export function startGuide({isMainScreen}) {
     el.frames.textContent = '';
     const k = key.getBoundingClientRect();
     const taken = [{left: k.left - GAP, top: k.top - GAP, right: k.right + GAP, bottom: k.bottom + GAP}];
-    for (const r of REGIONS) frameFor(r, taken);
+    const standalone = document.documentElement.dataset.mode === 'standalone';
+    for (const r of REGIONS) {
+      frameFor(standalone && r.key === 'panel' ? Object.assign({}, r, PANEL_STANDALONE) : r, taken);
+    }
   }
 
   function isOpen() { return !el.guide.hidden; }

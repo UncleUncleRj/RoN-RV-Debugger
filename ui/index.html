@@ -113,7 +113,7 @@
           <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h2.3l1.3-2h3.8l1.3 2h2.3v7h-11z"/><circle cx="8" cy="9" r="2.2"/></svg>
           <span class="btn-label">Save screenshot</span>
         </button>
-        <button type="button" class="btn btn-quiet btn-icon" id="reports"
+        <button type="button" class="btn btn-quiet btn-icon" id="reports" data-app-only
           title="Open the folder with the bug reports the agent writes">
           <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h4l1.4 1.5H14v7H2z"/><path d="M5 9.5h6"/></svg>
           <span class="btn-label">Open reports</span>
@@ -235,7 +235,7 @@
           </dl>
           <p class="yc-last" id="youLast"><span class="yc-last-l">Last trigger</span> <span id="youLastText">None
             yet</span></p>
-          <p class="yc-key" id="youKey">Something looks wrong but raises no error? Press <kbd id="youKeyName">Ctrl+Shift+F9</kbd>
+          <p class="yc-key" id="youKey" data-app-only>Something looks wrong but raises no error? Press <kbd id="youKeyName">Ctrl+Shift+F9</kbd>
             in the game to mark the moment, or <kbd id="youSevereKeyName">Ctrl+Shift+F10</kbd> when it is badly wrong.</p>
           <div class="yc-actions" id="youPlayActs">
             <button type="button" class="btn btn-go" id="youFront"
@@ -309,11 +309,11 @@
       </div>
       <span class="pic-name" title="The game runs hidden from your desktop; you watch it here while the agent plays">Game
         viewer</span>
-      <button type="button" class="agent-chip" id="agentChip" hidden title="Open Claude Code in the panel">
+      <button type="button" class="agent-chip" id="agentChip" data-app-only hidden title="Open Claude Code in the panel">
         <span class="lamp" id="chipLamp" data-kind="off" aria-hidden="true"></span>
         <span id="chipText">Claude Code</span>
       </button>
-      <div class="agent-banner" id="agentBanner" role="alert" hidden>
+      <div class="agent-banner" id="agentBanner" role="alert" data-app-only hidden>
         <span class="lamp" data-kind="wait" aria-hidden="true"></span>
         <p class="ab-text"><strong id="agentBannerTitle">Claude Code is waiting for you.</strong> <span id="agentBannerMsg"></span></p>
         <button type="button" class="btn btn-go btn-small" id="agentBannerOpen">Open Claude Code</button>
@@ -364,7 +364,7 @@
       aria-label="Height of the panel" tabindex="0" title="Drag to resize the panel (double-click resets it)"></div>
     <header class="pane-head">
       <div class="pane-tabs" role="tablist" aria-label="The panel">
-        <button type="button" class="pane-tab" id="tabClaude" role="tab" aria-selected="true" aria-controls="paneBody"
+        <button type="button" class="pane-tab" id="tabClaude" data-app-only role="tab" aria-selected="true" aria-controls="paneBody"
           data-tab="claude" title="Claude Code: the agent itself, on your own login (Ctrl+`)">
           <span class="lamp" id="agentLamp" data-kind="off" aria-hidden="true"></span>
           <span class="pane-title" id="paneTitle">Claude Code</span>
@@ -380,7 +380,7 @@
       <p class="pane-about" id="paneAbout">Watch the agent work, answer its questions, or type to it directly.</p>
       <span class="pane-usage" id="agentUsage" hidden><b class="pu-model" id="agentModel"></b><span
         class="pu-tokens" id="agentTokens"></span></span>
-      <span class="pane-actions">
+      <span class="pane-actions" data-app-only>
         <button type="button" class="btn btn-go btn-small" id="headStart" hidden>Start</button>
         <button type="button" class="btn btn-quiet btn-small" id="headResume" hidden
           title="Continue the last conversation in the workspace">Resume</button>
@@ -399,7 +399,7 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
       </button>
     </header>
-      <p class="pane-trust" id="agentTrust" role="status" hidden><span class="pt-if">If Claude Code asks whether
+      <p class="pane-trust" id="agentTrust" role="status" data-app-only hidden><span class="pt-if">If Claude Code asks whether
         you trust this folder, choose</span><span class="pt-ask">Choose</span> <b>1. Yes, I trust this folder</b><span
         class="pt-ask">: the marker starts on No, exit</span>.</p>
       <div class="pane-body" id="paneBody" role="tabpanel" aria-labelledby="tabClaude">
@@ -686,7 +686,7 @@
       <p class="dlg-sub" id="aboutLine">RoN-RV-Debugger</p>
     </header>
     <div class="dlg-body set-body">
-      <fieldset class="set-group">
+      <fieldset class="set-group" data-app-only>
         <legend class="dlg-h">The game</legend>
         <div class="set-row"><span class="set-l">Game folder</span><code class="path" id="setGameDir">–</code></div>
         <div class="set-row"><span class="set-l">Workspace</span><code class="path" id="setWorkspace">–</code></div>
@@ -696,7 +696,7 @@
           <span>Press RON Revived's PLAY button by itself
             <span class="set-hint">Off: the agent presses Enter itself. Applies from the next engine start.</span></span></label>
       </fieldset>
-      <fieldset class="set-group">
+      <fieldset class="set-group" data-app-only>
         <legend class="dlg-h">The agent</legend>
         <label class="set-check"><input type="checkbox" id="setStartAgent">
           <span>Start the agent with every game
@@ -737,23 +737,23 @@
         <label class="set-check"><input type="checkbox" id="setGameLines">
           <span>Show errors in the game
             <span class="set-hint">The game's warnings and errors appear in its message log during a match, where chat shows</span></span></label>
-        <div class="set-row"><label class="set-l" for="setMarkKey">Mark key</label>
+        <div class="set-row" data-app-only><label class="set-l" for="setMarkKey">Mark key</label>
           <span class="markkey">
             <input class="rule-v markkey-in" id="setMarkKey" type="text" readonly spellcheck="false"
               aria-describedby="setMarkHint">
             <button type="button" class="btn btn-link btn-small" id="setMarkReset">Default</button>
           </span></div>
-        <p class="set-hint" id="setMarkHint">Click the box, then press the keys. It marks a moment while you play;
+        <p class="set-hint" id="setMarkHint" data-app-only>Click the box, then press the keys. It marks a moment while you play;
           use a key the game doesn't, with Ctrl, Alt or Shift. Not F12: Steam takes it for screenshots.</p>
-        <div class="set-row"><label class="set-l" for="setSevereKey">Severe mark key</label>
+        <div class="set-row" data-app-only><label class="set-l" for="setSevereKey">Severe mark key</label>
           <span class="markkey">
             <input class="rule-v markkey-in" id="setSevereKey" type="text" readonly spellcheck="false"
               aria-describedby="setSevereHint">
             <button type="button" class="btn btn-link btn-small" id="setSevereReset">Default</button>
           </span></div>
-        <p class="set-hint" id="setSevereHint">For a moment that is badly wrong: it saves a folder with a dump, and the
+        <p class="set-hint" id="setSevereHint" data-app-only>For a moment that is badly wrong: it saves a folder with a dump, and the
           agent writes its guess there. Not the same key as the mark key.</p>
-        <label class="set-check"><input type="checkbox" id="setMarkSound">
+        <label class="set-check" data-app-only><input type="checkbox" id="setMarkSound">
           <span>Play a short sound when a mark key is pressed</span></label>
       </fieldset>
       <fieldset class="set-group">
@@ -761,16 +761,18 @@
         <label class="set-check"><input type="checkbox" id="setMuted"><span>Mute the game's sound</span></label>
         <label class="set-check"><input type="checkbox" id="setTheater"><span>Theater mode
           <span class="set-hint">The picture across the whole window, with Talk to Agent above it and the agent's
-            newest actions in its top right corner; the agent's pane shows as a chip on it.</span></span></label>
+            newest actions in its top right corner<span data-app-only>; the agent's pane shows as a chip on
+            it</span>.</span></span></label>
       </fieldset>
       <fieldset class="set-group">
         <legend class="dlg-h">Folders</legend>
         <p class="set-buttons">
-          <button type="button" class="btn btn-quiet btn-small" data-open="workspace">Open the workspace</button>
-          <button type="button" class="btn btn-quiet btn-small" data-open="reports">Open reports</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="workspace" data-app-only>Open the workspace</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="reports" data-app-only>Open reports</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="runs" data-browser-only>Open run folders</button>
           <button type="button" class="btn btn-quiet btn-small" data-open="shots">Open screenshots</button>
           <button type="button" class="btn btn-quiet btn-small" data-open="logs">Open logs</button>
-          <button type="button" class="btn btn-quiet btn-small" data-open="notices">Third-party notices</button>
+          <button type="button" class="btn btn-quiet btn-small" data-open="notices" data-app-only>Third-party notices</button>
         </p>
       </fieldset>
     </div>

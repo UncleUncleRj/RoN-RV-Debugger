@@ -79,7 +79,7 @@ export function renderYou() {
 // the mark keys (the mark key and the severe mark key): registered by the host while a game the person plays
 // runs, and given back once it ends. markOn: 'mark|severe' as registered, or null.
 let markOn = null, markBusy = false, markFailed = null;
-const markWant = () => (youPlays() ? markKey() + '|' + severeKey() : null);
+const markWant = () => (host.markKeys !== false && youPlays() ? markKey() + '|' + severeKey() : null);
 export async function syncMarkKey(force) {
   const want = markWant();
   if (markBusy || (want === markOn && !force)) return;
@@ -116,6 +116,7 @@ export async function syncMarkKey(force) {
 // foreground rights for the game before a You start or Bring game to front (Windows refuses a window that
 // takes the front unasked); a refusal here only means the game may open behind this window
 export async function grantFront() {
+  if (host.markKeys === false) return false;           // no program to pass its foreground on
   try { await hostPost('/host/foreground'); return true; } catch (_) { return false; }
 }
 // Severe mark (the You card; the debug status in the agent's games): an incident folder with a dump, and the

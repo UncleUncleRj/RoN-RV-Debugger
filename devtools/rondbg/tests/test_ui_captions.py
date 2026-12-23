@@ -1,5 +1,5 @@
 """The app's toolbar names what Play and Matrix Vision make together in the engine's own words:
-ui/js/viewer-app/switches.js CAPTIONS is rules.CAPTIONS, word for word, and both UIs offer the three Play
+ui/js/viewer-app/switches.js CAPTIONS is rules.CAPTIONS, word for word, and the page offers the three Play
 positions."""
 import re
 import sys
@@ -12,7 +12,6 @@ from rules import CAPTIONS, PLAY_MODES  # noqa: E402
 
 APP = Path(__file__).resolve().parents[3]          # RoN-RV-Debugger (the engine's tests sit in devtools/rondbg)
 SWITCHES_JS = APP / 'ui' / 'js' / 'viewer-app' / 'switches.js'
-VIEWER_JS = Path(__file__).resolve().parents[1] / 'viewer' / 'markup.js'
 
 
 @unittest.skipUnless(SWITCHES_JS.is_file(), 'the app UI is not beside this engine (an installed engine)')
@@ -24,10 +23,10 @@ class CaptionsTest(unittest.TestCase):
         js = dict(re.findall(r"'(\w+-\w+)': '([^']*)'", block.group(1)))
         self.assertEqual(js, {'%s-%s' % k: v for k, v in CAPTIONS.items()})
 
-    def test_both_uis_offer_the_three_positions(self):
-        for path in (APP / 'ui' / 'index.html', VIEWER_JS):
-            modes = re.findall(r'<button[^>]*\bdata-mode="(\w+)"', path.read_text(encoding='utf-8'))
-            self.assertEqual([m for m in modes if m in PLAY_MODES], list(PLAY_MODES), path.name)
+    def test_the_page_offers_the_three_positions(self):
+        html = (APP / 'ui' / 'index.html').read_text(encoding='utf-8')
+        modes = re.findall(r'<button[^>]*\bdata-mode="(\w+)"', html)
+        self.assertEqual([m for m in modes if m in PLAY_MODES], list(PLAY_MODES))
 
 
 if __name__ == '__main__':

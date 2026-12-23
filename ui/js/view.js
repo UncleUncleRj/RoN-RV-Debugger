@@ -1,7 +1,7 @@
 // The RoN-RV-Debugger window's game side: the live picture of the headless game with the agent's marks over it,
 // the sound, the play controls, the players, the agent's actions and the game's output, the match buttons, the
-// setup windows, the debug status and the You card. It runs on the viewer core (./viewer-core, shared with the
-// standalone viewer page) and this window's own parts (./viewer-app). The markup is in index.html; requests go to
+// setup windows, the debug status and the You card. It runs on the viewer core (./viewer-core)
+// and this window's own parts (./viewer-app). The markup is in index.html; requests go to
 // the host, which passes the engine's routes on unchanged; preferences go to the host (/host/prefs).
 // startViewer hands the core this window's functions and hooks, fills the element map and the state, starts each
 // part in order and returns what app.js, agent.js and settings.js use.

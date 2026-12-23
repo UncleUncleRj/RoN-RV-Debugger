@@ -1,37 +1,26 @@
-"""The standalone viewer's real server (devtools/rondbg/viewer.py) over a scripted fake daemon, for
+"""The viewer page in a browser from its real server (devtools/rondbg/viewer.py) over a scripted fake daemon, for
 tests/ui/viewer-check.mjs.
 
     python -P -E tests\\ui\\viewer_backend.py --port 5291 [--control-port 5292]
 
-The page is served by the unmodified viewer.py (its routes, guard, CSP and events stream), so the check also
-proves those. The daemon behind it is a fake: no game, no engine. Its game (status, players, the picture as
-a fixed test card JPEG from fake_backend.py, sound as heartbeats) is set by the check.
+The page is served by the unmodified viewer.py (its routes, guard, CSP, host routes and events stream), so the
+check also proves those. The daemon behind it is a fake: no game, no engine. Its game (status, players, the picture
+as a fixed test card JPEG from fake_backend.py, sound as heartbeats) is set by the check.
 
 A second loopback port (--control-port, default --port + 1) takes the check's commands:
   POST /emit          one hub event, published as it is (action, log, popup, message-read, message-answered);
                       a 'say' action's id is the last message number, as in the inbox
-  POST /game          {"status": {...} | null, "players": [...]}: set or clear the fake game
-  POST /page-version  {"value": "..." | null}: what viewer.page_version() returns (null: the real one), so an
-                      open tab reloads
-  POST /clock         {"t": seconds}: the server clock
-  POST /reset         no game, no calls, the clock at its start, the hub's recent events and the play mode
-                      cleared
+  POST /game          {"on": true | false}: a fake match (GAME, two players), or none
+  POST /page-version  {"value": "..." | null}: what apppage.version() returns (null: the real one), so an open
+                      tab reloads
+  POST /reset         no game, no calls, the hub's recent events and the play mode cleared
   GET  /calls         {"calls": [...]}: what the page asked the daemon for, in order (method and arguments)
-
-The server clock is frozen: every shown time must be the same in every run. The modules the routes reach
-that put time.time() into an event or a reply the page shows have their `time` name replaced by CLOCK,
-whose time() is the check's clock and whose other attributes (sleep, monotonic, ...) are the real time
-module's, so the server's own timing is unchanged:
-  actions  ActionLog.record stamps every action ('t')
-  viewer   the status snapshot's 't' (and ViewerServer.started)
-The other modules the backend loads (appmode, rules, gamekind, mods, common, gamefind, battle) put no time
-into what the page shows.
 """
 import argparse
 import json
 import sys
 import threading
-import time as real_time
+import time
 from collections import namedtuple
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,33 +32,19 @@ sys.path.insert(0, str(ENGINE / 'tests'))
 sys.path.insert(0, str(ENGINE))
 
 import _test_state  # noqa: F401,E402  a scratch RVDBG_STATE, set before any engine import; no app mode
-import actions  # noqa: E402
+import apppage  # noqa: E402
 import viewer  # noqa: E402
 from actions import ActionLog, Hub  # noqa: E402
+from fake.game_data import full_player  # noqa: E402
 from fake_backend import NATIONS, battle_options, card_frame  # noqa: E402
 
-START = 1767268800.0            # 2026-01-01T12:00:00Z, the page's clock shim starts at the same time
 PLAY_NAMES = {'wire': 'Play-by-Wire', 'hybrid': 'Hybrid', 'lmh': 'Play-by-LMH'}
 Frame = namedtuple('Frame', 'seq data')
-
-
-class Clock:
-    """The time module with a frozen time(): the check sets it (POST /clock)."""
-    def __init__(self, real):
-        self._real = real
-        self.now = START
-
-    def time(self):
-        return self.now
-
-    def __getattr__(self, name):
-        return getattr(self._real, name)
-
-
-CLOCK = Clock(real_time)
-actions.time = CLOCK
-viewer.time = CLOCK
-REAL_PAGE_VERSION = viewer.page_version
+GAME = {'pid': 4120, 'run': 'viewer-check', 'exe_variant': 'stock+4gb', 'frame': 9000, 'playing': True, 'paused': False,
+        'mp': False, 'speed': 2, 'mode': 'headless', 'modal': False, 'captureDll': 'loaded', 'headlessError': None,
+        'drawn': 9100, 'shownScenes': 9090, 'presented': 9095, 'flips': 9095, 'activeCleared': 0,
+        'input': {'x': 640, 'y': 360, 'busy': False}}
+REAL_PAGE_VERSION = apppage.version
 
 
 class FakeGame:
@@ -96,14 +71,14 @@ class FakeFrames:
     the next part's boundary arrives."""
     def latest(self, wait, after=None):
         if after is not None:
-            real_time.sleep(min(wait, 0.5))
+            time.sleep(min(wait, 0.5))
         return Frame((after or 0) + 1, card_frame(0))
 
 
 class FakeAudio:
     """Silence: the stream sends only heartbeats, so the page's one sound request stays open."""
     def next_chunk(self, after=None, timeout_s=0.5):
-        real_time.sleep(timeout_s)
+        time.sleep(timeout_s)
         return None
 
 
@@ -144,11 +119,11 @@ class FakeDaemon:
                 self.next_id = max(self.next_id, args['id'] + 1)
         self.hub.publish(ev)
 
-    def set_game(self, status, players):
+    def set_game(self, on):
         with self.lock:
-            self.game = FakeGame(status) if status else None
-            self.game_players = list(players or [])
-            if status:
+            self.game = FakeGame(GAME) if on else None
+            self.game_players = [full_player(1, 'Agent', 'British', you=True), full_player(2, 'Bismarck', 'Germans')] if on else []
+            if on:
                 self.last_start = {'kind': 'battle'}
 
     # ---- what viewer.py reads --------------------------------------------------------------------------
@@ -283,16 +258,13 @@ def control_handler(daemon):
             if self.path == '/emit':
                 daemon.emitted(req)
             elif self.path == '/game':
-                daemon.set_game(req.get('status'), req.get('players'))
+                daemon.set_game(bool(req.get('on')))
             elif self.path == '/page-version':
                 value = req.get('value')
-                viewer.page_version = REAL_PAGE_VERSION if value is None else (lambda: value)
-            elif self.path == '/clock':
-                CLOCK.now = float(req['t'])
+                apppage.version = REAL_PAGE_VERSION if value is None else (lambda: value)
             elif self.path == '/reset':
                 daemon.reset()
-                CLOCK.now = START
-                viewer.page_version = REAL_PAGE_VERSION
+                apppage.version = REAL_PAGE_VERSION
             else:
                 return self._json(404, {'error': 'not found'})
             self._json(200, {'ok': True})

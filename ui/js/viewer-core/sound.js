@@ -17,7 +17,7 @@ export function setMeter(l, m, r) {
 function clearMeter() { clearTimeout(meterDecay); meterDecay = 0; setMeter(0, 0, 0); }
 
 function ensureAudioCtx() {
-  if (audioCtx || !AudioCtx || page.demo.audio()) return audioCtx;
+  if (audioCtx || !AudioCtx) return audioCtx;
   try {
     audioCtx = new AudioCtx();
     gainNode = audioCtx.createGain();
@@ -32,7 +32,6 @@ function ensureAudioCtx() {
 
 export function audioBlocked() {
   if (S.muted || !S.game) return false;
-  if (page.demo.blocked()) return true;
   return !!(audioCtx && audioCtx.state === 'suspended');
 }
 
@@ -43,7 +42,7 @@ export function renderSoundBtn() {
   } else if (audioBlocked()) {
     mode = 'blocked'; label = 'Enable sound';
     tip = page.words.soundBlocked;
-  } else if (S.game && (S.audioOn || page.demo.audio())) {
+  } else if (S.game && S.audioOn) {
     mode = 'live'; label = 'Mute'; tip = 'Mute game sound (M)';
   } else {
     mode = 'standby'; label = 'Mute'; tip = page.words.soundOn;
@@ -55,7 +54,6 @@ export function renderSoundBtn() {
 
 export function stopAudioStream() {
   clearTimeout(S.audioRetry); S.audioRetry = 0;
-  page.demo.stopMeter();
   S.audioOn = false; S.audioN++;
   if (audioAbort) { try { audioAbort.abort(); } catch (_) {} audioAbort = null; }
   nextPlayAt = 0;
@@ -146,13 +144,8 @@ async function runAudioStream(n, ctl) {
 
 export function syncAudioStream(restart) {
   if (S.muted || page.soundOff()) {
-    if (S.audioOn || S.audioRetry || page.demo.meterOn()) stopAudioStream();
+    if (S.audioOn || S.audioRetry) stopAudioStream();
     else renderSoundBtn();
-    return;
-  }
-  if (page.demo.audio()) {
-    page.demo.startMeter();
-    renderSoundBtn();
     return;
   }
   const ctx = ensureAudioCtx();
@@ -177,7 +170,6 @@ export function syncAudioStream(restart) {
 
 export function tryResumeAudio() {
   if (S.muted) return;
-  if (page.demo.resume()) return;
   const ctx = ensureAudioCtx();
   if (ctx && ctx.state === 'suspended') ctx.resume().then(() => syncAudioStream()).catch(() => {});
   else syncAudioStream();
