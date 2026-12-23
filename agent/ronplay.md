@@ -22,17 +22,17 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - after `restart` every `key --command` row says "has no key" (tool) -> press the raw keys from the tooltips (Citizen = V) or click the panel buttons
 
 ## wire (Play-by-Wire and Hybrid: orders and events, few pictures)
-- the loop -> `events --wait 8` (what happened) -> `state` / `units` / `seen` when deciding -> `order ...` -> again; `look` only to check something or when the person asks
-- ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order. POPULATION LIMIT REACHED -> stop training, research Military at the Library (it raises the cap); queued orders wait
+- the loop -> one `plan` call a turn: your rules and orders in, the next report out; `look` only to check something or when the person asks
+- ! a GAME NOTICE at the top of a reply is the game talking to the player -> act on it before the next order. POPULATION LIMIT REACHED -> stop training, research Military at the Library (it raises the cap; the rule `pop-cap` does it); queued orders wait
 - ids -> your own units and buildings: `units` (units by type; buildings with `#id`, tile and queue); other players': `seen`; enemy positions without looking: `units --enemies` (it also lists units you cannot see: say so)
 - what a building or unit can do now (train, research, upgrades, abilities, Market) -> `options --ids 2013`; press one by its printed name: `order use --ids 2013 --button "upgrade to Elite Pikemen"`
 - unit and tech names -> the game's own, as on its buttons and tooltips (upgrades carry the nation's own unit names); never guess one: a refusal names an unknown or unavailable name
 - Citizens to work -> `order gather --ids 12 13 --target <your farm, camp or mine>` or `order gather 40 52 --ids 12 13` (a resource tile); idle ones -> `units --idle`, or the City Center's `order use --ids <city id> --button "send idle Citizens to work"`
 - build -> `order build --type Farm --city 0 --ids 12` (takes the best spot `sites` finds); `sites Farm --city 0` lists spots, never probe tiles one by one; what each city still lacks, with a spot -> `cities`
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
-- endless queue -> train exactly one first (`--count 1`), then `order use --ids <building> --button endless --on` (`--off` stops it); more bought first -> unqueue them (below)
+- endless queue (not in a building the rules `citizens`, `scholars` or `army` train in) -> train exactly one first (`--count 1`), then `order use --ids <building> --button endless --on` (`--off` stops it); more bought first -> unqueue them (below)
 - army -> `army attack-to X Y` (EVERY military unit, Scouts included) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name a group -> `group front --ids 31 32`, then `--ids @front`
-- let time pass -> `events --wait 8` while anything is under way (an army walking, a fight, a build); `wait seconds 30` only when nothing can be done (game events don't end it; a message from the person does)
+- let time pass -> `plan({})`: an attack, a failed order or a message from the person wakes you; `wait` hears none of them
 - reply "the engine: nothing ..." -> the game dropped the order: read the reason, check `tile --build`, resources and the queue; don't resend blindly
 - `refused by Matrix Vision` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
 - Hybrid: no order or engine press for the step, or the order's reply says the game did nothing -> the mouse or keys, with `--why "<reason>"`; Wire refuses them in a match -> tell the person Hybrid would let them help
@@ -79,6 +79,9 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - ! Barracks dimmed in the build menu -> research Military 1 at the Library first (L selects it, then W)
 - military build menu = page 2 (next arrow 221,1055): Barracks (32,935), Stable (95,935), Siege (158,935), Keep (221,935), Dock (32,975), Lookout (221,975)
 - ! military buildings (Stable, Barracks) panel has "Units" / "Unit Upgrades" headings, so `panel` points are wrong there -> units row y=955, upgrades row y=1015 (x 32 / 95 / 158); clicks at y=935 / 975 do nothing
+- wonder race: a rival builds yours too -> compare the finish times in the report's `wonder race:` line (yours now, yours with more Citizens, the rival's); past about 6 builders each one more adds little
+- wonder race: everyone on it (`build` with `target`) only when that changes who wins AND the wonder is worth it (a wonder victory near, or its power needed now) AND no attack is on and nothing urgent is being saved for; afterwards the Citizens go back to work
+- wonder race lost -> the full price comes back: it cost time, not resources; put the Citizens to work and pick the next step
 - Information Age military: Barracks, Auto Plant (tanks; Germans: Leopard Tank), Factory (rocket artillery), Airbase; tanks need oil -> Oil Well (Z) on the black pools. Its Barracks has no unit upgrades -> raise Military research at the Library instead
 
 ## nations

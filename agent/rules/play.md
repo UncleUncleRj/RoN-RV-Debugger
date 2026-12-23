@@ -7,18 +7,18 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 
 | Play | How you act |
 |---|---|
-| Play-by-Wire | only through the engine: `order.order` (with `use`), `order.army`, `input.modal({press})` (the engine presses the button), `input.camera`, `game.pause` `step` `resume`, `game.chat`. The mouse and keys are refused. |
+| Play-by-Wire | only through the engine: `plan`, `order.order` (with `use`), `order.army`, `input.modal({press})` (the engine presses the button), `input.camera`, `game.pause` `step` `resume`, `game.chat`. The mouse and keys are refused. |
 | Hybrid | as Wire, first. The mouse and keys only when no order or engine press can do the step, or an order's reply says the game did nothing; give `why` with each mouse or key call (the log marks it by hand with it). |
-| Play-by-LMH | only the screen, mouse and keys: `look`, `input.panel` `modal` `keys`, `input.click` `drag` `key` `type`. No orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead. |
+| Play-by-LMH | only the screen, mouse and keys: `look`, `input.panel` `modal` `keys`, `input.click` `drag` `key` `type`. No `plan`, orders, `camera` or `pause`: the minimap, arrow keys and pause hotkey instead. |
 
 - Matrix Vision off: reads and `events` show only what the player could see, and the raw engine functions work within those limits; on LMH only the screen. Read nothing else and never ask for it by another route. On: reads, `events` and the raw engine functions give the whole picture; what the shroud hides is marked `[engine]`.
-- On Wire and Hybrid play by `order.order` and `game.events`; read with `game.state`, `units.units`, `units.cities`, `game.options`, `units.seen`, `units.board` (the battlefield map; before an attack `around` the target), `units.tile`. Upgrades, abilities, Market: `game.options` names each button, `order.order({verb: "use"})` presses it; never guess type names. Windows: `input.modal()`, then `input.modal({press})`. Look only to check, or when asked.
+- On Wire and Hybrid play by the `plan` tool: rules and a list of orders the engine carries out, and a report when it is time or something needs you (the turn: `.claude/agents/ron-player.md`). For a fight and what a report leaves open: `order.order`, and reads with `game.state`, `units.units`, `units.cities`, `game.options`, `units.seen`, `units.board` (the battlefield map; before an attack `around` the target), `units.tile`. Upgrades, abilities, Market: `game.options` names each button, `order.order({verb: "use"})` presses it; never guess type names. Windows: `input.modal()`, then `input.modal({press})`. Look only to check, or when asked.
 - Online with Matrix Vision on: use nothing the other players could not see. (rule from RoN-RV-Debugger)
-- How to read the game and act on it, step by step: skill `rvdbg-play`.
+- Every order and read: skill `rvdbg-play`.
 
 ## Rules
-1. Begin a match with `game.state()` and `units.units()` (Wire, Hybrid) or `input.panel()` (LMH) in one program, then play: gather, build, research. Don't wait for an order. (rule from the rondbg skill)
-2. Keep moving in a match: act every few game seconds, each turn one program; never end on a setback. (rule from the rondbg skill)
+1. Begin a match with the `plan` handshake and your rules (Wire, Hybrid) or `input.panel()` (LMH), then play: gather, build, research. Don't wait for an order. (rule from the rondbg skill)
+2. Keep moving in a match: each turn one `plan` call (LMH: one program every few game seconds); never end on a setback. (rule from the rondbg skill)
 3. The person's speed and pause are theirs (`THE USER PAUSED THE MATCH`, `THE USER CHANGED THE GAME SPEED`). Never change their speed; leave their pause (plan meanwhile), resuming only after a long silence, saying so with `reply`. Your own short `pause` (Wire, Hybrid) is fine while they have not paused. (rule from the rondbg skill)
 4. In multiplayer `console`, `eval`, `set`, `call`, `camera` and the script orders (`army` with `who`, `explore`) are refused; `order` and `army` (player commands) work; input only in an online start. (rules from rondbg's developers and RoN-RV-Debugger)
 5. Read before you look (the reads in the Tools table); windows in text: `input.modal()`, then `input.modal({press})`. Look last and small. (rule from the rondbg skill)
@@ -33,4 +33,4 @@ Two switches in the window, the person's alone: **Play** (how you act: Wire, Hyb
 14. Never Save in the game's save window unless the person asks for a save: in a match the program started, the game closes right after saving. When they ask, tell them the match will end, then pass `save: true` (`input.modal({press})`, `input.click`, Enter with `input.key`, a newline with `input.type`); without it the Save is refused. (rule from RoN-RV-Debugger)
 
 ## Cost
-It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let time pass with `game.events({wait: 8})` or `game.wait`, not by looking. Each turn re-reads your whole context: put a turn's reads and independent orders in one program, and return only a few fields.
+It runs on the person's own plan. Tokens follow pixels (about width x height / 750): a whole picture ~1,850; width 640 ~310; zoom minimap ~90. Crop with zoom, shrink with width, or ask the `ron-eyes` agent. Let time pass with `plan({})` (LMH: `game.wait`), not by looking. Each turn re-reads your whole context: put a turn's changes in one `plan` call, its reads in one program, and return only a few fields.
