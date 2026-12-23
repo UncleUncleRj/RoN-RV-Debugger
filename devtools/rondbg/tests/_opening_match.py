@@ -47,7 +47,9 @@ class RealOpening(Match):
         self.put('Small City', 20, 20, 0)
         self.stock = {'food': 200, 'timber': 200, 'wealth': 100, 'metal': 0, 'knowledge': 0, 'oil': 0}
         self.pop_cap, self.idle_s, self.done_at, self.lost = 25, 0, {}, 99
-        self.spots = {0: [(x, y) for y in range(8, 33, 4) for x in range(8, 33, 4)]}
+        self.spots = {c: [(x, y) for y in range(at - 12, at + 13, 4) for x in range(at - 12, at + 13, 4)]
+                      for c, at in ((0, 20), (1, 80))}
+        self.spots[None] = [(80, 80)]
         self.units[0] = dict(unit(0, 'Scout'), idle=False, job='other')
 
     # -- what the rules ask -------------------------------------------------------------------------------------------
@@ -83,7 +85,13 @@ class RealOpening(Match):
                      'cost': cost}]
         return []
 
+    def cities(self):
+        return sum(b['type'] == 'Small City' and b['built'] for b in self.buildings.values())
+
     def shut(self, name):
+        if name == 'Small City':        # one, and one more with the first Civic technology; the match ends there
+            return self.states.get('City State') != 'done' or \
+                sum(b['type'] == name for b in self.buildings.values()) > 1
         return name in OPENS and self.states.get(OPENS[name]) != 'done'
 
     def menu(self):
@@ -107,7 +115,9 @@ class RealOpening(Match):
         return next((LEVEL[n] for n, i in INDEX.items() if i == type_index), None)
 
     def site(self, name, city_index, outside=False, skip=()):
-        here = [b for b in self.buildings.values() if b['type'] == name]
+        if city_index is None:
+            return super().site(name, city_index, outside, skip)
+        here = [b for b in self.buildings.values() if b['type'] == name and b['city'] == city_index]
         if len(here) >= {'Farm': FARMS, "Woodcutter's Camp": 9, 'Mine': 9}.get(name, 1):
             return None
         return super().site(name, city_index, outside, skip)
@@ -125,7 +135,7 @@ class RealOpening(Match):
             b['queued'] = len(self.queues[i])
         return self.see(replace(
             view(t=self.t, units=[dict(u) for u in self.units.values()],
-                 buildings=[dict(b) for b in self.buildings.values()], cities=1,
+                 buildings=[dict(b) for b in self.buildings.values()], cities=self.cities(),
                  treasury={r: int(n) for r, n in self.stock.items()}, pop=len(self.units), pop_cap=self.pop_cap,
                  per_min={r: n * 60 for r, n in self.income().items()}), goods=[], caravan_max=0))
 

@@ -12,8 +12,8 @@ from ordertables import RES_NAMES
 MARGIN = 10             # percent of what is missing, collected beyond the price, which may rise meanwhile
 PACE_S = 60.0           # the time left goes by what came in over this long
 PACE_LEAST_S = 10.0     # and by the game's own figure until this much of it was seen
-LAST_S = 60.0           # with this long to go, or less, all a goal has is kept back; before, growth may spend it
-LAST_OVER_S = 120.0     # and again when it has fallen back to more than this
+LAST_S = 15.0           # with this long to go, or less, all a goal has is kept back; before, growth may spend it
+LAST_OVER_S = 30.0      # and again when it has fallen back to more than this
 SLACK_S = 30.0          # with this long in hand before its deadline, or less, all it has is kept back too
 SLACK_OVER_S = 90.0     # and growth may spend it again with this long in hand
 OWN_S = 300.0           # the engine's own limit on the wait for a price is a deadline only in its last seconds

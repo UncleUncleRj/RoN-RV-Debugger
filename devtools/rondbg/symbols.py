@@ -9,6 +9,7 @@ import bisect
 import ctypes
 import difflib
 import re
+import threading
 from collections import namedtuple
 from pathlib import Path
 
@@ -24,7 +25,7 @@ _dbghelp = ctypes.WinDLL('dbghelp')
 _und = _dbghelp.UnDecorateSymbolName
 _und.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
 _und.restype = ctypes.c_uint32
-_buf = ctypes.create_string_buffer(4096)
+_lock = threading.Lock()                # dbghelp is single-threaded: two calls at once mix their texts or crash
 
 
 def undecorate(name, flags=UNDNAME_NAME_ONLY):
@@ -32,9 +33,10 @@ def undecorate(name, flags=UNDNAME_NAME_ONLY):
     the name itself when dbghelp cannot."""
     if not name.startswith('?'):
         return name[1:] if name.startswith('_') and flags == UNDNAME_NAME_ONLY else name
-    if not _und(name.encode('latin-1'), _buf, len(_buf), flags):
-        return name
-    return _buf.value.decode('latin-1')
+    buf = ctypes.create_string_buffer(4096)
+    with _lock:
+        n = _und(name.encode('latin-1'), buf, len(buf), flags)
+    return buf.value.decode('latin-1') if n else name
 
 
 def split_params(s):

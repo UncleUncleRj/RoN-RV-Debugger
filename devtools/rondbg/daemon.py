@@ -63,6 +63,7 @@ from typeops import TypeOps  # noqa: E402
 from playerops import PlayerOps  # noqa: E402
 from unitops import UnitOps  # noqa: E402
 from groupops import GroupOps  # noqa: E402
+from citysiteops import CitySiteOps  # noqa: E402
 from mapops import MapOps  # noqa: E402
 from planops import PlanOps  # noqa: E402
 from orderops import OrderOps  # noqa: E402
@@ -103,7 +104,7 @@ def game_gone(e):
 class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, TalkOps, AllyOps, RecorderOps,
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
              ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
-             UnitOps, GroupOps, MapOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
+             UnitOps, GroupOps, MapOps, CitySiteOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
              CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):
         if appmode.APP:

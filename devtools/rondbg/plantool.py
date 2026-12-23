@@ -18,8 +18,8 @@ _GROUPS = (
                         ('guard', '{target}'), ('garrison', '{target}'), ('halt', ''),
                         ('stance', '{stance: %s}' % '/'.join(COMBAT_STANCES)))),
     ("Citizens' work", (('gather', '{target} or {x, y}'),
-                        ('build', '{type, city} or {type, city, count} or {type, x, y} or {target} (sends Citizens to a site already there), '
-                                  'no ids needed'),
+                        ('build', '{type, city} (Small City: none) or {type, city, count} or {type, x, y} or '
+                                  '{target} (joins that site), no ids needed'),
                         ('repair', '{target}'),
                         ('pause-build', '{target} (keeps the site)'),
                         ('cancel-build', '{target} (refunds the rest)'))),

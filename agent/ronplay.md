@@ -167,12 +167,13 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 
 ## the person's lessons (their `learn` / `correction` messages, terse, in their words; newest last)
 - ! camera: don't follow a Scout around the map; keep the camera where the action is
-- ! never leave a Citizen idle (said more than once): new Citizens go straight to work from the first second; after each batch, and each finished farm, camp or mine, send its builders to gather there and check for idlers
+- ! never leave a Citizen idle (said more than once): an idle one must find something to do, so with no free place it helps at a building going up or puts up the next one; new Citizens go straight to work from the first second; after each batch, and each finished farm, camp or mine, send its builders to gather there and check for idlers
 - ! use the endless queue in cities and Universities (Citizens, Scholars) so each unit is paid for as it starts, not all up front; if some never appeared, restart the queue
 - build several buildings at once with several Citizens; queue up buildings for each Citizen
 - ! spend, don't bank: put up more buildings in every city early (Temples/Churches, Markets, Libraries, Granaries, Towers ...); 1000+ of everything banked at 15:00 was far too slow -> every few minutes spend on Library techs, ages and buildings
+- ! saving up for a tech or a goal is no reason to stop: go on spending on other things, like a building, unless what you save for is less than 15 s away
 - build one of each building type in every city; a Market and a Temple/Church as soon as it is founded (`cities` lists what each city lacks)
-- ! never found a city far from resources: its borders must take in a forest and a mountain (oil later) and room for 5 farms; check with `sites` before founding
+- ! never found a city far from resources: its borders must take in a forest and a mountain (oil later) and room for 5 farms; `sites "Small City"` without a tile ranks the spots by that
 - short of a resource you need -> raise its gather rate (more gatherers, camps or mines, Commerce), unless you will have enough very soon
 - ! research order: Science first (cheaper techs), then Commerce (higher gather limits), then Civic and Military as needed; Civic early only if city 1 can barely produce
 - every age (right after each age-up), upgrade techs at the Senate, Temples/Churches, Towers, Forts, Granaries, Lumber Mills, Smelters/Steel Mills, Universities and every military building, military and defensive upgrades included (`options` -> `order use`)

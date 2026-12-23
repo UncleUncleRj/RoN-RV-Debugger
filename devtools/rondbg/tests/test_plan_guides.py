@@ -113,6 +113,8 @@ class GuideExamplesTest(test_planops.Case):
                 if order.get('army') or verb_of(read) not in shown:
                     continue
                 fields = frozenset(read) - {'verb', 'ids', 'take', 'queue'}
+                if read.get('type') == 'Small City' and fields == {'type'}:      # the one type that needs no place
+                    continue
                 self.assertIn(fields, shown[verb_of(read)], where)
 
 

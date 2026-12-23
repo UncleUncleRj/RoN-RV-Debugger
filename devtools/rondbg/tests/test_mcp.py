@@ -674,7 +674,7 @@ class PlanToolTest(unittest.TestCase):
     def test_it_says_who_builds(self):
         group, = [line for line in plantool.description({}).split('\n') if line.startswith("Citizens' work")]
         self.assertIn('no ids needed', group)
-        self.assertIn('{target} (sends Citizens to a site already there)', group)
+        self.assertIn('{target} (joins that site)', group)
 
     def shown(self):
         """The description's order lines: {verb: the field sets it names}."""

@@ -219,7 +219,8 @@ TOOLS = [
      'description': "Where a building of yours can stand, in one call instead of probing tiles: every tile in your "
                     "city's radius asked with the game's own placement check, the free spots best first (camps and "
                     "mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre), "
-                    "each with its tile. Or near a tile (x, y). order build with city (and no tile) takes the first "
+                    "each with its tile. A city itself (Small City, no tile): the ground round your cities, by the "
+                    "forest, mountain and open ground its circle would hold. Or near a tile (x, y). order build with city (and no tile) takes the first "
                     "spot itself." + READS,
      'inputSchema': _schema({'type': _s('The building, as options page build names it.'),
                              'city': _s('Your city: its index or part of its name (default your first city).'),

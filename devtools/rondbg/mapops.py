@@ -90,11 +90,23 @@ class MapOps:
         masks = self._site_masks(g, w, box) if kind != 'centre' else (lambda i, j: 0)
         return tiles.rank_sites(free, kind, masks, centre)
 
+    @staticmethod
+    def _no_room(codes):
+        """The line that says why no tile of those asked is free."""
+        import tiles
+        why = {}
+        for code in codes:
+            if code:
+                why[tiles.blocked_name(code)] = why.get(tiles.blocked_name(code), 0) + 1
+        return ['  no room: ' + ', '.join('%s %d' % kv for kv in sorted(why.items(), key=lambda kv: -kv[1])[:4])]
+
     def op_sites(self, type, city=None, x=None, y=None, max=5):
         """Where a building of yours can stand near one of your cities (or near tile x, y): every tile in the city's
         radius asked with the placement ghost's own check (BuildTypeData::blocked_site, one job), the free ones ranked:
         camps and mills by the trees near, mines and smelters by the mountains near, the rest nearest the centre.
-        On In sight unexplored tiles never pass (the check answers BLOCKED_UNSEEN for them)."""
+        On In sight unexplored tiles never pass (the check answers BLOCKED_UNSEEN for them). For a city itself: round
+        your cities, ranked by what its circle would hold (cityspots.py)."""
+        import cityplan
         import tiles
         g = self._game()
         if not g.rpc.status().get('playing'):
@@ -106,6 +118,8 @@ class MapOps:
         w, cities = self._site_world(g, me)
         btype = self.build_type_index(g, type)
         tname = self.type_name(g, btype) or str(type)
+        if btype == cityplan.CITY_TYPE and (x is None or y is None):
+            return self._sites_for_city(g, w, me, [c for c in cities if c['who'] == me - 1], city, limit)
         if x is not None and y is not None:
             centre, radius = (int(x), int(y)), tiles.NEAR_RADIUS
             where = 'near tile (%d, %d)' % centre
@@ -120,12 +134,7 @@ class MapOps:
         kind = tiles.site_kind(tname)
         ranked = self._rank_spots(g, w, free, tname, centre, radius)[:limit]
         lines = ['%s %s: %d free spot(s) of %d tiles' % (tname, where, len(free), len(cands))]
-        if not ranked:
-            why = {}
-            for code in codes:
-                if code:
-                    why[tiles.blocked_name(code)] = why.get(tiles.blocked_name(code), 0) + 1
-            lines.append('  no room: ' + ', '.join('%s %d' % kv for kv in sorted(why.items(), key=lambda kv: -kv[1])[:4]))
+        lines += self._no_room(codes) if not ranked else []
         word = {'forest': 'trees', 'mountain': 'mountain tiles'}.get(kind)
         for s in ranked:
             lines.append('  (%d, %d): %d from the centre%s' % (s['tile'] + (s['dist'],) + (

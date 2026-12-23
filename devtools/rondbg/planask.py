@@ -15,6 +15,7 @@ import time
 
 import buttons
 import cityplan
+import cityspots
 import ordertables
 import playcheck
 import tiles
@@ -24,6 +25,7 @@ from planview import direct, one_error, playing
 from unitwatch import UPGRADES_MOST
 
 ASK_S = 5.0             # an answer is kept this long
+CITY_SPOTS_S = 20.0     # and where the next city may go: it asks about much ground, which changes slowly
 OUTSIDE_MORE = 8        # site(outside=True): how far past the closest spot outside the circle it looks, in tiles
 KIND_OF = {'build': 'building', 'train': 'unit', 'research': 'tech'}     # the kind a verb's name is looked up in
 
@@ -74,8 +76,8 @@ class GameAsk(Ask):
         tick = self._tick
         return tick[2] if tick else self.d._me(g)
 
-    def _ask(self, question, read, lasting=lambda g, answer: False):
-        """read(g), kept under `question`: ASK_S seconds, or for the match when lasting(g, answer)."""
+    def _ask(self, question, read, lasting=lambda g, answer: False, keep_s=ASK_S):
+        """read(g), kept under `question`: keep_s seconds, or for the match when lasting(g, answer)."""
         with self._lock, one_error():
             g, _frame = self._now_playing()
             kept = self._kept.get(question)
@@ -83,7 +85,7 @@ class GameAsk(Ask):
                 return kept[1]
             with direct(g) as near:
                 answer = read(near)
-                until = math.inf if lasting(near, answer) else self.now() + ASK_S
+                until = math.inf if lasting(near, answer) else self.now() + keep_s
             self._kept[question] = (until, answer)
             return answer
 
@@ -279,8 +281,19 @@ class GameAsk(Ask):
 
     def site(self, name, city_index, outside=False, skip=()):
         skip = tuple(sorted((int(x), int(y)) for x, y in skip))
+        if self.resolve(name, 'build') == cityplan.CITY_TYPE:
+            spots = self._ask(('city spots', city_index), lambda g: self._city_spots(g, city_index), keep_s=CITY_SPOTS_S)
+            return next((t for t in spots if all(max(abs(t[0] - x), abs(t[1] - y)) > cityspots.GRID for x, y in skip)),
+                        None)
         return self._ask(('site', name, city_index, bool(outside), skip),
                          lambda g: self._site(g, name, city_index, outside, skip))
+
+    def _city_spots(self, g, city_index):
+        """The tiles where one more city can stand, best first: round the city named, or round all of yours."""
+        me = self._me(g)
+        world, cities = self.d._site_world(g, me)
+        own = [c for c in cities if c['who'] == me - 1 and city_index in (None, c['index'])]
+        return [s['tile'] for s in self.d._city_spots(g, world, me, own)[0]] if own else []
 
     def _site(self, g, name, city_index, outside, skip):
         """The best free spot in the city's circle, ranked as `sites` ranks them; outside: the nearest one at least

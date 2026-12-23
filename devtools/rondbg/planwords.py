@@ -85,6 +85,8 @@ def describe(args):
         count = len(ids_of(args) or ()) or (args.get('take') or {}).get('count') or int(args.get('count') or 1)
         return '%s to #%s' % ('%d Citizens' % count if count > 1 else 'a Citizen', str(args['target']).split(':')[-1])
     if verb == 'build':
+        if args.get('city') is None and args.get('x') is None:
+            return str(kind)
         return '%s %s' % (kind, 'in %s' % args['city'] if args.get('city') is not None else 'at ' + tile)
     if verb == 'train':
         count = int(args.get('count') or 1)
