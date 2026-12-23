@@ -1,6 +1,6 @@
 # rondbg engine and operations (input for the RoN-RV-Debugger design)
 
-Source: `C:\Users\minus\Projects\RoN\devtools\rondbg`, v2.5.0 (`common.VERSION`), read 2026-11-30. File names below are relative to that folder.
+Source: `<project>\devtools\rondbg`, v2.5.0 (`common.VERSION`), read 2026-11-30. File names below are relative to that folder.
 
 **Shape.** Three processes:
 - the client: `rondbg.py` (CLI) or `mcp_server.py` (stdio MCP);
@@ -151,7 +151,7 @@ On a timeout the client gives up ("the daemon may still be working"), but the da
 **Parent walks from HERE:**
 - `project_root()` looks for the first parent with `decomp/ron-ee-6674863f`. Run folders then go to `<root>/decomp/ron-ee-6674863f/runs/<date>-<nnn>`, else `%LOCALAPPDATA%\rondbg\runs`.
 - `atlas_pages_dir()` looks for the first parent with `RoN-Engine-Atlas/deploy/re`.
-- **An app folder inside `C:\Users\minus\Projects\RoN` would match both.**
+- **An app folder inside `<project>` would match both.**
 
 **Environment variables:**
 - `RON_DIR` (game folder);

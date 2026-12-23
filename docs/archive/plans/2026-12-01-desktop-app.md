@@ -24,7 +24,7 @@
 - **Folders.**
   - Home `%LOCALAPPDATA%\RoN-RV-Debugger`; engine state `<home>\state` (`RVDBG_STATE`).
   - Workspace default `<Documents>\RoN-RV-Debugger`; screenshots `<Pictures>\RoN-RV-Debugger`.
-- **The engine copy.** It comes from `C:\Users\minus\Projects\RoN\devtools\rondbg` at root commit `3308b26`. That folder is never modified.
+- **The engine copy.** It comes from `<project>\devtools\rondbg` at root commit `3308b26`. That folder is never modified.
 - **Claude Code launch.** Default flags `--setting-sources project,local --strict-mcp-config --mcp-config <home>\claude\mcp.json --settings <home>\claude\session-settings.json --name "RoN-RV-Debugger"`, with env `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`. "Use my own Claude Code setup too" drops `--setting-sources`, `--strict-mcp-config` and both env vars.
 - **Policy.** The program never stores or asks for an API key or a Claude login. Claude Code's own interface is never hidden while a session runs.
 - **Text files.** All are CRLF (`.gitattributes` `* text=auto eol=crlf`). Run the crlf-convert skill on every batch.
@@ -229,7 +229,7 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 ### Task 1: Copy the engine and pin its origin
 
 **Files:**
-- Create: `engine/**` copied from `C:\Users\minus\Projects\RoN\devtools\rondbg\` (tracked files only, from `git -C C:\Users\minus\Projects\RoN show 3308b26:devtools/rondbg/...`, or a copy checked against `git ls-files`). Leave out `dist/`, `package/`, `package.py`, `viewer/index.html`, `viewer/view.js`, `viewer/view.css`, `viewer/demo.html`.
+- Create: `engine/**` copied from `<project>\devtools\rondbg\` (tracked files only, from `git -C <project> show 3308b26:devtools/rondbg/...`, or a copy checked against `git ls-files`). Leave out `dist/`, `package/`, `package.py`, `viewer/index.html`, `viewer/view.js`, `viewer/view.css`, `viewer/demo.html`.
 - Create: `engine/UPSTREAM.md`
 
 **Interfaces:**
@@ -367,7 +367,7 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 ### Task 6: Host skeleton, window, server and settings
 
 **Files:**
-- Create: `src/RoNRVDebugger/RoNRVDebugger.csproj`, `Program.cs`, `App/HostLog.cs`, `App/AppSettings.cs`, `App/SingleInstance.cs`, `App/Runtime.cs`, `Window/DesktopWindow.cs` (adapted from `C:\Users\minus\Projects\SC4-DevTools\repo\SC4-DevTools\src\SC4DevTools\DesktopWindow.cs`), `Server/HostServer.cs`, `Server/HostEvents.cs`, `Server/StubEndpoints.cs` (`MapEngineProxy`, `MapAgentEndpoints`, `MapSetupEndpoints`, each returning 501 for its routes), `mark.ico`
+- Create: `src/RoNRVDebugger/RoNRVDebugger.csproj`, `Program.cs`, `App/HostLog.cs`, `App/AppSettings.cs`, `App/SingleInstance.cs`, `App/Runtime.cs`, `Window/DesktopWindow.cs` (adapted from `<SC4-DevTools>\repo\SC4-DevTools\src\SC4DevTools\DesktopWindow.cs`), `Server/HostServer.cs`, `Server/HostEvents.cs`, `Server/StubEndpoints.cs` (`MapEngineProxy`, `MapAgentEndpoints`, `MapSetupEndpoints`, each returning 501 for its routes), `mark.ico`
 - Create: `tests/RoNRVDebugger.Tests/RoNRVDebugger.Tests.csproj`, `AppSettingsTests.cs`, `GuardTests.cs`, `SingleInstanceTests.cs`, `RuntimeTests.cs`
 
 **Interfaces:**
@@ -528,7 +528,7 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 **Interfaces:**
 - Consumes:
   - the tool names from `engine/mcp_tools.py` (Task 2 names);
-  - the knowledge sources: `C:\Users\minus\Projects\RoN\.claude\skills\rondbg\SKILL.md`, `.claude\agents\ron-player.md` and `ron-eyes.md`, `devtools\rondbg\ronplay.md` and `ronkeys.md`, `docs/research/agent-knowledge.md` (outline §1, drop list §2.1, RON Revived §3), and the root AGENTS.md "Running and observing the game" section.
+  - the knowledge sources: `<project>\.claude\skills\rondbg\SKILL.md`, `.claude\agents\ron-player.md` and `ron-eyes.md`, `devtools\rondbg\ronplay.md` and `ronkeys.md`, `docs/research/agent-knowledge.md` (outline §1, drop list §2.1, RON Revived §3), and the root AGENTS.md "Running and observing the game" section.
 - Produces: C9 files and placeholders. Also `templates/session-settings.json.tmpl`:
   - `permissions.allow` has `mcp__rvdbg__*`, `Bash(./rvdbg.cmd *)`, `PowerShell(./rvdbg.cmd *)`, `PowerShell(.\rvdbg.cmd *)`, `Read(./**)`, `Glob`, `Grep`;
   - `permissions.disableAutoMode` is `"disable"`;
@@ -537,7 +537,7 @@ Env adds `RVDBG_STATE`, plus `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `ENABLE_CLA
 - [ ] **Step 1: Write `tests/agent/test_pack.py`** (unittest):
   - `test_manifest_files_exist`;
   - `test_claude_md_under_10k`;
-  - `test_no_workspace_specific_text`: no `C:\Users\minus`, `devtools/`, `worktree`, `Brave`, `PushNotification`, `rea `, `Atlas page` or the owner's name in any file;
+  - `test_no_workspace_specific_text`: no the developer's user folder, `devtools/`, `worktree`, `Brave`, `PushNotification`, `rea `, `Atlas page` or the owner's name in any file;
   - `test_tool_names_exist`: every `mcp__rvdbg__X` and every backticked tool name listed in CLAUDE.md's tool table exists in `engine/mcp_tools.py` TOOLS;
   - `test_templates_have_placeholders`: `rvdbg.cmd.tmpl` has `{{PYTHON}}`, `{{ENGINE}}` and `{{STATE}}`; `mcp.json.tmpl` renders to valid JSON with sample values;
   - `test_session_settings_shape`: as described above;

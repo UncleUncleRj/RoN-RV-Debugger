@@ -1,6 +1,6 @@
 # SC4-DevTools desktop host: the template for RoN-RV-Debugger
 
-Source: `C:\Users\minus\Projects\SC4-DevTools\repo\SC4-DevTools` at `0b3c183` (2026-11-14; all 48 commits by the RoN repos' author). Host code: `src\SC4DevTools\`.
+Source: `<SC4-DevTools>\repo\SC4-DevTools` at `0b3c183` (2026-11-14; all 48 commits by the RoN repos' author). Host code: `src\SC4DevTools\`.
 
 ## 1. Architecture
 
