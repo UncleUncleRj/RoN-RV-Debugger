@@ -50,7 +50,7 @@ class FilesTest(PackTest):
 
     def test_the_real_sheet_has_what_a_run_needs(self):
         front, body = playerfiles.read_sheet(Path(playerfiles.appmode.HERE).parents[1] / 'agent')
-        self.assertIn('Read', front['tools'])
+        self.assertIn('mcp__rvdbg__plan', front['tools'])
         self.assertTrue(front['effort'])
         self.assertNotIn('mcp__rvdbg__status,', body[:500])
 
@@ -65,13 +65,29 @@ class FilesTest(PackTest):
         self.prepare()
         self.assertEqual(self.out_json('settings.json'), {'permissions': {'allow': ['mcp__rvdbg__*', 'Read(./**)']}})
 
-    def test_the_packs_mcp_config_is_used_when_it_names_the_engine(self):
-        self.write('.mcp.json', {'mcpServers': {'rvdbg': {'command': 'x'}}})
-        self.assertIn(str(self.pack / '.mcp.json'), self.prepare().command(SESSION))
-        self.assertFalse((self.out / 'mcp.json').exists())
+    def test_the_packs_server_is_used_when_it_has_one(self):
+        entry = {'command': '.\\python.exe', 'args': ['mcp.py'], 'env': {'RVDBG_APP': '1', 'RVDBG_TOOLS': 'code'}}
+        self.write('.mcp.json', {'mcpServers': {'rvdbg': entry, 'other': {'command': 'y'}}})
+        command = self.prepare().command(SESSION)
+        self.assertIn(str(self.out / 'mcp.json'), command)
+        self.assertNotIn(str(self.pack / '.mcp.json'), command)
+        self.assertEqual(self.out_json('mcp.json'), {'mcpServers': {
+            'rvdbg': dict(entry, env={'RVDBG_APP': '1', 'RVDBG_TOOLS': 'player'})}})
+
+    def test_the_players_listing_unless_another_was_chosen(self):
+        def listed(entry, **env):
+            self.write('.mcp.json', {'mcpServers': {'rvdbg': dict(command='x', **entry)}} if entry is not None else {})
+            self.prepare(**env)
+            return self.out_json('mcp.json')['mcpServers']['rvdbg'].get('env', {}).get('RVDBG_TOOLS')
+        for entry in (None, {}, {'env': {}}, {'env': {'RVDBG_TOOLS': ''}}, {'env': {'RVDBG_TOOLS': 'code'}}):
+            self.assertEqual(listed(entry), 'player', entry)
+            self.assertEqual(listed(entry, RVDBG_TOOLS='code'), 'player', entry)
+        self.assertEqual(listed({'env': {'RVDBG_TOOLS': 'classic'}}), 'classic')
+        self.assertEqual(listed(None, RVDBG_TOOLS='classic'), 'classic')
+        self.assertIsNone(listed({}, RVDBG_TOOLS='classic'))        # the server has it from the environment
 
     def test_an_mcp_config_is_written_otherwise(self):
-        for own in ({'mcpServers': {'rondbg': {}}}, 'not json', None):
+        for own in ({'mcpServers': {'rondbg': {}}}, {'mcpServers': {'rvdbg': None}}, 'not json', None):
             if own is not None:
                 self.write('.mcp.json', own)
             else:
@@ -80,7 +96,8 @@ class FilesTest(PackTest):
             server = self.out_json('mcp.json')['mcpServers']['rvdbg']
             self.assertEqual((server['command'], server['args'][:2]), (sys.executable, ['-P', '-E']))
             self.assertTrue(Path(server['args'][2]).samefile(playerfiles.appmode.HERE / 'mcp_server.py'))
-            self.assertEqual(server['env'], {'RVDBG_APP': '1', 'RVDBG_STATE': 'S'})      # only those that are set
+            self.assertEqual(server['env'], {'RVDBG_APP': '1', 'RVDBG_STATE': 'S',     # only those that are set
+                                             'RVDBG_TOOLS': 'player'})
 
     def test_the_folder(self):
         folder = playerfiles.pack_folder
@@ -124,10 +141,28 @@ class CommandTest(PackTest):
             with self.assertRaisesRegex(playerfiles.NoPlayer, 'cannot pass'):
                 self.prepare(model, RVDBG_CLAUDE=str(batch))
 
-    def test_a_cmd_shim_gets_every_argument_whole(self):
+    def test_a_sheet_without_built_in_tools(self):
+        """--tools gets an empty argument (none at all), which reaches Claude Code in both forms of the command."""
+        shim = self.echo_shim()
+        for tools in ('tools: mcp__rvdbg__status, mcp__rvdbg__plan', 'effort: medium'):
+            self.write('.claude/agents/ron-player.md', '---\nname: ron-player\n%s\n---\nPlay.\n' % tools)
+            command = self.prepare().command(SESSION)
+            self.assertEqual(command[command.index('--tools') + 1], '')
+            self.assertIn(' --tools "" --settings ', subprocess.list2cmdline(command))
+            command = self.prepare(RVDBG_CLAUDE=str(shim), ComSpec=os.environ['ComSpec']).command(SESSION)
+            args = json.loads(subprocess.run(command, input=b'', capture_output=True, timeout=30,
+                                             creationflags=subprocess.CREATE_NO_WINDOW).stdout)[0]
+            self.assertEqual(args[args.index('--tools') + 1:][:2], ['', '--settings'])
+
+    def echo_shim(self):
+        """A claude.cmd that prints its arguments and its stdin as JSON."""
         shim, echo = self.tmp / 'claude.cmd', self.tmp / 'echo.py'
         echo.write_text('import json, sys\nprint(json.dumps([sys.argv[1:], sys.stdin.read()]))\n', encoding='utf-8')
         shim.write_bytes(('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, echo)).encode('utf-8'))
+        return shim
+
+    def test_a_cmd_shim_gets_every_argument_whole(self):
+        shim = self.echo_shim()
         command = self.prepare('a & b ^c', RVDBG_CLAUDE=str(shim), ComSpec=os.environ['ComSpec']).command(SESSION)
         self.assertTrue(command.startswith('"%s" /d /s /c "' % os.environ['ComSpec']))
         got = subprocess.run(command, input=b'the brief', capture_output=True, cwd=str(self.pack), timeout=30,

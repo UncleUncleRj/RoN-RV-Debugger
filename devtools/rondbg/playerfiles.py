@@ -18,6 +18,8 @@ from routines import _write_atomic
 SHEET = Path('.claude') / 'agents' / 'ron-player.md'
 SERVER = 'rvdbg'                    # the MCP server's name in the sheet's tool names
 PASSED_ON = ('RVDBG_APP', 'RVDBG_STATE', 'RVDBG_VERSION', 'RVDBG_TOOLS', 'RVDBG_GUIDES', 'RON_DIR')
+TOOLS = 'RVDBG_TOOLS'               # which tools the MCP server lists
+DEFAULT_TOOLS = (None, '', 'code')  # these choose nothing: 'code' is what the program writes by default
 _UNSAFE = '%"\r\n'                  # cmd.exe expands or ends an argument at these even inside quotes
 
 
@@ -74,15 +76,25 @@ def settings_of(folder):
     return {'permissions': {'allow': ['mcp__%s__*' % SERVER] + allow}}
 
 
+def _server_of(folder, env):
+    """The engine's server entry: the pack's own when its .mcp.json has one, else one that starts this engine's
+    mcp_server.py with the environment's own engine settings."""
+    servers = _read_json(folder / '.mcp.json').get('mcpServers')
+    own = servers.get(SERVER) if isinstance(servers, dict) else None
+    if isinstance(own, dict):
+        return own          # as it is: its relative paths start at the pack folder, where the run works too
+    return {'type': 'stdio', 'command': sys.executable, 'args': ['-P', '-E', str(appmode.HERE / 'mcp_server.py')],
+            'env': {k: env[k] for k in PASSED_ON if env.get(k)}}
+
+
 def mcp_config(folder, out, env):
-    """The path of the run's MCP config: the pack's .mcp.json when it names this engine's server, else one written to
-    `out` that starts this engine's mcp_server.py with the environment's own engine settings."""
-    own = folder / '.mcp.json'
-    servers = _read_json(own).get('mcpServers')
-    if isinstance(servers, dict) and SERVER in servers:
-        return own
-    server = {'type': 'stdio', 'command': sys.executable, 'args': ['-P', '-E', str(appmode.HERE / 'mcp_server.py')],
-              'env': {k: env[k] for k in PASSED_ON if env.get(k)}}
+    """Write the run's MCP config to `out` and return its path: the engine's server alone, with the player's short tool
+    listing. Only another choice than the default listing (classic), in the entry or the environment, stays."""
+    server = _server_of(folder, env)
+    own_env = server.get('env') if isinstance(server.get('env'), dict) else {}
+    chosen = (own_env.get(TOOLS), env.get(TOOLS))
+    if all(value in DEFAULT_TOOLS for value in chosen):
+        server = dict(server, env=dict(own_env, **{TOOLS: 'player'}))
     path = out / 'mcp.json'
     _write_atomic(path, json.dumps({'mcpServers': {SERVER: server}}, indent=1))
     return path

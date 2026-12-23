@@ -596,7 +596,7 @@ class PlanOps:
         return ['HANDSHAKE: %s. %s. %s, %s' % (why or 'ready', who, PLAY_MODES[self.play_mode].removeprefix('Play-by-'),
                                              SIGHT_MODES[self.sight]),
                 'sync every %g s: the %s report at %s' % (runner.desk.every, 'first' if new else 'next', gametime(due)),
-                'rules you can set: %s (settings: this tool\'s description)' % ' '.join(
+                'rules you can set: %s (settings: api_reference({name: "plan"}))' % ' '.join(
                     [*plan_rules(), BUDGET, plancustom.KIND])]
 
     # -- the person's side ----------------------------------------------------------------------------------------

@@ -178,7 +178,7 @@ class HandshakeTest(Case):
         self.assertEqual(lines[:3], [
             'HANDSHAKE: ready. You are player 1, Agent Smith (Americans), team 1. Wire, Matrix Vision off',
             'sync every 60 s: the first report at 1:00',
-            "rules you can set: citizens work budget custom (settings: this tool's description)"])
+            'rules you can set: citizens work budget custom (settings: api_reference({name: "plan"}))'])
         self.assertTrue(lines[3].startswith('FULL REPORT 1, 0:00'), lines[3])
         self.assertTrue(any(line.startswith('buildings: Barracks #2000') for line in lines), lines)
 

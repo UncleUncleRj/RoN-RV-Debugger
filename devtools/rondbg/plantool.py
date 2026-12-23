@@ -2,7 +2,8 @@
 
 What the engine can do is taken from its code (the order verbs, the rules of the pack), so the text cannot name a rule
 or verb that is not there, nor leave one out. The agent re-reads all of it each turn, so a fact stands once: what an
-argument means is in schema() only.
+argument means is in schema() only. A player's listing has the short text, without the rules and the rarer verbs;
+api_reference({name: "plan"}) gives the full one.
 """
 import planbrief
 import plancustom
@@ -49,17 +50,19 @@ Answers:
 An order: {verb, ids or take, ...}. ids: from the report. target: your id, or "PLAYER:ID" for another's. x, y: tile. \
 queue true: after what they do now.
 %(groups)s
-Rarer verbs (fields: api_reference({name: "order.order"})): %(rare)s.
-Army: {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
+%(rare)sArmy: {army: true, order: move|attack-to|patrol|explore, x, y, ids|type|idle|take}.
 On any order: after (a number or "last": once it is done), within (game seconds to start, else it fails; \
 default: waits up to %(pay)d s for its price, %(within)d s for anything else). \
 The engine collects what its price lacks.
 take, for ids: {count, job (from the report: idle, wood, farms, mine ...), type, city, near (your cities)}, idle \
 units first.
 
-Rules:
 %(rules)s
 Refused on Play-by-LMH.'''
+
+_RARE = 'Rarer verbs (fields: api_reference({name: "order.order"})): %s.\n'
+
+_SHORT_RULES = 'Rules: {rule: NAME, ...settings}. Their settings, and rarer verbs: api_reference({name: "plan"}).'
 
 _BUDGET = '- %s (keep={resource: amount}): kept from all other rules, not your orders.' % BUDGET
 
@@ -87,17 +90,31 @@ def _short(value):
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def description(rules=None):
-    """The tool's description, for the rules of the pack (planops.plan_rules())."""
-    rules = planops.plan_rules() if rules is None else rules
-    lines = [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET, _CUSTOM]
+def _rules_text(rules):
+    """The rules list of the full text."""
+    lines = ['Rules:'] + [_rule_line(name, rule) for name, rule in rules.items()] + [_BUDGET, _CUSTOM]
     if not rules:
         lines.append('There are no other rules yet.')
+    return '\n'.join(lines)
+
+
+def _rare_text():
+    """The verbs that _GROUPS leaves out, in one line."""
+    shown = {verb for _name, verbs in _GROUPS for verb, _fields in verbs}
+    return _RARE % ', '.join(v for v in VERBS_ALL if v not in shown)
+
+
+def description(rules=None, short=False):
+    """The tool's description, for the rules of the pack (planops.plan_rules()). short: one line in place of the rules
+    and of the rarer verbs, which says where they are."""
+    if short:
+        rare, rules_text = '', _SHORT_RULES
+    else:
+        rare, rules_text = _rare_text(), _rules_text(planops.plan_rules() if rules is None else rules)
     groups = '\n'.join('%s: %s' % (name, ' | '.join(('%s %s' % verb).rstrip() for verb in verbs))
                        for name, verbs in _GROUPS)
-    shown = {verb for _name, verbs in _GROUPS for verb, _fields in verbs}
-    return _TEXT % {'groups': groups, 'rare': ', '.join(v for v in VERBS_ALL if v not in shown),
-                    'within': planwords.WITHIN_S, 'pay': planwords.PAY_WITHIN_S, 'rules': '\n'.join(lines)}
+    return _TEXT % {'groups': groups, 'rare': rare, 'within': planwords.WITHIN_S, 'pay': planwords.PAY_WITHIN_S,
+                    'rules': rules_text}
 
 
 def _array(items, desc):

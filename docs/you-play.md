@@ -175,7 +175,7 @@ the person is playing it themselves, hands off, recording to `<run folder>`. The
 the hands (`move`, `click`, `drag`, `wheel`, `key`, `type`), orders (`order`, `army`, `explore`), the clock and
 view (`pause`, `resume`, `step`, `unpause`, `camera`), engine writes (`set`, `call`, `console`, `eval` with game
 effects), and `restart`/`stop` (those are the person's buttons). Allowed: reads (`state`, `units`, `events`,
-`tile`, `seen`, `get`, `log`, `look`, `frame`), `status`, talk (`inbox`, `reply`, `say`) and the documentation
+`tile`, `seen`, `get`, `log`, `look`, `frame`), `status`, `incident` (a severe problem's files and the agent's guess), talk (`inbox`, `reply`, `say`) and the documentation
 tools. Matrix Vision is on. The toolbar's Play and Matrix Vision switches are disabled for the match (they describe how the
 agent plays). The agent's instructions say: do nothing during a You match unless the person asks in the Talk
 box. **Our call** that reads stay allowed: the person may ask "what's my food income?". Not allowed even as

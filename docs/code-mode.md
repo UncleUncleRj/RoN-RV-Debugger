@@ -78,6 +78,9 @@ dropped (`look` covers it).
 needs `pip install mini-racer`; without it, `run_code` and `api_reference` say so in one line and the MCP
 server offers the classic tools instead.
 
+A stand-alone player's server lists the same six tools with shorter texts (`RVDBG_TOOLS=player`;
+`docs/developers.md`, "Code Mode and the classic tools").
+
 The old tool list stays available for one version behind the setting `RVDBG_TOOLS=classic` (environment;
 the app's settings get the same switch), for anything found that only works the old way. It is removed in
 the version after.
@@ -104,7 +107,7 @@ in exactly one):
 | `units` | units, roster, board, cities, sites, tile, seen, info |
 | `order` | plan, order, army, group, diplomacy, campaign, can |
 | `input` | key, keys, click, move, drag, wheel, type, modal, panel, camera |
-| `debug` | get, dump, set, call, eval, console, watch, trace, count, results, hooks, unhook, log, members, find_class, sym, mark, frame data |
+| `debug` | get, dump, set, call, eval, console, watch, trace, count, results, hooks, unhook, log, incident, members, find_class, sym, mark, frame data |
 | `atlas` | atlas |
 | `memory` | routines and notes (section 8) |
 | `sweep` | seed sweeps (section 8) |
@@ -132,7 +135,9 @@ Every turn re-reads what the agent's context holds, so `api_reference` gives the
   `plan` handshake with `intro` (`docs/standing-orders.md`, section 4).
 - **`name`** (`codeapi.declaration(name)`): the TypeScript of one function with its whole description and what each
   argument means (`"units.roster"`, or just `"roster"`); of a namespace, one line of help per function (`"units"`,
-  `"memory"`, `"sweep"`, `"rule"`); or of the whole API with every sandbox rule (`"all"`). A wrong name is answered
+  `"memory"`, `"sweep"`, `"rule"`); or of the whole API with every sandbox rule (`"all"`). `"plan"` is the text of the
+  tool `plan` with every rule, its settings and the rarer verbs (`plantool.description()`), which a player's listing
+  leaves out; its declaration is `"order.plan"`. A wrong name is answered
   with the nearest functions and the namespaces.
 - **`guide`** (`guides.section`): one section of the agent's knowledge files `ronplay.md`, `strategy.md`,
   `ronkeys.md`, `revived.md` and `rules/play.md`, at most 4,000 characters: the first whose heading starts with the
@@ -284,15 +289,16 @@ a list of map seeds, or on N seeds counted from a number or drawn at random.
 
 | What | Code Mode | Classic |
 |---|---|---|
-| `tools/list` | 6 tools, about 9,400 characters (about 2,350 tokens), most of it `plan` | 69 tools, about 68,600 characters (about 17,150 tokens) |
+| `tools/list` | 6 tools, about 9,400 characters (about 2,350 tokens), most of it `plan` | 71 tools, about 70,100 characters (about 17,500 tokens) |
 
 The sizes are of the tools array as the MCP server writes it on the wire (`json.dumps` with its default
 separators, `ensure_ascii=False`): `len(json.dumps(mcp_tools.listing(toolset), ensure_ascii=False))` for
 `code` and `classic`; the JSON-RPC envelope around it adds about 50 characters. Characters are counted at 4
-characters a token. An agent that holds the tool list saves about 14,800 tokens on every turn.
+characters a token. An agent that holds the tool list saves about 15,200 tokens on every turn. The
+short listing of a stand-alone player (`player`) is about 5,800 characters (about 1,450 tokens).
 
-- The API's index: 5,986 characters (about 1,500 tokens; `len(codeapi.index())`); `api_reference` without arguments,
-  which adds the guides' sections: about 7,800. The whole reference (`name: "all"`): 26,267 (about 6,600 tokens;
+- The API's index: 6,081 characters (about 1,500 tokens; `len(codeapi.index())`); `api_reference` without arguments,
+  which adds the guides' sections: about 7,900. The whole reference (`name: "all"`): 26,634 (about 6,700 tokens;
   `len(codeapi.reference())`). One function in full: about 640 for `units.roster`, 5,075 for `order.order`, the longest.
 - A start, read, order and wait in one program: one 427-character result (live, stock mirror).
 - Payload: 324 files, 248.1 MB; the exe is 136.6 MB (RoN-RV-Debugger 1.1.0).

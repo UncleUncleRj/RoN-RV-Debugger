@@ -150,7 +150,9 @@ _ROWS = (
                     # seed sweeps: a start, its reads and its cancel (sweepops.py)
                     'sweep_start', 'sweep_status', 'sweep_result', 'sweep_cancel',
                     # the standing orders (planops.py): each order they send is checked on its own
-                    'plan', 'plan_hold')),       # plan_hold: the person's button; it refuses every other source
+                    'plan', 'plan_hold',         # plan_hold: the person's button; it refuses every other source
+                    # a severe problem's folder: its files, the agent's guess (no game call)
+                    'incident')),
 )
 MODE_TABLE = {op: cells for cells, ops in _ROWS for op in ops}
 _SCRIPT_ORDER = ('limited', 'run', 'limited', 'run', 'refused', 'refused')
@@ -289,8 +291,9 @@ YOU_ALLOWED = frozenset((
     # the documentation (info: the game's data files and its damage table, read only)
     'atlas', 'sym', 'members', 'find_class', 'info',
     # the session
+    # (incident: the files of a severe problem and the agent's guess beside them, no game act)
     # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
-    'status', 'wait', 'view', 'mark', 'debug_status', *HOOK_OPS,
+    'status', 'wait', 'view', 'mark', 'incident', 'debug_status', *HOOK_OPS,
     # Code Mode: a program's API calls meet this gate one by one (codeops.py)
     'run_code', 'api_reference',
     # a seed sweep's reads (its start is refused: it starts battles)

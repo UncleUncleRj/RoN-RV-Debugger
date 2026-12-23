@@ -1,4 +1,4 @@
-"""Severe problems: the session's incident book, the small dump, caught crashes and the agent's message."""
+"""Severe problems: the session's incident book, the small dump, caught crashes, the agent's message and its guess."""
 import os
 import threading
 import time
@@ -30,6 +30,15 @@ class IncidentOps:
             self._book = incident.Book(run, clock=time.time, free_bytes=lambda p: shutil.disk_usage(p).free,
                                        player=self.player)
         return self._book
+
+    def op_incident(self, n=None, file=None, find=None, max=None, guess=None):
+        """A severe problem's text files (incidentfiles.read), or with guess the agent's guess written into its folder.
+        n: its number in this run (the newest without it). Files only: nothing of the game is read or changed."""
+        import incidentfiles
+        inc = incidentfiles.pick(getattr(self.recorder, 'book', None) or self._book, n)
+        if guess is not None:
+            return {'n': inc.n, 'lines': ['guess written: %s' % incidentfiles.write_guess(inc, guess)]}
+        return {'n': inc.n, 'lines': incidentfiles.read(inc, file, find, max)}
 
     def _on_severe(self, inc, crash=None):
         """The Recorder's on_severe: a severe problem's incident folder has its shot and text files; add the dump,
@@ -328,8 +337,9 @@ class IncidentOps:
         what = ' '.join(str(inc.text or '').split())
         if len(what) > SEVERE_TEXT:
             what = what[:SEVERE_TEXT - 3] + '...'
-        text = 'SEVERE PROBLEM #%d: %s: %s at %s; folder %s; write your guess to guess.md there' % (
-            inc.n, inc.kind, what, inc.game_time or '--:--', inc.path)
+        text = ('SEVERE PROBLEM #%d: %s: %s at %s; folder %s; read it with debug.incident({n: %d}), write your guess '
+                'with debug.incident({n: %d, guess: "..."}) (or as guess.md there)' % (
+                    inc.n, inc.kind, what, inc.game_time or '--:--', inc.path, inc.n, inc.n))
         try:
             self.inbox.post(text, kind='severe', frame=inc.frame)
         except Exception as e:

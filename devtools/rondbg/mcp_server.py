@@ -46,6 +46,9 @@ CODE_INSTRUCTIONS = ('RoN-RV-Debugger\'s engine: drives Rise of Nations for play
                      'Input is refused in multiplayer. Lines starting '
                      '"MESSAGE FROM THE USER" (or "THE USER ENDED/RESTARTED") are what the user did in the '
                      'RoN-RV-Debugger window: act on them, answer with reply.')
+PLAYER_INSTRUCTIONS = ('The tools of the game engine; in a match plan is your turn. '
+                       'Lines starting "MESSAGE FROM THE USER" are the person\'s: act on them and answer.')
+INSTRUCTIONS_OF = {'classic': INSTRUCTIONS, 'code': CODE_INSTRUCTIONS, 'player': PLAYER_INSTRUCTIONS}
 FRAME_WIDTH = 1280
 EOF_WAIT_S = 1.0        # how long a sleeping plan call gets to answer once stdin has closed
 PLAN = planclient.PlanClient()      # which report the agent has: one for this client
@@ -57,8 +60,10 @@ _daemon_lock = threading.Lock()     # a sleeping plan call and another one may b
 
 
 def _toolset():
-    """'classic' (every tool) when RVDBG_TOOLS=classic or Code Mode's dependencies are missing, else 'code'."""
-    if os.environ.get('RVDBG_TOOLS') == 'classic':
+    """'classic' (every tool) when RVDBG_TOOLS=classic or Code Mode's dependencies are missing; 'player' (Code Mode's
+    tools with shorter texts) when RVDBG_TOOLS=player; else 'code'."""
+    wanted = os.environ.get('RVDBG_TOOLS')
+    if wanted == 'classic':
         return 'classic'
     try:
         ok, why = codedeps.status()
@@ -67,7 +72,7 @@ def _toolset():
     if not ok:
         log('Code Mode is off, the classic tools are listed: ' + why)
         return 'classic'
-    return 'code'
+    return 'player' if wanted == 'player' else 'code'
 
 
 def log(*a):
@@ -268,7 +273,7 @@ def handle(msg, request=None):
         ver = params.get('protocolVersion')
         return _result(rid, {'protocolVersion': ver if isinstance(ver, str) else DEFAULT_PROTOCOL,
                              'capabilities': {'tools': {}}, 'serverInfo': dict(SERVER_INFO),
-                             'instructions': CODE_INSTRUCTIONS if TOOLSET == 'code' else INSTRUCTIONS})
+                             'instructions': INSTRUCTIONS_OF[TOOLSET]})
     if method == 'ping':
         return _result(rid, {})
     if method == 'tools/list':

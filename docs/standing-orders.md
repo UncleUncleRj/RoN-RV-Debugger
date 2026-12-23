@@ -111,7 +111,7 @@ one loads), so the agent needs no other read to begin:
 ```
 HANDSHAKE: ready. You are player 1, Agent Smith (Americans), team 1. Wire, Matrix Vision off
 sync every 60 s: the first report at 1:00
-rules you can set: citizens work scholars caravans merchants ... (settings: this tool's description)
+rules you can set: citizens work scholars caravans merchants ... (settings: api_reference({name: "plan"}))
 ```
 
 and then the full report ("Resynchronizing" below): the own cities, buildings, units and ids, and the rules and orders

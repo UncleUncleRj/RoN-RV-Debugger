@@ -95,6 +95,7 @@ the command name, `--max` and `--json` before it.
 | `console "LINE" [--allow-sim]` | A developer-console line; prints the lines it adds to the console |
 | `trace FN [--n 20] [--for 10] [--ret] [--no-args] [--time [--slow 5]]`, `count FN... [--for 5] [--time [--slow 5]]`, `probe AT [--read R]... [--n 50] [--for 10] [--no-wait]`, `results [ID]`, `hooks`, `unhook` | Calls. `--time` times every call (QueryPerformanceCounter around the call, in the calling thread, `hooks/probes.js` `clock`): calls, total, mean, median, p90, max and the slowest `--slow` calls (frame and caller; `trace` with their arguments), the median exact up to 20,000 calls and from a uniform sample above; a timed `trace` stays on for all of `--for` and shows each of its first `--n` calls with its time. It needs a function's first byte. Plain `count` only counts, as cheap as before (live: about 1 us per call of a plain count, about 4.5 us of a timed one). `probe` hooks any instruction, inside a function too (the probe form, onEnter only), and records each hit's frame and reads: a register (`eax` .. `esp`, `eip`) or `[expr+off]` as a dword, `word [..]` or `byte [..]`, brackets nesting (`byte [[esi+4]+9]`; `probereads.py`), up to 16 reads and `--n` hits; `--no-wait` leaves it on (`--for 0`: until `unhook`) and `results ID` shows its hits. During a match `probe` needs Matrix Vision on |
 | `log [--grep RE] [--tail 20] [--console]` | Captured debug output and answered pop-ups |
+| `incident [N] [--file incident.txt\|dump.txt\|match-log.txt\|guess.md] [--find RE] [--chars 4000] [--guess TEXT\|-]` | A severe problem of this run (`incidentfiles.py`; default the newest): one text file of its folder, cut at `--chars` (at most 12000), or only the lines that match; `--guess` writes the agent's guess there as `guess.md` (at most 4,000 characters; `-` reads stdin). In a program `debug.incident({n?, file?, find?, max?, guess?})`. Files only, so every switch and a You game allow it |
 | `set PATH VALUE --allow-write`, `call FN ARGS... --allow-write` | Write memory; call a game function on the main thread |
 | `window front\|back\|min\|restore` | Place the window of a `--visible` run (`front` takes focus) |
 
@@ -286,7 +287,7 @@ text again: the user's idea); the buttons' messages need no answer. Both directi
   | view and clock: `camera`, `pause`, `resume`, `step`, `unpause` | yes | yes | yes | yes | refused | refused |
   | script orders: `army --who`, `army explore` | own units only | yes | own units only | yes | refused | refused |
   | raw engine: `eval`, `get`, `dump`, `watch`, `trace`, `hooks`, `unhook`, `results`, `count`, `log`, `set`, `call`, `console` | limited | yes | limited | yes | refused | yes |
-  | lifecycle, talk (`chat` included), `wait`, `status`, the documentation | yes | yes | yes | yes | yes | yes |
+  | lifecycle, talk (`chat` included), `wait`, `status`, `incident`, the documentation | yes | yes | yes | yes | yes | yes |
 
   An op missing from the table is refused with Matrix Vision off. Where they start: every start
   (`start`, `battle`, `ctw`, `quick_match`, `start --online`) on Hybrid; a single-player one with Matrix
@@ -392,11 +393,15 @@ logged with source `mcp`; the calls inside a program with the agent's source too
   its log lines as TOON (`toon.py`), capped at 12,000 characters (`resultcap.py`, logs at most a quarter), then the
   game time that passed and the person's messages, once per program. A program past its limit returns its partial
   logs; an op it waited on finishes in the engine, and the next `run_code` is refused until it has.
-- **`api_reference`** (CLI `api-reference`): one line per function and the sandbox's rules, then the sections of the guides; `name` gives one function in full, `guide` one section of the guides, `find` the guide lines with a word.
+- **`api_reference`** (CLI `api-reference`): one line per function and the sandbox's rules, then the sections of the guides; `name` gives one function in full (`"plan"`: that tool's whole text, with every rule's settings and the rarer verbs), `guide` one section of the guides, `find` the guide lines with a word.
 - **Routines and notes** (`memory.routines.save/get/list/run/remove`, `memory.notes.get/set`; `routines.py`,
   `memoryapi.py`): plain files in `<state>\codemode\`, kept across sessions.
 - **Seed sweeps** (`sweep.start/status/result/cancel`; `sweep.py`, `sweepops.py`): one battle setup on many map
   seeds in the background, one row per run, the table in `sweeps\<id>.json` beside the run folders.
+- **A player's listing:** `RVDBG_TOOLS=player` lists the same six tools with the same arguments and shorter texts
+  (`mcp_tools.PLAYER_TEXT`, at most 5,500 characters), and shorter server instructions, since a player re-reads them on
+  every reply. `plan` leaves out its rules and rarer verbs there; `api_reference({name: "plan"})` has them. The
+  stand-alone players (`play`) get it.
 - **The classic tools:** `RVDBG_TOOLS=classic` lists every tool instead (`frame` among them), and the server falls
   back to them, with one line on stderr, when Code Mode's dependencies are missing (`codedeps.py`).
 

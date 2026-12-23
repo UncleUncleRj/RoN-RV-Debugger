@@ -397,6 +397,12 @@ def build_parser():
     a.add_argument('--grep')
     a.add_argument('--tail', type=int, default=20)
     a.add_argument('--console', action='store_true')
+    a = sub.add_parser('incident', help="a severe problem's text files, or your guess written into its folder")
+    a.add_argument('n', nargs='?', type=int, help='its number (default the newest of this run)')
+    a.add_argument('--file', help='incident.txt (default), dump.txt, match-log.txt or guess.md')
+    a.add_argument('--find', help='only the lines that match: words or a regular expression')
+    a.add_argument('--chars', type=int, help='most characters (default 4000, at most 12000)')
+    a.add_argument('--guess', help='the guess to write as guess.md; - reads it from stdin')
     a = sub.add_parser('set', help='write a number to a state path (--allow-write)')
     a.add_argument('path')
     a.add_argument('value')
@@ -755,6 +761,11 @@ def to_request(ns):
         return 'unhook', {'id': ns.id}, timeout
     if c == 'log':
         return 'log', {'grep': ns.grep, 'tail': ns.tail, 'console': ns.console}, timeout
+    if c == 'incident':
+        ns.max = max(ns.max, 1000)         # lines printed: the text is cut by the engine (--chars)
+        guess = sys.stdin.read() if ns.guess == '-' else ns.guess
+        args = {'n': ns.n, 'file': ns.file, 'find': ns.find, 'max': ns.chars, 'guess': guess}
+        return 'incident', {k: v for k, v in args.items() if v is not None}, timeout
     if c == 'set':
         return 'set', {'path': ns.path, 'value': ns.value, 'allow_write': ns.allow_write}, timeout
     if c == 'call':
