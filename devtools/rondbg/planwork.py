@@ -1,5 +1,5 @@
-"""planwork: the pack's `work` rule: every idle Citizen to a free place at a farm, camp or mine, and those left over to
-the sites of the next ones, as many as they need.
+"""planwork: the pack's `work` rule: every idle Citizen to a free place at a farm, camp or mine, those left over to the
+sites of the next ones, as many as they need, and whoever is left then to help at any other site.
 
 Pure, as planrules.py. Behaviour: docs/standing-orders.md, section 6.
 """
@@ -9,10 +9,11 @@ import planpause
 import planpick
 import planpickunits
 import roster
+from cityplan import CITY_TYPE
 from plan import Want
-from planrule import (RETRY_S, Wait, absent, amounts, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
-                      worked, worked_on, worse)
-from planclaims import SENT_S
+from planrule import (RETRY_S, Absent, Wait, absent, amounts, coming, dead, free, nothing, offered, refusal, said,
+                      short_of, shown, spend, worked, worked_on, worse)
+from planclaims import SENT_S, pay_s
 from plansites import CREW, ramped
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
@@ -25,6 +26,9 @@ BLOCKED_S = 60.0        # game seconds a tile found blocked is passed over
 NEW_MOST = 4            # new buildings a tick
 SAVE_S = 90.0           # game seconds of income a building may cost for its price to be kept back
 TILE_S = 10.0           # game seconds the tile of one that is saved for is kept in mind
+HELP_AFTER_S = 4.0      # game seconds a Citizen is left to the other rules before it helps at a site
+HELP_MOST = 5           # Citizens on one site with those who help: each one more adds less
+IDLE_SAID = 3           # this many Citizens with nothing at all to do are for the agent to see to
 
 
 # -- work -----------------------------------------------------------------------------------------------------------------
@@ -204,13 +208,6 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home, up=()):
     return None, why, poor
 
 
-def _pay_s(view, funds, cost):
-    """The game seconds of income until funds cover cost; inf when they never do."""
-    lacks = {r: v - max(funds.get(r, 0), 0) for r, v in cost.items() if v > max(funds.get(r, 0), 0)}
-    return max((n / view.per_min[r] * 60 if view.per_min.get(r, 0) > 0 else math.inf for r, n in lacks.items()),
-               default=0.0)
-
-
 def _to_build(view, ask, cfg, memo, jobs, funds, left):
     """The Citizens `left` with no place to gather at, each to a site nobody builds, else to one with room for one more,
     else to a new one while the money lasts: (wants, why no more, those to keep money back for)."""
@@ -248,7 +245,7 @@ def _to_build(view, ask, cfg, memo, jobs, funds, left):
 
 def _to_save_for(view, funds, poor, idle):
     """Those of poor that give the idle Citizens a place, the ones first that bring a place soonest."""
-    soon = [(_pay_s(view, funds, p[3]), p) for p in poor]
+    soon = [(pay_s(view, funds, p[3]), p) for p in poor]
     out = []
     for _wait, p in sorted(((w / min(idle, CREW[KIND_BY[p[0]]]), p) for w, p in soon if w <= SAVE_S), key=lambda s: s[0]):
         if idle > 0:
@@ -265,6 +262,31 @@ def _build_wants(joins, new):
          for (name, _city, tile), (ids, cost) in new.items()]
 
 
+def _help(view, jobs, idle):
+    """The wants that send the Citizens `idle` to the nearest site of yours that takes one more: any building but a
+    gathering one, whose crew stays there, and a Wonder, for which the agent weighs what it can spare."""
+    joins, crew = {}, dict(jobs.crew)
+    left_out = view.paused_sites | jobs.refused | {w['id'] for w in view.wonders if w['who'] == view.me}
+    sites = [b for b in view.buildings if b['built'] is False and b['type_index'] not in GATHERERS and
+             b['id'] not in left_out and not jobs.danger(b['x'], b['y'])]
+    for u in idle:
+        site = min((b for b in sites if crew.get(b['id'], 0) < HELP_MOST),
+                   key=lambda b: (math.dist((u['x'], u['y']), (b['x'], b['y'])), b['id']), default=None)
+        if site is None:
+            break
+        crew[site['id']] = crew.get(site['id'], 0) + 1
+        joins.setdefault(site['id'], []).append(u['id'])
+    return _build_wants(joins, {})
+
+
+def _no_work(view, ask, memo, why):
+    """Why several Citizens stand idle: for the agent to see to, unless the next city is on its way."""
+    if memo['sites'] or coming(view, CITY_TYPE) or any(ask.resolve(n, 'build') == CITY_TYPE for n in view.planned):
+        return Wait(why)
+    more = 'you may found one more city' if offered(ask, CITY_TYPE) else str(why)
+    return Absent('idle Citizens, no place left in your cities' + (': ' + more if more else ''))
+
+
 def work(view, ask, cfg, memo):
     """Sends every idle Citizen to a free place at a farm, camp or mine, by share; none free: builds more of them.
     As many at once as there are Citizens and money for, in a city's circle; a price it is short of is kept back. A
@@ -277,6 +299,7 @@ def work(view, ask, cfg, memo):
     city_map = roster.city_map(view)
     held = {u['id'] for u in view.units if u.get('taken') or not u['idle']}
     units = {u['id']: u for u in view.units}
+    waiting = memo.setdefault('waiting', {})            # Citizen -> since when no place was found for it
     paused = {i for i in units if i not in held and view.t < memo['resting'].get(i, 0)}
     held |= paused
     wants, left, why = [], [], ''
@@ -298,10 +321,21 @@ def work(view, ask, cfg, memo):
     building, why, poor = _to_build(view, ask, cfg, memo, jobs, funds, left)
     if paused and not why and memo['refusing']:
         why = refusal(min(memo['refusing']))
+    sent = {i for want in building for i in want.args['ids']}
+    idle = [u for u, _home in left if u['id'] not in sent]
+    for i in set(waiting) - {u['id'] for u in idle}:
+        del waiting[i]
+    # who gets a place within seconds stays for it
+    soon = sum(CREW[KIND_BY[p[0]]] for p in poor if pay_s(view, funds, p[3]) <= HELP_AFTER_S)
+    ready = [u for u in idle[soon:] if view.t - waiting.setdefault(u['id'], view.t) >= HELP_AFTER_S]
+    helping = _help(view, jobs, ready)
+    if len(ready) - sum(len(w.args['ids']) for w in helping) >= IDLE_SAID and not poor:
+        why = _no_work(view, ask, memo, why)
     answer = said(view, memo, wants + building, '', why, saves=True)
     for name, _city, tile, cost in poor:        # kept back: the Book sends nothing it cannot pay
         answer.wants.append(Want({'verb': 'build', 'ids': [left[-1][0]['id']], 'type': name, 'x': tile[0], 'y': tile[1]},
                                  cost, name))
+    answer.wants.extend(helping)
     return answer
 
 

@@ -166,6 +166,8 @@ building one of each building in all of its cities. a key aspect to the game" (p
   `BuildTypeData::blocked_site` as `tile --build` does, plus the city limit and territory rules
   `order build` already checks. Returns the best few, nearest the city centre; for a Farm, camp or mine,
   nearest the resource it works (Woodcutter's Camp: forest tiles near; mine: the mountain).
+- For a city itself (`sites "Small City"`, no tile): the ground round your cities, ranked by what the new circle would hold
+  (`cityspots.py`; docs/standing-orders.md, the rule `cities`).
 - `order build --type X --city N` with no tile takes `sites`' first answer (our call: saves the second
   call; the reply names the tile it chose).
 - With Matrix Vision off only explored tiles are offered (as `tile`).

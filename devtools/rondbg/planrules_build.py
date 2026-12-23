@@ -1,11 +1,12 @@
 """planrules_build: the pack's building rules (buildings towers repair). Behaviour: docs/standing-orders.md, section 6.
 
-Both `buildings` and `towers` put up what a city lacks, one building at a time a city. A tile the game refuses is left
-out and another tried; after plan.SPOTS of them that type is given up in that city.
+Both `buildings` and `towers` put up what a city lacks: one building at a time a city, more while Citizens are idle. A
+tile the game refuses is left out and another tried; after plan.SPOTS of them that type is given up in that city.
 """
 import planpause
 import planpickunits
 import playcheck
+import roster
 from plan import SPOTS, Want
 from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, absent, coming, dead, free, heard, number, offered, paused, said,
                       short_of, shown, spend, waits, worked_on, worse)
@@ -21,6 +22,7 @@ OUTSIDE = tuple(playcheck.PRODUCTION.values())                  # unit productio
 HELPS = {helper: name for name, helper in playcheck.GATHER.values()}    # 'Granary' -> 'Farm'
 GATHERERS = tuple(playcheck.GATHER)                             # their sites are the rule `work`'s
 BUILDERS = 2
+SITES_MOST = 3          # buildings going up in a city at once, while there are idle Citizens for them
 REPAIRERS = 2           # Citizens on repairs at most; repair() tells the agent the number
 
 
@@ -85,6 +87,12 @@ def _spot(view, ask, name, city, skip):
     return None
 
 
+def _at_once(view, held):
+    """How many buildings may go up in a city now: one, and one more for each pair of idle Citizens."""
+    idle = sum(bool(u['idle']) and u['id'] not in held and roster.is_citizen(u) and not u.get('inside') for u in view.units)
+    return min(1 + idle // BUILDERS, SITES_MOST)
+
+
 def _in_turn(memo, city, wanted):
     """wanted in the order to try it in the city. After a refusal the next building gets its turn first; then the one
     refused longest ago is tried again, before anything new, for a refusal not tried again would stand for good. Turns
@@ -126,8 +134,9 @@ def _put_up(view, ask, memo, cities, wanted, asked, rule):
         # a site nobody builds is helped, not waited for; one of an order of the list is that order's
         left = [b for b in sites if b['id'] not in on and b['id'] not in view.listed_sites and
                 not near_enemy(view, b['x'], b['y'])]
-        busy = bool(left) or any(b['id'] in on for b in sites)
-        if busy or any(k[1] == index for k in memo['sites']):
+        going = sum(b['id'] in on for b in sites)
+        busy = bool(left) or going >= _at_once(view, held)
+        if busy or going or any(k[1] == index for k in memo['sites']):
             occupied.add(index)
         # after a refusal here, not the next thing at once either
         busy = busy or any(k[0] != 'join' and k[1] == index and view.t - at < RETRY_S

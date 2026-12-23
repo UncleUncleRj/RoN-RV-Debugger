@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from _goal_fixtures import CAMP, FARM, MINE, ORDER, GoalBase, cutters, house, market, mine, unit, worker  # noqa: E402
 from _pack_fixtures import offer  # noqa: E402
+from orderwords import WHY  # noqa: E402
 
 BARRACKS = 2020
 TRAIN = {'verb': 'train', 'type': 'Hoplites'}
@@ -202,35 +203,60 @@ class SurplusTest(GoalBase):
 
 
 class GrowthTest(GoalBase):
-    """`citizens` and `work` spend what a goal still collects, until its last 60 seconds."""
+    """The rules that give Citizens work spend what a goal still collects, until its last 15 seconds; `towers` does not."""
 
     def setUp(self):
         super().setUp()
         self.ask.offers['Small City'] = [offer('Citizen', 'unit')]
-        self.ask.prices.update(Citizen={'food': 30}, Farm={'timber': 50}, Temple={'food': 20}, Barracks={'food': 500})
+        self.ask.prices.update(Citizen={'food': 30}, Farm={'timber': 50}, Tower={'food': 20}, Temple={'food': 20},
+                               Barracks={'food': 500})
 
     def grown(self, t, food, income, **more):
         """What the rules had made in a second."""
         more.setdefault('units', [unit(77), *cutters(2)])
         sent = self.sends(self.match(t=float(t), treasury={'food': food, 'timber': 60}, income={'food': income}, **more))
-        return [a['type'] for o, a in sent if o in ('citizens', 'work', 'buildings') and 'type' in a]
+        return [a['type'] for o, a in sent if o in ('citizens', 'work', 'buildings', 'towers') and 'type' in a]
 
     def start(self, *orders, rules=('citizens',)):
-        self.order(*orders, rules=[{'rule': r} for r in rules] + [{'rule': 'buildings', 'types': ['Temple']}])
+        self.order(*orders, rules=[{'rule': r} for r in rules] + [{'rule': 'towers'}])
 
-    def test_with_more_than_a_minute_to_go(self):
+    def test_a_building_goes_up_meanwhile(self):
+        self.start(collect(food=500), rules=())
+        self.book.change(rules=[{'rule': 'buildings', 'types': ['Temple']}])
+        self.assertEqual(self.grown(0, 400, 200), ['Temple'])
+        self.setUp()
+        self.start(collect(food=500), rules=())
+        self.book.change(rules=[{'rule': 'buildings', 'types': ['Temple']}])
+        self.assertEqual(self.grown(0, 505, 200), [])
+
+    def saving(self, *foods, rules=({'rule': 'buildings', 'types': ['Temple']},), cost=200):
+        """What goes up in seconds with this much food, at 120 a minute, while `research` saves up for an age."""
+        self.book.change(rules=[{'rule': 'research'}, *rules])
+        self.ask.offers['Library'] = [offer('Classical Age', ok=False, why=WHY['pay'], cost={'food': cost})]
+        library = [house(2050, 'Library', 26, 26)]
+        return [self.grown(t, food, 120, buildings=library) for t, food in enumerate(foods)]
+
+    def test_what_a_technology_saves_up_for_may_be_built_with_until_its_last_seconds(self):
+        self.assertEqual(self.saving(20), [['Temple']])                     # 180 food in 90 s
+        self.setUp()
+        self.assertEqual(self.saving(175, 165, 145, 135), [[], [], [], ['Temple']])         # 12 17 27 32 s
+
+    def test_but_no_tower_is(self):
+        self.assertEqual(self.saving(20, 20, rules=({'rule': 'towers'},)), [[], []])
+
+    def test_with_more_than_its_last_seconds_to_go(self):
         for order in (ORDER, collect(food=500)):
             with self.subTest(order['verb']):
                 self.setUp()
                 self.start(order)
-                self.assertEqual(self.grown(0, 100, 200), ['Citizen'])      # 450 food in 135 s; and no Temple
-                self.assertEqual(self.grown(1, 400, 200), [])               # 150 food in 45 s
+                self.assertEqual(self.grown(0, 100, 200), ['Citizen'])      # 450 food in 135 s; and no Tower
+                self.assertEqual(self.grown(1, 510, 200), [])               # 40 food in 12 s
                 self.assertEqual(self.book.orders[0].claim['food'], 550 if order['verb'] == 'collect' else 540)
 
     def test_the_last_stretch_does_not_flicker(self):
         self.start(collect(food=500))
-        got = [self.grown(t, food, 200) for t, food in enumerate((300, 360, 300, 200, 140, 300, 360))]
-        self.assertEqual(got, [['Citizen'], [], [], [], ['Citizen'], ['Citizen'], []])      # 75 57 75 105 123 75 57 s
+        got = [self.grown(t, food, 200) for t, food in enumerate((480, 510, 480, 460, 440, 480, 510))]
+        self.assertEqual(got, [['Citizen'], [], [], [], ['Citizen'], ['Citizen'], []])      # 21 12 21 27 33 21 12 s
 
     def test_a_deadline_ends_it_early(self):
         """Food comes in at 200 a minute: 430 more take 129 s, and 30 s are kept in hand."""

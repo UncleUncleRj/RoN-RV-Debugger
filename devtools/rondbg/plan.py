@@ -19,13 +19,16 @@ view.saving what rules after it keep back. A rule may be a planrule.Rule, which 
 agent wrote (plancustom.CustomRule) comes to change() ready made, in the place of its entry, and lives as long as it is
 on; it ends itself with RuleOff.
 """
+import collections
 import contextlib
 import math
 from dataclasses import dataclass, field, replace
 
+import cityplan
 import playcheck
 import planborn
 import planclaims
+import plangoal
 import planpause
 import planpick
 import planpickunits
@@ -41,7 +44,10 @@ from units import FIRST_BUILDING_ID
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
 BUDGET = 'budget'               # the rule that only holds money back from the others
-GROWTH = ('citizens', 'work')    # rules that may spend what a goal still collects (plangoals.Goals.loose)
+# rules that give Citizens work: they may spend what is still saved up for a goal of the list (plangoals.Goals.loose) or
+# for a technology of the rule SAVER (Book._far_off), until its last seconds
+GROWTH = ('citizens', 'work', 'cities', 'buildings')
+SAVER = 'research'
 OWN_RULES = 5                   # rules the agent wrote, at most
 
 
@@ -187,7 +193,8 @@ class Ask:
         raise NotImplementedError
 
     def site(self, name, city_index, outside=False, skip=()):
-        """A tile (x, y) for the building, or None."""
+        """A tile (x, y) for the building in one of your cities, or None. For a city itself: the best near that one, or
+        with city_index None near any of yours."""
         raise NotImplementedError
 
     def price(self, name, verb):
@@ -305,6 +312,7 @@ class Book:
         self.goals = Goals()
         self._own = {}                  # name -> a rule the agent wrote
         self.orders = []
+        self._nearly = ''               # the technology that was in the last seconds of its saving (_far_off)
         self.rules_on = {}              # name -> settings, in the order sent
         self.claims = []                # (who it is kept for, cost)
         self.said = {}                  # name -> its last Said
@@ -986,9 +994,10 @@ class Book:
             cost = {r: v * count for r, v in price.items()}
         if verb == 'build':
             cost = plansites.ramped(cost, self._built.get(args.get('type'), 0))
-            if args.get('x') is None and args.get('city') is not None:
+            if args.get('x') is None and (args.get('city') is not None or o.index == cityplan.CITY_TYPE):
                 outside = o.index in playcheck.PRODUCTION       # where the play check wants them (C1)
-                city = _city(view, args.pop('city'))
+                city = args.pop('city', None)
+                city = None if city is None else _city(view, city)
                 spot = ask.site(args.get('type'), city, outside, skip=tuple(o.tried))
                 going = plansites.standing(view, o.index, city) if spot is None else ''
                 if going:
@@ -1031,7 +1040,7 @@ class Book:
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         later_techs, now = dict(self._techs.kept), set()
         listed = self._listed(self.orders, view, ask)
-        loose = self.goals.loose()
+        loose = collections.Counter(self.goals.loose())
         for name, settings in list(self.rules_on.items()):
             if name == BUDGET:
                 continue
@@ -1088,6 +1097,8 @@ class Book:
                         if tech:
                             techs.add(tech)
                             now.add(tech)
+                        if name == SAVER and self._far_off(view, want, have):
+                            loose.update(want.cost)
                         kept.append(('%s (rule %s)' % (want.text, name), want.cost))
                         self.claims.append(kept[-1])
                         _spend(have, want.cost)
@@ -1100,6 +1111,14 @@ class Book:
                     now.add(tech)
                     self._techs.sent[tech] = view.t
                 sends.append(Send(name, want))
+
+    def _far_off(self, view, want, have):
+        """Whether what a rule saves up for is more than its last seconds of income away; once in them it stays there
+        while the time goes up and down a little."""
+        seconds = planclaims.pay_s(view, have, want.cost)
+        far = seconds > (plangoal.LAST_OVER_S if self._nearly == want.text else plangoal.LAST_S)
+        self._nearly = '' if far else want.text
+        return far
 
     # -- the way out ----------------------------------------------------------------------------------------------
     def ready(self, send):
@@ -1206,7 +1225,8 @@ class Book:
             self._expire(o, text)
         elif kind == 'final':
             self._end(o, 'failed', text)
-        elif kind == 'blocked' and (o.args.get('city') is None or o.args.get('x') is not None):
+        elif kind == 'blocked' and (o.args.get('x') is not None or
+                                    o.args.get('city') is None and o.index != cityplan.CITY_TYPE):
             self._end(o, 'failed', text)
         else:
             if kind == 'pay':

@@ -2,6 +2,8 @@
 claimed, sent or being researched, units being trained, the list's own sites, and whether anything raises the
 population limit.
 """
+import math
+
 from orderwords import WHY
 from planwords import PASSING, ViewError, ids_of, target_of, verb_of
 
@@ -23,6 +25,13 @@ class Techs:
 
     def recent(self, t):
         return {name for name, at in self.sent.items() if t - at < SENT_S}
+
+
+def pay_s(view, funds, cost):
+    """The game seconds of income until funds cover cost; inf when they never do."""
+    lacks = {r: v - max(funds.get(r, 0), 0) for r, v in cost.items() if v > max(funds.get(r, 0), 0)}
+    return max((n / view.per_min[r] * 60 if view.per_min.get(r, 0) > 0 else math.inf for r, n in lacks.items()),
+               default=0.0)
 
 
 def listed(orders, rules_on, techs, view, ask):

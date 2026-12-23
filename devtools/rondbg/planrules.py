@@ -280,8 +280,9 @@ def all_rules():
     """Every rule of the pack: name -> Rule."""
     import planrules_army     # here: the other files of the pack may take what they share from this one
     import planrules_build
+    import planrules_city
     import planrules_tech
-    return {**RULES, **planrules_build.RULES, **planrules_tech.RULES, **planrules_army.RULES}
+    return {**RULES, **planrules_build.RULES, **planrules_city.RULES, **planrules_tech.RULES, **planrules_army.RULES}
 
 
 def check(name, settings):

@@ -17,8 +17,8 @@ class PackTest(unittest.TestCase):
     def test_the_whole_pack(self):
         self.assertEqual(list(planrules.all_rules()), [
             'citizens', 'work', 'scholars', 'caravans', 'merchants', 'trade', 'buildings', 'towers', 'repair',
-            'research', 'upgrades', 'pop-cap', 'army', 'scout'])
-        self.assertEqual({n for n, r in planrules.all_rules().items() if r.saves}, {'work', 'research', 'pop-cap'})
+            'cities', 'research', 'upgrades', 'pop-cap', 'army', 'scout'])
+        self.assertEqual({n for n, r in planrules.all_rules().items() if r.saves}, {'work', 'cities', 'research', 'pop-cap'})
 
     def test_defaults(self):
         self.assertEqual(planrules.check('buildings', {}), {'types': None, 'cities': 'all'})
@@ -77,10 +77,19 @@ class BuildingsTest(Base):
 
     def test_one_at_a_time_a_city(self):
         builder = unit(3, idle=False, job='build', builds=(1, 2005))
-        v = view(units=[unit(1), unit(2, x=80, y=80), builder], cities=2,
+        v = view(units=[unit(1, x=80, y=80), builder], cities=2,
                  buildings=town() + [house(2005, 'Market', built=False), house(2100, 'Small City', 80, 80, city=1)])
         said = self.run_rule('buildings', v)
         self.assertEqual([(a['type'], a['x']) for a in self.args(said)], [('Market', 82)])
+
+    def test_more_at_a_time_for_idle_citizens(self):
+        def sites(idle, going):
+            builders = [unit(20 + i, idle=False, job='build', builds=(1, 2005 + i)) for i in range(going)]
+            up = [house(2005 + i, n, built=False) for i, n in enumerate(('Market', 'Temple', 'Library')[:going])]
+            v = view(units=[unit(i) for i in range(1, idle + 1)] + builders, buildings=town() + up)
+            self.memo = {}
+            return len(self.run_rule('buildings', v).wants)
+        self.assertEqual([sites(1, 1), sites(2, 1), sites(2, 2), sites(4, 2), sites(9, 3)], [0, 1, 0, 1, 0])
 
     def test_a_city_short_of_money_while_another_builds_is_not_stuck(self):
         second = house(2100, 'Small City', 80, 80, city=1)

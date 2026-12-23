@@ -219,7 +219,7 @@ class CostTest(unittest.TestCase):
 
     def test_a_late_tick_asks_the_game_little(self):
         self.assertEqual((len(self.match.units), len(self.match.buildings), len(self.runner.book.rules_on)),
-                         (195, 53, 14))
+                         (195, 53, 15))
         steps = self.steps(SECONDS)
         asked = [sum(calls.values()) for calls, *_more in steps]
         self.assertLessEqual(max(asked), MOST, steps[asked.index(max(asked))][0])

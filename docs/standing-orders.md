@@ -310,10 +310,11 @@ wait: the engine sets itself the goal of getting them, and sends the order by it
   as it is then. What is spent meanwhile has to come in again, and what orders before it keep back does not count.
 - **Everything else goes on** (user): other orders, before it or after, go out when what is not kept back pays for them,
   and the rules work on.
-- **Growth is not stopped** (user). While a goal has more than 60 game seconds to go at the income seen, the rules
-  `citizens` and `work` (its farms, camps and mines) may spend what it is collecting, for an order as for a `collect`,
-  and so may the goal's own gathering buildings. In the last 60 s all of it is kept back, so that it ends; it stays so
-  until the time left passes 120 s. Before a deadline (`within`, or the last 300 s of the 600 s for a price) all is
+- **Growth is not stopped** (user). While a goal has more than 15 game seconds to go (user) at the income seen, the rules
+  that give Citizens work (`citizens`, `work`, `cities`, `buildings`) may spend what it is collecting, for an order as for
+  a `collect`, and so may the goal's own gathering buildings. In the last 15 s all of it is kept back, so that it ends; it
+  stays so until the time left passes 30 s. The same holds for what the rule `research` saves up for a technology or an
+  age. Before a deadline (`within`, or the last 300 s of the 600 s for a price) all is
   kept back too, from when the time left is no more than the goal still needs at the income seen, plus 30 s, until it is
   90 s more than that; what does not come in at all is not counted there. What a finished
   `collect` saved, and the price of an order that needs no goal, growth may never spend.
@@ -448,6 +449,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 |---|---|---|
 | `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. Waits while 3 are idle: they need places first. |
 | `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
+| `cities` | none | One more city as soon as the game allows it, one at a time, at the best spot round yours: a forest, a mountain, open ground for Farms, not far off. Up to 4 idle Citizens build it, or 2 from their work. Keeps its price back when it is 30 s away or less. Your own order for a city goes first. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
@@ -465,7 +467,15 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
-- `buildings`: one building at a time a city, stopping at the first in order it cannot pay yet. While an order, the
+- `work`: a Citizen with no place anywhere, whom no other rule took for 4 s, helps at the nearest site of yours, up to 5 on
+  one (not at a paused one or a wonder). When 3 or more have nothing at all to do for 30 s and no new city is coming, the
+  rule says so, which wakes the agent: `idle Citizens, no place left in your cities`.
+- `cities`: the spots are the engine's (`cityspots.py`): the ground from 10 to 46 tiles past your cities' circles, one tile
+  in 4 each way, asked with the game's own placement check. A spot is worth what its circle would hold: up to 60 tiles of
+  forest, 60 of mountain (each half as much again while none of your cities has it) and 600 of open ground, less a little
+  for the way. With Matrix Vision off, unexplored ground is no spot and counts for nothing. `sites "Small City"` shows the
+  list, and an order `{verb: "build", type: "Small City"}` with no tile takes the first; `city` keeps it near that city.
+- `buildings`: one building at a time a city, and one more for each 2 idle Citizens, 3 at most; stopping at the first in order it cannot pay yet. While an order, the
   budget or a rule before it keeps back what that one is short of, a later one that costs nothing of the same goes ahead
   (a Barracks for timber, while the food is saved for the next age). `types` takes building names (no wonder), `cities`
   your city names; unit production goes just outside the circle and counts for the nearest city; one Senate for the

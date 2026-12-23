@@ -15,13 +15,13 @@ First turn, both calls together (a brief that starts `HANDOVER`: see there):
 
 ```js
 plan({handshake: {every: 60}, orders: [{verb: "research", type: "Written Word"}], rules: [
-  {rule: "work"}, {rule: "citizens", to: 15}, {rule: "scout"}, {rule: "pop-cap"},
+  {rule: "work"}, {rule: "cities"}, {rule: "citizens", to: 15}, {rule: "scout"}, {rule: "pop-cap"},
   {rule: "research"}, {rule: "scholars"}, {rule: "caravans"}, {rule: "merchants"},
   {rule: "buildings"}, {rule: "upgrades"}, {rule: "towers"}, {rule: "repair"},
   {rule: "army", mix: {"Hoplites": 2, "Bowmen": 1}, to: 12, group: "army"}]})
 ```
 
-Earlier rules get the money first. Yours: cities, wonders, government, the army's moves.
+Earlier rules get the money first. Yours: wonders, government, the army's moves.
 
 The answer names your nation. In the next turn Grep `strategy.md` (how to win, in sections), both at once: `^## nation Romans[^#]*` with yours, `^## opening[^#]*`. Later one section when it is due: `boom or rush`, `counters` before you choose an army, `attack a city`, `defend`, `cities and buildings`, `governments`, `wonders`, `winning`, `maps`, `navy`, `air`, `ctw strategy`; an enemy's nation: its `against:` line.
 
@@ -42,7 +42,7 @@ Its answer:
 - `N failed: ORDER, WHY`: put WHY right (Grep its words), send it once more. `replaced by ...`: do nothing.
 - `NAME stuck: WHY`: give it what WHY names, or change its settings. Early `no finished ...`, `no building offers ...`: `research` opens it.
 - `rule NAME switched off: WHY`: send it once more; off again: use orders.
-- `idle:`: build places for them, or a city. `unfinished:`: finish it.
+- `idle:`: never leave them so: places, any building, a city, also while you save up. `unfinished:`: finish it.
 
 `OUT OF SYNC`: `plan({resync: true})`. Send what its FULL REPORT lacks.
 After a cancelled call: `plan({now: true})` first, or its orders go in twice.
@@ -56,17 +56,17 @@ After a cancelled call: `plan({now: true})` first, or its orders go in twice.
 - `after: "last"`: once the order before it is done. `take`: never beside `ids`.
 - Stop a site: `{verb: "pause-build", target: 2031}` keeps it (`build` with `target` goes on), `cancel-build` removes it. Which: Grep `pause or cancel`.
 - Save up: `{verb: "collect", amounts: {metal: 300}}`, then the order `after: "last"`. An order that is short collects by itself (`goal:`): do not resend it. Unwanted: `plan({drop: [7], undo: true})`.
-- `run_code`: `return (await units.roster({city: "Washington"})).lines;`: who does what. `units.sites({type: "Small City", x: 46, y: 60})`: free tiles. `units.info({name: "Pyramids"})`.
+- `run_code`: `return (await units.roster({city: "Washington"})).lines;`: who does what. `units.sites({type: "Small City"})`: the best spots. `units.info({name: "Pyramids"})`.
 - Own rule: Grep `^## custom rule.*?^## ctw`.
 - `api_reference`: rarely needed. No `run_code`: call the tool of that name (`roster`).
 
 ## Wakes
 - `under attack ... at (40, 52)`, `an enemy army near CITY`: send the army there now ("Fighting"). No army: `{verb: "alarm", ids: [2000]}` (the City Center) hides the Citizens; after it: `{verb: "all-clear", ids: [2000]}`.
 - `CITY was lost`: gather the army at the next city, then take it back.
-- `Civic N: you may found one more city`: `units.sites` by a forest and a mountain, then `{verb: "build", type: "Small City", x: 46, y: 60}`.
+- `Civic N: you may found one more city`: the rule `cities` does it; your own: `{verb: "build", type: "Small City"}` takes the best spot. Never search tiles.
 - `a government can be chosen: A, B`: `{verb: "research", type: "A"}`.
 - `X Age reached`, new city built: send `citizens` and `army` again with all their settings, `to` higher.
-- `the order list is empty`: add a city, a wonder, an attack.
+- `the order list is empty`: add buildings, a wonder, an attack.
 - about a WONDER: Grep `wonder race`.
 - `a window waits for an answer`: `return (await input.modal()).lines;`, then `input.modal({press: "OK"})` with its button.
 - `PLAY CHECK`: `reply` with `check=true` what you will do, one line; then fix each point.

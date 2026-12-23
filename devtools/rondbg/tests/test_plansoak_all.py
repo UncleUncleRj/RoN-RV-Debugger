@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import plan  # noqa: E402
+from planpick import WHY  # noqa: E402
 import planrules  # noqa: E402
 from _pack_fixtures import BUILDINGS, TECHS, UNITS, Ask, house, offer, unit, view  # noqa: E402
 
@@ -33,7 +34,7 @@ OFFERS = {'Small City': ('Citizen',), 'University': ('Scholar',), 'Market': ('Ca
 ROOM = {'Farm': 1, "Woodcutter's Camp": 4, 'Mine': 4, 'University': 7}
 GATHERERS = {'Farm': 'food', "Woodcutter's Camp": 'timber', 'Mine': 'metal'}
 SILK = {'type': 'Silk', 'x': 30, 'y': 20}
-RULES = [{'rule': 'citizens', 'to': 24}, {'rule': 'repair'}, {'rule': 'work'}, {'rule': 'scholars'}, {'rule': 'caravans'},
+RULES = [{'rule': 'citizens', 'to': 24}, {'rule': 'repair'}, {'rule': 'work'}, {'rule': 'cities'}, {'rule': 'scholars'}, {'rule': 'caravans'},
          {'rule': 'merchants'}, {'rule': 'trade', 'sell_above': {'timber': 2000}, 'buy_below': {'food': 80}},
          {'rule': 'buildings'}, {'rule': 'towers'}, {'rule': 'research'}, {'rule': 'upgrades'},
          {'rule': 'pop-cap'}, {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 9, 'group': 'A'},
@@ -87,6 +88,10 @@ class Match(Ask):
         _t, line, level = TECHS[name]
         return all(self.states.get(n) == 'done' for n, (_i, other, lower) in TECHS.items()
                    if other == line and lower < level)
+
+    def menu(self):
+        """Two cities are what the game allows."""
+        return [dict(m, ok=False, why=WHY['other']) if m['name'] == 'Small City' else m for m in super().menu()]
 
     def site(self, name, city_index, outside=False, skip=()):
         taken = {(b['x'], b['y']) for b in self.buildings.values()}
@@ -235,8 +240,8 @@ def play(match, rules, seconds, orders=()):
 
 
 # what the guide starts a match with (agent/.claude/agents/ron-player.md, "Start")
-START = [{'rule': 'work'}, {'rule': 'citizens', 'to': 15}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
-         {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
+START = [{'rule': 'work'}, {'rule': 'cities'}, {'rule': 'citizens', 'to': 15}, {'rule': 'scout'}, {'rule': 'pop-cap'},
+         {'rule': 'research'}, {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
          {'rule': 'towers'}, {'rule': 'repair'},
          {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 12, 'group': 'army'}]
 FIRST = [{'verb': 'research', 'type': 'Written Word'}]

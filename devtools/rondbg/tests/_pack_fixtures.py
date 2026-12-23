@@ -65,7 +65,8 @@ class Ask(plan.Ask):
     def __init__(self):
         self.offers = {}            # building type name -> [entries]
         self.buildable = list(BUILDINGS)
-        self.spots = {0: [(22, 22), (24, 24), (26, 26), (28, 28), (30, 30)], 1: [(82, 82), (84, 84)]}
+        self.spots = {0: [(22, 22), (24, 24), (26, 26), (28, 28), (30, 30)], 1: [(82, 82), (84, 84)],
+                      None: [(60, 20), (20, 60)]}       # for one more city
         self.far = {0: [(36, 20), (37, 21)], 1: [(96, 80)]}
         self.prices = {n: {'timber': 60} for n in BUILDINGS}
         self.prices.update({n: {'food': 40} for n in UNITS})
