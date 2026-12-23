@@ -63,6 +63,9 @@ def _sites(view, memo):
             continue
         heard(memo, view.t, key, '%s in %s' % (key[0], _city_name(view, key[1])), kind, key[0],
               have=any(b['type'] == key[0] for b in view.buildings))
+        if kind != 'held':                                      # refusals in a row of this type here
+            tries = memo.setdefault('tries', {})
+            tries[key] = 0 if kind == 'ok' else tries.get(key, 0) + 1
         if kind == 'ok':
             sites[key] = view.t, tile
             placed.add((key[0], tile))
@@ -92,6 +95,22 @@ def _spot(view, ask, name, city, skip):
     return None
 
 
+def _in_turn(memo, city, wanted):
+    """wanted in the order to try it in the city. After a refusal the next building gets its turn first; then the one
+    refused longest ago is tried again, before anything new, for a refusal not tried again would stand for good. Turns
+    of the two kinds alternate, so neither holds the other up. memo['turns']: city -> (key last sent, a retry)."""
+    last, retried = memo.get('turns', {}).get(city, (None, True))
+
+    def place(entry):
+        for name in entry[0]:
+            at = memo.get('refused', {}).get((name, city))
+            if at is not None:
+                return (0 if not retried and last != (name, city) else 2), at
+        return 1, 0
+
+    return sorted(wanted, key=place)
+
+
 def _put_up(view, ask, memo, cities, wanted, asked):
     """Sends for what the cities lack. wanted: [(line, how many a city)] in the order they are wanted; asked: the
     agent named them, so one the game does not offer is worth saying."""
@@ -100,6 +119,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
     unknown = [] if cities == 'all' else [n for n in cities
                                           if str(n).lower() not in {c['name'].lower() for c in view.cities}]
     funds, live, wants, why, word = free(view), set(), [], '', ''
+    occupied = set()                        # cities where a build of this rule's kind is under way
     on = worked_on(view)
     later = Wait if memo['sites'] or coming(view) else str          # a build under way: the rest follows it
     # the types whose sites this rule waits for: what it wants and the ordinary ones, not a Wonder or a Fort
@@ -116,6 +136,8 @@ def _put_up(view, ask, memo, cities, wanted, asked):
         left = [b for b in sites if b['id'] not in on and b['id'] not in view.listed_sites and
                 not near_enemy(view, b['x'], b['y'])]
         busy = bool(left) or any(b['id'] in on for b in sites)
+        if busy or any(k[1] == index for k in memo['sites']):
+            occupied.add(index)
         # after a refusal here, not the next thing at once either
         busy = busy or any(k[0] != 'join' and k[1] == index and view.t - at < RETRY_S
                            for k, at in memo.get('refused', {}).items())
@@ -133,8 +155,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
                     sent = True
                 else:
                     why = worse(why, later('no Citizen free'))
-        # what was refused is tried again before anything else: a refusal not tried again would stand for good
-        for line, per in sorted(wanted, key=lambda w: not any((n, index) in memo.get('refused', {}) for n in w[0])):
+        for line, per in _in_turn(memo, index, wanted):
             where = view.buildings if line[0] in ONE_A_NATION else here
             have = sum(_is(ask, b, line) for b in where)
             sent_for = [k for k in memo['sites'] if k[0] in line and (line[0] in ONE_A_NATION or k[1] == index)]
@@ -174,9 +195,13 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             held.update(ids)
             spend(funds, cost)
             memo['aimed'][tile] = key
+            memo.setdefault('turns', {})[index] = key, key in memo.get('refused', {})
             wants.append(Want({'verb': 'build', 'ids': ids, 'type': name, 'x': tile[0], 'y': tile[1]}, cost, name))
             sent = True
-    return said(view, memo, wants, word, why, live=live.__contains__)
+    # one refusal that cannot be tried again while the city builds is not yet one the agent must see to
+    quiet = {what for what, key in memo.get('refusing', {}).items()
+             if key[1] in occupied and memo.get('tries', {}).get(key) == 1}
+    return said(view, memo, wants, word, why, live=live.__contains__, quiet=quiet)
 
 
 def buildings(view, ask, cfg, memo):
@@ -225,8 +250,26 @@ def _known(name):
     return next((n for n in NAMES if n.lower() == str(name).strip().lower()), None)
 
 
-def _puts_up(settings):
-    return {n for t in settings.get('types') or DEFAULT for n in _line(_known(t))}
+def _can_put_up(names, memo, view, ask):
+    """Those of the names that are coming: a site of it stands, or the game offers it now and it is neither left out
+    nor given up in every city."""
+    going = {b['type'] for b in view.buildings if b['built'] is False}
+    tiles = memo.get('tiles', {})
+
+    def given_up(name):
+        return view.cities and all(len(tiles.get((name, c['index']), ())) >= SPOTS for c in view.cities)
+
+    return {n for n in names if n in going or not dead(memo, n) and not given_up(n) and
+            ask.resolve(n, 'build') is not None and _offered(ask, n)}
+
+
+def _puts_up(settings, memo, view, ask):
+    def everywhere(line):               # each city has its one: no more of the line is put up
+        have = {_home(view, b) for b in view.buildings if b['built'] is not False and _is(ask, b, line)}
+        return view.cities and (have >= {c['index'] for c in view.cities} or line[0] in ONE_A_NATION and have)
+
+    lines = (_line(_known(t)) for t in settings.get('types') or DEFAULT)
+    return _can_put_up([n for line in lines if not everywhere(line) for n in line], memo, view, ask)
 
 
 def _types(setting, value):
@@ -252,6 +295,6 @@ def _per(setting, value):
 RULES = {
     'buildings': Rule(buildings, {'types': None, 'cities': 'all'}, kinds={'types': _types, 'cities': _cities},
                       puts_up=_puts_up),
-    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}, puts_up=lambda settings: _line('Tower')),
+    'towers': Rule(towers, {'per': 1}, kinds={'per': _per}, puts_up=lambda settings, memo, view, ask: _can_put_up(_line('Tower'), memo, view, ask)),
     'repair': Rule(repair),
 }

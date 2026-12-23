@@ -102,8 +102,11 @@ class Ask(plan.Ask):
     def tech_line(self, type_index):
         return next(((line, level) for t, line, level in TECHS.values() if t == type_index and line), None)
 
+    def line(self, type_index):
+        return [type_index] + ([ROOTS[type_index]] if type_index in ROOTS else [])
+
     def root(self, type_index):
-        return ROOTS.get(type_index, type_index)
+        return self.line(type_index)[-1]
 
 
 class Base(unittest.TestCase):

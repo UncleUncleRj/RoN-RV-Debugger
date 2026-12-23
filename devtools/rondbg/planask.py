@@ -167,19 +167,22 @@ class GameAsk(Ask):
             return (line[0], line[2]) if line else None
         return self._ask(('tech_line', type_index), read)
 
-    def root(self, type_index):
+    def line(self, type_index):
         def read(g):
-            first = type_index
+            line = [type_index]
             for _ in range(UPGRADES_MOST):
                 # a nation's own unit is of the line it replaces, whatever its own line starts with
-                before = self.d._type_graft(g, first)
+                before = self.d._type_graft(g, line[-1])
                 if before is None:
-                    before = self.d._type_from(g, first)
+                    before = self.d._type_from(g, line[-1])
                 if before is None:
                     break
-                first = before
-            return first
-        return self._ask(('root', type_index), read)
+                line.append(before)
+            return line
+        return self._ask(('line', type_index), read)
+
+    def root(self, type_index):
+        return self.line(type_index)[-1]
 
     def research(self, name):
         with self._lock, one_error():

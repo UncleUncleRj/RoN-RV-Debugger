@@ -367,12 +367,17 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   lets the next that can be bought now go first.
 - `army` and `scout` cannot see what a queue holds: they count what they queued, and `army` counts anything else in a
   barracks' queue toward `to` with no type. `scout` also waits for a Scout that an order of the list is training.
-- A nation's own unit counts for the one it replaces ("Hoplites" trains the nation's replacement); an order of the
-  list still needs the unit's own name.
+- A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
+  takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
+  order learns the name once such a unit is offered or yours.
+- A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
+  now; one left out or given up is not. The population limit is being raised only while a Military technology is under
+  way or claimed, or is on offer and a rule or order is after it.
 - A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
   order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
 - A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
 - A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
+  `buildings` gives the next building its turn before it tries the refused one again.
 - No worker is sent within 10 tiles of an enemy in sight, to build or to repair.
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.

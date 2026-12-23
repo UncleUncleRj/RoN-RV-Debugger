@@ -158,6 +158,64 @@ class ScoutTest(ArmyBase):
         self.assertEqual(said.stuck, 'the game refuses Scout')
 
 
+class StuckForGoodTest(BookBase):
+    def stuck(self, seconds=200, kind='ok', **more):
+        """{rule: the first game second it was stuck}, against one view that stands still."""
+        out = {}
+        for t in range(seconds):
+            self.tick(view(t=t, units=[unit(i) for i in range(1, 5)], **more), kind)
+            out.update({(n, s.stuck): t for n, s in self.book.said.items() if s.stuck and (n, s.stuck) not in out})
+        return out
+
+    def test_a_building_never_offered_is_not_coming(self):
+        self.ask.offers = {'Barracks': [offer('Hoplites', 'unit')]}
+        self.ask.buildable = ['Barracks']
+        self.book.change(rules=[{'rule': 'army', 'mix': {'Horse Archer': 1}}, {'rule': 'buildings'}])
+        self.assertIn(('army', 'no building offers Horse Archer now'), self.stuck(buildings=[BARRACKS]))
+
+    def test_a_type_the_game_ignores_is_not_coming_and_stays_stuck(self):
+        self.book.change(rules=[{'rule': 'trade', 'sell_above': {'timber': 10}, 'buy_below': {}},
+                                {'rule': 'buildings', 'types': ['Market']}])
+        got = self.stuck(400, 'the engine: nothing')
+        self.assertIn(('trade', 'no finished Market'), got)
+        self.assertIn(('buildings', 'Market: the game ignores it, left out for this match'), got)
+
+    def test_the_population_limit_with_no_military_technology_on_offer(self):
+        for rule in ({'rule': 'pop-cap'}, {'rule': 'research'}):
+            with self.subTest(rule['rule']):
+                self.setUp()
+                self.ask.offers = {'Barracks': [offer('Hoplites', 'unit')]}
+                self.book.change(rules=[rule, {'rule': 'army', 'mix': {'Hoplites': 1}}])
+                got = self.stuck(buildings=[BARRACKS, house(1000, 'Library')], pop=50)
+                self.assertIn(('army', 'population limit'), got)
+
+    def test_one_on_offer_but_not_paid_for_is_a_word(self):
+        self.ask.offers = {'Barracks': [offer('Hoplites', 'unit')],
+                           'Library': [offer('The Art of War', ok=False, why='too few resources')]}
+        self.book.change(rules=[{'rule': 'pop-cap'}, {'rule': 'army', 'mix': {'Hoplites': 1}}])
+        got = self.stuck(buildings=[BARRACKS, house(1000, 'Library')], pop=50, treasury={'food': 0})
+        self.assertEqual(got, {})
+
+
+class ListOrderTest(BookBase):
+    def test_an_order_by_the_generic_name_trains_the_nations_own_unit(self):
+        self.ask.offers = {'Barracks': [offer('Umpakati', 'unit')]}
+        self.book.change(orders=[{'verb': 'train', 'type': 'Hoplites'}])
+        self.assertEqual([a['type'] for a in self.tick(view(buildings=[BARRACKS]))], ['Umpakati'])
+        self.assertIn('Hoplites (Umpakati here)', self.book.orders[0].text)
+
+    def test_an_order_for_a_later_form_is_not_given_the_earlier_one(self):
+        self.ask.offers = {'Barracks': [offer('Hoplites', 'unit')]}
+        self.book.change(orders=[{'verb': 'train', 'type': 'Phalanx'}])
+        self.assertEqual(self.tick(view(buildings=[BARRACKS])), [])
+        self.assertEqual(self.book.orders[0].args['type'], 'Phalanx')
+
+    def test_a_take_by_the_generic_name_takes_the_nations_own_unit(self):
+        self.book.change(orders=[{'verb': 'move', 'x': 1, 'y': 1, 'take': {'type': 'Hoplites'}}])
+        self.assertEqual([a['ids'] for a in self.tick(view(units=[unit(1, 'Umpakati')]))], [[1]])
+        self.assertIn('Hoplites (Umpakati here)', self.book.orders[0].text)
+
+
 class BookTest(BookBase):
     def test_auto_explore_that_is_on_already_counts_as_done(self):
         self.book.change(rules=[{'rule': 'scout'}])

@@ -172,9 +172,14 @@ class Ask:
         level from 1; None for any other technology."""
         raise NotImplementedError
 
+    def line(self, type_index):
+        """A unit type and those it comes from, itself first: the one before it in its line, or, for a nation's own
+        unit, the generic one it replaces, and so on back."""
+        raise NotImplementedError
+
     def root(self, type_index):
         """The first type of a unit's line: what its upgrades share."""
-        raise NotImplementedError
+        return self.line(type_index)[-1]
 
     def resolve(self, name, verb):
         """The type index the order tool takes the name for in an order of this verb (build: a building, train: a unit,
@@ -563,6 +568,7 @@ class Book:
             o.waited += view.t - o.clock
         o.clock = view.t
         try:
+            planpick.own_unit(o, view, ask)
             args, cost, reason = self._prepare(o, view, ask, taken)
         except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
@@ -677,8 +683,8 @@ class Book:
         units = {u['id'] for u in view.units}
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         later_techs, now = dict(self._techs.kept), set()
-        listed = planclaims.listed(self.orders, {n: (self._rule(n), s) for n, s in self.rules_on.items()
-                                                 if n != BUDGET}, view, ask)
+        on = {n: (self._rule(n), s, self._memo.get(n, {})) for n, s in self.rules_on.items() if n != BUDGET}
+        listed = planclaims.listed(self.orders, on, self._techs, view, ask)
         listed['claimed'] |= self._techs.recent(view.t)
         for name, settings in list(self.rules_on.items()):
             if name == BUDGET:

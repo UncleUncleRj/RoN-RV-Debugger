@@ -217,7 +217,7 @@ class CitizensTest(Base):
         run = self.series('citizens', lambda t: view(t=t, buildings=[center()]), 'nothing')
         self.assertEqual(self.sends(run), [0, 10])
         self.assertEqual(run[-1][1].word, 'Citizen: the game ignores it, left out for this match')
-        self.assertEqual(run[-1][1].stuck, '')
+        self.assertEqual(run[-1][1].stuck, run[-1][1].word)     # the agent's to put right
 
     def test_one_nothing_drops_nothing_and_ok_starts_over(self):
         at = lambda t: view(t=t, buildings=[center()])      # noqa: E731

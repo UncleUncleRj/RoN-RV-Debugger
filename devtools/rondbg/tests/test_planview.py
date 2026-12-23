@@ -406,6 +406,12 @@ class AskTest(Case):
                 mock.patch.object(Daemon, '_type_graft', lambda s, g, t: graft.get(t)):
             self.assertEqual((self.ask.root(0x90), self.ask.root(0x8F)), (0x84, 0x84))
 
+    def test_a_units_line_runs_back_to_its_first(self):
+        before = {0x90: None, 0x85: 0x84, 0x84: None}
+        with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]), \
+                mock.patch.object(Daemon, '_type_graft', lambda s, g, t: {0x90: 0x85}.get(t)):
+            self.assertEqual(self.ask.line(0x90), [0x90, 0x85, 0x84])
+
     def test_a_graft_is_another_unit_or_none(self):
         words = {0x1000 + 0x25C: 0x84, 0x2000 + 0x25C: -1, 0x3000 + 0x25C: 0x86}
         game = mock.Mock(pid=1, read=lambda a, n: struct.pack('<i', words[a]))

@@ -38,7 +38,7 @@ class Rule:
     saves: bool = False                             # keeps back what it cannot pay yet
     kinds: dict = field(default_factory=dict)       # setting -> check(name, value) -> value
     whole: object = None                            # check(settings) of the settings together
-    puts_up: object = None                          # puts_up(settings): the building names it will put up
+    puts_up: object = None                          # puts_up(settings, memo, view, ask): the names it can put up
 
     @property
     def name(self):
@@ -255,12 +255,13 @@ def shown(view, memo):
 
 
 # -- the answer -----------------------------------------------------------------------------------------------------------
-def said(view, memo, wants, word, why, saves=False, live=None):
+def said(view, memo, wants, word, why, saves=False, live=None, quiet=()):
     """A Said, and the one place that tells a stuck text from a word. Stuck is only what the agent must decide or put
     right; a Wait (short of money, a full or moving queue, a build of the rule's own under way, what is not there yet
     while something else goes on) and a population limit that is being raised are words. What was refused and has had
     no 'ok' since is stuck however the rest stands. A type left out for the match is the whole word. live(key): what
-    is still tried for, for a rule that keeps refusals by key; without it they all go once nothing is asked for."""
+    is still tried for, for a rule that keeps refusals by key; without it they all go once nothing is asked for.
+    quiet: refusals of memo['refusing'] that are not stuck yet."""
     if why == POP_FULL and view.pop_raised:
         why = Wait(why)
     if live:
@@ -270,14 +271,16 @@ def said(view, memo, wants, word, why, saves=False, live=None):
     if refusing:
         for name in memo.get('dead', ()):       # a dropped type is not asked for any more
             refusing.pop(name, None)
-    if refusing and (live or wants or waiting):
-        why = refusal(min(refusing))
+    standing = [what for what in refusing or () if what not in quiet]
+    if standing and (live or wants or waiting):
+        why = refusal(min(standing))
     elif wants:
         why = ''
-    elif not why and refusing:
+    elif not why and refusing and not quiet:
         refusing.clear()                # nothing left to ask for
     if waiting and waiting not in word:
         word = ', '.join(filter(None, (word, waiting)))
+    why = why or dead_word(memo)        # a type left out is for the agent to put right, whatever else goes on
     return Said(wants, dead_word(memo) or word, stuck(memo, view.t, why), saves=saves)
 
 

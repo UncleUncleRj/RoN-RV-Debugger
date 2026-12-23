@@ -168,11 +168,14 @@ class BuildingsTest(Base):
         first = self.run_rule('buildings', v(0.0), types=['Market', 'Temple'])
         self.reply(first, 'nothing')
         self.assertEqual(self.run_rule('buildings', v(1.0), types=['Market', 'Temple']).wants, [])
-        again = self.run_rule('buildings', v(11.0), types=['Market', 'Temple'])
+        turn = self.run_rule('buildings', v(11.0), types=['Market', 'Temple'])
+        self.assertEqual(turn.wants[0].args['type'], 'Temple')                 # the next one's turn
+        self.reply(turn, 'held')
+        again = self.run_rule('buildings', v(22.0), types=['Market', 'Temple'])
         self.assertEqual(again.wants[0].args['type'], 'Market')
         self.reply(again, 'nothing')
-        self.run_rule('buildings', v(22.0), types=['Market', 'Temple'])
-        said = self.run_rule('buildings', v(33.0), types=['Market', 'Temple'])
+        self.run_rule('buildings', v(33.0), types=['Market', 'Temple'])
+        said = self.run_rule('buildings', v(44.0), types=['Market', 'Temple'])
         self.assertEqual(said.wants[0].args['type'], 'Temple')
         self.assertIn('Market: the game ignores it', said.word)
 
@@ -237,6 +240,17 @@ class NoWorkerTest(Base):
         self.run_rule('repair', v(0.0))
         late = self.run_rule('repair', v(40.0))
         self.assertEqual((late.stuck, late.word), ('', '1 damaged'))
+
+
+class TurnTest(BookBase):
+    def test_after_a_refusal_the_next_building_gets_its_turn(self):
+        self.book.change(rules=[{'rule': 'buildings', 'types': ['Market', 'Temple', 'Library']}])
+        sent = []
+        for t in range(60):
+            v = view(t=t, units=[unit(1)], buildings=town())
+            for a in self.tick(v, 'cannot pay for it'):
+                sent.append(a['type'])
+        self.assertEqual(sent[:4], ['Market', 'Temple', 'Market', 'Library'])
 
 
 class BookTest(BookBase):

@@ -231,16 +231,23 @@ class BookTest(BookBase):
         def look(v, ask, cfg, memo):
             seen.append(v.pop_raised)
             return plan.Said()
-        for rules, orders, want in (([], [], False), ([{'rule': 'pop-cap'}], [], True),
+        cases = (([], [], False), ([{'rule': 'pop-cap'}], [], True),
                                     ([{'rule': 'research'}], [], True),
                                     ([{'rule': 'research', 'order': ['science']}], [], False),
-                                    ([], [{'verb': 'research', 'type': 'The Art of War'}], True)):
+                                    ([], [{'verb': 'research', 'type': 'The Art of War'}], True))
+        for rules, orders, want in cases:
             book = plan.Book(dict(planrules.all_rules(), look=look))
             book.change(rules=rules + [{'rule': 'look'}], orders=orders)
             self.ask.offers = {'Library': [offer('The Art of War')]}
             self.ask.prices['The Art of War'] = {'food': 60}
             book.tick(self.ask.see(view(buildings=[LIBRARY])), self.ask)
             self.assertEqual(seen[-1], want, (rules, orders))
+            if want:                                        # nothing raises it with no Military technology to have
+                book = plan.Book(dict(planrules.all_rules(), look=look))
+                book.change(rules=rules + [{'rule': 'look'}], orders=orders)
+                self.ask.offers = {'Library': [offer('The Art of War', ok=False, why='not available to you yet')]}
+                book.tick(self.ask.see(view(buildings=[LIBRARY])), self.ask)
+                self.assertFalse(seen[-1], (rules, orders))
 
     def test_research_saving_holds_back_buildings(self):
         self.ask.offers = {'Library': [offer('Written Word', ok=False, why='too few resources',

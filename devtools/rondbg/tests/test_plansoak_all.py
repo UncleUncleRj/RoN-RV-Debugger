@@ -1,7 +1,8 @@
 """Every rule of the pack at once, for twenty game minutes of a small simulated match of a nation with a unit of its
-own: trainings and builds take their time, money comes in, some sends are refused and a builder is lost. No rule
-switches off, nothing reads as stuck, nothing is claimed or bought twice, the sends stay in proportion and the nation
-grows."""
+own: trainings and builds take their time, money comes in, some sends are refused and a builder is lost; an age is
+locked for a while and a spell of no money comes. No rule switches off, nothing reads as stuck, nothing is claimed or
+bought twice, the sends stay in proportion and the nation grows. And two matches that must read as stuck: a building
+never offered, and a population limit nothing raises."""
 import collections
 import sys
 import unittest
@@ -21,6 +22,8 @@ INCOME = {'food': 6, 'timber': 6, 'wealth': 4, 'metal': 4, 'knowledge': 3}
 REFUSE_EVERY = 13
 LOSE_AT = (60, 200)        # a builder dies at the first build under way from then on
 DAMAGE_AT = 500
+LOCKED_S = 300              # until then the age is not to be had
+POOR = (600, 700)           # no money in the stock and none coming
 UNITS.update({'Scholar': 0x34, 'Caravan': 0x3B, 'Merchant': 0x3D})
 BARRACKS_UNITS = ('Umpakati', 'Bowmen', 'Scout')
 OFFERS = {'Small City': ('Citizen',), 'University': ('Scholar',), 'Market': ('Caravan', 'Merchant'),
@@ -36,8 +39,10 @@ RULES = [{'rule': 'citizens', 'to': 24}, {'rule': 'repair'}, {'rule': 'work'}, {
 
 
 class Match(Ask):
-    def __init__(self):
+    def __init__(self, locked=()):
+        """locked: technology lines never offered."""
         super().__init__()
+        self.locked = locked
         self.t, self.pop_cap, self.stock = 0, 30, dict({r: 150 for r in INCOME}, oil=0)
         self.buildings = {}
         for name, x, y, city in (('Small City', 20, 20, 0), ('Small City', 80, 80, 1), ('Farm', 16, 16, 0)):
@@ -61,13 +66,15 @@ class Match(Ask):
         kind = self.buildings[building_id]['type']
         if kind == 'Library':
             return [self.button(n) for n, (_t, line, _level) in TECHS.items()
-                    if line and self.states.get(n) != 'done' and self.open_tech(n)]
+                    if line and line not in self.locked and self.states.get(n) != 'done' and self.open_tech(n)]
         if kind == 'Temple':
             return [self.button(n) for n in ('Religion', 'Taxation') if self.states.get(n) != 'done']
         return [offer(n, 'unit') for n in OFFERS.get(kind, ())]
 
     def button(self, name):
         busy = self.states.get(name) == 'under way'
+        if TECHS[name][1] == 'Age' and self.t < LOCKED_S:
+            return offer(name, ok=False, why='not available to you yet')
         return offer(name, ok=not busy, why='being researched' if busy else None)
 
     def open_tech(self, name):
@@ -94,8 +101,11 @@ class Match(Ask):
 
     def second(self):
         self.t += 1
+        if self.t == POOR[0]:
+            self.stock.update({r: 0 for r in self.stock})
         for r, n in INCOME.items():
-            self.stock[r] += n
+            if not POOR[0] <= self.t < POOR[1]:
+                self.stock[r] += n
         for building, queue in self.queues.items():
             if queue:
                 queue[0][1] -= 1
@@ -182,30 +192,49 @@ class Match(Ask):
             self.stock['wealth'] -= sign * 120
 
 
+def play(match, rules, seconds):
+    """The match against a Book with these rules: (the Book, {(rule, stuck text): first second}, what was claimed or
+    bought twice, sends a rule, refused sends a rule)."""
+    book = plan.Book(planrules.all_rules())
+    assert book.change(rules=rules) == []
+    stuck, double, sends, refused = {}, [], collections.Counter(), collections.Counter()
+    for _ in range(seconds):
+        v = match.view_now()
+        for s in book.tick(v, match):
+            sends[s.owner] += 1
+            if sum(sends.values()) % REFUSE_EVERY == 0:
+                refused[s.owner] += 1
+                book.answered(s, {'ok': False, 'error': 'refused: no'}, v)
+                continue
+            if s.want.args.get('verb') == 'research' and match.states.get(s.want.args['type']):
+                double.append((match.t, s.owner, s.want.args['type']))
+            match.carry_out(s.want)
+            book.answered(s, {'ok': True, 'data': {'lines': ['sent'], 'sent': s.want.args.get('ids') or []}}, v)
+        claimed = [label.split(' (rule ')[0] for label, _cost in book.claims]
+        double += [(match.t, 'claim', n) for n, times in collections.Counter(claimed).items() if times > 1]
+        for name, said in book.said.items():
+            if said.stuck:
+                stuck.setdefault((name, said.stuck), match.t)
+        match.second()
+    return book, stuck, double, sends, refused
+
+
 class AllRulesTest(unittest.TestCase):
+    def test_a_building_never_offered_reads_as_stuck(self):
+        match = Match()
+        match.buildable = [n for n in match.buildable if n not in ('Stable', 'Auto Plant')]
+        rules = [dict(r, mix={'Hoplites': 1, 'Horse Archer': 1}) if r['rule'] == 'army' else r for r in RULES]
+        _book, stuck, _double, _sends, _refused = play(match, rules, 600)
+        self.assertIn(('army', 'no building offers Horse Archer now'), stuck)
+
+    def test_a_population_limit_nothing_raises_reads_as_stuck(self):
+        _book, stuck, _double, _sends, _refused = play(Match(locked=('Military',)), RULES, 600)
+        self.assertIn(('army', 'population limit'), stuck)
+
     def test_twenty_minutes(self):
-        match, book = Match(), plan.Book(planrules.all_rules())
-        self.assertEqual(book.change(rules=RULES), [])
-        stuck, double, sends, refused = {}, [], collections.Counter(), collections.Counter()
+        match = Match()
         units, buildings = len(match.units), len(match.buildings)
-        for _ in range(SECONDS):
-            v = match.view_now()
-            for s in book.tick(v, match):
-                sends[s.owner] += 1
-                if sum(sends.values()) % REFUSE_EVERY == 0:
-                    refused[s.owner] += 1
-                    book.answered(s, {'ok': False, 'error': 'refused: no'}, v)
-                    continue
-                if s.want.args.get('verb') == 'research' and match.states.get(s.want.args['type']):
-                    double.append((match.t, s.owner, s.want.args['type']))
-                match.carry_out(s.want)
-                book.answered(s, {'ok': True, 'data': {'lines': ['sent'], 'sent': s.want.args.get('ids') or []}}, v)
-            claimed = [label.split(' (rule ')[0] for label, _cost in book.claims]
-            double += [(match.t, 'claim', n) for n, times in collections.Counter(claimed).items() if times > 1]
-            for name, said in book.said.items():
-                if said.stuck:
-                    stuck.setdefault((name, said.stuck), match.t)
-            match.second()
+        book, stuck, double, sends, refused = play(match, RULES, SECONDS)
         self.assertEqual(book.take_wakes(), [])
         self.assertEqual(list(book.rules_on), [r['rule'] for r in RULES])
         self.assertEqual(sorted(stuck.items(), key=lambda s: s[1])[:8], [])
