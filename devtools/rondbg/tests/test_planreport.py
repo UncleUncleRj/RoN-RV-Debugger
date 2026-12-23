@@ -309,6 +309,39 @@ class ReportTest(Base):
             '1 Hoplites inside',
             'nothing queued: Barracks #2001, Dock #2006, Sea Yard #2007, Anchorage #2008'])
 
+    def test_citizens_just_given_work_are_not_idle(self):
+        def gather(*ids):
+            return Said([plan.Want({'verb': 'gather', 'ids': list(ids), 'target': 2011}, {}, 'gather')])
+        self.book.rules_on = {'work': {}}
+        self.book.said = {'work': gather(1)}
+        sent = order(1, 'build Farm', 'under way')
+        sent.named = {2}
+        self.book.orders = [sent]
+        v = view(t=60, units=[unit(1), unit(2), unit(3)])
+        out = self.text(v).split('\n')
+        self.assertIn('1 idle | 1 city', out[1])
+        self.assertIn('Citizens 3: 2 moving, 1 idle', out)
+        self.assertIn('Washington: moving (2)', out)
+        self.assertIn('idle: #3 at (10, 10), no free work', out)
+        # a rule that did not run since keeps its last answer: it gave nobody work this time
+        self.assertIn('Citizens 3: 3 idle', self.text(view(t=61, units=[unit(1), unit(2), unit(3)]), 2))
+        self.book.said = {'work': gather(1, 2, 3)}
+        out = self.text(view(t=62, units=[unit(1), unit(2), unit(3)]), 3)
+        self.assertNotIn('idle:', out)
+        self.assertIn(' 0 idle | ', out)
+
+    def test_a_full_army_leaves_its_buildings_empty(self):
+        towns = [house(2001), house(2005, 'Stable'), house(2006, 'Dock')]
+        self.book.rules_on = {'army': {'mix': {'Hoplites': 1}}}
+        self.book.said = {'army': Said(word='3 of 12, short of food')}
+        self.assertIn('nothing queued: Barracks #2001, Stable #2005, Dock #2006', self.text(view(t=60, buildings=towns)))
+        self.book.said = {'army': Said()}
+        self.assertIn('nothing queued: Dock #2006', self.text(view(t=61, buildings=towns)))
+        self.book.said = {'army': Said(stuck='no building offers Bowmen now')}
+        self.assertIn('nothing queued: Barracks #2001', self.text(view(t=62, buildings=towns)))
+        self.book.rules_on, self.book.said = {'army': {}}, {}            # it has not run yet
+        self.assertIn('nothing queued: Barracks #2001', self.text(view(t=63, buildings=towns)))
+
     def test_limit_counts_what_it_cuts(self):
         self.book.orders = [order(i, 'Barracks in Washington', 'failed', 'site blocked (3 spots tried)')
                             for i in range(1, 6)]
