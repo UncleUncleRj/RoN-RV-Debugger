@@ -194,7 +194,7 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | Field | Meaning |
 |---|---|
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
-| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. Time spent waiting on `after`, and time on hold, does not count. |
+| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. For a `collect`: when it is not done by then, with no limit of its own. Time spent waiting on `after`, and time on hold, does not count. |
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
@@ -218,6 +218,7 @@ then fails with "the game did nothing, reason not known".
 | `move`, `attack` on a tile | most of the units still alive are within 5 tiles, or stand there with no order |
 | `attack` on a target | the target is destroyed or taken |
 | `garrison` | the units are inside |
+| `collect` | the stock holds the amounts and 10% more, all at once |
 | others | the engine's own outcome line says it took effect |
 
 `within` ends only the waiting. Once under way, an order ends by being done or by failing, however long it takes, with
@@ -266,6 +267,91 @@ quarter of the speed. The agent is woken once more when the rival's pace becomes
   the part not built. On a `build` with `target` it only halts the Citizens that order sent; the site stays *(my call)*.
   `order.order({verb: "disband", ids})` cancels any site by its id.
 - The report says what came back, and the Citizens that are free again stand under `idle` (the rule `work` takes them).
+
+**Pausing and cancelling a building** (user: two plain decisions). Both name the site, for any unfinished building of
+yours, and need no units:
+- `{verb: "pause-build", target: 2031}` stops the work there and leaves the site: every Citizen of yours building it
+  halts and is free. Done when nobody builds it. The site keeps what was built, for nothing wears it off; only an
+  enemy's hits do (`Object::take_damage` takes from `job_counter`, which decides when it is finished). So `{verb: "build", target: 2031, ...}` goes on from there,
+  and ends the pause. The rules send nobody to a paused site and do not wait for it.
+- The game itself sends an idle Citizen, and one who has just finished a building, to an unfinished site in range
+  (`Unit::think_peasant`, `Unit::build_done`). So the engine keeps a paused site under watch: whoever turns up there
+  without an order of yours for it gets a free place at a farm, camp or mine, or is halted where there is none, at most
+  once in 3 game seconds a site and as long as the pause lasts *(my call)*. That wakes nobody, and a hold stops it. A
+  click in the game itself is not told from the game's own doing; only an order ends the pause.
+- `{verb: "cancel-build", target: 2031}` removes the site at once; the game pays back the part not built. Done when it
+  is gone; the report gives the percent. No rule puts the same type up again in that city (a Senate: in the nation;
+  `work`: on that tile), nor after a `drop` with `undo`, until you order one there or send that rule anew. Repairing
+  a finished one is no such order. Both hold for a rule of your own too: its order is left out, and its word says why.
+- An order of the list that was building the site ends as dropped, "paused at 45%" or "cancelled at 45%", and wakes
+  nobody. A finished building is refused by both, so neither can raze one.
+- Which of the two is the agent's judgement: pause what it will want later, cancel when it needs the resources back or
+  the building is not wanted any more. To move the builders:
+  `[{verb: "pause-build", target: 2031}, {verb: "build", target: 2040, take: {count: 3}, after: "last"}]`.
+- Every report lists the sites nobody builds, with their percent, until they go on or are gone:
+  `unfinished: Granary #2031 45%, paused | Temple #2044 10%, nobody builds it`. It wakes nobody. Nor does a rival that
+  gets ahead of a wonder you paused; the race line then says "you 40%, paused".
+
+**Collecting for an order: the goal** (user; the numbers are my calls). An order that only lacks resources is not left to
+wait: the engine sets itself the goal of getting them, and sends the order by itself when they are there.
+- **When:** the present income would take over 60 game seconds to bring what is missing, or brings none; or the order
+  has lacked it for 60 game seconds, whatever the income says.
+- **How much:** the price, plus a margin of 10% of what was missing of each resource when the goal began. The order goes
+  out when price and margin are both there (user), and both are kept back from the rules until then. When only the
+  margin cannot be had, or the time is over, the bare price will do. Several goals add up, served in the order of the list.
+- **A goal is a level of the national stock,** never "this much more" (user): each second it is compared with the stock
+  as it is then. What is spent meanwhile has to come in again, and what orders before it keep back does not count.
+- **Everything else goes on** (user): other orders, before it or after, go out when what is not kept back pays for them,
+  and the rules work on.
+- **Growth is not stopped** (user). While a goal has more than 60 game seconds to go at the income seen, the rules
+  `citizens` and `work` (its farms, camps and mines) may spend what it is collecting, for an order as for a `collect`,
+  and so may the goal's own gathering buildings. In the last 60 s all of it is kept back, so that it ends; it stays so
+  until the time left passes 120 s. Before a deadline (`within`, or the last 300 s of the 600 s for a price) all is
+  kept back too, from when the time left is no more than the goal still needs at the income seen, plus 30 s, until it is
+  90 s more than that; what does not come in at all is not counted there. What a finished
+  `collect` saved, and the price of an order that needs no goal, growth may never spend.
+- **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for. When wealth
+  is what is missing it sells what is over: a resource no goal seeks, of which 100 stay after the sale and after
+  everything kept back. One lot in 10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not
+  over twice the first price. What a rule saves for and lacks (the next age under `research`) is not over, nor is it
+  for 60 s after: it is not sold, and its gatherers stay. Only when nobody gathers what a goal seeks and nothing else
+  brings it, up to 2 Citizens come from there too, never the last 2 of a resource.
+- **Workers:** the free places for that resource are filled (farms for food, camps for timber, mines for metal): idle
+  Citizens first, then gatherers of the resource there is most of that no goal seeks, at most half of those. With no
+  free place, one more building at a time is put up as the rule `work` would, unless the income brings the rest within
+  60 s. Its price is kept back from the rules until it is there, and may come out of what later orders keep back
+  (`80 timber for a Mine, to collect metal`). No rule takes a builder from what a goal seeks while there are others.
+  Citizens it moved go back to a free place of what they gathered when the goal ends; with none for 30 s they stay.
+  A goal outlasts 10 s in which its order waits for something else, such as the population limit.
+  For knowledge it fills the Universities, for wealth the Caravans, as those rules do. Nobody goes near an enemy soldier
+  or to a paused site, and no building goes up where the agent cancelled one, as with the rule `work`. Builders,
+  fighters and Citizens an order holds stay.
+- **Technologies:** what the Granary (food), Lumber Mill (timber) and Smelter (metal) still offer in this age is
+  bought, when its price takes nothing that a goal seeks and nothing kept back.
+- **No way:** when none of these can bring a missing resource (no income, nothing to buy it with, no place and no site)
+  for 30 game seconds, the order fails at once and says why: "no way to get metal: no Market, no Mine and no site for
+  one". Otherwise the 600 s, or the order's own `within`, still end it.
+- It works with every rule off, and does not send what a rule has already sent. A rule's own settings hold for it too
+  (`trade`: `buy_below`; `upgrades`: `skip`; `scholars`: `per`). A hold stops it like everything else. A fault in it
+  switches it off and wakes the agent once; the Citizens it moved go back, and the orders wait as they would without it.
+- **The report** has one line, and it wakes nobody. "So far" is the stock now, so it can also go down:
+  `goal: 220 metal for Barracks (order 8), 140 so far, about 1:10 | buying at the Market | 3 Citizens moved from wood`.
+
+**Collecting ahead of need: `collect`** (user). `{verb: "collect", amounts: {metal: 300, timber: 200}}` starts a goal at
+once, with no order that lacks anything, by the same means and with the same 10%:
+- The amounts are a level of the stock: with 100 metal there, 300 ends at 330 in stock, not at 430, and with 330 there it
+  is done at once. If 100 is spent on the way, that comes in again first.
+- It is under way while it collects, and what it has is kept back from the rules as a waiting order's price is. Done
+  when all of it is in stock at once, free of what orders before it keep back.
+- What it saved stays kept back for the next order with `after` it, until that one has gone out, so neither a rule nor
+  another order takes it in between, whatever that one still lacks; what that one does not need passes to the next with
+  the same `after` *(my call)*. If a direct order spends it, it is gone, and the next order gets a goal like any other:
+  `[{verb: "collect", amounts: {metal: 300}}, {verb: "build", type: "Barracks", city: "Boston", after: "last"}]`.
+- `within` is the time to be done in; when it is over the bare amounts will do, else it fails. Without it there is no
+  limit while something can still come in. It fails early with the same "no way to get ...". `drop` ends it and frees
+  what it kept.
+- Refused at once: an unknown resource, an amount not above 0, no `amounts`, and `ids` or `take`.
+- The report: `goal: 330 metal, 140 so far, about 2:10 (order 9)`.
 
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
@@ -337,7 +423,8 @@ fewer than asked for, it sends those and says so; with none the order waits.
   order claims its price only when money is the one thing it waits for; one that also waits on `after`, the population
   limit, a full queue or an unfinished building claims nothing, so a `train` stuck at the limit cannot starve the
   Military research that raises it. What is claimed, nothing later may spend. A rule claims only if it saves
-  (`research` and `pop-cap` do; the others buy when what is left covers it). `keep: {food: 100}` on the rule `budget`
+  (`research` and `pop-cap` do; the others buy when what is left covers it). Growth may spend what a goal still collects
+  (section 5). `keep: {food: 100}` on the rule `budget`
   holds back an amount from all rules, but not from the list. An expired order gives its claim back.
 - **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
   last 30 game seconds. Rules that need workers take idle Citizens first.
@@ -468,10 +555,15 @@ opening.
 ## 9. How it sits in the engine
 
 - `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
-  `planpick.py`, `planpickunits.py`, `plansites.py`, `planstates.py`, `planborn.py` and `planrace.py` as its parts.
+  `planpick.py`, `planpickunits.py`, `plansites.py`, `planpause.py` (a building paused or cancelled), `planstray.py`
+  (it stays paused), `planstates.py`, `planborn.py` and `planrace.py` as its parts.
   `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
-  `plancustom.py` section 7. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
-  runner and its thread, `planview.py` one read of the match, `planask.py` the questions a view does not answer,
+  `plancustom.py` section 7. Goals (section 5): `plangoals.py` says what is sought and for which order, with `plangoal.py` for
+  one goal and the time it takes, `planmeans.py`
+  how (Market, technologies, gatherers), `planhands.py` moves the Citizens and sends them back, `planways.py` finds that
+  nothing can bring a resource, and `planreserve.py` keeps what a `collect` saved for the order after it. `planops.py`
+  is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's runner and its thread, `planview.py` one
+  read of the match with `planpercent.py` (how far a site is), `planask.py` the questions a view does not answer,
   `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
   camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
   `plantool.py` is the MCP tool's text and `planclient.py` the caller's side of the op.

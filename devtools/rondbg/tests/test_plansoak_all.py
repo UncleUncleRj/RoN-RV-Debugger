@@ -31,7 +31,7 @@ BARRACKS_UNITS = ('Umpakati', 'Bowmen', 'Scout')
 OFFERS = {'Small City': ('Citizen',), 'University': ('Scholar',), 'Market': ('Caravan', 'Merchant'),
           'Barracks': BARRACKS_UNITS}
 ROOM = {'Farm': 1, "Woodcutter's Camp": 4, 'Mine': 4, 'University': 7}
-GATHERERS = ('Farm', "Woodcutter's Camp", 'Mine')
+GATHERERS = {'Farm': 'food', "Woodcutter's Camp": 'timber', 'Mine': 'metal'}
 SILK = {'type': 'Silk', 'x': 30, 'y': 20}
 RULES = [{'rule': 'citizens', 'to': 24}, {'rule': 'repair'}, {'rule': 'work'}, {'rule': 'scholars'}, {'rule': 'caravans'},
          {'rule': 'merchants'}, {'rule': 'trade', 'sell_above': {'timber': 2000}, 'buy_below': {'food': 80}},
@@ -96,19 +96,23 @@ class Match(Ask):
         return {'%s %s' % (verb, r): {'price': 120, 'ok': True} for verb in ('buy', 'sell') for r in ('food', 'timber')}
 
     # -- the match ----------------------------------------------------------------------------------------------------
+    def income(self):
+        """{resource: what comes in a second}"""
+        return INCOME
+
     def view_now(self):
         for i, b in self.buildings.items():
             b['queued'] = len(self.queues[i])
         v = view(t=self.t, units=[dict(u) for u in self.units.values()],
                  buildings=[dict(b) for b in self.buildings.values()], cities=2, treasury=self.stock,
-                 pop=len(self.units), pop_cap=self.pop_cap, per_min={r: n * 60 for r, n in INCOME.items()})
+                 pop=len(self.units), pop_cap=self.pop_cap, per_min={r: n * 60 for r, n in self.income().items()})
         return self.see(replace(v, goods=[SILK], caravan_max=3))
 
     def second(self):
         self.t += 1
         if self.t == POOR[0]:
             self.stock.update({r: 0 for r in self.stock})
-        for r, n in INCOME.items():
+        for r, n in self.income().items():
             if not POOR[0] <= self.t < POOR[1]:
                 self.stock[r] += n
         for building, queue in self.queues.items():
@@ -125,7 +129,8 @@ class Match(Ask):
                 b['built'] = True
                 for u in builders:
                     u.update(builds=None, at=site if b['type'] in GATHERERS else None,
-                             job='gather' if b['type'] in GATHERERS else 'idle', idle=b['type'] not in GATHERERS)
+                             job='gather' if b['type'] in GATHERERS else 'idle', idle=b['type'] not in GATHERERS,
+                             gathers=GATHERERS.get(b['type']))
         for oid in list(self.repairs):
             self.repairs[oid][0] -= 1
             if self.repairs[oid][0] <= 0:
@@ -140,7 +145,7 @@ class Match(Ask):
         if self.t == DAMAGE_AT:
             self.buildings[2000].update(hp=40, hurt=True)
             free = next(u for u in self.units.values() if u['type'] == 'Citizen' and u['job'] == 'gather')
-            free.update(idle=True, job='idle', at=None)         # one hand is free to repair it
+            free.update(idle=True, job='idle', at=None, gathers=None)         # one hand is free to repair it
 
     def came(self, name, building):
         if name in TECHS:
@@ -172,7 +177,9 @@ class Match(Ask):
             self.states[args['type']] = 'under way'
             self.queues[args['ids'][0]].append([args['type'], RESEARCH_S])
         elif verb == 'gather':
-            self.units[args['ids'][0]].update(idle=False, job='gather', at=args['target'])
+            for i in args['ids']:
+                self.units[i].update(idle=False, job='gather', at=args['target'],
+                                     gathers=GATHERERS.get(self.buildings[args['target']]['type']))
         elif verb == 'repair':
             self.repairs[args['target']] = [REPAIR_S, args['ids']]
             for i in args['ids']:
@@ -189,7 +196,7 @@ class Match(Ask):
                 site = self.put(args['type'], args['x'], args['y'], city, built=False)
                 self.sites[site] = BUILD_S
             for i in args['ids']:
-                self.units[i].update(idle=False, job='build', builds=(1, site), at=None)
+                self.units[i].update(idle=False, job='build', builds=(1, site), at=None, gathers=None)
         elif verb == 'use':
             what, resource = args['button'].split()
             sign = 1 if what == 'buy' else -1

@@ -4,6 +4,7 @@ Pure, as planrules.py. Behaviour: docs/standing-orders.md, section 6.
 """
 import math
 
+import planpause
 import planpick
 import planpickunits
 import roster
@@ -14,6 +15,7 @@ from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a 
 
 # the gathering buildings `work` fills and builds: type -> (the resource, the name the order takes)
 GATHERERS = {0x1A1: ('food', 'Farm'), 0x1A2: ('timber', "Woodcutter's Camp"), 0x1A3: ('metal', 'Mine')}
+KIND_OF = {r: kind for kind, (r, _name) in GATHERERS.items()}
 CAPPED = {0x1A1: 'farms', 0x1A2: 'camps'}   # the settings that limit them in a city; a mountain takes one Mine
 BLOCKED_S = 60.0        # game seconds a tile found blocked is passed over
 
@@ -55,6 +57,14 @@ def _work_replies(view, memo):
     shown(view, memo)
 
 
+def sent_for(memo):
+    """{(type name, city index)} of the gathering buildings the game took from this memo's sends and may not show yet."""
+    taken = {(want.args['type'], memo['aimed'][want.args['x'], want.args['y']][0])
+             for want, kind in memo.get('replies', ()) if kind == 'ok' and want.args.get('type') and
+             (want.args.get('x'), want.args.get('y')) in memo.get('aimed', {})}
+    return taken | set(memo.get('sites', ()))
+
+
 class _Jobs:
     """The places at your gathering buildings and who is on them, kept up to date as Citizens are sent."""
 
@@ -71,12 +81,14 @@ class _Jobs:
         self.workers = {r: sum(self.on.get(b['id'], 0) for b in self.buildings if GATHERERS[b['type_index']][0] == r)
                         for r, _name in GATHERERS.values()}
 
-    def wanted(self, share):
-        """The gathering types, the one whose resource is furthest below its share first."""
+    def wanted(self, share, sought=()):
+        """The gathering types: those of the resources `sought`, in that order, then the one whose resource is furthest
+        below its share."""
         order = list(share)
         types = [t for t, (r, _name) in GATHERERS.items() if share.get(r)]
-        return sorted(types, key=lambda t: (self.workers[GATHERERS[t][0]] / share[GATHERERS[t][0]],
-                                            order.index(GATHERERS[t][0])))
+        types.sort(key=lambda t: (self.workers[GATHERERS[t][0]] / share[GATHERERS[t][0]], order.index(GATHERERS[t][0])))
+        first = [KIND_OF[r] for r in sought if r in KIND_OF]
+        return first + [t for t in types if t not in first]
 
     def danger(self, x, y):
         """Whether an enemy soldier you can see is close to the tile. Not planshared.near_enemy: fields go on beside
@@ -95,11 +107,18 @@ class _Jobs:
         self.workers[GATHERERS[b['type_index']][0]] += 1
 
 
-def _unattended(view, jobs):
-    """A gathering building under construction that no unit of yours builds."""
+def _unattended(view, jobs, kinds=tuple(GATHERERS)):
+    """A gathering building (of these types) under construction that no unit of yours builds."""
     busy = worked_on(view)
-    return next((b for b in jobs.buildings if b['built'] is False and b['id'] not in busy | jobs.refused and
+    left_out = busy | jobs.refused | view.paused_sites
+    return next((b for b in jobs.buildings if b['built'] is False and b['type_index'] in kinds and
+                 b['id'] not in left_out and
                  not jobs.danger(b['x'], b['y'])), None)
+
+
+def cancelled_tiles(view, kind):
+    """The tiles where the agent cancelled a gathering building of this type: it is not put up again there."""
+    return tuple((s['x'], s['y']) for s in planpause.cancelled(view, 'work') if s['type_index'] == kind)
 
 
 def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
@@ -116,7 +135,8 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             continue
         for city in cities:
             here = [b for b in jobs.buildings if b['type_index'] == kind and b['city'] == city]
-            if any(b['built'] is False for b in here) or (name, city) in memo['sites']:
+            if any(b['built'] is False and b['id'] not in view.paused_sites for b in here) or \
+                    (name, city) in memo['sites'] or (name, city) in view.placed:
                 continue
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
@@ -131,7 +151,9 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             if short_of(funds, cost):
                 why = worse(why, short_of(funds, cost))
                 break
-            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)))
+            # Citizens still need places, so of a site the agent cancelled only the tile is passed over
+            gone = cancelled_tiles(view, kind)
+            tile = ask.site(name, city, skip=tuple(k for k in jobs.refused if isinstance(k, tuple)) + gone)
             if tile and jobs.danger(*tile):
                 why = worse(why, 'an enemy is near')
             elif tile:
@@ -160,7 +182,8 @@ def work(view, ask, cfg, memo):
         held.add(ids[0])
         u = units[ids[0]]
         at, home = (u['x'], u['y']), city_map.near(u)
-        place = next(filter(None, (jobs.place(k, at, home) for k in jobs.wanted(cfg['share']))), None)
+        place = next(filter(None, (jobs.place(k, at, home) for k in jobs.wanted(cfg['share'], view.sought))),
+                     None)       # a goal of the list comes before the shares
         if place:
             jobs.take(place)
             wants.append(Want({'verb': 'gather', 'ids': ids, 'target': place['id']}, {},

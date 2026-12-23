@@ -203,6 +203,21 @@ class BuildingsTest(Base):
         self.assertNotIn('ignores', said.word)
         self.assertNotIn('dead', self.memo)
 
+    def test_a_paused_site_is_passed_over_and_counts_as_had(self):
+        site = house(2005, 'Market', 22, 22, built=False)
+        v = view(units=[unit(1)], buildings=[CITY, site], paused_sites={2005})
+        said = self.run_rule('buildings', v, types=['Market', 'Temple'])
+        self.assertEqual([(a['verb'], a.get('type')) for a in self.args(said)], [('build', 'Temple')])
+        self.assertEqual(self.run_rule('buildings', v, types=['Market']).wants, [])
+
+    def test_a_paused_site_is_not_on_its_way(self):
+        rule, site = planrules.all_rules()['buildings'], house(2005, 'Market', 22, 22, built=False)
+        v = view(buildings=[CITY, site])
+        settings = {'types': ['Market', 'Temple']}
+        self.assertEqual(rule.puts_up(settings, {}, v, self.ask), {'Market', 'Temple'})
+        v.paused_sites = {2005}
+        self.assertEqual(rule.puts_up(settings, {}, v, self.ask), {'Temple'})
+
     def test_a_held_send_is_no_failure(self):
         at = lambda t: view(t=t, units=[unit(1)], buildings=town())       # noqa: E731
         sent, said = self.play('buildings', at, 4, 'held', types=['Market'])
@@ -216,6 +231,12 @@ class TowersTest(Base):
         self.assertEqual(self.run_rule('towers', view(units=[unit(1)], buildings=town('Keep'))).wants, [])
         said = self.run_rule('towers', view(units=[unit(1)], buildings=town('Tower')), per=2)
         self.assertEqual(said.wants[0].args['type'], 'Tower')
+
+    def test_a_paused_tower_counts_and_holds_no_other_up(self):
+        paused = {'buildings': [CITY, house(2005, 'Tower', 22, 22, built=False)], 'paused_sites': {2005}}
+        self.assertEqual(self.run_rule('towers', view(units=[unit(1)], **paused)).wants, [])
+        said = self.run_rule('towers', view(units=[unit(1)], **paused), per=2)
+        self.assertEqual([a['verb'] + a['type'] for a in self.args(said)], ['buildTower'])
 
 
 class RepairTest(Base):

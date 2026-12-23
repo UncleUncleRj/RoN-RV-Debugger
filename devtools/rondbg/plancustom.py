@@ -24,7 +24,7 @@ from ordertables import RES_NAMES
 from orderwords import WHY
 from plan import BUDGET, RuleOff, Said, Want
 from planrules import LOT
-from planwords import NONE_OFFERS, RETRY, ViewError, describe, ids_of, read_entry, verb_of
+from planwords import NONE_OFFERS, RETRY, SITE_VERBS, ViewError, describe, ids_of, read_entry, verb_of
 from units import FIRST_BUILDING_ID
 
 KIND = 'custom'             # the rule name such an entry has
@@ -185,6 +185,8 @@ def _order(number, entry):
     args, _after, _within, why = read_entry(entry)
     if why:
         raise bad(why)
+    if verb_of(args) in SITE_VERBS:
+        raise bad('%s is for the list: give it with orders' % verb_of(args))
     ids = args.get('ids')
     if ids is not None:
         words = [str(w) for w in (ids if isinstance(ids, list) else str(ids).replace(',', ' ').split())]

@@ -32,6 +32,7 @@ import routines
 from board import gametime
 from daemonutil import _log
 from plan import BUDGET, ViewError
+from planwords import GoalMean
 from rules import PLAY_MODES, SIGHT_MODES, mode_rule
 from units import FIRST_BUILDING_ID
 
@@ -589,6 +590,7 @@ class PlanOps:
         args = dict(send.want.args)
         op = args.pop('op', None) or ('army' if args.pop('army', None) else 'order')      # a rule's op: 'group'
         self._tl.plan_owner = send.want.text if send.undo else \
+            'goal, %s' % send.owner if isinstance(send.owner, GoalMean) else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
         self._tl.plan_match, self._tl.plan_recorded = str(key), False     # for the action log's row
         try:
@@ -610,12 +612,13 @@ class PlanOps:
         with runner.lock:
             return runner.book.holds(runner.view.t)
 
-    def _plan_ordered(self, ids, frame):
+    def _plan_ordered(self, ids, frame, site=None, build=None):
         """A direct order went out to these: the plan's orders lose the units, and its rules leave them alone. Not
-        for the runner's own orders, whose answers the book gets."""
+        for the runner's own orders, whose answers the book gets. site: your building they are to build or repair;
+        build: (type index, its name, x, y) of a new one."""
         runner = self._plan_live()
         units = {i for i in ids if i < FIRST_BUILDING_ID}
         if runner is None or self.source == SOURCE or not units:
             return
         with runner.lock:
-            runner.book.direct(units, (frame or 0) / 15.0 or runner.view.t)
+            runner.book.direct(units, (frame or 0) / 15.0 or runner.view.t, site=site, build=build)

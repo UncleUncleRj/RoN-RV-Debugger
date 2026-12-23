@@ -5,9 +5,11 @@ Part of the plan book (plan.py).
 import math
 
 import planpickunits
-from ordertables import VERBS_ALL
+from ordertables import RES_NAMES, VERBS_ALL
 from ordertargets import target_of
 from orderwords import QUEUE_WHY, REFUSED, UNREAD, WHY
+
+PAUSE, CANCEL = SITE_VERBS = 'pause-build', 'cancel-build'      # the list's own: planpause.py carries them out
 
 WITHIN_S = 120.0                # game seconds an order may wait to start when it does not say itself
 PAY_WITHIN_S = 600.0            # and to have its price, which only comes in with time
@@ -29,9 +31,14 @@ _WORDS = (                      # the first kind whose words are in the text
 
 ORDER_KEYS = {'verb', 'ids', 'x', 'y', 'target', 'type', 'count', 'stance', 'slot', 'queue', 'siege', 'button', 'on',
               'off', 'city', 'angle', 'name', 'take'}
+COLLECT = 'collect'             # the plan's own verb: save up amounts; nothing of it is sent to the game
 ARMY_KEYS = {'army', 'order', 'x', 'y', 'ids', 'type', 'idle', 'take'}
 ARMY_ORDERS = ('move', 'attack-to', 'patrol', 'explore')
 _NUMBERS = (('count', True, 1), ('x', True, None), ('y', True, None), ('slot', True, 0), ('angle', False, None))
+
+
+class GoalMean(str):
+    """The owner of a send that collects for the goals of the list: which of their means it is."""
 
 
 class ViewError(RuntimeError):
@@ -70,6 +77,8 @@ def verb_of(args):
 
 def describe(args):
     verb, kind = verb_of(args), args.get('type')
+    if verb == COLLECT:
+        return 'collect %s' % ', '.join('%g %s' % (n, r) for r, n in args['amounts'].items())
     tile = '(%s, %s)' % (args.get('x'), args.get('y'))
     if verb == 'build' and args.get('target') is not None:
         count = len(ids_of(args) or ()) or (args.get('take') or {}).get('count') or int(args.get('count') or 1)
@@ -82,7 +91,7 @@ def describe(args):
     if verb == 'research':
         return str(kind)
     if args.get('target') is not None:
-        return '%s %s' % (verb, args['target'])
+        return '%s %s%s' % (verb, '#' if verb in SITE_VERBS else '', args['target'])
     return '%s to %s' % (verb, tile) if args.get('x') is not None else verb
 
 
@@ -106,6 +115,40 @@ def _bare(value):
     return value.replace('#', '') if isinstance(value, str) else value
 
 
+def _read_collect(args):
+    """Why a collect without its `after` and `within` is refused, '' when it is good."""
+    unknown = sorted(set(args) - {'verb', 'amounts'})
+    if unknown:
+        return 'collect takes amounts, after and within, not %s' % ', '.join(unknown)
+    amounts = args.get('amounts')
+    if not isinstance(amounts, dict) or not amounts:
+        return 'collect needs amounts: {resource: number}'
+    odd = [str(r) for r in amounts if r not in RES_NAMES]
+    if odd:
+        return 'collect: there is no resource %s: %s' % (', '.join(odd), ', '.join(RES_NAMES))
+    numbers = {r: _number(n, False) for r, n in amounts.items()}
+    if any(n is None or n <= 0 for n in numbers.values()):
+        return 'collect: each amount is a number above 0'
+    args['amounts'] = numbers
+    return ''
+
+
+def _name_site(verb, args):
+    """Give the args of a pause or cancel the site as their target, named so or as the one of ids; '' or why not."""
+    ids, target = args.pop('ids', None), args.get('target')
+    others = sorted(k for k in args if k not in ('verb', 'target') and args[k] is not None)
+    if others:
+        return '%s names only the site: not with %s' % (verb, ', '.join(others))
+    if ids is not None:
+        named = ids_of({'ids': ids}) or ()
+        if len(named) != 1 or target is not None:
+            return '%s: name one site, as target' % verb
+        args['target'] = target = named[0]
+    if target is None or target_of(args, 0)[1] is None:
+        return '%s: the target is a building id, not %r' % (verb, target)
+    return ''
+
+
 def read_entry(entry):
     """(args, after, within, '') of one order entry, within None when it gives none; or (None, None, None, why it is
     refused)."""
@@ -118,14 +161,22 @@ def read_entry(entry):
             args[key] = _bare(args[key])
     after, within = args.pop('after', None), args.pop('within', None)
     army = bool(args.get('army'))
-    unknown = sorted(set(args) - (ARMY_KEYS if army else ORDER_KEYS))
+    collect = not army and verb_of(args) == COLLECT
+    why = _read_collect(args) if collect else ''
+    if why:
+        return bad(why)
+    unknown = [] if collect else sorted(set(args) - (ARMY_KEYS if army else ORDER_KEYS))
     if unknown:
         return bad('unknown field %s' % ', '.join(unknown))
     verb = verb_of(args)
-    if verb not in (ARMY_ORDERS if army else VERBS_ALL):
+    if not collect and verb not in (ARMY_ORDERS if army else VERBS_ALL + SITE_VERBS):
         return bad('unknown %s %r' % ('army order' if army else 'verb', verb))
     if army and (args.get('x') is None or args.get('y') is None):
         return bad('an army order needs x and y')
+    if verb in SITE_VERBS:
+        why = _name_site(verb, args)
+        if why:
+            return bad(why)
     if verb == 'build' and args.get('target') is not None:
         if any(args.get(k) is not None for k in ('type', 'x', 'y', 'city')):
             return bad('build: name a target, or a type with a place, not both')

@@ -879,6 +879,65 @@ class WonderTest(Case):
         self.assertEqual(self.reader.read().built_wonders, {0x20E: None})
 
 
+class PercentTest(Case):
+    """How far the sites nobody builds are (planpercent.py)."""
+    def setUp(self):
+        super().setUp()
+        self.asked, self.needs, self.work = [], {2031: 200, 2032: 100}, {2031: 90, 2032: 10}
+        self.houses = [self.house(2031), self.house(2032), self.house(2000, built=True)]
+
+        def needed(g, who, oid):
+            self.asked.append(oid)
+            if self.needs[oid] is None:
+                raise RuntimeError('the job timed out')
+            return self.needs[oid]
+        for owner, name, fn in ((sitereads, 'needed', needed),
+                                (sitereads, 'percent', lambda g, who, oid, needs: 100 * self.work[oid] // needs),
+                                (Daemon, '_own_buildings', lambda s, g, me, strict=False: [dict(b) for b in self.houses])):
+            p = mock.patch.object(owner, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+    @staticmethod
+    def house(oid, built=False):
+        return {'id': oid, 'type': 'Farm', 'type_index': 0x1A5, 'x': 28, 'y': 28, 'hp': 100, 'max_hp': 200, 'city': 0,
+                'built': built, 'queued': 0}
+
+    def percents(self, at, sites=()):
+        self.g.rpc.frame = int(at * 15)
+        return [b['percent'] for b in self.reader.read(sites=sites).buildings]
+
+    def test_sites_nobody_builds(self):
+        self.assertEqual(self.percents(60), [45, 10, None])
+        self.assertEqual(self.asked, [2031, 2032])
+
+    def test_what_a_site_needs_is_asked_every_five_game_seconds(self):
+        self.percents(60)
+        self.work[2031] = 80                            # hits of an enemy are seen at once
+        self.assertEqual(self.percents(64), [40, 10, None])
+        self.assertEqual(self.asked, [2031, 2032])
+        self.percents(65)
+        self.assertEqual(self.asked, [2031, 2032] * 2)
+
+    def test_a_site_somebody_builds_is_asked_only_when_an_order_names_it(self):
+        self.reads[1] = under_way(order(unitorders.BUILD_AT, (1, 2031)))
+        self.assertEqual(self.percents(60), [None, 10, None])
+        self.assertEqual(self.percents(61, [(None, 2031)]), [45, 10, None])
+        self.assertEqual(self.percents(62, [(1, 2031)]), [45, 10, None])
+
+    def test_a_failed_read_costs_neither_the_view_nor_the_time_of_the_others(self):
+        self.needs[2031] = None
+        self.assertEqual(self.percents(60), [None, None, None])
+        self.assertEqual(self.asked, [2031])
+        self.assertEqual(self.percents(61), [None, 10, None])
+        self.assertEqual(self.asked, [2031, 2032])      # the one that failed waits its five seconds too
+
+    def test_a_wonders_percent_is_the_one_already_read(self):
+        self.sites = {1: [wsite(2031, 33)]}
+        self.assertEqual(self.percents(60), [33, 10, None])
+        self.assertEqual(self.asked, [2032])
+
+
 class AllySiteTest(Case):
     """The sites of others that orders name: read under the order tool's sight test."""
     def setUp(self):

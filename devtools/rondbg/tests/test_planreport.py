@@ -118,6 +118,19 @@ class RaceTest(unittest.TestCase):
         self.assertRegex(told[0][1], r'^the Greeks now finish Pyramids before you \(about 1:\d\d, yours stands still at '
                                      r'40%\)$')
 
+    def test_a_wonder_you_paused_stands_still_as_you_want(self):
+        told = []
+        for t in range(0, 61):
+            self.race.note(race_view(t, 40, 20 + t, builders=0), paused={2031})
+            told += self.race.overtaken()
+        self.assertEqual(told, [])
+        line = self.race.line(race_view(60, 40, 80, builders=0), paused={2031})
+        self.assertEqual(line, 'wonder race: Pyramids #2031, you 40%, paused | Greeks 80% (about 1:20)')
+        for t in range(61, 80):                         # it goes on, and is still the slower one
+            self.race.note(race_view(t, 40 + (t - 61) // 5, min(99, 20 + t)))
+            told += self.race.overtaken()
+        self.assertEqual(len(told), 1)
+
     def test_a_close_race_does_not_wake_back_and_forth(self):
         for ahead in (0.0, 0.4, 1.0):           # the same pace, whole percents that change at different times
             race, told = planrace.Race(), []
@@ -302,6 +315,7 @@ class ReportTest(Base):
                      house(2008, 'Anchorage')]
         out = self.text(view(t=60, units=units, buildings=buildings))
         self.assertEqual(out.split('\n')[2:], [
+            'unfinished: Barracks #2003, nobody builds it',
             'Citizens 2: 1 moving, 1 idle',
             'Washington: moving to (5, 5) (1)',
             'idle: #1 at (10, 10), no free work | Scholar #6 at (10, 10)',
