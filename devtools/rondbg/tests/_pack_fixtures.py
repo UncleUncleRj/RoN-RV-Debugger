@@ -46,11 +46,11 @@ def enemy(x, y, oid=50):
 
 
 def view(t=0.0, units=(), buildings=(), pop=10, pop_cap=50, treasury=None, cities=1, per_min=None, enemies=(),
-         **more):
+         age_index=0, **more):
     rich = {r: 500 for r in ('food', 'timber', 'wealth', 'knowledge', 'metal', 'oil')}
     places = [{'index': 0, 'name': 'Washington', 'tx': 20, 'ty': 20, 'radius': 12},
               {'index': 1, 'name': 'Boston', 'tx': 80, 'ty': 80, 'radius': 12}]
-    return View(t=t, frame=int(t * 15), paused=False, me=1, age='Ancient', age_index=0,
+    return View(t=t, frame=int(t * 15), paused=False, me=1, age='Ancient', age_index=age_index,
                 treasury=dict(rich, **(treasury or {})), per_min=dict(per_min or {}), pop=pop, pop_cap=pop_cap,
                 techs={}, units=list(units), buildings=list(buildings), cities=places[:cities], goods=[],
                 caravan_max=None, enemies=list(enemies), events=[], **more)

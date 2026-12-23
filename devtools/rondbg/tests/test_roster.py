@@ -123,6 +123,10 @@ class JobTest(unittest.TestCase):
         self.assertEqual((scholar['job'], scholar['at'], scholar['gathers']), ('gather', 2060, 'knowledge'))
         oil = man(7, own, inside=2070)
         self.assertEqual((oil['job'], oil['gathers']), ('gather', 'oil'))
+        dug = man(7, own, order(uo.GATHER, (1, 2070)), inside=2070)
+        self.assertEqual((dug['job'], dug['at'], dug['gathers']), ('gather', 2070, oil['gathers']))
+        hid = man(7, own, order(uo.GATHER, (1, 2070)), inside=2050)     # the alarm: its work waits behind it
+        self.assertEqual((hid['job'], hid['at'], hid['gathers']), ('inside', 2050, None))
         ally = man(8, own, inside=2050, inside_who=3)
         self.assertEqual((ally['job'], ally['at']), ('inside', None))
         boat = man(9, own, inside=40)

@@ -45,6 +45,9 @@ class Rule:
     kinds: dict = field(default_factory=dict)       # setting -> check(name, value) -> value
     whole: object = None                            # check(settings) of the settings together
     puts_up: object = None                          # puts_up(settings, memo, view, ask): the names it can put up
+    first: bool = False                             # runs before the order list, so units and money are there for it
+    takes: bool = False                             # may take units from the list's orders
+    steers: bool = False                            # may give an order's units a target on their way: they stay its own
 
     @property
     def name(self):

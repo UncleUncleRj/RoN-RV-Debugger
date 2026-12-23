@@ -6,12 +6,14 @@ yet, and the Book keeps that money back.
 """
 from plan import Want
 from planclaims import LIBRARY
+from planrules import CITY_CENTERS
 from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
                       waits, worse)
 from planshared import offers, open_queues
 from orderwords import WHY
 from planwords import PASSING
 from planwatch import SENATE
+from sitereads import WONDER_FIRST, WONDER_LAST
 
 LINES = ('science', 'commerce', 'civic', 'military')
 EARLY = ('science', 'commerce', 'civic')     # their level 1 comes before the first age: it opens the Market, the Temple and
@@ -24,7 +26,7 @@ def _verb(entry, building):
     """The order that buys what a button offers. A line's upgrade is pressed by its button: its type is the unit's,
     which an order to research does not take."""
     if entry['kind'] == 'upgrade':
-        return {'verb': 'use', 'ids': [building['id']], 'button': 'upgrade to %s' % entry['name']}
+        return {'verb': 'use', 'ids': [building['id']], 'button': entry.get('button') or 'upgrade to %s' % entry['name']}
     return {'verb': 'research', 'ids': [building['id']], 'type': entry['name']}
 
 
@@ -187,7 +189,9 @@ def upgrades(view, ask, cfg, memo):
     tech_replies(view, memo)
     skip = {s.strip().lower() for s in cfg['skip']}
     found = [(e, b) for e, b in offers(view, ask, leave_out=(SENATE, LIBRARY))
-             if e['kind'] in ('tech', 'upgrade') and e['name'].lower() not in skip]
+             if e['kind'] in ('tech', 'upgrade') and e['name'].lower() not in skip and
+             not WONDER_FIRST <= e['type'] <= WONDER_LAST and           # a Wonder is the agent's to weigh
+             e['type'] not in CITY_CENTERS]                 # a city grows by itself: its button is never lit
     live = {e['name'] for e, _b in found}
     wants, why = buy_offers(view, memo, found)
     return said(view, memo, wants, '' if wants else why, why, live=live.__contains__)
@@ -200,7 +204,7 @@ def buy_offers(view, memo, found):
         name = entry['name']
         if dead(memo, name) or _taken(view, entry) or any(w.text == name for w in wants):
             continue
-        if paused(memo, view.t) or waits(memo, view.t, name):
+        if waits(memo, view.t, name):       # one the game refuses holds up none of the others
             continue
         if not entry['ok'] and entry['why'] not in PASSING:
             continue

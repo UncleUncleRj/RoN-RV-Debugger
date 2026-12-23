@@ -113,7 +113,7 @@ class GameAsk(Ask):
                 e = dict(e, check=dict(e['check'], avail=4))
             upgrades.append(e)
         items = d._queue_items(g, entries) + [dict(i, kind='upgrade') for i in d._queue_items(g, upgrades)]
-        return [{k: i[k] for k in ('name', 'type', 'kind', 'ok', 'why', 'cost')} for i in items]
+        return [{k: i[k] for k in ('name', 'type', 'kind', 'button', 'ok', 'why', 'cost')} for i in items]
 
     def in_queue(self, building_id):
         with self._lock, one_error():

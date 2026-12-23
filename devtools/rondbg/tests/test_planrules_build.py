@@ -16,15 +16,15 @@ def town(*more, **kw):
 class PackTest(unittest.TestCase):
     def test_the_whole_pack(self):
         self.assertEqual(list(planrules.all_rules()), [
-            'citizens', 'work', 'scholars', 'caravans', 'merchants', 'trade', 'buildings', 'towers', 'repair',
-            'cities', 'research', 'upgrades', 'pop-cap', 'army', 'scout'])
+            'citizens', 'work', 'scholars', 'caravans', 'merchants', 'trade', 'builders', 'buildings', 'towers', 'repair',
+            'recover', 'cities', 'research', 'upgrades', 'pop-cap', 'army', 'scout', 'defend', 'focus'])
         self.assertEqual({n for n, r in planrules.all_rules().items() if r.saves}, {'work', 'cities', 'research', 'pop-cap'})
 
     def test_defaults(self):
         self.assertEqual(planrules.check('buildings', {}), {'types': None, 'cities': 'all'})
         self.assertEqual(planrules.check('towers', {}), {'per': 1})
         self.assertEqual(planrules.check('army', {'mix': {'Hoplites': 2}}),
-                         {'mix': {'Hoplites': 2}, 'to': 20, 'rally': None, 'group': None})
+                         {'mix': {'Hoplites': 2}, 'to': None, 'rally': None, 'group': None})
 
     def test_odd_settings_are_refused(self):
         for name, settings in (
@@ -261,10 +261,28 @@ class RepairTest(Base):
                         unit(3, idle=False, job='repair', builds=(1, 2002))], buildings=[house(2002, 'Temple', hp=20)])
         self.assertEqual(self.run_rule('repair', v).wants, [])
 
-    def test_idle_ones_only_and_none_near_an_enemy(self):
+    def test_one_who_gathers_is_called_only_for_what_is_worn(self):
+        busy = [unit(i, idle=False, job='gather', at=1) for i in (1, 2, 3)]
+        self.assertEqual(self.run_rule('repair', view(units=busy, buildings=[house(2002, 'Temple', hp=90)])).wants, [])
+        worn = self.run_rule('repair', view(units=busy, buildings=[house(2002, 'Temple', hp=20)]))
+        self.assertEqual([(a['ids'], a['target']) for a in self.args(worn)], [([1], 2002)])
+
+    def test_the_city_center_comes_first_and_calls_those_who_gather_near(self):
+        busy = [unit(i, idle=False, job='gather', at=1) for i in range(1, 7)]
+        far = unit(9, x=80, y=80, idle=False, job='gather', at=1)
+        said = self.run_rule('repair', view(units=[far, *busy], buildings=[house(2002, 'Temple', hp=5),
+                                                                           house(2000, 'Small City', hp=95)]))
+        self.assertEqual([(a['ids'], a['target']) for a in self.args(said)], [([1, 2, 3, 4], 2000)])
+        self.ask.see(view())
+        on = [unit(i, idle=False, job='repair', builds=(1, 2000)) for i in (1, 2, 3, 4)]
+        later = view(t=30, units=[*on, *busy[4:]], buildings=[house(2000, 'Small City', hp=95)])
+        self.assertEqual(self.run_rule('repair', later).wants, [])
+
+    def test_none_near_an_enemy_soldier_though_under_aircraft(self):
         temple = [house(2002, 'Temple', hp=20)]
-        busy = view(units=[unit(1, idle=False, job='gather', at=1)], buildings=temple)
-        self.assertEqual(self.run_rule('repair', busy).wants, [])
+        bomber = dict(enemy(21, 21), type='Bomber', cat=8)
+        self.assertEqual(len(self.run_rule('repair', view(units=[unit(1)], buildings=temple, enemies=[bomber])).wants), 1)
+        self.memo = {}
         near = view(units=[unit(1)], buildings=temple, enemies=[enemy(25, 25)])
         self.assertEqual(self.run_rule('repair', near).wants, [])
         site = view(units=[unit(1)], buildings=[house(2002, 'Temple', hp=20, built=False)])
@@ -280,7 +298,7 @@ class RepairTest(Base):
 class NoWorkerTest(Base):
     def test_damage_with_no_free_citizen_is_a_word(self):
         v = lambda t: view(t=t, units=[unit(1, idle=False, job='gather', at=1)],       # noqa: E731
-                           buildings=[house(2002, 'Temple', hp=20)])
+                           buildings=[house(2002, 'Temple', hp=80)])
         self.run_rule('repair', v(0.0))
         late = self.run_rule('repair', v(40.0))
         self.assertEqual((late.stuck, late.word), ('', '1 damaged'))

@@ -77,7 +77,42 @@ def unknown_type(view, name, resolve):
     return 'no unit type %r: you have %s' % (name, ', '.join(mine) or 'no units')
 
 
-def pick(view, near, count, take, held, short, kind=None, inside=False, site=None, at=None, few=None, upto=None):
+def city_at(view, x, y):
+    """The index of the city nearest the tile, None with no city."""
+    best = min(view.cities, key=lambda c: math.dist((x, y), (c['tx'], c['ty'])), default=None)
+    return best and best['index']
+
+
+def opening(view):
+    """Whether the nation has only its first city, in the first age: every Citizen is needed to gather then."""
+    return len(view.cities) < 2 and view.age_index < 1
+
+
+def crews(memo, view):
+    """{Citizen: the index of its city} of the builders who live, from the memo of the rule `builders`."""
+    units = {u['id']: u for u in view.units}
+    return {i: city for i, (born, city) in memo.get('crew', {}).items()
+            if i in units and units[i].get('born') == born}
+
+
+def _crew(view, near, held):
+    """The builders (View.builders) who are free for work at the tile, those of its city first, each time the nearest
+    first. Those who help at a site elsewhere come back for one at home."""
+    here = city_at(view, *near) if near else None
+    where = {b['id']: b for b in view.buildings}
+
+    def away(u):
+        site = where.get(u['builds'][1]) if u.get('builds') and u['builds'][0] == view.me else None
+        return site is not None and view.builders[u['id']] == here and city_at(view, site['x'], site['y']) != here
+
+    found = [u for u in view.units if u['id'] in view.builders and u['id'] not in held and not u.get('inside') and
+             (u['job'] not in WORKING and not u.get('builds') or away(u))]
+    return sorted(found, key=lambda u: (view.builders[u['id']] != here,
+                                        math.dist((u['x'], u['y']), near) if near else 0, u['id']))
+
+
+def pick(view, near, count, take, held, short, kind=None, inside=False, site=None, at=None, few=None, upto=None,
+         builds=False):
     """(ids, words) of the units taken, in the order they are taken: the nearest idle, the other idle, those who
     gather the resource there is most of and `short` does not name, the other gatherers, then whoever is left.
 
@@ -85,8 +120,20 @@ def pick(view, near, count, take, held, short, kind=None, inside=False, site=Non
     fit). take: read_take's. held: unit ids not to be had. short: resources orders are short of. kind: 'citizen' or
     'military' only. inside: take those inside a building, and no others. site: (player, id) whose builders are not
     wanted; at: your building whose workers are not. few: with no count, up to this many, idle ones alone while there
-    are any. upto: with no count, up to this many. ValueError for a city there is none of."""
+    are any. upto: with no count, up to this many. builds: it is to build or repair, which the builders do when there
+    are any (View.builders), then idle Citizens, and nobody who gathers; for other work kind 'citizen' leaves the
+    builders out. ValueError for a city there is none of."""
     job = take.get('job')
+    builders = getattr(view, 'builders', None) or {}
+    if builders and kind == 'citizen' and not set(take) - {'count'}:
+        if builds:
+            idle = [u for u in view.units if u['id'] not in held and u['id'] not in builders and u.get('idle') and
+                    roster.is_citizen(u)]
+            idle.sort(key=lambda u: (math.dist((u['x'], u['y']), near) if near else 0, u['id']))
+            crew = [u for u in _crew(view, near, held) if not site or u.get('builds') != site]
+            chosen = (crew + idle)[:count or upto or few or BUILDERS]
+            return [u['id'] for u in chosen], _words(roster.city_map(view), chosen)
+        held = held | set(builders)
     home = _city(view, take['city']) if 'city' in take else None
     by = _city(view, take['near']) if 'near' in take else None
     city_map = roster.city_map(view)
@@ -208,7 +255,7 @@ def choose(view, args, take, held, short, spot=None, crew=BUILDERS):
         count = count or int(args.get('count') or 0) or (1 if target else None)
         few = crew
     how = dict(kind=kind, inside=verb == 'come-out', few=few, upto=upto, at=at,
-               site=target if verb in ('build', 'repair') else None)
+               site=target if verb in ('build', 'repair') else None, builds=verb in ('build', 'repair'))
     near = _origin(view, args, target) or spot
     ids, words = pick(view, near, count, named, held, short, **how)
     if ids:

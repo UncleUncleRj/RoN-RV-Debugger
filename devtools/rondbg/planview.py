@@ -22,6 +22,7 @@ import planpercent
 import sight
 import sitereads
 from plan import View, ViewError
+from units import FIRST_BUILDING_ID
 
 SLOW_S = 5.0            # cities, goods and the caravan maximum are read at most this often
 BUFFERED = 4000         # drained events kept for the next View
@@ -248,7 +249,9 @@ class ViewReader:
         groups = {i: name for name, members in list(d._group_store(g).items()) for i in list(members)}
         keys = ('id', 'type', 'type_index', 'x', 'y', 'military', 'idle', 'orders', 'inside', 'job', 'at', 'target',
                 'goal', 'gathers', 'builds', 'hp', 'max_hp')
-        return [dict({k: u[k] for k in keys}, hurt=u['hp'] < u['max_hp'], group=groups.get(u['id']))
+        cats = {u['id']: d._type_cat(g, u.get('ptype')) for u in found}
+        return [dict({k: u[k] for k in keys}, hurt=u['hp'] < u['max_hp'], group=groups.get(u['id']),
+                     cat=cats.get(u['id']))
                 for u in d._work_units(g, me, found, buildings)]
 
     @staticmethod
@@ -275,7 +278,8 @@ class ViewReader:
             if err:
                 raise ViewError('the sight could not be read: %s' % err)
             found = [o for o in found if seen.get((o['who'], o['id']))]
-        return [{k: o[k] for k in ('who', 'id', 'type', 'type_index', 'x', 'y', 'military')} for o in found]
+        return [dict({k: o[k] for k in ('who', 'id', 'type', 'type_index', 'x', 'y', 'military')},
+                     cat=d._type_cat(g, o.get('ptype')) if o['id'] < FIRST_BUILDING_ID else None) for o in found]
 
     def _wonders(self, g, me, rows, filtered):
         """Every player's started wonder sites, yours from the start, as the game's Wonders page lists them."""

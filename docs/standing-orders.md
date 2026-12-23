@@ -441,7 +441,13 @@ fewer than asked for, it sends those and says so; with none the order waits.
   (section 5). `keep: {food: 100}` on the rule `budget`
   holds back an amount from all rules, but not from the list. An expired order gives its claim back.
 - **Units.** A rule never takes a unit that an order from the list is using, or that the agent ordered directly in the
-  last 30 game seconds. Rules that need workers take idle Citizens first.
+  last 30 game seconds. The one exception is `defend`: a city under attack comes before any plan, so it takes soldiers
+  from the list's orders too, and it runs before the list, so its soldiers are paid first. While they defend, the list
+  and the other rules cannot have them.
+- **Builders.** With the rule `builders` on, whatever has to be built or repaired, by the list or by a rule, goes to
+  builders: those of the city it is in, else others who are free, else idle Citizens. It never goes to one who gathers;
+  with all of them busy the order waits. Orders with `ids` or a `take` of your own still take whom you name. Without
+  the rule, Citizens at work are taken when nobody is idle.
 - **Direct orders** (`order.order`, `order.army`) still work, for a fight; they go out at once and ignore claims.
 - **Buying ahead.** Rules queue at most 2 units a building, so little money sits in queues.
 
@@ -452,7 +458,11 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 
 | Rule | Settings (default) | What it does |
 |---|---|---|
-| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. Waits while 3 are idle: they need places first. |
+| `defend` | none | Finds the army that attacks a city or a building of yours, and attacks it until it is gone and the city has been quiet for 15 s. See "Defending" below. |
+| `focus` | none | In an attack-move of yours, up to 8 soldiers within 12 tiles of an enemy general, hero or Supply Wagon go for it first, then on to where they were sent. |
+| `builders` | `per` (2) | That many Citizens a city only build and repair, as the group `builders-CITY`. See "Builders" below. |
+| `recover` | none | Citizens hiding in a city's buildings come out once no enemy soldier has been near for 10 s: the all clear, or an order to each where no alarm was raised. |
+| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities; the builders come on top. A city with free places or damage and fewer than 4 Citizens near gets new ones first, over `to` as well. Waits while 3 are idle: they need places first. |
 | `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (2 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `cities` | none | One more city as soon as the game allows it, one at a time, at the best spot round yours: a forest, a mountain, open ground for Farms, not far off. Up to 4 idle Citizens build it, or 2 from their work. Keeps its price back when it is 30 s away or less. Your own order for a city goes first. |
 | `scholars` | `per` (7) | Fills each University. |
@@ -462,13 +472,40 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | `budget` | `keep` (none) | The amounts all rules leave alone. |
 | `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
 | `towers` | `per` (1) | Towers for each city. |
-| `repair` | none | Idle Citizens, at most 2, repair damaged buildings with no enemy near. |
+| `repair` | none | Repairs damaged buildings with no enemy soldier near, City Centers first with up to 4 Citizens, those who gather near it among them; the others with one each. Without builders at most 2 at a time, and one who gathers is called only to a building under 75% of its hit points. |
 | `research` | `order` (science, commerce, civic, military), `ages` (true) | Researches the next level of each line in turn, and the next age as soon as it is offered (the first one after level 1 of Science, Commerce and Civic). Saves up. `order` also takes names of single technologies. |
 | `upgrades` | `skip` (none) | Buys the upgrades that finished buildings offer, after each age. Never picks a government: that wakes the agent. |
 | `pop-cap` | `margin` (8) | Researches Military when the population is within that many of the limit. Saves up. |
-| `army` | `mix` (must be set, e.g. `{"Hoplites": 2, "Bowmen": 1}`), `to` (20), `rally`, `group` | Trains to that size and mix; new units gather at the rally point and join the named group. |
+| `army` | `mix` (must be set, e.g. `{"Hoplites": 2, "Bowmen": 1}`), `to` (12, and 6 more in each later age), `rally`, `group` | Trains to that size and mix; new units gather at the rally point and join the named group. |
 | `scout` | none | Keeps a Scout on auto-explore; trains another when it dies. |
 
+**Defending.** `defend` keeps one fight for each city in trouble.
+
+- *Who attacks:* enemy soldiers on land near a city or a building of yours, whoever hits one from farther away
+  (artillery outranges a city), and those within 6 tiles of them. Aircraft, ships, Scouts and civilians are not chased. They are
+  followed up to 30 tiles past the city's circle; one out of sight is looked for where it was last seen for 10 s.
+- *Who defends:* every free soldier within 25 tiles, and from farther away the nearest until there are two for each
+  attacker, 6 at least; those under an order come last. They are the group `defend-CITY` and go back to their old
+  group afterwards. Scouts, garrisons and anti-aircraft units stay out of it.
+- *Whom they attack:* artillery first, then generals and Supply Wagons, then the rest, 6 soldiers to a target. They
+  keep their target until it is dead. In an attack of yours generals and Supply Wagons come first (`focus`).
+- *More soldiers:* too few of them, and the 4 Barracks, Stables and Auto Plants nearest the fight train more: heavy
+  infantry against cavalry and tanks, light infantry against foot, and the costliest unit that is unlocked at a Stable or Auto Plant.
+- *The Citizens:* 3 enemy soldiers inside the city's circle, and it sounds the alarm once; `recover` ends it.
+- The word reads `Boston: 5 of yours against 12`. The agent is woken with `Boston is safe: the attackers are gone`, and
+  by a stuck rule when it is outnumbered and nothing can be trained.
+
+**Builders.** They start with the second city or the Classical Age, and with 8 Citizens: in the opening every Citizen
+gathers (in the simulated opening, builders from the start put the second city's technology off by 76 s). At most one
+Citizen in 3 is a builder. An idle one near is chosen first; after 45 s without one, a Citizen at work. Farms, camps
+and mines are built by those who will gather there. Builders free for 4 s with nothing to do at home join the
+nearest site that takes more people anywhere in the nation, Wonders too (5 to a site, 10 to a Wonder), and are the one
+group `builders` meanwhile. The report counts the free ones as `builders ready`, not as idle.
+
+- `upgrades` leaves Wonders to the agent, and a city's own upgrade alone: a city grows by itself, and its button is
+  never lit. One upgrade that the game refuses holds up none of the others.
+- "Fort" builds what the menu holds of that line now: Fort, Castle, Fortress or Redoubt, by age and nation. The same goes for
+  the Tower, Stable, Siege Factory and Dock lines; the order's line then says "Fort (Fortress here)".
 - Unit and building names are the game's own; a line name keeps meaning the current upgrade.
 - A type that the nation cannot build or that the game ignores (Lakota Farms) is dropped by the rule for the match and
   reported once.
@@ -513,8 +550,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
 - A refused send of any of these pauses that try for 10 game s; one that stays refused is the rule's stuck word.
   `buildings` gives the next building its turn before it tries the refused one again.
-- `buildings`, `towers` and `repair` send no worker within 10 tiles of any enemy in sight; for `work` only soldiers
-  count, within 8 tiles.
+- `buildings` and `towers` send no worker within 10 tiles of any enemy in sight; for `work`, `repair` and `builders`
+  only soldiers count (`work`: within 8 tiles).
 - `merchants` depends on something not proven: that a Market's gather point set on the rare resource by order makes
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 

@@ -131,7 +131,7 @@ def _state_line(view):
     levels = ', '.join('%s %d' % (line.capitalize(), view.techs[line]) for line in LINES if line in view.techs)
     return '%s %s Age | %s%s | pop %d/%d, %d idle | %d %s | army %d' % (
         gametime(view.t), view.age, levels and levels + ' | ', ' '.join(res), view.pop, view.pop_cap,
-        sum(bool(u.get('idle')) and roster.is_citizen(u) for u in view.units), cities,
+        sum(bool(u.get('idle')) and roster.is_citizen(u) and not roster.ready(u) for u in view.units), cities,
         'city' if cities == 1 else 'cities', sum(bool(u.get('military')) for u in view.units))
 
 

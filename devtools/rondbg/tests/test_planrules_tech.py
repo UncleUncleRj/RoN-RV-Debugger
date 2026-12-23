@@ -185,6 +185,27 @@ class UpgradesTest(Base):
             {'verb': 'use', 'ids': [2005], 'button': 'upgrade to Phalanx'}])
         self.assertEqual(said.wake, '')
 
+    def test_presses_the_button_the_building_shows(self):
+        named = dict(offer('Phalanx', 'upgrade'), button='type 217')
+        self.ask.offers = {'Barracks': [named]}
+        said = self.run_rule('upgrades', view(buildings=[house(2005, 'Barracks')]))
+        self.assertEqual(self.args(said), [{'verb': 'use', 'ids': [2005], 'button': 'type 217'}])
+
+    def test_a_refused_one_holds_up_none_of_the_others(self):
+        self.ask.offers = {'Temple': [offer('Religion')], 'Barracks': [offer('Phalanx', 'upgrade')]}
+        said = self.run_rule('upgrades', view(buildings=[house(2005, 'Barracks')]))
+        self.reply(said, 'final')
+        said = self.run_rule('upgrades', view(t=1, buildings=[house(2005, 'Barracks'), house(2001, 'Temple')]))
+        self.assertEqual([a.get('type') for a in self.args(said)], ['Religion'])
+
+    def test_a_city_grows_by_itself(self):
+        self.ask.offers = {'Small City': [dict(offer('Phalanx', 'upgrade'), name='Large City', type=0x19F)]}
+        self.assertEqual(self.run_rule('upgrades', view(buildings=[house(2000, 'Small City')])).wants, [])
+
+    def test_a_wonder_is_the_agents_to_choose(self):
+        self.ask.offers = {'Library': [dict(offer('Religion'), name='Colossus', type=0x210)]}
+        self.assertEqual(self.run_rule('upgrades', view(buildings=[house(2004, 'Library')])).wants, [])
+
     def test_queues_that_are_full_are_a_word(self):
         full = [house(2005, 'Barracks', queued=2)]
         self.run_rule('upgrades', view(buildings=full))

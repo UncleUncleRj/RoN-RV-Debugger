@@ -6,7 +6,7 @@ import math
 
 import planpick
 import planstates
-from planwords import SITE_VERBS, target_of, verb_of
+from planwords import SITE_VERBS, describe, target_of, verb_of
 
 # the building types that follow one another
 LINES = (('Stable', 'Auto Plant'), ('Siege Factory', 'Factory'), ('Dock', 'Anchorage', 'Shipyard'),
@@ -20,6 +20,30 @@ CREW = {0x1A1: 1, 0x1A2: 4, 0x1A3: 4}   # type -> the Citizens its site takes: t
 
 def line(name):
     return next((ln for ln in LINES if name in ln), (name,))
+
+
+def in_menu(name, menu):
+    """What the build menu calls the building `name` now, when it holds a later or earlier one of its line instead (a
+    Fort is a Castle, a Fortress, a Redoubt with the ages); None when the menu has it by its name, or none of them.
+    menu: the names the menu holds."""
+    word = str(name).strip().lower()
+    mine = next((ln for ln in LINES if word in (n.lower() for n in ln)), ())
+    there = {str(n).lower() for n in menu}
+    if not mine or word in there:
+        return None
+    return next((n for n in mine if n.lower() in there), None)
+
+
+def own_building(o, ask):
+    """An order to build by a name the menu holds no more takes the one of the line that it does hold; its text says
+    both."""
+    wanted = o.args.get('type')
+    if o.args.get('army') or verb_of(o.args) != 'build' or wanted is None or len(line(str(wanted).strip().title())) < 2:
+        return
+    now = in_menu(wanted, [m['name'] for m in ask.menu()])
+    if now:
+        o.args = dict(o.args, type=now)
+        o.text = describe(dict(o.args, type='%s (%s here)' % (wanted, now)))
 
 
 def home(view, b):
