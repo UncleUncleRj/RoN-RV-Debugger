@@ -3,12 +3,12 @@
  "steps": {
   "A1-live-1600": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -22,12 +22,12 @@
   },
   "A1-live-1100": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -41,12 +41,12 @@
   },
   "A1-live-700": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@822fbb6a6511",
+   "controls": "@35a6369bb9ab",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -60,12 +60,12 @@
   },
   "A2-sent": {
    "dom": [
-    "@6638188faaae"
+    "@17a0c0b8b44b"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "#talkText",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -84,12 +84,12 @@
   },
   "A2-newline": {
    "dom": [
-    "@78a4626a68e8"
+    "@b265b389996d"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@fc941dc9781d",
+   "controls": "@9030e20a1768",
    "focus": "#talkText",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -108,12 +108,12 @@
   },
   "A3-armed": {
    "dom": [
-    "@670a7423f685"
+    "@582f51a27eed"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@7e968147e33c",
+   "controls": "@e3efdde59130",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -127,12 +127,12 @@
   },
   "A3-disarmed": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -146,12 +146,12 @@
   },
   "A3-ended": {
    "dom": [
-    "@f4d0d089ffe6"
+    "@08be4a5a6711"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -169,12 +169,12 @@
   },
   "A4-lmh": {
    "dom": [
-    "@2a5c578a8e9a"
+    "@14d0a8e6a4f5"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b374c8b37794",
+   "controls": "@5e61a3e54a51",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -193,12 +193,12 @@
   },
   "A4-wire": {
    "dom": [
-    "@66111b99546f"
+    "@cd18014141f5"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@22fda5b25bbe",
+   "controls": "@b0fd52099038",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -222,12 +222,12 @@
   },
   "A4-hybrid": {
    "dom": [
-    "@146b0efc4386"
+    "@6e1cad9da1b9"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -256,12 +256,12 @@
   },
   "A5-play": {
    "dom": [
-    "@56d9fdd8b036"
+    "@51585412ff86"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@73747626b5a0",
+   "controls": "@14867d090008",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -280,12 +280,12 @@
   },
   "A5-keys": {
    "dom": [
-    "@33feca4e64e9"
+    "@a8263d376b08"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@73747626b5a0",
+   "controls": "@14867d090008",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -329,12 +329,12 @@
   },
   "A6-muted": {
    "dom": [
-    "@a8515101bdf6"
+    "@7aa5d4eab737"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@39869411150e",
+   "controls": "@5763a7de0cab",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -348,12 +348,12 @@
   },
   "A6-unmuted": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -367,12 +367,12 @@
   },
   "A6-theater": {
    "dom": [
-    "@d47dc2b9349d"
+    "@040f7729af93"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b1e49935faf0",
+   "controls": "@0712ee331514",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -386,12 +386,12 @@
   },
   "A6-default": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -405,12 +405,12 @@
   },
   "A6-full-fallback": {
    "dom": [
-    "@cf6be404dd9c"
+    "@5adda5f5ee10"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@2ccee4bfe465",
+   "controls": "@d3a2cd7b9bdb",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -424,12 +424,12 @@
   },
   "A6-full-escape": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -443,12 +443,12 @@
   },
   "A6-full-native": {
    "dom": [
-    "@f5a56879a6b9"
+    "@c4c7720cef60"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@2ccee4bfe465",
+   "controls": "@d3a2cd7b9bdb",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -462,12 +462,12 @@
   },
   "A6-full-native-exit": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -481,12 +481,12 @@
   },
   "A6-fs-start": {
    "dom": [
-    "@cf6be404dd9c"
+    "@5adda5f5ee10"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@2ccee4bfe465",
+   "controls": "@d3a2cd7b9bdb",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -500,12 +500,12 @@
   },
   "A6-fs-escape": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -519,12 +519,12 @@
   },
   "A7-menu": {
    "dom": [
-    "@a19eb4b80c96"
+    "@a67919af04c7"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@017f2a84a584",
+   "controls": "@ec2e1ba4959a",
    "focus": "#newMenu>button:1",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -538,12 +538,12 @@
   },
   "A7-menu-keys": {
    "dom": [
-    "@c97203d6d62e"
+    "@f712821378b1"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@017f2a84a584",
+   "controls": "@ec2e1ba4959a",
    "focus": "#newMenu>button:2",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -557,12 +557,12 @@
   },
   "A7-menu-escape": {
    "dom": [
-    "@717c52bfa9e3"
+    "@b188d1962e30"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "#newBtn",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -576,12 +576,12 @@
   },
   "A7-battle": {
    "dom": [
-    "@55f36c92f034"
+    "@0970d89fcc74"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b1918c2b9d5e",
+   "controls": "@a5d2b0584267",
    "focus": "#plRows>tr:1>td:1>input",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -595,12 +595,12 @@
   },
   "A7-battle-add": {
    "dom": [
-    "@7fb6b974577d"
+    "@b4c7b12b1285"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@e441b9844a5e",
+   "controls": "@6c2afda9a0da",
    "focus": "html>body",
-   "listeners": "@cf024882639c",
+   "listeners": "@195f7b1b583a",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -614,12 +614,12 @@
   },
   "A7-battle-custom": {
    "dom": [
-    "@9ba945c5fd98"
+    "@6df54b37ebd4"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@0a42043b5012",
+   "controls": "@0c0576e27147",
    "focus": "#rule-gamerules",
-   "listeners": "@0f94c11bb5f8",
+   "listeners": "@750fe9ffd4da",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -633,12 +633,12 @@
   },
   "A7-battle-reset": {
    "dom": [
-    "@5606d9b632bc"
+    "@b718f76580b2"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b1918c2b9d5e",
+   "controls": "@a5d2b0584267",
    "focus": "html>body",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -656,12 +656,12 @@
   },
   "A7-battle-cancel": {
    "dom": [
-    "@75335a0abbb0"
+    "@ae28eb79f206"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@1ebfbbcfd777",
+   "controls": "@fd1dc87d847c",
    "focus": "#newBtn",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -679,12 +679,12 @@
   },
   "A7-battle-start": {
    "dom": [
-    "@13609cfa0713"
+    "@4b67b2d0c275"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@1ebfbbcfd777",
+   "controls": "@fd1dc87d847c",
    "focus": "#newBtn",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -707,12 +707,12 @@
   },
   "A7-ctw": {
    "dom": [
-    "@4650dc8ba516"
+    "@198d0a46daa1"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@a8211cf8982e",
+   "controls": "@d64a2ae64e51",
    "focus": "#ctwNation",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -739,12 +739,12 @@
   },
   "A7-ctw-cancel": {
    "dom": [
-    "@20525631ec1b"
+    "@79736653673b"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@9110b21b59a1",
+   "controls": "@d17fa5aaa431",
    "focus": "#newBtn",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -771,12 +771,12 @@
   },
   "A7-ctw-start": {
    "dom": [
-    "@d80aaf19cb32"
+    "@ba058353572d"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@9110b21b59a1",
+   "controls": "@d17fa5aaa431",
    "focus": "#newBtn",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -808,12 +808,12 @@
   },
   "A8-screenshot": {
    "dom": [
-    "@4cea8d53f28d"
+    "@c917cb17225f"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -831,12 +831,12 @@
   },
   "A9-stale": {
    "dom": [
-    "@7442ff3b56e1"
+    "@f554d1904793"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -850,12 +850,12 @@
   },
   "A9-back": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -869,12 +869,12 @@
   },
   "A10-state-nogame": {
    "dom": [
-    "@bdad57d128d4"
+    "@3e2e8d1a661c"
    ],
    "feeds": [],
-   "controls": "@fb8fbf231ede",
+   "controls": "@4d6d6785a1f5",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -888,12 +888,12 @@
   },
   "A10-state-waiting": {
    "dom": [
-    "@e8a0aeb13371"
+    "@7b7ca74d9ddf"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -907,12 +907,12 @@
   },
   "A10-state-small": {
    "dom": [
-    "@de4db5135da1"
+    "@4caca8de204d"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -926,12 +926,12 @@
   },
   "A10-online-1": {
    "dom": [
-    "@f3690549d2ee"
+    "@0d5ef57f486a"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@3c153c7ce518",
+   "controls": "@82332e2ad0c4",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -945,12 +945,12 @@
   },
   "A10-players-0": {
    "dom": [
-    "@a06da21f4c31"
+    "@291f6c0eff43"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@7d0e075f43f9",
+   "controls": "@39973803a899",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -964,12 +964,12 @@
   },
   "A10-players-8": {
    "dom": [
-    "@ff0b86c0317b"
+    "@1b61fa3842a8"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@8acc26e913ef",
+   "controls": "@cbba565c1e26",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -983,12 +983,12 @@
   },
   "A10-theater-1": {
    "dom": [
-    "@d47dc2b9349d"
+    "@040f7729af93"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b1e49935faf0",
+   "controls": "@0712ee331514",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1002,12 +1002,12 @@
   },
   "A10-mode-wire": {
    "dom": [
-    "@23f8c0762a28"
+    "@b2de3dce985b"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@22fda5b25bbe",
+   "controls": "@b0fd52099038",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1021,12 +1021,12 @@
   },
   "A10-paused-0-speed-0": {
    "dom": [
-    "@8b1a211517b7"
+    "@ae850f515b64"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@7ccc510feca4",
+   "controls": "@b31aecce3b69",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1040,12 +1040,12 @@
   },
   "A10-audio-blocked": {
    "dom": [
-    "@50910fdac572"
+    "@8d04849f9a8c"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@5e8eacf3d1f6",
+   "controls": "@aace0a1c1c2b",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1059,12 +1059,12 @@
   },
   "A10-audio-blocked-click": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1078,12 +1078,12 @@
   },
   "A10-open-battle": {
    "dom": [
-    "@55f36c92f034"
+    "@0970d89fcc74"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@b1918c2b9d5e",
+   "controls": "@a5d2b0584267",
    "focus": "#plRows>tr:1>td:1>input",
-   "listeners": "@39a437e7ae4c",
+   "listeners": "@e830484c906e",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1097,12 +1097,12 @@
   },
   "A10-open-ctw": {
    "dom": [
-    "@9a6c7e265beb"
+    "@4ac6cd85a241"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@bea562955651",
+   "controls": "@89ee15f567ee",
    "focus": "#ctwNation",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1120,12 +1120,12 @@
   },
   "A10-open-menu": {
    "dom": [
-    "@a19eb4b80c96"
+    "@a67919af04c7"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@017f2a84a584",
+   "controls": "@ec2e1ba4959a",
    "focus": "#newMenu>button:1",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1139,12 +1139,12 @@
   },
   "A10-theme-light": {
    "dom": [
-    "@6a4391b8b41c"
+    "@7fb0bab9d104"
    ],
    "feeds": "@781f18d434be",
-   "controls": "@99082dbbbd98",
+   "controls": "@fa14b6c904f8",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": [
     {
      "method": "EVENTSOURCE",
@@ -1158,12 +1158,12 @@
   },
   "B1-no-game": {
    "dom": [
-    "@c398c6ded1e9"
+    "@e3ddd4032001"
    ],
    "feeds": [],
-   "controls": "@fb8fbf231ede",
+   "controls": "@4d6d6785a1f5",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -1180,12 +1180,12 @@
   },
   "B2-game": {
    "dom": [
-    "@f44796b17499"
+    "@c96f54e7a4e2"
    ],
    "feeds": [],
-   "controls": "@af8794e956b2",
+   "controls": "@edef9355393c",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -1206,12 +1206,12 @@
   },
   "B3-feeds": {
    "dom": [
-    "@cbc9e72eb3b8"
+    "@ba8884976f49"
    ],
    "feeds": "@2a6ef6faf835",
-   "controls": "@924da0cc9404",
+   "controls": "@f2abfa4599b2",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -1232,12 +1232,12 @@
   },
   "B4-buttons": {
    "dom": [
-    "@7fe5f7c6d82a"
+    "@a232788a27b4"
    ],
    "feeds": "@9ab723980cfa",
-   "controls": "@65d3a1f31c2d",
+   "controls": "@32fb05aa41af",
    "focus": "#talkText",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -1334,12 +1334,12 @@
   },
   "B5-game-stopped": {
    "dom": [
-    "@bce39e9f40c0"
+    "@658cbb34ae0f"
    ],
    "feeds": "@9ab723980cfa",
-   "controls": "@7ee2d32df23d",
+   "controls": "@65f18e44f89b",
    "focus": "#talkText",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -1436,12 +1436,12 @@
   },
   "B6-reloaded": {
    "dom": [
-    "@91eb431c4d61"
+    "@69fbbc2dd3b1"
    ],
    "feeds": "@810b05880aaf",
-   "controls": "@19961d125ad3",
+   "controls": "@1b206102fd2e",
    "focus": "html>body",
-   "listeners": "@d80562266a06",
+   "listeners": "@bd3ca4939440",
    "requests": {
     "page": [
      {
@@ -2333,8 +2333,15 @@
    "      span.src.src-cli \"cli\"",
    "      span.ms \"8 ms\""
   ],
-  "28c78e356fe3": [
+  "bb2f9ec5f164": [
    "section.feed.feed-actions aria-labelledby=\"actHead\"",
+   "  div#standing.standing hidden=\"\" {hidden}",
+   "    p.standing-text \"Standing orders:\"",
+   "      span#standingCount.standing-count",
+   "      span#standingNote.standing-note aria-live=\"polite\"",
+   "    span.standing-acts",
+   "      button#planHold.btn.btn-quiet.btn-small type=\"button\" \"Hold\"",
+   "      button#planGo.btn.btn-go.btn-small hidden=\"\" title=\"Lets the engine send the standing orders again.\" type=\"button\" {hidden} \"Go on\"",
    "  h2#actHead.feed-head \"Agent actions\"",
    "    span#actCount.count \"29\"",
    "  @2efd2210cc6c",
@@ -2409,7 +2416,7 @@
    "  @6ff52fedf6e6",
    "  p#logEmpty.empty hidden=\"\" {hidden} \"No debug output or pop-ups yet.\""
   ],
-  "350c7ad86f84": [
+  "fd66021077d2": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -2417,14 +2424,14 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Enter sends. The agent reads it with its next command.\"",
-   "  @28c78e356fe3",
+   "  @bb2f9ec5f164",
    "  @a876280f40e8"
   ],
-  "753ad856fcb8": [
+  "0a3ccc1655f6": [
    "main#layout.layout",
    "  @09902e804671",
    "  @a6747d6bea2f",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
   "d4fb20406f58": [
    "table.pl-table",
@@ -2487,10 +2494,10 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @f9077dfe5d07"
   ],
-  "6a4391b8b41c": [
+  "7fb0bab9d104": [
    "body",
    "  @579195781876",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -2542,7 +2549,7 @@
    "logs log op= msg= src=A \"11:11debugBHS: compiled scenario\\\\scriptlibrary\\\\aitools.bhs (0 errors)\"",
    "logs log op= msg= src=H \"11:08headlessheadless window 1 cloaked\""
   ],
-  "99082dbbbd98": [
+  "fa14b6c904f8": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -2561,6 +2568,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2570,7 +2579,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "d80562266a06": [
+  "bd3ca4939440": [
    "window pointerdown capture",
    "window keydown",
    "document fullscreenchange",
@@ -2608,6 +2617,8 @@
    "#talk submit",
    "#talkText input",
    "#talkText keydown",
+   "#planHold click",
+   "#planGo click",
    "#battleDlg click",
    "#battleDlg close",
    "#battleForm submit",
@@ -2620,7 +2631,7 @@
    "#ctwNation change",
    "#ctwCancel click"
   ],
-  "822fbb6a6511": [
+  "35a6369bb9ab": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -2639,6 +2650,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2648,7 +2661,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "4573a395d58f": [
+  "bc8d53f60a68": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -2656,23 +2669,23 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Sent. The agent reads it with its next command.\"",
-   "  @28c78e356fe3",
+   "  @bb2f9ec5f164",
    "  @a876280f40e8"
   ],
-  "8fc53dbf0fbf": [
+  "2ff593f35d4f": [
    "main#layout.layout",
    "  @09902e804671",
    "  @a6747d6bea2f",
-   "  @4573a395d58f"
+   "  @bc8d53f60a68"
   ],
-  "6638188faaae": [
+  "17a0c0b8b44b": [
    "body",
    "  @579195781876",
-   "  @8fc53dbf0fbf",
+   "  @2ff593f35d4f",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "565dbe5c9089": [
+  "caf985a78424": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -2680,23 +2693,23 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"one\\ntwo\"}",
    "      button#talkSend.btn type=\"submit\" \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Sent. The agent reads it with its next command.\"",
-   "  @28c78e356fe3",
+   "  @bb2f9ec5f164",
    "  @a876280f40e8"
   ],
-  "e0b41d81d945": [
+  "6ea49f2ee5cc": [
    "main#layout.layout",
    "  @09902e804671",
    "  @a6747d6bea2f",
-   "  @565dbe5c9089"
+   "  @caf985a78424"
   ],
-  "78a4626a68e8": [
+  "b265b389996d": [
    "body",
    "  @579195781876",
-   "  @e0b41d81d945",
+   "  @6ea49f2ee5cc",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "fc941dc9781d": [
+  "9030e20a1768": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -2715,6 +2728,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"one\\ntwo\" visible \"\"",
    "#talkSend visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2753,14 +2768,14 @@
    "  @a294fe8ef492",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "670a7423f685": [
+  "582f51a27eed": [
    "body",
    "  @c539242768a4",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "7e968147e33c": [
+  "e3efdde59130": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -2779,6 +2794,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2798,10 +2815,10 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"The game is ending. The agent has been told.\""
   ],
-  "f4d0d089ffe6": [
+  "08be4a5a6711": [
    "body",
    "  @bae013e0495c",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -2829,14 +2846,14 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Play-by-LMH: in a match the agent acts by mouse and hotkeys only.\""
   ],
-  "2a5c578a8e9a": [
+  "14d0a8e6a4f5": [
    "body",
    "  @7ec3c7d16ea4",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "b374c8b37794": [
+  "5e61a3e54a51": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=false visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=true visible \"LMH\"",
@@ -2855,6 +2872,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2888,14 +2907,14 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Play-by-Wire: in a match the agent acts only through the engine; the mouse and keys are refused.\""
   ],
-  "66111b99546f": [
+  "cd18014141f5": [
    "body",
    "  @6e6c280c9fca",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "22fda5b25bbe": [
+  "b0fd52099038": [
    "#playmode>span:2>button:1 pressed=true visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=false visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -2914,6 +2933,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -2933,10 +2954,10 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Switched to Hybrid: the agent gives orders first and uses the mouse and keys only when no order can do it.\""
   ],
-  "146b0efc4386": [
+  "6e1cad9da1b9": [
    "body",
    "  @17f4c58855f8",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -3173,20 +3194,20 @@
    "      span.rt-show \"Show\"",
    "  @9f0680d02112"
   ],
-  "b375b8f08cb1": [
+  "83e7a4df5e9e": [
    "main#layout.layout",
    "  @d551eba3db3f",
    "  @b1a7c81126e5",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "56d9fdd8b036": [
+  "51585412ff86": [
    "body",
    "  @1b1a8b61e97a",
-   "  @b375b8f08cb1",
+   "  @83e7a4df5e9e",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "73747626b5a0": [
+  "14867d090008": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -3205,6 +3226,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 601Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -3224,16 +3247,16 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "babcc7552d05": [
+  "9180b940853f": [
    "main#layout.layout",
    "  @09902e804671",
    "  @b1a7c81126e5",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "33feca4e64e9": [
+  "a8263d376b08": [
    "body",
    "  @5737455c238e",
-   "  @babcc7552d05",
+   "  @9180b940853f",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -3290,14 +3313,14 @@
    "  @df6ad3604c51",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "a8515101bdf6": [
+  "7aa5d4eab737": [
    "body",
    "  @3026b62cd18f",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "39869411150e": [
+  "5763a7de0cab": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -3316,6 +3339,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -3349,20 +3374,20 @@
    "        path.fs-expand d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"",
    "        path.fs-exit d=\"M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2\""
   ],
-  "a8feaf4a7d09": [
+  "2c228bb5871a": [
    "main#layout.layout data-theater=\"1\"",
    "  @a8c47f8770b0",
    "  @a6747d6bea2f",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "d47dc2b9349d": [
+  "040f7729af93": [
    "body",
    "  @579195781876",
-   "  @a8feaf4a7d09",
+   "  @2c228bb5871a",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "b1e49935faf0": [
+  "0712ee331514": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -3381,6 +3406,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -3414,20 +3441,20 @@
    "        path.fs-expand d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"",
    "        path.fs-exit d=\"M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2\""
   ],
-  "5eea9b5d951c": [
+  "cd22ca883c50": [
    "main#layout.layout",
    "  @5163bb635e61",
    "  @a6747d6bea2f",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "cf6be404dd9c": [
+  "5adda5f5ee10": [
    "body data-fs-fallback=\"1\"",
    "  @579195781876",
-   "  @5eea9b5d951c",
+   "  @cd22ca883c50",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "2ccee4bfe465": [
+  "d3a2cd7b9bdb": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -3446,6 +3473,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -3455,10 +3484,10 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "f5a56879a6b9": [
+  "c4c7720cef60": [
    "body",
    "  @579195781876",
-   "  @5eea9b5d951c",
+   "  @cd22ca883c50",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -3505,14 +3534,14 @@
    "  @9ddb164becd0",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "a19eb4b80c96": [
+  "a67919af04c7": [
    "body",
    "  @66c6718668fb",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "017f2a84a584": [
+  "ec2e1ba4959a": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -3531,6 +3560,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -3583,10 +3614,10 @@
    "  @2c38ff65a9f0",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "c97203d6d62e": [
+  "f712821378b1": [
    "body",
    "  @7c398879fb6e",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -3633,10 +3664,10 @@
    "  @0e7304d6cf7a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "717c52bfa9e3": [
+  "b188d1962e30": [
    "body",
    "  @cd220ea75d42",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -4089,14 +4120,14 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @c91f9f8248a1"
   ],
-  "55f36c92f034": [
+  "0970d89fcc74": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @5197cbef6306",
    "  @137e361248b6"
   ],
-  "b1918c2b9d5e": [
+  "a5d2b0584267": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -4115,6 +4146,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -4145,7 +4178,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "39a437e7ae4c": [
+  "e830484c906e": [
    "window pointerdown capture",
    "window keydown",
    "document fullscreenchange",
@@ -4183,6 +4216,8 @@
    "#talk submit",
    "#talkText input",
    "#talkText keydown",
+   "#planHold click",
+   "#planGo click",
    "#battleDlg click",
    "#battleDlg close",
    "#battleForm submit",
@@ -4327,14 +4362,14 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @487f2e7c0035"
   ],
-  "7fb6b974577d": [
+  "b4c7b12b1285": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @4fd72e62134c",
    "  @137e361248b6"
   ],
-  "e441b9844a5e": [
+  "6c2afda9a0da": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -4353,6 +4388,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -4387,7 +4424,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "cf024882639c": [
+  "195f7b1b583a": [
    "window pointerdown capture",
    "window keydown",
    "document fullscreenchange",
@@ -4425,6 +4462,8 @@
    "#talk submit",
    "#talkText input",
    "#talkText keydown",
+   "#planHold click",
+   "#planGo click",
    "#battleDlg click",
    "#battleDlg close",
    "#battleForm submit",
@@ -4703,14 +4742,14 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @030f90e39c07"
   ],
-  "9ba945c5fd98": [
+  "6df54b37ebd4": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @3ce5ec7fe758",
    "  @137e361248b6"
   ],
-  "0a42043b5012": [
+  "0c0576e27147": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -4729,6 +4768,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -4780,7 +4821,7 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "0f94c11bb5f8": [
+  "750fe9ffd4da": [
    "window pointerdown capture",
    "window keydown",
    "document fullscreenchange",
@@ -4818,6 +4859,8 @@
    "#talk submit",
    "#talkText input",
    "#talkText keydown",
+   "#planHold click",
+   "#planGo click",
    "#battleDlg click",
    "#battleDlg close",
    "#battleForm submit",
@@ -4888,10 +4931,10 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\" open=\"\" {open}",
    "  @02ae97028c28"
   ],
-  "5606d9b632bc": [
+  "b718f76580b2": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @a857a0e8652d",
    "  @137e361248b6"
   ],
@@ -4899,14 +4942,14 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\"",
    "  @02ae97028c28"
   ],
-  "75335a0abbb0": [
+  "ae28eb79f206": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @c6a3b1b97c58",
    "  @137e361248b6"
   ],
-  "1ebfbbcfd777": [
+  "fd1dc87d847c": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -4925,6 +4968,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" not-visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" not-visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -4981,10 +5026,10 @@
    "dialog#battleDlg.setup aria-labelledby=\"battleTitle\"",
    "  @eeb1cf4db82a"
   ],
-  "13609cfa0713": [
+  "4b67b2d0c275": [
    "body",
    "  @e80bdc8811c4",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @aa15b14a40c0",
    "  @137e361248b6"
   ],
@@ -5040,14 +5085,14 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\" open=\"\" {open}",
    "  @816d728d2c19"
   ],
-  "4650dc8ba516": [
+  "198d0a46daa1": [
    "body",
    "  @e80bdc8811c4",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @aa15b14a40c0",
    "  @69fa77ac8fed"
   ],
-  "a8211cf8982e": [
+  "d64a2ae64e51": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -5066,6 +5111,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" not-visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" not-visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -5148,14 +5195,14 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @fb4d8d2d1a0c"
   ],
-  "20525631ec1b": [
+  "79736653673b": [
    "body",
    "  @e80bdc8811c4",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @aa15b14a40c0",
    "  @311a422577f3"
   ],
-  "9110b21b59a1": [
+  "d17fa5aaa431": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -5174,6 +5221,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plRows>tr:1>td:1>input value=\"Agent Smith\" not-visible \"\"",
    "#plRows>tr:1>td:2>select value=\"Random\" not-visible \"RandomAmericansAztecsBantuBritishChineseDutchEgyptiansFrenchGermansGreeksIncaInd\"",
@@ -5229,10 +5278,10 @@
    "dialog#ctwDlg.setup.setup-small aria-labelledby=\"ctwTitle\"",
    "  @2c639c7a3ef8"
   ],
-  "d80aaf19cb32": [
+  "ba058353572d": [
    "body",
    "  @eb62033ec8a6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @aa15b14a40c0",
    "  @c5d4860f3fdf"
   ],
@@ -5247,10 +5296,10 @@
    "  output#shotmsg.shotmsg aria-live=\"polite\" data-kind=\"ok\" \"Saved (1280 × 720, frame 11,310)\"",
    "    code \"C:\\\\Users\\\\tester\\\\rondbg\\\\runs\\\\2026-11-29-003\\\\shots\\\\frame-11310.png\""
   ],
-  "4cea8d53f28d": [
+  "c917cb17225f": [
    "body",
    "  @757e576294f5",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -5307,16 +5356,16 @@
    "        path.fs-expand d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"",
    "        path.fs-exit d=\"M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2\""
   ],
-  "6aac39c42c29": [
+  "1e868f865c27": [
    "main#layout.layout",
    "  @a2646373df73",
    "  @a6747d6bea2f",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "7442ff3b56e1": [
+  "f554d1904793": [
    "body",
    "  @d2151b2f4523",
-   "  @6aac39c42c29",
+   "  @1e868f865c27",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -5446,7 +5495,21 @@
    "      span.rt-show \"Show\"",
    "  @783e9c22ec45"
   ],
-  "c4e46d724206": [
+  "6b9112833050": [
+   "section.feed.feed-actions aria-labelledby=\"actHead\"",
+   "  div#standing.standing hidden=\"\" {hidden}",
+   "    p.standing-text \"Standing orders:\"",
+   "      span#standingCount.standing-count",
+   "      span#standingNote.standing-note aria-live=\"polite\"",
+   "    span.standing-acts",
+   "      button#planHold.btn.btn-quiet.btn-small type=\"button\" \"Hold\"",
+   "      button#planGo.btn.btn-go.btn-small hidden=\"\" title=\"Lets the engine send the standing orders again.\" type=\"button\" {hidden} \"Go on\"",
+   "  h2#actHead.feed-head \"Agent actions\"",
+   "    span#actCount.count \"0\"",
+   "  ol#acts.acts",
+   "  p#actEmpty.empty \"The agent hasn't done anything yet.\""
+  ],
+  "f28bd7c8f079": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -5454,11 +5517,7 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Enter sends. The agent reads it with its next command.\"",
-   "  section.feed.feed-actions aria-labelledby=\"actHead\"",
-   "    h2#actHead.feed-head \"Agent actions\"",
-   "      span#actCount.count \"0\"",
-   "    ol#acts.acts",
-   "    p#actEmpty.empty \"The agent hasn't done anything yet.\"",
+   "  @6b9112833050",
    "  details#logBox.feed.feed-log open=\"\" {open}",
    "    summary.feed-head \"Game output\"",
    "      span#logCount.count \"0\"",
@@ -5466,20 +5525,20 @@
    "    ol#logs.logs",
    "    p#logEmpty.empty \"No debug output or pop-ups yet.\""
   ],
-  "1d1ca77bb488": [
+  "634f7c37c0c6": [
    "main#layout.layout",
    "  @5f3712b80773",
    "  @8b6374cbe4e8",
-   "  @c4e46d724206"
+   "  @f28bd7c8f079"
   ],
-  "bdad57d128d4": [
+  "3e2e8d1a661c": [
    "body",
    "  @b40933717522",
-   "  @1d1ca77bb488",
+   "  @634f7c37c0c6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "fb8fbf231ede": [
+  "4d6d6785a1f5": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -5498,6 +5557,8 @@
    "#roster open=true visible \"Players no game HideShow N/AResources, army and research are privateFoodTimberWe\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 0 No debug output or pop-ups yet.\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -5562,16 +5623,16 @@
    "        path.fs-expand d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"",
    "        path.fs-exit d=\"M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2\""
   ],
-  "57bbee6d32d7": [
+  "a153a3b0017e": [
    "main#layout.layout",
    "  @728876480b76",
    "  @a6747d6bea2f",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "e8a0aeb13371": [
+  "7b7ca74d9ddf": [
    "body",
    "  @f08c0b515121",
-   "  @57bbee6d32d7",
+   "  @a153a3b0017e",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -5599,10 +5660,10 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "de4db5135da1": [
+  "4caca8de204d": [
    "body",
    "  @100f7598c1c5",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -5834,20 +5895,20 @@
    "      span.rt-show \"Show\"",
    "  @c06603d6985a"
   ],
-  "b721d084ff7f": [
+  "f2e289111c58": [
    "main#layout.layout",
    "  @2866a4fcb359",
    "  @7fb65cb1ddfb",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "f3690549d2ee": [
+  "0d5ef57f486a": [
    "body",
    "  @46f06620b8d7",
-   "  @b721d084ff7f",
+   "  @f2e289111c58",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "3c153c7ce518": [
+  "82332e2ad0c4": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -5866,6 +5927,8 @@
    "#roster open=true visible \"Players 3 players, what every player sees HideShow Player 1Dutch, AgentGunpowder\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -5885,20 +5948,20 @@
    "      span.rt-show \"Show\"",
    "  @783e9c22ec45"
   ],
-  "e789dc96b519": [
+  "66b2f279ae1a": [
    "main#layout.layout",
    "  @09902e804671",
    "  @986d68cdfa4a",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "a06da21f4c31": [
+  "291f6c0eff43": [
    "body",
    "  @579195781876",
-   "  @e789dc96b519",
+   "  @66b2f279ae1a",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "7d0e075f43f9": [
+  "39973803a899": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -5917,6 +5980,8 @@
    "#roster open=true visible \"Players 0 players HideShow N/AResources, army and research are privateFoodTimber\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -6382,20 +6447,20 @@
    "      span.rt-show \"Show\"",
    "  @af841fe2dcaf"
   ],
-  "36d255397255": [
+  "4570683320eb": [
    "main#layout.layout",
    "  @09902e804671",
    "  @1e2eb9e3e4df",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "ff0b86c0317b": [
+  "1b61fa3842a8": [
    "body",
    "  @579195781876",
-   "  @36d255397255",
+   "  @4570683320eb",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "8acc26e913ef": [
+  "cbba565c1e26": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -6414,6 +6479,8 @@
    "#roster open=true visible \"Players 8 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -6433,10 +6500,10 @@
    "  @41d52438779a",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "23f8c0762a28": [
+  "b2de3dce985b": [
    "body",
    "  @d242af23935c",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
@@ -6484,20 +6551,20 @@
    "        path.fs-expand d=\"M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10\"",
    "        path.fs-exit d=\"M2 5.2h3.2V2M10.8 2v3.2H14M14 10.8h-3.2V14M5.2 14v-3.2H2\""
   ],
-  "80b943f5cf98": [
+  "4a10f3b6a405": [
    "main#layout.layout",
    "  @3706d77e13ae",
    "  @b1a7c81126e5",
-   "  @350c7ad86f84"
+   "  @fd66021077d2"
   ],
-  "8b1a211517b7": [
+  "ae850f515b64": [
    "body",
    "  @1b1a8b61e97a",
-   "  @80b943f5cf98",
+   "  @4a10f3b6a405",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "7ccc510feca4": [
+  "b31aecce3b69": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -6516,6 +6583,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 601Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -6578,14 +6647,14 @@
    "  @f72a2eb60ca7",
    "  output#shotmsg.shotmsg aria-live=\"polite\""
   ],
-  "50910fdac572": [
+  "8d04849f9a8c": [
    "body",
    "  @a6887ea63084",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @137e361248b6"
   ],
-  "5e8eacf3d1f6": [
+  "aace0a1c1c2b": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -6604,6 +6673,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -6613,14 +6684,14 @@
    "#ctwCancel not-visible \"Cancel\"",
    "#ctwStart not-visible \"Start campaign\""
   ],
-  "9a6c7e265beb": [
+  "4ac6cd85a241": [
    "body",
    "  @dd6f9a763fd6",
-   "  @753ad856fcb8",
+   "  @0a3ccc1655f6",
    "  @e6eee4618d04",
    "  @69fa77ac8fed"
   ],
-  "bea562955651": [
+  "89ee15f567ee": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -6639,6 +6710,8 @@
    "#roster open=true visible \"Players 3 players HideShow Player 1Dutch, AgentGunpowder AgeScore 600Resources, \"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 14 1 pop-up 11:48headlessheadless window 1 cloaked11:45debugUnit cap\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -6648,10 +6721,10 @@
    "#ctwCancel visible \"Cancel\"",
    "#ctwStart visible \"Start campaign\""
   ],
-  "c398c6ded1e9": [
+  "e3ddd4032001": [
    "body",
    "  @b40933717522",
-   "  @1d1ca77bb488",
+   "  @634f7c37c0c6",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
@@ -6927,21 +7000,21 @@
    "      span.rt-show \"Show\"",
    "  @2360018324c0"
   ],
-  "796689deeb03": [
+  "18a45e641849": [
    "main#layout.layout",
    "  @e6b480d5b6a2",
    "  @f90dd7d54622",
-   "  @c4e46d724206"
+   "  @f28bd7c8f079"
   ],
-  "f44796b17499": [
+  "c96f54e7a4e2": [
    "body",
    "  @86b6b5964fae",
-   "  @796689deeb03",
+   "  @18a45e641849",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
   ],
-  "af8794e956b2": [
+  "edef9355393c": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -6960,6 +7033,8 @@
    "#roster open=true visible \"Players 3 players HideShow Agent SmithDutch, Agent, Team 1Classical AgeScore 1,2\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 0 No debug output or pop-ups yet.\"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -7093,8 +7168,15 @@
    "      span.src.src-mcp \"mcp\"",
    "      span.ms \"11 ms\""
   ],
-  "1c64068b87c1": [
+  "ae00a082601a": [
    "section.feed.feed-actions aria-labelledby=\"actHead\"",
+   "  div#standing.standing hidden=\"\" {hidden}",
+   "    p.standing-text \"Standing orders:\"",
+   "      span#standingCount.standing-count",
+   "      span#standingNote.standing-note aria-live=\"polite\"",
+   "    span.standing-acts",
+   "      button#planHold.btn.btn-quiet.btn-small type=\"button\" \"Hold\"",
+   "      button#planGo.btn.btn-go.btn-small hidden=\"\" title=\"Lets the engine send the standing orders again.\" type=\"button\" {hidden} \"Go on\"",
    "  h2#actHead.feed-head \"Agent actions\"",
    "    span#actCount.count \"8\"",
    "  @26a34aece52d",
@@ -7151,7 +7233,7 @@
    "  @04ac74355133",
    "  p#logEmpty.empty hidden=\"\" {hidden} \"No debug output or pop-ups yet.\""
   ],
-  "5e6fee3c9a12": [
+  "c3f9c9378c4b": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -7159,19 +7241,19 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Enter sends. The agent reads it with its next command.\"",
-   "  @1c64068b87c1",
+   "  @ae00a082601a",
    "  @653d84222e10"
   ],
-  "54897424e4ef": [
+  "876528368dff": [
    "main#layout.layout",
    "  @7b582baa308a",
    "  @f90dd7d54622",
-   "  @5e6fee3c9a12"
+   "  @c3f9c9378c4b"
   ],
-  "cbc9e72eb3b8": [
+  "ba8884976f49": [
    "body",
    "  @86b6b5964fae",
-   "  @54897424e4ef",
+   "  @876528368dff",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
@@ -7197,7 +7279,7 @@
    "logs log op= msg= src=W \"09:49debugLoading map \\\"Highlands\\\" 6 players\"",
    "logs log op= msg= src=A \"09:48debugBHS: compiled scenario\\\\scriptlibrary\\\\aitools.bhs (0 errors)\""
   ],
-  "924da0cc9404": [
+  "f2abfa4599b2": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=true visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=false visible \"LMH\"",
@@ -7216,6 +7298,8 @@
    "#roster open=true visible \"Players 3 players HideShow Agent SmithDutch, Agent, Team 1Classical AgeScore 1,2\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 9 2 pop-ups 09:54Pop-upAn unanswered windowNot answered09:53Rise of \"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -7373,14 +7457,21 @@
    "      span.src.src-mcp \"mcp\"",
    "      span.ms \"11 ms\""
   ],
-  "fca9819049f8": [
+  "48a42552f52f": [
    "section.feed.feed-actions aria-labelledby=\"actHead\"",
+   "  div#standing.standing hidden=\"\" {hidden}",
+   "    p.standing-text \"Standing orders:\"",
+   "      span#standingCount.standing-count",
+   "      span#standingNote.standing-note aria-live=\"polite\"",
+   "    span.standing-acts",
+   "      button#planHold.btn.btn-quiet.btn-small type=\"button\" \"Hold\"",
+   "      button#planGo.btn.btn-go.btn-small hidden=\"\" title=\"Lets the engine send the standing orders again.\" type=\"button\" {hidden} \"Go on\"",
    "  h2#actHead.feed-head \"Agent actions\"",
    "    span#actCount.count \"8\"",
    "  @2690b4e603e4",
    "  p#actEmpty.empty hidden=\"\" {hidden} \"The agent hasn't done anything yet.\""
   ],
-  "6c60b8d1e8ff": [
+  "cf7ce512efc2": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -7388,19 +7479,19 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Sent. The agent reads it with its next command.\"",
-   "  @fca9819049f8",
+   "  @48a42552f52f",
    "  @653d84222e10"
   ],
-  "33db644a1efa": [
+  "16c23eba4bf6": [
    "main#layout.layout",
    "  @5d67d2e6325f",
    "  @f90dd7d54622",
-   "  @6c60b8d1e8ff"
+   "  @cf7ce512efc2"
   ],
-  "7fe5f7c6d82a": [
+  "a232788a27b4": [
    "body",
    "  @f53b12535543",
-   "  @33db644a1efa",
+   "  @16c23eba4bf6",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
@@ -7427,7 +7518,7 @@
    "logs log op= msg= src=W \"09:49debugLoading map \\\"Highlands\\\" 6 players\"",
    "logs log op= msg= src=A \"09:48debugBHS: compiled scenario\\\\scriptlibrary\\\\aitools.bhs (0 errors)\""
   ],
-  "65d3a1f31c2d": [
+  "32fb05aa41af": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=false visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=true visible \"LMH\"",
@@ -7446,6 +7537,8 @@
    "#roster open=true visible \"Players 3 players HideShow Agent SmithDutch, Agent, Team 1Classical AgeScore 1,2\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 9 2 pop-ups 09:54Pop-upAn unanswered windowNot answered09:53Rise of \"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -7583,21 +7676,21 @@
    "      span.rt-show \"Show\"",
    "  @3cd5dfda79ad"
   ],
-  "d0b6d94160a9": [
+  "5e0a978a0da8": [
    "main#layout.layout",
    "  @712919fda3e7",
    "  @f949fd63eec6",
-   "  @6c60b8d1e8ff"
+   "  @cf7ce512efc2"
   ],
-  "bce39e9f40c0": [
+  "658cbb34ae0f": [
    "body",
    "  @94aff083b056",
-   "  @d0b6d94160a9",
+   "  @5e0a978a0da8",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
   ],
-  "7ee2d32df23d": [
+  "65f18e44f89b": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=false visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=true visible \"LMH\"",
@@ -7616,6 +7709,8 @@
    "#roster open=true visible \"Players no game HideShow N/ADutch, Agent, Team 1Classical AgeScore 1,240, team 1\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 9 2 pop-ups 09:54Pop-upAn unanswered windowNot answered09:53Rise of \"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",
@@ -7765,14 +7860,21 @@
    "      span.src.src-mcp \"mcp\"",
    "      span.ms \"11 ms\""
   ],
-  "35e43d43ead9": [
+  "aadb302caeb0": [
    "section.feed.feed-actions aria-labelledby=\"actHead\"",
+   "  div#standing.standing hidden=\"\" {hidden}",
+   "    p.standing-text \"Standing orders:\"",
+   "      span#standingCount.standing-count",
+   "      span#standingNote.standing-note aria-live=\"polite\"",
+   "    span.standing-acts",
+   "      button#planHold.btn.btn-quiet.btn-small type=\"button\" \"Hold\"",
+   "      button#planGo.btn.btn-go.btn-small hidden=\"\" title=\"Lets the engine send the standing orders again.\" type=\"button\" {hidden} \"Go on\"",
    "  h2#actHead.feed-head \"Agent actions\"",
    "    span#actCount.count \"8\"",
    "  @4b5aad126b41",
    "  p#actEmpty.empty hidden=\"\" {hidden} \"The agent hasn't done anything yet.\""
   ],
-  "a25af7b1f386": [
+  "9e78aebab359": [
    "div.feeds",
    "  form#talk.talk autocomplete=\"off\"",
    "    label.talk-label for=\"talkText\" \"Talk to Agent\"",
@@ -7780,19 +7882,19 @@
    "      textarea#talkText maxlength=\"2000\" placeholder=\"For example: build a church\" rows=\"1\" {value=\"\"}",
    "      button#talkSend.btn disabled=\"\" type=\"submit\" {disabled} \"Send\"",
    "    p#talkHint.talk-hint aria-live=\"polite\" \"Enter sends. The agent reads it with its next command.\"",
-   "  @35e43d43ead9",
+   "  @aadb302caeb0",
    "  @653d84222e10"
   ],
-  "1c67618da4c1": [
+  "dffe839221f0": [
    "main#layout.layout",
    "  @017db3427b46",
    "  @8b6374cbe4e8",
-   "  @a25af7b1f386"
+   "  @9e78aebab359"
   ],
-  "91eb431c4d61": [
+  "69fbbc2dd3b1": [
    "body",
    "  @5e2bcfab4330",
-   "  @1c67618da4c1",
+   "  @dffe839221f0",
    "  @e6eee4618d04",
    "  @137e361248b6",
    "  noscript \"<p class=\\\"noscript\\\">The viewer needs JavaScript to show the game.</p>\""
@@ -7819,7 +7921,7 @@
    "logs log op= msg= src=W \"09:49debugLoading map \\\"Highlands\\\" 6 players\"",
    "logs log op= msg= src=A \"09:48debugBHS: compiled scenario\\\\scriptlibrary\\\\aitools.bhs (0 errors)\""
   ],
-  "19961d125ad3": [
+  "1b206102fd2e": [
    "#playmode>span:2>button:1 pressed=false visible \"Wire\"",
    "#playmode>span:2>button:2 pressed=false visible \"Hybrid\"",
    "#playmode>span:2>button:3 pressed=true visible \"LMH\"",
@@ -7838,6 +7940,8 @@
    "#roster open=true visible \"Players no game HideShow N/AResources, army and research are privateFoodTimberWe\"",
    "#talkText value=\"\" visible \"\"",
    "#talkSend disabled visible \"Send\"",
+   "#planHold not-visible \"Hold\"",
+   "#planGo not-visible \"Go on\"",
    "#logBox open=true visible \"Game output 9 2 pop-ups 09:54Pop-upAn unanswered windowNot answered09:53Rise of \"",
    "#plAdd not-visible \"Add a computer player\"",
    "#battleReset not-visible \"Reset\"",

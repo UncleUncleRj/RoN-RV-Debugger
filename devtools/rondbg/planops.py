@@ -11,6 +11,9 @@ be cancelled while its answer is on the way, so the caller says with `got` which
 are given again with the next one; cont=True for a call that is answered gives that answer again. {'lines'} without a
 call: there is no such call any more, and `got` starts over.
 
+The person's side is here too: the op `plan_hold`, their Hold and Go on (the viewer's button only), the window's status
+of the standing orders, and the wakes, each of which the action feed shows.
+
 What the daemon's other parts ask of the plan is here too: whom a direct `take` leaves alone, and which units were
 ordered directly. The runner's own orders go through Daemon._dispatch as source 'plan', which nothing trusts: the You
 gate and both switches check each one as they check the agent's.
@@ -23,6 +26,7 @@ import time
 import planrun
 import plansync
 from board import gametime
+from daemonutil import _log
 from plan import BUDGET, ViewError
 from rules import PLAY_MODES, SIGHT_MODES, mode_rule
 from units import FIRST_BUILDING_ID
@@ -390,6 +394,51 @@ class PlanOps:
                 'sync every %g s: the %s report at %s' % (runner.desk.every, 'first' if new else 'next', gametime(due)),
                 'rules you can set: %s (settings: this tool\'s description)' % ' '.join([*plan_rules(), BUDGET])]
 
+    # -- the person's side ----------------------------------------------------------------------------------------
+    def op_plan_hold(self, hold=None):
+        """The person's Hold (hold true) and Go on (false), from the window's button. Hold counts at once, whatever the
+        runner is doing; only Go on releases it. The agent is told of each press that changes something."""
+        if self.source != 'viewer':
+            raise RuntimeError('refused: plan_hold is the person\'s button; the agent holds with plan({hold: true})')
+        if not isinstance(hold, bool):
+            raise ValueError('hold is true or false')
+        runner = self._plan_live()
+        if runner is None:
+            raise RuntimeError('there are no standing orders')
+        book = runner.book
+        if hold and not book.held_by_person:
+            book.hold(by_person=True)           # a flag of its own: no lock, so a slow game does not delay it
+            self._plan_press(runner, 'hold', 'Pressed Hold: the user stopped the standing orders. Nothing of them is '
+                                             'sent until they press Go on; only they can release it.')
+        elif not hold and book.held:
+            if not runner.lock.acquire(timeout=LOCK_S):
+                raise RuntimeError('the engine is busy with the game: press Go on again')
+            try:
+                own = book.held_by_agent
+                book.change(hold=False, by_person=True)
+            finally:
+                runner.lock.release()
+            self._plan_press(runner, 'go_on', 'Pressed Go on: the user released the standing orders%s; they go out '
+                                              'again.' % (' (your own hold too)' if own else ''))
+        return {'plan': self.plan_status()}
+
+    def _plan_press(self, runner, kind, text):
+        view = runner.view                      # its frame: asking the game could wait for it
+        self.inbox.post(text, kind=kind, frame=view.frame if view else None)
+        runner.kick.set()
+
+    def plan_status(self):
+        """The standing orders as the window's line shows them, None without a plan: rules set, orders not finished,
+        whether they are held and by the person, and barred: 'you' or 'lmh' while the engine may send none. Read
+        every second, so it takes no lock and asks the game nothing."""
+        runner = self._plan_live()
+        if runner is None:
+            return None
+        book = runner.book
+        return {'rules': len(book.rules_on),
+                'orders': sum(o.state in ('waiting', 'under way') for o in tuple(book.orders)),
+                'held': book.held, 'by_person': book.held_by_person, 'barred': self._plan_bar()}
+
     # -- the runner's side ----------------------------------------------------------------------------------------
     def _plan_thread_state(self):
         """The runner thread's request state, as Daemon._dispatch sets it for a request."""
@@ -398,13 +447,25 @@ class PlanOps:
         self._tl.playing = self._tl.on_map = self._tl.quiet = False
         self._tl.mode = 'run'
 
+    def _plan_woke(self, why, frame):
+        """Something wakes the agent before the sync time: the action feed shows it with its reason."""
+        try:
+            self.actions.record(SOURCE, 'plan_wake', {'why': why}, {}, 0, frame)
+        except Exception as e:                  # the feed is a record: the wake goes out without it
+            _log('plan: a wake could not be recorded: %s' % e)
+
+    def _plan_bar(self):
+        """What keeps the engine from sending orders: 'you' (You play), 'lmh' (the Play switch), '' nothing."""
+        if self.you_playing():
+            return 'you'
+        return 'lmh' if mode_rule('order', {}, self.play_mode, self.sight) == 'refused' else ''
+
     def _plan_barred(self):
         """Why the engine may send no orders now, '' when it may; the dispatch of each order checks it again."""
-        if self.you_playing():
+        bar = self._plan_bar()
+        if bar == 'you':
             return 'the person plays this game (You play)'
-        if mode_rule('order', {}, self.play_mode, self.sight) == 'refused':
-            return '%s allows no orders' % PLAY_MODES[self.play_mode]
-        return ''
+        return '%s allows no orders' % PLAY_MODES[self.play_mode] if bar else ''
 
     def _plan_blind(self):
         """Whether the switches keep the match from being read as well."""
@@ -416,6 +477,7 @@ class PlanOps:
         op = 'army' if args.pop('army', None) else 'order'
         self._tl.plan_owner = send.want.text if send.undo else \
             'rule %s' % send.owner if isinstance(send.owner, str) else 'order %d' % send.owner
+        self._tl.plan_match, self._tl.plan_recorded = str(self._plan.key), False     # for the action log's row
         try:
             rep, source = self._dispatch({'op': op, 'args': dict(args, _source=SOURCE)})
         finally:

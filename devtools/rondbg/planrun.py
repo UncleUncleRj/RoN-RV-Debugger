@@ -199,6 +199,7 @@ class Runner:
                 if self.view is not None:
                     self._flush()
                     texts.append(self.reporter.text(self.desk.number + 1, self.view, self.book, 'the match is over'))
+                    self.d._plan_woke('the match is over', self.view.frame)
                 self.end('\n'.join(texts + [MATCH_OVER]))
 
     def _read(self, status=None):
@@ -339,6 +340,7 @@ class Runner:
                     if len(why) > WHY_CAP:      # the first line cuts it
                         self.reporter.remark(why)
                     self.desk.publish(self._text(why), view.t, True)
+                    self.d._plan_woke(why, view.frame)
 
     def _flush(self):
         """What waited to wake the agent goes into the report being made: it does not wake for it again."""
