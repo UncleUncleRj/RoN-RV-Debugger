@@ -2,6 +2,7 @@
 import re
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -295,6 +296,10 @@ class ReportTest(Base):
             '2:00 Ancient Age | food 500 timber 500 wealth 500 knowledge 500 metal 500 oil 500 | pop 10/50, 0 idle '
             '| 1 city | army 0',
             'nothing new'])
+
+    def test_the_levels_of_the_lines(self):
+        v = replace(view(t=60), techs={'military': 1, 'civic': 0, 'commerce': 1, 'science': 2})
+        self.assertIn('1:00 Ancient Age | Science 2, Commerce 1, Civic 0, Military 1 | food', self.text(v))
 
     def test_only_your_own_events(self):
         out = self.text(view(t=60, events=[died(5), event('died', id=6, who=1, name='Hoplites'),

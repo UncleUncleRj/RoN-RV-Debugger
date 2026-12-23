@@ -12,8 +12,8 @@ Daemon is the core: its state, the dispatch of requests (handle, dispatch) and w
 Its ops come from the mixins it is built from, one job each: switchops, statusops, startops, newgameops, controlops,
 eventops, talkops, allyops, recorderops, sessioninfoops, incidentops, waitops, hookops and inspectops (what they
 share is in daemonutil), then the play ops: viewerops, lookops, inputops, interfaceops, modalops, sightops, infoops,
-typeops, playerops, unitops, groupops, mapops, planops (the standing orders; before orderops, whose hooks it fills in),
-orderops, diplomacyops, buttonops and cameraops (their pure leader and setup-row arithmetic is in leaderdata), then
+typeops, needops, playerops, unitops, groupops, mapops, planops (the standing orders; before orderops, whose hooks it
+fills in), orderops, diplomacyops, buttonops and cameraops (their pure leader and setup-row arithmetic is in leaderdata), then
 campaign.py's CampaignOps, boardops and playcheckops, and Code Mode's codeops (run_code: a program whose API calls
 come back through dispatch) and sweepops (seed sweeps: one battle over many map seeds, a background job).
 """
@@ -60,6 +60,7 @@ from modalops import ModalOps  # noqa: E402
 from sightops import SightOps  # noqa: E402
 from infoops import InfoOps  # noqa: E402
 from typeops import TypeOps  # noqa: E402
+from needops import NeedOps  # noqa: E402
 from playerops import PlayerOps  # noqa: E402
 from unitops import UnitOps  # noqa: E402
 from groupops import GroupOps  # noqa: E402
@@ -103,7 +104,7 @@ def game_gone(e):
 
 class Daemon(SwitchOps, StatusOps, StartOps, NewGameOps, ControlOps, EventOps, TalkOps, AllyOps, RecorderOps,
              SessionInfoOps, IncidentOps, WaitOps, HookOps, InspectOps,
-             ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, PlayerOps,
+             ViewerOps, LookOps, InputOps, InterfaceOps, ModalOps, SightOps, InfoOps, TypeOps, NeedOps, PlayerOps,
              UnitOps, GroupOps, MapOps, CitySiteOps, PlanOps, OrderOps, DiplomacyOps, ButtonOps, CameraOps,
              CampaignOps, BoardOps, PlayCheckOps, CodeOps, SweepOps):
     def __init__(self, sym=None, types=None, game_factory=None):

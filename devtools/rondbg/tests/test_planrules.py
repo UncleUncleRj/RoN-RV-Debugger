@@ -629,6 +629,13 @@ class TradeTest(Base):
         late = self.run_rule('trade', self.market(t=50, food=50), **self.SET)
         self.assertEqual((late.wants, late.stuck), ([], 'buying food costs over twice its first price'))
 
+    def test_a_market_that_does_not_trade_yet(self):
+        shut = 'buying and selling needs Coinage (Commerce 2); you have Commerce 1'
+        self.ask.market = lambda building_id: {}
+        self.ask.trading = lambda: shut
+        at = lambda t: self.market(t=t, food=50)           # noqa: E731
+        self.assertEqual(self.waits_after('trade', at, **self.SET), shut)
+
     def test_a_dimmed_trade_button(self):
         self.ask.untraded = ['sell timber']
         at = lambda t: self.market(t=t, timber=900)      # noqa: E731

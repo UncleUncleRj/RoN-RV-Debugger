@@ -394,6 +394,21 @@ class AskTest(Case):
                 mock.patch.object(Daemon, '_techs', lambda s, g: techs):
             self.assertEqual((self.ask.tech_line(600), self.ask.tech_line(601)), (('Science', 2), None))
 
+    def test_what_research_a_type_needs(self):
+        words = 'Mathematics (Science 2); you have Science 1'
+        techs = techlines.Techs([['Written Word', 'Mathematics']])
+        with mock.patch.object(Daemon, 'tech_needs', lambda s, g, t, who: (words, [600]) if t == 0x1A5 else ('', [])), \
+                mock.patch.object(Daemon, 'trade_needs', lambda s, g, who: 'who %d' % who), \
+                mock.patch.object(Daemon, '_seat', lambda s, g: (1, 0)), \
+                mock.patch.object(Daemon, '_leader_techs', lambda s, g, who: (0, {'science': 1})), \
+                mock.patch.object(Daemon, '_techs', lambda s, g: techs):
+            self.assertEqual(self.ask.needs('Farm', 'build'), (words, [600]))
+            self.assertEqual(self.ask.needs('Nothing', 'build'), ('', []))
+            self.assertRegex(self.ask.trading(), r'^who \d$')
+            self.assertEqual(self.ask.line_level('Science'), ('Mathematics', 'Mathematics (Science 2)'))
+            self.assertEqual(self.ask.line_level('Science', ('Mathematics',)), ())
+            self.assertIsNone(self.ask.line_level('Farm'))
+
     def test_the_first_unit_of_a_line(self):
         before = {0x87: 0x86, 0x86: 0x85, 0x85: None}
         with mock.patch.object(Daemon, '_type_from', lambda s, g, t: before[t]), \

@@ -70,6 +70,23 @@ class TechlinesTest(unittest.TestCase):
         self.assertEqual(self.t.next_text('Classical Age', 0), ' (next: Medieval Age)')
         self.assertEqual(self.t.next_text('Tactics', 0), '')
 
+    def test_the_level_a_line_word_means(self):
+        name, none = self.t.level_name, {'science': 0}
+        self.assertEqual([name(w, none) for w in ('Science', 'science 1', 'Science level 2', 'science 9')],
+                         ['Written Word', 'Written Word', 'Mathematics', ''])
+        self.assertEqual(name('Science', {'science': 1}), 'Mathematics')
+        self.assertEqual(name('Science', none, ('Written Word',)), 'Mathematics')
+        self.assertIsNone(name('Written Word', none))
+        self.assertTrue(techlines.is_line('Economics 2'))
+
+    def test_what_is_missing_beside_what_there_is(self):
+        text = techlines.needs_text
+        self.assertEqual(text([('Commerce', 2, 'Coinage (Commerce 2)')], 0, {'commerce': 0}),
+                         'Coinage (Commerce 2); you have Commerce 0')
+        self.assertEqual(text([('Science', 2, 'Mathematics (Science 2)'), ('Age', 1, 'Classical Age')], 0, {'science': 1}),
+                         'Mathematics (Science 2), Classical Age; you have Science 1, Ancient Age')
+        self.assertEqual(text([(None, None, 'Religion')], None, {}), 'Religion')
+
     def test_cached_reads_the_plugin_folder_first(self):
         with tempfile.TemporaryDirectory() as d:
             game = Path(d)

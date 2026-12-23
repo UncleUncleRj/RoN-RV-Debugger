@@ -151,7 +151,7 @@ tool's timeout is set above that.
 
 ```
 REPORT 14, 3:11 to 3:41, early: Washington under attack (2 Hoplites, seen) at (44, 228)
-3:41 Classical Age | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 2 idle | 2 cities | army 6
+3:41 Classical Age | Science 2, Commerce 1, Civic 1, Military 0 | food 120 (+70) timber 46 (+55) wealth 210 (+20) | pop 24/50, 2 idle | 2 cities | army 6
 kept back: 180 food for Medieval Age (rule research)
 orders: 7 done: Market in Washington | 8 waiting: Farm, short 6 timber | 9 failed: Barracks, site blocked (3 spots tried)
 rules: citizens 18 of 30 | upgrades stuck: no Temple yet | 6 more running
@@ -196,6 +196,9 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
 | `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. For a `collect`: when it is not done by then, with no limit of its own. Time spent waiting on `after`, and time on hold, does not count. |
 
+A `research` of a line's name (`Commerce`) becomes one of its next level that no other open order names; `Commerce 2`
+names a level.
+
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
 A `build` with `city` and `count: 5` goes in as five orders, up to 10; the next order's `after: "last"` waits for the
@@ -205,8 +208,10 @@ Woodcutter's Camp or a Mine, 1 for a Farm, else 1 to 2; with nobody idle at most
 **States:** waiting, under way, done, failed, dropped.
 
 **Waiting, tried again** as the state changes: too few resources, the queue full, the building unfinished, the
-population limit, the turn's command package full. **Failed at once:** a refusal that time does not change (unknown
-name, not available, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
+population limit, the turn's command package full, and research the type needs first: the order says which
+(`needs Barter (Commerce 1); you have Commerce 0`). While that research is `on its way` (under way, or wanted by a rule or
+another open order) it waits up to 600 s, as for its price. **Failed at once:** a refusal that time does not change (unknown
+name, not to be had by your nation, at the city limit, not at war, not yours). A `build` with `city` whose spot turns out blocked
 tries the next spot, up to 3; a unit-production building (Barracks, Stable, Siege Factory ...) goes just outside the
 city's circle, as the rule `buildings` puts it, any other inside. An order the game drops without a word
 ("the engine: nothing") is tried once more,
@@ -453,12 +458,12 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
 | `merchants` | none | One Merchant for each rare resource the player knows of and can reach. |
-| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short, one lot at a time. Both settings are {resource: amount}, e.g. `sell_above: {timber: 500}`, `buy_below: {food: 100}`. It buys at the price the Market shows, and stops buying a resource while a lot costs over twice what it first cost. |
+| `trade` | `sell_above`, `buy_below` (none: must be set) | At the Market, sells a surplus and buys what is short, one lot at a time. Both settings are {resource: amount}, e.g. `sell_above: {timber: 500}`, `buy_below: {food: 100}`. It buys at the price the Market shows, and stops buying a resource while a lot costs over twice what it first cost. A Market stands from Commerce 1, but buying and selling needs Commerce 2 (Coinage): until then the rule waits and its word says so. |
 | `budget` | `keep` (none) | The amounts all rules leave alone. |
 | `buildings` | `types` in order (Market, Temple, Library, University, then what the city lacks), `cities` (all) | One of each in every city. Skips a Granary, Lumber Mill or Smelter where the city has nothing for it. Unit-production buildings go just outside the city's circle. |
 | `towers` | `per` (1) | Towers for each city. |
 | `repair` | none | Idle Citizens, at most 2, repair damaged buildings with no enemy near. |
-| `research` | `order` (science, commerce, civic, military), `ages` (true) | Researches the next level of each line in turn, and the next age as soon as it is offered. Saves up. `order` also takes names of single technologies. |
+| `research` | `order` (science, commerce, civic, military), `ages` (true) | Researches the next level of each line in turn, and the next age as soon as it is offered (the first one after level 1 of Science, Commerce and Civic). Saves up. `order` also takes names of single technologies. |
 | `upgrades` | `skip` (none) | Buys the upgrades that finished buildings offer, after each age. Never picks a government: that wakes the agent. |
 | `pop-cap` | `margin` (8) | Researches Military when the population is within that many of the limit. Saves up. |
 | `army` | `mix` (must be set, e.g. `{"Hoplites": 2, "Bowmen": 1}`), `to` (20), `rally`, `group` | Trains to that size and mix; new units gather at the rally point and join the named group. |
@@ -480,7 +485,8 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   (a Barracks for timber, while the food is saved for the next age). `types` takes building names (no wonder), `cities`
   your city names; unit production goes just outside the circle and counts for the nearest city; one Senate for the
   nation. A tile the game refuses is left out, and after 3 the type is given up in that city.
-- `research`: the next age, then technologies `order` names, then the next of each line, the lowest level first. The
+- `research`: level 1 of Science, Commerce and Civic (those in `order`) before the Classical Age, for they open the
+  Temple, the Market and the second city; then the next age, then technologies `order` names, then the next of each line, the lowest level first. The
   Library shows every level of a line, those you have and the locked ones too: the next is the lowest you lack. Only
   the price of the one chosen is kept back. A wait of over 2 game minutes at the present income (or with no income)
   lets the next that can be bought now go first. For the next age that wait is 10 game minutes, for else the

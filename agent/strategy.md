@@ -15,7 +15,7 @@ Made from the Rise of Nations Wiki (riseofnations.fandom.com) by its contributor
 - Then Classical Age: unlocks Mines, University, Senate, Forts, Stable.
 - University in every city; keep training Scholars.
 - Research The Art of War before 25 population stops you.
-- Market early: Caravans, then Merchants on nearby rare resources.
+- Market early (Barter): Caravans, then Merchants on nearby rare resources. Buying and selling comes later, with Coinage (Commerce 2).
 
 ## boom or rush
 - Boom: Science, Commerce, Civic and ages first; Military only for population and defence.

@@ -88,6 +88,9 @@ class RealOpening(Match):
     def cities(self):
         return sum(b['type'] == 'Small City' and b['built'] for b in self.buildings.values())
 
+    def cities_begun(self):
+        return sum(b['type'] == 'Small City' for b in self.buildings.values())
+
     def shut(self, name):
         if name == 'Small City':        # one, and one more with the first Civic technology; the match ends there
             return self.states.get('City State') != 'done' or \

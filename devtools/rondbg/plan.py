@@ -30,6 +30,7 @@ import planborn
 import planclaims
 import plangoal
 import planpause
+import planneeds
 import planpick
 import planpickunits
 import planreserve
@@ -168,6 +169,7 @@ class Order:
     chosen: bool = False        # no ids were named: the engine picked the building it is under way in
     at: str = ''                # that building, as the report names it; '' for a research taken over
     got: int = 0                # units that came before a chosen building was lost
+    opening: bool = False       # the research it waits for is on its way (planneeds.py)
     note: str = ''              # what was lost: a chosen building, or the research it went by
 
 
@@ -209,6 +211,24 @@ class Ask:
     def research(self, name):
         """The technology's own state: 'done', 'under way' (in a queue of yours), 'open', or None when unread."""
         raise NotImplementedError
+
+    def needs(self, name, verb):
+        """(words, [type indices]) of the technologies you lack for the type: ('Barter (Commerce 1); you have Commerce
+        0', [...]); ('', []) when none is missing or it cannot be told."""
+        return '', []
+
+    def under_way(self, type_index):
+        """Whether the technology is in a queue of yours."""
+        return False
+
+    def trading(self):
+        """What you lack to buy and sell at a Market, '' when nothing or when it cannot be told."""
+        return ''
+
+    def line_level(self, words, taken=()):
+        """(name, words for it) of the level a Library line's name means now ('Commerce': the first you have not and
+        that is not in `taken`, names; 'Commerce 2'); () when no such level is left; None when it names no line."""
+        return None
 
     def tech_line(self, type_index):
         """(line, level) of a Library technology, line one of 'Science', 'Commerce', 'Civic', 'Military', 'Age' and
@@ -865,11 +885,13 @@ class Book:
             return
         if o.clock is not None:
             o.waited += view.t - o.clock
-            o.unpaid += view.t - o.clock if o.lacks else 0.0        # what it lacked at that tick
+            o.unpaid += view.t - o.clock if o.lacks or o.opening else 0.0       # what it lacked at that tick
         o.clock = view.t
         try:
+            planneeds.name_level(o, self.orders, ask)
             planpick.own_unit(o, view, ask)
-            args, cost, reason = self._prepare(o, view, ask, taken)
+            reason, o.opening = planneeds.lacking(o, self.orders, self._techs.wanted(view.t), ask)
+            args, cost, reason = (o.args, {}, reason) if reason else self._prepare(o, view, ask, taken)
         except planpick.Failed as e:
             return self._end(o, 'failed', str(e))
         except planpick.There as e:
@@ -1301,8 +1323,8 @@ class Book:
 
     def _expire(self, o, text):
         """An order that has waited too long fails. One that gives no `within` has PAY_WITHIN_S for what it lacks only
-        money for, and WITHIN_S for all else."""
-        most = self._time_up(o, bool(o.lacks))
+        money or research on its way for, and WITHIN_S for all else."""
+        most = self._time_up(o, bool(o.lacks) or o.opening)
         if most:
             self._end(o, 'failed', 'not started in %g s: %s' % (most, text))
 

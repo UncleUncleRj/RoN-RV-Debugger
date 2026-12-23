@@ -14,6 +14,8 @@ from planwords import PASSING
 from planwatch import SENATE
 
 LINES = ('science', 'commerce', 'civic', 'military')
+EARLY = ('science', 'commerce', 'civic')     # their level 1 comes before the first age: it opens the Market, the Temple and
+                                            # the second city, and an age is saved for a long time
 LONG_S = 120.0          # a wait longer than this lets the next in turn go first
 AGE_LONG_S = 600.0      # and for the next age, which is worth more of a wait
 
@@ -47,9 +49,9 @@ def _too_long(view, memo, name, cost, funds, most):
 
 def _candidates(view, ask, order, ages):
     """([(entry, buildings, is a line)], the names of `order` there are none of, the next age's name) in the order of
-    preference: the age, the technologies named, then the next of each line, the lowest level first (ties by the order
-    given). A Library shows every level of a line, the researched and the locked ones too: the next is the lowest that is
-    not researched."""
+    preference: level 1 of the lines EARLY while the next age is the first one, the age, the technologies named, then the
+    next of each line, the lowest level first (ties by the order given). A Library shows every level of a line, the
+    researched and the locked ones too: the next is the lowest that is not researched."""
     found = offers(view, ask, leave_out=(SENATE,))
     library = {}                                    # line -> (level, entry, buildings)
     for entry, buildings in found:
@@ -77,7 +79,11 @@ def _candidates(view, ask, order, ages):
         elif index is None:
             unknown.append(wanted)
     age = library['age'][1]['name'] if 'age' in library else None
-    return out + [c for _level, _place, c in sorted(lines, key=lambda x: x[:2])], unknown, age
+    lines = [(place, c, level == 1 and order[place].strip().lower() in EARLY)
+             for level, place, c in sorted(lines, key=lambda x: x[:2])]
+    first = ages and 'age' in library and library['age'][0] == 1
+    return ([c for _place, c, early in lines if first and early] + out +
+            [c for _place, c, early in lines if not (first and early)]), unknown, age
 
 
 def _taken(view, entry):
