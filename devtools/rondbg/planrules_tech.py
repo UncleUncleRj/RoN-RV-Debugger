@@ -25,7 +25,7 @@ def _verb(entry, building):
     return {'verb': 'research', 'ids': [building['id']], 'type': entry['name']}
 
 
-def _replies(view, memo):
+def tech_replies(view, memo):
     for want, kind in memo.get('replies', ()):
         name = want.text
         heard(memo, view.t, name, name, kind, name)
@@ -84,7 +84,7 @@ def _taken(view, entry):
 
 def _buy_one(view, ask, memo, order, ages):
     """The next technology of `order`: (wants, word, why it cannot, the names still tried for)."""
-    _replies(view, memo)
+    tech_replies(view, memo)
     candidates, unknown, age = _candidates(view, ask, order, ages)
     why = 'no technology named %s' % ', '.join(unknown) if unknown else ''
     live = {entry['name'] for entry, _b, _line in candidates}
@@ -160,7 +160,7 @@ def research(view, ask, cfg, memo):
 def pop_cap(view, ask, cfg, memo):
     """Military research when the population is within `margin` of the limit."""
     if view.pop_cap - view.pop > cfg['margin']:
-        _replies(view, memo)
+        tech_replies(view, memo)
         return said(view, memo, [], '', '', live=lambda key: False)
     bought = memo.get('bought')                     # (name, the limit) as it was bought
     wants, word, why, live = _buy_one(view, ask, memo, ['military'], False)
@@ -175,11 +175,17 @@ def pop_cap(view, ask, cfg, memo):
 
 def upgrades(view, ask, cfg, memo):
     """Buys what finished buildings offer beside units, one a building; a government is the agent's to choose."""
-    _replies(view, memo)
+    tech_replies(view, memo)
     skip = {s.strip().lower() for s in cfg['skip']}
     found = [(e, b) for e, b in offers(view, ask, leave_out=(SENATE, LIBRARY))
              if e['kind'] in ('tech', 'upgrade') and e['name'].lower() not in skip]
     live = {e['name'] for e, _b in found}
+    wants, why = buy_offers(view, memo, found)
+    return said(view, memo, wants, '' if wants else why, why, live=live.__contains__)
+
+
+def buy_offers(view, memo, found):
+    """([Want] for those of `found` (planshared.offers) that can be paid, one a building, why not the rest)."""
     funds, used, wants, why = free(view), set(), [], ''
     for entry, buildings in found:
         name = entry['name']
@@ -201,7 +207,7 @@ def upgrades(view, ask, cfg, memo):
         spend(funds, cost)
         used.add(room[0]['id'])
         wants.append(Want(_verb(entry, room[0]), cost, name))
-    return said(view, memo, wants, '' if wants else why, why, live=live.__contains__)
+    return wants, why
 
 
 def _order(setting, value):
