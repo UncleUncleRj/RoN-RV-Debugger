@@ -13,7 +13,7 @@ import planask  # noqa: E402
 import planpick  # noqa: E402
 import planrules  # noqa: E402
 from _opening_match import LINES, RealOpening  # noqa: E402
-from _pack_fixtures import Base, house, unit, view  # noqa: E402
+from _pack_fixtures import Base, house, offer, unit, view  # noqa: E402
 from orderwords import WHY  # noqa: E402
 from test_plansoak_all import FIRST, START  # noqa: E402
 
@@ -108,6 +108,18 @@ class CrewTest(Base):
         self.assertEqual([(w.text, w.cost) for w in said.wants], [(CAMP, {'food': 50})])      # places for all three
         said = self.run_rule('work', view(units=[unit(1)], treasury={'food': 0, 'timber': 0}))    # nothing comes in
         self.assertEqual(said.wants, [])
+
+
+class TrainTest(Base):
+    def test_no_more_citizens_while_three_have_nothing_to_do(self):
+        self.ask.offers['Small City'] = [offer('Citizen', 'unit')]
+        for idle, trains in ((2, True), (3, False)):
+            v = view(units=[unit(i) for i in range(idle)], buildings=[house(2000, 'Small City')])
+            said = self.run_rule('citizens', v)
+            self.assertEqual((bool(said.wants), said.stuck), (trains, ''))
+        self.assertIn('idle Citizens need places first', said.word)
+        sent = view(units=[dict(unit(i), taken=True) for i in range(3)], buildings=[house(2000, 'Small City')])
+        self.assertTrue(self.run_rule('citizens', sent).wants)          # `work` has just sent them
 
 
 class OrderTest(Base):

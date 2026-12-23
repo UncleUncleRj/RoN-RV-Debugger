@@ -446,7 +446,7 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 
 | Rule | Settings (default) | What it does |
 |---|---|---|
-| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. |
+| `citizens` | `to` (30) | Trains Citizens at the City Centers up to that number, spread over the cities. Waits while 3 are idle: they need places first. |
 | `work` | `share` (food 3, timber 3, metal 2), `farms` (5 a city), `camps` (3 a city) | Plans for all idle Citizens at once: each to a free place at a farm, camp or mine, by share; those left over to a site with room for more (4 at a camp or mine), else to new ones inside a city's circle, as many at once as there are Citizens and money for. Saves up for the places still missing. It sends nobody to a place with an enemy soldier in sight within 8 tiles. |
 | `scholars` | `per` (7) | Fills each University. |
 | `caravans` | none | Keeps Caravans at the HUD's maximum. |
