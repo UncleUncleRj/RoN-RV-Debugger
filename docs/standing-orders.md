@@ -194,7 +194,7 @@ An entry takes the fields of `order.order` or, with `army: true`, of `order.army
 | Field | Meaning |
 |---|---|
 | `after` | The number of an order that must be done first; `"last"` is the entry before it. |
-| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. Time spent waiting on `after`, and time on hold, does not count. |
+| `within` | Give up when it has not started after this many game seconds. Without it an order waits up to 600 s for its price and 120 s for anything else. For a `collect`: when it is not done by then, with no limit of its own. Time spent waiting on `after`, and time on hold, does not count. |
 
 Numbers run through the match (1, 2, 3 ...). Independent orders do not wait for each other.
 
@@ -218,6 +218,7 @@ then fails with "the game did nothing, reason not known".
 | `move`, `attack` on a tile | most of the units still alive are within 5 tiles, or stand there with no order |
 | `attack` on a target | the target is destroyed or taken |
 | `garrison` | the units are inside |
+| `collect` | the stock holds the amounts and 10% more, all at once |
 | others | the engine's own outcome line says it took effect |
 
 `within` ends only the waiting. Once under way, an order ends by being done or by failing, however long it takes, with
@@ -287,25 +288,48 @@ yours, and need no units:
 wait: the engine sets itself the goal of getting them, and sends the order by itself when they are there.
 - **When:** the present income would take over 60 game seconds to bring what is missing, or brings none; or the order
   has lacked it for 60 game seconds, whatever the income says.
-- **How much:** the price, plus 10% of each resource it lacks, so that a price that rises meanwhile does not leave it
-  short. The order goes out as soon as its price is there; the margin is only aimed for. The price stays kept back from
-  the rules, as for every waiting order. Several goals add up, served in the order of the list.
-- **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for, and sells
-  what is over: a resource no goal seeks, of which 100 stay after the sale and after everything kept back. One lot in
-  10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not over twice the first price.
+- **How much:** the price, plus a margin of 10% of what was missing of each resource when the goal began. The order goes
+  out when price and margin are both there (user), and both are kept back from the rules until then. When only the
+  margin cannot be had, or the time is over, the bare price will do. Several goals add up, served in the order of the list.
+- **A goal is a level of the national stock,** never "this much more" (user): each second it is compared with the stock
+  as it is then. What is spent meanwhile has to come in again, and what orders before it keep back does not count.
+- **Everything else goes on** (user): other orders, before it or after, go out when what is not kept back pays for them,
+  and the rules work on.
+- **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for. When wealth
+  is what is missing it sells what is over: a resource no goal seeks, of which 100 stay after the sale and after
+  everything kept back. One lot in 10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not
+  over twice the first price.
 - **Workers:** the free places for that resource are filled (farms for food, camps for timber, mines for metal): idle
   Citizens first, then gatherers of the resource there is most of that no goal seeks, at most half of those. With no
-  free place, one more building is put up as the rule `work` would. Citizens it moved go back to a free place of what
-  they gathered when the goal ends. For knowledge it fills the Universities, for wealth the Caravans, as those rules
-  do. Nobody goes near an enemy soldier, and builders, fighters and Citizens an order holds stay.
+  free place, one more building at a time is put up as the rule `work` would, unless the income brings the rest within
+  60 s. Citizens it moved go back to a free place of what they gathered when the goal ends; with none for 30 s they stay.
+  For knowledge it fills the Universities, for wealth the Caravans, as those rules do. Nobody goes near an enemy soldier
+  or to a paused site, and builders, fighters and Citizens an order holds stay.
 - **Technologies:** what the Granary (food), Lumber Mill (timber) and Smelter (metal) still offer in this age is
   bought, when its price takes nothing that a goal seeks and nothing kept back.
 - **No way:** when none of these can bring a missing resource (no income, nothing to buy it with, no place and no site)
   for 30 game seconds, the order fails at once and says why: "no way to get metal: no Market, no Mine and no site for
   one". Otherwise the 600 s, or the order's own `within`, still end it.
-- It works with every rule off, and does not send what a rule has already sent. A hold stops it like everything else.
-- **The report** has one line, and it wakes nobody:
+- It works with every rule off, and does not send what a rule has already sent. A rule's own settings hold for it too
+  (`trade`: `buy_below`; `upgrades`: `skip`; `scholars`: `per`). A hold stops it like everything else. A fault in it
+  switches it off and wakes the agent once; the orders then wait as they would without it.
+- **The report** has one line, and it wakes nobody. "So far" is the stock now, so it can also go down:
   `goal: 220 metal for Barracks (order 8), 140 so far, about 1:10 | buying at the Market | 3 Citizens moved from wood`.
+
+**Collecting ahead of need: `collect`** (user). `{verb: "collect", amounts: {metal: 300, timber: 200}}` starts a goal at
+once, with no order that lacks anything, by the same means and with the same 10%:
+- The amounts are a level of the stock: with 100 metal there, 300 ends at 330 in stock, not at 430, and with 330 there it
+  is done at once. If 100 is spent on the way, that comes in again first.
+- It is under way while it collects, and what it has is kept back from the rules as a waiting order's price is. Done
+  when all of it is in stock at once, free of what orders before it keep back.
+- What it saved stays kept back for the next order with `after` it, until that one has gone out, so neither a rule nor
+  another order takes it in between; what that one leaves passes to the next with the same `after` *(my call)*:
+  `[{verb: "collect", amounts: {metal: 300}}, {verb: "build", type: "Barracks", city: "Boston", after: "last"}]`.
+- `within` is the time to be done in; when it is over the bare amounts will do, else it fails. Without it there is no
+  limit while something can still come in. It fails early with the same "no way to get ...". `drop` ends it and frees
+  what it kept.
+- Refused at once: an unknown resource, an amount not above 0, no `amounts`, and `ids` or `take`.
+- The report: `goal: 330 metal, 140 so far, about 2:10 (order 9)`.
 
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
@@ -510,7 +534,9 @@ opening.
 - `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
   `planpick.py`, `planpickunits.py`, `plansites.py`, `planstates.py`, `planborn.py` and `planrace.py` as its parts.
   `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
-  `plancustom.py` section 7. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
+  `plancustom.py` section 7. Goals (section 5): `plangoals.py` says what is sought and for which order, `planmeans.py`
+  how (Market, technologies, gatherers), `planhands.py` moves the Citizens and sends them back, `planways.py` finds that
+  nothing can bring a resource, and `planreserve.py` keeps what a `collect` saved for the order after it. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
   runner and its thread, `planview.py` one read of the match, `planask.py` the questions a view does not answer,
   `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
   camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
