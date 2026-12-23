@@ -145,7 +145,7 @@ GARRISON_FNS = (0x0063ED40,)        # WallData::get_garrison_limit: vtable +0x17
 # -- object and city fields, enums, the Citizen types and the click steps (rise.pdb and the game's code) ---------------
 U_ANGLE = 0x50                      # UnitData::angle (ulong; a full turn = 2**32)
 U_MASKS = 0x68                      # UnitData::unit_masks
-U_INSIDE, U_INSIDE_WHO = 0x82, 0xB4     # UnitData::inside_up (the container's id, -1 none) and the container's leader
+U_INSIDE, U_INSIDE_WHO = 0x82, 0xB4     # UnitData::inside_up, _who: the link before (-1 none)
 U_QUEUED = 0xA0                     # UnitData::num_queued (a carrier's aircraft queue: Unit::action_unqueue)
 U_FORM = 0xAA                       # UnitData::form (FormIndex)
 B_MASKS = 0x60                      # WallData::build_masks

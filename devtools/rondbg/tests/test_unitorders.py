@@ -66,6 +66,63 @@ class Memory:
         return p
 
 
+class InsideTest(unittest.TestCase):
+    """inside_up (+0x82) is the container only for the first unit in; a later one names the unit put in before it
+    (Object::insert_inside). ObjectData::get_inside follows the links to the outermost container."""
+    def read(self, g, *ids):
+        got = uo.read(g, 0, list(ids))
+        return {i: (got[i]['inside'], got[i]['inside_who']) for i in ids}
+
+    def test_three_in_one_building(self):
+        g = Memory()
+        g.unit(1, inside=2000)
+        g.unit(2, inside=1)
+        g.unit(3, inside=2)
+        self.assertEqual(self.read(g, 1, 2, 3), {1: (2000, 1), 2: (2000, 1), 3: (2000, 1)})
+        self.assertEqual(self.read(g, 3), {3: (2000, 1)})             # the links not asked for are read
+        self.assertFalse(uo.read(g, 0, [3])[3]['on_map'])
+
+    def test_two_in_a_ship(self):
+        g = Memory()
+        g.unit(9)                                                       # the ship, on the map
+        g.unit(1, inside=9)
+        g.unit(2, inside=1)
+        self.assertEqual(self.read(g, 1, 2, 9), {1: (9, 1), 2: (9, 1), 9: (-1, 1)})
+
+    def test_cargo_of_a_ship_that_is_inside_is_in_the_outermost(self):
+        g = Memory()
+        g.unit(9, inside=2000)
+        g.unit(1, inside=9)
+        g.unit(2, inside=1)
+        self.assertEqual(self.read(g, 1, 2, 9), {1: (2000, 1), 2: (2000, 1), 9: (2000, 1)})
+
+    def test_an_allys_link_is_read_from_that_players_units(self):
+        g = Memory()
+        theirs, p = 0x2200000, 0x2300000
+        g.put(OBJS + 0x14 + 0x1C * 2, 'I', theirs)
+        g.put(theirs + 4 * 5, 'I', p)
+        g.put(p, '%dx' % 0xE4)
+        g.put(p + 8, 'BB', 1, 2)
+        g.put(p + 0x82, 'h', 2001)
+        g.put(p + 0xB4, 'B', 2)
+        g.unit(1, inside=5, inside_who=2)
+        self.assertEqual(self.read(g, 1), {1: (2001, 3)})
+
+    def test_a_chain_that_does_not_end_is_inside_with_no_container(self):
+        for what, links in (('circular', {1: 2, 2: 3, 3: 1}), ('itself', {1: 1}), ('a slot that cannot be read', {1: 7}),
+                            ('an empty slot', {1: 8}), ('a unit that is gone', {1: 6})):
+            g = Memory()
+            g.put(ARR + 4 * 8, 'I', 0)
+            g.unit(6)
+            g.put(0x3000000 + 0x10000 * 6 + 8, 'B', 0)                  # not in use
+            for oid, up in links.items():
+                g.unit(oid, inside=up)
+            g.unit(4)
+            got = uo.read(g, 0, [1, 4])
+            self.assertEqual((got[1]['on_map'], got[1]['inside'], got[1]['inside_who']), (False, links[1], 0), what)
+            self.assertEqual(got[4]['inside'], -1, what)
+
+
 class AddressTest(unittest.TestCase):
     """The vtables against the shipped symbols."""
     def test_each_vtable_is_its_order_classs(self):

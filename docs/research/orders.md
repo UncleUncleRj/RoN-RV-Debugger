@@ -174,7 +174,10 @@ Read from the code (static; `unitorders.py`); not yet run.
   the object: the object starts `sizeof - 8` before it (Build `0x18`, Gather `0x2C`, Move `0x54`).
 - **Target** (`TargetOrder`): `+8` ox (-1 none), `+0xC` whom (leader index). **Points**, world units, not xored:
   `MoveOrder +4/+8`, `AttackGroundOrder +4/+8`, `GuardOrder +0x1C/+0x20`.
-- **Inside**: `UnitData +0x82` holds the container's id (-1, bit 15, on the map), `+0xB4` its leader. Citizens in an
+- **Inside**: `UnitData +0x82` (-1, bit 15, on the map) and `+0xB4` (the leader) name the object before the unit in
+  the container's chain: the container itself only for the first unit in, the unit put in before it for a later one
+  (`Object::insert_inside` `0x00647E90`). `ObjectData::get_inside` `0x00651A80` follows them while the object is a
+  unit that is itself inside, to the outermost container (`unitorders`, `come-out`). Citizens in an
   Oil Platform and Scholars in a University count as gathering by being inside (`BuildData::num_gatherers`
   `0x00630450`). What a building gathers: `BuildTypeData::get_good` `0x0063BD50` (types `0x1A1` to `0x1A6`); its
   room: `BuildData::gather_max` `+0x80`.

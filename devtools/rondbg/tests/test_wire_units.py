@@ -285,6 +285,18 @@ class PlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not inside anything'):
             plan('come-out', uworld(), ids='3')
 
+    def test_come_out_from_a_full_building(self):
+        """The twelfth unit in names the eleventh, not the building."""
+        chain = [1] + list(range(101, 112)) + [2000]
+        f = {}
+        for i, up in zip(chain, chain[1:]):
+            f[(ME, i, orders.U_INSIDE)] = up
+            f[(ME, i, orders.U_INSIDE_WHO)] = 0
+        w = uworld(fields=f)
+        w.objects.update({(ME, i): w.objects[(ME, 1)] for i in chain[1:-1]})       # the units put in before it
+        jobs = plan('come-out', w, ids='1')
+        self.assertEqual([j['object'] for j in jobs], [1])
+
     def test_verbs_take_hyphen_space_or_underscore(self):
         self.assertEqual(plan('Explore To', ids='1', x=1, y=1)[0]['verb'], 'explore-to')
         self.assertEqual(plan('auto_explore', ids='2')[0]['verb'], 'auto-explore')
