@@ -76,7 +76,8 @@ class Ways:
         if not found:
             return 'the Market does not buy %s' % r
         # a price that is too high now falls again, and wealth that only a rule keeps back may be there in time
-        there = self.view.treasury.get('wealth', 0) - sum(g.cost.get('wealth', 0) for g in self.turn.goals)
+        there = self.view.treasury.get('wealth', 0) - \
+            sum(g.order.price.get('wealth', 0) for g in self.turn.goals)
         if found['price'] is not None and found['price'] > there:
             return '' if self._comes('wealth') else 'no wealth to buy it with'
         return '' if found['ok'] or found['price'] is None else 'the Market does not buy %s now' % r

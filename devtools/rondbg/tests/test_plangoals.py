@@ -7,7 +7,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import plan  # noqa: E402
 import planreport  # noqa: E402
+import planrules  # noqa: E402
 import planwatch  # noqa: E402
 from _goal_fixtures import ORDER, GoalBase, cutters, house, market, mine, unit  # noqa: E402
 from _pack_fixtures import offer  # noqa: E402
@@ -64,7 +66,7 @@ class HowMuchTest(GoalBase):
         self.assertEqual(self.seen.sought, {'metal': 165})          # 200 and a tenth of 150, less the 50 there
         self.sends(self.match(t=1.0, treasury={'metal': 100}))
         self.assertEqual(self.seen.sought, {'metal': 115})          # the margin stays as it was
-        self.assertEqual(self.seen.spoken['metal'], 200)            # only the price is kept back
+        self.assertEqual(self.seen.spoken['metal'], 215)            # and all of it is kept back
 
     def test_goals_add_up_in_the_order_of_the_list(self):
         self.ask.prices['Farm'] = {'timber': 100, 'metal': 40}
@@ -80,14 +82,50 @@ class HowMuchTest(GoalBase):
         self.sends(self.match(income={'metal': 100}))
         self.assertEqual(self.seen.sought, {'metal': 66})
 
-    def test_the_order_goes_out_at_its_price(self):
+    def test_the_order_goes_out_with_its_margin(self):
         order, = self.order()
         self.sends(self.match())
-        sent = self.sends(self.match(t=1.0, treasury={'metal': 200}))
+        self.assertEqual(self.sends(self.match(t=1.0, treasury={'metal': 219})), [])
+        self.assertEqual(self.seen.sought, {'metal': 1})
+        sent = self.sends(self.match(t=2.0, treasury={'metal': 220}))
         self.assertEqual(self.verbs(sent, 'build')[0]['type'], 'Barracks')
         self.assertEqual(order.state, 'under way')
-        self.sends(self.match(t=2.0))
+        self.assertEqual(self.seen.spoken['metal'], 200)
+        self.sends(self.match(t=3.0))
         self.assertEqual(self.seen.sought, {})
+
+    def test_an_order_without_a_goal_goes_out_at_its_price(self):
+        order, = self.order()
+        self.sends(self.match(income={'metal': 900}))
+        self.sends(self.match(t=1.0, treasury={'metal': 200}))
+        self.assertEqual(order.state, 'under way')
+
+    def test_a_resource_it_lacks_only_later_has_no_margin(self):
+        self.ask.prices['Barracks'] = {'metal': 200, 'timber': 50}
+        self.order()
+        self.sends(self.match(treasury={'timber': 50}))
+        self.sends(self.match(t=1.0, treasury={'timber': 20}))
+        self.assertEqual(self.seen.sought, {'metal': 220, 'timber': 30})
+
+    def test_what_is_spent_meanwhile_has_to_come_again(self):
+        order, = self.order()
+        for t, metal, lacks in ((0, 0, 220), (1, 150, 70), (2, 50, 170), (3, 219, 1)):
+            self.sends(self.match(t=float(t), treasury={'metal': metal}))
+            self.assertEqual((self.seen.sought, order.state), ({'metal': lacks}, 'waiting'))
+
+    def test_the_margin_alone_does_not_fail_an_order(self):
+        """Its price is there: when nothing brings the margin, or the time is over, it goes out without."""
+        self.ask.spots = {}
+        for within, last in ((900, 31), (10, 10)):
+            with self.subTest(within=within):
+                self.book = plan.Book(dict(planrules.all_rules(), spy=self.spy))
+                order, = self.order(dict(ORDER, within=within))
+                self.sends(self.match(units=cutters(2)))
+                for t in range(1, last):
+                    self.sends(self.match(t=float(t), units=cutters(2), treasury={'metal': 210}))
+                    self.assertEqual(order.state, 'waiting', t)
+                self.sends(self.match(t=float(last), units=cutters(2), treasury={'metal': 210}))
+                self.assertEqual(order.state, 'under way')
 
 
 class NoWayTest(GoalBase):
@@ -260,13 +298,13 @@ class ReportTest(GoalBase):
         for t in range(41):
             v = self.match(t=float(t), treasury={'metal': 2 * t}, income={'metal': 60})
             self.sends(v)
-        self.assertEqual(self.line(v), 'goal: 220 metal for Barracks at (36, 20) (order 1), 80 so far, about 1:00')
+        self.assertEqual(self.line(v), 'goal: 220 metal for Barracks at (36, 20) (order 1), 80 so far, about 1:10')
 
     def test_the_games_own_figure_until_enough_came(self):
         self.order()
         v = self.match(income={'metal': 60})
         self.sends(v)
-        self.assertTrue(self.line(v).endswith('0 so far, about 3:20'), self.line(v))
+        self.assertTrue(self.line(v).endswith('0 so far, about 3:40'), self.line(v))
 
     def test_a_goal_that_is_over_is_not_told(self):
         self.order()

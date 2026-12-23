@@ -1,5 +1,6 @@
 """plangoals: the goals of the plan's list: an order that lacks only resources is not left to wait, the engine
-collects them. When an order gets a goal, how much it wants, what it is worth telling, and when there is no way.
+collects them, and a `collect` of the agent's is a goal by itself. When an order gets a goal, how much it wants, what
+the report says of it, and when there is no way. What is there is the stock as it is now, never a count of what came.
 
 Part of the plan book (plan.py), which gives it its turn after the list's own orders and before the rules. What it does
 about a goal: planmeans.py and planhands.py; when nothing can be done: planways.py. Pure. Behaviour:
@@ -15,7 +16,8 @@ import planways
 from board import gametime
 from ordertables import RES_NAMES
 from planhands import slow
-from planwords import GoalMean, ViewError, verb_of
+from planclaims import OPEN
+from planwords import COLLECT, GoalMean, ViewError, verb_of
 from planwork import GATHERERS, sent_for
 
 LACKED_S = 60.0         # game seconds an order lacks its price before it gets a goal whatever the income says
@@ -29,26 +31,31 @@ WORDS = {'food': 'farms', 'timber': 'wood', 'metal': 'mines'}      # where the C
 
 @dataclass
 class Goal:
+    """What is collected for one order: its price and a margin, which the order waits for too."""
     order: object                                   # plan.Order
-    cost: dict = field(default_factory=dict)        # its price
-    missing: dict = field(default_factory=dict)     # resource -> what the price lacks, after the orders before it
-    ahead: dict = field(default_factory=dict)       # the same with what those orders lack too: that has to come first
-    margins: dict = field(default_factory=dict)     # every resource it has lacked -> what is wanted beyond the price
+    margins: dict                                   # every resource it has lacked -> what is wanted beyond the price
     there: dict = field(default_factory=dict)       # resource -> what of its aim is there
+    missing: dict = field(default_factory=dict)     # resource -> what its aim lacks, after the orders before it
+    ahead: dict = field(default_factory=dict)       # the same with what those orders lack too: that has to come first
     no_way: dict = field(default_factory=dict)      # resource -> game seconds nothing could bring it
 
-    def see(self, cost, missing, ahead, left):
-        self.cost, self.missing, self.ahead = cost, missing, ahead
-        for r, n in missing.items():
-            self.margins[r] = max(self.margins.get(r, 0), math.ceil(n * MARGIN / 100))
-        self.there = {r: min(max(left.get(r, 0), 0), self.aim(r)) for r in self.margins}
-
-    def aim(self, r):
-        return self.cost.get(r, 0) + self.margins[r]
-
     @property
-    def wanting(self):
-        return {r: self.aim(r) - self.there[r] for r in self.margins}
+    def aims(self):
+        return {r: n + self.margins.get(r, 0) for r, n in self.order.price.items()}
+
+    def see(self):
+        self.missing = _missing(self.aims, self.order.had)
+        for r in self.missing:
+            self.margins.setdefault(r, 0)
+        self.there = {r: min(self.order.had[r], n) for r, n in self.aims.items() if r in self.margins}
+
+
+def _missing(amounts, had):
+    return {r: n - had[r] for r, n in amounts.items() if n > had[r]}
+
+
+def _margins(amounts):
+    return {r: math.ceil(n * MARGIN / 100) for r, n in amounts.items()}
 
 
 class Pace:
@@ -103,6 +110,13 @@ class Goals:
         self._incomes = {}
 
     # -- what the book tells --------------------------------------------------------------------------------------
+    def wanted(self, o):
+        """{resource: amount} an order waits for: its price, and with a goal the margin too."""
+        goal = self._goals.get(o.number)
+        if goal is None and verb_of(o.args) == COLLECT:
+            goal = self._goals[o.number] = Goal(o, _margins(o.price))
+        return goal.aims if goal else o.price
+
     def leave(self, ids):
         self._hands.leave(ids)
 
@@ -125,7 +139,7 @@ class Goals:
         return '' if mean == 'back' or self._live() else 'no order needs it any more'
 
     def _live(self):
-        return [g for g in self._goals.values() if g.order.state == 'waiting']
+        return [g for g in self._goals.values() if g.order.state in OPEN and not self.off]
 
     # -- the tick -------------------------------------------------------------------------------------------------
     def run(self, book, view, ask, have, taken, sends):
@@ -136,14 +150,14 @@ class Goals:
         seconds, self._clock = 0.0 if self._clock is None else view.t - self._clock, view.t
         self._began = self._began or any(u.get('job') == 'gather' for u in view.units)
         self._hands.listen(view)
-        self._see(book.orders, view, have)
+        self._see(book.orders, view)
         view = replace(view, placed=self._hands.placed())
         if not self._goals and not self._hands.moved:
             self._pace.clear()
             return view
         self._pace.note(view)
         goals = list(self._goals.values())
-        short = {r for o in book.orders if o.state == 'waiting' for r in o.lacks}
+        short = {r for o in book.orders if o.state in OPEN for r in o.lacks}
         seen = book.goal_view(view, ask, have, taken, self._goals)
         seen = replace(seen, placed=view.placed | _placed(book))
         turn = planmeans.Turn(book.rules_on, ask, seen, goals, short,
@@ -156,28 +170,27 @@ class Goals:
         return replace(view, units=turn.view.units, buildings=turn.view.buildings, sought=turn.needs,
                        placed=self._hands.placed())
 
-    def _see(self, orders, view, have):
+    def _see(self, orders, view):
         """Begin, renew and end the goals, by what the list has just been given."""
-        left = dict(have)                   # what is there for an order once those before it have theirs
-        waiting = [o for o in orders if o.state == 'waiting' and not o.pending and o.lacks and o.claim]
-        for o in waiting:
-            for r, n in o.claim.items():
-                left[r] += n
         before, ahead, self._goals = self._goals, collections.Counter(), {}
         for o in orders:
             if o.pending and o.number in before:    # it is on its way out: the answer tells
                 goal = self._goals[o.number] = before[o.number]
-                goal.missing, goal.ahead, goal.there = {}, {}, {r: goal.aim(r) for r in goal.margins}
-            if o not in waiting:
+                goal.missing, goal.ahead, goal.there = {}, {}, {r: goal.aims[r] for r in goal.margins if r in goal.aims}
+            if o.state not in OPEN or o.pending or not o.lacks or not o.claim:
                 continue
-            missing = {r: n - max(left[r], 0) for r, n in o.claim.items() if n > max(left[r], 0)}
-            ahead.update(missing)
+            missing = _missing(o.claim, o.had)
             goal = before.get(o.number)
-            if goal or o.unpaid >= LACKED_S or any(slow(ahead[r], view.per_min.get(r)) for r in missing):
-                goal = self._goals[o.number] = goal or Goal(o)
-                goal.see(o.claim, missing, {r: ahead[r] for r in missing}, left)
-            for r, n in o.claim.items():
-                left[r] -= n
+            if not goal and (o.unpaid >= LACKED_S or
+                             any(slow(ahead[r] + n, view.per_min.get(r)) for r, n in missing.items())):
+                goal = Goal(o, _margins(missing))
+            if goal:
+                self._goals[o.number] = goal
+                goal.see()
+                missing = goal.missing
+            ahead.update(missing)
+            if goal:
+                goal.ahead = {r: ahead[r] for r in missing}
 
     def _collect(self, turn):
         """The means, each for itself: one that cannot read the game now waits a tick."""
@@ -191,7 +204,8 @@ class Goals:
         self._note(turn)
 
     def _no_way(self, book, turn, seconds):
-        """End the orders for which nothing could bring a resource for NO_WAY_S."""
+        """End the orders whose price lacks a resource that nothing could bring for NO_WAY_S; what only the margin lacks
+        is not waited for any more."""
         if not self._began:
             return
         try:
@@ -201,9 +215,12 @@ class Goals:
             return                          # not known now: this time does not count
         for g in turn.goals:
             g.no_way = {r: g.no_way[r] + seconds if r in g.no_way else 0.0 for r in g.missing if whys[r]}
-            if any(s >= NO_WAY_S for s in g.no_way.values()):
-                book.no_way(g.order, '; '.join('no way to get %s: %s' % (r, whys[r])
-                                               for r in RES_NAMES if r in g.no_way))
+            lost = [r for r, s in g.no_way.items() if s >= NO_WAY_S]
+            needed = [r for r in RES_NAMES if r in g.no_way and g.there[r] < g.order.price.get(r, 0)]
+            if any(r in needed for r in lost):
+                book.no_way(g.order, '; '.join('no way to get %s: %s' % (r, whys[r]) for r in needed))
+            else:
+                g.margins.update(dict.fromkeys(lost, 0))
 
     # -- the report -----------------------------------------------------------------------------------------------
     def _note(self, turn):
@@ -228,10 +245,12 @@ class Goals:
             ([words[0].replace(' from', ' moved from') + ''.join(', ' + w for w in words[1:])] if words else [])
 
     def _piece(self, g):
-        text = '%s for %s (order %d), %s so far' % (
-            ', '.join('%d %s' % (math.ceil(g.aim(r)), r) for r in g.margins), g.order.text, g.order.number,
-            ' and '.join('%d' % g.there[r] for r in g.margins))
+        own = verb_of(g.order.args) == COLLECT
+        text = '%s%s, %s so far' % (
+            ', '.join('%d %s' % (math.ceil(g.aims[r]), r) for r in g.there),
+            '' if own else ' for %s (order %d)' % (g.order.text, g.order.number),
+            ' and '.join('%d' % n for n in g.there.values()))
         rates = {r: self._pace.per_min(r, self._incomes.get(r)) for r in g.ahead}
-        if not rates or any(not rate or rate <= 0 for rate in rates.values()):
-            return text                     # nothing seen yet that would bring it
-        return '%s, about %s' % (text, gametime(max(n / rates[r] * 60 for r, n in g.ahead.items())))
+        if rates and all(rate and rate > 0 for rate in rates.values()):     # else nothing was seen to bring it yet
+            text += ', about %s' % gametime(max(n / rates[r] * 60 for r, n in g.ahead.items()))
+        return text + (' (order %d)' % g.order.number if own else '')

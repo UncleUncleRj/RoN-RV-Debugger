@@ -97,7 +97,7 @@ class PutUpTest(GoalBase):
         self.order()
         full = {'units': [*cutters(4), worker(20, MINE, 'metal')], 'buildings': [mine(room=1)], 'treasury': MONEY}
         for t in range(70):
-            self.assertEqual(self.built(t=float(t), income={'metal': 210}, **full), [])
+            self.assertEqual(self.built(t=float(t), income={'metal': 230}, **full), [])
         self.assertEqual(self.built(t=71.0, income={'metal': 10}, **full), [('goal work', 'Mine')])
 
     def test_the_kept_back_price_pays_the_only_way(self):
@@ -144,7 +144,7 @@ class BackTest(GoalBase):
 
     def test_when_the_order_is_sent(self):
         self.assertEqual(self.back(1.0), {})
-        self.assertEqual(self.back(treasury={'metal': 200}), {})
+        self.assertEqual(self.back(treasury={'metal': 220}), {})
         self.assertEqual(self.back(3.0), {CAMP: [1, 2]})
         self.assertEqual(self.back(4.0), {})
 

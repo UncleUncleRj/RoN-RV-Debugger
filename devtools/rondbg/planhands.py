@@ -138,9 +138,9 @@ class Hands:
                 turn.send('work', [Want({'verb': 'build', 'ids': [hand], 'target': site['id']}, {},
                                         'a Citizen to #%d' % site['id'])])
             return
-        missing, rate = turn.missing(r), view.per_min.get(r)
-        soon = rate is not None and not slow(missing, rate)
-        if not missing or soon or view.t - self._filled.get(r, -math.inf) < SETTLE_S:
+        rate = view.per_min.get(r)
+        soon = rate is not None and not slow(turn.needs[r], rate)
+        if soon or view.t - self._filled.get(r, -math.inf) < SETTLE_S:
             return
         cfg = {**RULES['work'].settings, **turn.settings('work'), 'share': {r: 1}}
         found, _why = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, self._funds(turn, jobs, r), None)

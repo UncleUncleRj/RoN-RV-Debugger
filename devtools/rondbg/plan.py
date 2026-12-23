@@ -5,7 +5,8 @@ tick(), sends each Send through the normal order path and gives the reply to ans
 by (a direct order) are told with direct(). Behaviour: docs/standing-orders.md, sections 5 and 6; when an order is
 done or failed: planstates.py; entries and replies: planwords.py; which building: planpick.py;
 which units, by description: planpickunits.py; which are still the same ones: planborn.py;
-building sites: plansites.py; collecting for an order that lacks resources: plangoals.py.
+building sites: plansites.py; collecting for an order that lacks resources: plangoals.py;
+what a `collect` saved up for the order after it: planreserve.py.
 
 The caller answers every Send, a failed dispatch included, and holds its lock from tick to the last answered of
 that tick or not at all: direct() and change() may come in between, and ready() then says what of a Send may still
@@ -27,12 +28,13 @@ import planborn
 import planclaims
 import planpick
 import planpickunits
+import planreserve
 import plansites
 import planstates
 from ordertables import RES_NAMES
 from orderwords import WHY
-from planwords import (NONE_OFFERS, PAY_WITHIN_S, WITHIN_S, GoalMean, ViewError, building_gone, classify, describe,
-                       ids_of, read_entry, target_of, verb_of)
+from planwords import (COLLECT, NONE_OFFERS, PAY_WITHIN_S, WITHIN_S, GoalMean, ViewError, building_gone, classify,
+                       describe, ids_of, read_entry, target_of, verb_of)
 from units import FIRST_BUILDING_ID
 
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
@@ -148,6 +150,9 @@ class Order:
     nothing: int = 0
     tried: list = field(default_factory=list)       # building spots found blocked
     claim: dict = None                              # the money kept back for it at the last tick
+    price: dict = field(default_factory=dict)       # what it costs; with a goal the claim is more (plangoals.py)
+    had: dict = field(default_factory=dict)         # what the orders before it left it of the stock when it claimed
+    reserve: dict = None        # what a `collect` before it has saved up for it (planreserve.py)
     track: object = None
     chosen: bool = False        # no ids were named: the engine picked the building it is under way in
     at: str = ''                # that building, as the report names it; '' for a research taken over
@@ -395,7 +400,7 @@ class Book:
         """The view as a rule of the agent's would get it in a tick now, after all the other rules: units that are
         spoken for are marked, and so is the money. What that tick itself would send is not in it."""
         taken, keep = self._taken(view.t), self.rules_on.get(BUDGET, {}).get('keep', {})
-        claims = [o.claim for o in self.orders if o.state == 'waiting' and o.claim]
+        claims = [o.claim or o.reserve for o in self.orders if o.state in planclaims.OPEN and (o.claim or o.reserve)]
         claims += [cost for kept in self._kept_claims.values() for _who, cost in kept]
         return replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
                        spoken={r: keep.get(r, 0) + sum(cost.get(r, 0) for cost in claims) for r in RES_NAMES})
@@ -509,7 +514,7 @@ class Book:
 
     def _lacking(self, treasury):
         """Resources that an order which waits for money, or a rule's claim, still misses."""
-        short = {r for o in self.orders if o.state == 'waiting' for r in o.lacks}
+        short = {r for o in self.orders if o.state in planclaims.OPEN for r in o.lacks}
         claims = [c for kept in self._kept_claims.values() for c in kept]
         return short | {r for _who, cost in claims for r, v in cost.items() if v > treasury.get(r, 0)}
 
@@ -600,9 +605,15 @@ class Book:
         have = {r: view.treasury.get(r, 0) for r in RES_NAMES}
         sends = self._take_back(view, ask)
         taken = self._taken(view.t)
+        planreserve.hold(self.orders, have)
         for o in list(self.orders):
-            if o.state == 'waiting' and not o.pending:
-                self._start(o, view, ask, have, taken, sends)
+            if verb_of(o.args) == COLLECT:
+                self._save_up(o, view, have)
+            elif o.state == 'waiting' and not o.pending:
+                purse = planreserve.purse(o, have)
+                before = dict(purse)
+                self._start(o, view, ask, purse, taken, sends)
+                self.claims += planreserve.settle(o, self.orders, have, before, purse)
         self._run_rules(self._collect(view, ask, have, taken, sends), ask, have, taken, sends)
         return sends
 
@@ -722,13 +733,8 @@ class Book:
             lost = planstates.race_lost(view, index, name)
             if lost:
                 return self._end(o, 'failed', lost)
-        if o.after is not None:
-            first = self._find(o.after)
-            if first.state in ('failed', 'dropped'):
-                return self._end(o, 'failed', 'order %d %s' % (first.number, first.state))
-            if first.state != 'done':
-                o.why, o.clock = 'after order %d' % first.number, None
-                return
+        if self._comes_after(o):
+            return
         if o.clock is not None:
             o.waited += view.t - o.clock
             o.unpaid += view.t - o.clock if o.lacks else 0.0        # what it lacked at that tick
@@ -747,19 +753,21 @@ class Book:
         if args is None:            # another queue of yours is researching it: that is this order under way
             o.chosen = True
             return self._under(o, o.args, [], view)
-        money = '' if reason else _short(cost, have)
+        o.price = cost
+        wanted = self.goals.wanted(o)
+        money = '' if reason else _short(wanted, have)
+        if money and not _short(cost, have) and self._time_up(o, True):
+            money = ''                  # its price is there: it does not fail for the margin
         reason = reason or money
         if money:
-            o.lacks = {r for r, v in cost.items() if v > max(have.get(r, 0), 0)}
+            o.lacks = {r for r, v in wanted.items() if v > max(have.get(r, 0), 0)}
         if reason:
-            self._expire(o, reason)
+            self._expire(o, _short(cost, have) if money else reason)
             if o.state != 'waiting':
                 return
             o.why = _looking(o, reason)
             if money:
-                o.claim = cost
-                self.claims.append(('%s (order %d)' % (o.text, o.number), cost))
-                _spend(have, cost)
+                self._claim(o, wanted, have)
             return
         _spend(have, cost)
         o.pending, o.why, o.lost, o.lost_by = True, _looking(o), set(), None
@@ -779,6 +787,41 @@ class Book:
             if verb == 'research':
                 self._researching.add(planpick.researched(args, o.index))
         sends.append(Send(o.number, Want(args, cost, o.text)))
+
+    def _claim(self, o, amounts, have):
+        o.claim, o.had = amounts, {r: max(n, 0) for r, n in have.items()}
+        self.claims.append(('%s (order %d)' % (o.text, o.number), amounts))
+        _spend(have, amounts)
+
+    def _comes_after(self, o):
+        """Whether it still waits for the order it comes after, or ended with that one."""
+        first = None if o.after is None else self._find(o.after)
+        if first is None or first.state == 'done':
+            return False
+        if first.state in ('failed', 'dropped'):
+            self._end(o, 'failed', 'order %d %s' % (first.number, first.state))
+        else:
+            o.why, o.clock = 'after order %d' % first.number, None
+        return True
+
+    def _save_up(self, o, view, have):
+        """The turn of a `collect`: it is under way until the stock as it is now, less what the orders before it keep
+        back, holds its amounts and their margin; what is there is kept back. The goals (plangoals.py) see to it that
+        it comes."""
+        if o.state not in planclaims.OPEN or self._comes_after(o):
+            return
+        o.waited += 0.0 if o.clock is None else view.t - o.clock
+        o.clock, o.state, o.why = view.t, 'under way', ''
+        o.price, o.claim, o.lacks = o.args['amounts'], None, set()
+        wanted, short = self.goals.wanted(o), _short(o.price, have)
+        late = o.within is not None and o.waited >= o.within
+        if late and short:
+            return self._end(o, 'failed', 'not collected in %g s: %s' % (o.within, short))
+        if late or not _short(wanted, have):
+            self._end(o, 'done')
+            return planreserve.give(o, {r: min(n, have[r]) for r, n in wanted.items()}, self.orders, have)
+        o.lacks = {r for r, n in wanted.items() if n > max(have[r], 0)}
+        self._claim(o, wanted, have)
 
     def _prepare(self, o, view, ask, taken):
         """(args to send, their cost, why it cannot go yet apart from money). args None: nothing is to be sent, the
@@ -1070,11 +1113,17 @@ class Book:
     def _expire(self, o, text):
         """An order that has waited too long fails. One that gives no `within` has PAY_WITHIN_S for what it lacks only
         money for, and WITHIN_S for all else."""
+        most = self._time_up(o, bool(o.lacks))
+        if most:
+            self._end(o, 'failed', 'not started in %g s: %s' % (most, text))
+
+    @staticmethod
+    def _time_up(o, unpaid):
+        """The game seconds the order had to start once they are over, else None. unpaid: it lacks only money."""
         waited, most = o.waited, o.within
         if most is None:
-            waited, most = (o.unpaid, PAY_WITHIN_S) if o.lacks else (o.waited - o.unpaid, WITHIN_S)
-        if waited >= most:
-            self._end(o, 'failed', 'not started in %g s: %s' % (most, text))
+            waited, most = (o.unpaid, PAY_WITHIN_S) if unpaid else (o.waited - o.unpaid, WITHIN_S)
+        return most if waited >= most else None
 
     def resync(self, view, ask=None):
         """Check every open order against a fresh read, with no trust in what events or clocks said: what changed.

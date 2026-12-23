@@ -38,15 +38,11 @@ class Turn:
         """What the agent set the rule to while it is on: a means keeps to it."""
         return self._rules.get(rule, {})
 
-    def missing(self, r):
-        """How much of the resource the prices themselves still lack."""
-        return sum(g.missing.get(r, 0) for g in self.goals)
-
     def own_claims(self, r):
         """{resource: amount} kept back for the orders that lack r."""
         out = {}
         for g in self.goals:
-            for q, n in g.cost.items() if g.missing.get(r) else ():
+            for q, n in (g.order.claim or {}).items() if g.missing.get(r) else ():
                 out[q] = out.get(q, 0) + n
         return out
 
@@ -58,15 +54,12 @@ class Turn:
 
 
 def _needs(goals):
-    """{resource: amount the goals still want}: those a price lacks first, each in the order of the list."""
+    """{resource: amount the goals still lack}, in the order of the list."""
     out = {}
-    for amounts in [g.missing for g in goals] + [g.wanting for g in goals]:
-        for r in amounts:
-            out.setdefault(r, 0)
     for g in goals:
-        for r, n in g.wanting.items():
-            out[r] += n
-    return {r: n for r, n in out.items() if n > 0}
+        for r, n in g.missing.items():
+            out[r] = out.get(r, 0) + n
+    return out
 
 
 def _as_sent(view, wants):
@@ -103,7 +96,7 @@ def market(turn, memo):
         return
     prices, spare = turn.ask.market(markets[0]), free(view)
     deals, whys = planrules.buys(prices, [r for r in turn.needs if r in planrules.TRADED], spare, view.trades)
-    if not deals and (turn.missing('wealth') or any(isinstance(why, Wait) for why in whys)):
+    if not deals and ('wealth' in turn.needs or any(isinstance(why, Wait) for why in whys)):
         deals, _whys = planrules.sells(prices, surplus(turn, spare))
     wants = planrules.one_lot(view, memo, view.trades, markets[0], deals)
     turn.lot = wants[0].args['button'] if wants else ''
