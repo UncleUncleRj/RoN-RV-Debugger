@@ -1,6 +1,6 @@
 # Standing orders: the agent sets rules and a list of orders, the engine carries them out
 
-Status: design, approved by the user on 2026-12-22. Approaches 1 and 2 chosen by the user. Builds in 1.3.0.
+Status: approved by the user on 2026-12-22; approaches 1 and 2 chosen by the user. Built in 1.3.0.
 
 "The person" is whoever watches in the window; "the agent" is the Claude session that plays (`ron-player`).
 Items marked *(my call)* were decided by the writer, not the user.
@@ -94,16 +94,16 @@ rules you can set: citizens work scholars caravans merchants ... (settings: this
 ```
 
 and then the full report ("Resynchronizing" below): the own cities, buildings, units and ids, and the rules and orders
-already there. The agent then sends its rules and first orders.
+already there. The agent's rules and first orders may go in with the handshake, or in the next call.
 
 - **Before a handshake `plan` carries out nothing**; it answers `NO HANDSHAKE: call plan({handshake: {every: 60}}) first`.
 - **It belongs to one match and one engine.** A new match, a restart or an engine that started again ends it: a sleeping
-  call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone`, and the agent shakes
-  hands again.
+  call returns at once with `HANDSHAKE ENDED: a new match started; the rules and orders are gone` (or `the game ended`,
+  `the match is over`, `the engine started again`), and the agent shakes hands again.
 - **A fresh player after a handover shakes hands too.** The rules, the orders and the clock of the match stay; its `every`
   replaces the old one.
 - When the engine cannot be ready it says why in place of `ready`: no match, the person plays (You play), Play-by-LMH, the
-  person's Hold, a seed sweep.
+  person's Hold, a seed sweep, a message of the person not answered yet (then nothing of the call went in).
 
 ### Sync times
 
@@ -399,13 +399,17 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
 
 ## 9. How it sits in the engine
 
-- New: `plan.py` (the book: rules, list, claims, report; no game access, so it tests without a game), `planrules.py`
-  (the pack: each rule a function from a view to wanted orders and a word on its state), `planview.py` (one read of the
-  match), `plancustom.py` (section 7) and `planops.py` (the Daemon mixin: op `plan`, the runner thread, the wakes)
-  and `plansync.py` (the published reports in memory, the runner's stamp, the wait and the out-of-sync test).
+- `plan.py` is the book (rules, list, claims; no game access, so it tests without a game), with `planwords.py`,
+  `planpick.py`, `planpickunits.py`, `plansites.py`, `planstates.py`, `planborn.py` and `planrace.py` as its parts.
+  `planrules.py` is the pack (each rule a function from a view to wanted orders and a word on its state),
+  `plancustom.py` section 7. `planops.py` is the Daemon mixin (ops `plan` and `plan_hold`), `planrun.py` one match's
+  runner and its thread, `planview.py` one read of the match, `planask.py` the questions a view does not answer,
+  `planwatch.py` and `planwakes.py` what wakes the agent and when, `planreport.py` the reports, `plancamera.py` the
+  camera, and `plansync.py` the published reports in memory, the runner's stamp, the wait and the out-of-sync test.
+  `plantool.py` is the MCP tool's text and `planclient.py` the caller's side of the op.
 - **The runner** is a background thread like the board's scanner. About once a second while the match runs it reads one
   view, settles orders under way, runs the rules, and sends. When the frame number has not moved (paused), it does nothing.
-- It sends through `Daemon.dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
+- It sends through the daemon's `_dispatch` with its own source, `plan`, which is not trusted: the You gate and both switches
   check every order as they check the agent's. If they refuse (the person switched to LMH), the runner holds and the
   report says so.
 - One order leaves at a time; the agent's direct order goes before the runner's next one.
@@ -434,7 +438,7 @@ A rule with nothing to do is silent. One that wants to act and cannot for 30 gam
   ("rule citizens: 4 Citizens"), and each wake with its reason.
 - One line above the feed: "Standing orders: 8 rules, 3 orders", with **Hold** / **Go on** *(my call: the engine now
   acts while the agent is silent, so the person needs a way to stop it)*. The agent is told of a press, and cannot undo
-  the person's Hold.
+  the person's Hold. The buttons are the op `plan_hold` (`POST /api/plan {"hold": true | false}`).
 - "stop playing" in Talk: the agent sends `hold: true` first.
 
 ## 11. The model fix (first step, on its own)
