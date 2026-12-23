@@ -306,13 +306,16 @@ wait: the engine sets itself the goal of getting them, and sends the order by it
 - **Growth is not stopped** (user). While a goal has more than 60 game seconds to go at the income seen, the rules
   `citizens` and `work` (its farms, camps and mines) may spend what it is collecting, for an order as for a `collect`,
   and so may the goal's own gathering buildings. In the last 60 s all of it is kept back, so that it ends; it stays so
-  until the time left passes 120 s. What a finished `collect` saved, and the price of an order that needs no goal,
+  until the time left passes 120 s. Before a deadline (`within`, or the 600 s for a price) all is kept back, until the
+  goal ends, as soon as the time left is no more than the goal still needs at the income seen, plus 30 s; what does not
+  come in at all is not counted there. What a finished `collect` saved, and the price of an order that needs no goal,
   growth may never spend.
 - **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for. When wealth
   is what is missing it sells what is over: a resource no goal seeks, of which 100 stay after the sale and after
   everything kept back. One lot in 10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not
   over twice the first price. What a rule saves for and lacks (the next age under `research`) is not over, nor is it
-  for 60 s after: it is not sold, and its gatherers stay.
+  for 60 s after: it is not sold, and its gatherers stay. Only when nobody gathers what a goal seeks and nothing else
+  brings it, up to 2 Citizens come from there too, never the last 2 of a resource.
 - **Workers:** the free places for that resource are filled (farms for food, camps for timber, mines for metal): idle
   Citizens first, then gatherers of the resource there is most of that no goal seeks, at most half of those. With no
   free place, one more building at a time is put up as the rule `work` would, unless the income brings the rest within
