@@ -380,7 +380,8 @@ Design `docs/you-play.md`.
   `rules.YOU_ALLOWED` (reads, talk with the person, `mark`); `chat`, `options` and `can` are out (they
   speak from the person's seat or swap their selection for a moment), and `modal` only reads
   (`you_refusal(op, args)` refuses `press`). Trusted sources: `_source` `viewer` and `host`, and `hook`
-  for `agent_event` only. The CLI sends no `_source`; the MCP adapter overwrites it with `mcp`. The
+  for `rules.HOOK_OPS` (`agent_event`, `player_event`) only. The CLI sends no `_source` for any other op; the MCP
+  adapter overwrites it with `mcp`. The
   mark key sends `viewer` with `via: "key"`.
 - **The hooks** (`hooks/you-play.js`): the forced recording (the profile's `PREFS_RECORD_GAMES` bit set
   in memory at `Game::run`'s test `0x0058473A` by a probe-form hook, see Hooks inside a
@@ -434,6 +435,47 @@ Design `docs/you-play.md`.
   --you`. `RVDBG_YOU_DEV=1` lifts the You gate for the CLI; never set it in the app. After changing engine
   code, `shutdown` before the next start: any command (`restore` included) starts a daemon on the code
   of that moment.
+
+## Stand-alone players
+
+`rvdbg.cmd play --model M --brief "..."` plays a match with players that are Claude Code runs of their own instead of
+subagents of the main session: nothing of the main session's context (CLAUDE.md files, auto-memory, connectors) is in
+theirs, and a handover costs the main agent no reply. The main agent starts it once a match as a background command and
+reads the line it prints at the end. The `ron-player` subagent is the fallback.
+
+What runs: `claude -p` (`RVDBG_CLAUDE`, else the one on PATH) in the agent pack's folder, with the `ron-player` sheet as
+its system prompt, only the built-in tools the sheet names, the engine's MCP server, and the brief on stdin. An npm
+`claude.cmd` goes through `cmd.exe`; an argument that quotes do not protect there means no stand-alone player.
+
+| File | Job |
+|---|---|
+| `playercli.py` | the command: arguments in, the last line out |
+| `playerfiles.py` | what a run needs: the files below, the command line, the environment |
+| `playerrun.py` | one run (`Runner`), what ends it from outside (`Watch`), the loop over the runs (`play`) |
+| `playerslot.py` | one runner at a time, `--stop`, a killed runner's player ended |
+| `soloplayerops.py` | the op `player_event`: `started` names the run's session to the token meter (`agentuse.py`), `tell` posts a message for the player |
+
+In `<state>\player\`:
+
+| File | What |
+|---|---|
+| `sheet.md`, `settings.json`, `mcp.json` | written before the first run (`mcp.json` only when the pack has no `.mcp.json` with the server `rvdbg`) |
+| `run.json` | `{pid, child, session, n, started}` while a runner lives |
+| `runs.log` | a line a run: time, number, session id, how it ended, turns |
+| `last.err` | the last run's stderr |
+
+When it ends, with the exit code:
+
+- **0**: a player's last words are anything but the one word `HANDOVER`: its report, printed. After `HANDOVER` the next
+  player starts at once.
+- **1**: a later run failed twice in a row (5 s between the tries); three runs in a row handed over in fewer than 4
+  turns; the engine was away for 30 s; or a player runs already.
+- **2**: the first run failed, or there is nothing to run with (no Claude Code, no sheet).
+- **3**, nothing printed: one of the shells above the command is gone, so nobody would read the report. All of them are
+  watched, not the nearest alone: that one is `rvdbg.cmd`'s own `cmd.exe`, which goes on when its caller is killed.
+
+The player's process tree ends with the runner in each case. A stand-alone player is asked to hand over at
+`HANDOVER_SOLO`, earlier than a subagent (`agentuse.py` says why).
 
 ## Debug sessions: how the pieces fit
 

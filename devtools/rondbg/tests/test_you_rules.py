@@ -51,7 +51,7 @@ class YouRulesTest(unittest.TestCase):
     def test_you_allows_reads_and_talk(self):
         for op in YOU_ALLOWED:
             self.assertIsNone(you_refusal(op), op)
-        for op in ('state', 'look', 'inbox', 'reply', 'say', 'atlas', 'status', 'wait', 'mark', 'agent_event',
+        for op in ('state', 'look', 'inbox', 'reply', 'say', 'atlas', 'status', 'wait', 'mark', 'agent_event', 'player_event',
                    'agent-event'):
             self.assertIsNone(you_refusal(op), op)
 

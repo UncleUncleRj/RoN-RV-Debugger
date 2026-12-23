@@ -222,11 +222,11 @@ class DaemonTest(unittest.TestCase):
 
     def test_a_large_player_context_asks_for_the_handover_once(self):
         d = Daemon(sym=S, types=P)
-        due = [52300, None]
+        due = [(25300, 24000), None]
         d.agent_use.handover_due = lambda: due.pop(0)
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertEqual([m for m in rep.get('messages', []) if m.startswith('HANDOVER')],
-                         ['HANDOVER: your context is 52k tokens (limit 30k): end now with the one word HANDOVER '
+                         ['HANDOVER: your context is 25k tokens (limit 24k): end now with the one word HANDOVER '
                           '(your rules, "Handover"); a fresh player takes the running match over from your notes.'])
         rep = d.handle({'op': 'status', 'args': {'_source': 'mcp'}})
         self.assertFalse([m for m in rep.get('messages', []) if m.startswith('HANDOVER')])

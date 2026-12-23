@@ -110,6 +110,9 @@ SIGHT_TOGGLE = 'Matrix Vision'
 MODE_CELLS = (('wire', 'insight'), ('wire', 'engine'), ('hybrid', 'insight'), ('hybrid', 'engine'),
               ('lmh', 'insight'), ('lmh', 'engine'))
 HAND_OPS = ('move', 'click', 'drag', 'wheel', 'key', 'type', 'input_test')
+# sent with the source 'hook' (rondbg.py): Claude Code's own hooks and the stand-alone players' runner, not the agent,
+# so they take none of the person's messages, and neither the switches nor You play limit them
+HOOK_OPS = ('agent_event', 'player_event')
 _HANDS = ('refused', 'refused', 'run', 'run', 'run', 'run')
 _ROWS = (
     # the screen: reading it, in every mode
@@ -137,7 +140,7 @@ _ROWS = (
     (('run',) * 6, ('start', 'stop', 'restart', 'battle', 'battle_options', 'quick_match', 'ctw',
                     'ctw_nations',
                     'status', 'shutdown', 'restore', 'attach', 'window', 'view', 'inbox', 'reply',
-                    'say', 'agent_event', 'wait', 'atlas', 'sym', 'members', 'find_class', 'info',
+                    'say', 'wait', *HOOK_OPS, 'atlas', 'sym', 'members', 'find_class', 'info',
                     # chat: Wire/Hybrid the command, LMH the keys (op_chat); group: names for your own ids
                     'chat', 'notices', 'group',
                     'menu', 'mark',                   # menu: the Main Menu start; mark: a You game's mark
@@ -287,7 +290,7 @@ YOU_ALLOWED = frozenset((
     'atlas', 'sym', 'members', 'find_class', 'info',
     # the session
     # (mark: an ordinary mark or the severe mark, severe=true, when the person asks: a file in the run, no game act)
-    'status', 'wait', 'view', 'agent_event', 'mark', 'debug_status',
+    'status', 'wait', 'view', 'mark', 'debug_status', *HOOK_OPS,
     # Code Mode: a program's API calls meet this gate one by one (codeops.py)
     'run_code', 'api_reference',
     # a seed sweep's reads (its start is refused: it starts battles)

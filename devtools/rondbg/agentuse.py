@@ -16,16 +16,21 @@ The count starts when the program started (since, RVDBG_PROGRAM_STARTED; appmode
 before it, by the line's timestamp, are left out, so a session that ran before the program opened (resumed, or one
 outside the program that drives the engine) shows only what it used since. A line without a timestamp counts.
 
+A stand-alone player (playercli.py) is a Claude Code session of its own: its runner names the session id (add_player),
+and its transcript lies in the same folder as the main session's. It counts as a helper, like a subagent player.
+
 The handover (docs/design.md, "What the player costs"): each reply re-reads the whole context, so a player's cost per
 reply grows with its history. Each subagent transcript has <name>.meta.json beside it (agentType); the meter keeps
 each helper's latest context (input + cache writes + cache reads of its last reply), and handover_due() tells the
-engine once the newest ron-player's passes HANDOVER_TOKENS (again each HANDOVER_AGAIN more): the engine then asks
-the player to end, and the main agent starts a fresh one that goes on from its notes.
+engine once the newest ron-player's passes HANDOVER_TOKENS (again each HANDOVER_AGAIN more; a stand-alone player's
+limits are HANDOVER_SOLO and HANDOVER_SOLO_AGAIN): the engine then asks the player to end, and the main agent, or the
+stand-alone players' runner, starts a fresh one that goes on from its notes.
 
 The model: the main session runs on the model picked in the window, and so should the player. model_mismatch() says
 once per player transcript when the newest ron-player replies on another family (haiku, sonnet, opus, fable).
 """
 import json
+import os
 import re
 import threading
 import time
@@ -41,6 +46,12 @@ PLAYER = 'ron-player'           # the agent type that plays the matches
 # there is cheapest: sooner pays for more handovers, later for more history.
 HANDOVER_TOKENS = 30_000
 HANDOVER_AGAIN = 6_000          # asked again each time it grows this much more: a line that was missed comes back soon
+# A stand-alone player's handover costs the main agent nothing, only about one reply of its own. With about 600 tokens
+# more on each reply it is cheapest near 8 to 15 replies; this limit keeps a player for about 15.
+HANDOVER_SOLO = 24_000
+HANDOVER_SOLO_AGAIN = 4_000
+SOLO_KEPT = 5                   # the newest stand-alone sessions looked for, and kept in the state file
+_UUID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', re.I)
 # KEYS -> the usage fields of a transcript line
 _FIELDS = {'input': 'input_tokens', 'cache_write': 'cache_creation_input_tokens',
            'cache_read': 'cache_read_input_tokens', 'output': 'output_tokens'}
@@ -109,13 +120,20 @@ def context_of(counts):
     return counts['input'] + counts['cache_write'] + counts['cache_read']
 
 
-class _File:
-    """One transcript being read: how far, and for a subagent's (helper) its type, latest context and model."""
+def projects_folder():
+    """Claude Code's transcripts, a folder for each working folder: <config>\\projects."""
+    return Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
 
-    def __init__(self, path, helper):
-        self.path, self.helper = Path(path), helper
+
+class _File:
+    """One transcript being read: how far, and for a helper's (a subagent's, or a stand-alone player's: solo) its
+    type, latest context and model."""
+
+    def __init__(self, path, helper, solo=False):
+        self.path, self.helper, self.solo = Path(path), helper, solo
         self.off, self.partial = 0, b''     # bytes read so far; the last line's start while it is not whole
-        self.kind = None            # a helper's agent type (<name>.meta.json agentType), once read
+        # a helper's agent type (<name>.meta.json agentType), once read; a stand-alone player has no such file
+        self.kind = PLAYER if solo else None
         self.context = 0            # the context of its latest reply
         self.model = None           # the model of its latest reply
         self.other_model_told = False   # model_mismatch() has named this player
@@ -143,29 +161,37 @@ class Meter:
         self.clock = clock
         self.since = since
         self.lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self.transcript = self.session = None
+        self.files = {}             # path -> _File: the session's transcript, its subagents' and stand-alone players'
+        self.players = []           # the newest stand-alone players' session ids, the latest last
+        self.seq = 0                # counts up each time a pass finds a helper's new reply (gives each _File its seq)
         self._reset()
         self._thread = None
         self._stop = threading.Event()
 
     def _reset(self):
-        self.files = {}             # path -> _File: the session's transcript and its subagents'
+        self.files = {p: f for p, f in self.files.items() if f.solo}    # a stand-alone player plays on
         self.replies = {}           # key -> (helper, model, counts)
         self.main_model = None      # the model of the main agent's latest reply
         self.updated = None         # clock() when a pass last found a reply
-        self.seq = 0                # counts up each time a pass finds a helper's new reply (gives each _File its seq)
 
     # -- the session -------------------------------------------------------------------------------------------
     def load(self):
-        """The session the last hook named, from the state file (a restarted engine)."""
+        """The session the last hook named and the last stand-alone players, from the state file (a restarted
+        engine)."""
         if not self.state_file:
             return
         try:
             d = json.loads(self.state_file.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return
-        if isinstance(d, dict) and d.get('transcript'):
+        if not isinstance(d, dict):
+            return
+        if d.get('transcript'):
             self.set(d['transcript'], d.get('session'), save=False)
+        for session in d['players'] if isinstance(d.get('players'), list) else ():
+            self.add_player(session, save=False)
 
     def set(self, transcript, session=None, save=True):
         """The session to count (a hook's transcript_path and session_id); a new one starts the count again."""
@@ -178,15 +204,36 @@ class Meter:
             self.transcript, self.session = path, (str(session) if session else Path(path).stem)
             self._reset()
             self.files[path] = _File(path, helper=False)
-        if save and self.state_file:
+        if save:
+            self._save()
+        return True
+
+    def add_player(self, session, save=True):
+        """A stand-alone player's session id: its transcript is read as the newest player's once it is there. False
+        for anything but a UUID."""
+        session = str(session or '').strip().lower()
+        if not _UUID.fullmatch(session):
+            return False
+        with self.lock:
+            self.players = ([s for s in self.players if s != session] + [session])[-SOLO_KEPT:]
+        if save:
+            self._save()
+        return True
+
+    def _save(self):
+        """Keep the session and the stand-alone players in the state file."""
+        if not self.state_file:
+            return
+        with self._save_lock:
+            with self.lock:
+                state = {'transcript': self.transcript, 'session': self.session, 'players': self.players,
+                         't': round(self.clock(), 3)}
             try:
                 tmp = self.state_file.with_suffix('.tmp')
-                tmp.write_text(json.dumps({'transcript': path, 'session': self.session, 't': round(self.clock(), 3)}),
-                               encoding='utf-8')
+                tmp.write_text(json.dumps(state), encoding='utf-8')
                 tmp.replace(self.state_file)
             except OSError:
                 pass
-        return True
 
     # -- reading -----------------------------------------------------------------------------------------------
     def start(self):
@@ -207,20 +254,28 @@ class Meter:
             except Exception:
                 pass
 
-    def poll(self):
-        """One pass: the subagents' transcripts found, every file's new whole lines read."""
-        with self.lock:
-            main = self.transcript
-            if not main:
-                return
-            sub = Path(main).with_suffix('') / 'subagents'
-            files = dict(self.files)
+    @staticmethod
+    def _find_new(main, players, files):
+        """Add to files what is not read yet: the subagents' transcripts of the session `main` (None: no session
+        known) and the stand-alone players', which may not be written yet."""
         try:
-            for p in sub.glob('*.jsonl'):
+            for p in (Path(main).with_suffix('') / 'subagents').glob('*.jsonl') if main else ():
                 if str(p) not in files:
                     files[str(p)] = _File(p, helper=True)
+            known = {f.path.stem.lower() for f in files.values() if f.solo}
+            for name in [s + '.jsonl' for s in players if s not in known]:
+                beside = Path(main).with_name(name) if main else None
+                p = beside if beside and beside.is_file() else next(projects_folder().glob('*/' + name), None)
+                if p:
+                    files[str(p)] = _File(p, helper=True, solo=True)
         except OSError:
             pass
+
+    def poll(self):
+        """One pass: new transcripts found, every file's new whole lines read."""
+        with self.lock:
+            main, players, files = self.transcript, list(self.players), dict(self.files)
+        self._find_new(main, players, files)
         found = []
         latest = []                         # (helper's _File, the model and counts of its newest reply)
         for f in files.values():
@@ -230,14 +285,16 @@ class Meter:
                 latest.append((f, got[-1][2], got[-1][3]))
             f.read_kind()
         with self.lock:
-            if self.transcript != main:
-                return                      # a new session meanwhile: this pass belonged to the old one
+            same = self.transcript == main  # else a new session meanwhile: this pass belonged to the old one
             for k, f in files.items():
-                self.files.setdefault(k, f)
+                if same or f.solo:
+                    self.files.setdefault(k, f)
             for f, model, counts in latest:
                 self.seq += 1
                 f.context, f.seq = context_of(counts), self.seq
                 f.model = model or f.model
+            if not same:
+                return
             for helper, key, model, counts in found:
                 self.replies[key] = (helper, model, counts)
                 if not helper and model:
@@ -290,17 +347,22 @@ class Meter:
             players = [f for f in self.files.values() if f.helper and f.kind == PLAYER and f.seq]
             return max(players, key=lambda f: f.seq) if players else None
 
-    def handover_due(self, limit=HANDOVER_TOKENS, again=HANDOVER_AGAIN):
-        """The newest player's context when it is time to ask it to hand over (it passed limit, or grew again more
-        since it was last asked), else None. Asking is remembered: the next call says None until it grows again."""
+    def handover_due(self, limit=None, again=None):
+        """(the newest player's context, its limit) when it is time to ask it to hand over (it passed limit, or grew
+        again more since it was last asked), else None. Asking is remembered: the next call says None until it grows
+        again. limit and again: by the player's kind, a subagent or a stand-alone player, unless given."""
         f = self.player()
-        if f is None or f.context < limit:
+        if f is None:
+            return None
+        limit = limit or (HANDOVER_SOLO if f.solo else HANDOVER_TOKENS)
+        again = again or (HANDOVER_SOLO_AGAIN if f.solo else HANDOVER_AGAIN)
+        if f.context < limit:
             return None
         with self.lock:
             if f.told is not None and f.context < f.told + again:
                 return None
             f.told = f.context
-            return f.context
+            return f.context, limit
 
     def handover_asked(self):
         """Whether the newest player was asked to hand over."""
