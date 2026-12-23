@@ -358,6 +358,18 @@ class AskTest(Case):
         self.ask.queueable(2001)
         self.assertEqual([a[0][0] for a in self.asked], [2000, 2000, 2001, 2000])
 
+    def test_market_prices_of_one_lot(self):
+        self.entries = [{'code': 57, 'type': 0, 'price': 130, 'disabled': 0},
+                        {'code': 58, 'type': 0, 'price': 700, 'disabled': 0},
+                        {'code': 60, 'type': 1, 'price': 90, 'disabled': 1}]
+        self.assertEqual(self.ask.market(2000), {'buy food': {'price': 130, 'ok': True},
+                                                 'sell timber': {'price': 90, 'ok': False}})
+        self.ask.market(2000)
+        self.assertEqual(len(self.asked), 1)
+        self.ask.forget([2000])
+        self.ask.market(2000)
+        self.assertEqual(len(self.asked), 2)
+
     def test_menu_and_price(self):
         self.entries = [{'code': 0, 'type': 0x1A5, 'disabled': 0}]
         self.assertEqual(self.ask.menu(), [{'name': 'Farm', 'type': 0x1A5, 'ok': False,
