@@ -418,6 +418,14 @@ class AskTest(Case):
         with mock.patch.object(Daemon, '_type_ptr', lambda s, g, i: {0x90: 0x1000, 0x91: 0x2000, 0x86: 0x3000}[i]):
             self.assertEqual([self.d._type_graft(game, i) for i in (0x90, 0x91, 0x86)], [0x84, None, None])
 
+    def test_the_building_a_unit_is_trained_at(self):
+        words = {0x1000 + 0x40: 0x1AC, 0x2000 + 0x40: -1}
+        read = mock.Mock(side_effect=lambda a, n: struct.pack('<i', words[a]))
+        with mock.patch.object(Daemon, '_type_ptr', lambda s, g, i: {0x84: 0x1000, 0x91: 0x2000}[i]), \
+                mock.patch.object(Daemon, '_type_from', lambda s, g, t: {0x1AD: 0x1AC}.get(t)), \
+                mock.patch.object(self.g, 'read', read, create=True):
+            self.assertEqual([self.ask.makers(i) for i in (0x84, 0x91)], [(0x1AC, 0x1AD), ()])
+
     def test_a_fragment_resolves_by_the_verb_as_the_order_does(self):
         names = {0x40: 'Siege Tower', 0x1AE: 'Siege Factory'}
         with mock.patch.object(Daemon, 'order_type_index', typeops.TypeOps.order_type_index), \

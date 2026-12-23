@@ -24,6 +24,11 @@ SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
 UNSHOWN = 2             # sent for and never seen this often in a row: the game ignores the type
 POP_FULL = 'population limit'
 LOCKED = ', waits for research'
+LONG_WAIT_S = 600.0     # game seconds a rule waits for what research may bring, then it is the agent's to look at
+
+
+class Absent(str):
+    """What will not come by itself: the agent must see to it whatever else the rule gets done (said)."""
 
 
 class Wait(str):
@@ -105,8 +110,22 @@ def worse(why, more):
     return why
 
 
+def patient(memo, t, what):
+    """Whether a rule still waits for `what`, called in each run that misses it: true until it reads as stuck
+    LONG_WAIT_S game seconds after it was first missed. A gap between runs, such as a hold, counts STUCK_S at most."""
+    awaited = memo.setdefault('awaited', {})        # what -> (game seconds it was missed, game time of the last run)
+    seconds, last = awaited.get(what, (0.0, t))
+    seconds += min(t - last, STUCK_S)
+    awaited[what] = seconds, t
+    return seconds < LONG_WAIT_S - STUCK_S          # stuck() takes the rest
+
+
 def stuck(memo, t, why):
-    """why, once the rule has been unable to act for STUCK_S game seconds; '' before. An empty why starts over."""
+    """why, once the rule has been unable to act for STUCK_S game seconds; '' before. An empty why starts over. Each
+    run of a rule ends here, so what it did not miss this time is no longer waited for (patient)."""
+    awaited = memo.get('awaited', {})
+    for what in [w for w, (_seconds, last) in awaited.items() if last != t]:
+        del awaited[what]
     if not why:
         memo.pop('stuck_since', None)
         return ''
@@ -221,29 +240,31 @@ def coming(view, *types):
 
 
 def offered(ask, name):
-    """Whether the Citizens' build menu lets you put one up now, money apart."""
-    index = ask.resolve(name, 'build')
-    return any((m['type'] == index or m['name'].lower() == name.lower()) and m['why'] != planpick.WHY['other']
+    """Whether the Citizens' build menu lets you put one up now (a name or a type index), money apart."""
+    index = name if isinstance(name, int) else ask.resolve(name, 'build')
+    return any((m['type'] == index or m['name'].lower() == str(name).lower()) and m['why'] != planpick.WHY['other']
                for m in ask.menu())
 
 
-def lack(view, ask, why, *names):
-    """why, the word for a building that is not there: a Wait when one of these names (City Centers: type indices) is
-    going up, a rule or an order of the list will put it up, or it is not offered yet and research goes on."""
-    if coming(view, *names) or view.planned.intersection(names):
+def absent(view, ask, memo, why, *types, research=True):
+    """why, the word for something that is not there, as said() takes it: the one place that tells whether it can
+    still come by itself. types: the buildings (names or type indices) any of which would bring it; none when what
+    should bring it stands. research: whether a technology may open it.
+    On its way, by a builder, a rule or an order of the list: a Wait. A building you could put up now and nobody will:
+    Absent. Not offered yet: a Wait while research goes on, for LONG_WAIT_S at most (patient)."""
+    if types and (coming(view, *types) or
+                  any(n in types or ask.resolve(n, 'build') in types for n in view.planned)):
         return Wait(why)
-    if view.opening and all(isinstance(n, str) and not offered(ask, n) for n in names):
+    if research and not any(offered(ask, n) for n in types) and patient(memo, view.t, why) and view.opening:
         return Wait(why + LOCKED)
-    return why
+    return Absent(why)
 
 
-def no_maker(view, why):
-    """why, the word for a unit no building offers: a Wait when a building is going up, one that makes units is still
-    to be put up, or research goes on."""
-    missing = view.planned.intersection(playcheck.PRODUCTION.values()) - {b['type'] for b in view.buildings}
-    if coming(view) or missing:
-        return Wait(why)
-    return Wait(why + LOCKED) if view.opening else why
+def no_maker(view, ask, memo, name, line):
+    """The reason (absent) that no building offers the unit `name`; line: the first type of its line. A building where
+    it is trained is what is missing, unless one stands: a second would not offer it either."""
+    makers = ask.makers(line)
+    return absent(view, ask, memo, 'no building offers %s now' % name, *(() if built(view, *makers) else makers))
 
 
 def shown(view, memo):
@@ -270,12 +291,12 @@ def shown(view, memo):
 # -- the answer -----------------------------------------------------------------------------------------------------------
 def said(view, memo, wants, word, why, saves=False, live=None, quiet=()):
     """A Said, and the one place that tells a stuck text from a word. Stuck is only what the agent must decide or put
-    right; a Wait (short of money, a full or moving queue, a build of the rule's own under way, what is not there yet
-    while something else goes on) and a population limit that is being raised are words. What was refused and has had
-    no 'ok' since is stuck however the rest stands. A type left out for the match is the whole word. live(key): what
-    is still tried for, for a rule that keeps refusals by key; without it they all go once nothing is asked for.
-    quiet: refusals of memo['refusing'] that are not stuck yet."""
-    if why == POP_FULL and view.pop_raised:
+    right; a Wait (short of money, a full or moving queue, a build of the rule's own under way, what may still come by
+    itself) is a word, and so is a population limit that is being raised, for LONG_WAIT_S at the same limit. What was
+    refused and has had no 'ok' since is stuck however the rest stands, and so is what is Absent. A type left out for
+    the match is the whole word. live(key): what is still tried for, for a rule that keeps refusals by key; without it
+    they all go once nothing is asked for. quiet: refusals of memo['refusing'] that are not stuck yet."""
+    if why == POP_FULL and patient(memo, view.t, (POP_FULL, view.pop_cap)) and view.pop_raised:
         why = Wait(why)
     if live:
         keep(memo, live)
@@ -287,7 +308,7 @@ def said(view, memo, wants, word, why, saves=False, live=None, quiet=()):
     standing = [what for what in refusing or () if what not in quiet]
     if standing and (live or wants or waiting):
         why = refusal(min(standing))
-    elif wants:
+    elif wants and not isinstance(why, Absent):
         why = ''
     elif not why and refusing and not quiet:
         refusing.clear()                # nothing left to ask for
@@ -317,15 +338,14 @@ def train(view, ask, memo, funds, building, names):
         if entry:
             break
     else:
-        none = 'no building offers %s now' % names[0]
-        return None, '' if dead(memo, names[0]) else Wait(none + LOCKED) if view.opening else none
+        return None, '' if dead(memo, names[0]) else absent(view, ask, memo, 'no building offers %s now' % names[0])
     if dead(memo, name):
         return None, ''
     if refused_lately(memo, view.t, (building, name)):
         return None, refusal(name)
     if not entry['ok'] and entry['why'] != planpick.WHY['pay']:
         no = '%s: %s' % (name, entry['why'])
-        return None, Wait(no + LOCKED) if view.opening and entry['why'] == planpick.WHY['avail'] else no
+        return None, absent(view, ask, memo, no) if entry['why'] == planpick.WHY['avail'] else no
     cost = ask.price(name, 'train')
     if cost is None:
         return None, 'the price of %s cannot be read' % name

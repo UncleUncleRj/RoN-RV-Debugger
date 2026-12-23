@@ -87,10 +87,9 @@ def army(view, ask, cfg, memo):
     names = {name for name, _b in offered.values()}         # a train refusal is kept by (building, name)
     keys = _rally(view, cfg, memo, makers, wants) | _join(view, cfg, memo, members, wants)
     why = 'no unit type named %s' % ', '.join(unknown) if unknown else ''
-    missing = [name for name, root in lines.items() if root not in offered]
-    if missing:
-        none = 'no building offers %s now' % missing[0]
-        why = worse(why, Wait(none) if mine else no_maker(view, none))     # with the army training, it may yet follow
+    for name, root in lines.items():
+        if root not in offered:
+            why = worse(why, no_maker(view, ask, memo, name, root))
     lacking = cfg['to'] - total
     if lacking > 0 and view.pop >= view.pop_cap:
         why = worse(why, POP_FULL)
@@ -178,7 +177,7 @@ def scout(view, ask, cfg, memo):
     if not scouts and root not in ordered:
         found = _offered_units(view, ask).get(root)
         if not found:
-            why = no_maker(view, 'no building offers Scout now')
+            why = no_maker(view, ask, memo, 'Scout', root)
         else:
             name, buildings = found
             names.add(name)

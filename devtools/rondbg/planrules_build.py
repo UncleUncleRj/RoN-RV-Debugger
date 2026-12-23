@@ -8,7 +8,7 @@ import math
 import planpickunits
 import playcheck
 from plan import SPOTS, Want
-from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, coming, dead, free, heard, number, offered, paused, said,
+from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, absent, coming, dead, free, heard, number, offered, paused, said,
                       short_of, shown, spend, waits, worked_on, worse)
 from planshared import SENT_S, near_enemy
 
@@ -165,7 +165,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             name = next((n for n in line if ask.resolve(n, 'build') is not None and offered(ask, n)), None)
             if name is None:
                 if asked:
-                    why = worse(why, (Wait if view.opening else later)('the game does not offer %s now' % line[0]))
+                    why = worse(why, absent(view, ask, memo, 'the game does not offer %s now' % line[0], *line))
                 continue
             key = name, index
             if dead(memo, name):

@@ -9,7 +9,7 @@ import re
 import struct
 
 from leaderdata import AGE_KEY, LEADERS_VA, LEADER_BLOCK, LEADER_BYTES, TECH_KEY, TECH_LINES, TECH_OFF
-from ordertables import UNIT_FIRST, UNIT_LAST
+from ordertables import BUILD_FIRST, BUILD_LAST, UNIT_FIRST, UNIT_LAST
 from units import OBJECTS_REF
 
 # Engine Atlas facts for type names (nations.html#names-icons):
@@ -18,6 +18,7 @@ from units import OBJECTS_REF
 TYPE_TABLES = (0x00C0A264, 0x00C0AA90, 0x00C0AAAC, 0x00C096E4, 0x00C0AB00, 0x00C0AAC8, 0x00C0AB38, 0x00C0AB1C)
 TYPE_NAME, TYPE_SHOWN = 0x60, 0x74                              # TypeData name, display_name (String)
 TYPE_FROM = 0x3C            # TypeData::from: the type index before this one in its line, -1 for none
+TYPE_WHERE = 0x40           # TypeData::where: the building type a unit is trained at (<WHERE> in unitrules.xml)
 TYPE_GRAFT = 0x25C          # ObjectTypeData::graft: the generic unit a nation's own one replaces
 
 
@@ -163,6 +164,15 @@ class TypeOps:
             graft = struct.unpack('<i', g.read(t + TYPE_GRAFT, 4))[0]
             cache[1][index] = graft if UNIT_FIRST <= graft <= UNIT_LAST and graft != index else None
         return cache[1][index]
+
+    def _type_where(self, g, index):
+        """The building type a unit is trained at, the first of its line (TypeData::where), None when it is trained at
+        none; MemoryError when unreadable."""
+        t = self._type_ptr(g, index)
+        if not t:
+            raise MemoryError('the type %d cannot be read' % index)
+        where = struct.unpack('<i', g.read(t + TYPE_WHERE, 4))[0]
+        return where if BUILD_FIRST <= where <= BUILD_LAST else None
 
     def type_name(self, g, index, shown=True):
         """A type's name by type index (Atlas nations.html#names-icons): the shown name, else the internal one

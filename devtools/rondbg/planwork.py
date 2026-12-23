@@ -8,7 +8,7 @@ import planpick
 import planpickunits
 import roster
 from plan import Want
-from planrule import (RETRY_S, Wait, amounts, coming, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
+from planrule import (RETRY_S, absent, amounts, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
                       worked, worked_on, worse)
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
@@ -105,7 +105,6 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
     """((type name, city index, tile, cost), '') of the next gathering building, or (None, why there is none)."""
     cities = sorted((c['index'] for c in view.cities), key=lambda i: (i != home, i))
     why = ''
-    later = Wait if memo['sites'] or coming(view) else str          # what is not offered yet may follow from that
     for kind in jobs.wanted(cfg['share']):
         name = GATHERERS[kind][1]
         if dead(memo, name):
@@ -120,7 +119,7 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
             if not offered(ask, name):
-                why = worse(why, later('the game does not offer %s now' % name))
+                why = worse(why, absent(view, ask, memo, 'the game does not offer %s now' % name, name))
                 break
             cost = ask.price(name, 'build')
             if cost is None:

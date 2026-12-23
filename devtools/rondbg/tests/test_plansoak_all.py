@@ -3,7 +3,8 @@ own: trainings and builds take their time, money comes in, some sends are refuse
 locked for a while and a spell of no money comes. No rule switches off, nothing reads as stuck, nothing is claimed or
 bought twice, the sends stay in proportion and the nation grows. And two matches that must read as stuck: a building
 never offered, and a population limit nothing raises. And the opening of a match with the rules the guide starts with,
-where buildings wait for technologies: nothing reads as stuck in it, but what nothing will ever open does."""
+where buildings wait for technologies: nothing reads as stuck in it, but what nothing will ever open does, and so does
+a Barracks lost later on."""
 import collections
 import sys
 import unittest
@@ -58,7 +59,7 @@ class Match(Ask):
         self.prices['Scholar'] = {'wealth': 40}
 
     def put(self, name, x, y, city, built=True):
-        oid = 2000 + len(self.buildings)
+        oid = max(self.buildings, default=1999) + 1
         self.buildings[oid] = house(oid, name, x, y, city, built, room=ROOM.get(name))
         return oid
 
@@ -196,11 +197,11 @@ class Match(Ask):
             self.stock['wealth'] -= sign * 120
 
 
-def play(match, rules, seconds):
+def play(match, rules, seconds, orders=()):
     """The match against a Book with these rules: (the Book, {(rule, stuck text): first second}, what was claimed or
     bought twice, sends a rule, refused sends a rule)."""
     book = plan.Book(planrules.all_rules())
-    assert book.change(rules=rules) == []
+    assert book.change(rules=rules, orders=list(orders)) == []
     stuck, double, sends, refused = {}, [], collections.Counter(), collections.Counter()
     for _ in range(seconds):
         v = match.view_now()
@@ -260,6 +261,30 @@ class OpeningTest(unittest.TestCase):
         _book, stuck, _double, _sends, _refused = play(match, START, 300)
         self.assertEqual(sorted(stuck.items(), key=lambda s: s[1]), [])
         self.assertEqual([n for n in NEEDS.values() if match.states.get(n) != 'done'], [])
+
+    def test_a_barracks_lost_in_minute_eight_reads_as_stuck(self):
+        class Raided(Opening):
+            def button(self, name):
+                """One technology is never paid: research goes on for the whole match."""
+                if name == 'Mathematics':
+                    return offer(name, ok=False, why='too few resources', cost={'food': 99999})
+                return super().button(name)
+
+            def second(self):
+                super().second()
+                if self.t == 480:
+                    gone = [i for i, b in self.buildings.items() if b['type'] == 'Barracks']
+                    assert gone
+                    for i in gone:
+                        self.buildings.pop(i)
+                        self.queues.pop(i, None)
+                    self.units = {i: u for i, u in self.units.items() if u['type'] != 'Umpakati'}
+        rules = [dict(r, types=['Market', 'University', 'Temple']) if r['rule'] == 'buildings' else r for r in START]
+        match = Raided()
+        # an order of the list builds the one there is, and will not build it again
+        _book, stuck, _double, _sends, _refused = play(match, rules, 600, [
+            {'verb': 'build', 'type': 'Barracks', 'x': 36, 'y': 20, 'within': 900}])
+        self.assertEqual({n: t for (n, text), t in stuck.items() if n == 'army'}, {'army': 510})
 
     def test_what_never_opens_reads_as_stuck_once_research_is_through(self):
         _book, stuck, _double, _sends, _refused = play(Opening(never=('Barracks',)), START, 900)

@@ -182,6 +182,10 @@ class Ask:
         """The first type of a unit's line: what its upgrades share."""
         return self.line(type_index)[-1]
 
+    def makers(self, type_index):
+        """The building types a unit is trained at, a whole line (Stable, Auto Plant); none when that is not known."""
+        return ()
+
     def resolve(self, name, verb):
         """The type index the order tool takes the name for in an order of this verb (build: a building, train: a unit,
         research: a technology), or None."""

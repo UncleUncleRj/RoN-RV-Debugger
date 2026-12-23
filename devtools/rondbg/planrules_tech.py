@@ -5,7 +5,7 @@ A technology is bought at the price its button shows. `research` and `pop-cap` s
 yet, and the Book keeps that money back.
 """
 from plan import Want
-from planrule import (POP_FULL, Rule, Wait, dead, free, heard, lack, number, paused, said, short_of, spend,
+from planrule import (POP_FULL, Rule, Wait, absent, dead, free, heard, number, paused, said, short_of, spend,
                       waits, worse)
 from planshared import offers, open_queues
 from planwords import PASSING
@@ -87,7 +87,7 @@ def _buy_one(view, ask, memo, order, ages):
     live = {entry['name'] for entry, _b, _line in candidates}
     if not candidates:
         finished = any(b['type'] == LIBRARY and b['built'] is not False for b in view.buildings)
-        missing = '' if finished else lack(view, ask, 'no finished Library', LIBRARY)
+        missing = '' if finished else absent(view, ask, memo, 'no finished Library', LIBRARY)
         return [], why, why or missing, live
     going = memo.get('going')
     going = going if going and (ask.research(going) == 'under way' or waits(memo, view.t, going)) else None

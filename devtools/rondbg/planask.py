@@ -184,6 +184,23 @@ class GameAsk(Ask):
     def root(self, type_index):
         return self.line(type_index)[-1]
 
+    def makers(self, type_index):
+        def read(g):
+            first = self.d._type_where(g, type_index)
+            return () if first is None else tuple(t for t in range(ordertables.BUILD_FIRST, ordertables.BUILD_LAST + 1)
+                                                  if first in self._back(g, t))
+        return self._ask(('makers', type_index), read)
+
+    def _back(self, g, building):
+        """A building type and those it comes from."""
+        line = [building]
+        while len(line) <= UPGRADES_MOST:
+            before = self.d._type_from(g, line[-1])
+            if before is None:
+                break
+            line.append(before)
+        return line
+
     def research(self, name):
         with self._lock, one_error():
             g, frame = self._now_playing()

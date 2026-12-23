@@ -370,12 +370,16 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
   takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
   order learns the name once such a unit is offered or yours.
-- A building or unit that is not offered yet, while research goes on (`research` on and not stuck, with something
-  offered or under way, or an order or a claim), is only the word "waits for research". Once research is through or
-  stuck, or nothing researches, it is stuck.
+- A building that is missing (for a unit: the one that trains it), that you could put up now, and that no builder, rule
+  or order is bringing, is stuck after the usual 30 game s, whatever is being researched.
+- A building not offered yet, or a unit that its standing building does not offer, is only the word "waits for
+  research" while research goes on (`research` on and not stuck, with something offered or under way, or an order or a
+  claim), for 10 game minutes at most: then it is stuck. A hold does not count, and the time starts over once the thing
+  was there. With no research going on it is stuck after 30 game s.
 - A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
   now; one left out or given up is not. The population limit is being raised only while a Military technology is under
-  way or claimed, or is on offer and a rule or order is after it.
+  way or claimed, or is on offer or behind an age and a rule or order is after it; the same limit reached for 10 game
+  minutes on end is stuck even so.
 - A site nobody builds gets an idle Citizen if it is one of the buildings the rule wants, or one it placed, and no
   order of the list is on it. A Wonder or a Fort of the agent's does not hold a city up.
 - A technology that one rule or the list has claimed, sent for or is researching, another does not buy or save for.
@@ -386,10 +390,11 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
   the next Merchant claim it (the person says it works by mouse). If a live test fails, the rule leaves this version.
 
 A rule with nothing to do is silent. One that cannot act for 30 game seconds on something the agent must decide or
-put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming, no spot,
-types the game ignores, or a population limit that no rule or order raises. All else is only a word in the report
-(short of money or resources, a full or moving queue, a build of the rule's own under way, a thing not there yet while
-anything else of the rule goes on), so that a sleeping agent is not woken by every opening.
+put right is **stuck** and says so: a lasting refusal, no building that offers the thing and none coming (also while
+the rule gets other things done), no spot, types the game ignores, or a population limit that no rule or order raises.
+All else is only a word in the report (short of money or resources, a full or moving queue, a build of the rule's own
+under way, and for 10 game minutes what research may still bring), so that a sleeping agent is not woken by every
+opening.
 
 ## 7. Rules the agent writes
 
