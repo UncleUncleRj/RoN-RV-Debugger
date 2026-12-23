@@ -32,7 +32,7 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - train / research -> `order train --ids <city id> --type Citizen --count 5`; `order research --ids <Library id> --type "<tech>"`; cancel -> `order unqueue --ids <building> --slot 0`
 - endless queue (not in a building the rules `citizens`, `scholars` or `army` train in) -> train exactly one first (`--count 1`), then `order use --ids <building> --button endless --on` (`--off` stops it); more bought first -> unqueue them (below)
 - army -> `army attack-to X Y` (EVERY military unit, Scouts included) or `order attack --ids 31 32 --target 2:15`; `--queue` adds a waypoint after the current orders; `order rally X Y --ids <building>` sends new units there; pick -> `army ... --type hop --idle`; name a group -> `group front --ids 31 32`, then `--ids @front`
-- let time pass -> `plan({})`: an attack, a failed order or a message from the person wakes you; `wait` hears none of them
+- let time pass -> `plan({})`: an attack, a failed order or a message from the person wakes you; only the message ends a `wait`
 - reply "the engine: nothing ..." -> the game dropped the order: read the reason, check `tile --build`, resources and the queue; don't resend blindly
 - `refused by Matrix Vision` / `refused by Play-by-Wire` / `refused by Play-by-LMH` -> the person's switch, not a bug: work within it, or ask the person to flip it; never work around it
 - Hybrid: no order or engine press for the step, or the order's reply says the game did nothing -> the mouse or keys, with `--why "<reason>"`; Wire refuses them in a match -> tell the person Hybrid would let them help
@@ -132,6 +132,10 @@ Pixel points are for the stock interface at 1920x1080. RON Revived's interface s
 - an ally asks for help (RON Revived's request panel: an ALLY REQUEST message, and an "ally request open" line in `state` and `diplomacy`) -> weigh it (what it costs you now against a stronger ally), then answer within the time it gives: `diplomacy help N --why "..."` or `diplomacy refuse N --why "..."`
 - ! accepted the Turks' joint attack and never went: they waited, then marched alone (run 2026-12-10-001) -> having said yes, `army move` to the tile the answer names at once (the ally waits about 90 s), then attack beside them
 - ! East Meets West: nations sit on separate landmasses; an army sent by land stops at the coast and the Shipyard has no transport. Enemy Dreadnoughts + Destroyers then shell the coast (Rome at 7:00) -> build ships and a coastal Fortress early, keep infantry off the shore; research Military (Feudalism, Library) before pop 50
+
+## custom rule (your own, for `plan`)
+- only when no ready-made rule does it -> `plan({rules: [{rule: "custom", name: "rich", every: 30, why: "no rule tells me of unspent food", code: "return view.treasury.food > 800 ? {wake: 'food over 800'} : {};"}]})`
+- what `code` gets and may return -> `api_reference`, `rule`; it is tried once when you send it, and an error comes back as the refusal
 
 ## ctw (Conquer the World)
 - new campaign -> `ctw [--nation N]` (any nation or Random, ~11 s, lands on the strategic map) or the window's Start -> New CtW campaign; never with -automation (a battle's end would close the game)

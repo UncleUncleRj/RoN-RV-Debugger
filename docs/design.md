@@ -581,7 +581,7 @@ Documents\RoN-RV-Debugger\
     lessons and its mode's section of `ronplay.md` (Grep, multiline), decides about every 8 game seconds
     (`events(wait=8)`, was 3 to 5 s) and sends independent orders and reads together in one turn (the
     MCP server runs them one after another, `mcp_server.py`).
-    In Code Mode (1.1.0, section 9) the player's `tools:` are the five Code Mode tools: it reads
+    In Code Mode (1.1.0, section 9) the player has the six Code Mode tools: it reads
     `api_reference` once and does each decision's reads and orders in one `run_code` program, so one reply
     carries what took several.
     The handover (0.7.26; owner: yes to "a fresh player every few minutes"): late in a match the history
