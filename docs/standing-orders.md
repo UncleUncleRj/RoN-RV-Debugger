@@ -267,6 +267,46 @@ quarter of the speed. The agent is woken once more when the rival's pace becomes
   `order.order({verb: "disband", ids})` cancels any site by its id.
 - The report says what came back, and the Citizens that are free again stand under `idle` (the rule `work` takes them).
 
+**Pausing and cancelling a building** (user: two plain decisions). Both name the site, for any unfinished building of
+yours, and need no units:
+- `{verb: "pause-build", target: 2031}` stops the work there and leaves the site: every Citizen of yours building it
+  halts and is free. Done when nobody builds it. The site keeps what was built for as long as it stands (the game only
+  ever adds to `job_counter_2`, in `Wall::do_construct`), so `{verb: "build", target: 2031, ...}` goes on from there,
+  and ends the pause. The rules send nobody to a paused site and do not wait for it.
+- `{verb: "cancel-build", target: 2031}` removes the site at once; the game pays back the part not built. Done when it
+  is gone; the report gives the percent.
+- An order of the list that was building the site ends as dropped, "paused at 45%" or "cancelled at 45%", and wakes
+  nobody. A finished building is refused by both, so neither can raze one.
+- Which of the two is the agent's judgement: pause what it will want later, cancel when it needs the resources back or
+  the building is not wanted any more. To move the builders:
+  `[{verb: "pause-build", target: 2031}, {verb: "build", target: 2040, take: {count: 3}, after: "last"}]`.
+- Every report lists the sites nobody builds, with their percent, until they go on or are gone:
+  `unfinished: Granary #2031 45%, paused | Temple #2044 10%, nobody builds it`. It wakes nobody.
+
+**Collecting for an order: the goal** (user; the numbers are my calls). An order that only lacks resources is not left to
+wait: the engine sets itself the goal of getting them, and sends the order by itself when they are there.
+- **When:** the present income would take over 60 game seconds to bring what is missing, or brings none; or the order
+  has lacked it for 60 game seconds, whatever the income says.
+- **How much:** the price, plus 10% of each resource it lacks, so that a price that rises meanwhile does not leave it
+  short. The order goes out as soon as its price is there; the margin is only aimed for. The price stays kept back from
+  the rules, as for every waiting order. Several goals add up, served in the order of the list.
+- **Market:** with a finished Market that trades, it buys what is missing with wealth nobody has spoken for, and sells
+  what is over: a resource no goal seeks, of which 100 stay after the sale and after everything kept back. One lot in
+  10 game seconds, shared with the rule `trade`, which sells nothing a goal seeks. Not over twice the first price.
+- **Workers:** the free places for that resource are filled (farms for food, camps for timber, mines for metal): idle
+  Citizens first, then gatherers of the resource there is most of that no goal seeks, at most half of those. With no
+  free place, one more building is put up as the rule `work` would. Citizens it moved go back to a free place of what
+  they gathered when the goal ends. For knowledge it fills the Universities, for wealth the Caravans, as those rules
+  do. Nobody goes near an enemy soldier, and builders, fighters and Citizens an order holds stay.
+- **Technologies:** what the Granary (food), Lumber Mill (timber) and Smelter (metal) still offer in this age is
+  bought, when its price takes nothing that a goal seeks and nothing kept back.
+- **No way:** when none of these can bring a missing resource (no income, nothing to buy it with, no place and no site)
+  for 30 game seconds, the order fails at once and says why: "no way to get metal: no Market, no Mine and no site for
+  one". Otherwise the 600 s, or the order's own `within`, still end it.
+- It works with every rule off, and does not send what a rule has already sent. A hold stops it like everything else.
+- **The report** has one line, and it wakes nobody:
+  `goal: 220 metal for Barracks (order 8), 140 so far, about 1:10 | buying at the Market | 3 Citizens moved from wood`.
+
 **When something else takes the units** *(my calls)*. A direct order, or a later order from the list, to units or a
 builder of an order under way ends that order as failed, "replaced by a direct order" or "replaced by 12". It is never
 sent again, so the list cannot undo a fight order. The book knows because every order passes through it: `op_order` and
