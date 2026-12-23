@@ -73,7 +73,8 @@ def describe(type_index, read, me, own):
         elif job == 'gather':
             at = home if at is None else at
         else:
-            job, at, goal, target = 'inside', home, None, (read['inside_who'], container)
+            job, at, goal = 'inside', home, None
+            target = (read['inside_who'], container) if read['inside_who'] else None
     gathers = GATHER_KINDS.get(own[at]['type_index'], (None, None))[1] if job == 'gather' and at is not None else None
     builds = next((o['target'] for o in chain if o['index'] in (BUILD_AT, REPAIR)), None)
     return {'idle': read['on_map'] and not chain, 'inside': inside, 'orders': read['count'], 'job': job, 'at': at,

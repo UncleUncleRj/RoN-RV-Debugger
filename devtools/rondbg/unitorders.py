@@ -7,11 +7,14 @@ it counts) is read again; one that still does not is that unit's one order of no
 neither idle nor known. A read that fails raises MemoryError; only a unit that is gone is left unread. Order lists: UnitData +0xC8 OrderList,
 a ring of nodes {next, prev, data}; the order under way is head->prev and the walk goes on through prev to the head,
 which is the last (UnitData::get_action). Engine facts: docs/research/orders.md, "A unit's order list".
+
+Inside: UnitData +0x82 names the container only for the first unit in; a later one names the unit put in before it
+(Object::insert_inside). The links are followed to the outermost container, as ObjectData::get_inside does.
 """
 from dwords import i32, u32
-from units import O_FLAGS, O_ON_MAP, O_ORDERS, OBJECTS_REF
+from units import FIRST_BUILDING_ID, O_FLAGS, O_ON_MAP, O_ORDERS, OBJECTS_REF
 
-O_INSIDE_WHO = 0xB4             # UnitData::inside_up_who: the container's leader
+O_INSIDE_WHO = 0xB4             # UnitData::inside_up_who: the leader of the object inside_up names
 ORDER_FLAGS = 0x4               # UnitOrder::flags, after the vtable
 NOT_A_WALK = 0x4                # a move order with this flag is one somebody gave; without it, the way to the next
 ORDERS_MOST = 32                # of a unit's order list: its first ones tell what it does
@@ -58,14 +61,56 @@ UNKNOWN = {'index': None, 'walk': False, 'target': None, 'point': None}
 
 
 def read(g, who, ids):
-    """{id: {on_map, inside (the container's id, -1 none), inside_who (its player, from 1), count, chain} or None for
-    a unit that is gone} of player who's (0 = the first) units. chain: the orders, the one under way first."""
+    """{id: {on_map, inside (the outermost container's id, -1 none), inside_who (its player, from 1), count, chain}
+    or None for a unit that is gone} of player who's (0 = the first) units. chain: the orders, the one under way
+    first. A unit whose links lead to no container keeps its first link as inside, with inside_who 0."""
     objs = u32(g.read(OBJECTS_REF - 0x400000 + g.base, 4))
     arr = u32(g.read(objs + 0x14 + 0x1C * who, 4))
     out = {}
     for i in ids:
         out[i] = _read_one(g, arr + 4 * i, who)
+    links = {(who, i): (u['inside'], u['inside_who'] - 1) for i, u in out.items() if u}
+    for i, unit in out.items():
+        if unit and unit['inside'] >= 0:
+            found = _container(g, objs, links, (who, i))
+            unit['inside'], unit['inside_who'] = (found[1], found[0] + 1) if found else (unit['inside'], 0)
     return out
+
+
+def _container(g, objs, links, at):
+    """(player, id) of what the unit at (player, id) is inside, at the end of its links: a building, or a unit that
+    is on the map (a ship). None when they come round, or one of them cannot be read or is gone. links: {(player,
+    id): (inside_up, its player)} of the units read, to which those read here are added."""
+    seen = set()
+    link = links[at]
+    while True:
+        up, who = link
+        at = who, up
+        if up >= FIRST_BUILDING_ID:
+            return at
+        if at in seen:
+            return None
+        seen.add(at)
+        if at not in links:
+            links[at] = _link(g, objs, *at)
+        link = links[at]
+        if link is None:
+            return None
+        if link[0] < 0:
+            return at
+
+
+def _link(g, objs, who, oid):
+    """(inside_up, its player) of player who's unit oid, None when it cannot be read."""
+    try:
+        p = u32(g.read(u32(g.read(objs + 0x14 + 0x1C * who, 4)) + 4 * oid, 4))
+        head = g.read(p + O_FLAGS, 2) if p else b'\0\0'
+        if not head[0] & 1 or head[1] != who:
+            return None
+        up = int.from_bytes(g.read(p + O_ON_MAP, 2), 'little', signed=True)
+        return up, g.read(p + O_INSIDE_WHO, 1)[0] if up >= 0 else 0
+    except MemoryError:
+        return None
 
 
 def _read_one(g, slot, who):

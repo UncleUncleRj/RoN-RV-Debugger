@@ -516,12 +516,14 @@ def _plan_come_out(v, spec, me, args, world):
         if c is None or c < 0:
             notes.append('#%d is not inside anything' % i)
             continue
-        cid, cwho, n = c, world.field(me, i, U_INSIDE_WHO, '<b'), 0
-        while cid < FIRST_BUILDING_ID and cwho is not None and n < 8:       # a unit inside a ship inside ...
+        cid, cwho, seen = c, world.field(me, i, U_INSIDE_WHO, '<b'), set()
+        # to the outermost: a later unit in names the one before it, and a ship may be inside something
+        while cid < FIRST_BUILDING_ID and cwho is not None and (cwho, cid) not in seen:
+            seen.add((cwho, cid))
             up = world.field(cwho + 1, cid, U_INSIDE, '<h')
             if up is None or up < 0:
                 break
-            cwho, cid, n = world.field(cwho + 1, cid, U_INSIDE_WHO, '<b'), up, n + 1
+            cwho, cid = world.field(cwho + 1, cid, U_INSIDE_WHO, '<b'), up
         if cid < FIRST_BUILDING_ID:
             notes.append('#%d is aboard ship %d: order disembark %d X Y lands it' % (i, cid, cid))
             continue

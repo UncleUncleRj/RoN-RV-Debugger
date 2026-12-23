@@ -127,6 +127,8 @@ class JobTest(unittest.TestCase):
         self.assertEqual((ally['job'], ally['at']), ('inside', None))
         boat = man(9, own, inside=40)
         self.assertEqual((boat['job'], boat['at'], boat['target']), ('inside', None, (1, 40)))
+        lost = man(10, own, inside=2050, inside_who=0)                 # its chain did not lead to a container
+        self.assertEqual((lost['job'], lost['at'], lost['inside'], lost['target']), ('inside', None, True, None))
         got = roster.lines(view([u, scholar], list(own.values())))
         self.assertIn('Washington: University 1 of 7 (#6) | 1 inside Fort #2050 (#5)', got)
 
