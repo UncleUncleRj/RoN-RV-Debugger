@@ -8,7 +8,7 @@ import planpick
 import planpickunits
 import roster
 from plan import Want
-from planrule import (RETRY_S, Wait, amounts, coming, dead, free, nothing, refusal, said, short_of, shown, spend,
+from planrule import (RETRY_S, Wait, amounts, coming, dead, free, nothing, offered, refusal, said, short_of, shown, spend,
                       worked, worked_on, worse)
 from planwatch import NEAR as ENEMY_NEAR      # tiles: as close as counts for a city
 
@@ -53,13 +53,6 @@ def _work_replies(view, memo):
             if kind == 'nothing' and name:
                 nothing(memo, name, have(name), at)
     shown(view, memo)
-
-
-def _offered(ask, name):
-    """Whether the Citizens' build menu lets you put one up now, money apart."""
-    index = ask.resolve(name, 'build')
-    return any((m['type'] == index or m['name'].lower() == name.lower()) and m['why'] != planpick.WHY['other']
-               for m in ask.menu())
 
 
 class _Jobs:
@@ -126,7 +119,7 @@ def _next_gatherer(view, ask, cfg, memo, jobs, funds, home):
                 continue
             if kind in CAPPED and len(here) >= cfg[CAPPED[kind]]:
                 continue
-            if not _offered(ask, name):
+            if not offered(ask, name):
                 why = worse(why, later('the game does not offer %s now' % name))
                 break
             cost = ask.price(name, 'build')

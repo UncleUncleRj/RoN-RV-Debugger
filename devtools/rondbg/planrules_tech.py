@@ -28,6 +28,8 @@ def _replies(view, memo):
     for want, kind in memo.get('replies', ()):
         name = want.text
         heard(memo, view.t, name, name, kind, name)
+        if kind != 'held':                                  # refusals in a row
+            memo['run'] = 0 if kind == 'ok' else memo.get('run', 0) + 1
         if kind == 'ok' and name in memo.get('lines', ()):
             memo['going'] = name
 
@@ -85,7 +87,7 @@ def _buy_one(view, ask, memo, order, ages):
     live = {entry['name'] for entry, _b, _line in candidates}
     if not candidates:
         finished = any(b['type'] == LIBRARY and b['built'] is not False for b in view.buildings)
-        missing = '' if finished else lack(view, 'no finished Library', LIBRARY)
+        missing = '' if finished else lack(view, ask, 'no finished Library', LIBRARY)
         return [], why, why or missing, live
     going = memo.get('going')
     going = going if going and (ask.research(going) == 'under way' or waits(memo, view.t, going)) else None
@@ -136,10 +138,18 @@ def _buy_one(view, ask, memo, order, ages):
     return [], busy or why, why, live
 
 
+def _quiet(memo, wants, why):
+    """A single refusal since something last went through waits its turn while something else is bought, saved for or
+    under way: it is not stuck yet."""
+    if memo.get('run') != 1 or not wants and not isinstance(why, Wait):
+        return ()
+    return set(memo.get('refusing', ())) - {w.text for w in wants}
+
+
 def research(view, ask, cfg, memo):
     """One technology at a time: the next age as soon as it is offered, else the next of `order`."""
     wants, word, why, live = _buy_one(view, ask, memo, cfg['order'], cfg['ages'])
-    return said(view, memo, wants, word, why, saves=True, live=live.__contains__)
+    return said(view, memo, wants, word, why, saves=True, live=live.__contains__, quiet=_quiet(memo, wants, why))
 
 
 def pop_cap(view, ask, cfg, memo):

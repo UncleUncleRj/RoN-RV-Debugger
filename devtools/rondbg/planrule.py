@@ -11,9 +11,8 @@ import planpick
 import playcheck
 from ordertables import RES_NAMES
 from plan import Said, Want
-from planclaims import SENT_S
+from planclaims import SENT_S, STUCK_S
 
-STUCK_S = 30.0          # game seconds a rule wants to act and cannot before it says so
 RETRY_S = 10.0          # game seconds before a refused order is sent again
 QUEUED = 2              # units waiting in one building at most
 # game seconds a queue may stand unchanged: longer than any training. unitrules.xml gives a Caravan or Merchant
@@ -24,6 +23,7 @@ SITE_S = 30.0           # game seconds a building sent for may take to show
 SITE_NEAR = 4           # tiles: a building this near the tile sent is the one
 UNSHOWN = 2             # sent for and never seen this often in a row: the game ignores the type
 POP_FULL = 'population limit'
+LOCKED = ', waits for research'
 
 
 class Wait(str):
@@ -220,17 +220,30 @@ def coming(view, *types):
                for b in view.buildings)
 
 
-def lack(view, why, *names):
+def offered(ask, name):
+    """Whether the Citizens' build menu lets you put one up now, money apart."""
+    index = ask.resolve(name, 'build')
+    return any((m['type'] == index or m['name'].lower() == name.lower()) and m['why'] != planpick.WHY['other']
+               for m in ask.menu())
+
+
+def lack(view, ask, why, *names):
     """why, the word for a building that is not there: a Wait when one of these names (City Centers: type indices) is
-    going up, or a rule or an order of the list will put it up."""
-    return Wait(why) if coming(view, *names) or view.planned.intersection(names) else why
+    going up, a rule or an order of the list will put it up, or it is not offered yet and research goes on."""
+    if coming(view, *names) or view.planned.intersection(names):
+        return Wait(why)
+    if view.opening and all(isinstance(n, str) and not offered(ask, n) for n in names):
+        return Wait(why + LOCKED)
+    return why
 
 
 def no_maker(view, why):
-    """why, the word for a unit no building offers: a Wait when a building is going up, or one that makes units is
-    still to be put up."""
+    """why, the word for a unit no building offers: a Wait when a building is going up, one that makes units is still
+    to be put up, or research goes on."""
     missing = view.planned.intersection(playcheck.PRODUCTION.values()) - {b['type'] for b in view.buildings}
-    return Wait(why) if coming(view) or missing else why
+    if coming(view) or missing:
+        return Wait(why)
+    return Wait(why + LOCKED) if view.opening else why
 
 
 def shown(view, memo):
@@ -304,13 +317,15 @@ def train(view, ask, memo, funds, building, names):
         if entry:
             break
     else:
-        return None, '' if dead(memo, names[0]) else 'no building offers %s now' % names[0]
+        none = 'no building offers %s now' % names[0]
+        return None, '' if dead(memo, names[0]) else Wait(none + LOCKED) if view.opening else none
     if dead(memo, name):
         return None, ''
     if refused_lately(memo, view.t, (building, name)):
         return None, refusal(name)
     if not entry['ok'] and entry['why'] != planpick.WHY['pay']:
-        return None, '%s: %s' % (name, entry['why'])
+        no = '%s: %s' % (name, entry['why'])
+        return None, Wait(no + LOCKED) if view.opening and entry['why'] == planpick.WHY['avail'] else no
     cost = ask.price(name, 'train')
     if cost is None:
         return None, 'the price of %s cannot be read' % name

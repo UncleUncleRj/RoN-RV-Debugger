@@ -2,7 +2,8 @@
 own: trainings and builds take their time, money comes in, some sends are refused and a builder is lost; an age is
 locked for a while and a spell of no money comes. No rule switches off, nothing reads as stuck, nothing is claimed or
 bought twice, the sends stay in proportion and the nation grows. And two matches that must read as stuck: a building
-never offered, and a population limit nothing raises."""
+never offered, and a population limit nothing raises. And the opening of a match with the rules the guide starts with,
+where buildings wait for technologies: nothing reads as stuck in it, but what nothing will ever open does."""
 import collections
 import sys
 import unittest
@@ -73,9 +74,12 @@ class Match(Ask):
 
     def button(self, name):
         busy = self.states.get(name) == 'under way'
-        if TECHS[name][1] == 'Age' and self.t < LOCKED_S:
+        if TECHS[name][1] == 'Age' and self.age_locked():
             return offer(name, ok=False, why='not available to you yet')
         return offer(name, ok=not busy, why='being researched' if busy else None)
+
+    def age_locked(self):
+        return self.t < LOCKED_S
 
     def open_tech(self, name):
         """The next of its line only."""
@@ -217,6 +221,50 @@ def play(match, rules, seconds):
                 stuck.setdefault((name, said.stuck), match.t)
         match.second()
     return book, stuck, double, sends, refused
+
+
+# what the guide starts a match with (agent/.claude/agents/ron-player.md, "Start")
+START = [{'rule': 'citizens', 'to': 30}, {'rule': 'work'}, {'rule': 'scout'}, {'rule': 'pop-cap'}, {'rule': 'research'},
+         {'rule': 'scholars'}, {'rule': 'caravans'}, {'rule': 'merchants'}, {'rule': 'buildings'}, {'rule': 'upgrades'},
+         {'rule': 'towers'}, {'rule': 'repair'},
+         {'rule': 'army', 'mix': {'Hoplites': 2, 'Bowmen': 1}, 'to': 12, 'group': 'army'}]
+NEEDS = {'Market': 'Barter', 'University': 'Classical Age', 'Barracks': 'The Art of War'}      # the game's own
+
+
+class Opening(Match):
+    """A match from its start, with a Library: each building of NEEDS is offered once its technology is in."""
+
+    def __init__(self, never=()):
+        super().__init__()
+        self.never = never
+        self.put('Library', 24, 16, 0)
+
+    def age_locked(self):
+        """As in the game: an age after two technologies."""
+        return sum(self.states.get(n) == 'done' for n in TECHS) < 2
+
+    def menu(self):
+        return [m for m in super().menu() if m['name'] not in self.never and
+                (m['name'] not in NEEDS or self.states.get(NEEDS[m['name']]) == 'done')]
+
+    def queueable(self, building_id):
+        kind = self.buildings[building_id]['type']
+        if kind == 'Barracks':
+            return [offer(n, 'unit') for n in BARRACKS_UNITS]
+        return super().queueable(building_id)
+
+
+class OpeningTest(unittest.TestCase):
+    def test_no_stuck_text_in_the_first_five_minutes(self):
+        match = Opening()
+        _book, stuck, _double, _sends, _refused = play(match, START, 300)
+        self.assertEqual(sorted(stuck.items(), key=lambda s: s[1]), [])
+        self.assertEqual([n for n in NEEDS.values() if match.states.get(n) != 'done'], [])
+
+    def test_what_never_opens_reads_as_stuck_once_research_is_through(self):
+        _book, stuck, _double, _sends, _refused = play(Opening(never=('Barracks',)), START, 900)
+        self.assertIn(('army', 'no building offers Hoplites now'), stuck)
+        self.assertIn(('scout', 'no building offers Scout now'), stuck)
 
 
 class AllRulesTest(unittest.TestCase):

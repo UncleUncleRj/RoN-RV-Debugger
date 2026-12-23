@@ -370,6 +370,9 @@ Every rule has defaults, so `{rule: "caravans"}` is enough. Sources: the person'
 - A nation's own unit counts for the one it replaces, and a later form for the earlier one: "Hoplites" trains or
   takes what the nation has, in a rule and in an order of the list, whose line then says "Hoplites (... here)". An
   order learns the name once such a unit is offered or yours.
+- A building or unit that is not offered yet, while research goes on (`research` on and not stuck, with something
+  offered or under way, or an order or a claim), is only the word "waits for research". Once research is through or
+  stuck, or nothing researches, it is stuck.
 - A building is coming only when its site has a builder, or a rule or an order will put it up and the game offers it
   now; one left out or given up is not. The population limit is being raised only while a Military technology is under
   way or claimed, or is on offer and a rule or order is after it.

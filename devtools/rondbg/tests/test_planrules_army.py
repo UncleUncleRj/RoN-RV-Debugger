@@ -80,6 +80,13 @@ class ArmyTest(ArmyBase):
         self.assertEqual(late.stuck, '')
         self.assertIn('no building offers Hoplites now', late.word)
 
+    def test_a_unit_not_offered_yet_waits_for_research(self):
+        v = lambda t: view(t=t, opening=True)                      # noqa: E731
+        self.run_rule('army', v(0.0), **MIX)
+        late = self.run_rule('army', v(40.0), **MIX)
+        self.assertEqual(late.stuck, '')
+        self.assertIn('waits for research', late.word)
+
     def test_the_population_limit_that_is_being_raised_is_not_stuck(self):
         v = lambda t: view(t=t, buildings=[BARRACKS], pop=50, pop_raised=True)      # noqa: E731
         self.run_rule('army', v(0.0), **MIX)

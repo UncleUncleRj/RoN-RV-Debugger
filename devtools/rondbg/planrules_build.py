@@ -8,9 +8,8 @@ import math
 import planpickunits
 import playcheck
 from plan import SPOTS, Want
-from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, coming, dead, free, heard, number, paused, said,
+from planrule import (RETRY_S, SITE_NEAR, Rule, Wait, coming, dead, free, heard, number, offered, paused, said,
                       short_of, shown, spend, waits, worked_on, worse)
-from planwork import _offered
 from planshared import SENT_S, near_enemy
 
 # what a city wants one of, in the order it gets them; a line name stands for the whole line
@@ -119,7 +118,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
     unknown = [] if cities == 'all' else [n for n in cities
                                           if str(n).lower() not in {c['name'].lower() for c in view.cities}]
     funds, live, wants, why, word = free(view), set(), [], '', ''
-    occupied = set()                        # cities where a build of this rule's kind is under way
+    occupied = set()                # cities where a refused build cannot be retried yet: building, money, hands
     on = worked_on(view)
     later = Wait if memo['sites'] or coming(view) else str          # a build under way: the rest follows it
     # the types whose sites this rule waits for: what it wants and the ordinary ones, not a Wonder or a Fort
@@ -163,10 +162,10 @@ def _put_up(view, ask, memo, cities, wanted, asked):
                 continue
             if line[0] in HELPS and not any(b['type'] == HELPS[line[0]] for b in here):
                 continue
-            name = next((n for n in line if ask.resolve(n, 'build') is not None and _offered(ask, n)), None)
+            name = next((n for n in line if ask.resolve(n, 'build') is not None and offered(ask, n)), None)
             if name is None:
                 if asked:
-                    why = worse(why, later('the game does not offer %s now' % line[0]))
+                    why = worse(why, (Wait if view.opening else later)('the game does not offer %s now' % line[0]))
                 continue
             key = name, index
             if dead(memo, name):
@@ -183,6 +182,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
                 break
             if short_of(funds, cost):
                 why = worse(why, short_of(funds, cost))     # the later ones wait their turn
+                occupied.add(index)
                 break
             tile = _spot(view, ask, name, index, tried)
             if tile is None:
@@ -191,6 +191,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             ids, _words = planpickunits.pick(view, tile, None, {}, held, set(), kind='citizen', few=BUILDERS)
             if not ids:
                 why = worse(why, later('no Citizen free'))
+                occupied.add(index)
                 break
             held.update(ids)
             spend(funds, cost)
@@ -198,7 +199,7 @@ def _put_up(view, ask, memo, cities, wanted, asked):
             memo.setdefault('turns', {})[index] = key, key in memo.get('refused', {})
             wants.append(Want({'verb': 'build', 'ids': ids, 'type': name, 'x': tile[0], 'y': tile[1]}, cost, name))
             sent = True
-    # one refusal that cannot be tried again while the city builds is not yet one the agent must see to
+    # one refusal that cannot be tried again yet is not one the agent must see to
     quiet = {what for what, key in memo.get('refusing', {}).items()
              if key[1] in occupied and memo.get('tries', {}).get(key) == 1}
     return said(view, memo, wants, word, why, live=live.__contains__, quiet=quiet)
@@ -260,7 +261,7 @@ def _can_put_up(names, memo, view, ask):
         return view.cities and all(len(tiles.get((name, c['index']), ())) >= SPOTS for c in view.cities)
 
     return {n for n in names if n in going or not dead(memo, n) and not given_up(n) and
-            ask.resolve(n, 'build') is not None and _offered(ask, n)}
+            ask.resolve(n, 'build') is not None and offered(ask, n)}
 
 
 def _puts_up(settings, memo, view, ask):

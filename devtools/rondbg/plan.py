@@ -77,6 +77,7 @@ class View:                     # one read of the match: what it holds is read, 
     listed_sites: set = field(default_factory=set)  # ids of the sites orders of the list are on
     pop_raised: bool = False                        # a rule or an order of the list raises the population limit
     planned: set = field(default_factory=set)       # building names a rule or an order of the list will put up
+    opening: bool = False                           # research goes on, so what is not offered yet may follow
 
 
 @dataclass
