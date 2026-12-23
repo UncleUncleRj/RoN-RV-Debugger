@@ -105,13 +105,10 @@ class PutUpTest(GoalBase):
         self.ask.prices['Barracks'] = {'metal': 200, 'timber': 100}
         self.assertEqual(self.built(units=cutters(4), treasury={'timber': 100}), [('goal work', 'Mine')])
 
-    def test_but_not_another_orders_nor_with_an_income(self):
-        temple = {'verb': 'build', 'type': 'Temple', 'x': 1, 'y': 1, 'ids': [77], 'within': 900}
-        self.ask.prices.update(Barracks={'metal': 200}, Temple={'timber': 100, 'oil': 9})
-        self.assertEqual(self.built(temple, ORDER, units=[unit(77), *cutters(4)], treasury={'timber': 100}), [])
-        self.setUp()
+    def test_and_a_slow_income_is_sped_up_with_it(self):
         self.ask.prices['Barracks'] = {'metal': 200, 'timber': 100}
-        self.assertEqual(self.built(units=cutters(4), treasury={'timber': 100}, income={'metal': 9}), [])
+        self.assertEqual(self.built(units=cutters(4), treasury={'timber': 100}, income={'metal': 9}),
+                         [('goal work', 'Mine')])
 
     def test_not_near_an_enemy_soldier(self):
         self.assertEqual(self.built(units=cutters(4), treasury=MONEY, enemies=[enemy(22, 22)]), [])

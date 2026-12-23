@@ -9,7 +9,7 @@ import planwords
 from orders import VERBS_ALL
 from ordertables import COMBAT_STANCES
 from plan import BUDGET
-from plangoals import MARGIN
+from plangoal import MARGIN
 
 # the verbs of normal play, one line of the description a group: (verb, what follows it); ids go with each unless the
 # group says otherwise. The rest of VERBS_ALL is named in one line.

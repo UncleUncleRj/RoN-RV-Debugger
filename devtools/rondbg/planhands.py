@@ -10,14 +10,16 @@ from dataclasses import dataclass
 import planpickunits
 import planwork
 import roster
+from ordertables import RES_NAMES
 from plan import Want
 from planmeans import gatherers
-from planrule import free, worked_on
+from planrule import free, short_of, worked_on
 from planrules import RULES
 from planwork import GATHERERS, KIND_OF
 
 SLOW_S = 60.0           # game seconds: what the income brings within this is worth no new building
 SETTLE_S = 20.0         # and the income has this long to show the Citizens just sent
+ANY = dict.fromkeys(RES_NAMES, math.inf)       # money that is no question yet
 BACK_S = 30.0           # one that finds no free place to go back to stays where it is after this long
 
 
@@ -101,10 +103,9 @@ class Hands:
         """The Citizen to send for resource r: the nearest idle one, else the nearest of those who can be spared, whose
         old work is kept in mind; None when there is none."""
         view = turn.view
-        some = {u['id'] for u in view.units if u['idle'] and roster.is_citizen(u)} - held
-        spared, was = (some, None) if some else self._spared(turn, held)
-        ids, _words = planpickunits.pick(view, near, 1, {}, {u['id'] for u in view.units} - spared, set(),
-                                         kind='citizen') if spared else ([], '')
+        spared, was = self._free_hands(turn, held)
+        ids = near and spared and planpickunits.pick(view, near, 1, {}, {u['id'] for u in view.units} - spared, set(),
+                                                     kind='citizen')[0]
         if not ids:
             return None
         if was:
@@ -112,12 +113,17 @@ class Hands:
             self.moved[ids[0]] = Moved(born, was, r)
         return ids[0]
 
+    def _free_hands(self, turn, held):
+        """(ids, None) of the idle Citizens, else _spared's."""
+        idle = {u['id'] for u in turn.view.units if u['idle'] and roster.is_citizen(u)} - held
+        return (idle, None) if idle else self._spared(turn, held)
+
     def _spared(self, turn, held):
-        """(ids, resource) of the gatherers of the resource there is most of that no order is short of; none once half
-        of them have gone."""
+        """(ids, resource) of the gatherers of the resource there is most of that no order is short of and no rule saves
+        for; none once half of them have gone."""
         view = turn.view
         there = {q: [u['id'] for u in gatherers(view, q) if u['id'] not in self.moved]
-                 for q in KIND_OF if q not in turn.needs and q not in turn.short}
+                 for q in KIND_OF if q not in turn.needs and q not in turn.scarce}
         most = max((q for q in there if there[q]), key=lambda q: view.treasury.get(q, 0), default=None)
         away = sum(m.was == most for m in self.moved.values())
         if most is None or away >= (len(there[most]) + away) // 2:
@@ -125,7 +131,8 @@ class Hands:
         return set(there[most]) - held, most
 
     def _another(self, turn, jobs, held, r):
-        """One more gathering building for r, as the rule `work` puts one up; a site nobody builds goes first."""
+        """One more gathering building for r, as the rule `work` puts one up; a site nobody builds goes first. What it
+        costs is kept back from the rules until it is there."""
         view, kind = turn.view, KIND_OF[r]
         name, on = GATHERERS[kind][1], worked_on(view)
         if any(n == name for n, _city in view.placed) or \
@@ -143,10 +150,14 @@ class Hands:
         if soon or view.t - self._filled.get(r, -math.inf) < SETTLE_S:
             return
         cfg = {**RULES['work'].settings, **turn.settings('work'), 'share': {r: 1}}
-        found, _why = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, self._funds(turn, jobs, r), None)
-        hand = found and self._hand(turn, held, found[2], r)
+        found, _why = planwork._next_gatherer(view, turn.ask, cfg, self.memo, jobs, ANY, None)
+        if not found or not self._free_hands(turn, held)[0]:
+            return
+        name, city, tile, cost = found
+        if short_of(self._funds(turn, jobs, r), cost):
+            return turn.keep('a %s, to collect %s' % (name, r), cost)
+        hand = self._hand(turn, held, tile, r)
         if hand:
-            name, city, tile, cost = found
             self.memo.setdefault('aimed', {})[tile] = city, view.t
             self._aimed.add((name, city))
             turn.send('work', [Want({'verb': 'build', 'ids': [hand], 'type': name, 'x': tile[0], 'y': tile[1]},
@@ -154,11 +165,13 @@ class Hands:
 
     @staticmethod
     def _funds(turn, jobs, r):
-        """What a building for r may cost: what nobody has spoken for. When nothing brings r, also what is kept back
-        for the very orders that lack it: they could never go out else."""
+        """What a building for r may cost: what no order before the first that lacks r has spoken for, and what growth
+        may spend. When nothing brings r, also what is kept back for the very orders that lack it: they could never go
+        out else."""
         funds = free(turn.view)
-        if turn.view.per_min.get(r, 1) <= 0 and not jobs.workers[r]:
-            for q, n in turn.own_claims(r).items():
+        nothing = turn.view.per_min.get(r, 1) <= 0 and not jobs.workers[r]
+        for more in (turn.view.saving, turn.claims(r, own=nothing)):
+            for q, n in more.items():
                 funds[q] += n
         return funds
 

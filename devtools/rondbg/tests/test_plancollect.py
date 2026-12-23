@@ -82,7 +82,7 @@ class CollectTest(GoalBase):
         self.order(METAL)
         sent = self.tick(0, 0, units=cutters(4), buildings=[mine(), market()], treasury={'wealth': 500})
         self.assertEqual([(o, a.get('button') or a['target']) for o, a in sent],
-                         [('goal trade', 'buy metal'), ('goal work', MINE)])
+                         [('goal work', MINE), ('goal trade', 'buy metal')])
 
     def test_no_way(self):
         self.ask.spots = {}

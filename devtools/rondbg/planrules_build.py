@@ -138,7 +138,7 @@ def _put_up(view, ask, memo, cities, wanted, asked, rule):
             key = 'join', site['id']
             live.add(key)
             if not waits(memo, view.t, key):
-                ids, _words = planpickunits.pick(view, (site['x'], site['y']), 1, {}, held, set(), kind='citizen')
+                ids, _words = planpickunits.pick(view, (site['x'], site['y']), 1, {}, held, set(view.sought), kind='citizen')
                 if ids:
                     held.update(ids)
                     wants.append(Want({'verb': 'build', 'ids': ids, 'target': site['id']}, {},
@@ -186,7 +186,7 @@ def _put_up(view, ask, memo, cities, wanted, asked, rule):
             if tile is None:
                 why = worse(why, 'no site for %s in %s' % (name, city['name']))
                 continue
-            ids, _words = planpickunits.pick(view, tile, None, {}, held, set(), kind='citizen', few=BUILDERS)
+            ids, _words = planpickunits.pick(view, tile, None, {}, held, set(view.sought), kind='citizen', few=BUILDERS)
             if not ids:
                 why = worse(why, later('no Citizen free'))
                 occupied.add(index)
@@ -236,7 +236,7 @@ def repair(view, ask, cfg, memo):
     wants = []
     if not paused(memo, view.t):
         for b in damaged[:max(REPAIRERS - len(at_it), 0)]:
-            ids, _words = planpickunits.pick(view, (b['x'], b['y']), 1, {}, held, set(), kind='citizen')
+            ids, _words = planpickunits.pick(view, (b['x'], b['y']), 1, {}, held, set(view.sought), kind='citizen')
             if not ids:
                 break
             held.update(ids)

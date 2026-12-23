@@ -48,12 +48,13 @@ class Ways:
 
     def _income(self, r):
         """Some comes in, the income is not known, or a unit of yours is about to bring it: one that gathers it, or a
-        Merchant on his way or in a queue, whose resource is not known."""
+        Merchant on his way, whose resource is not known. What a Market has in its queue brings only what it trades."""
         rate = self.view.per_min.get(r)
         if rate is None or rate > 0 or any(u.get('gathers') == r for u in self.view.units):
             return True
-        merchant = any(u['type_index'] in playcheck.MERCHANT and u['job'] == 'move' for u in self.view.units)
-        return merchant or any(b['queued'] for b in built(self.view, *playcheck.MARKET))
+        if any(u['type_index'] in playcheck.MERCHANT and u['job'] == 'move' for u in self.view.units):
+            return True
+        return (r == 'wealth' or r in planrules.TRADED) and any(b['queued'] for b in built(self.view, *playcheck.MARKET))
 
     def _to_come(self, *types):
         """Whether a building of these type indices is going up (not one that is paused), will be put up, or may be

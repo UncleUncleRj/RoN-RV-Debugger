@@ -41,6 +41,7 @@ from units import FIRST_BUILDING_ID
 DIRECT_S = 30.0                 # rules leave a directly ordered unit alone this long
 SPOTS = 3                       # building spots tried
 BUDGET = 'budget'               # the rule that only holds money back from the others
+GROWTH = ('citizens', 'work')    # rules that may spend what a goal still collects (plangoals.Goals.loose)
 OWN_RULES = 5                   # rules the agent wrote, at most
 
 
@@ -703,6 +704,9 @@ class Book:
         except ViewError:
             return view                     # the game could not be asked: they wait a tick
         except Exception as e:              # the list and the rules go on without them
+            if self.goals.off:
+                self.goals.forget()
+                return view
             self.goals.off = True
             self._wakes.append('collecting for orders switched off: %s: %s' % (type(e).__name__, e))
             return view
@@ -715,12 +719,23 @@ class Book:
         if not goals:
             return seen
         keep = self.rules_on.get(BUDGET, {}).get('keep', {})
-        kept = [cost for claims in self._kept_claims.values() for _who, cost in claims]
+        saving = self.saving()
         listed = self._listed([o for o in self.orders if o.number not in goals], view, ask)
         techs = {o.index for o in self.orders if o.number in goals and verb_of(o.args) == 'research'}
         listed['claimed'] = listed['claimed'].union(techs, *self._techs.kept.values())
-        return replace(seen, spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) +
-                                     sum(cost.get(r, 0) for cost in kept) for r in have}, **listed)
+        return replace(seen, saving=saving, spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) +
+                                                    saving.get(r, 0) for r in have}, **listed)
+
+    def saving(self):
+        """{resource: amount} that the rules keep back for what they save up for, as they last said."""
+        out = {}
+        for _who, cost in (claim for claims in self._kept_claims.values() for claim in claims):
+            _spend(out, {r: -n for r, n in cost.items()})
+        return out
+
+    def savers_ran(self):
+        """Whether every rule on that saves has said for what."""
+        return all(name in self.said for name in self.rules_on if getattr(self._rule(name), 'saves', False))
 
     def rule_memo(self, name):
         """What a rule keeps for itself, to read."""
@@ -735,6 +750,11 @@ class Book:
         if verb_of(want.args) == 'research':
             self._techs.sent[want.args['type']] = view.t
         return Send(mean, want)
+
+    def goal_keep(self, who, cost, have):
+        """Keep back from the rules what the goals are about to put up."""
+        self.claims.append((who, cost))
+        _spend(have, cost)
 
     def no_way(self, o, why):
         """Nothing can bring what the order lacks."""
@@ -988,6 +1008,7 @@ class Book:
         later = dict(self._kept_claims)         # what rules that have not run this tick kept back
         later_techs, now = dict(self._techs.kept), set()
         listed = self._listed(self.orders, view, ask)
+        loose = self.goals.loose()
         for name, settings in list(self.rules_on.items()):
             if name == BUDGET:
                 continue
@@ -997,8 +1018,9 @@ class Book:
             saving = {}
             for _who, cost in (claim for claims in later.values() for claim in claims):
                 saving.update((r, saving.get(r, 0) + v) for r, v in cost.items())
+            more = loose if name in GROWTH else {}
             seen = replace(view, units=[dict(u, taken=True) if u['id'] in taken else u for u in view.units],
-                           spoken={r: view.treasury.get(r, 0) - have[r] + keep.get(r, 0) for r in have},
+                           spoken={r: view.treasury.get(r, 0) - have[r] - more.get(r, 0) + keep.get(r, 0) for r in have},
                            cancelled=planpause.cancelled(view, name), saving=saving,
                            **dict(listed, claimed=listed['claimed'].union(now, *later_techs.values())))
             try:
@@ -1038,7 +1060,7 @@ class Book:
                     if tile in self._spots():
                         continue
                 tech = want.args['type'] if verb_of(want.args) == 'research' else None
-                if _short(want.cost, {r: have[r] - keep.get(r, 0) for r in have}):
+                if _short(want.cost, {r: have[r] + more.get(r, 0) - keep.get(r, 0) for r in have}):
                     if said.saves:
                         if tech:
                             techs.add(tech)

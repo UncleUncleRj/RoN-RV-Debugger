@@ -10,6 +10,8 @@ import planpause
 import planrules
 import playcheck
 import roster
+from ordertables import RES_NAMES
+from planclaims import OPEN
 from planrule import Wait, built, free
 from planrules_tech import buy_offers, tech_replies
 from planshared import offers
@@ -25,11 +27,14 @@ TRAINERS = {'wealth': 'caravans', 'knowledge': 'scholars'}                      
 class Turn:
     """One tick of the goals: the match as it stands with what they have sent in it, and what is left to spend."""
 
-    def __init__(self, rules_on, ask, view, goals, short, send):
+    def __init__(self, rules_on, ask, view, goals, orders, saved, send, keep):
         """rules_on: name -> settings. view: plan.Book.goal_view's. goals: the plangoals.Goal's, in the order of the
-        list. short: the resources any order of the list lacks. send(mean, want) books and sends one order."""
-        self.ask, self.view, self._rules, self._send = ask, view, rules_on, send
-        self.goals, self.short = goals, short
+        list. orders: the list. saved: the resources a rule saves up for, None while that is not known. send(mean, want)
+        books and sends one order; keep(who, cost) keeps money back from the rules."""
+        self.ask, self.view, self._rules, self._send, self._keep = ask, view, rules_on, send, keep
+        self.goals, self._orders = goals, [o for o in orders if o.state in OPEN]
+        # what is no surplus: what an order lacks or a rule saves for; all of it while that is not known
+        self.scarce = set(RES_NAMES) if saved is None else saved.union(*(o.lacks for o in self._orders))
         self.needs = _needs(goals)              # what they seek: resource -> how much is still to come
         self.wanted = {r for g in goals for r in g.margins}     # and all they have sought since they began
         self.gone = set()                       # units given work in this tick
@@ -40,13 +45,21 @@ class Turn:
         """What the agent set the rule to while it is on: a means keeps to it."""
         return self._rules.get(rule, {})
 
-    def own_claims(self, r):
-        """{resource: amount} kept back for the orders that lack r."""
-        out = {}
-        for g in self.goals:
-            for q, n in (g.order.claim or {}).items() if g.missing.get(r) else ():
-                out[q] = out.get(q, 0) + n
+    def claims(self, r, own):
+        """{resource: amount} kept back for the orders that come after the first whose goal lacks r, and for goals that
+        growth may spend from; own: and for all that lack it."""
+        out, lacking = {}, [g.order.number for g in self.goals if g.missing.get(r)]
+        first = next(i for i, o in enumerate(self._orders) if o.number == lacking[0])
+        loose = {g.order.number for g in self.goals if g.last is False}
+        for i, o in enumerate(self._orders):
+            if o.claim and (o.number in loose or (own if o.number in lacking else i > first)):
+                for q, n in o.claim.items():
+                    out[q] = out.get(q, 0) + n
         return out
+
+    def keep(self, who, cost):
+        self._keep(who, cost)
+        self.view = replace(self.view, spoken={r: self.view.spoken.get(r, 0) + cost.get(r, 0) for r in RES_NAMES})
 
     def send(self, mean, wants):
         for want in wants:
@@ -108,9 +121,10 @@ def market(turn, memo):
 
 def surplus(turn, spare):
     """The resources a lot of which can go, the one there is most of first. What the rule `trade` would buy back is not
-    over."""
+    over, nor what a rule saves for."""
     back = turn.settings('trade').get('buy_below', {})
-    over = {r: spare[r] - planrules.LOT - max(STAYS, back.get(r, 0)) for r in planrules.TRADED if r not in turn.needs}
+    over = {r: spare[r] - planrules.LOT - max(STAYS, back.get(r, 0)) for r in planrules.TRADED
+            if r not in turn.needs and r not in turn.scarce}
     return sorted((r for r, n in over.items() if n >= 0), key=lambda r: -over[r])
 
 
