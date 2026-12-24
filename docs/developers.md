@@ -1,7 +1,9 @@
 # Developers
 
 How to build RoN-RV-Debugger, run it from the repository, test it, and bring rondbg changes into the
-engine. The design is in `docs/design.md`; `README.md` is for the people who get the exe.
+engine. The design is in `docs/design.md`; `README.md` is the short start for the people who
+get the exe, and `docs/manual.md` is their full manual: a new feature's details go in the manual, and the
+README stays short.
 
 ## The repository
 
