@@ -3,19 +3,19 @@
 RoN-RV-Debugger (*Rise of Nations: Revived - Debugger*) is a Windows program for playing, testing and debugging Rise of Nations: Extended Edition and
 [Plugin Loader mods](https://github.com/UncleUncleRj/RoN-Plugin-Loader) using a Claude agent, created by the makers of [RoN: Revived](https://github.com/RoN-Revived-Team/Revived-Mod).
 
-### This app requires a subscription to Anthropic Claude and an installation of Claude Code.
+### *This app <ins>requires a subscription to Anthropic Claude</ins> and an installation of Claude Code.*
+- Required to use the agent debugger and AI player.
 
-The game runs inside the program's window. You see and hear it there, and it never grabs your screen,
-mouse or keyboard. Under the game sits Claude Code, the AI agent. It can play the game for you, repeat a
-problem you describe, work out what went wrong and write a bug report.
+The game runs inside the a viewscreen in the app's window. An AI agent will play the game for you, repeat a
+problem you describe, work out what went wrong and write a bug report. Optionally, it will watch you play, instead.
 
-It works with the plain game and with RON Revived (both the Plugin Loader version and the older
-`winmm.dll` version). With RON Revived it presses the PLAY button for you at the start of each match.
+It works with the vanilla base game and with RON:Revived mod (both the Plugin Loader version and the older
+`winmm.dll` version) as it was designed to help with that mod, but it should be compatible with any installed
+mods. If not, use it's debugging features to fix it or the mod!
 
 ## What you need
 
-- **Rise of Nations: Extended Edition** from Steam, started at least once. Its program file must be the
-  original from Steam (the 4 GB version is fine too). Patched versions are refused.
+- **Rise of Nations: Extended Edition** from Steam, started at least once. Preferably, use the 4GB patch to update it - the debugger will display if it's 2GB or 4GB.
 - **Windows 10 or 11, 64-bit**, with **Microsoft Edge WebView2** (Windows 11 has it already; on Windows 10
   the program tells you where to get it).
 - **Claude Code** and a Claude plan (Pro, Max, Team or Enterprise) or a Claude Console account. You sign in
@@ -37,9 +37,11 @@ It works with the plain game and with RON Revived (both the Plugin Loader versio
 
    | Model | Token use | Good for |
    |---|---|---|
-   | **Haiku 5.5** (default) | Medium | Fast, simpler play |
-   | **Sonnet 5.5** | Heavy | Good play and reasoning |
-   | **Opus 5.5** | Extreme | The best play and reasoning |
+   | **Haiku** (default) | Medium | Fast, simpler play |
+   | **Sonnet** | Heavy | Good play and reasoning |
+   | **Opus** | Extreme | The best play and reasoning |
+
+   I highly suggest using Haiku due strictly to token usage.
 
    You can change it later in **Settings**. Starts by tools and scripts are never asked.
 4. **Trust the folder.** The first time the agent starts, Claude Code asks if you trust the workspace.
